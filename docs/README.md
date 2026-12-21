@@ -18,6 +18,7 @@
 | IPC Message Catalog | Draft 0.1.0 | Canonical session/request/operation/transfer messages and command namespace |
 | IPC Message Payload Schemas | Draft 0.1.0 | Draft 2020-12 `$defs` for session, request/response, events, operations and transfer messages |
 | IPC Command Argument Schemas | Draft 0.1.0 | Draft 2020-12 `$defs` for all 31 initial IPC commands |
+| IPC Command Result Schemas | Draft 0.1.0 | Draft 2020-12 final-result `$defs` for all 31 initial IPC commands |
 | Native Core Specification | Draft 1.0 | Жизненный цикл, память, потоки, события, C ABI |
 | Engine Host Specification | Draft 0.1.0 | Process lifecycle, module composition, IPC sessions, runtime modes and recovery |
 | Platform Specification | Draft 1.0 | OS abstraction, filesystem, window/surface and capabilities |
@@ -45,6 +46,7 @@
 | Editor Module Specification | Draft 0.1.0 | Editor process lifecycle, state ownership, commands, Build Supervisor, diagnostics and acceptance |
 | Testing Specification | Draft 1.0 | Автоматические и ручные проверки, регрессии |
 | Security Specification | Draft 1.0 | Модель угроз, sandbox, права, секреты, аудит |
+| Platform Sandbox Matrix | Draft | Platform-specific sandbox requirements and release gates; not yet implemented |
 | Build Specification | Draft 1.0 | Компиляторы, профили сборки, упаковка и релизы |
 | Dependency Inventory | Initial | Кандидаты зависимостей, лицензии, происхождение и lock policy |
 | Owner Decisions Register | Open | Только продуктовые решения, требующие владельца проекта |
