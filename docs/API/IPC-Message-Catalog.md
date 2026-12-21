@@ -296,4 +296,5 @@ The result definitions are Draft contracts for the first IPC baseline. They inte
 
 - Define negotiated limits and default per-message quotas for production profiles.
 - Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
-- Implement and run the maintained semantic-validation suite for all five semantic-negative fixtures, including registry path/process-role invariants and IPC uint64 range checks; the temporary AUD-065 smoke-check is not a substitute.\n- Complete per-platform OS peer-authentication and transfer-broker isolation proof before protocol release.
+- Implement and run the maintained semantic-validation suite for all five semantic-negative fixtures, including registry path/process-role invariants and IPC uint64 range checks; the temporary AUD-065 smoke-check is not a substitute.
+- Complete per-platform OS peer-authentication and transfer-broker isolation proof before protocol release.
