@@ -1120,6 +1120,7 @@ A milestone is complete only when all apply:
 Детальные контракты модулей и правила работы находятся в отдельных документах:
 - Architecture: Architecture Specification, Module System Specification, Module Registry and Contract Matrix, Module API Contract Matrix.
 - Native/Platform: Native Core, Platform, Native ABI and IPC Protocol specifications.
+- C# Game SDK: Managed Runtime and Managed Game SDK specifications.
 - Runtime: Managed Runtime, ECS, Scene/Data Formats, Resource Management, Animation, Renderer, Physics, Audio, Input and In-Game UI specifications.
 - Creation tools: Asset Pipeline, Serialization and Migration, Visual Logic and Plugin SDK specifications.
 - Intelligence: AI Agent Protocol, AI Tool Catalog and Project Intelligence specifications.
@@ -1127,6 +1128,10 @@ A milestone is complete only when all apply:
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
+
+### 1.2.21 — managed game SDK proposal and owner decision
+- Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
+- Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
 
 ### 1.2.20 — module API surface and ownership matrix
 - Добавлена единая логическая API/ownership matrix для всех 21 модулей.
