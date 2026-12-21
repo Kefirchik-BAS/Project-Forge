@@ -44,6 +44,7 @@
 
 - [Текущий статус проекта](PROJECT-STATUS.md)
 - [Модульная система](Architecture/Module-System-Specification.md)
+- [Реестр модулей и матрица контрактов](Architecture/Module-Registry-and-Contract-Matrix.md)
 - [Стандарт разработки и документирования функций](Development/Development-Workflow-and-Code-Documentation-Standard.md)
 
 ## Что означает Draft
