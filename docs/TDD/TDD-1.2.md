@@ -1160,6 +1160,10 @@ A milestone is complete only when all apply:
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
 
+### 1.2.30 — canonical IPC message type validation
+- `ipc-envelope.schema.json` теперь проверяет canonical lowercase dot-separated `message_type`; добавлен negative fixture для uppercase identifier.
+- Fixture suite расширен до 52 cases: 32 schema-pass, 15 schema-fail, 5 semantic-fail. Все 52 ожидаемых результата совпали в lightweight subset/semantic checks; authoritative Draft 2020-12 validator remains pending.
+
 ### 1.2.29 — IPC command registration policy matrix
 - Для 31 IPC command зафиксированы owner, policy tier/capability, idempotency class, timeout and confirmation default.
 - Command-specific arguments/results schemas, negotiated production quotas and platform-specific peer/transfer isolation tests remain pending.
