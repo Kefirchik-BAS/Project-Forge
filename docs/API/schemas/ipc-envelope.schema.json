@@ -43,9 +43,8 @@
       "type": "object"
     },
     "sequence": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 18446744073709552000
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
     },
     "deadline_utc": {
       "type": "string",
