@@ -162,3 +162,8 @@
 - Confirmed 10 schemas, 10 unique IDs, 101 resolvable references, 152 unique fixture IDs and no missing fixture/schema references.
 - Confirmed all 22 module IDs and all 21 unique specification paths are present.
 - Confirmed 31 IPC commands each have an argument and final-result schema mapping (62 mappings total); audit AUD-060/AUD-061 recorded. Authoritative validator and runtime checks remain pending.
+
+
+### DOC-19 — module API matrix synchronization
+- Updated ECS/Scripting API matrix rows for ordered system phases, callback context, query snapshots and structural command buffers.
+- Audit AUD-062 recorded; exact public signatures remain subject to compiler/API analyzer and contract tests.
