@@ -88,7 +88,6 @@
 
 ## 7. Следующий аудитный проход
 
-- Полная валидация всех JSON Schema специализированным Draft 2020-12 validator и тестовыми fixtures (JSON syntax проверен; полноценная schema engine validation ещё не выполнялась).
 - Прототипировать hostfxr lifecycle, native viewport embedding, bgfx/shader toolchain и physics task scheduling после согласования документации.
 - Зафиксировать точные upstream commit hashes и dependency lock после clean-build проверки; сейчас опубликованы candidate versions и review policy.
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
