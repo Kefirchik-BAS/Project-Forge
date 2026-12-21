@@ -1,0 +1,121 @@
+# Scene Module Specification
+
+**Статус:** Draft 1.0  
+**Основа:** TDD 1.2, ECS Specification, Resource Management Specification, Scene and Project Formats.
+
+## 1. Назначение
+
+Scene module owns authored scene documents, entity hierarchy, prefab instances and the transition between serialized scene data and live ECS worlds. It is the bridge between project-level scene assets and runtime world instances.
+
+## 2. Scope
+
+**In scope**
+- SceneDocument identity, metadata and schema version.
+- Entity hierarchy, parent/child references and stable EntityId values.
+- Scene load/save, validation, instantiate/unload and active-scene transitions.
+- Prefab instances, nested prefab references and property overrides.
+- Scene-level settings and references to Resource Manager assets.
+- Editor preview transactions and runtime scene lifecycle.
+
+**Out of scope**
+- ECS component storage and system scheduling (ECS owns these).
+- Asset decoding/import/conversion (Asset Pipeline owns these).
+- Runtime asset handle/cache ownership (Resource Manager owns these).
+- Rendering, physics backend implementation and UI widget rendering.
+- Direct filesystem access outside Platform/Serialization services.
+
+## 3. Data model
+
+- SceneDocument: stable scene UUID, name, schema version, settings and ordered entity records.
+- EntityRecord: stable EntityId, name, optional parent EntityId, enabled state, component payload references/data and metadata.
+- PrefabInstance: source prefab AssetId, local instance identity, parent binding and override set.
+- EntityReference: stable EntityId plus scene/world scope; references are validated on load and after migration.
+- SceneInstance: runtime binding between a SceneDocument and an ECS World; it does not duplicate ECS component storage.
+
+The machine-readable serialized shape is defined by Scene and Project Formats schemas. This module specification defines runtime behavior and ownership, not a second file format.
+
+## 4. Public API surface
+
+Logical public service: ISceneService.
+
+Proposed operations:
+- CreateDocument(name, settings) → SceneDocument.
+- Validate(document) → SceneValidationResult.
+- LoadAsync(sceneAssetId, world, options, cancellationToken) → SceneLoadResult.
+- SaveAsync(document, projectRelativePath, cancellationToken) → SceneSaveResult.
+- InstantiatePrefab(prefabAssetId, world, parent, overrides) → PrefabInstanceResult.
+- Unload(sceneInstance, unloadPolicy) → SceneUnloadResult.
+- ResolveEntity(sceneInstance, entityId) → EntityResolutionResult.
+
+Exact signatures, async result types and error enums are frozen in the Managed Game SDK/API references before implementation.
+
+## 5. Ownership and dependencies
+
+- Scene module owns authored SceneDocument state, hierarchy records, prefab instance bindings and scene-level references.
+- ECS owns live entity/component storage and generation-checked runtime handles.
+- Resource Manager owns AssetId resolution, runtime asset handles and cache lifetime.
+- Serialization owns schema validation, encoding, migrations and atomic file persistence.
+- Platform owns filesystem/path capabilities; Scene module never concatenates arbitrary OS paths.
+- Editor owns UI selection/undo presentation; Scene commands execute through the command/transaction system.
+
+Dependency direction is one-way: Scene consumes ECS, Resources and Serialization contracts. ECS and Resource Manager do not depend on Scene.
+
+## 6. Lifecycle
+
+Scene document lifecycle:
+Draft → Validating → Valid → Saving/Loading → Persisted.
+
+Runtime instance lifecycle:
+Unloaded → ResolvingReferences → Instantiating → Active → Quiescing → Unloaded/Disposed.
+
+- Instantiation is transactional: partial entity creation is rolled back on failure.
+- Unload stops scene-bound behaviours and subscriptions before invalidating references.
+- A failed save does not replace the last valid scene file.
+- A failed load does not publish a partially instantiated scene as active.
+- Multiple open editor documents may exist, but each runtime World has an explicit active-scene policy.
+
+## 7. Prefab rules
+
+- Prefab identity is a stable AssetId; file path is not identity.
+- Overrides target stable EntityId + component type ID + property path.
+- Missing targets or incompatible component schema versions produce diagnostics; they are not silently discarded.
+- Nested prefab references are cycle-checked and have depth limits.
+- Applying overrides is transactional and preserves the source prefab asset.
+- Unpacking a prefab is an explicit command with undo/recovery support.
+
+## 8. Error and recovery model
+
+Stable error categories include InvalidScene, SchemaMismatch, MissingAsset, MissingEntityReference, PrefabCycle, InvalidOverride, PermissionDenied, IoFailure, Cancelled and TransactionFailure.
+
+Diagnostics include scene UUID, entity UUID where applicable, asset UUID, operation/correlation ID and field/property path. Recovery restores the previous active scene or persisted file; it never exposes partial state as successful.
+
+## 9. Threading and performance
+
+- Document validation and reference resolution may run asynchronously against immutable snapshots.
+- ECS instantiation and destruction occur at defined world structural-change boundaries.
+- No Editor UI thread blocks waiting for full scene load/save.
+- Track document entity count, hierarchy depth, reference count, prefab nesting, validation/load/save time and peak temporary memory.
+- Limits for hierarchy depth, prefab nesting and entity count are configurable but bounded.
+
+## 10. Security and permissions
+
+- All project paths are normalized and authorized by Platform/Serialization services.
+- Scene data is untrusted input: schema, sizes, nesting, references and component payloads are validated before allocation/instantiation.
+- Loading a scene never executes arbitrary code or shell commands.
+- Script references are resolved through the Managed Runtime manifest and project permissions.
+- External asset references require explicit project capability; path traversal and device/UNC paths are rejected.
+
+## 11. Testing and acceptance
+
+- Positive/negative scene and prefab schema fixtures.
+- Parent/child hierarchy validity, cycles and missing parent references.
+- Missing asset/entity references and migration of old schema versions.
+- Prefab nested cycles, depth limits and override conflicts.
+- Atomic save failure and recovery.
+- Transaction rollback after mid-instantiation failure.
+- Editor preview and standalone runtime produce equivalent scene state.
+- Performance tests for small, typical and stress scenes.
+
+## 12. Compatibility
+
+Scene schema_version is independent from Engine and Module contract versions. Migrations are deterministic, versioned and run on a copy. Unknown optional fields are preserved where possible; unknown required semantics block load with an actionable diagnostic.
