@@ -40,8 +40,11 @@
 ### 2.4 Forge Build Worker
 Выполняет импорт/компиляцию/упаковку. Может запускаться как дочерний процесс с отдельными логами и cancellation. Использует Platform.Host IProcessService для запуска только объявленных toolchain executables; shell и произвольный запуск процессов запрещены. Сборка не должна зависеть от открытого окна редактора.
 
-### 2.5 AI Provider Worker
-Изолирует внешние API, локальные model servers и обработку секретов. Editor передаёт ему только разрешённый контекст.
+### 2.5 Forge AI Worker
+Содержит agent orchestration и provider adapters для локальных/облачных моделей. Получает минимальный разрешённый контекст и отправляет typed tool requests в Editor-side Project Intelligence/Tool Broker по IPC. Не имеет прямого доступа к проектной файловой системе и не владеет permission/transaction authority.
+
+### 2.6 Forge Asset Worker
+Выполняет импорт и обработку исходных assets в отдельном ограниченном процессе. Читает данные через scoped Platform.Host filesystem capability или session-scoped transfer IDs; готовые outputs регистрирует в Resource Manager через IPC. Не принимает произвольные пути от удалённого peer.
 
 ## 3. Модульная карта
 
@@ -52,7 +55,8 @@
 - Physics: world2D, world3D, collision, query, joints.
 - Animation: clips, state machine, blend, skeleton, events.
 - Audio: device, mixer, source, listener, streaming.
-- Resources: importers, metadata, cache, UUID registry, reimport.
+- Resources: runtime asset identity, handles, loading, streaming, cache and UUID registry.
+- Asset Pipeline: importers, validation, conversion, optimization, metadata and reimport.
 - Scene: hierarchy, prefab, serialization, references.
 - Scripting: CLR host, C# SDK, assembly lifecycle.
 - Editor: workspaces, inspectors, scene view, asset browser, tools.
@@ -69,7 +73,8 @@
 - ECS зависит от Core и Serialization contracts.
 - Renderer/Physics/Audio зависят от Core и Platform.Contracts, но не друг от друга.
 - Scene/Resources используют Core/ECS/Serialization contracts.
-- Asset Pipeline использует Resource Management для регистрации импортированных outputs; Resource Management не зависит от Asset Pipeline.
+- Asset Worker использует scoped Platform.Host filesystem and transfer services, а Resource Manager — только через IPC; Resource Management не зависит от Asset Pipeline.
+- AI Worker вызывает Editor-side Project Intelligence/Tool Broker через IPC; permission checks and transaction authority остаются на host side.
 - Managed SDK обращается к Native API bridge, но не к backend library.
 - Editor общается с Engine Host через IPC и project services.
 - AI и Project Intelligence вызывают операции только через command/tool interfaces.
