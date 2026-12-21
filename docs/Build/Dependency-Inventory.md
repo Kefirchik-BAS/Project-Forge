@@ -1,0 +1,64 @@
+# Third-Party Dependency Inventory
+
+**Статус:** Initial inventory — not a dependency lockfile.  
+**Правило:** ни одна зависимость не считается одобренной для релизной поставки только потому, что указана в этой таблице.
+
+## 1. Candidate inventory
+
+| Dependency | Role | Candidate line | Source | License status | Integration status |
+|---|---|---|---|---|---|
+| .NET SDK/Runtime | Managed runtime and C# SDK | .NET 10 LTS; patch updated within supported line | https://dotnet.microsoft.com/en-us/platform/support/policy | Verify official runtime/package notices at packaging | Not built in Forge |
+| Avalonia | Editor UI | 12.x stable | https://github.com/AvaloniaUI/Avalonia | Verify package and transitive notices | Not built in Forge |
+| bgfx | Renderer backend | pinned upstream commit required | https://github.com/bkaradzic/bgfx | BSD-2-Clause upstream; verify bundled tools separately | Not built in Forge |
+| Box2D | 2D physics | 3.2.0 candidate | https://github.com/erincatto/box2d | Verify exact source LICENSE at lock time | Not built in Forge |
+| Jolt Physics | 3D physics | 5.7.0 candidate | https://github.com/jrouwe/JoltPhysics | MIT upstream; verify exact source package | Not built in Forge |
+| miniaudio | Audio backend | stable upstream revision to be selected | https://github.com/mackron/miniaudio | Public domain / MIT dual license; verify distribution notices | Not built in Forge |
+| SQLite | Local asset index | stable supported release | https://www.sqlite.org/ | Public domain; verify bundled extensions separately | Not built in Forge |
+| CMake | Native build orchestration | supported stable release | https://cmake.org/ | Verify installer/tool distribution notices | Not built in Forge |
+| MSVC Build Tools | Windows C++ compiler | supported Visual Studio 2022+ toolset | https://visualstudio.microsoft.com/downloads/ | Microsoft license terms apply | Not built in Forge |
+
+## 2. Version selection policy
+
+- Prefer maintained stable releases.
+- Pin exact package versions or immutable source commit hashes.
+- Avoid floating branches and unverified binary bundles.
+- Pin shader compiler/tools to the exact bgfx revision they support.
+- Record all transitive dependencies and their licenses.
+- Update dependencies in isolated changes with changelog, build, tests and rollback.
+- Keep source origin, retrieval date, commit/tag, SHA-256, license path and local patch list.
+
+## 3. Required lock record
+
+Every locked dependency must record:
+- package_id;
+- version_or_commit;
+- source_url;
+- retrieval_date_utc;
+- archive_sha256;
+- license_expression;
+- license_file_path;
+- transitive_dependencies;
+- local_patches;
+- supported_platforms;
+- build_options;
+- validation_status;
+- approver/review reference.
+
+## 4. Supply-chain validation
+
+Before accepting a dependency:
+1. Confirm canonical upstream repository/domain.
+2. Confirm release/tag/commit provenance.
+3. Review repository activity and security advisories.
+4. Inspect source archive contents and build scripts.
+5. Verify hashes/signatures when upstream provides them.
+6. Review license and notices, including transitive components.
+7. Build from source or verified official binaries.
+8. Run relevant unit, integration and security tests.
+9. Record the evidence in the dependency lock/review.
+
+No dependency is described as malware-free or safe solely because it is popular or hosted on GitHub.
+
+## 5. Current status
+
+The inventory is a planning document. No third-party source archives or binaries were downloaded or executed as part of this documentation pass. Exact versions and hashes are deliberately not fabricated. The first dependency lock is a deliverable of the build-infrastructure milestone after source review and clean-build validation.
