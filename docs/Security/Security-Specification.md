@@ -18,6 +18,7 @@
 - Editor ↔ Engine Host;
 - Editor/Engine Host ↔ Plugin Host;
 - Editor ↔ Build Worker;
+- Build Worker ↔ Asset Worker;
 - Editor ↔ AI Worker;
 - AI Worker ↔ Editor-side Project Intelligence/Tool Broker;
 - Engine Host ↔ Asset Worker;
