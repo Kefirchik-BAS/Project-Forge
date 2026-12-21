@@ -154,3 +154,12 @@ Stable build diagnostic categories:
 - `build.internal_error`.
 
 Each diagnostic carries a stable code, build/job ID, phase, affected target/tool, diagnostic ID, retryability and relevant log/artifact references. A failed or cancelled stage prevents downstream stages from publishing output. Previous successful artifacts remain intact. Retry begins from a verified cache/stage boundary; a non-idempotent process launch is never blindly repeated after worker disconnect. Disk-full, compiler crash and grant revocation are surfaced as distinct actionable failures.
+
+
+## 15. Security boundary
+
+- Build Worker process execution is limited to host-issued, job-scoped ProcessGrantId capabilities; callers cannot supply arbitrary executable paths or shell command strings.
+- Toolchain executable identity/hash, argv, working directory, environment, input/output roots, quotas and expiry are checked by Platform.Host for every launch.
+- Build/test code is untrusted. Test execution uses a narrower worker profile and cannot inherit Editor/Engine Host credentials, handles or plugin capabilities.
+- Network access is disabled by default; dependency retrieval is delegated to a trusted package service.
+- Artifacts are published only after hash/manifest verification; temporary outputs remain isolated until successful verification.
