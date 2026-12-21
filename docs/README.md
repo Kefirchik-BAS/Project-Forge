@@ -57,6 +57,7 @@
 - [Спецификация Editor Module](Modules/Editor-Specification.md)
 - [Спецификация Engine Host Module](Modules/Engine-Host-Specification.md)
 - [Каталог функций Native ABI](API/Native-ABI-Function-Catalog.md)
+- [Каталог сообщений IPC](API/IPC-Message-Catalog.md)
 
 ## Что означает Draft
 
