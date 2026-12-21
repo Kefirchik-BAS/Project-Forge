@@ -120,6 +120,9 @@
 | AUD-033 | Engine Host был process-level частью TDD/Architecture, но отсутствовал как отдельный process-host module; Editor/Build Worker process dependencies were incomplete in the registry | Исправлено: добавлен `forge.engine.host` passport; Editor → Engine Host/AI/Build/Plugin Host IPC and Project Intelligence in-process dependencies are explicit; Build Worker → Engine Host and Engine Host → Asset Worker/Plugin Host IPC edges are registered |
 | AUD-032 | UX Specification использовалась как единственный паспорт Editor, а Animation/Plugin/Build не имели достаточно явных стабильных error/recovery categories | Исправлено на уровне документации: создан Editor Module Specification; добавлены explicit error/recovery contracts для Animation, Plugin Host and Build Worker. Runtime behavior remains untested |
 
+
+| AUD-044 | Managed Game SDK and Managed Runtime did not fully agree on the primary API decision, advanced system surface and Behaviour callback teardown order | Исправлено на уровне документации: OD-008 approved; Entity/Behaviour is primary, advanced ECS is professional layer over the same ECS; system lifecycle/access declarations and exact Behaviour callback order are now documented in SDK and runtime specs, TDD, module API matrix and owner register. Contract tests remain pending |
+
 ## 5. Дополнительные находки DOC-03 — schema patterns and process roles
 
 | ID | Проблема | Исправление / статус |
