@@ -17,6 +17,8 @@
 - Transaction Manager: применяет изменения.
 - Audit Log: фиксирует действия и результаты.
 
+Authoritative Tool Registry, Policy Engine, Transaction Manager and Audit Log reside on the trusted Editor/Project Intelligence host side. AI Worker and model output are untrusted request sources: they may propose tool calls but cannot grant permissions, open arbitrary project paths or commit file changes directly. Tool requests cross the versioned IPC boundary and are schema-validated and authorized again by the host.
+
 ## 3. Agent roles
 
 Coordinator, Designer, Programmer, Artist, Animator, Level Designer, Audio Designer, QA, Project Organizer. Роли не являются отдельными уровнями доверия: permissions определяются policy пользователя.
