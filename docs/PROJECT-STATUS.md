@@ -97,7 +97,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Сверить Module API Contract Matrix с машинно-читаемым registry: все 22 module IDs совпадают, отсутствуют пропуски/лишние строки.
 - [x] Сверить Native ABI Function Catalog с ABI overview: все 24 экспортируемые функции перечислены в обоих документах.
 - [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
-- [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
+- [ ] Завершить финальный sweep согласованности терминов, API names, ошибок, versioning и lifecycle между документами; устранённые stale-status findings AUD-066/AUD-068 зафиксированы.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [x] Запустить все 152 fixtures через Draft 2020-12 validator: 10/10 schemas, 101/101 refs, format assertions и 152/152 schema-stage outcomes прошли без mismatch (AUD-064).
 - [x] Выполнить одноразовый semantic smoke-check пяти негативных fixtures и текущего registry: все пять нарушений обнаружены; 22 уникальных ID, все dependencies существуют, in-process cycles отсутствуют (AUD-065). Постоянный поддерживаемый validator и CI integration остаются открытыми.
@@ -360,3 +360,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-24 (migration test matrix)
 - Added a Draft 0.1 matrix with 17 migration scenario classes and fixture/release acceptance requirements.
 - No legacy version chain or migration implementation is claimed; executable migration tests remain pending. Audit AUD-067 recorded.
+
+### 2026-12-21 — DOC-25 (IPC validation status reconciliation)
+- Corrected active IPC catalog/protocol and ADR-0012 status statements that still described completed schema-stage validation as pending.
+- Reconciled Engine Host passport review and OD-008 status; OD-001/OD-002 remain deferred owner decisions. Audit AUD-068 recorded.
