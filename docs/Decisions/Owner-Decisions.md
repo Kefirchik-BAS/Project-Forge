@@ -60,7 +60,7 @@
 - Оба уровня используют одну внутреннюю ECS; отдельная объектная runtime-система не создаётся.
 - Archetype/chunk storage остаётся внутренней деталью реализации.
 
-Продуктовое направление выбрано. Query lifetime, callback-scoped SystemContext, scheduling phases and structural command barriers теперь описаны как Draft contracts. Exact public signatures, exception/result conventions, generated XML documentation and compiler/API analyzer validation remain open; the public SDK is not frozen.
+Продуктовое направление выбрано. Query lifetime, callback-scoped SystemContext, scheduling phases and structural command barriers теперь описаны как Draft contracts. Exact public signatures and exception/result conventions remain Draft proposals; compiler/API analyzer validation and contract tests are implementation-stage gates after documentation approval. The public SDK is not frozen and must be frozen before its first stable package.
 
 ## Когда нужно вернуться к решениям
 
