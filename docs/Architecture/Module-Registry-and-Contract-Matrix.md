@@ -7,7 +7,8 @@
 ## 1. Правила реестра
 
 - Stable module IDs не меняются при переименовании каталога или сборочной единицы.
-- Module IDs уникальны во всём registry and use canonical lowercase dot-separated IDs; semantic validator проверяет уникальность, наличие зависимостей, process modes, safe/existing specification paths and cycle-free graph.
+- Module IDs уникальны во всём registry and use canonical lowercase dot-separated IDs; semantic validator проверяет уникальность, наличие зависимостей, process roles and modes, safe/existing specification paths and cycle-free graph.
+- Every module declares `process_role`: `null` for reusable libraries or one of `engine_host`, `editor`, `build_worker`, `asset_worker`, `ai_worker`, `plugin_host` for process-hosted modules. `execution_boundary: worker_process` alone does not distinguish worker identities.
 - Каждая строка описывает архитектурную ответственность, а не обещание реализованной функции.
 - Physical assembly boundaries (CMake targets, .NET assemblies, processes) фиксируются отдельно после build graph review.
 - Все модули обязаны иметь паспорт по Module System Specification.
@@ -61,8 +62,10 @@ Any dependency that points upward against these rules requires an ADR and archit
 ## 3.1 In-process and IPC dependency modes
 
 The machine-readable registry distinguishes dependency mode explicitly:
-- in_process — consumer and provider are loaded into the same process and use a versioned module contract;
-- ipc — consumer and provider are in separate processes and interact only through the versioned IPC contract. A process boundary must never be represented as a direct library link.
+- in_process — provider is a reusable library (`process_role: null`) or consumer and provider share the same non-null `process_role`;
+- ipc — consumer and provider have different non-null `process_role` values and interact only through the versioned IPC contract. A process boundary must never be represented as a direct library link.
+
+A module hosted in a reusable library may be loaded by multiple approved processes; it does not itself own a process role. A process-hosted module has exactly one logical role. Build Worker and Asset Worker are distinct roles even though both use the broad `worker_process` execution boundary.
 
 Baseline cross-process dependencies:
 - Editor ↔ Engine Host: IPC.
@@ -110,3 +113,4 @@ A module split is justified only when it creates a real independent responsibili
 - Editor sub-tools may remain assemblies within one Editor process; they are not automatically plugins.
 - AI provider workers and plugin hosts are process boundaries, not ordinary in-process modules.
 - Final dependency edges and assembly boundaries require review against the complete API matrix before implementation approval.
+- Process-role consistency is checked separately from broad execution-boundary labels; the registry must reject cross-role `in_process` edges and same-role IPC edges unless a future explicitly documented exception is introduced.
