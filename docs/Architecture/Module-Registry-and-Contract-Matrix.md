@@ -37,7 +37,7 @@
 | forge.project.intelligence | Project Intelligence | Code/graph/project analysis, diagnostics and transactional fixes | Project Intelligence Specification | Tools, Commands, Transactions, SDK |
 | forge.ai | AI Studio | Providers, routing, agents, context and permission-controlled tools | AI Agent Protocol | Project Intelligence, Tools, IPC, SDK |
 | forge.plugin.host | Plugin Host | Isolated plugin lifecycle, permissions, package validation and IPC | Plugin SDK Specification | IPC, Security, SDK |
-| forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Platform.Host, Resources, Scripting, Serialization |
+| forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Platform.Host, Asset Pipeline (IPC), Resources (IPC), Scripting (IPC), Serialization |
 | forge.serialization | Serialization | Versioned encodings, schema validation, migration, atomic persistence and recovery | Serialization and Migration Specification | Core, Platform.Contracts |
 
 ## 3. Dependency direction
