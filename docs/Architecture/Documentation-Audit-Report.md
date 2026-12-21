@@ -215,3 +215,8 @@ The SDK described disposable query scopes and callback-scoped SystemContext but 
 ### AUD-058 — structural command-buffer visibility and reserved entity handles
 
 Clarified the Managed SDK/ECS barrier semantics: command buffers commit atomically at the end of the current system phase before the next phase starts; queued changes are invisible to other systems in the same phase. EntityCommandBuffer.CreateEntity returns a reserved handle that becomes live only after successful commit; failed batches invalidate reserved handles and emit diagnostics. SystemContext now specifies monotonic frame index, zero-based fixed-step index and phase-appropriate delta time. This is a Draft behavior contract; scheduler/command-buffer tests remain pending.
+
+
+### AUD-059 — Owner Decision OD-008 status synchronization
+
+Updated OD-008 to reflect the current documentation: query lifetime, callback-scoped SystemContext, scheduler phases and structural command barriers are now explicitly described as Draft contracts. Exact public signatures, exception/result conventions, generated XML documentation and compiler/API analyzer validation remain open; the product direction remains approved and the SDK is not frozen. No new owner decision was made.
