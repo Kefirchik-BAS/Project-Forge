@@ -101,3 +101,9 @@
 - Added 62 result-schema fixtures covering all 31 IPC commands (positive minimal case plus missing-required-field negative case).
 - Fixture manifest now contains 150 unique cases: 94 schema-pass, 51 schema-fail, 5 semantic-fail.
 - A lightweight structural smoke-check of the 62 new result fixtures matched expected outcomes. Authoritative Draft 2020-12 validation of all 150 cases remains pending.
+
+
+### DOC-07 — platform sandbox requirements
+- Added a platform-specific sandbox requirements matrix for third-party plugin workers and untrusted build/test workers.
+- Windows 11 is the first target; Linux/macOS controls are future release gates. Effective security profile and fail-closed behavior are specified.
+- Updated Security and Plugin SDK specifications. No OS sandbox implementation or runtime verification is claimed; audit AUD-051 recorded.
