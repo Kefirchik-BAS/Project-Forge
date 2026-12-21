@@ -5,6 +5,7 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Добавлен `forge.engine.host` как отдельный process-host module с lifecycle, module composition, IPC sessions, runtime modes and crash recovery; Editor/Build/Asset Worker dependencies made explicit.
 - Добавлена отдельная Editor Module Specification; UX Specification теперь описывает UX-политику, а Editor passport — process lifecycle, ownership, command/transaction model, Build Supervisor, security and acceptance.
 - Добавлены стабильные error/recovery contracts для Animation, Plugin Host и Build Worker.
 - Исправлено лишнее экранирование regex в Module Registry JSON Schema; canonical module ID/SemVer smoke checks passed.
@@ -13,7 +14,7 @@
 - Расширен TDD 1.2 и добавлены спецификации Native ABI и IPC.
 - Добавлены отдельные спецификации Platform, Resource Management, Animation, Serialization and Migration.
 - Добавлена спецификация модульной системы, реестр модулей и матрица контрактов.
-- Опубликован machine-readable registry для 21 модуля и JSON Schema его структуры.
+- Опубликован machine-readable registry для 22 модулей и JSON Schema его структуры.
 - Зафиксированы in-process и IPC dependency modes, module lifecycle, ownership, failure isolation and versioning.
 - Разделены Platform.Contracts и Platform.Host; Asset Pipeline использует Resource Manager по IPC; AI и Build cross-process edges помечены явно.
 - Устранены потенциальные циклы Core/Platform и Asset Pipeline/Resource Management на уровне архитектурных контрактов.
@@ -35,7 +36,7 @@
 - Added AI Tool Catalog and separate Execute tier for build/test; Build Worker process launches now require host-issued toolchain or hash-bound job-artifact grants.
 - ProcessGrantId issuer explicitly assigned to Editor-side Build Supervisor; grants are sent over authenticated IPC and cannot be minted/broadened by workers or AI.
 - Build Worker → Asset Worker IPC dependency added; asset cook now runs after Engine Host's headless Resource Manager is available.
-- Added a logical Module API Contract Matrix covering all 21 modules, their public surfaces, primary operations and state ownership; exact signatures remain unfrozen.
+- Added a logical Module API Contract Matrix covering all 22 modules, their public surfaces, primary operations and state ownership; exact signatures remain unfrozen.
 - Added Managed Game SDK Draft 0.1 with Entity/Behaviour facade proposal; OD-008 records the owner choice between beginner-friendly facade and direct ECS-first API.
 - Added a dedicated Scene Module Specification and separated runtime scene behavior/ownership from serialized scene/project data formats.
 - Clarified persistent EntityId vs runtime handle, typed query lifetime, component operation semantics and animation service/controller separation.
