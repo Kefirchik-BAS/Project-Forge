@@ -34,7 +34,7 @@ Editor does not own:
 - Engine Host, Build Worker, Asset Worker, AI Worker and Plugin Host are separate process roles.
 - Editor communicates with those processes through versioned IPC contracts.
 - Editor may host trusted first-party editor services in-process only when they are registered as modules with the same `process_role: editor`.
-- Project Intelligence is a separate logical module; its process placement and exact dependency contract must remain consistent with the module registry.
+- Project Intelligence is a separate logical module hosted in the same `editor` process role and declared as an `in_process` dependency of Editor.
 - Editor UI must not link to private Engine Host implementation or backend SDK internals.
 
 ## 4. Dependencies and external contracts
