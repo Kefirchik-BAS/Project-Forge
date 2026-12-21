@@ -143,6 +143,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- Создан IPC Message Catalog Draft 0.1.0: canonical session/request/response/operation/transfer message taxonomy and initial command namespace. `sender_id` связан с `process_role:process_instance_uuid` и проверяется через trusted launch descriptor; schema and fixtures updated, `unsupported_message` added.
 - Создан `docs/API/Native-ABI-Function-Catalog.md`: proposed exported signatures, fixed numeric ForgeResult values, structs, operation polling/cancellation, buffer ownership and per-function thread/concurrency baseline. Native Core and Native ABI post-shutdown allowlists синхронизированы; каталог остаётся Draft до ABI review.
 - Headless Engine Host launch для build/test теперь явно привязан к verified runtime manifest и ProcessGrantId от Editor-side Build Supervisor; Build Worker не может подменить executable path или расширить grant.
 - Согласованы Native Core и Native ABI: thread affinity (`AnyThread`/`EngineThread`/`SimulationThread`/`RenderThread`) отделена от concurrency guarantees (`ThreadSafe`/`SerializedByEngine`/`WorldLocked`).
