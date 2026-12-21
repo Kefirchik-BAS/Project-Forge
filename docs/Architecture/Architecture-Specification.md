@@ -44,7 +44,7 @@
 Содержит agent orchestration и provider adapters для локальных/облачных моделей. Получает минимальный разрешённый контекст и отправляет typed tool requests в Editor-side Project Intelligence/Tool Broker по IPC. Не имеет прямого доступа к проектной файловой системе и не владеет permission/transaction authority.
 
 ### 2.6 Forge Asset Worker
-Выполняет импорт и обработку исходных assets в отдельном ограниченном процессе. Читает данные через scoped Platform.Host filesystem capability или session-scoped transfer IDs; готовые outputs регистрирует в Resource Manager через IPC. Не принимает произвольные пути от удалённого peer.
+Выполняет импорт и обработку исходных assets в отдельном ограниченном процессе. Engine Host диспетчеризует jobs, полученные от Editor; Worker читает данные через scoped Platform.Host filesystem capability или session-scoped transfer IDs; готовые outputs регистрирует в Resource Manager через IPC. Не принимает произвольные пути от удалённого peer.
 
 ## 3. Модульная карта
 
