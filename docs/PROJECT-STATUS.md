@@ -98,7 +98,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
-- [ ] Запустить все 150 schema/semantic fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
+- [ ] Запустить все 152 schema/semantic fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
 - [ ] Запустить module registry semantic validator для canonical IDs, safe paths, uniqueness, dependency existence, process_role/mode consistency and DAG.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
