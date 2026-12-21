@@ -162,3 +162,8 @@ Security:
 - Shader/resource sizes and GPU allocations are bounded and validated.
 - Backend handles remain opaque; user scripts cannot issue raw GPU commands.
 - Device loss and malformed resource data enter controlled recovery paths.
+
+
+## 16. Error and recovery model
+
+Stable renderer diagnostic categories include backend unavailable, device creation failed, surface lost, device lost, unsupported capability, shader artifact invalid, resource upload failed, GPU budget exceeded and frame submission failed. Recoverable surface/device loss triggers bounded recreation and resource rehydration from validated CPU-side descriptors; non-recoverable device failure transitions the renderer to Failed and reports affected resources. A failed resource creation never publishes a partially initialized handle. The last valid frame may be retained only as a presentation fallback, not as evidence that rendering remains operational.
