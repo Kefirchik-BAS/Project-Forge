@@ -307,3 +307,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-17 (OD-008 status reconciliation)
 - Updated Owner Decisions Register to distinguish the approved Entity/Behaviour product direction from Draft technical contracts now documented for query lifetime, SystemContext, scheduling and command barriers.
 - Exact public signatures, error/result conventions and compiler/API analyzer validation remain open. Audit AUD-059 recorded.
+
+
+### 2026-12-21 — DOC-18 (final schema and IPC mapping recheck)
+- Rechecked all 10 JSON Schema files: 10 unique IDs, 101 resolvable local/relative references; all 152 fixture IDs and schema pointers resolve.
+- Rechecked module registry: 22 unique module IDs, 21 unique specification paths, zero missing specification files.
+- Rechecked IPC command mapping: 31/31 argument schemas and 31/31 result schemas mapped (62 catalog rows), zero mismatches. Audits AUD-060 and AUD-061 recorded. Full Draft 2020-12 validation and runtime tests remain pending.
