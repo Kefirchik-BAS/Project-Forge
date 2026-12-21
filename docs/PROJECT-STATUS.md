@@ -52,7 +52,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Создать реестр модулей и матрицу контрактов.
 - [x] Добавить отдельные Platform, Resource Management, Animation и Serialization specifications.
 - [x] Добавить явные lifecycle/ownership/performance/error/test addenda для модулей.
-- [x] Опубликовать machine-readable registry 21 модуля и JSON Schema.
+- [x] Опубликовать machine-readable registry 22 модулей и JSON Schema.
 - [x] Выполнить одноразовую статическую проверку: уникальность ID, разрешение внутренних dependencies, корректность execution modes, отсутствие cross-boundary in-process edges и cycles.
 - [x] Проверить существование всех 20 уникальных specification paths из module registry.
 - [x] Найти и устранить две потенциальные dependency cycles в архитектурных документах.
@@ -72,7 +72,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Назначить Editor-side Build Supervisor единственным issuer для ProcessGrantId; worker/AI/model не могут выпускать или расширять grants.
 - [x] Уточнить Native ABI UUID representation, component input byte length, SaveScene path restrictions and world update/step semantics.
 - [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
-- [x] Создать логическую Module API Contract Matrix для всех 21 модулей с публичными поверхностями, операциями и ownership; exact signatures остаются открытыми.
+- [x] Создать логическую Module API Contract Matrix для всех 22 модулей с публичными поверхностями, операциями и ownership; exact signatures остаются открытыми.
 - [x] Создать отдельную Scene Module Specification; Scene Data Formats больше не используются как единственный паспорт Scene module.
 - [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
@@ -143,7 +143,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
-- Повторная одноразовая semantic validation после добавления process_role: 21 modules, 21 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; 20 unique module specification paths.
+- Добавлен `forge.engine.host` как самостоятельный process-host module; Editor и Build Worker получили явные IPC dependencies на Engine Host, Editor — на Project Intelligence (in-process), AI Worker, Build Worker и Plugin Host (IPC). Engine Host также координирует Asset Worker по IPC.
+- Module registry/API matrix теперь содержат 22 модуля и 21 уникальный module specification path; process-role semantic validation повторно выполнена после добавления Engine Host.
+- Повторная одноразовая semantic validation после добавления process_role: 22 modules, 22 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; 21 unique module specification paths.
 - Все 7 JSON Schema файлов корректно разбираются как JSON и декларируют Draft 2020-12; `$id` уникальны; 11 локальных/относительных `$ref` разрешаются; fixture manifest содержит 19 уникальных cases: 7 schema-pass, 7 schema-fail, 5 semantic-fail. Полный JSON Schema engine execution остаётся Not Run.
 
 ### 2026-12-21 — DOC-03 (continued: module passport completion)
