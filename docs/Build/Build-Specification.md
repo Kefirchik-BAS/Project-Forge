@@ -127,3 +127,26 @@ Build performance is measured by configure, compile, link, asset cook and packag
 Build states: Created → Validating → ResolvingDependencies → CookingAssets → Compiling → Linking → Packaging → Verifying → Published. Failure/cancellation stops downstream stages, terminates owned worker tasks and preserves the previous published artifact. Intermediate directories are cleaned according to retention policy. A build can be resumed only from verified cache entries; partial outputs are never treated as release artifacts.
 
 Acceptance extension: cancellation in every stage, compiler crash, disk-full condition, stale cache, reproducibility check and preservation of previous successful package.
+
+
+## 14. Error model and recovery
+
+Stable build diagnostic categories:
+- `build.configuration_invalid`;
+- `build.toolchain_missing`;
+- `build.dependency_resolution_failed`;
+- `build.grant_denied`;
+- `build.process_launch_failed`;
+- `build.compile_failed`;
+- `build.link_failed`;
+- `build.asset_cook_failed`;
+- `build.package_failed`;
+- `build.verification_failed`;
+- `build.timeout`;
+- `build.cancelled`;
+- `build.resource_exhausted`;
+- `build.worker_lost`;
+- `build.cache_invalid`;
+- `build.internal_error`.
+
+Each diagnostic carries a stable code, build/job ID, phase, affected target/tool, diagnostic ID, retryability and relevant log/artifact references. A failed or cancelled stage prevents downstream stages from publishing output. Previous successful artifacts remain intact. Retry begins from a verified cache/stage boundary; a non-idempotent process launch is never blindly repeated after worker disconnect. Disk-full, compiler crash and grant revocation are surfaced as distinct actionable failures.
