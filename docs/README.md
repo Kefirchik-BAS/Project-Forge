@@ -7,6 +7,9 @@
 | TDD 1.2 | Draft / baseline | Общая архитектура, системные границы, технические решения и план |
 | ADR register | Initial | Реестр принятых архитектурных решений |
 | Architecture Specification | Draft 1.0 | Процессы, границы модулей, IPC, запуск и отказоустойчивость |
+| Module System Specification | Draft 1.0 | Границы модулей, зависимости, lifecycle, ownership и совместимость |
+| Development Workflow Standard | Draft 1.0 | Комментарии функций, Definition of Done, work log и правила изменений |
+| Project Status | Active | Готовое, текущая работа, планы, блокеры и история работ |
 | Native ABI Specification | Draft 1.0 | C ABI types, handles, errors, ownership and thread affinity |
 | IPC Protocol Specification | Draft 1.0 | Handshake, envelopes, errors, cancellation and binary transfer |
 | Native Core Specification | Draft 1.0 | Жизненный цикл, память, потоки, события, C ABI |
@@ -31,6 +34,12 @@
 | Build Specification | Draft 1.0 | Компиляторы, профили сборки, упаковка и релизы |
 | Dependency Inventory | Initial | Кандидаты зависимостей, лицензии, происхождение и lock policy |
 | Owner Decisions Register | Open | Только продуктовые решения, требующие владельца проекта |
+
+## Управление проектом
+
+- [Текущий статус проекта](PROJECT-STATUS.md)
+- [Модульная система](Architecture/Module-System-Specification.md)
+- [Стандарт разработки и документирования функций](Development/Development-Workflow-and-Code-Documentation-Standard.md)
 
 ## Что означает Draft
 
