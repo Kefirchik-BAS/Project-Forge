@@ -2102,7 +2102,7 @@
         "registry_version": "1.0.0",
         "modules": [
           {
-            "module_id": "forge.unsafe-path",
+            "module_id": "forge.unsafepath",
             "display_name": "Unsafe Path",
             "contract_version": "1.0.0",
             "status": "draft",
