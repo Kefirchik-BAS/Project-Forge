@@ -17,8 +17,10 @@
 
 - Editor ↔ Engine Host;
 - Editor ↔ Plugin Host;
-- Editor ↔ AI Provider Worker;
-- Project files ↔ importers;
+- Editor ↔ AI Worker;
+- AI Worker ↔ Editor-side Project Intelligence/Tool Broker;
+- Asset Worker ↔ Platform.Host scoped filesystem / Engine Host Resource Manager;
+- Project files ↔ Asset Worker/importers;
 - user project ↔ external packages;
 - local provider ↔ cloud provider.
 
