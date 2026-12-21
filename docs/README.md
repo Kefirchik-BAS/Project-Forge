@@ -48,6 +48,7 @@
 | UX Specification | Draft 1.0 | Режимы интерфейса, рабочие пространства, доступность |
 | Editor Module Specification | Draft 0.1.0 | Editor process lifecycle, state ownership, commands, Build Supervisor, diagnostics and acceptance |
 | Testing Specification | Draft 1.0 | Автоматические и ручные проверки, регрессии |
+| Test Strategy and Conventions | Baseline | Test layers, directory conventions, deterministic test rules and CI gates |
 | Security Specification | Draft 1.0 | Модель угроз, sandbox, права, секреты, аудит |
 | Platform Sandbox Matrix | Draft | Platform-specific sandbox requirements and release gates; not yet implemented |
 | Build Specification | Draft 1.0 | Компиляторы, профили сборки, упаковка и релизы |
@@ -121,6 +122,7 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 ## M1 implementation
 
 - [M1 build infrastructure implementation log](Build/M1-Build-Infrastructure-Implementation.md)
+- [Test strategy and conventions](../tests/README.md)
 - [Build manifest schema](Build/schemas/build-manifest.schema.json)
 - [CI validation toolchain provenance](Build/Validation-Toolchain-Provenance.md)
 - [Third-party dependency manifest](../third_party/manifest.json)
