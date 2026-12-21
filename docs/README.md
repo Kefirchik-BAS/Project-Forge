@@ -76,7 +76,7 @@
 JSON Schema Draft 2020-12 распределены по каталогам согласно владельцу контракта:
 
 - `docs/DataFormats/schemas/`: `forgeproj.schema.json`, `forgeScene.schema.json`, `forgePrefab.schema.json`, `forgeGraph.schema.json`.
-- `docs/API/schemas/`: `ipc-envelope.schema.json`, `ipc-error.schema.json`.
+- `docs/API/schemas/`: `ipc-envelope.schema.json`, `ipc-error.schema.json`, `ipc-message-payloads.schema.json`, `ipc-command-arguments.schema.json`, `ipc-command-results.schema.json`.
 - `docs/Architecture/schemas/`: `module-registry.schema.json`.
 
 Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Positive/negative fixtures опубликованы; полная проверка совместимым Draft 2020-12 validator остаётся отдельной задачей.
