@@ -174,7 +174,7 @@
         }
       ],
       "external_contracts": [],
-      "specification": "docs/DataFormats/Scene-and-Project-Formats.md",
+      "specification": "docs/Modules/Scene-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
       ]
