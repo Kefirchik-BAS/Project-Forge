@@ -94,16 +94,16 @@
 - Прототипировать hostfxr lifecycle, native viewport embedding, bgfx/shader toolchain и physics task scheduling после согласования документации.
 - Зафиксировать точные upstream commit hashes и dependency lock после clean-build проверки; сейчас опубликованы candidate versions и review policy.
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
-- Закрыть OD-008 до заморозки публичного C# SDK; OD-001/OD-002 — до публичного релиза/коммерческого объявления.
+- OD-008 принят владельцем; сохранить его как baseline при последующем API freeze. OD-001/OD-002 остаются owner decisions до первого публичного релиза/внешнего вклада и коммерческого объявления соответственно.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
 - Детализировать exact signatures, parameter/result schemas and error contracts для каждого модуля; текущая Module API Matrix намеренно фиксирует только logical surface.
 - Проверить OS-level enforcement и child-process containment для Execute/test.run; текущие ProcessGrantId and Build Supervisor policy — contract, not proof of sandbox.
-- Выполнить полноценную Draft 2020-12 schema validation со всеми 88 fixtures; JSON syntax, Draft declarations, unique `$id` and local `$ref` target resolution уже проверены статически, но schema engine ещё не запускалась.
+- Authoritative Draft 2020-12 validation завершена: 10 schemas pass metaschema, 101 references resolve, 152/152 schema-stage fixture expectations match. Не дублировать этот пункт как открытый; maintained semantic validator и migration execution tests остаются отдельными задачами.
 - Запустить semantic module-registry checks на canonical IDs, safe specification paths, unique IDs, dependency existence and DAG.
 - На этапе ABI prototype подтвердить buffer token generation/release, thread-local error context, UUID layout, path enforcement and shutdown cleanup tests; документ не заменяет ABI layout/runtime tests.
 - На этапе process integration проверить реальные IPC ACL/peer authentication, Asset Worker crash isolation и host-side AI Tool Broker enforcement; документационная карта не доказывает runtime isolation.
 - Проверить реализацию и enforceability IProcessService/Build Worker restrictions в prototype; документационный контракт сам по себе не доказывает OS-level enforcement.
-- Machine-readable registry проверен одноразовым статическим анализом: 21 уникальный module ID, все внутренние зависимости разрешаются, execution modes заданы, отсутствуют недопустимые in-process cross-boundary edges и dependency cycles. Все 20 уникальных specification paths существуют. Постоянный validator в CI ещё не создан.
+- Machine-readable registry: 22 уникальных module ID, 21 уникальный specification path, все paths существуют; отсутствуют missing dependencies, invalid process-boundary edges и in-process cycles. Registry прошёл Draft 2020-12 schema validation; пять семантических инвариантов проверены отдельным временным smoke-check. Постоянный semantic validator/CI integration ещё не создан.
 
 
 
