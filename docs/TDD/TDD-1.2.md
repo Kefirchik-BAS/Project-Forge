@@ -1160,6 +1160,10 @@ A milestone is complete only when all apply:
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
 
+### 1.2.25 — Native ABI function catalog draft
+- Добавлен Native ABI Function Catalog Draft 0.1.0: exact proposed C declarations, numeric ForgeResult values, public structs, operation polling/cancellation, buffer ownership and thread/concurrency semantics.
+- Native Core and Native ABI post-shutdown allowlist синхронизированы; generated header, ABI layout tests and contract freeze remain behind the TDD approval gate.
+
 ### 1.2.24 — explicit Engine Host process module
 - Добавлен `forge.engine.host` как process-host module: lifecycle, module composition, IPC sessions, runtime modes and crash recovery.
 - Editor теперь явно зависит от Project Intelligence in-process и Engine Host/AI/Build/Plugin Host по IPC; Build Worker явно зависит от Engine Host для headless build-service sessions.
