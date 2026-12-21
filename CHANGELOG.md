@@ -151,3 +151,8 @@
 ### DOC-16 — TDD SDK contract synchronization
 - Synchronized TDD ECS baseline with Managed Game SDK/ECS query lifetime and structural command-buffer contracts.
 - Added TDD history entries for stack-only query/context types and end-of-phase command semantics.
+
+
+### DOC-17 — OD-008 status reconciliation
+- Synchronized owner decision register with the latest Managed Game SDK/ECS contracts; the product direction remains approved, while exact signatures and validation remain Draft.
+- Audit AUD-059 recorded; no new owner decision was made.
