@@ -172,3 +172,9 @@
 ### DOC-20 — approval gate sequencing
 - Clarified documentation approval prerequisites separately from post-approval compiler/API analyzer, contract tests, API freeze, dependency lock and clean-build gates.
 - No implementation was started or authorized; explicit owner approval remains required. Audit AUD-063 recorded.
+
+
+### DOC-21 — authoritative JSON Schema validation
+- Validated all 10 Draft 2020-12 schemas; resolved all 101 references.
+- Executed all 152 fixture schema-stage expectations with zero mismatches (95 positive, 52 negative, 5 semantic fixtures pass schema gate).
+- Semantic-rule execution and migration/runtime tests remain pending. Audit AUD-064 recorded.
