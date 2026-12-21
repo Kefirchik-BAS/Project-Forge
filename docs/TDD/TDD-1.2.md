@@ -1202,6 +1202,12 @@ A milestone is complete only when all apply:
 - Создан отдельный Editor Module Specification; добавлены explicit error/recovery contracts для Animation, Plugin Host and Build Worker.
 - Повторная static semantic validation: 21 unique modules, 20 unique specification paths, no missing dependencies, invalid dependency modes or cycles. Full JSON Schema engine validation remains pending.
 
+### 1.2.21 — approved C# Game SDK direction
+- Owner decision OD-008 approved: Entity/Behaviour is the primary C# Game SDK facade; advanced ECS is a professional API layer over the same ECS.
+- Managed Game SDK Draft 0.2 adds system lifecycle, read/write access declarations, callback-scoped SystemContext, query lifetime and deferred structural-change rules.
+- Managed Runtime callback ordering is aligned with the SDK; module API matrix and audit report updated.
+- Public signatures remain draft until technical review and contract tests; implementation remains blocked by the separate documentation approval gate.
+
 ### 1.2.20 — module API surface and ownership matrix
 - Добавлена единая логическая API/ownership matrix для всех 21 модулей.
 - Зафиксировано различие logical surface и frozen signatures; exact declarations, parameter/result schemas and API version freeze остаются отдельными contract tasks.
