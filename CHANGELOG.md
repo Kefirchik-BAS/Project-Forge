@@ -4,6 +4,13 @@
 
 ## [Unreleased] — 2026-12-21
 
+### M2 — first Native Core and Platform slice
+- Added OS-independent Platform.Contracts monotonic clock interface and Platform.Host system monotonic clock implementation.
+- Added Native Core typed Error/Result primitives, canonical UUID parse/format, bounded thread-safe structured logger and lifecycle manager with reverse-order rollback.
+- Added dependency-free Core and Platform unit tests registered through CTest.
+- Windows CI run #210 passed all three CTest targets (native build smoke, Core unit suite and Platform clock unit test), along with existing schema/semantic validation, managed build smoke and build-manifest/artifact hash verification.
+- This is the first tested engine-core slice only. Jobs, event bus, allocators, transactions, filesystem, ECS, renderer, Engine Host, Editor and gameplay remain unimplemented.
+
 ### M1 — build infrastructure and CI
 - Added reproducible Windows x64 bootstrap build using CMake, MSVC 2022 and .NET 10, with PowerShell prerequisite diagnostics and safe generated-output cleanup.
 - Added maintained offline Draft 2020-12 schema, semantic, module-registry and third-party dependency validation; Python CI packages are exact-version and SHA-256 locked.
