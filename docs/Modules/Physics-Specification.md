@@ -69,7 +69,8 @@ Ragdoll, vehicle dynamics и advanced constraints доступны через ca
 - Fixed timestep, initial default 1/60 s.
 - Maximum catch-up steps configurable.
 - Interpolation is render-only and does not modify authoritative physics state.
-- Physics step occurs in deterministic phase relative to ECS.
+- For each fixed tick, ECS `FixedUpdate` systems run first; Physics then synchronizes ECS body commands into the backend, executes exactly one backend fixed step, and publishes post-step transforms/contact events before ECS `PhysicsSync` systems run.
+- `PhysicsSync` is a post-step ECS phase; it does not execute the physics solver. The order is identical for Editor Preview and standalone runtime.
 - Backend callbacks enqueue events; they do not mutate ECS structure during solver execution.
 
 ## 8. Collision filtering
