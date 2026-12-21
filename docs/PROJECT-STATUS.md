@@ -98,8 +98,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
-- [ ] Запустить все 152 schema/semantic fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
-- [ ] Запустить module registry semantic validator для canonical IDs, safe paths, uniqueness, dependency existence, process_role/mode consistency and DAG.
+- [x] Запустить все 152 fixtures через Draft 2020-12 validator: 10/10 schemas, 101/101 refs, format assertions и 152/152 schema-stage outcomes прошли без mismatch (AUD-064).
+- [x] Выполнить одноразовый semantic smoke-check пяти негативных fixtures и текущего registry: все пять нарушений обнаружены; 22 уникальных ID, все dependencies существуют, in-process cycles отсутствуют (AUD-065). Постоянный поддерживаемый validator и CI integration остаются открытыми.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
 
@@ -108,7 +108,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Baseline review pass completed: 21 unique module specifications reviewed; 22/22 registry/matrix rows match; Native ABI 24/24 functions represented; IPC 31/31 argument + 31/31 result schemas mapped; SDK/ECS/Physics scheduler and process/security boundaries aligned. Remaining exact API signature freeze is tracked in DOC-05. |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Draft 2020-12 schema-stage validation complete: 10/10 schemas valid, 101/101 refs resolve, 152/152 expected schema-stage outcomes match. Five semantic-negative fixtures also pass an independent invariant smoke-check; actual registry has 22 unique IDs, no missing dependencies and no in-process cycles. A maintained semantic validator and migration test suite remain pending. |
+| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative schema-stage validation and one-off semantic smoke-check complete (AUD-064/065). Remaining: maintained semantic validator/CI integration and executable migration compatibility/upgrade tests. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
 | DOC-06 | Final TDD 1.2 approval package | P0 | Documentation baseline and authoritative schema-stage validation complete; awaiting explicit owner review/approval. Implementation remains blocked until approval. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
@@ -323,7 +323,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-20 (approval gate sequencing)
 - Removed the circular requirement that code-based contract tests and clean integration builds must pass before any code may begin.
 - Clarified pre-approval documentation requirements versus post-approval implementation validation and per-module API freeze.
-- DOC-05 logical API documentation baseline is complete; DOC-04 authoritative schema validation and DOC-06 owner approval remain open. Audit AUD-063 recorded.
+- DOC-05 logical API documentation baseline is complete; DOC-04 schema-stage validation is complete; maintained semantic/migration tooling remains open. DOC-06 owner approval remains open. Audit AUD-063 recorded.
 
 
 ### 2026-12-21 — DOC-21 (authoritative JSON Schema validation)
