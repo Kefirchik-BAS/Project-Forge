@@ -336,3 +336,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Independently checked all five semantic-negative fixture invariants: uint64 overflow, dangling graph entry, duplicate module ID, missing dependency and dependency cycle; all five invalid cases were detected.
 - Checked actual module registry: 22 unique IDs, zero missing dependencies, zero in-process cycles.
 - This was a temporary audit script, not a maintained semantic validator or migration test suite. Audit AUD-065 recorded.
+
+### 2026-12-21 — DOC-23 (validation status reconciliation)
+- Corrected active Testing Specification and documentation-index statements that still described authoritative schema validation as pending.
+- Remaining DOC-04 work is maintained semantic-validation tooling/CI plus migration compatibility, upgrade and recovery tests. Historical audit records were preserved. Audit AUD-066 recorded.
