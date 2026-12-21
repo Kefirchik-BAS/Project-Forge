@@ -92,6 +92,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Зафиксировать устранение DOC-03 finding AUD-044: primary SDK direction, advanced ECS system lifecycle/access declarations and Behaviour teardown semantics aligned across documents.
 - [x] Согласовать IPC Protocol schema inventory с фактически опубликованными common payload и command argument schemas; убрать устаревшее утверждение, что common message payload schemas ещё предстоит создать.
 - [x] Согласовать Native ABI overview с точными сигнатурами Function Catalog: diagnostic UUID, update result, async scene operations, nullable entity UUID и component buffer sizing.
+- [x] Повторно проверить все 9 schema files: 9 unique $id, 66 local/relative $ref resolve; fixture manifest contains 88 unique IDs, all schema paths and schema_ref fragments resolve.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Запустить 88 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
@@ -235,3 +236,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-03 (Native ABI signature reconciliation)
 - Aligned Native ABI Specification overview with Function Catalog ABI 1.0 for diagnostic UUID output, ForgeUpdateResult, asynchronous scene operation IDs, nullable entity UUID input and explicit component buffer sizes.
 - Function Catalog remains the proposed exact-signature inventory; no header/code generated and no ABI tests claimed. Audit finding AUD-046 recorded.
+
+### 2026-12-21 — DOC-04 (schema reference and fixture integrity recheck)
+- Read all 9 JSON Schema files from the repository and confirmed valid JSON parsing, 9 unique $id values and 66 resolvable local/relative $ref targets.
+- Re-read fixture manifest: 88 unique fixture IDs; 63 schema-pass, 20 schema-fail and 5 semantic-fail expectations; every fixture schema path and schema_ref fragment resolves.
+- This confirms file/reference/manifest integrity only. No authoritative JSON Schema Draft 2020-12 validator was executed, and fixture pass/fail behavior is not certified by a schema engine.
