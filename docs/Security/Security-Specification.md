@@ -1,0 +1,101 @@
+# Security Specification
+
+**Статус:** Draft 1.0
+
+## 1. Цель и модель угроз
+
+Защищаются:
+- исходные файлы и данные проекта;
+- локальные credentials/API keys;
+- пользовательская ОС и файлы вне проекта;
+- редактор и Engine Host;
+- integrity установленных пакетов и зависимостей.
+
+Учитываются угрозы: вредоносный плагин, недоверенный игровой скрипт, prompt injection из импортированного контента, archive traversal, повреждённый asset, скомпрометированная зависимость, утечка секретов, некорректная AI операция, IPC spoofing в локальной сессии.
+
+## 2. Trust boundaries
+
+- Editor ↔ Engine Host;
+- Editor ↔ Plugin Host;
+- Editor ↔ AI Provider Worker;
+- Project files ↔ importers;
+- user project ↔ external packages;
+- local provider ↔ cloud provider.
+
+Каждая граница требует валидации входов и проверки прав.
+
+## 3. Default deny
+
+- Plugin network/file/process access off by default.
+- AI destructive operations require confirmation.
+- Cloud context includes only approved files.
+- Project paths are canonicalized and constrained to project root unless explicit external access is granted.
+- Imported documents and assets are data, never trusted instructions.
+- Unknown package origins are displayed and require user decision.
+
+## 4. Secrets
+
+- API keys stored in OS secure storage.
+- Keys are not written to project files, logs, crash reports or prompts.
+- Redaction is applied before logs are persisted.
+- Credentials are scoped per provider and can be revoked.
+
+## 5. Plugin isolation
+
+Process separation is mandatory for third-party plugins. OS sandboxing is applied where available. If sandboxing is unavailable, product must disclose the reduced isolation level and ask for trust confirmation. Do not claim process isolation alone is a complete sandbox.
+
+## 6. Archive/import safety
+
+- block path traversal and absolute paths;
+- enforce decompressed size and file count limits;
+- reject suspicious symlink/hardlink escapes;
+- parse untrusted files in bounded workers;
+- no automatic download of external references;
+- validate MIME/content rather than trusting extension.
+
+## 7. AI safety
+
+- Prompt text cannot grant permissions.
+- Tool schemas are validated.
+- Tool authorization occurs outside the model.
+- AI changes are previewed and transactional.
+- AI cannot execute arbitrary shell commands by default.
+- Context excludes secret paths and configured exclusions.
+- Cloud transfer requires explicit provider configuration and transparent disclosure.
+
+## 8. IPC
+
+- local endpoint permissions/ACL;
+- session token or equivalent handshake secret;
+- protocol and payload validation;
+- bounded message sizes and queues;
+- request replay/idempotency checks;
+- no unauthenticated arbitrary local pipe commands.
+
+## 9. Backups and recovery
+
+- atomic save where supported;
+- journal for multi-file transactions;
+- backup before migrations and destructive operations;
+- configurable retention;
+- recovery scan on startup;
+- never delete the only known-good copy before successful verification.
+
+## 10. Privacy
+
+- telemetry disabled by default;
+- crash upload requires consent;
+- diagnostics avoid user content by default;
+- clear controls for local-only AI mode;
+- user can clear local AI context/cache with explanation of what is deleted.
+
+## 11. Acceptance
+
+- denied permission blocks action host-side;
+- plugin cannot read external path without capability;
+- malformed archive traversal is blocked;
+- secret redaction test passes;
+- cloud context exclusion test passes;
+- IPC session rejects unauthenticated client;
+- interrupted transaction recovers without data loss;
+- crash report is not uploaded without consent.
