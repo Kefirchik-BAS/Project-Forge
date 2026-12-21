@@ -33,6 +33,7 @@
 - Добавлены machine-readable JSON Schema Draft 2020-12 для project, scene, prefab, visual graph и IPC envelope/error. Все опубликованные schema files успешно разобраны как JSON; это пока не заменяет полную schema-validation suite.
 - IPC sequence представлен десятичной строкой, чтобы не терять точность 64-bit значения в JSON; принимающий код обязан проверить диапазон uint64.
 - Зафиксированы отдельные Audio, Input и In-Game UI specifications.
+- Опубликованы machine-readable module registry и JSON Schema; одноразовая статическая проверка подтвердила 21 уникальный module ID, отсутствие отсутствующих внутренних зависимостей и отсутствие циклов. Это не заменяет будущий CI validator.
 - Сериализуемые поля нормализуются к snake_case.
 
 ## 4. Подтверждённые upstream сведения
@@ -80,4 +81,4 @@
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
 - Закрыть продуктовые owner decisions OD-001/OD-002 до публичного релиза.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
-- Проверить автоматическим dependency graph validator отсутствие циклов после появления machine-readable module manifest.
+- После появления machine-readable module registry выполнена одноразовая статическая проверка: 21 уникальный module ID, все внутренние зависимости разрешаются, циклов в графе нет. Постоянный validator в CI ещё не создан.
