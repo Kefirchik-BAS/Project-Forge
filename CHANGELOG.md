@@ -42,6 +42,8 @@
 - Static schema integrity check: all 7 schema files parse as JSON, declare Draft 2020-12, have unique `$id`, and all local `$ref` targets resolve; all 19 fixtures parse and reference known schemas. Full schema engine validation remains pending.
 
 ### Validation performed
+- Повторная одноразовая semantic validation реестра: 21 unique module IDs, 20 unique specification paths, no missing dependencies, invalid process-role/mode edges or dependency cycles.
+- Rechecked all 7 Draft 2020-12 schema files as JSON, unique `$id`, and all 11 local/relative `$ref` targets; fixture manifest has 19 unique cases (7 positive, 7 structural-negative, 5 semantic-negative). Full JSON Schema engine validation and fixture execution remain Not Run.
 - Все JSON файлы репозитория разобраны как корректный JSON.
 - Module registry: 21 уникальный module ID.
 - Все внутренние module dependencies разрешаются.
