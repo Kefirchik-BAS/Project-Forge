@@ -185,3 +185,8 @@ The Security and Plugin SDK specifications required process isolation and acknow
 ### AUD-052 — consolidated JSON Schema and fixture inventory
 
 Re-read all ten current JSON Schema files across DataFormats, API and Architecture. All ten parse as JSON, declare ten unique `$id` values and contain 100 local/relative `$ref` references; every reference target and pointer resolved in a static traversal. The fixture manifest contains 150 unique IDs: 94 schema-pass, 51 schema-fail and 5 semantic-fail (145 structural plus 5 semantic fixtures). A lightweight structural smoke-check was run for the 62 newly added IPC command-result fixtures and matched their expected outcomes. The other fixtures were not executed as a complete suite. Authoritative Draft 2020-12 validation, format assertion, semantic validator execution and CI enforcement remain pending.
+
+
+### AUD-053 — accepted IPC operation metadata validation
+
+The generic accepted-response branch previously allowed an arbitrary result object, despite the catalog describing bounded operation metadata. Added the strict `accepted_operation_metadata` definition (phase and cancellable required; bounded optional queue position and acceptance timestamp) and linked the accepted response branch to it. Added one positive and one negative fixture; both matched expected outcomes in a lightweight structural smoke-check. The common IPC payload schema now has 20 definitions. The full schema suite remains unexecuted by an authoritative Draft 2020-12 validator.
