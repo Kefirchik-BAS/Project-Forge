@@ -148,6 +148,10 @@ UUID byte order is RFC 9562/network byte order. JSON form is the canonical hyphe
 ## 4. Exported function declarations
 
 ```c
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 FORGE_API ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_version);
 
 FORGE_API ForgeResult FORGE_CALL Forge_GetLastError(
@@ -259,6 +263,10 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetDiagnosticReport(
 FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
     ForgeEngineHandle engine,
     ForgeBufferToken buffer_token);
+
+#ifdef __cplusplus
+}
+#endif
 ```
 
 ## 5. Function semantics
