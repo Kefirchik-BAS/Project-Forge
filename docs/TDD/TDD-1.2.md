@@ -1088,6 +1088,7 @@ A milestone is complete only when all apply:
 - Добавлены отдельные Platform, Resource Management, Animation и Serialization specifications.
 - Расширены lifecycle, ownership, performance, error and acceptance contracts для модулей.
 - Добавлены Module Registry, Code Documentation Standard и Project Status tracker.
+- Опубликован machine-readable registry из 21 модуля и его JSON Schema; статическая проверка dependency graph прошла без циклов.
 
 ### 1.2.5 — module governance
 - Зафиксированы Subsystem/Module/Assembly/Plugin boundaries, dependency rules, module lifecycle and versioning.
