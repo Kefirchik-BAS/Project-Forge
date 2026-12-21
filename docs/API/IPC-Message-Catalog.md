@@ -165,7 +165,7 @@ Timeouts below are initial hard limits for one request/operation phase; a comman
 | `project.validate` | Project Intelligence | Read | ReadOnly | 10 min | No |
 | `tool.propose` | Editor Tool Broker | Draft | IdempotentMutation (request/message ID) | 5 min | No project mutation; proposal remains uncommitted |
 | `tool.apply` | Editor Tool Broker | Apply | NonIdempotent (transaction ID) | 5 min | Preview and explicit confirmation by default |
-| `plugin.start` | Plugin Host | Destructive/System | IdempotentMutation | 30 s | First launch/permission change requires explicit user consent |
+| `plugin.start` | Plugin Host | Destructive/System | IdempotentMutation | 30 s | Explicit confirmation for each start; first launch also reviews declared capabilities |
 | `plugin.stop` | Plugin Host | SessionControl | IdempotentMutation | 10 s | No |
 | `plugin.invoke` | Plugin Host | PluginCapability: method-declared | Depends on plugin method declaration | 30 s | Host checks granted capability and method idempotency |
 | `plugin.query` | Plugin Host | Read | ReadOnly | 5 s | No |
