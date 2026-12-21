@@ -96,7 +96,7 @@
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
 - OD-008 принят владельцем; сохранить его как baseline при последующем API freeze. OD-001/OD-002 остаются owner decisions до первого публичного релиза/внешнего вклада и коммерческого объявления соответственно.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
-- Детализировать exact signatures, parameter/result schemas and error contracts для каждого модуля; текущая Module API Matrix намеренно фиксирует только logical surface.
+- Logical public surfaces, responsibilities, ownership and high-level Draft signatures are documented for all modules. Exact source-level signatures, parameter/result schemas and generated headers are frozen per implementation milestone after explicit implementation authorization and before the corresponding stable package; do not treat this as a pre-approval code prerequisite.
 - Проверить OS-level enforcement и child-process containment для Execute/test.run; текущие ProcessGrantId and Build Supervisor policy — contract, not proof of sandbox.
 - Authoritative Draft 2020-12 validation завершена: 10 schemas pass metaschema, 101 references resolve, 152/152 schema-stage fixture expectations match. Не дублировать этот пункт как открытый; maintained semantic validator и migration execution tests остаются отдельными задачами.
 - Создать поддерживаемый semantic module-registry validator и подключить его к CI: canonical IDs, safe specification paths, unique IDs, dependency existence, process_role/mode consistency and DAG. Одноразовый smoke-check AUD-065 не заменяет постоянный validator.
@@ -277,3 +277,7 @@ Verified that TDD 1.2 supporting specification map, docs index, Testing Specific
 ### AUD-072 — repository documentation link integrity
 
 Checked all 47 Markdown documents under docs/ plus the root README and CHANGELOG against the current GitHub tree. Parsed 39 relative Markdown file links, resolved dot segments and URI-encoded paths, and confirmed every referenced repository file exists. Result: 49 documents scanned, 39 links checked, zero broken relative links. External URLs and anchor destinations were not network-verified by this check.
+
+### AUD-073 — API freeze sequencing consistency
+
+Clarified the active audit follow-up item for module APIs. The pre-approval documentation gate requires complete logical public surfaces, ownership, behavior and reviewed Draft proposals; exact source-level signatures, generated headers and compiler/contract tests are post-authorization implementation gates before stable packages. This matches TDD section 29 and the Module API Contract Matrix and avoids reintroducing a circular pre-code requirement.
