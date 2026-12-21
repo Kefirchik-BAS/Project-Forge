@@ -87,3 +87,7 @@ Every failure includes asset UUID, operation ID and diagnostic ID where safe. So
 - streaming latency and memory budget tests.
 
 Acceptance: Resource Manager never exposes raw backend ownership, no stale handle can access freed data, and a failed reload cannot destroy the last valid resource.
+
+## 11. Module lifecycle
+
+Resource Manager starts after Platform.Contracts, Core and Serialization are validated. It registers resource types, opens the asset index, initializes caches and then accepts requests. Shutdown stops new loads, cancels or drains active operations, releases unpinned resources, closes the index and invalidates handles. Failure during startup rolls back opened stores and cache state.
