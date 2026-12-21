@@ -293,10 +293,5 @@ The result definitions are Draft contracts for the first IPC baseline. They inte
 ## 14. Open items before IPC freeze
 
 - Define negotiated limits and default per-message quotas for production profiles.
-- Add fixtures for each command-specific result schema and run the complete suite with the authoritative Draft 2020-12 validator.
 - Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
-- Execute the current 88-case schema suite with the authoritative Draft 2020-12 validator; the lightweight subset smoke-check is not a substitute.
-- Define negotiated limits and default per-message quotas for production profiles.
-- Add fixtures for each command-specific result schema and run the complete suite with the authoritative Draft 2020-12 validator.
-- Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
-- Execute the current 88-case schema suite with the authoritative Draft 2020-12 validator; the lightweight subset smoke-check is not a substitute.
+- Execute all 150 schema/semantic fixtures with the authoritative Draft 2020-12 validator; the lightweight structural checks are not a substitute.
