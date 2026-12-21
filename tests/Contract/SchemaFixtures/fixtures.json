@@ -2289,6 +2289,57 @@
           }
         ]
       }
+    },
+    {
+      "id": "third-party-manifest.semantic.duplicate-package-id",
+      "schema": "third_party/manifest.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "semantic_rule_id": "SEM-DEP-001",
+      "instance": {
+        "format": "forge.third-party-manifest",
+        "schema_version": 1,
+        "packages": [
+          {
+            "package_id": "thirdparty.alpha",
+            "name": "Alpha",
+            "version_or_commit": "1.0.0",
+            "source_kind": "release_archive",
+            "source_url": "https://example.invalid/archive.zip",
+            "retrieval_date_utc": "2026-12-21T00:00:00Z",
+            "archive_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "license_expression": "MIT",
+            "license_file_path": "LICENSES.md",
+            "transitive_dependencies": [],
+            "local_patches": [],
+            "supported_platforms": [
+              "windows-x64"
+            ],
+            "build_options": {},
+            "validation_status": "candidate",
+            "review_reference": "fixture-only"
+          },
+          {
+            "package_id": "thirdparty.alpha",
+            "name": "Duplicate Alpha",
+            "version_or_commit": "1.0.0",
+            "source_kind": "release_archive",
+            "source_url": "https://example.invalid/archive.zip",
+            "retrieval_date_utc": "2026-12-21T00:00:00Z",
+            "archive_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "license_expression": "MIT",
+            "license_file_path": "LICENSES.md",
+            "transitive_dependencies": [],
+            "local_patches": [],
+            "supported_platforms": [
+              "windows-x64"
+            ],
+            "build_options": {},
+            "validation_status": "candidate",
+            "review_reference": "fixture-only"
+          }
+        ]
+      }
     }
   ]
 }
