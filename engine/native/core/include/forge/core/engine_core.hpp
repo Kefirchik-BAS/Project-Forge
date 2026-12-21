@@ -7,6 +7,7 @@
 #include "forge/core/result.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <mutex>
 #include <string>
 
