@@ -1128,6 +1128,10 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.20 — module API surface and ownership matrix
+- Добавлена единая логическая API/ownership matrix для всех 21 модулей.
+- Зафиксировано различие logical surface и frozen signatures; exact declarations, parameter/result schemas and API version freeze остаются отдельными contract tasks.
+
 ### 1.2.19 — build graph asset cook ordering
 - Asset cooking moved after Engine Host headless build-service startup because Resource Manager is hosted there.
 - TDD topology explicitly shows Build Worker → Asset Worker → Resource Manager IPC path.
