@@ -142,3 +142,16 @@ AI-generated files enter an Incoming/Drafts area. Before registration:
 - large import does not freeze UI;
 - imported metadata round-trips;
 - malicious archive traversal test is blocked.
+
+
+## 11. Ownership and lifecycle
+
+Asset Pipeline owns import jobs, temporary intermediates and generated import metadata until a successful import transaction is committed. Resource Manager owns runtime resource handles and runtime lifetime. Project files remain user-owned source data and are never overwritten by an importer unless the user explicitly invokes an export/replace operation.
+
+Importer lifecycle: Discovered → Validated → Initialized → Processing → Completed/Failed → Disposed. Import cancellation removes temporary artifacts and preserves the last valid imported version. Reimport stages outputs and swaps them only after validation.
+
+## 12. Performance constraints
+
+Import work is asynchronous and bounded by CPU, RAM, disk and GPU budgets. Large textures/audio/meshes use streaming or chunked processing. Parallel import concurrency is configurable and memory-aware. Track import throughput, peak memory, cache hits, conversion time and failed assets.
+
+Acceptance extension: cancellation, interrupted import recovery, duplicate import suppression and memory pressure tests.
