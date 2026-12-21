@@ -124,3 +124,13 @@ Acceptance extension: cancellation, provider loss, quota exhaustion, context bud
 Agent task states: Queued → ContextGathering → Planning → AwaitingApproval (when required) → ExecutingTools → Verifying → Completed/Failed/Cancelled. A task may not skip required permission gates. Cancellation stops new tool calls and requests cancellation of active operations; it does not pretend an already committed transaction was rolled back. Partial work is either rolled back by its transaction or clearly reported as retained. Agent process/provider failure leaves an auditable task state and recoverable operation IDs.
 
 Acceptance extension: approval denial, cancellation during tool execution, provider crash, stale project snapshot and rollback verification.
+
+
+## 15. Security and trust boundary
+
+- Agent plans and provider output are untrusted; tool authority is determined only by the host-side Tool Broker and permission registry.
+- Agent context is scoped to the current project/task and excludes secrets, configured private paths and unrelated workspaces.
+- Local/cloud provider choice and data-sharing scope are explicit; no silent cloud upload is permitted.
+- Agents cannot execute arbitrary shell commands or mint ProcessGrantId; build/test work is delegated to the restricted Build Worker.
+- Tool inputs and outputs are schema-validated, audited and checked against the current project snapshot; mutations require preview/confirmation and transaction verification.
+- Agent memory/task logs redact credentials and respect retention/clear controls.
