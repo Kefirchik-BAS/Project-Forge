@@ -108,6 +108,21 @@
 - Порядок остановки — обратный порядку запуска.
 - Runtime dependency graph сохраняется в диагностике проекта.
 
+### 6.1 Process role and dependency mode validation
+
+`execution_boundary` describes the broad hosting boundary; it is not sufficient to distinguish multiple worker processes. Every registered module therefore also declares `process_role`:
+
+- `null` for reusable libraries with no fixed process owner;
+- `engine_host`, `editor`, `build_worker`, `asset_worker`, `ai_worker`, or `plugin_host` for process-hosted modules.
+
+Dependency mode is valid only when it matches the actual roles:
+- `in_process` is allowed when the provider is a reusable library (`process_role: null`) or both modules have the same non-null `process_role`;
+- `ipc` is required when both modules have different non-null process roles;
+- a process-hosted module may not declare an `in_process` dependency on a module owned by a different process role;
+- a reusable library may not depend on a process-hosted module, because that would invert the process boundary.
+
+This distinction is mandatory for Build Worker and Asset Worker: both have `execution_boundary: worker_process`, but their `process_role` values differ, so their contract is IPC-only. Registry semantic validation enforces these rules in addition to JSON Schema validation.
+
 ## 7. API and data ownership
 
 - Public API минимален и документирован.
