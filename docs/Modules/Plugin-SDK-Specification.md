@@ -63,7 +63,7 @@ Discovered → Validating → Installed → Starting → Ready → Stopping → 
 
 ## 6. IPC
 
-Plugin protocol versioned. Request/response/event, cancellation, timeout, bounded queues, diagnostics. Message size defaults to 8 MiB; large assets передаются через managed resource handles/file staging.
+Plugin protocol versioned. Request/response/event, cancellation, timeout, bounded queues, diagnostics. Message size defaults to 8 MiB; large assets передаются через session-scoped broker staging: opaque transfer_id, declared byte_size and SHA-256. Arbitrary peer-supplied paths are forbidden; the receiver obtains bytes only through the authorized transfer broker.
 
 ## 7. SDK surface
 
