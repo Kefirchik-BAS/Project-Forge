@@ -1133,7 +1133,7 @@ A milestone is complete only when all apply:
 4. Все опубликованные JSON Schema проходят проверку совместимым Draft 2020-12 validator; проверены внутренние и внешние `$ref`, а positive/negative fixtures подтверждают ожидаемое поведение. Semantic invariants проверяются отдельными tests.
 5. Dependency inventory содержит upstream source, license review, selected version/revision and integrity information. Exact lock is finalized only after a clean integration build.
 6. Для prototype-dependent risks определены отдельные цели, scope, acceptance criteria и rollback/decision path.
-7. Все решения владельца, влияющие на ближайший milestone, явно приняты или вынесены за его scope с объяснением последствий. OD-008 (primary C# Game SDK interaction style) должен быть принят до заморозки Managed Game SDK signatures.
+7. Все решения владельца, влияющие на ближайший milestone, явно приняты или вынесены за его scope с объяснением последствий. OD-008 (primary C# Game SDK interaction style) принят: Entity/Behaviour является основным API, advanced ECS — профессиональным уровнем поверх той же ECS. Сигнатуры SDK остаются Draft до technical review и contract tests.
 8. Владелец проекта явно согласовал документационный пакет и отдельно разрешил начало реализации.
 
 До выполнения пунктов 1–7 документация остаётся Draft. Пункт 8 — обязательный внешний approval gate; молчание или продолжение обсуждения не считается согласием. Разрешение на реализацию не означает автоматического разрешения на публикацию, коммерческое распространение или включение сторонних материалов.
@@ -1143,7 +1143,7 @@ A milestone is complete only when all apply:
 Детальные контракты модулей и правила работы находятся в отдельных документах:
 - Architecture: Architecture Specification, Module System Specification, Module Registry and Contract Matrix, Module API Contract Matrix.
 - Native/Platform: Native Core, Platform, Native ABI and IPC Protocol specifications.
-- C# Game SDK: Managed Runtime and Managed Game SDK specifications.
+- C# Game SDK: Managed Runtime and Managed Game SDK specifications; Entity/Behaviour is the approved primary facade, with advanced ECS APIs as a professional layer.
 - Runtime: Managed Runtime, Managed Game SDK, ECS, Scene Module, Scene/Data Formats, Resource Management, Animation, Renderer, Physics, Audio, Input and In-Game UI specifications.
 - Creation tools: Asset Pipeline, Serialization and Migration, Visual Logic and Plugin SDK specifications.
 - Intelligence: AI Agent Protocol, AI Tool Catalog and Project Intelligence specifications.
