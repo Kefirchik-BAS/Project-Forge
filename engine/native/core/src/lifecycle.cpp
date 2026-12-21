@@ -105,7 +105,12 @@ Result<void> LifecycleManager::shutdown() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (state_ == LifecycleState::Shutdown) {
-            return Result<void>::success();
+            if (cleanup_failures_.empty()) {
+                return Result<void>::success();
+            }
+            return Result<void>::failure(
+                Error{ErrorCode::InternalError, "core.lifecycle",
+                      "One or more lifecycle cleanup callbacks failed."});
         }
         if (state_ == LifecycleState::Uninitialized) {
             state_ = LifecycleState::Shutdown;
