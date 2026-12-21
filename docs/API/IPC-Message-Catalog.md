@@ -1,7 +1,7 @@
 # IPC Message Catalog
 
 **Версия:** Draft 0.1.0  
-**Статус:** Proposed message taxonomy — payload schemas and per-command contracts pending  
+**Статус:** Common payload schemas published; command-specific schemas and per-command contracts pending  
 **Связанные документы:** IPC Protocol Specification, IPC envelope/error JSON Schemas, Architecture Specification, Module Registry, Native ABI Function Catalog, Security Specification.
 
 ## 1. Purpose
