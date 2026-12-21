@@ -18,6 +18,8 @@
 - Добавлены JSON Schema для project, scene, prefab, visual graph, IPC envelope и IPC errors.
 - Добавлен Dependency Inventory и Owner Decisions Register.
 - Исправлена навигация документации: удалена дублирующая ссылка на module registry, уточнено расположение module-registry JSON Schema.
+- Удалены повторно вставленные contract sections в Serialization, Animation, Input и Visual Logic specifications.
+- В TDD добавлен обязательный gate согласования документации и отдельного разрешения на начало реализации.
 
 ### Validation performed
 - Все JSON файлы репозитория разобраны как корректный JSON.
@@ -27,6 +29,7 @@
 - In-process/IPC modes заданы; некорректных cross-process in-process edges не обнаружено.
 - Все уникальные specification paths, перечисленные в registry, существуют.
 - Проверены соответствия module registry и contract matrix для Editor, Project Intelligence, AI, Plugin Host, Asset Pipeline и Build; внешние API и IPC dependencies отражены в external_contracts или dependency edges.
+- В четырёх исправленных module specifications повторная проверка подтвердила отсутствие дублирующихся заголовков contract addenda.
 - Проверки выше — одноразовые статические проверки; полноценная JSON Schema Draft 2020-12 validation, CI, сборка и runtime tests ещё не запускались.
 
 ### Not changed
