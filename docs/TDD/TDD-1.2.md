@@ -1069,6 +1069,21 @@ A milestone is complete only when all apply:
 
 ---
 
+## 29. Documentation completion and implementation authorization gate
+
+Реализация начинается только после выполнения всех условий:
+
+1. TDD, module specifications, API contracts, data formats, security, UX, build and testing documents образуют согласованный пакет.
+2. Cross-document audit не содержит незакрытых P0 contradictions; все оставшиеся вопросы классифицированы как design task, prototype validation или owner decision.
+3. Module Registry, Contract Matrix, Architecture Specification и Build Specification согласованы по module IDs, dependency direction, process boundaries and ownership.
+4. Все опубликованные JSON Schema проходят проверку совместимым Draft 2020-12 validator; проверены внутренние и внешние `$ref`, а positive/negative fixtures подтверждают ожидаемое поведение. Semantic invariants проверяются отдельными tests.
+5. Dependency inventory содержит upstream source, license review, selected version/revision and integrity information. Exact lock is finalized only after a clean integration build.
+6. Для prototype-dependent risks определены отдельные цели, scope, acceptance criteria и rollback/decision path.
+7. Все решения владельца, влияющие на ближайший milestone, явно приняты или вынесены за его scope с объяснением последствий.
+8. Владелец проекта явно согласовал документационный пакет и отдельно разрешил начало реализации.
+
+До выполнения пунктов 1–7 документация остаётся Draft. Пункт 8 — обязательный внешний approval gate; молчание или продолжение обсуждения не считается согласием. Разрешение на реализацию не означает автоматического разрешения на публикацию, коммерческое распространение или включение сторонних материалов.
+
 ## 30. Supporting specification map
 
 Детальные контракты модулей и правила работы находятся в отдельных документах:
@@ -1081,6 +1096,11 @@ A milestone is complete only when all apply:
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
+
+### 1.2.7 — documentation integrity and approval gate
+- Устранены повторно вставленные дублирующие contract sections в Serialization, Animation, Input и Visual Logic specifications.
+- Добавлен явный gate согласования документации и отдельного разрешения на начало реализации.
+- Исправлен docs index: ссылки и расположение module registry schema теперь совпадают с фактическим деревом.
 
 ### 1.2.6 — module dependency and contract audit
 - Разделены Platform.Contracts и Platform.Host, чтобы исключить compile-time cycle с Core.
