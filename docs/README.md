@@ -9,6 +9,7 @@
 | Architecture Specification | Draft 1.0 | Процессы, границы модулей, IPC, запуск и отказоустойчивость |
 | Module System Specification | Draft 1.0 | Границы модулей, зависимости, lifecycle, ownership и совместимость |
 | Module Registry and Contract Matrix | Draft 1.0 | Реестр модулей, зависимости и готовность контрактов |
+| Machine-readable Module Registry | Draft 1.0 | JSON registry and dependency graph for future automated checks |
 | Development Workflow Standard | Draft 1.0 | Комментарии функций, Definition of Done, work log и правила изменений |
 | Project Status | Active | Готовое, текущая работа, планы, блокеры и история работ |
 | Native ABI Specification | Draft 1.0 | C ABI types, handles, errors, ownership and thread affinity |
@@ -45,6 +46,7 @@
 - [Текущий статус проекта](PROJECT-STATUS.md)
 - [Модульная система](Architecture/Module-System-Specification.md)
 - [Реестр модулей и матрица контрактов](Architecture/Module-Registry-and-Contract-Matrix.md)
+- [Машиночитаемый реестр модулей](Architecture/module-registry.json)
 - [Стандарт разработки и документирования функций](Development/Development-Workflow-and-Code-Documentation-Standard.md)
 
 ## Что означает Draft
@@ -55,11 +57,12 @@
 
 ## Machine-readable schemas
 
-JSON Schema Draft 2020-12 находятся в `docs/DataFormats/schemas/` и `docs/API/schemas/`. В API schemas опубликованы IPC envelope и error payload. В DataFormats schemas опубликованы:
+JSON Schema Draft 2020-12 находятся в `docs/DataFormats/schemas/`, `docs/API/schemas/` и `docs/Architecture/schemas/`. В Architecture schemas опубликована проверочная схема module registry. В API schemas опубликованы IPC envelope и error payload. В DataFormats schemas опубликованы:
 - forgeproj.schema.json
 - forgeScene.schema.json
 - forgePrefab.schema.json
 - forgeGraph.schema.json
+- module-registry.schema.json
 
 Они являются нормативной проверкой структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы.
 
