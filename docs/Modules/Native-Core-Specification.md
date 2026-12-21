@@ -29,7 +29,8 @@ Core имеет состояния Uninitialized, Initializing, Initialized, Shu
 
 - Инициализация повторно не выполняется для активного экземпляра.
 - Каждый этап регистрирует завершение/cleanup action.
-- Ошибка инициализации откатывает уже созданные ресурсы в обратном порядке.
+- Initializer, который возвращает ошибку, обязан освободить собственные частично созданные ресурсы до возврата; Core откатывает ранее успешно завершённые этапы в обратном порядке.
+- Ошибки cleanup фиксируются по имени этапа; оставшиеся cleanup callbacks всё равно выполняются.
 - Shutdown идемпотентен.
 - После Shutdown любые engine-bound ABI calls кроме повторного `Forge_Shutdown` для той же session возвращают InvalidState. `Forge_GetApiVersion`, `Forge_GetLastError` и `Forge_GetDiagnosticId` остаются доступными; diagnostics context is thread-local and remains readable after shutdown.
 
@@ -89,6 +90,8 @@ Debug builds ведут allocation counters, high-water marks и optional leak r
 - optional source location.
 
 Уровни: Trace, Debug, Info, Warning, Error, Critical.
+
+Initial implementation uses a thread-safe bounded ring (default capacity 4096). Per-record limits: subsystem 128 characters, event code 128 characters, message 16 KiB. Oversized fields are truncated and the record carries an explicit truncation flag; dropped-record count is observable.
 
 Критические ошибки включают диагностический пакет: версия движка, OS, backend, последние события, crash context. Секреты и содержимое пользовательских файлов не добавляются автоматически.
 
@@ -158,3 +161,15 @@ Out of scope: OS-specific implementations (Platform.Host), rendering/physics/aud
 - User/project data is treated as untrusted at serialization and command boundaries.
 - Diagnostics redact credentials and avoid dumping project file contents by default.
 - Memory exhaustion and invalid handles produce controlled diagnostics; no partial state is published.
+
+
+## 15. Initial implementation evidence
+
+The first M2 code slice currently implements:
+- Error/Result typed return primitives;
+- canonical 128-bit UUID parse/format (uppercase input accepted, lowercase output; UUID generation is not yet provided);
+- bounded structured logger with truncation metadata;
+- lifecycle manager with ordered initialization, reverse rollback, cleanup-failure reporting and safe repeated shutdown;
+- monotonic time injection through Platform.Contracts.
+
+Windows CI run #224 passed Core and Platform CTest suites. Job scheduling, Event Bus, allocator suite, transaction journal, crash recovery and C ABI remain unimplemented.
