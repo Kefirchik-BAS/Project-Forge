@@ -15,3 +15,7 @@ target_include_directories(forge_native_abi_tests PRIVATE
 target_compile_features(forge_native_abi_tests PRIVATE cxx_std_20)
 
 add_test(NAME abi.native.lifecycle COMMAND forge_native_abi_tests)
+
+set_target_properties(forge_native_abi_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
+)
