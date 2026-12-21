@@ -1,0 +1,150 @@
+# IPC Protocol Specification
+
+**Статус:** Draft 1.0  
+**Используется:** Editor ↔ Engine Host, Editor ↔ Plugin Host, Editor ↔ Build Worker, Editor ↔ AI Provider Worker.
+
+## 1. Protocol principles
+
+- local IPC only in first desktop release;
+- versioned protocol and capability negotiation;
+- bounded messages and queues;
+- request/response plus asynchronous events;
+- cancellation and deadlines;
+- explicit authentication of local peer;
+- no arbitrary file paths or OS commands as implicit capabilities.
+
+## 2. Transport and framing
+
+Windows: Named Pipes.  
+Linux/macOS: Unix Domain Sockets.
+
+Each control message:
+1. 4-byte unsigned length prefix, network byte order;
+2. UTF-8 JSON envelope.
+
+Maximum inline control message: 8 MiB. Receiver rejects oversized frames before allocating payload memory. Queue and concurrent request limits are configurable but bounded.
+
+## 3. Envelope schema
+
+Required fields:
+- protocol_version: string;
+- message_id: UUID;
+- correlation_id: UUID or null;
+- sender_id: string;
+- message_type: string;
+- payload: object;
+- sequence: uint64.
+
+Optional:
+- deadline_utc: ISO 8601 UTC timestamp;
+- cancellation_id: UUID;
+- trace_id: UUID.
+
+Serialized field names are snake_case. Unknown envelope fields may be ignored only when the protocol minor version allows it; required fields and payload schemas are strict.
+
+## 4. Handshake
+
+1. Client connects to endpoint created by trusted parent process.
+2. Server validates OS peer identity/ACL and one-time session secret.
+3. Client sends hello with protocol range, client version and supported capabilities.
+4. Server responds with selected protocol version, server version, session ID and capability set.
+5. Client must complete handshake before sending commands.
+
+Endpoint names are unpredictable per session. Session secret is passed through a protected inherited channel/handle, not command-line text or project files.
+
+## 5. Message categories
+
+- hello / hello_ack;
+- request / response;
+- event;
+- operation_started / operation_progress / operation_completed;
+- cancel / cancel_ack;
+- ping / pong;
+- shutdown / shutdown_ack.
+
+Each request response includes message_id/correlation_id and stable status.
+
+## 6. Error model
+
+Categories:
+- invalid_message;
+- unsupported_protocol;
+- unauthorized;
+- not_found;
+- conflict;
+- validation_failed;
+- timeout;
+- cancelled;
+- resource_exhausted;
+- backend_failure;
+- internal_error.
+
+Error payload:
+- code;
+- message;
+- retryable;
+- optional diagnostic_id;
+- optional field_errors.
+
+Localized message text is for UI only. Logic branches on code.
+
+## 7. Idempotency and sequencing
+
+- message_id uniquely identifies a request in a session.
+- duplicate destructive request IDs return the original result or conflict; they are never applied twice.
+- sequence is monotonic per sender/channel.
+- ordering is guaranteed only within a single channel.
+- events may be coalesced only when message type explicitly permits it.
+- request timeout does not imply operation rollback; caller must query operation state.
+
+## 8. Long-running operations
+
+A request may return operation_id. Progress events include operation_id, phase, completed, total (optional), and cancellable. Cancellation is cooperative. Host reports final state: succeeded, failed, cancelled, or rollback_required.
+
+## 9. Large payload transfer
+
+Binary assets and large snapshots are not embedded in JSON.
+
+First-release transfer flow:
+1. sender asks transfer broker to stage bytes;
+2. broker enforces size quota and writes into session-scoped temporary storage;
+3. broker returns opaque transfer_id, byte_size and SHA-256;
+4. sender passes transfer metadata in IPC message;
+5. receiver requests transfer through authorized broker API;
+6. receiver verifies size/hash and consumes bytes;
+7. transfer is deleted after acknowledgement or TTL expiry.
+
+Paths are never accepted from the remote peer. Transfer IDs are single-session, scoped, unguessable and one-time by default. Shared memory is deferred.
+
+## 10. Backpressure and limits
+
+- bounded outbound and inbound queues;
+- max concurrent requests per peer;
+- max event rate with coalescing for approved telemetry;
+- per-operation timeout;
+- cancellation on peer disconnect where safe;
+- resource_exhausted returned when capacity is reached;
+- no unbounded buffering when receiver is slow.
+
+Initial default message size: 8 MiB. Transfer size limits are configured per operation and checked before staging.
+
+## 11. Process failure
+
+- disconnect marks pending requests as connection_lost;
+- non-idempotent operations are queried by operation_id before retry;
+- host crash is recorded by parent supervisor;
+- restart uses a new session ID and endpoint;
+- no IPC failure may corrupt project source files.
+
+## 12. Acceptance tests
+
+- handshake succeeds with matching protocol;
+- incompatible major protocol is rejected;
+- unauthorized local client is rejected;
+- malformed/oversized frames are rejected before large allocation;
+- duplicate destructive message is not applied twice;
+- cancellation and timeout are observable;
+- peer crash resolves pending requests;
+- transfer ID cannot be reused by another session;
+- transfer hash mismatch is rejected;
+- transfer staging is cleaned after TTL.
