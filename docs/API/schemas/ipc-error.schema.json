@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/ipc-error.schema.json",
+  "title": "Forge IPC Error Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "code",
+    "message",
+    "retryable"
+  ],
+  "properties": {
+    "code": {
+      "enum": [
+        "invalid_message",
+        "unsupported_protocol",
+        "unauthorized",
+        "not_found",
+        "conflict",
+        "validation_failed",
+        "timeout",
+        "cancelled",
+        "resource_exhausted",
+        "backend_failure",
+        "internal_error",
+        "connection_lost"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "diagnostic_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "field_errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "code",
+          "message"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
