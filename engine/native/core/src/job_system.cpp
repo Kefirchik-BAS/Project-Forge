@@ -1,6 +1,7 @@
 #include "forge/core/job_system.hpp"
 
 #include <algorithm>
+#include <exception>
 #include <stdexcept>
 #include <utility>
 
