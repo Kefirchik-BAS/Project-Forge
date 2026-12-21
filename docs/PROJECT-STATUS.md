@@ -50,9 +50,7 @@
 
 TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 now includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Windows CI run #82 passed; a clean local Windows 11 build remains pending.
 
-DOC-03 cross-document consistency pass is complete at the documentation level. Current inventories and active status statements are synchronized; historical audit snapshots are retained. The next task is packaging the review evidence and explicit approval gate, not implementation.
-
-DOC-02 (Module system and engineering governance) завершил основной baseline: модульные границы, реестр, зависимости, process modes и правила документации функций зафиксированы. Дальше проверяется их согласованность со всеми остальными спецификациями.
+DOC-03 cross-document consistency pass is complete at the documentation level. DOC-02 module governance baseline is also complete. Implementation is authorized and underway: the current focus is hardening M1 build/validation infrastructure, then moving to the first real native/managed engine foundation only after build, dependency and test gates are reliable.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
@@ -103,9 +101,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Сверить Native ABI Function Catalog с ABI overview: все 24 экспортируемые функции перечислены в обоих документах.
 - [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
 - [x] Завершить финальный sweep согласованности терминов, API names, ошибок, versioning и lifecycle между документами; актуальные статусы синхронизированы, исторические snapshots сохранены (AUD-066/AUD-068/AUD-073/AUD-075).
-- [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
+- [x] Подключить постоянные module-registry и third-party dependency manifest validators, включая dependency-cycle checks, к Windows CI.
 - [x] Запустить все 161 fixtures: 96 schema-pass, 53 schema-fail and 12 semantic-negative; 11/11 schemas, 102/102 refs, format assertions and all named semantic rejections pass in Windows CI run #82.
-- [x] Выполнить одноразовый semantic smoke-check пяти негативных fixtures и текущего registry: все пять нарушений обнаружены; 22 уникальных ID, все dependencies существуют, in-process cycles отсутствуют (AUD-065). Постоянный поддерживаемый validator и CI integration остаются открытыми.
+- [x] Заменить временный semantic smoke-check поддерживаемым validator: все 12 semantic-negative fixtures отклоняются ожидаемыми rule IDs; текущий module registry и third-party manifest проходят семантические проверки в CI.
 - [x] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами (раздел 4.1).
 - [x] Подготовить единый пакет TDD 1.2 для owner review: docs/TDD/TDD-1.2-Approval-Package.md.
 
@@ -114,9 +112,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 24/24 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
-| DOC-04 | Semantic validator and migration test coverage | P0 | Maintained offline schema/semantic validator and Windows CI integration are complete (run #47). Remaining before relevant stable releases: migration compatibility/upgrade/recovery and unknown-field-preservation execution tests. |
+| DOC-04 | Semantic validator and migration test coverage | P0 | Maintained offline schema/semantic/dependency validator and Windows CI integration are complete (run #82; latest run #137 is validating the iterative cycle-check hardening). Migration compatibility, upgrade/recovery and unknown-field-preservation execution tests remain release gates for the data-format milestones. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
-| M1 | Build and validation infrastructure | In progress | Windows CI run #82 passed native/managed smoke tests, schema/semantic validation and dependency manifest checks; local Windows 11 build, packaging and broader test conventions remain open. |
+| M1 | Build and validation infrastructure | In progress | Windows CI run #82 passed native/managed smoke tests, 11 schemas, 102 offline refs, 161 fixtures and six validator tests. Latest hardening run #137 is in progress; local Windows 11 build, packaging/signing and broader test conventions remain open. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
 | SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | После M1; до production Engine Host integration |
@@ -130,9 +128,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 | Priority | Blocker | Current state / release condition |
 |---|---|---|
-| P0 | DOC-04 maintained semantic and migration validation | Schema-stage validation is complete. A maintained semantic validator/CI integration and executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release. Semantic-Validation-Catalog.md defines nine semantic rule IDs; Migration-Test-Matrix.md defines 17 migration scenario classes without inventing legacy versions. |
+| P0 | DOC-04 semantic and migration validation | Maintained schema, semantic and dependency validators run in Windows CI. Ten semantic rule IDs are implemented and covered by fixtures/unit tests. Executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release; the migration matrix defines 17 scenario classes without inventing legacy versions. |
 | P0 | DOC-05 exact API contract freeze | Logical public surfaces are documented; exact per-module signatures, generated headers and contract tests are frozen/validated after implementation authorization and before stable packages. |
-| P0 | DOC-06 owner approval | The complete documentation package must be reviewed and explicitly approved; implementation is prohibited before separate authorization. |
+| P0 | DOC-06 owner approval | Closed: TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both explicitly received on 21 December 2026. |
 | P1 | Platform/technology proof points | hostfxr lifecycle, Avalonia viewport embedding, bgfx/shader toolchain, Box2D/Jolt scheduling and OS-level plugin/process sandbox enforcement are validated only after authorization and before dependent production milestones. |
 | Owner | OD-001 source license | Owner decision required before first public release or external contribution. Until then, no license is inferred or added. |
 | Owner | OD-002 product/revenue model | Owner decision required before public product/commercial announcement. Current local-first AI suggestion remains a proposal, not an approved business model. |
@@ -424,3 +422,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - **Not yet verified:** no local Windows 11 clean build was run from this environment.
 - **Not included:** Engine Core, ECS, Editor, Engine Host, third-party dependency binaries or a fabricated dependency lock.
 - **Work log:** [M1 Build Infrastructure Implementation](Build/M1-Build-Infrastructure-Implementation.md).
+
+
+### 2026-12-21 — M1 (validator hardening)
+- Replaced recursive dependency-cycle traversal for both module and third-party manifests with deterministic iterative depth-first traversal, avoiding Python recursion-limit failures on deep dependency chains.
+- Added regression coverage for a 3,001-node dependency chain, distinct cycle reporting/deduplication, and non-HTTPS/path-traversal dependency records.
+- Windows CI run #137 is the verification gate for this change; its final result is recorded in the M1 implementation log after completion.
