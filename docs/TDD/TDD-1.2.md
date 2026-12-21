@@ -1118,6 +1118,10 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.14 — module registry schema hardening
+- Module ID and SemVer patterns tightened to reject non-canonical IDs and leading-zero version segments.
+- Specification paths documented as repository-relative and subject to safe-path/existence semantic checks.
+
 ### 1.2.13 — schema validation fixture baseline
 - Добавлен machine-readable fixture set из 19 случаев: 7 positive, 7 schema-negative и 5 semantic-negative.
 - Зафиксирован порядок проверки: Draft 2020-12 schema first, then semantic validators; local `$ref` only and format assertion enabled.
