@@ -25,6 +25,7 @@
 | Animation Specification | Draft 1.0 | Sprite/skeletal animation, state machines, blending and events |
 | Serialization and Migration Specification | Draft 1.0 | Schema validation, migration, atomic save and recovery |
 | Managed Runtime Specification | Draft 1.0 | .NET hosting, C# SDK, загрузка сборок, отладка |
+| Managed Game SDK Specification | Draft 0.2 | Entity/Behaviour primary API, advanced ECS API and lifecycle contracts |
 | Renderer Specification | Draft 1.0 | bgfx backend, render graph, ресурсы, шейдеры |
 | Physics Specification | Draft 1.0 | Box2D, Jolt, общие контракты физики |
 | ECS Specification | Draft 1.0 | Entity, Component, System, World, queries |
@@ -60,6 +61,7 @@
 - [Каталог AI-инструментов и уровней доступа](AI/AI-Tool-Catalog.md)
 - [Спецификация Editor Module](Modules/Editor-Specification.md)
 - [Спецификация Engine Host Module](Modules/Engine-Host-Specification.md)
+- [Спецификация публичного C# Game SDK](API/Managed-Game-SDK-Specification.md)
 - [Каталог функций Native ABI](API/Native-ABI-Function-Catalog.md)
 - [Каталог сообщений IPC](API/IPC-Message-Catalog.md)
 
