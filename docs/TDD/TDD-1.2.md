@@ -1118,7 +1118,7 @@ A milestone is complete only when all apply:
 - Native/Platform: Native Core, Platform, Native ABI and IPC Protocol specifications.
 - Runtime: Managed Runtime, ECS, Scene/Data Formats, Resource Management, Animation, Renderer, Physics, Audio, Input and In-Game UI specifications.
 - Creation tools: Asset Pipeline, Serialization and Migration, Visual Logic and Plugin SDK specifications.
-- Intelligence: AI Agent Protocol and Project Intelligence specifications.
+- Intelligence: AI Agent Protocol, AI Tool Catalog and Project Intelligence specifications.
 - Product quality: UX, Testing, Security, Build and Development Workflow standards.
 - Live project state: docs/PROJECT-STATUS.md.
 
