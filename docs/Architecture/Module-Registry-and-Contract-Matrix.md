@@ -34,7 +34,7 @@
 | forge.scripting | Scripting Runtime | C# assembly loading, script lifecycle and managed/native bridge | Managed Runtime Specification | Core, ECS, Scene, Native ABI |
 | forge.asset.pipeline | Asset Pipeline | Importers, processors, metadata, validation and reimport | Asset Pipeline Specification | Core, Resources, Platform.Host, Serialization |
 | forge.visual.logic | Visual Logic | Graph model, type checking, IR execution and debugger | Visual Logic Specification | Core, ECS, Scripting, Serialization |
-| forge.editor | Editor | Workspaces, inspectors, scene/asset tools and editor interaction | UX Specification / Architecture | Editor SDK, IPC contracts |
+| forge.editor | Editor | Workspaces, inspectors, scene/asset tools and editor interaction | Editor Module Specification + UX Specification | Editor SDK, IPC contracts |
 | forge.project.intelligence | Project Intelligence | Code/graph/project analysis, diagnostics and transactional fixes | Project Intelligence Specification | Tools, Commands, Transactions, SDK |
 | forge.ai | AI Studio | Providers, routing, agents, context and permission-controlled tools | AI Agent Protocol | Project Intelligence, Tools, IPC, SDK |
 | forge.plugin.host | Plugin Host | Isolated plugin lifecycle, permissions, package validation and IPC | Plugin SDK Specification | IPC, Security, SDK |
