@@ -57,6 +57,19 @@ Allowed baseline direction:
 
 Any dependency that points upward against these rules requires an ADR and architecture review. Cycles are prohibited.
 
+## 3.1 In-process and IPC dependency modes
+
+The machine-readable registry distinguishes dependency mode explicitly:
+- in_process — consumer and provider are loaded into the same process and use a versioned module contract;
+- ipc — consumer and provider are in separate processes and interact only through the versioned IPC contract. A process boundary must never be represented as a direct library link.
+
+Baseline cross-process dependencies:
+- AI Studio → Project Intelligence: IPC.
+- Asset Pipeline worker → Resource Manager: IPC.
+- Build Worker → Resource Manager and Scripting Build API: IPC.
+
+Platform.Host is a reusable platform-provider library that may be loaded by Engine Host or an approved worker process; Platform.Contracts remains dependency-free.
+
 ## 4. Contract completion checklist
 
 A module row is not Ready for implementation until its module spec explicitly records:
