@@ -2,7 +2,7 @@
 
 **Версия:** Draft 0.1.0  
 **Статус:** Common payload, command-argument and command-result schemas plus command policy matrix and fixture coverage published; authoritative validator execution pending  
-**Связанные документы:** IPC Protocol Specification, IPC envelope/error JSON Schemas, Architecture Specification, Module Registry, Native ABI Function Catalog, Security Specification.
+**Связанные документы:** IPC Protocol Specification, IPC envelope/error/payload/command schemas, Architecture Specification, Module Registry, Native ABI Function Catalog, Security Specification.
 
 ## 1. Purpose
 
