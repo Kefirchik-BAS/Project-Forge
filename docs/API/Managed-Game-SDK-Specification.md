@@ -40,19 +40,37 @@ public readonly struct Entity
     public bool IsValid { get; }
     public EntityId Id { get; }
 
+    /// <summary>Returns a required component or reports a stable missing-component diagnostic.</summary>
     public T Get<T>() where T : struct, IComponent;
+
+    /// <summary>Attempts to read a component without throwing when it is absent.</summary>
     public bool TryGet<T>(out T component) where T : struct, IComponent;
+
+    /// <summary>Adds a component; fails if the entity already owns that component type.</summary>
     public void Add<T>(in T component) where T : struct, IComponent;
+
+    /// <summary>Replaces an existing component value; it does not implicitly add a missing component.</summary>
     public void Set<T>(in T component) where T : struct, IComponent;
+
+    /// <summary>Removes a component and returns false when the component is absent.</summary>
     public bool Remove<T>() where T : struct, IComponent;
+
+    /// <summary>Schedules entity destruction at a safe structural-change boundary.</summary>
     public void Destroy();
 }
 
 public interface IWorld
 {
+    /// <summary>Creates an entity in this world and returns its generation-checked handle.</summary>
     Entity CreateEntity(string name = "Entity");
+
+    /// <summary>Resolves a stable serialized EntityId to a live runtime handle.</summary>
     bool TryGetEntity(EntityId id, out Entity entity);
+
+    /// <summary>Creates a disposable snapshot query for entities containing T1.</summary>
     EntityQuery<T1> Query<T1>() where T1 : struct, IComponent;
+
+    /// <summary>Creates a disposable snapshot query for entities containing both component types.</summary>
     EntityQuery<T1, T2> Query<T1, T2>()
         where T1 : struct, IComponent
         where T2 : struct, IComponent;
@@ -90,12 +108,25 @@ public abstract class GameBehaviour
     protected IEngine Engine { get; }
     protected IWorld World { get; }
 
+    /// <summary>Runs once after the script instance is bound to a valid Entity.</summary>
     protected virtual void OnCreate() { }
+
+    /// <summary>Runs whenever the behaviour becomes enabled.</summary>
     protected virtual void OnEnable() { }
+
+    /// <summary>Runs once before the first enabled update.</summary>
     protected virtual void OnStart() { }
+
+    /// <summary>Runs once per variable simulation frame with elapsed simulation seconds.</summary>
     protected virtual void OnUpdate(float deltaSeconds) { }
+
+    /// <summary>Runs once per fixed simulation step with the configured fixed timestep.</summary>
     protected virtual void OnFixedUpdate(float fixedDeltaSeconds) { }
+
+    /// <summary>Runs whenever the behaviour becomes disabled.</summary>
     protected virtual void OnDisable() { }
+
+    /// <summary>Runs once before the script instance is disposed.</summary>
     protected virtual void OnDestroy() { }
 }
 ~~~
