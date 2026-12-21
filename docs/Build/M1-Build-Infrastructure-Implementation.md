@@ -18,6 +18,7 @@
 - Machine-readable build manifest schema and positive/negative fixtures.
 - Empty third-party dependency manifest and strict JSON Schema, with SEM-DEP-001 checks for canonical unique IDs, resolved dependencies, cycles, HTTPS origin and safe license/patch paths.
 - Hardened cleanup refuses repository escapes, symlinks and junctions; JSON loading rejects duplicate keys and non-standard numeric constants.
+- Added `tests/README.md` with the test pyramid, directory layout, deterministic test rules, dependency policy and CI acceptance gates. Production module unit/integration tests and coverage tooling are added as their modules arrive.
 
 ## 2. Deliberate scope limits
 
@@ -63,4 +64,4 @@ The build script passes executable arguments as arrays, checks each exit code an
 1. Confirm a clean local Windows 11 build using the documented doctor/build commands; this requires the owner's Windows machine.
 2. Admit actual engine packages only after source, license, archive contents, hash and clean integration build review.
 3. Add installer/release packaging and signing only when there is a real distributable runtime; signing requires an owner-controlled certificate.
-4. Expand native/managed unit and integration test projects as the first engine modules are implemented; coverage tools must pass dependency provenance review.
+4. Expand native/managed unit and integration test projects as the first engine modules are implemented; add coverage tools only after dependency provenance review.
