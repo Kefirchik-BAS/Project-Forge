@@ -141,3 +141,8 @@
 ### DOC-14 — Managed Game SDK lifetime contracts
 - Added Draft stack-only type shapes for query snapshots/enumerators, system phases, callback context and structural command buffer.
 - Clarified query results and lifetime/await restrictions; audit AUD-057 recorded. No SDK code or compiler validation is claimed.
+
+
+### DOC-15 — structural command visibility
+- Clarified end-of-phase atomic command-buffer commits, same-phase visibility, reserved entity handle activation and failure invalidation.
+- Specified SystemContext frame/fixed-step metadata; audit AUD-058 recorded. Runtime behavior remains untested.
