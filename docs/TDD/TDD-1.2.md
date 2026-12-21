@@ -349,7 +349,7 @@ Transform, Camera, SpriteRenderer, MeshRenderer, Rigidbody2D, Collider2D, Rigidb
 
 ### 7.4 System scheduler contract
 
-System phases: PreUpdate → FixedUpdate (zero or more fixed-timestep passes) → PhysicsSync → Update → Animation → PostUpdate → RenderPrep. Between FixedUpdate and PhysicsSync, the Physics module performs ECS-to-backend pre-step synchronization, exactly one backend step per fixed tick, and post-step state/contact publication. PhysicsSync systems consume those completed results; they do not execute the solver. Systems declare read/write component access before registration. SystemContext, query enumerators and component views are callback-scoped and cannot be retained across callbacks, frames or awaits. The first release never invokes one system instance concurrently; user-defined partitioned execution is deferred. Different systems may run in parallel only when access declarations and service capabilities prove the schedule safe.
+System phases: PreUpdate → FixedUpdate (zero or more fixed-timestep passes) → PhysicsSync → Update → Animation → PostUpdate → RenderPrep. Between FixedUpdate and PhysicsSync, the Physics module performs ECS-to-backend pre-step synchronization, exactly one backend step per fixed tick, and post-step state/contact publication. PhysicsSync systems consume those completed results; they do not execute the solver. Systems declare read/write component access before registration. SystemContext, EntityCommandBuffer, query enumerators and component views are stack/callback-scoped and cannot be retained across callbacks, frames or awaits. Command buffers commit atomically at the end-of-phase barrier before the next phase; queued changes are invisible to other systems in the same phase. EntityCommandBuffer.CreateEntity returns a reserved handle that becomes live only after successful commit; failed batches invalidate reserved handles and emit diagnostics. The first release never invokes one system instance concurrently; user-defined partitioned execution is deferred. Different systems may run in parallel only when access declarations and service capabilities prove the schedule safe.
 
 ---
 
@@ -1174,6 +1174,14 @@ A milestone is complete only when all apply:
 ### 1.2.21 — managed game SDK proposal and owner decision
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
+
+### 1.2.38 — Managed Game SDK stack-only query/context types
+- Added Draft ref-struct shapes for EntityQuery snapshots/enumerators, SystemPhase, SystemContext and EntityCommandBuffer.
+- Query scopes cannot cross await or structural barriers; queries return Entity handles rather than native pointers.
+
+### 1.2.37 — structural command-buffer visibility
+- Structural command buffers commit atomically at the end-of-phase barrier before the next phase; same-phase systems do not observe queued mutations.
+- Reserved entity handles become live only after successful commit and are invalidated on failed batch.
 
 ### 1.2.36 — ECS/Physics fixed-step and SDK scheduler alignment
 - Зафиксирован порядок ECS FixedUpdate → Physics pre-sync → backend step → post-step publication → ECS PhysicsSync.
