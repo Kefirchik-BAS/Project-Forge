@@ -1,0 +1,96 @@
+# Serialization and Migration Specification
+
+**Версия:** Draft 1.0  
+**Статус:** Data contract draft
+
+## 1. Назначение и границы
+
+Serialization отвечает за преобразование versioned Forge data contracts между in-memory models и persistent representations. Domain modules владеют смыслом данных и схемами; Serialization обеспечивает общие правила encoding, validation, migration, atomic persistence and recovery.
+
+## 2. Format policy
+
+- Human-editable project, scene, prefab and graph formats use UTF-8 JSON with documented canonical conventions.
+- Large runtime resources may use versioned binary formats with explicit headers.
+- Local asset index and metadata database may use SQLite; it is a cache/index, not the sole source of truth for project assets.
+- Every persisted document has format identifier and schema_version.
+- UUID is identity; path/name are mutable presentation/location fields.
+- Text format field names use snake_case.
+- Unknown fields should be preserved where feasible to support forward-compatible editing tools; preservation is not a license to accept malformed required data.
+
+## 3. Validation
+
+Validation stages:
+1. byte-size and encoding checks;
+2. format/header identification;
+3. JSON/binary syntax parsing;
+4. schema validation;
+5. semantic validation (references, ranges, invariants);
+6. dependency resolution;
+7. compatibility check;
+8. migration planning if schema is older.
+
+Syntax-valid JSON is not necessarily schema-valid or semantically valid. The UI must distinguish these error classes.
+
+## 4. Migration
+
+- Each migration declares source schema version, target schema version and stable migration ID.
+- Migrations run in order; missing link blocks upgrade.
+- Migration operates on a copy or transactional staging file.
+- Original remains recoverable until migrated output passes syntax, schema, semantic and reference validation.
+- Migrations are deterministic and idempotent where possible.
+- Failed migration leaves the original unchanged and produces a diagnostic report.
+- Destructive field removal requires an explicit migration rule and preservation/backup policy.
+- Downgrade is not assumed; unsupported downgrade is reported clearly.
+
+## 5. Atomic save and recovery
+
+- Save writes a staging file in the same volume where atomic replace is supported.
+- Flush/close is completed before replace.
+- Journal/backup policy is defined per data class.
+- A crash during save must leave either the previous valid document or the new valid document, never a silently truncated file.
+- Multi-file changes use transaction journal and rollback.
+- Save conflict detection prevents overwriting externally modified content without notice.
+
+## 6. Schema registry
+
+Each schema registration includes:
+- format_id;
+- schema_version;
+- schema URI/identifier;
+- owning module;
+- compatibility range;
+- migration chain;
+- validator implementation version;
+- positive and negative fixtures.
+
+JSON Schema Draft 2020-12 is used for supported JSON structures. Semantic rules not expressible in JSON Schema remain explicit validators with dedicated tests.
+
+## 7. Errors
+
+Stable categories: invalid_encoding, malformed_document, unsupported_format, schema_violation, semantic_violation, missing_migration, migration_failed, reference_unresolved, write_conflict, atomic_replace_failed, recovery_required.
+
+Errors include file/asset identity and JSON pointer/path when safe, expected and actual version, and diagnostic ID. Sensitive file content is not copied into logs.
+
+## 8. Performance
+
+- Stream large files where possible.
+- Apply configurable size/depth limits before parsing.
+- Avoid loading all assets into memory for project scans.
+- Migrations run off the UI thread and report progress/cancellation.
+- Schema compilation/cache is reused safely.
+- Validation must not execute arbitrary code from project files.
+
+## 9. Testing and acceptance
+
+- valid/invalid UTF-8 and malformed JSON;
+- schema positive/negative fixtures;
+- semantic validation failures;
+- unknown field preservation;
+- migration chain success/failure;
+- migration idempotence;
+- crash during staging/replace;
+- concurrent external modification conflict;
+- oversized/deeply nested document rejection;
+- reference integrity and missing dependency tests.
+
+Acceptance: failed validation or migration never overwrites the last valid source document, and every format is traceable to a versioned schema and owner module.
