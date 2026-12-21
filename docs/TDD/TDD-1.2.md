@@ -145,6 +145,28 @@ Project Forge — универсальный игровой движок с ви
 5. **Forge Asset Worker** — отдельный ограниченный процесс для импорта и обработки недоверенных исходных assets.
 6. **Forge AI Worker** — отдельный процесс для agent orchestration и локальных/облачных provider adapters; tool requests выполняются только через host-side broker.
 
+### 5.1.1 Logical process roles
+
+Широкий тип `execution_boundary` не различает несколько независимых worker processes. Поэтому каждый модуль дополнительно фиксирует `process_role` в machine-readable registry:
+
+| Process role | Modules |
+|---|---|
+| `engine_host` | Resources, Scene, Renderer, Physics, Animation, Audio, Input, In-Game UI, Scripting, Visual Logic |
+| `editor` | Editor, Project Intelligence |
+| `build_worker` | Build |
+| `asset_worker` | Asset Pipeline |
+| `ai_worker` | AI orchestration/provider worker |
+| `plugin_host` | Plugin Host; отдельные process instances по plugin/trust group |
+| `null` | Reusable libraries: Platform.Contracts, Core, Platform.Host, Serialization, ECS |
+
+Dependency mode rules:
+- `in_process`: provider is a reusable library (`process_role: null`) or both modules share the same non-null role;
+- `ipc`: modules have different non-null roles;
+- a reusable library cannot depend on a process-hosted module;
+- broad `worker_process` does not mean two modules share one process: Build Worker and Asset Worker are separate roles and communicate only over IPC.
+
+`process_role` is a logical deployment role, not an operating-system PID. Plugin Host may have multiple isolated process instances under the same role.
+
 ### 5.2 Границы ответственности
 
 **Editor**
@@ -1136,6 +1158,13 @@ A milestone is complete only when all apply:
 ### 1.2.21 — managed game SDK proposal and owner decision
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
+
+### 1.2.23 — module process-role and contract audit
+- Добавлен обязательный `process_role` в machine-readable module registry and schema; process-role/mode invariants описаны в Module System, Registry and API Contract Matrix.
+- Разведены Build Worker и Asset Worker, несмотря на общий broad `worker_process` boundary; cross-role dependencies требуют IPC.
+- Исправлено лишнее escaping в registry ID/SemVer patterns; pattern smoke checks passed.
+- Создан отдельный Editor Module Specification; добавлены explicit error/recovery contracts для Animation, Plugin Host and Build Worker.
+- Повторная static semantic validation: 21 unique modules, 20 unique specification paths, no missing dependencies, invalid dependency modes or cycles. Full JSON Schema engine validation remains pending.
 
 ### 1.2.20 — module API surface and ownership matrix
 - Добавлена единая логическая API/ownership matrix для всех 21 модулей.
