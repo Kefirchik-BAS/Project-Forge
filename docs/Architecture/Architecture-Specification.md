@@ -150,7 +150,7 @@ Windows first:
 2. Создать IPC endpoint с непредсказуемым локальным именем и ACL.
 3. Запустить процесс с ограниченными аргументами.
 4. Выполнить handshake и protocol negotiation.
-5. Отправить project descriptor и launch mode.
+5. Передать project descriptor и launch mode после успешного handshake.
 6. Получить ready event только после полной инициализации renderer/runtime.
 
 Завершение:
