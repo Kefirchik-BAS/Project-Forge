@@ -190,3 +190,8 @@ Re-read all ten current JSON Schema files across DataFormats, API and Architectu
 ### AUD-053 — accepted IPC operation metadata validation
 
 The generic accepted-response branch previously allowed an arbitrary result object, despite the catalog describing bounded operation metadata. Added the strict `accepted_operation_metadata` definition (phase and cancellable required; bounded optional queue position and acceptance timestamp) and linked the accepted response branch to it. Added one positive and one negative fixture; both matched expected outcomes in a lightweight structural smoke-check. The common IPC payload schema now has 20 definitions. The full schema suite remains unexecuted by an authoritative Draft 2020-12 validator.
+
+
+### AUD-054 — ECS scheduler and Managed Game SDK execution contract
+
+Cross-review found that the Managed Game SDK described a non-baseline exception for partitioned concurrent execution without exposing an opt-in API, while the ECS module specification listed phases but did not define their order or callback-scoped context rules. Aligned both documents: the first release never invokes one system instance concurrently; partitioned execution is deferred. Added the ordered ECS phases and clarified that PhysicsSync is the ECS/Physics integration boundary, not a second physics step. Defined callback-scoped SystemContext/query/view lifetime and shared structural command-buffer barrier rules. This is a documentation contract alignment; scheduler behavior and concurrency guarantees still require implementation contract tests.
