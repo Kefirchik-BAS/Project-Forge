@@ -1202,6 +1202,12 @@ A milestone is complete only when all apply:
 - Создан отдельный Editor Module Specification; добавлены explicit error/recovery contracts для Animation, Plugin Host and Build Worker.
 - Повторная static semantic validation: 21 unique modules, 20 unique specification paths, no missing dependencies, invalid dependency modes or cycles. Full JSON Schema engine validation remains pending.
 
+### 1.2.22 — current module registry reconciliation
+- Re-read the current registry from the repository: 22 modules, 22 unique IDs and 21 unique specification paths (Platform Contracts and Platform Host intentionally share one specification).
+- Revalidated dependency references and process-role/mode invariants: 0 missing dependencies, 0 invalid edges and 0 cycles.
+- Corrected current Project Status and audit summaries; older 21-module figures remain historical snapshots from before Engine Host was added.
+- This is a one-time static graph check, not authoritative JSON Schema Draft 2020-12 validation or CI enforcement.
+
 ### 1.2.21 — approved C# Game SDK direction
 - Owner decision OD-008 approved: Entity/Behaviour is the primary C# Game SDK facade; advanced ECS is a professional API layer over the same ECS.
 - Managed Game SDK Draft 0.2 adds system lifecycle, read/write access declarations, callback-scoped SystemContext, query lifetime and deferred structural-change rules.
