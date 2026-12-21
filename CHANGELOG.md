@@ -5,6 +5,8 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Reconciled IPC Protocol schema inventory with the published 19 common payload definitions and 31 command argument definitions; clarified that command-specific result schemas remain pending (AUD-045).
+
 - Aligned Managed Game SDK and Managed Runtime lifecycle semantics; recorded audit finding AUD-044 as resolved at documentation level, with contract tests still pending.
 
 - Recorded owner approval for Entity/Behaviour as the primary C# Game SDK experience, with advanced ECS APIs as a professional layer over the same ECS implementation.
