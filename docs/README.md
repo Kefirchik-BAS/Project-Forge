@@ -8,11 +8,16 @@
 | ADR register | Initial | Реестр принятых архитектурных решений |
 | Architecture Specification | Draft 1.0 | Процессы, границы модулей, IPC, запуск и отказоустойчивость |
 | Module System Specification | Draft 1.0 | Границы модулей, зависимости, lifecycle, ownership и совместимость |
+| Module Registry and Contract Matrix | Draft 1.0 | Реестр модулей, зависимости и готовность контрактов |
 | Development Workflow Standard | Draft 1.0 | Комментарии функций, Definition of Done, work log и правила изменений |
 | Project Status | Active | Готовое, текущая работа, планы, блокеры и история работ |
 | Native ABI Specification | Draft 1.0 | C ABI types, handles, errors, ownership and thread affinity |
 | IPC Protocol Specification | Draft 1.0 | Handshake, envelopes, errors, cancellation and binary transfer |
 | Native Core Specification | Draft 1.0 | Жизненный цикл, память, потоки, события, C ABI |
+| Platform Specification | Draft 1.0 | OS abstraction, filesystem, window/surface and capabilities |
+| Resource Management Specification | Draft 1.0 | Resource identity, handles, async loading, streaming and cache |
+| Animation Specification | Draft 1.0 | Sprite/skeletal animation, state machines, blending and events |
+| Serialization and Migration Specification | Draft 1.0 | Schema validation, migration, atomic save and recovery |
 | Managed Runtime Specification | Draft 1.0 | .NET hosting, C# SDK, загрузка сборок, отладка |
 | Renderer Specification | Draft 1.0 | bgfx backend, render graph, ресурсы, шейдеры |
 | Physics Specification | Draft 1.0 | Box2D, Jolt, общие контракты физики |
