@@ -27,7 +27,8 @@
       "minItems": 1,
       "items": {
         "$ref": "#/$defs/module"
-      }
+      },
+      "description": "Module IDs must be unique. JSON Schema validates each module shape; the registry semantic validator enforces ID uniqueness, dependency existence, process-boundary correctness and acyclic dependencies."
     }
   },
   "$defs": {
@@ -47,7 +48,8 @@
         "version_range": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "description": "SemVer-compatible version range parsed by the module resolver; invalid or unsupported range syntax is rejected during semantic validation."
         },
         "optional": {
           "type": "boolean",
