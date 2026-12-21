@@ -1175,6 +1175,11 @@ A milestone is complete only when all apply:
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
 
+### 1.2.40 — semantic fixture invariant smoke-check
+- All five semantic-negative fixtures were independently checked against their stated invariants and correctly rejected.
+- Actual module registry: 22 unique IDs, no missing dependencies and no in-process cycles.
+- This is audit evidence only; maintained semantic validation and migration tests remain pending.
+
 ### 1.2.39 — authoritative JSON Schema validation
 - All 10 Draft 2020-12 schemas pass metaschema checks; all 101 references resolve.
 - All 152 fixture schema-stage expectations match (95 positive, 52 negative, 5 semantic fixtures pass schema gate); zero mismatches.
