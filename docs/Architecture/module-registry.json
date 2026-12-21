@@ -14,7 +14,8 @@
       "external_contracts": [],
       "specification": "docs/Modules/Platform-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "Architecture metadata only; does not assert that the module is implemented.",
+        "Implementation status: Implemented initial IMonotonicClock contract; filesystem, window, process and capability contracts remain future work."
       ],
       "process_role": null
     },
@@ -35,7 +36,8 @@
       "external_contracts": [],
       "specification": "docs/Modules/Native-Core-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "Architecture metadata only; does not assert that the module is implemented.",
+        "Implementation status: Partial M2 slice implemented: Error/Result, UUID parsing/formatting, bounded Logger and LifecycleManager; Job System, Event Bus, allocator suite, transaction journal and C ABI remain future work."
       ],
       "process_role": null
     },
@@ -63,7 +65,8 @@
       ],
       "specification": "docs/Modules/Platform-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "Architecture metadata only; does not assert that the module is implemented.",
+        "Implementation status: Implemented initial SystemMonotonicClock; filesystem, window/surface, process execution and OS capability services remain future work."
       ],
       "process_role": null
     },
