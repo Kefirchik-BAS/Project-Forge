@@ -16,8 +16,16 @@ Graph содержит:
 - nodes;
 - ports;
 - connections;
-- exposed parameters;
+- exposed_parameters;
 - debug metadata.
+
+### 2.1 Graph data contracts
+
+- GraphParameter: stable UUID, name, data_type and optional default_value.
+- GraphFunction: stable UUID, name, input_parameters, output_parameters and entry_node_id; optional description.
+- GraphEvent: stable UUID, event_type_id, name, payload_parameters and entry_node_id.
+- ExposedParameter: stable UUID, display name, data_type and variable_id linking to a graph variable.
+- Function/event entry_node_id must resolve to a node in the same graph. ExposedParameter.variable_id must resolve to a declared variable. These cross-reference and type-compatibility rules are semantic validation, not JSON Schema-only checks.
 
 Node имеет node_type_id, node_version, position, properties и ports. Port имеет direction, data_type, cardinality и default_value. Connection ссылается на стабильные node/port IDs, не на экранные координаты.
 
