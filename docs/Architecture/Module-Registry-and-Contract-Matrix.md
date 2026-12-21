@@ -20,7 +20,7 @@
 | Stable ID | Module | Responsibility | Contract specification | Baseline dependencies |
 |---|---|---|---|---|
 | forge.core | Core | Lifecycle, diagnostics, memory services, jobs, events, commands and transactions | Native Core Specification | Platform.Contracts |
-| forge.engine.host | Engine Host | Process lifecycle, module composition, IPC sessions, runtime modes and recovery | Engine Host Specification | Core, Platform.Host, Serialization, ECS, runtime services (in-process), Plugin Host (IPC) |
+| forge.engine.host | Engine Host | Process lifecycle, module composition, IPC sessions, runtime modes and recovery | Engine Host Specification | Core, Platform.Host, Serialization, ECS, runtime services (in-process), Asset Worker and Plugin Host (IPC) |
 | forge.platform.contracts | Platform Contracts | OS-independent contracts for filesystem, clock, windows, surfaces and capabilities | Platform Specification | None |
 | forge.platform.host | Platform Host | OS-specific implementations of Platform contracts | Platform Specification | Platform.Contracts, Core, OS APIs |
 | forge.ecs | ECS | Entity identity, component storage, queries, systems and scheduling | ECS Specification | Core, Serialization |
