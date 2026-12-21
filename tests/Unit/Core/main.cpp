@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -176,6 +177,40 @@ void test_lifecycle_rollback(TestContext& context) {
     context.expect(calls == expected, "Lifecycle rolls back only completed steps in reverse order.");
 }
 
+/// Verifies that cleanup exceptions are retained as diagnostics and do not stop remaining rollback.
+void test_lifecycle_cleanup_failure(TestContext& context) {
+    forge::core::LifecycleManager lifecycle;
+    const auto first = lifecycle.add_step({
+        "throwing-cleanup",
+        []() {
+            return forge::core::Result<void>::success();
+        },
+        []() {
+            throw std::runtime_error("simulated cleanup failure");
+        }
+    });
+    const auto second = lifecycle.add_step({
+        "failed-initializer",
+        []() {
+            return forge::core::Result<void>::failure(
+                forge::core::Error{forge::core::ErrorCode::IoError, "test", "simulated init failure"});
+        },
+        []() {}
+    });
+
+    context.expect(first.has_value() && second.has_value(), "Lifecycle accepts cleanup-failure test steps.");
+    context.expect(!lifecycle.initialize().has_value(), "Lifecycle preserves the initialization failure.");
+    const auto failures = lifecycle.cleanup_failures();
+    context.expect(failures.size() == 1 && failures[0] == "throwing-cleanup",
+                   "Lifecycle records the name of a cleanup callback that throws.");
+    context.expect(!lifecycle.shutdown().has_value(),
+                   "Shutdown reports a cleanup failure left by initialization rollback.");
+    context.expect(lifecycle.state() == forge::core::LifecycleState::Shutdown,
+                   "Lifecycle reaches Shutdown even when cleanup reports an error.");
+    context.expect(lifecycle.shutdown().has_value(),
+                   "Repeated shutdown after cleanup failure is safe.");
+}
+
 /// Verifies bounded log retention, dropped-record accounting and monotonic timestamps.
 void test_logger(TestContext& context) {
     FakeClock clock;
@@ -221,6 +256,7 @@ int run_core_tests() {
     test_uuid(context);
     test_lifecycle_success(context);
     test_lifecycle_rollback(context);
+    test_lifecycle_cleanup_failure(context);
     test_logger(context);
 
     if (context.failures() != 0) {
