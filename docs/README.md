@@ -69,7 +69,7 @@
 
 ## Что означает Draft
 
-Документы прошли структурный обзор и несколько циклов перекрёстной сверки ключевых границ (модули, Native ABI, IPC, Managed SDK/ECS/Physics, сериализация и sandbox-политики). Основные machine-readable schemas и fixture manifest опубликованы. До implementation approval остаются authoritative Draft 2020-12 validation, freeze точных публичных API signatures, dependency lock/clean-build evidence и явное согласование владельцем. Прототипные проверки выполняются только после разрешения на реализацию.
+Документы прошли структурный обзор и несколько циклов перекрёстной сверки ключевых границ (модули, Native ABI, IPC, Managed SDK/ECS/Physics, сериализация и sandbox-политики). Основные machine-readable schemas и fixture manifest опубликованы. До implementation approval остаются authoritative Draft 2020-12 validation и явное согласование владельцем. Публичные API surfaces и Draft signatures описаны; окончательная signature freeze, compiler/API analyzer, contract tests, dependency lock и clean-build выполняются после разрешения на реализацию, до соответствующих стабильных релизов. Прототипные проверки выполняются только после разрешения на реализацию.
 
 **Ни один документ не является подтверждением реализованной или протестированной функции.** Код не начинается до отдельного согласования документации владельцем продукта.
 
