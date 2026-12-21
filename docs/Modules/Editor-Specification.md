@@ -39,7 +39,7 @@ Editor does not own:
 
 ## 4. Dependencies and external contracts
 
-Registry baseline dependencies are empty because the Editor shell consumes published SDK and IPC contracts rather than linking to Engine Host modules. External contracts:
+Registry dependencies are explicit: Project Intelligence is an in-process module in the `editor` process role; Engine Host, AI Worker, Build Worker and Plugin Host are separate process roles reached over IPC. The Editor shell does not link to private Engine Host implementation. External contracts:
 - Editor SDK for panel, command, menu, inspector and workspace extensions;
 - IPC Protocol for Engine Host, Build Worker, AI Worker and Plugin Host sessions;
 - Project Services for project metadata, asset index and transactional operations;
