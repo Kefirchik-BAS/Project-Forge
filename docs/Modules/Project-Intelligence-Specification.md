@@ -134,3 +134,24 @@ Read-only. Создаёт diagnostics и project health summary.
 Analyzer discovery and rule registration happen before a scan. A scan captures an immutable project snapshot/version, runs incremental analyzers, stores diagnostics and releases snapshot resources. Apply plans are created separately and become stale if the project version changes. Apply always revalidates preconditions inside a transaction before modifying files. Analyzer crash or timeout is isolated and reported; it cannot leave a partial project mutation.
 
 Acceptance extension: stale-snapshot detection, cancellation, analyzer timeout, rule-set version changes and rollback after apply failure.
+
+
+## 12. Dependencies and ownership
+
+Project Intelligence runs in the Editor process role. It depends on Core for command/transaction abstractions, diagnostics and cancellation primitives; Roslyn is an approved external analysis dependency. Editor hosts the user-facing panels and command presentation, while Project Intelligence owns analyzer registration, immutable analysis snapshots, diagnostics, suggestion plans and stale-plan state. Project source files remain user-owned and can be changed only through an approved transaction. Project Intelligence does not own Engine Host runtime state or AI provider sessions.
+
+## 13. Error and recovery model
+
+Stable diagnostic categories:
+- `project_intelligence.snapshot_stale` — project changed after analysis/preview;
+- `project_intelligence.analyzer_failed` — analyzer returned an unexpected failure;
+- `project_intelligence.analyzer_timeout` — analyzer exceeded its execution budget;
+- `project_intelligence.rule_invalid` — rule metadata or configuration is invalid;
+- `project_intelligence.plan_invalid` — proposed change plan failed validation;
+- `project_intelligence.precondition_failed` — apply preconditions no longer hold;
+- `project_intelligence.transaction_failed` — transactional apply failed;
+- `project_intelligence.rollback_failed` — rollback could not fully restore the previous state;
+- `project_intelligence.unsupported_language` — no analyzer is available for the requested language;
+- `project_intelligence.resource_exhausted` — bounded analysis capacity was reached.
+
+Every failure includes a diagnostic ID, rule/analyzer ID, project snapshot version, affected resources, retryability and recovery guidance. Analyzer failures are isolated and do not mutate the project. Apply rechecks snapshot/version and all preconditions inside the transaction. If rollback itself fails, the module preserves the transaction journal and backup references and raises a Critical diagnostic; it must never claim that rollback succeeded without verification.
