@@ -1,0 +1,656 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/ipc-message-payloads.schema.json",
+  "title": "Forge IPC Message Payload Schemas",
+  "description": "Reusable payload definitions for the canonical message types in IPC-Message-Catalog.md. Select the definition by envelope.message_type.",
+  "$defs": {
+    "session_hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "client_id",
+        "client_instance_id",
+        "client_version",
+        "supported_protocols",
+        "capabilities"
+      ],
+      "properties": {
+        "client_id": {
+          "type": "string",
+          "enum": [
+            "engine_host",
+            "editor",
+            "build_worker",
+            "asset_worker",
+            "ai_worker",
+            "plugin_host"
+          ]
+        },
+        "client_instance_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "client_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "supported_protocols": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+$"
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-z][a-z0-9_.-]*$"
+          }
+        }
+      }
+    },
+    "session_hello_ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "server_id",
+        "server_instance_id",
+        "server_version",
+        "selected_protocol",
+        "session_id",
+        "capabilities",
+        "limits"
+      ],
+      "properties": {
+        "server_id": {
+          "type": "string",
+          "enum": [
+            "engine_host",
+            "editor",
+            "build_worker",
+            "asset_worker",
+            "ai_worker",
+            "plugin_host"
+          ]
+        },
+        "server_instance_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "server_version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "selected_protocol": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+$"
+        },
+        "session_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-z][a-z0-9_.-]*$"
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max_inline_message_bytes",
+            "max_concurrent_requests",
+            "max_concurrent_operations",
+            "max_event_rate_per_second",
+            "max_message_depth",
+            "max_string_bytes",
+            "max_array_items",
+            "max_transfer_bytes"
+          ],
+          "properties": {
+            "max_inline_message_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8388608
+            },
+            "max_concurrent_requests": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "max_concurrent_operations": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "max_event_rate_per_second": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "max_message_depth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            "max_string_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1048576
+            },
+            "max_array_items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "max_transfer_bytes": {
+              "type": "string",
+              "maxLength": 20,
+              "pattern": "^(0|[1-9][0-9]{0,19})$"
+            }
+          }
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "arguments"
+      ],
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$"
+        },
+        "arguments": {
+          "type": "object"
+        }
+      }
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "operation_id"
+          ],
+          "properties": {
+            "status": {
+              "const": "accepted"
+            },
+            "operation_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "result": {
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "result"
+          ],
+          "properties": {
+            "status": {
+              "const": "succeeded"
+            },
+            "result": {
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "error"
+          ],
+          "properties": {
+            "status": {
+              "const": "failed"
+            },
+            "error": {
+              "$ref": "ipc-error.schema.json"
+            }
+          }
+        }
+      ]
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event",
+        "event_version",
+        "data"
+      ],
+      "properties": {
+        "event": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)*$"
+        },
+        "event_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    },
+    "operation_started": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "phase",
+        "cancellable"
+      ],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "phase": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "cancellable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "operation_progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "phase",
+        "completed",
+        "cancellable"
+      ],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "phase": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "progress": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "cancellable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "operation_completed": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation_id",
+            "state",
+            "result"
+          ],
+          "properties": {
+            "operation_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "state": {
+              "const": "succeeded"
+            },
+            "result": {
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation_id",
+            "state",
+            "error"
+          ],
+          "properties": {
+            "operation_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "state": {
+              "const": "failed"
+            },
+            "error": {
+              "$ref": "ipc-error.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation_id",
+            "state"
+          ],
+          "properties": {
+            "operation_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "state": {
+              "const": "cancelled"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation_id",
+            "state",
+            "error"
+          ],
+          "properties": {
+            "operation_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "state": {
+              "const": "rollback_required"
+            },
+            "error": {
+              "$ref": "ipc-error.schema.json"
+            }
+          }
+        }
+      ]
+    },
+    "operation_cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id"
+      ],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "operation_cancel_ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "accepted",
+        "state"
+      ],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "accepted": {
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "rollback_required"
+          ]
+        }
+      }
+    },
+    "session_ping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nonce",
+        "sent_at_utc"
+      ],
+      "properties": {
+        "nonce": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sent_at_utc": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "session_pong": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nonce",
+        "received_at_utc"
+      ],
+      "properties": {
+        "nonce": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "received_at_utc": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "session_shutdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "deadline_utc",
+        "graceful"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "deadline_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "graceful": {
+          "type": "boolean"
+        }
+      }
+    },
+    "session_shutdown_ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accepted",
+        "final_state"
+      ],
+      "properties": {
+        "accepted": {
+          "type": "boolean"
+        },
+        "final_state": {
+          "enum": [
+            "quiescing",
+            "stopped",
+            "failed"
+          ]
+        }
+      }
+    },
+    "transfer_stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "content_kind",
+        "byte_size",
+        "sha256",
+        "purpose"
+      ],
+      "properties": {
+        "content_kind": {
+          "type": "string",
+          "enum": [
+            "asset",
+            "scene",
+            "snapshot",
+            "diagnostic",
+            "package"
+          ]
+        },
+        "byte_size": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "transfer_ready": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transfer_id",
+        "byte_size",
+        "sha256",
+        "expires_at_utc"
+      ],
+      "properties": {
+        "transfer_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "byte_size": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "expires_at_utc": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "transfer_fetch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transfer_id",
+        "expected_sha256"
+      ],
+      "properties": {
+        "transfer_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "expected_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "transfer_ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transfer_id",
+        "accepted"
+      ],
+      "properties": {
+        "transfer_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "accepted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "transfer_cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transfer_id",
+        "reason"
+      ],
+      "properties": {
+        "transfer_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    }
+  }
+}
