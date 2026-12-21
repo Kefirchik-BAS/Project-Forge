@@ -1160,6 +1160,9 @@ A milestone is complete only when all apply:
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
 
+### 1.2.27 — IPC error fixture extension
+- Добавлен positive schema fixture для `unsupported_message`; общий fixture manifest содержит 20 уникальных cases: 8 schema-pass, 7 schema-fail, 5 semantic-fail.
+
 ### 1.2.26 — IPC message taxonomy draft
 - Добавлен IPC Message Catalog: canonical session/request/response/operation/transfer message types and initial command namespace.
 - `sender_id` теперь имеет вид `process_role:process_instance_uuid` и сверяется с OS-authenticated peer и trusted launch descriptor; `unsupported_message` добавлен в стабильный error schema.
