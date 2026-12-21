@@ -570,6 +570,11 @@
           "mode": "in_process"
         },
         {
+          "module_id": "forge.asset.pipeline",
+          "version_range": "^0.1.0",
+          "mode": "ipc"
+        },
+        {
           "module_id": "forge.resources",
           "version_range": "^0.1.0",
           "mode": "ipc"
