@@ -197,7 +197,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Добавлен AI Tool Catalog с permission tier, side effects and execution boundaries; build.run/test.run выделены в Execute и требуют host authorization.
 - ProcessGrantId lifecycle, grant issuer (Editor-side Build Supervisor), expiry/revocation and descendant containment описаны в Platform/Build/Security.
 - Статическая проверка подтвердила: все 8 schema JSON parse, все `$id` уникальны, все `$ref` разрешаются через локальные schema files; fixture set содержит 19 корректно разобранных cases и все schema paths существуют. Полная Draft 2020-12 validation не запускалась.
-- Module Registry после всех dependency updates: 21 уникальный module ID, отсутствуют unresolved dependencies и dependency cycles.
+- Историческая проверка до добавления Engine Host: 21 module ID. Актуальная проверка после добавления Engine Host: 22 modules, 22 unique IDs, 21 unique specification paths, 0 unresolved dependencies, 0 invalid dependency modes and 0 cycles.
 - Выполнен repository-wide duplicate heading/long-paragraph scan по 30 основным документам: повторных заголовков и длинных дублирующихся параграфов не обнаружено. Ранее отмеченная незавершённость полного scan закрыта.
 
 ### 2026-12-21 — DOC-02 (continued)
@@ -216,4 +216,11 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Техническая сборка и тесты не запускались.
 - Добавлен CHANGELOG, отражающий фактические изменения и ограничения проверок.
 - Финально проверены дерево репозитория, JSON syntax, module registry graph и навигационные ссылки.
-- Финальная статическая проверка репозитория: 46 файлов в дереве; все 8 JSON-файлов успешно разобраны; 21 уникальный module ID; все внутренние зависимости разрешены; все dependency modes заданы; некорректных in-process process-boundary edges и циклов нет; все 20 уникальных specification paths существуют; проверены ссылки README и docs index (относительный ../CHANGELOG.md корректно ведёт в корень репозитория). Это одноразовая проверка, не CI и не полноценный JSON Schema Draft 2020-12 validator.
+- Исторический snapshot DOC-02: 46 файлов, 8 JSON, 21 module ID и 20 specification paths на тот момент. Он не описывает текущий состав репозитория.
+
+
+### 2026-12-21 — DOC-03 (current registry reconciliation)
+- Повторно прочитан актуальный machine-readable registry непосредственно из GitHub: 22 entries, 22 unique module IDs, 21 unique specification paths (shared Platform specification is intentional).
+- Повторный graph check: 0 duplicate IDs, 0 unresolved dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles.
+- Matrix table содержит 22 module rows. Старые записи о 21 module ID сохранены только как исторические snapshots до добавления Engine Host.
+- Проверка выполнена как одноразовый анализ актуального JSON; постоянный validator/CI и full Draft 2020-12 execution остаются pending.
