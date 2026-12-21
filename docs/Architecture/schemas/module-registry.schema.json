@@ -36,7 +36,8 @@
       "additionalProperties": false,
       "required": [
         "module_id",
-        "version_range"
+        "version_range",
+        "mode"
       ],
       "properties": {
         "module_id": {
@@ -51,6 +52,12 @@
         "optional": {
           "type": "boolean",
           "default": false
+        },
+        "mode": {
+          "enum": [
+            "in_process",
+            "ipc"
+          ]
         }
       }
     },
