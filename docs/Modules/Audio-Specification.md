@@ -145,3 +145,9 @@ Audio states: Uninitialized → DeviceDiscovery → Ready/SilentMode → Running
 Audio processing uses a bounded real-time callback path. No blocking locks, disk I/O, network I/O or unbounded allocation is allowed inside the audio callback. Streaming decode and file access occur on worker threads; callback consumes bounded prepared buffers. Track callback duration, underruns, active voices, stream queue depth, mixer CPU and memory. Device and sample-rate changes are measured separately.
 
 Acceptance extension: stress voice counts, stream underrun recovery, device unplug/reconnect, callback shutdown races and memory pressure.
+## 14. Security boundary
+
+- Audio source files are decoded/imported by Asset Worker; Engine Host consumes validated runtime audio artifacts.
+- Sample rate, channel count, duration, decoded size, concurrent voices and streaming buffers are bounded.
+- Audio events cannot execute arbitrary code or launch external processes.
+- Device errors and malformed assets produce diagnostics and safe silence/fallback behavior.
