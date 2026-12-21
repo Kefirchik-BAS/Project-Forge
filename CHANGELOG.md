@@ -89,3 +89,9 @@
 - Код движка не создавался.
 - Третьесторонние библиотеки не скачивались и не интегрировались.
 - Продуктовая лицензия и коммерческая модель остаются открытыми решениями владельца.
+
+
+### DOC-05 — specification coverage and IPC result schemas
+- Confirmed all 21 unique module specification paths in the current registry exist in the repository tree (22 modules; Platform Contracts and Platform Host share one specification).
+- Added 31 command-specific IPC final-result schema definitions and exhaustive command mapping; documented async operation command retention for terminal validation.
+- Recorded audit AUD-049. Result schemas remain Draft pending authoritative validator execution and fixtures; no runtime behavior is claimed.
