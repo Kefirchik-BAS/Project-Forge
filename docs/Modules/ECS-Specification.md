@@ -86,3 +86,19 @@ Editor получает snapshot/commands через Engine Host. Inspector не
 - parallel read-only query проходит race tests;
 - editor undo восстанавливает component value;
 - serialization не содержит native pointers.
+
+
+## 12. World and system lifecycle
+
+World states: Created → Configured → Running → Paused → Stopping → Disposed. Structural changes are applied at defined synchronization points. System registration is frozen for an update phase; changes are staged and applied at a safe point. Destroying a world invalidates all entity/component views and handles.
+
+## 13. Performance constraints
+
+- Archetype/chunk storage is the baseline; chunk size and archetype granularity remain benchmark-driven.
+- Queries are cached where safe and invalidated by structural changes.
+- Hot iteration should use contiguous component ranges and avoid per-entity heap allocation.
+- Structural changes are batched.
+- Parallel systems declare read/write component access; conflicting schedules are rejected or serialized.
+- Track entity count, archetype count, chunk occupancy, query time, structural-change cost and scheduler wait time.
+
+Acceptance extension: benchmark spawn/despawn bursts, query iteration, component mutation and parallel read/write scheduling.
