@@ -69,7 +69,7 @@
 
 ## Что означает Draft
 
-Документы подготовлены как первая согласованная по структуре техническая база. Они ещё требуют перекрёстной проверки контрактов, дополнения machine-readable schemas, проверки версий зависимостей и разрешения вопросов, помеченных в TDD 1.2 как требующие прототипа.
+Документы прошли структурный обзор и несколько циклов перекрёстной сверки ключевых границ (модули, Native ABI, IPC, Managed SDK/ECS/Physics, сериализация и sandbox-политики). Основные machine-readable schemas и fixture manifest опубликованы. До implementation approval остаются authoritative Draft 2020-12 validation, freeze точных публичных API signatures, dependency lock/clean-build evidence и явное согласование владельцем. Прототипные проверки выполняются только после разрешения на реализацию.
 
 **Ни один документ не является подтверждением реализованной или протестированной функции.** Код не начинается до отдельного согласования документации владельцем продукта.
 
@@ -83,7 +83,7 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 
 Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Positive/negative fixtures опубликованы; полная проверка совместимым Draft 2020-12 validator остаётся отдельной задачей.
 
-Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (152 cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail; 64 new IPC result/response fixtures smoke-checked; authoritative Draft 2020-12 validation pending).
+Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (152 cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail; lightweight subset checks matched all 147 structural and 5 semantic expectations; authoritative Draft 2020-12 validation pending).
 
 ## Правила документации
 
