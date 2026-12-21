@@ -169,10 +169,11 @@ The first M2 code slice currently implements:
 - Error/Result typed return primitives;
 - canonical 128-bit UUID parse/format (uppercase input accepted, lowercase output; UUID generation is not yet provided);
 - bounded structured logger with truncation metadata;
-- lifecycle manager with ordered initialization, reverse rollback, cleanup-failure reporting and safe repeated shutdown;
+- lifecycle manager with ordered initialization, reverse rollback, cleanup-failure reporting and stable repeated-shutdown results;
+- typed Event Bus with RAII subscriptions, synchronous dispatch, critical/noncritical handler failure isolation, reentrancy rejection and bounded FIFO deferred queue;
 - monotonic time injection through Platform.Contracts.
 
-Windows CI run #224 passed Core and Platform CTest suites. Job scheduling, Event Bus, allocator suite, transaction journal, crash recovery and C ABI remain unimplemented.
+Windows CI run #242 passed Core and Platform CTest suites. Job scheduling, allocator suite, transaction journal, crash recovery and C ABI remain unimplemented.
 
 
 ### Event Bus — initial implementation contract
