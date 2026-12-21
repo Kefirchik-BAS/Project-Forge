@@ -41,12 +41,13 @@ project.inspect, project.validate, project.organize.preview, project.organize.ap
 
 ## 5. Permission levels
 
-- Read: анализ.
-- Draft: создать предложение/diff без записи.
-- Apply: применить подтверждённые или заранее разрешённые изменения.
-- Destructive: удаление, замена массовых файлов, установка пакетов и системные действия — отдельное подтверждение.
+- Read: анализ и чтение разрешённого контекста.
+- Draft: создать предложение/diff/preview без записи в authoritative project state.
+- Apply: применить ограниченные изменения через transaction после подтверждения или в рамках заранее разрешённой политики.
+- Execute: запустить одобренные build/test jobs в ограниченном worker; подтверждение на каждый запуск по умолчанию. Это не даёт произвольный shell/process access.
+- Destructive/System: удаление, массовая перезапись, установка зависимостей, внешние пути и системные действия — отдельное подтверждение.
 
-Policy применяется host-side до вызова инструмента. Prompt text не является источником разрешений.
+Policy применяется host-side до вызова инструмента. Tool Broker выводит tier из зарегистрированного tool definition; модель не может выбрать или повысить tier. Prompt text не является источником разрешений. `build.run` and `test.run` требуют Execute; arbitrary command execution is never exposed as an AI tool.
 
 ## 6. Workflow
 
