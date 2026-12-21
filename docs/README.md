@@ -81,7 +81,7 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 
 Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Positive/negative fixtures опубликованы; полная проверка совместимым Draft 2020-12 validator остаётся отдельной задачей.
 
-Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (150 cases: 94 schema-pass, 51 schema-fail, 5 semantic-fail; 62 new IPC result fixtures smoke-checked; authoritative Draft 2020-12 validation pending).
+Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (152 cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail; 64 new IPC result/response fixtures smoke-checked; authoritative Draft 2020-12 validation pending).
 
 ## Правила документации
 
