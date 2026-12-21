@@ -90,3 +90,14 @@ Input depends on Platform device/window/focus events and Core event/command/time
 ## 12. Performance and acceptance extension
 
 Input sampling must have bounded per-frame cost and must not allocate per raw event in steady state. Track event queue depth, dropped/coalesced events, sampling latency and action evaluation time. Tests cover device hotplug, focus loss, remapping while active, duplicate events and event-queue overflow.
+## 13. Scope and security boundary
+
+In scope: input device abstraction, polling/snapshots, action maps, contexts, focus/capture, remapping and typed input events.
+
+Out of scope: UI widget rendering, gameplay action implementation, operating-system global hotkeys without explicit capability and hidden background monitoring.
+
+Security and privacy:
+- Device input is untrusted data; values and event rates are bounded and validated.
+- Input is delivered only to the focused/authorized application context unless the user explicitly enables a documented global-input capability.
+- The runtime does not record or transmit raw input history by default.
+- Focus loss/capture release is deterministic and cannot leave stuck actions.
