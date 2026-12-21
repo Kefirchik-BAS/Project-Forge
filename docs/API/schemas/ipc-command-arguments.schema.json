@@ -1,0 +1,858 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/ipc-command-arguments.schema.json",
+  "title": "Forge IPC Command Argument Schemas",
+  "description": "Reusable command-specific argument definitions selected by request.payload.command. No command accepts arbitrary filesystem paths or executable paths.",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "revision": {
+      "type": "string",
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "target_platform": {
+      "type": "string",
+      "enum": [
+        "windows-x64",
+        "windows-arm64",
+        "linux-x64",
+        "linux-arm64",
+        "macos-x64",
+        "macos-arm64",
+        "web-wasm32"
+      ]
+    },
+    "configuration": {
+      "type": "string",
+      "enum": [
+        "debug",
+        "release",
+        "profile"
+      ]
+    },
+    "asset_kinds": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "texture",
+          "sprite_sheet",
+          "mesh",
+          "material",
+          "animation",
+          "audio",
+          "font",
+          "scene",
+          "prefab",
+          "shader",
+          "video",
+          "other"
+        ]
+      }
+    },
+    "engine_open_project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_id",
+        "project_root_grant_id"
+      ],
+      "properties": {
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "project_root_grant_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "engine_close_project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "close_policy"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "close_policy": {
+          "type": "string",
+          "enum": [
+            "prompt",
+            "save",
+            "discard"
+          ]
+        }
+      }
+    },
+    "engine_start_preview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "runtime_profile_id"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "runtime_profile_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "scene_asset_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "engine_pause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime_session_id"
+      ],
+      "properties": {
+        "runtime_session_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "engine_resume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime_session_id"
+      ],
+      "properties": {
+        "runtime_session_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "engine_stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime_session_id"
+      ],
+      "properties": {
+        "runtime_session_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "scene_load": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime_session_id",
+        "scene_asset_id"
+      ],
+      "properties": {
+        "runtime_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "scene_asset_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "load_mode": {
+          "type": "string",
+          "enum": [
+            "replace",
+            "merge"
+          ]
+        }
+      }
+    },
+    "scene_save": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime_session_id",
+        "scene_asset_id"
+      ],
+      "properties": {
+        "runtime_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "scene_asset_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "expected_revision": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        }
+      }
+    },
+    "viewport_resize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime_session_id",
+        "viewport_id",
+        "width",
+        "height",
+        "dpi_scale"
+      ],
+      "properties": {
+        "runtime_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "viewport_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
+        "dpi_scale": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4
+        }
+      }
+    },
+    "diagnostics_query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "editor",
+            "project",
+            "runtime"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "hint",
+            "warning",
+            "error",
+            "critical"
+          ]
+        },
+        "categories": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+    "build_configure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "build_profile_id",
+        "target_platform",
+        "configuration"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "build_profile_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "target_platform": {
+          "type": "string",
+          "enum": [
+            "windows-x64",
+            "windows-arm64",
+            "linux-x64",
+            "linux-arm64",
+            "macos-x64",
+            "macos-arm64",
+            "web-wasm32"
+          ]
+        },
+        "configuration": {
+          "$ref": "#/$defs/configuration"
+        }
+      }
+    },
+    "build_compile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "build_profile_id",
+        "target_platform"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "build_profile_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "target_platform": {
+          "type": "string",
+          "enum": [
+            "windows-x64",
+            "windows-arm64",
+            "linux-x64",
+            "linux-arm64",
+            "macos-x64",
+            "macos-arm64",
+            "web-wasm32"
+          ]
+        },
+        "clean": {
+          "type": "boolean"
+        }
+      }
+    },
+    "build_test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "test_profile_id"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "test_profile_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "test_filter": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "test_scope": {
+          "type": "string",
+          "enum": [
+            "unit",
+            "integration",
+            "contract",
+            "e2e",
+            "all"
+          ]
+        }
+      }
+    },
+    "build_package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "build_profile_id",
+        "target_platform"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "build_profile_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "target_platform": {
+          "type": "string",
+          "enum": [
+            "windows-x64",
+            "windows-arm64",
+            "linux-x64",
+            "linux-arm64",
+            "macos-x64",
+            "macos-arm64",
+            "web-wasm32"
+          ]
+        },
+        "artifact_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        }
+      }
+    },
+    "build_cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job_id"
+      ],
+      "properties": {
+        "job_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    },
+    "build_query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job_id"
+      ],
+      "properties": {
+        "job_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "asset_import": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "source_transfer_id",
+        "asset_kind",
+        "import_profile_id"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "source_transfer_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "asset_kind": {
+          "type": "string",
+          "enum": [
+            "texture",
+            "sprite_sheet",
+            "mesh",
+            "material",
+            "animation",
+            "audio",
+            "font",
+            "scene",
+            "prefab",
+            "shader",
+            "video",
+            "other"
+          ]
+        },
+        "import_profile_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "target_folder_asset_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "asset_reimport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "asset_id",
+        "expected_source_hash",
+        "import_profile_id"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "asset_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "expected_source_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "import_profile_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "asset_cook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "asset_id",
+        "cook_profile_id",
+        "target_platform"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "asset_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "cook_profile_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "target_platform": {
+          "type": "string",
+          "enum": [
+            "windows-x64",
+            "windows-arm64",
+            "linux-x64",
+            "linux-arm64",
+            "macos-x64",
+            "macos-arm64",
+            "web-wasm32"
+          ]
+        }
+      }
+    },
+    "asset_query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_session_id",
+        "query"
+      ],
+      "properties": {
+        "project_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "asset_kinds": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "texture",
+              "sprite_sheet",
+              "mesh",
+              "material",
+              "animation",
+              "audio",
+              "font",
+              "scene",
+              "prefab",
+              "shader",
+              "video",
+              "other"
+            ]
+          }
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+    "ai_task_start": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_kind",
+        "prompt_text",
+        "output_format"
+      ],
+      "properties": {
+        "task_kind": {
+          "type": "string",
+          "enum": [
+            "asset.generate",
+            "scene.create",
+            "script.create",
+            "animation.create",
+            "project.organize",
+            "general"
+          ]
+        },
+        "prompt_text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        },
+        "context_refs": {
+          "type": "array",
+          "maxItems": 1024,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "provider_policy_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "output_format": {
+          "type": "string",
+          "enum": [
+            "text",
+            "json",
+            "asset_manifest",
+            "image",
+            "sprite_sheet"
+          ]
+        }
+      }
+    },
+    "ai_task_cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    },
+    "ai_task_query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "project_inspect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_id",
+        "scope"
+      ],
+      "properties": {
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "structure",
+            "code",
+            "assets",
+            "graphs",
+            "full"
+          ]
+        },
+        "snapshot_version": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        }
+      }
+    },
+    "project_validate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_id"
+      ],
+      "properties": {
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "ruleset_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "include_categories": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      }
+    },
+    "tool_propose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool_id",
+        "arguments",
+        "expected_project_version"
+      ],
+      "properties": {
+        "tool_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)*$",
+          "maxLength": 128
+        },
+        "arguments": {
+          "type": "object"
+        },
+        "expected_project_version": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        }
+      }
+    },
+    "tool_apply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "change_plan_id",
+        "confirmation_token",
+        "expected_project_version"
+      ],
+      "properties": {
+        "change_plan_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "confirmation_token": {
+          "$ref": "#/$defs/uuid"
+        },
+        "expected_project_version": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$"
+        }
+      }
+    },
+    "plugin_start": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin_id",
+        "requested_capabilities"
+      ],
+      "properties": {
+        "plugin_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "requested_capabilities": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-z][a-z0-9_.-]*$"
+          }
+        }
+      }
+    },
+    "plugin_stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin_id",
+        "plugin_session_id",
+        "graceful"
+      ],
+      "properties": {
+        "plugin_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "plugin_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "graceful": {
+          "type": "boolean"
+        }
+      }
+    },
+    "plugin_invoke": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin_id",
+        "plugin_session_id",
+        "method_id",
+        "arguments"
+      ],
+      "properties": {
+        "plugin_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "plugin_session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "method_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)*$",
+          "maxLength": 128
+        },
+        "arguments": {
+          "type": "object"
+        }
+      }
+    },
+    "plugin_query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin_id"
+      ],
+      "properties": {
+        "plugin_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "plugin_session_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    }
+  }
+}
