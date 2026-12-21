@@ -45,7 +45,7 @@ The first M2 slice implements and tests:
 ## 5. Next increments
 
 - Add bounded Job System with cancellation, task dependencies and orderly shutdown.
-- Add typed Event Bus with subscription lifetime and bounded asynchronous delivery.
+- Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
 - Add memory allocator interfaces/tags and diagnostics.
 - Add command/transaction primitives with journal/recovery tests.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy.
