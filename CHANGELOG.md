@@ -5,6 +5,8 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Добавлена отдельная Editor Module Specification; UX Specification теперь описывает UX-политику, а Editor passport — process lifecycle, ownership, command/transaction model, Build Supervisor, security and acceptance.
+- Добавлены стабильные error/recovery contracts для Animation, Plugin Host и Build Worker.
 - Исправлено лишнее экранирование regex в Module Registry JSON Schema; canonical module ID/SemVer smoke checks passed.
 - Добавлено обязательное поле `process_role` для различения Engine Host, Editor, Build Worker, Asset Worker, AI Worker и Plugin Host; schema и dependency-mode rules синхронизированы.
 - Уточнено, что Build Worker ↔ Asset Worker — IPC между разными процессами, хотя оба имеют общий execution boundary `worker_process`.
