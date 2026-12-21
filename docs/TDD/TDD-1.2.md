@@ -1124,6 +1124,10 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.16 — ProcessGrantId lifecycle and descendant containment
+- ProcessGrantId определён как opaque job/session-scoped capability с executable identity/hash, run profile, filesystem/environment scope, quotas, expiry and revocation.
+- Зафиксированы invocation limits, non-persistence, descendant supervision and breakaway denial; platform-specific enforcement остаётся prototype/security validation.
+
 ### 1.2.15 — AI Execute permission and job-bound process grants
 - Добавлен отдельный Execute tier для build.run/test.run; он не эквивалентен Apply и не предоставляет произвольный process access.
 - Build Worker process grants разделены на verified toolchain executables и hash-bound artifacts текущего job; test execution считается запуском недоверенного project code.
