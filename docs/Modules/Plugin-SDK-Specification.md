@@ -1,0 +1,105 @@
+# Plugin SDK Specification
+
+**Статус:** Draft 1.0  
+**Основа:** TDD 1.2, ADR-0006, ADR-0007.
+
+## 1. Цель
+
+Плагины расширяют Editor, Runtime tools, import/export, AI providers, templates и asset tools без загрузки недоверенного кода в основной процесс.
+
+## 2. Plugin package
+
+Package manifest:
+- pluginId (UUID);
+- name, version, author;
+- type;
+- engineCompatibility;
+- sdkCompatibility;
+- entryPoint;
+- dependencies;
+- permissions;
+- license;
+- packageHash;
+- optional signature;
+- declared resource limits.
+
+Package format — архив с manifest и payload. Extraction защищён от path traversal, symlink escape и archive bombs.
+
+## 3. Plugin lifecycle
+
+Discovered → Validating → Installed → Starting → Ready → Stopping → Disabled/Failed.
+
+- install не равен enable;
+- first launch показывает permissions;
+- plugin update может быть откатан;
+- failed plugin можно отключить без удаления пользовательских данных;
+- uninstall показывает файлы/данные, которые останутся.
+
+## 4. Process isolation
+
+- Plugin Host отдельный от Editor/Engine Host.
+- Каждый plugin получает отдельный IPC session.
+- Падение процесса закрывает только его функции.
+- Plugin не получает произвольный process/file/network access по умолчанию.
+- ОС sandbox может иметь разные гарантии; UI показывает фактический уровень изоляции, не обещая абсолютную защиту.
+
+## 5. Permissions
+
+Возможные capabilities:
+- project.read;
+- project.write;
+- assets.read;
+- assets.write;
+- editor.ui.register;
+- editor.commands.register;
+- runtime.events.subscribe;
+- network.access;
+- filesystem.external.read;
+- filesystem.external.write;
+- process.launch;
+- ai.provider.register.
+
+Опасные capabilities требуют явного согласия и объяснения. Permissions проверяются host-side, а не только самим плагином.
+
+## 6. IPC
+
+Plugin protocol versioned. Request/response/event, cancellation, timeout, bounded queues, diagnostics. Message size defaults to 8 MiB; large assets передаются через managed resource handles/file staging.
+
+## 7. SDK surface
+
+- register command;
+- register menu/panel/inspector;
+- register importer/exporter;
+- register asset processor;
+- register AI provider/agent tool;
+- subscribe to declared events;
+- access project through permission-checked APIs.
+
+SDK не предоставляет raw pointer к Editor/Engine internals.
+
+## 8. Trust and supply chain
+
+- package hash verified;
+- origin displayed;
+- license displayed;
+- dependencies resolved and shown;
+- signature validated when available;
+- unsigned packages explicitly labeled;
+- third-party packages are untrusted by default;
+- install/update rollback supported.
+
+## 9. Compatibility
+
+Semantic versioning. Plugin declares supported engine and SDK range. Breaking SDK changes require major version. Incompatible plugin is disabled with migration guidance.
+
+## 10. Acceptance
+
+- install from local package;
+- inspect manifest and permissions;
+- deny a permission and verify blocked call;
+- crash plugin and keep Editor alive;
+- timeout hung plugin;
+- rollback failed update;
+- reject path traversal archive;
+- verify package hash mismatch;
+- run compatibility test against SDK sample plugin.
