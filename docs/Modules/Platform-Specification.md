@@ -111,3 +111,8 @@ Platform.Host context: Uninitialized → Initializing → Ready → Quiescing �
 ## 11. Acceptance extension
 
 Contract tests must also prove dependency direction, opaque native handle behavior, and cleanup after partial initialization.
+
+
+## 12. Initial implementation evidence
+
+The first M2 slice provides the OS-independent IMonotonicClock interface in Platform.Contracts and SystemMonotonicClock in Platform.Host. The implementation uses std::chrono::steady_clock and has a CTest non-decreasing-time check. Filesystem, path security, window/surface, process execution and other OS capabilities are not yet implemented.
