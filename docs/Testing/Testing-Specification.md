@@ -99,13 +99,13 @@ No milestone is complete until automated tests pass, manual checklist is signed 
 
 ## 11. Schema fixture suite
 
-The machine-readable fixture set is stored at `tests/Contract/SchemaFixtures/fixtures.json`. It currently contains 51 unique cases:
+The machine-readable fixture set is stored at `tests/Contract/SchemaFixtures/fixtures.json`. It currently contains 52 unique cases:
 - 32 positive structural fixtures covering project, scene, prefab, graph, IPC envelope/error, module registry and all common IPC message payload definitions/response branches;
-- 14 structural-negative fixtures covering malformed values, missing fields, invalid process identity, invalid message/operation/transfer payloads and numeric/string representation errors;
+- 15 structural-negative fixtures covering malformed values, missing fields, invalid process identity, invalid message/operation/transfer payloads and numeric/string representation errors;
 - 5 semantic-negative fixtures for uint64 overflow, dangling graph entry node, duplicate module ID, missing dependency and dependency cycle.
 
 Eight local JSON Schema files use Draft 2020-12 and have unique `$id` values. The IPC payload schema exposes reusable definitions under `$defs`; fixture entries may use `schema_ref` to target a specific definition. The harness must resolve all relative/local `$ref` values from the local schema registry with network access disabled and enable format assertion.
 
 For `layer: schema`, the official harness asserts the expected Draft 2020-12 result. For `layer: semantic`, it first asserts schema validity and then asserts rejection by the named semantic rule. Semantic rules include uint64 range, canonical/unique module IDs, safe/existing specification paths, dependency existence, process-role/mode consistency, DAG acyclicity and graph-reference integrity.
 
-A one-off lightweight subset smoke-check evaluated all 46 structural fixtures (32 expected pass, 14 expected fail) with zero mismatches. The five semantic fixtures also passed schema-shape checks and were rejected by their named semantic rules (uint64 overflow, dangling graph entry, duplicate module ID, missing dependency and dependency cycle). The complete current 22-module registry instance passes the same subset checks against `module-registry.schema.json` with zero mismatches. This custom checker covers the assertion keywords currently used by the schemas but is not an authoritative Draft 2020-12 implementation; execution through a specialized validator remains pending.
+A one-off lightweight subset smoke-check evaluated all 47 structural fixtures (32 expected pass, 15 expected fail) with zero mismatches. The five semantic fixtures also passed schema-shape checks and were rejected by their named semantic rules (uint64 overflow, dangling graph entry, duplicate module ID, missing dependency and dependency cycle). The complete current 22-module registry instance passes the same subset checks against `module-registry.schema.json` with zero mismatches. This custom checker covers the assertion keywords currently used by the schemas but is not an authoritative Draft 2020-12 implementation; execution through a specialized validator remains pending.
