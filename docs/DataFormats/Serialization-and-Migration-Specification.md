@@ -103,3 +103,11 @@ Schema providers are discovered and validated before project loading. The regist
 ## 11. Performance and acceptance extension
 
 Measure parse/validate/migrate/serialize phases independently on small, typical and stress fixtures. Validation must enforce document size and nesting limits before expensive allocation. Repeated serialization of unchanged canonical data should be stable. Acceptance also includes concurrent read/write conflict tests and recovery after process termination during a multi-file transaction.
+
+## 10. Serializer registry lifecycle
+
+Schema providers are discovered and validated before project loading. The registry becomes immutable for the duration of a load/save transaction. New schema providers or migration handlers are registered only at a controlled reload boundary. A missing or ambiguous migration handler blocks migration rather than guessing.
+
+## 11. Performance and acceptance extension
+
+Measure parse/validate/migrate/serialize phases independently on small, typical and stress fixtures. Validation must enforce document size and nesting limits before expensive allocation. Repeated serialization of unchanged canonical data should be stable. Acceptance also includes concurrent read/write conflict tests and recovery after process termination during a multi-file transaction.
