@@ -6,22 +6,28 @@
 |---|---|---|
 | TDD 1.2 | Draft / baseline | Общая архитектура, системные границы, технические решения и план |
 | ADR register | Initial | Реестр принятых архитектурных решений |
-| Architecture Specification | Planned | Детальные схемы процессов, потоков данных и зависимостей |
-| Native Core Specification | Planned | Жизненный цикл, память, потоки, события, C ABI |
-| Managed Runtime Specification | Planned | .NET hosting, C# SDK, загрузка сборок, отладка |
-| Renderer Specification | Planned | bgfx backend, render graph, ресурсы, шейдеры |
-| Physics Specification | Planned | Box2D, Jolt, общие контракты физики |
-| ECS Specification | Planned | Entity, Component, System, World, queries |
-| Scene Format Specification | Planned | Схемы сцен, prefab, UUID, миграции |
-| Asset Pipeline Specification | Planned | Импорт, обработка, метаданные, кэш |
-| Visual Logic Specification | Planned | Типы узлов, граф, IR, исполнение и отладка |
-| Plugin SDK Specification | Planned | Манифесты, изоляция, IPC, разрешения |
-| AI Agent Protocol | Planned | Контракты инструментов, контекст, лимиты, подтверждения |
-| Project Intelligence Specification | Planned | Анализ, диагностика, планирование и безопасное применение изменений |
-| UX Specification | Planned | Режимы интерфейса, рабочие пространства, доступность |
-| Testing Specification | Planned | Автоматические и ручные проверки, регрессии |
-| Security Specification | Planned | Модель угроз, sandbox, права, секреты, аудит |
-| Build Specification | Planned | Компиляторы, профили сборки, упаковка и релизы |
+| Architecture Specification | Draft 1.0 | Процессы, границы модулей, IPC, запуск и отказоустойчивость |
+| Native Core Specification | Draft 1.0 | Жизненный цикл, память, потоки, события, C ABI |
+| Managed Runtime Specification | Draft 1.0 | .NET hosting, C# SDK, загрузка сборок, отладка |
+| Renderer Specification | Draft 1.0 | bgfx backend, render graph, ресурсы, шейдеры |
+| Physics Specification | Draft 1.0 | Box2D, Jolt, общие контракты физики |
+| ECS Specification | Draft 1.0 | Entity, Component, System, World, queries |
+| Scene Format Specification | Draft 1.0 | Схемы сцен, prefab, UUID, миграции |
+| Asset Pipeline Specification | Draft 1.0 | Импорт, обработка, метаданные, кэш |
+| Visual Logic Specification | Draft 1.0 | Типы узлов, граф, IR, исполнение и отладка |
+| Plugin SDK Specification | Draft 1.0 | Манифесты, изоляция, IPC, разрешения |
+| AI Agent Protocol | Draft 1.0 | Контракты инструментов, контекст, лимиты, подтверждения |
+| Project Intelligence Specification | Draft 1.0 | Анализ, диагностика, планирование и безопасное применение изменений |
+| UX Specification | Draft 1.0 | Режимы интерфейса, рабочие пространства, доступность |
+| Testing Specification | Draft 1.0 | Автоматические и ручные проверки, регрессии |
+| Security Specification | Draft 1.0 | Модель угроз, sandbox, права, секреты, аудит |
+| Build Specification | Draft 1.0 | Компиляторы, профили сборки, упаковка и релизы |
+
+## Что означает Draft
+
+Документы подготовлены как первая согласованная по структуре техническая база. Они ещё требуют перекрёстной проверки контрактов, дополнения machine-readable schemas, проверки версий зависимостей и разрешения вопросов, помеченных в TDD 1.2 как требующие прототипа.
+
+**Ни один документ не является подтверждением реализованной или протестированной функции.** Код не начинается до отдельного согласования документации владельцем продукта.
 
 ## Правила документации
 
@@ -31,7 +37,7 @@
 4. Версии библиотек фиксируются в едином dependency manifest/lock-файле после проверки совместной сборки.
 5. Архитектурные изменения оформляются ADR.
 6. Неизвестные параметры обозначаются явно. Предположения нельзя выдавать за проверенные факты.
-7. Код не начинается до отдельного согласования документации владельцем продукта.
+7. Изменения файлов проекта выполняются с историей Git и возможностью возврата к предыдущему состоянию.
 
 ## Принцип версионирования
 
