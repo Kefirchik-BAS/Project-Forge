@@ -1,0 +1,163 @@
+# Editor Module Specification
+
+**Версия:** Draft 0.1.0  
+**Статус:** Module passport baseline — API and UI behavior review pending  
+**Модуль:** `forge.editor`  
+**Process role:** `editor`  
+**Связанные документы:** TDD 1.2, UX Specification, Architecture Specification, Module System Specification, Module API Contract Matrix, IPC Protocol Specification, Security Specification, Build Specification.
+
+## 1. Назначение
+
+Editor — отдельное desktop-приложение на Avalonia, предоставляющее единое рабочее пространство для создания, редактирования, проверки, запуска и сборки игр. Editor не является Engine Host и не содержит runtime state игровых миров.
+
+## 2. Ответственность и границы
+
+Editor owns:
+- project/workspace session and editor preferences;
+- dockable panels, workspaces, inspectors, command palette and editor navigation;
+- editor selection, viewport presentation state and tool interaction state;
+- editor-side command routing, undo/redo presentation and preview/apply UX;
+- Build Supervisor trust boundary and issuance of scoped ProcessGrantId;
+- user-facing diagnostics, progress, cancellation and recovery workflows.
+
+Editor does not own:
+- authoritative runtime world/entity/component state (Engine Host owns it);
+- asset import implementation or runtime resource handles;
+- AI provider credentials/session internals;
+- plugin process memory;
+- build worker process state or final artifact provenance;
+- authoritative project mutation outside documented commands/transactions.
+
+## 3. Process and technology boundary
+
+- Runs as a standalone Editor process using Avalonia UI.
+- Engine Host, Build Worker, Asset Worker, AI Worker and Plugin Host are separate process roles.
+- Editor communicates with those processes through versioned IPC contracts.
+- Editor may host trusted first-party editor services in-process only when they are registered as modules with the same `process_role: editor`.
+- Project Intelligence is a separate logical module; its process placement and exact dependency contract must remain consistent with the module registry.
+- Editor UI must not link to private Engine Host implementation or backend SDK internals.
+
+## 4. Dependencies and external contracts
+
+Registry baseline dependencies are empty because the Editor shell consumes published SDK and IPC contracts rather than linking to Engine Host modules. External contracts:
+- Editor SDK for panel, command, menu, inspector and workspace extensions;
+- IPC Protocol for Engine Host, Build Worker, AI Worker and Plugin Host sessions;
+- Project Services for project metadata, asset index and transactional operations;
+- Build Supervisor contract for trusted ProcessGrantId issuance.
+
+Any future in-process dependency must be added to the registry and pass process-role validation. Editor must not introduce direct references to Engine Host implementation assemblies.
+
+## 5. Public logical API surface
+
+Proposed logical interfaces (not frozen source declarations):
+- `IEditorApplication`: initialize, restore workspace, open/close project, shutdown;
+- `IWorkspaceService`: create, activate, persist and reset workspace layouts;
+- `IEditorExtensionRegistry`: register panels, menus, commands, inspectors and asset actions;
+- `IEditorCommandService`: execute, undo, redo, preview and report command state;
+- `IInspectorContext`: expose selected object/resource through permission-scoped DTOs;
+- `IViewportService`: attach/detach preview surfaces and route resize/focus/input state;
+- `IBuildSupervisor`: validate toolchain/artifact provenance and issue/revoke scoped process grants;
+- `IDiagnosticsPresentation`: group, filter, navigate and resolve user-facing diagnostics.
+
+Cross-process APIs use IPC DTOs; native pointers, UI controls and process handles never cross process boundaries.
+
+## 6. Lifecycle
+
+Editor lifecycle:
+1. Starting — load settings, initialize logging and diagnostics.
+2. Recovering — detect interrupted sessions and restore safe workspace state.
+3. Ready — accept project/workspace commands.
+4. OpeningProject — validate project manifest, permissions and required services.
+5. ProjectReady — enable project-dependent panels and commands.
+6. ClosingProject — cancel or finish operations, flush editor-owned state and detach remote sessions.
+7. ShuttingDown — persist settings, revoke grants, stop child sessions and release UI resources.
+8. Stopped — process exits.
+
+A failed project open must leave Editor usable in a project-less state. A failed workspace restore falls back to a safe default layout and preserves the damaged workspace file for diagnostics.
+
+## 7. State ownership and persistence
+
+- Workspace layout and editor preferences are editor-owned and versioned.
+- Project source data remains user-owned; Editor mutations go through commands and transaction APIs.
+- Selection and viewport state are ephemeral unless explicitly saved as editor metadata.
+- Build grants are short-lived, opaque, scoped to authenticated worker sessions and never persisted in project files.
+- Session recovery uses a journal; recovery must not silently overwrite project files.
+- User-facing undo history is distinct from runtime simulation history.
+
+## 8. Error and recovery model
+
+Stable error categories:
+- `editor.invalid_state`;
+- `editor.project_invalid`;
+- `editor.project_access_denied`;
+- `editor.workspace_corrupt`;
+- `editor.extension_registration_failed`;
+- `editor.command_failed`;
+- `editor.remote_unavailable`;
+- `editor.operation_cancelled`;
+- `editor.resource_exhausted`;
+- `editor.internal_error`.
+
+Every surfaced failure includes a diagnostic ID, operation context, retryability and a safe recovery action when available. User-facing text is localized; program logic branches on stable codes. Remote process disconnects do not imply that a non-idempotent operation was rolled back; Editor queries operation state before offering retry.
+
+## 9. Commands, transactions and user confirmation
+
+- Mutating editor actions are represented as commands with validation, preview where appropriate, apply, undo and diagnostics.
+- Multi-module changes use transactions with staging, commit and rollback.
+- Deletion, dependency changes, external file access and system-level actions require explicit confirmation unless the user has configured a narrow pre-authorization.
+- AI proposals enter the same command/transaction pipeline; AI does not bypass Editor permissions.
+- Undo is not promised for operations whose external side effects cannot be reversed; those operations must state this before execution.
+
+## 10. Asynchronous operations and responsiveness
+
+- Import, analysis, build, AI and remote scene operations are asynchronous.
+- Long-running operations expose operation ID, phase, progress, cancellation support and final diagnostics.
+- UI rendering and input handling must not block while waiting for IPC or disk operations.
+- Requests have deadlines and bounded concurrency; progress events may be coalesced.
+- Cancellation is cooperative and final state is always reported.
+
+## 11. Security and trust
+
+- Editor is the user-facing trust authority for confirmations and Build Supervisor grants.
+- ProcessGrantId is issued only after toolchain manifest or current-job artifact verification; Editor UI input or AI output cannot directly mint a grant.
+- Plugin code remains out-of-process and receives only host-authorized capabilities.
+- Secrets are stored using OS secure storage; they are excluded from logs, diagnostics and project files.
+- External file access is scoped and auditable.
+- The UI displays the actual platform sandbox guarantee and does not claim stronger isolation than the OS enforces.
+
+## 12. Performance and diagnostics
+
+Track startup time, project-open time, workspace-restore time, panel activation, inspector refresh, asset search latency, viewport frame time, IPC queue depth, UI thread stalls, memory use and background task count. Large project scans and indexing run incrementally. Diagnostics must identify the affected project/resource and offer a navigation action without exposing secret values.
+
+## 13. Testing requirements
+
+- application lifecycle and repeated open/close tests;
+- workspace save/restore and corrupt-layout recovery;
+- command undo/redo and transaction rollback;
+- project open failure without application crash;
+- IPC disconnect, timeout, cancellation and retry-state tests;
+- plugin registration and permission denial;
+- Build Supervisor grant scope, expiry and revocation tests;
+- keyboard-only and screen-reader workflows;
+- UI responsiveness during import, analysis, build and AI workloads;
+- startup, project-open and large-project performance regression tests.
+
+## 14. Acceptance criteria
+
+Editor module is ready only when:
+1. a new user can create/open a project and reach a working scene viewport;
+2. project-less recovery remains available after invalid project/workspace input;
+3. editor-owned state persists without overwriting user project data;
+4. commands and transactions provide observable preview/undo/rollback semantics;
+5. Engine Host and workers are accessed only through documented contracts;
+6. Build Supervisor grants are scoped, revocable and verified;
+7. critical workflows are keyboard accessible;
+8. asynchronous work does not freeze the UI;
+9. required tests pass and known limitations are recorded.
+
+## 15. Open decisions and validation
+
+- Exact viewport surface embedding is a technical spike and must not be assumed from Avalonia support alone.
+- Exact public Editor SDK signatures and serialization DTOs are frozen only after the TDD approval gate.
+- OS-level sandbox and process-tree guarantees require per-platform verification.
+- Workspace schema versioning and migration fixtures must be added before the first stable editor release.
