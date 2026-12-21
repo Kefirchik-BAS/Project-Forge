@@ -32,6 +32,7 @@
 - Build Worker → Asset Worker IPC dependency added; asset cook now runs after Engine Host's headless Resource Manager is available.
 - Added a logical Module API Contract Matrix covering all 21 modules, their public surfaces, primary operations and state ownership; exact signatures remain unfrozen.
 - Added Managed Game SDK Draft 0.1 with Entity/Behaviour facade proposal; OD-008 records the owner choice between beginner-friendly facade and direct ECS-first API.
+- Added a dedicated Scene Module Specification and separated runtime scene behavior/ownership from serialized scene/project data formats.
 - Clarified persistent EntityId vs runtime handle, typed query lifetime, component operation semantics and animation service/controller separation.
 - Static schema integrity check: all 7 schema files parse as JSON, declare Draft 2020-12, have unique `$id`, and all local `$ref` targets resolve; all 19 fixtures parse and reference known schemas. Full schema engine validation remains pending.
 
