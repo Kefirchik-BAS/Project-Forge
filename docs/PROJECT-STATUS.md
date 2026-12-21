@@ -46,7 +46,9 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: DOC-03 — Cross-document consistency and contract hardening.**
+**Текущий workstream: DOC-06 — Final TDD 1.2 approval package.**
+
+DOC-03 cross-document consistency pass is complete at the documentation level. Current inventories and active status statements are synchronized; historical audit snapshots are retained. The next task is packaging the review evidence and explicit approval gate, not implementation.
 
 DOC-02 (Module system and engineering governance) завершил основной baseline: модульные границы, реестр, зависимости, process modes и правила документации функций зафиксированы. Дальше проверяется их согласованность со всеми остальными спецификациями.
 
@@ -98,7 +100,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Сверить Module API Contract Matrix с машинно-читаемым registry: все 22 module IDs совпадают, отсутствуют пропуски/лишние строки.
 - [x] Сверить Native ABI Function Catalog с ABI overview: все 24 экспортируемые функции перечислены в обоих документах.
 - [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
-- [ ] Завершить финальный sweep согласованности терминов, API names, ошибок, versioning и lifecycle между документами; устранённые stale-status findings AUD-066/AUD-068 зафиксированы.
+- [x] Завершить финальный sweep согласованности терминов, API names, ошибок, versioning и lifecycle между документами; актуальные статусы синхронизированы, исторические snapshots сохранены (AUD-066/AUD-068/AUD-073/AUD-075).
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [x] Запустить все 152 fixtures через Draft 2020-12 validator: 10/10 schemas, 101/101 refs, format assertions и 152/152 schema-stage outcomes прошли без mismatch (AUD-064).
 - [x] Выполнить одноразовый semantic smoke-check пяти негативных fixtures и текущего registry: все пять нарушений обнаружены; 22 уникальных ID, все dependencies существуют, in-process cycles отсутствуют (AUD-065). Постоянный поддерживаемый validator и CI integration остаются открытыми.
@@ -109,10 +111,10 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
-| DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Baseline review pass completed: 21 unique module specifications reviewed; 22/22 registry/matrix rows match; Native ABI 24/24 functions represented; IPC 31/31 argument + 31/31 result schemas mapped; SDK/ECS/Physics scheduler and process/security boundaries aligned. Remaining exact API signature freeze is tracked in DOC-05. |
+| DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 24/24 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
 | DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative schema-stage validation and one-off semantic smoke-check complete (AUD-064/065). Remaining: maintained semantic validator/CI integration and executable migration compatibility/upgrade/recovery tests; semantic and migration contracts are documented in Semantic-Validation-Catalog.md and Migration-Test-Matrix.md. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
-| DOC-06 | Final TDD 1.2 approval package | P0 | Final cross-document terminology/API/error/lifecycle pass and consolidated blocker register are still being completed. Owner review/approval follows that package; implementation remains blocked until explicit approval. |
+| DOC-06 | Final TDD 1.2 approval package | P0 | Cross-document review and blocker register are complete. Consolidated approval package is being prepared for owner review; implementation remains blocked until explicit approval and a separate implementation authorization. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
 | SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | Только после согласования документации |
@@ -126,7 +128,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 | Priority | Blocker | Current state / release condition |
 |---|---|---|
-| P0 | DOC-03 final documentation consistency pass | Remaining terminology, API names, errors, versioning and lifecycle sweep; no unresolved P0 contradiction may remain before owner review. |
+
 | P0 | DOC-04 maintained semantic and migration validation | Schema-stage validation is complete. A maintained semantic validator/CI integration and executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release. Semantic-Validation-Catalog.md defines nine semantic rule IDs; Migration-Test-Matrix.md defines 17 migration scenario classes without inventing legacy versions. |
 | P0 | DOC-05 exact API contract freeze | Logical public surfaces are documented; exact per-module signatures, generated headers and contract tests are frozen/validated after implementation authorization and before stable packages. |
 | P0 | DOC-06 owner approval | The complete documentation package must be reviewed and explicitly approved; implementation is prohibited before separate authorization. |
@@ -389,3 +391,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-31 (duplicate heading scan)
 - Scanned all 47 docs Markdown files; no duplicate exact headings found within any file.
 - Audit AUD-074 recorded.
+
+### 2026-12-21 — DOC-32 (cross-document consistency pass closure)
+- Closed DOC-03 after final inventory checks: 22/22 registry/matrix IDs, 24/24 Native ABI functions and 31/31 IPC command policy/argument/result mappings match.
+- Scanned 47 docs Markdown files: no duplicate headings; checked 39 relative links across 49 repository documents: zero broken links. Active schema/owner/API-freeze statements reconciled; historical snapshots preserved.
+- Audit AUD-075 recorded. Current workstream moves to DOC-06 approval-package preparation; no implementation started.
