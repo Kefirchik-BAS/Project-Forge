@@ -119,3 +119,9 @@
 - Restricted the accepted-response result object to a dedicated strict schema; added positive/negative fixtures.
 - Common IPC payload schema now contains 20 definitions. Fixture manifest now contains 152 unique cases (95 pass, 52 fail, 5 semantic-fail); the 64 newly added IPC result/response fixtures have lightweight structural smoke-check coverage.
 - Authoritative Draft 2020-12 validation of the complete fixture set remains pending; audit AUD-053 recorded.
+
+
+### DOC-10 — ECS scheduler contract alignment
+- Defined first-release system phase order, callback-scoped context/query lifetimes and structural command-buffer barrier rules.
+- Removed the unsupported partitioned-concurrency exception from the baseline; one system instance is never concurrently invoked in the first release.
+- Synchronized Managed Game SDK and ECS specification; audit AUD-054 recorded. Runtime behavior remains unimplemented and untested.
