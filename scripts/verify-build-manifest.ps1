@@ -34,12 +34,13 @@ function Test-BuildManifest {
     }
 
     $timestamp = [DateTimeOffset]::MinValue
-    if (-not [DateTimeOffset]::TryParse(
-        [string]$manifest.generated_at_utc,
-        [Globalization.CultureInfo]::InvariantCulture,
-        [Globalization.DateTimeStyles]::RoundtripKind,
-        [ref]$timestamp
-    ) -or $timestamp.Offset -ne [TimeSpan]::Zero) {
+    if (-not ([string]$manifest.generated_at_utc).EndsWith("Z") -or
+        -not [DateTimeOffset]::TryParse(
+            [string]$manifest.generated_at_utc,
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::None,
+            [ref]$timestamp
+        ) -or $timestamp.Offset -ne [TimeSpan]::Zero) {
         throw "Build manifest generated_at_utc must be a valid UTC timestamp."
     }
 
