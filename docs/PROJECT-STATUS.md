@@ -19,7 +19,7 @@
 | Security | Draft | Модель угроз и политики описаны, platform sandbox не подтверждён |
 | Build/dependencies | Draft inventory | Кандидаты записаны; точные lock versions/hashes не зафиксированы |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | Draft | Тестовые уровни и gates описаны; CI ещё не создан |
+| Testing strategy | Draft | Тестовые уровни и gates описаны; CI ещё не создан, latest GitHub push has no workflow runs/status checks |
 | Code implementation | Not started | Никакого рабочего кода движка пока нет |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
@@ -54,7 +54,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Добавить явные lifecycle/ownership/performance/error/test addenda для модулей.
 - [x] Опубликовать machine-readable registry 22 модулей и JSON Schema.
 - [x] Выполнить одноразовую статическую проверку: уникальность ID, разрешение внутренних dependencies, корректность execution modes, отсутствие cross-boundary in-process edges и cycles.
-- [x] Проверить существование всех 20 уникальных specification paths из module registry.
+- [x] Проверить существование всех 21 уникального specification path из module registry.
 - [x] Найти и устранить две потенциальные dependency cycles в архитектурных документах.
 - [x] Определить направление зависимостей и запрет циклов.
 - [x] Описать module lifecycle, ownership, failure isolation и versioning.
