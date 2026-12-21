@@ -86,7 +86,7 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 
 Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Все 10 схем прошли Draft 2020-12 metaschema validation; все 101 `$ref` разрешаются. Windows CI run #47 подтвердил 156 fixtures (95 schema-pass, 52 schema-fail, 9 semantic-negative), 22-module registry и четыре validator unit tests. Migration execution tests остаются отдельным будущим gate.
 
-Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (156 cases: 95 schema-pass, 52 schema-fail, 9 semantic-fail; schema and named semantic expectations pass in Windows CI run #47).
+Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (161 cases: 96 schema-pass, 53 schema-fail, 12 semantic-fail; schema and named semantic expectations pass in Windows CI run #82).
 
 ## Правила документации
 
@@ -103,6 +103,9 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 - [Schema and semantic validator](../tools/validation/validate_schemas.py)
 - [Hash-locked CI validation dependencies and provenance](Build/Validation-Toolchain-Provenance.md)
 - [Semantic validator unit tests](../tests/Contract/SchemaValidation/test_semantic_validation.py)
+- [Third-party dependency manifest](../third_party/manifest.json)
+- [Third-party manifest schema](../third_party/manifest.schema.json)
+- [Third-party component admission policy](../third_party/README.md)
 
 ## Принцип версионирования
 
