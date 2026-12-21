@@ -22,7 +22,9 @@
 
 - [Технический дизайн TDD 1.2](docs/TDD/TDD-1.2.md)
 - [Реестр архитектурных решений](docs/ADR/README.md)
-- [Статус и план документации](docs/README.md)
+- [Статус и каталог документации](docs/README.md)
+- [Отчёт перекрёстного аудита](docs/Architecture/Documentation-Audit-Report.md)
+- [Решения, требующие владельца проекта](docs/Decisions/Owner-Decisions.md)
 
 ## Этапы
 
