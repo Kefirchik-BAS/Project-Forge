@@ -16,9 +16,11 @@
 ## 2. Trust boundaries
 
 - Editor ↔ Engine Host;
-- Editor ↔ Plugin Host;
+- Editor/Engine Host ↔ Plugin Host;
+- Editor ↔ Build Worker;
 - Editor ↔ AI Worker;
 - AI Worker ↔ Editor-side Project Intelligence/Tool Broker;
+- Engine Host ↔ Asset Worker;
 - Asset Worker ↔ Platform.Host scoped filesystem / Engine Host Resource Manager;
 - Project files ↔ Asset Worker/importers;
 - user project ↔ external packages;
