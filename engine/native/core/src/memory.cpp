@@ -1,5 +1,6 @@
 #include <forge/core/memory.hpp>
 
+#include <algorithm>
 #include <limits>
 #include <new>
 #include <utility>
