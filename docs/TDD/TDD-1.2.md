@@ -1125,6 +1125,10 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.17 — trusted process grant issuer
+- ProcessGrantId issuer assigned to Editor-side Build Supervisor; grants are sent only over authenticated worker IPC.
+- Build Worker cannot mint or broaden grants; AI Worker and project scripts cannot issue process capabilities.
+
 ### 1.2.16 — ProcessGrantId lifecycle and descendant containment
 - ProcessGrantId определён как opaque job/session-scoped capability с executable identity/hash, run profile, filesystem/environment scope, quotas, expiry and revocation.
 - Зафиксированы invocation limits, non-persistence, descendant supervision and breakaway denial; platform-specific enforcement остаётся prototype/security validation.
