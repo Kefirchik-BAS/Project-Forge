@@ -49,7 +49,7 @@
 - Добавлены machine-readable JSON Schema Draft 2020-12 для project, scene, prefab, visual graph и IPC envelope/error. Все опубликованные schema files успешно разобраны как JSON; это пока не заменяет полную schema-validation suite.
 - IPC sequence представлен десятичной строкой, чтобы не терять точность 64-bit значения в JSON; принимающий код обязан проверить диапазон uint64.
 - Зафиксированы отдельные Audio, Input и In-Game UI specifications.
-- Опубликованы machine-readable module registry и JSON Schema; registry задаёт in-process/IPC dependency modes. Статическая проверка подтвердила 21 уникальный module ID, отсутствие отсутствующих внутренних зависимостей, некорректных process-boundary edges и циклов. Все specification paths существуют. Это не заменяет полноценную JSON Schema validation и будущий CI validator.
+- Опубликованы machine-readable module registry и JSON Schema; registry задаёт in-process/IPC dependency modes. Актуальная повторная проверка подтвердила 22 уникальных module ID, отсутствие отсутствующих внутренних зависимостей, некорректных process-boundary edges и циклов. Реестр использует 21 уникальный specification path; два модуля намеренно ссылаются на общую Platform specification. Это не заменяет полноценную JSON Schema validation и будущий CI validator.
 - Сериализуемые поля нормализуются к snake_case.
 
 ## 4. Подтверждённые upstream сведения
@@ -136,9 +136,14 @@
 - `in_process` допустим, если provider — reusable library либо consumer/provider имеют одинаковый non-null process role.
 - `ipc` обязателен между разными non-null process roles.
 - Cross-role `in_process`, same-role `ipc`, library → process-hosted dependency, missing dependencies, duplicate IDs and cycles — ошибки semantic validation.
-- Registry now declares 22 modules and 21 unique specification paths after adding `forge.engine.host`. Repeat static semantic validation: unique IDs, all dependencies resolved, no dependency cycles, no invalid dependency modes. Full Draft 2020-12 validator remains Not Run.
+- Registry now declares 22 modules, 22 unique IDs and 21 unique specification paths after adding `forge.engine.host`. Latest repeat static semantic validation: 0 duplicate IDs, 0 missing dependencies, 0 invalid dependency modes and 0 dependency cycles. Full Draft 2020-12 validator remains Not Run.
 
 - Повторная одноразовая semantic validation после добавления `process_role`: 21 modules, 21 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; registry содержит 20 unique specification paths.
 - Все 9 schema JSON parse, все `$id` уникальны, 66 локальных/относительных `$ref` разрешены. Fixture manifest: 88 unique cases (63 schema-pass, 20 schema-fail, 5 semantic-fail); fixtures не запускались JSON Schema engine.
 
 **Граница доказательств:** pattern smoke checks и custom registry graph checks не являются полной проверкой JSON Schema Draft 2020-12. Специализированный validator и authoritative execution of 88 fixtures remains Not Run.
+
+
+### 5.2 Current registry count reconciliation — 2026-12-21
+
+An earlier audit snapshot recorded 21 modules before Engine Host was added. The current repository registry and Module API Contract Matrix each contain 22 module entries. The current registry has 22 unique IDs and 21 unique specification paths because Platform Contracts and Platform Host share the Platform specification document. A fresh read-only graph check found no duplicate IDs, missing dependencies, invalid process-role/dependency-mode edges or cycles. This supersedes older summary counts; historical entries remain as dated snapshots. This check is not a full JSON Schema validator and is not continuously enforced by CI.
