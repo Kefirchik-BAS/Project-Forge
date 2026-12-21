@@ -163,3 +163,10 @@ The IPC Protocol Specification still described common per-message payload schema
 ### 5.2 Current registry count reconciliation — 2026-12-21
 
 An earlier audit snapshot recorded 21 modules before Engine Host was added. The current repository registry and Module API Contract Matrix each contain 22 module entries. The current registry has 22 unique IDs and 21 unique specification paths because Platform Contracts and Platform Host share the Platform specification document. A fresh read-only graph check found no duplicate IDs, missing dependencies, invalid process-role/dependency-mode edges or cycles. This supersedes older summary counts; historical entries remain as dated snapshots. This check is not a full JSON Schema validator and is not continuously enforced by CI.
+
+
+### AUD-049 — registry specification-path coverage and IPC command-result contracts
+
+A fresh read-only comparison of the current module registry against the recursive repository tree confirmed 22 module entries, 21 unique specification paths, and zero missing specification files. The shared Platform specification path is intentional for Platform Contracts and Platform Host. This closes the previously pending path-existence check; it does not certify the completeness or implementation readiness of each specification.
+
+Published `docs/API/schemas/ipc-command-results.schema.json` with 31 command-specific final-result definitions and added an exhaustive command-to-result-schema mapping to the IPC Message Catalog. The mapping rule retains the originating command identifier through asynchronous operations so terminal results can be validated against the correct schema. This closes the missing-documentation/schema-inventory item only. All result schemas are Draft; fixtures, authoritative Draft 2020-12 validation, runtime validation, and protocol freeze remain pending.
