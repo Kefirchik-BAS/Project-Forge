@@ -45,7 +45,7 @@ Serialized field names are snake_case. Unknown envelope fields may be ignored on
 ## 4. Handshake
 
 1. Client connects to endpoint created by trusted parent process.
-2. Server validates OS peer identity/ACL and one-time session secret.
+2. Server validates OS peer identity/ACL, one-time session secret and the expected process role/instance principal from the trusted launch descriptor; a role asserted only in JSON is not trusted.
 3. Client sends `session.hello` with process role, process-instance UUID, client version, supported protocol range and capabilities.
 4. Server responds with `session.hello_ack`, selected protocol version, server process role/instance UUID, session ID, capabilities and negotiated limits.
 5. Client must complete handshake before sending commands.
