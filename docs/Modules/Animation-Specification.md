@@ -98,3 +98,18 @@ Animation depends on Core time/jobs/diagnostics, ECS entity/component contracts 
 - Bone counts, hierarchy depth, keyframe counts, event counts and graph complexity are bounded.
 - Animation events are typed notifications; they do not contain executable scripts or arbitrary commands.
 - Runtime pose buffers and controller handles have explicit ownership and lifetime.
+
+
+## 13. Error handling
+
+Stable diagnostic categories:
+- `animation.invalid_asset` — malformed clip, skeleton, blend tree or state machine;
+- `animation.invalid_handle` — stale or incompatible animator/controller handle;
+- `animation.missing_reference` — missing clip, skeleton, track or parameter;
+- `animation.incompatible_skeleton` — track/bone mapping cannot be evaluated safely;
+- `animation.invalid_parameter` — non-finite or out-of-range parameter/weight;
+- `animation.event_overflow` — bounded event queue capacity exceeded;
+- `animation.evaluation_failed` — backend-independent evaluation failure;
+- `animation.resource_unavailable` — source asset is not ready or was invalidated.
+
+Invalid source data is rejected during import/validation where possible. Runtime failures produce a diagnostic ID and use the documented fallback (hold last valid pose, bind pose, or skip the invalid track); they never expose partially written pose buffers. Retrying is permitted only after the referenced asset/controller state has changed or recovered. Event overflow drops only events according to the explicit overflow policy and always increments diagnostics; it never silently executes arbitrary callbacks.
