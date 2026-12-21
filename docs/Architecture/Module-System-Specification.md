@@ -96,6 +96,8 @@
 - Зависимость указывает stable_module_id и совместимый диапазон версий.
 - Для одного запуска выбирается одна согласованная версия контракта модуля.
 - Module registry requires globally unique stable_module_id values; duplicates are a validation error.
+- Module IDs use lowercase dot-separated segments after `forge.`; empty segments, trailing separators and non-canonical IDs are rejected.
+- Module specification paths are repository-relative; absolute paths, traversal segments and missing files are rejected by semantic validation.
 - Разрешение зависимостей выполняется до запуска.
 - Отсутствующая обязательная зависимость — ошибка запуска с диагностикой цепочки зависимостей.
 - Необязательная зависимость проверяется через capability negotiation.
