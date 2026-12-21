@@ -50,7 +50,8 @@
 - [x] Добавить отдельные Platform, Resource Management, Animation и Serialization specifications.
 - [x] Добавить явные lifecycle/ownership/performance/error/test addenda для модулей.
 - [x] Опубликовать machine-readable registry 21 модуля и JSON Schema.
-- [x] Выполнить одноразовую статическую проверку: уникальность ID, разрешение внутренних dependencies, отсутствие cycles.
+- [x] Выполнить одноразовую статическую проверку: уникальность ID, разрешение внутренних dependencies, корректность execution modes, отсутствие cross-boundary in-process edges и cycles.
+- [x] Проверить существование всех 20 уникальных specification paths из module registry.
 - [x] Найти и устранить две потенциальные dependency cycles в архитектурных документах.
 - [x] Определить направление зависимостей и запрет циклов.
 - [x] Описать module lifecycle, ownership, failure isolation и versioning.
@@ -116,6 +117,7 @@
 ### 2026-12-21 — DOC-02 (continued)
 - Cross-audit выявил потенциальные циклы Core ↔ Platform и Resource Management ↔ Asset Pipeline; dependency inversion и ownership direction исправлены в документации.
 - Добавлены явные lifecycle/performance/ownership/error/test addenda для модулей.
+- Машиночитаемый реестр дополнен явным различием in_process и ipc; проверена согласованность process boundaries.
 
 ### 2026-12-21 — DOC-02
 - Добавлена спецификация модульной системы.
@@ -125,4 +127,4 @@
 - Создан единый status tracker.
 - Код движка не создавался.
 - Техническая сборка и тесты не запускались.
-- Выполненная статическая проверка JSON registry и dependency DAG: Passed (одноразовая проверка в этой сессии; не CI).
+- Выполненная статическая проверка JSON registry и dependency DAG: Passed — 21 уникальный ID, все зависимости разрешены, все mode values заданы, нет недопустимых in-process process-boundary edges, циклов нет; все 20 уникальных спецификаций существуют. Проверка одноразовая, не CI и не полноценный JSON Schema validator.
