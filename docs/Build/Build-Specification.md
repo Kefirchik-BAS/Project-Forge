@@ -41,9 +41,9 @@ Dependency order:
 1. third-party dependencies;
 2. Native Core;
 3. Native backend modules;
-4. Asset cook jobs through Asset Worker;
-5. Managed bridge/runtime;
-6. Engine Host;
+4. Managed bridge/runtime;
+5. Engine Host in headless build-service mode;
+6. Asset cook jobs through Asset Worker, registered with the running Resource Manager;
 7. Editor;
 8. tools and samples;
 9. package assembly.
