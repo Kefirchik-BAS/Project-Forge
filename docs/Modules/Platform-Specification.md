@@ -7,7 +7,7 @@
 
 Platform — единственный слой, предоставляющий Engine и Runtime контролируемый доступ к возможностям ОС. Он скрывает Win32 и будущие platform-specific APIs за Forge contracts.
 
-Входит: monotonic clock, filesystem abstraction, path normalization, file watching, process metadata, environment capabilities, clipboard/dialog abstractions where permitted, native window/surface lifecycle and OS diagnostics.
+Входит: monotonic clock, filesystem abstraction, path normalization, file watching, process metadata, controlled process execution for approved host workloads, environment capabilities, clipboard/dialog abstractions where permitted, native window/surface lifecycle and OS diagnostics.
 
 Не входит: Avalonia Editor UI, gameplay input mapping, rendering backend, arbitrary shell execution, plugin sandbox policy implementation.
 
@@ -20,7 +20,8 @@ Platform — единственный слой, предоставляющий E
 - IClock using monotonic time for durations;
 - IWindowService for window/surface creation and lifecycle;
 - IFileWatcher with bounded event delivery;
-- ISystemInfo for supported capability queries.
+- ISystemInfo for supported capability queries;
+- IProcessService for capability-scoped process launch using an executable identity and argument array (never a shell command string), bounded stdio, explicit working directory/environment, timeout and process-tree cancellation.
 
 Native OS handles остаются opaque и не пересекают Native ABI напрямую. Renderer получает opaque SurfaceToken и запрашивает platform-specific presentation bridge через Renderer API.
 
@@ -33,6 +34,19 @@ Native OS handles остаются opaque и не пересекают Native AB
 - File watcher может объединять повторные события; consumers должны уметь перечитывать актуальное состояние.
 - Нельзя трактовать пользовательский путь как shell command.
 - Внешние диски/пути доступны только по явному разрешению проекта/пользователя.
+
+### 2.1 Controlled process execution
+
+IProcessService is available only to trusted host workloads that receive an explicit process-execution capability. The Build Worker uses it for binaries declared by the verified toolchain manifest. The service must:
+- resolve executable identity from an approved toolchain entry; reject undeclared executables;
+- pass arguments as an array without shell parsing or command-string concatenation;
+- require a scoped working directory and an explicit environment allowlist;
+- bound stdout/stderr capture, process count, runtime and resource usage;
+- support timeout and cancellation that terminates the owned process tree;
+- record executable identity, toolchain entry, exit code and diagnostics without logging secrets;
+- reject arbitrary shell scripts and implicit process inheritance.
+
+Plugin process permissions are separate; a plugin never inherits the Build Worker's process capability.
 
 ## 4. Window and surface lifecycle
 
