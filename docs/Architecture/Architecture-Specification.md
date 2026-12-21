@@ -94,7 +94,8 @@ A module dependency is `in_process` only when the provider is a reusable library
 - Managed SDK обращается к Native API bridge, но не к backend library.
 - Editor общается с Engine Host через IPC и project services; Project Intelligence размещается in-process в Editor role, а AI/Build/Plugin Host доступны по отдельным IPC contracts.
 - Build Worker запускает/контролирует headless Engine Host build-service session по IPC; Engine Host диспетчеризует Asset Worker jobs по IPC.
-- AI и Project Intelligence вызывают операции только через command/tool interfaces.
+- Project Intelligence uses Core command/transaction abstractions in-process; Editor hosts its UI, while AI Worker submits proposals to it over IPC.
+- AI and Project Intelligence invoke mutations only through command/tool interfaces.
 - Plugins интегрируются через SDK и IPC.
 
 Циклические зависимости между модулями запрещены. Исключения допускаются только через event/interface boundary и оформляются ADR.
