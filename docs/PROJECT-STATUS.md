@@ -98,13 +98,13 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Зафиксировать устранение DOC-03 finding AUD-044: primary SDK direction, advanced ECS system lifecycle/access declarations and Behaviour teardown semantics aligned across documents.
 - [x] Согласовать IPC Protocol schema inventory с фактически опубликованными common payload и command argument schemas; убрать устаревшее утверждение, что common message payload schemas ещё предстоит создать.
 - [x] Согласовать Native ABI overview с точными сигнатурами Function Catalog: diagnostic UUID, update result, async scene operations, nullable entity UUID и component buffer sizing.
-- [x] Повторно проверить все 10 schema files: 10 unique $id and 101 resolvable local/relative $ref; fixture manifest contains 152 unique IDs, all schema paths and schema_ref fragments resolve.
+- [x] Повторно проверить все 10 schema files: 10 unique $id and 101 resolvable local/relative $ref; fixture manifest contains 156 unique IDs, all schema paths and schema_ref fragments resolve.
 - [x] Сверить Module API Contract Matrix с машинно-читаемым registry: все 22 module IDs совпадают, отсутствуют пропуски/лишние строки.
 - [x] Сверить Native ABI Function Catalog с ABI overview: все 24 экспортируемые функции перечислены в обоих документах.
 - [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
 - [x] Завершить финальный sweep согласованности терминов, API names, ошибок, versioning и lifecycle между документами; актуальные статусы синхронизированы, исторические snapshots сохранены (AUD-066/AUD-068/AUD-073/AUD-075).
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
-- [x] Запустить все 152 fixtures через Draft 2020-12 validator: 10/10 schemas, 101/101 refs, format assertions и 156 fixtures: 95 schema-pass, 52 schema-fail, 9 semantic-negative; all schema-stage expectations and named semantic rejections pass in Windows CI run #47.
+- [x] Запустить все 156 fixtures: 95 schema-pass, 52 schema-fail and 9 semantic-negative; 10/10 schemas, 101/101 refs, format assertions and all named semantic rejections pass in Windows CI run #47.
 - [x] Выполнить одноразовый semantic smoke-check пяти негативных fixtures и текущего registry: все пять нарушений обнаружены; 22 уникальных ID, все dependencies существуют, in-process cycles отсутствуют (AUD-065). Постоянный поддерживаемый validator и CI integration остаются открытыми.
 - [x] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами (раздел 4.1).
 - [x] Подготовить единый пакет TDD 1.2 для owner review: docs/TDD/TDD-1.2-Approval-Package.md.
@@ -114,16 +114,16 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 24/24 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative schema-stage validation and one-off semantic smoke-check complete (AUD-064/065). Remaining: maintained semantic validator/CI integration and executable migration compatibility/upgrade/recovery tests; semantic and migration contracts are documented in Semantic-Validation-Catalog.md and Migration-Test-Matrix.md. |
+| DOC-04 | Semantic validator and migration test coverage | P0 | Maintained offline schema/semantic validator and Windows CI integration are complete (run #47). Remaining before relevant stable releases: migration compatibility/upgrade/recovery and unknown-field-preservation execution tests. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
 | M1 | Build and validation infrastructure | In progress | Windows CI run #47 passed native/managed smoke tests and maintained schema/semantic validation; local Windows 11 build, dependency policy automation and broader test conventions remain open. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
-| SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | Только после согласования документации |
-| SPIKE-02 | Avalonia viewport embedding proof | P1 | Только после согласования документации |
-| SPIKE-03 | bgfx/shader toolchain clean build | P1 | Только после согласования документации |
-| SPIKE-04 | Box2D/Jolt adapter scheduling proof | P1 | Только после согласования документации |
-| IMPL-01 | Build infrastructure and CI | P0 | После согласования документации и отдельного разрешения |
+| SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | После M1; до production Engine Host integration |
+| SPIKE-02 | Avalonia viewport embedding proof | P1 | До milestone первого Editor viewport |
+| SPIKE-03 | bgfx/shader toolchain clean build | P1 | До milestone Renderer integration |
+| SPIKE-04 | Box2D/Jolt adapter scheduling proof | P1 | До physics backend integration milestones |
+| IMPL-01 | Build infrastructure and CI | P0 | Authorized; M1 implementation is in progress |
 
 
 ## 4.1. Consolidated blocker summary
@@ -140,7 +140,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 ## 5. Технические вопросы, требующие прототипа
 
-Это не забытые задачи и не повод сейчас писать код. Они сознательно отмечены как Validation Required:
+Это ещё не проверенные интеграционные вопросы. Они запланированы как ограниченные proof-of-concept задачи в соответствующих milestones; текущая реализация M1 не предполагает, что эти backend уже интегрированы:
 
 - .NET hostfxr lifecycle, native/managed ownership, callback lifetime.
 - Native viewport embedding inside Avalonia editor.
@@ -154,7 +154,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 ## 6. Продуктовые решения владельца
 
-Открытые решения, не блокирующие текущую документационную работу:
+Открытые решения, не блокирующие внутреннюю реализацию M1, но обязательные до публичного релиза/коммерческого объявления:
 - OD-001: лицензия исходного кода — требуется до первого публичного релиза или внешнего вклада.
 - OD-002: коммерческая модель — требуется до публичного объявления продукта или коммерческих условий.
 
