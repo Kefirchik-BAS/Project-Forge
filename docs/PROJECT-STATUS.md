@@ -3,8 +3,8 @@
 **Версия статуса:** 1.0  
 **Последнее обновление:** 21 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
-**Текущая фаза:** TDD 1.2 approved; ожидание отдельного разрешения на реализацию  
-**Реализация кода:** Не начиналась; документационный baseline одобрен владельцем 21 декабря 2026. Начало M1 ожидает отдельного явного разрешения владельца.
+**Текущая фаза:** M1 — build infrastructure implementation  
+**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). Сейчас добавлена только build-инфраструктура и smoke probes; игровой движок ещё не реализован.
 
 ## 1. Краткое состояние
 
@@ -17,10 +17,10 @@
 | Data formats | Draft + schemas | 10 Draft 2020-12 JSON Schemas validated; all 101 refs resolve; 152/152 fixture schema-stage expectations pass; semantic-rule execution remains pending |
 | Native ABI / IPC | Draft + schemas | Контракты описаны; implementation tests ещё нет |
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
-| Build/dependencies | Draft inventory | Кандидаты записаны; точные lock versions/hashes не зафиксированы |
+| Build/dependencies | M1 bootstrap in progress | CMake/.NET presets, PowerShell diagnostics/build script and Windows CI workflow added; dependency lock remains pending provenance review |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | Draft | Тестовые уровни и gates описаны; CI ещё не создан, latest GitHub push has no workflow runs/status checks |
-| Code implementation | Not started | Никакого рабочего кода движка пока нет |
+| Testing strategy | M1 CI bootstrap | Windows CI workflow added; first runner result is pending. Schema/semantic checks and full engine tests remain future tasks |
+| Code implementation | M1 infrastructure only | Build probes and automation exist; no engine runtime, editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -46,9 +46,9 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: DOC-07 — record owner approval and implementation authorization gate.**
+**Текущий workstream: M1 — Windows x64 build infrastructure.**
 
-Owner approved the TDD 1.2 documentation baseline on 21 December 2026 (OD-009). This approval does not authorize implementation. M1 remains blocked until a separate explicit owner authorization is received.
+TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. Initial CMake/.NET build probes, Windows CI, PowerShell diagnostics and the implementation log have been added on branch `implementation/m1-build-infrastructure`. CI execution and local Windows 11 clean-build evidence are pending.
 
 DOC-03 cross-document consistency pass is complete at the documentation level. Current inventories and active status statements are synchronized; historical audit snapshots are retained. The next task is packaging the review evidence and explicit approval gate, not implementation.
 
@@ -410,5 +410,16 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 4. Owner approval record
 
 - **21 декабря 2026:** владелец согласовал TDD 1.2 и supporting specifications как документационную основу Project Forge (OD-009).
-- **Реализация:** отдельное разрешение на начало M1 ещё не получено. Код движка не создавался; implementation gate остаётся закрытым.
-- **Следующий шаг:** получить явное разрешение владельца на начало реализации с M1.
+- **21 декабря 2026:** владелец отдельно разрешил начать реализацию с M1 (OD-010).
+- **Текущий результат:** создана отдельная implementation-ветка с CMake/.NET build bootstrap, native/managed smoke probes, PowerShell scripts и Windows CI workflow.
+- **Ограничение:** smoke probes проверяют только toolchain; это не реализация игрового движка. Первый CI run и чистая локальная сборка Windows 11 ещё не подтверждены.
+- **Следующий шаг:** дождаться и устранить реальные ошибки первого CI run, затем расширить M1 автоматической валидацией схем, зависимостей и build manifests.
+
+
+## 5. M1 implementation record
+
+- **Branch:** `implementation/m1-build-infrastructure`.
+- **Added:** root CMake project and Visual Studio 2022 x64 presets; .NET 10 SDK selection; native and managed dependency-free build probes; PowerShell prerequisite/build scripts; Windows GitHub Actions workflow; generated-output ignore rules.
+- **Not yet verified:** no CI result has been observed at the time of this update; no local Windows 11 clean build was run from this environment.
+- **Not included:** Engine Core, ECS, Editor, Engine Host, third-party dependency binaries or a fabricated dependency lock.
+- **Work log:** [M1 Build Infrastructure Implementation](Build/M1-Build-Infrastructure-Implementation.md).
