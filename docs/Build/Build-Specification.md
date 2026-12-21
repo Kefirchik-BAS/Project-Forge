@@ -21,6 +21,10 @@ Exact patch versions are recorded by build manifest. Toolchain upgrades are revi
 
 Editor-side Build Supervisor validates toolchain manifest entries and build/test artifact provenance, then issues opaque ProcessGrantId bound to the authenticated worker IPC session. Build Worker cannot mint or broaden grants. Build Worker launches CMake, MSBuild/dotnet, compiler/linker and approved packaging tools through Platform.Host `IProcessService`. Toolchain executables require a ProcessGrantId issued by the trusted Build Supervisor after toolchain manifest verification. Test runners and sample executables require a separate job-artifact grant bound to an artifact hash, the current job, a restricted run profile, an expiry and invocation quota. Grants are opaque, revocable and cannot be persisted in project files. Arguments are passed as an array; shell invocation and command-string concatenation are forbidden. Working directory, environment variables, output capture, process count and runtime are bounded. Cancellation terminates the owned process tree (including supervised descendants) and preserves the previous successful artifact. A worker must reject process-tree breakaway and report when the target OS cannot enforce a requested isolation guarantee. Plugin permissions do not grant access to this internal build capability.
 
+### 2.2 Headless Engine Host session
+
+When a build/test job requires runtime validation, Build Worker requests a headless Engine Host session through the authenticated supervisor flow. Editor-side Build Supervisor validates the installed Engine Host executable against the trusted runtime manifest and issues a job/session-scoped ProcessGrantId for that exact executable. Build Worker cannot substitute a path or broaden the grant. The host process receives only the project descriptor, job/session identity and scoped capabilities required for headless validation. Build Worker connects through the Engine Host IPC handshake and queries operation state after disconnect before retry. The grant is revoked when the job ends or the host session is closed.
+
 ## 3. Build profiles
 
 - Debug;
