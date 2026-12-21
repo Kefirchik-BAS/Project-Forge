@@ -32,6 +32,7 @@
 | AUD-018 | Native ABI ForgeBuffer описывал Forge-owned output, но не содержал release token; Native Core/TDD не полностью совпадали с ABI по diagnostic functions и canonical names | Закрыто на уровне контракта: добавлен buffer_token и pointer lifetime; уточнён thread-local diagnostics lifetime after shutdown; TDD и Native Core синхронизированы с canonical ABI functions |
 | AUD-019 | Native ABI использовал UUID, component payload, SaveScene path и world update semantics без достаточной типовой/поведенческой конкретики | Закрыто на уровне контракта: введён ForgeUuid (16 bytes, RFC 9562/network order), explicit input payload size, scoped project-relative SaveScene path, distinct frame-update and single-fixed-step semantics |
 | AUD-020 | Process topology, IPC endpoint inventory и security boundaries не полностью отражали Asset Worker и host-side AI tool execution; runtime plugins также требовали Engine Host IPC path | Закрыто на уровне документации: добавлен Forge Asset Worker, AI Worker → Editor Tool Broker boundary, Engine Host ↔ Plugin Host path; TDD, Architecture, IPC, Security and module specs синхронизированы |
+| AUD-021 | Visual Logic schema оставляла functions/events как произвольные объекты и не описывала exposed_parameters; schema validator policy не требовала offline `$ref` resolution и format assertion | Закрыто на уровне документации: определены GraphFunction/GraphEvent/GraphParameter/ExposedParameter; Serialization и Testing требуют Draft 2020-12, offline local refs, format assertion and semantic fixtures. Полная проверка validator ещё не запускалась |
 
 ## 3. Дополнения к спецификациям
 
@@ -87,6 +88,7 @@
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
 - Закрыть продуктовые owner decisions OD-001/OD-002 до публичного релиза.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
+- Выполнить полноценную Draft 2020-12 schema validation со всеми положительными/отрицательными fixtures и проверить все локальные `$ref`; текущая работа только уточнила контракт и политику.
 - На этапе ABI prototype подтвердить buffer token generation/release, thread-local error context, UUID layout, path enforcement and shutdown cleanup tests; документ не заменяет ABI layout/runtime tests.
 - На этапе process integration проверить реальные IPC ACL/peer authentication, Asset Worker crash isolation и host-side AI Tool Broker enforcement; документационная карта не доказывает runtime isolation.
 - Проверить реализацию и enforceability IProcessService/Build Worker restrictions в prototype; документационный контракт сам по себе не доказывает OS-level enforcement.
