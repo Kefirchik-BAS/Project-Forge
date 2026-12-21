@@ -28,7 +28,7 @@
       "items": {
         "$ref": "#/$defs/module"
       },
-      "description": "Module IDs must be unique. JSON Schema validates each module shape; the registry semantic validator enforces ID uniqueness, dependency existence, process-boundary correctness and acyclic dependencies."
+      "description": "Module IDs must be unique. JSON Schema validates each module shape; the registry semantic validator enforces ID uniqueness, dependency existence, process-role correctness, safe specification paths and acyclic dependencies."
     }
   },
   "$defs": {
@@ -75,7 +75,8 @@
         "execution_boundary",
         "dependencies",
         "external_contracts",
-        "specification"
+        "specification",
+        "process_role"
       ],
       "properties": {
         "module_id": {
@@ -142,6 +143,25 @@
           "items": {
             "type": "string"
           }
+        },
+        "process_role": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "engine_host",
+                "editor",
+                "build_worker",
+                "asset_worker",
+                "ai_worker",
+                "plugin_host"
+              ]
+            }
+          ],
+          "description": "Logical process role that hosts the module. Null means a reusable library with no fixed process owner."
         }
       }
     }
