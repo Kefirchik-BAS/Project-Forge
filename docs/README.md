@@ -33,6 +33,7 @@
 | Visual Logic Specification | Draft 1.0 | Типы узлов, граф, IR, исполнение и отладка |
 | Plugin SDK Specification | Draft 1.0 | Манифесты, изоляция, IPC, разрешения |
 | AI Agent Protocol | Draft 1.0 | Контракты инструментов, контекст, лимиты, подтверждения |
+| AI Tool Catalog | Draft 1.0 | Permission tier, side effects and execution boundary for every AI tool |
 | Project Intelligence Specification | Draft 1.0 | Анализ, диагностика, планирование и безопасное применение изменений |
 | UX Specification | Draft 1.0 | Режимы интерфейса, рабочие пространства, доступность |
 | Testing Specification | Draft 1.0 | Автоматические и ручные проверки, регрессии |
@@ -50,6 +51,7 @@
 - [Машиночитаемый реестр модулей](Architecture/module-registry.json)
 - [JSON Schema реестра модулей](Architecture/schemas/module-registry.schema.json)
 - [Стандарт разработки и документирования функций](Development/Development-Workflow-and-Code-Documentation-Standard.md)
+- [Каталог AI-инструментов и уровней доступа](AI/AI-Tool-Catalog.md)
 
 ## Что означает Draft
 
