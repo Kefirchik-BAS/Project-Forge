@@ -163,6 +163,7 @@ Project Forge — универсальный игровой движок с ви
 
 **Build Worker**
 - запускает только toolchain binaries из verified manifest и hash-bound artifacts текущего build/test job;
+- запрашивает asset cook у Asset Worker по IPC до упаковки, не вызывая importer internals напрямую;
 - использует argv, bounded environment/output/resources, timeout and process-tree cancellation;
 - не принимает arbitrary shell commands or executable paths.
 
@@ -1124,6 +1125,10 @@ A milestone is complete only when all apply:
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
+
+### 1.2.18 — Build Worker asset cook dependency
+- Build Worker получил явную IPC dependency на Asset Worker для asset cook до packaging.
+- Разделены обязанности: Build Worker оркестрирует build/test/package, Asset Worker выполняет import/cook; registry, matrix, IPC, security and build specs синхронизированы.
 
 ### 1.2.17 — trusted process grant issuer
 - ProcessGrantId issuer assigned to Editor-side Build Supervisor; grants are sent only over authenticated worker IPC.
