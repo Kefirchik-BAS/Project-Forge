@@ -1163,6 +1163,7 @@ A milestone is complete only when all apply:
 - Creation tools: Asset Pipeline, Serialization and Migration, Migration Test Matrix, Visual Logic and Plugin SDK specifications.
 - Intelligence: AI Agent Protocol, AI Tool Catalog and Project Intelligence specifications.
 - Product quality: UX, Testing, Security and Platform Sandbox Matrix, Build and Development Workflow standards.
+- Validation contracts: Semantic Validation Catalog and Migration Test Matrix define semantic and migration test coverage beyond structural schemas.
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
