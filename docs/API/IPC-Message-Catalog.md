@@ -1,7 +1,7 @@
 # IPC Message Catalog
 
 **Версия:** Draft 0.1.0  
-**Статус:** Common payload, command-argument and command-result schemas plus command policy matrix published; authoritative validator execution and fixtures pending  
+**Статус:** Common payload, command-argument and command-result schemas plus command policy matrix and fixture coverage published; authoritative validator execution pending  
 **Связанные документы:** IPC Protocol Specification, IPC envelope/error JSON Schemas, Architecture Specification, Module Registry, Native ABI Function Catalog, Security Specification.
 
 ## 1. Purpose
@@ -52,8 +52,10 @@ A request payload contains:
 
 A response payload contains:
 - `status`: `accepted`, `succeeded` or `failed`;
-- `result`: present for successful synchronous completion or accepted operation metadata;
+- `result`: for `accepted`, optional bounded operation metadata validated by `#/$defs/accepted_operation_metadata`; for `succeeded`, the final command-specific result selected from `ipc-command-results.schema.json`;
 - `error`: present only for failed requests and conforms to `ipc-error.schema.json`.
+
+An accepted response is not a final command result. The accepted metadata schema requires `phase` and `cancellable`; optional queue position and acceptance timestamp are bounded. The operation registry retains the originating command ID until the terminal result is emitted.
 
 A long-running command returns `accepted` with `operation_id`; completion is delivered through operation messages. A timeout does not imply rollback. A caller queries operation state before retrying a non-idempotent request.
 
