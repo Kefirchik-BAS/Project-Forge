@@ -52,15 +52,15 @@ The first M2 slice implements and tests:
 
 ## 6. Verification record
 
-**Windows CI — PASS (run #224, 21 December 2026)**
+**Windows CI — PASS (run #232, 21 December 2026)**
 
-- Source commit: `ec949fa643bee02ada2713f15bbccda18efd71cc`.
+- Source commit: `87483e2fdd2be63a4fcc8f8550015b8b270ac2e3`.
 - Native configure/build: passed with MSVC 2022 x64 and C++20 warnings-as-errors.
 - CTest: 3/3 passed — existing native build smoke, Core unit suite, Platform clock unit test.
-- Core tests cover Result success/failure, UUID canonical parse/format and malformed input, lifecycle startup/shutdown ordering, rollback after failed initialization, cleanup callback failure reporting, bounded logger retention, text truncation metadata and dropped-record accounting.
+- Core tests cover Result success/failure, UUID canonical parse/format and malformed input, lifecycle startup/shutdown ordering, rollback after failed initialization, cleanup callback failure reporting with stable repeated-shutdown result, bounded logger retention, text truncation metadata and dropped-record accounting.
 - Platform test verifies non-decreasing monotonic clock readings.
 - Logger text is bounded per record (subsystem 128 chars, event code 128 chars, message 16 KiB); truncated records carry an explicit flag.
 - Existing schema/semantic validation and managed .NET build/self-test also passed; build manifest and artifact hashes were verified.
-- CI artifact: [project-forge-m1-build-224.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50876457059/artifacts/17471180338); artifact ID `17471180338`; ZIP SHA-256: `094ff420a954a5b749f11be631cab7c111d76cc8d0b79967b88f9692f827b6d3`.
+- CI artifact: [project-forge-m1-build-232.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50876938110/artifacts/17468844823); artifact ID `17468844823`; ZIP SHA-256: `299059d4647b5402a32f7e1e625276c926d48f34af069ffb4d232dc63500b317`.
 
 **Not verified:** local Windows 11 build on the owner's machine, non-Windows platform builds, production Engine Host integration, C ABI exports, GPU/runtime behavior, and unimplemented Core services (jobs, event bus, memory allocator suite and transactions).
