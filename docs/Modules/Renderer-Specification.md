@@ -151,3 +151,14 @@ Renderer живёт в Engine Host. Editor viewport передаёт native host
 - Renderer корректно реагирует на resize.
 - Ошибка GPU resource creation отображается как diagnostic, а не crash.
 - Renderer API не раскрывает bgfx handles в public SDK.
+## 15. Scope and security boundary
+
+In scope: graphics abstraction, device lifecycle, render graph, 2D/2.5D/3D submission, shader/material/resource handles, camera and lighting contracts.
+
+Out of scope: physics simulation, scene document ownership, asset source decoding/import, Editor widget layout and direct OS window ownership.
+
+Security:
+- Runtime loads validated compiled shader artifacts; shader compilation is a build/import job, not arbitrary runtime process execution.
+- Shader/resource sizes and GPU allocations are bounded and validated.
+- Backend handles remain opaque; user scripts cannot issue raw GPU commands.
+- Device loss and malformed resource data enter controlled recovery paths.
