@@ -24,7 +24,8 @@
 ## 3. Дополнения к спецификациям
 
 - Добавлены Native ABI и IPC Protocol specifications.
-- Добавлены machine-readable JSON Schema Draft 2020-12 для project, scene, prefab и visual graph. Все четыре файла успешно разобраны как JSON при проверке репозитория; это пока не заменяет полную schema-validation suite.
+- Добавлены machine-readable JSON Schema Draft 2020-12 для project, scene, prefab, visual graph и IPC envelope/error. Все опубликованные schema files успешно разобраны как JSON; это пока не заменяет полную schema-validation suite.
+- IPC sequence представлен десятичной строкой, чтобы не терять точность 64-bit значения в JSON; принимающий код обязан проверить диапазон uint64.
 - Зафиксированы отдельные Audio, Input и In-Game UI specifications.
 - Сериализуемые поля нормализуются к snake_case.
 
