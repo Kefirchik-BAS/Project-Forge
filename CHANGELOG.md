@@ -196,3 +196,7 @@
 ### DOC-25 — IPC validation status reconciliation
 - Updated IPC Message Catalog, IPC Protocol Specification and ADR-0012 to reflect completed authoritative schema-stage validation while preserving semantic/runtime/protocol release gates.
 - Reconciled Engine Host passport review and current owner-decision status. Audit AUD-068 recorded.
+
+### DOC-26 — semantic validation contract
+- Added a nine-rule semantic validation catalog for IPC, Visual Logic graphs and module registry invariants.
+- Mapped existing semantic fixtures, identified missing coverage, and specified deterministic validation, diagnostics, safety and release tests. Validator implementation remains pending. Audit AUD-069 recorded.
