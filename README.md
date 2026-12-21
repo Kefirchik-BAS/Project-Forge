@@ -26,6 +26,7 @@
 - [Реестр архитектурных решений](docs/ADR/README.md)
 - [Текущий статус проекта](docs/PROJECT-STATUS.md)
 - [Статус и каталог документации](docs/README.md)
+- [Матрица тестирования миграций форматов](docs/DataFormats/Migration-Test-Matrix.md)
 - [Спецификация модульной системы](docs/Architecture/Module-System-Specification.md)
 - [Реестр 22 модулей и их зависимостей](docs/Architecture/Module-Registry-and-Contract-Matrix.md)
 - [Машиночитаемый реестр модулей](docs/Architecture/module-registry.json)
