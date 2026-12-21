@@ -50,7 +50,7 @@
 
 Registry uses `process_role` in addition to the broad `execution_boundary`, because several independent workers share the broad `worker_process` category.
 
-- `engine_host`: runtime services (Resources, Scene, Renderer, Physics, Animation, Audio, Input, In-Game UI, Scripting, Visual Logic).
+- `engine_host`: Engine Host composition root plus runtime services (Resources, Scene, Renderer, Physics, Animation, Audio, Input, In-Game UI, Scripting, Visual Logic).
 - `editor`: Editor and Project Intelligence.
 - `build_worker`: build/test/package orchestration.
 - `asset_worker`: import/convert/validate/cook.
