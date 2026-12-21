@@ -15,7 +15,7 @@ ADR фиксирует решение, его контекст, последст
 | ADR-0009 | Отдельные процессы Editor и Engine Host | Accepted baseline |
 | ADR-0010 | C# runtime через официальное hosting API .NET | Accepted baseline — hosting spike pending |
 | ADR-0011 | Собственная ECS для контроля интеграции и сериализации | Accepted baseline — storage design fixed, performance validation pending |
-| ADR-0012 | JSON для редактируемых данных проекта, бинарные runtime-ресурсы | Accepted baseline — schema validation pending |
+| ADR-0012 | JSON для редактируемых данных проекта, бинарные runtime-ресурсы | Accepted baseline — authoritative schema-stage validation complete; semantic and migration execution tests pending |
 | ADR-0013 | Командная и транзакционная модель изменений | Accepted baseline |
 | ADR-0014 | 2D-first vertical slice при сохранении 2.5D/3D архитектуры | Accepted baseline |
 
