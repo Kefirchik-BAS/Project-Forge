@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/forgeproj.schema.json",
+  "title": "Forge Project Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schema_version",
+    "project_id",
+    "name",
+    "engine_version_range",
+    "default_scene",
+    "asset_roots",
+    "scripting",
+    "build_profiles"
+  ],
+  "properties": {
+    "format": {
+      "const": "forge-project"
+    },
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "project_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "description": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "engine_version_range": {
+      "type": "string",
+      "minLength": 1
+    },
+    "default_scene": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "asset_roots": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "scripting": {
+      "type": "object",
+      "required": [
+        "language",
+        "sdk_version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "const": "CSharp"
+        },
+        "sdk_version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "build_profiles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "editor_workspace": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}
