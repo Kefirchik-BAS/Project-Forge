@@ -43,6 +43,8 @@ Discovered → Validating → Installed → Starting → Ready → Stopping → 
 - Plugin не получает произвольный process/file/network access по умолчанию.
 - ОС sandbox может иметь разные гарантии; UI показывает фактический уровень изоляции, не обещая абсолютную защиту.
 
+The effective OS sandbox profile is specified in [Platform Sandbox Matrix](../Security/Platform-Sandbox-Matrix.md). The host must report the controls actually applied; process separation alone must never be shown as a complete sandbox. Windows 11 is the first target; Linux/macOS profiles are future release gates.
+
 ## 5. Permissions
 
 Возможные capabilities:
