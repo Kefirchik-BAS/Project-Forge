@@ -23,18 +23,6 @@ Platform — единственный слой, предоставляющий E
 - ISystemInfo for supported capability queries;
 - IProcessService for capability-scoped process launch using an executable identity and argument array (never a shell command string), bounded stdio, explicit working directory/environment, timeout and process-tree cancellation.
 
-Native OS handles остаются opaque и не пересекают Native ABI напрямую. Renderer получает opaque SurfaceToken и запрашивает platform-specific presentation bridge через Renderer API.
-
-## 3. Filesystem and path security
-
-- Все project-relative paths нормализуются и проверяются на traversal.
-- Доступ ограничивается разрешёнными project roots и явно выданными capabilities.
-- Symlink/reparse point handling задаётся policy и проверяется при открытии, а не только при нормализации строки.
-- Запись конфигурации и project metadata выполняется через temp + flush + atomic replace, где это поддерживается.
-- File watcher может объединять повторные события; consumers должны уметь перечитывать актуальное состояние.
-- Нельзя трактовать пользовательский путь как shell command.
-- Внешние диски/пути доступны только по явному разрешению проекта/пользователя.
-
 ### 2.1 Controlled process execution
 
 IProcessService is available only to trusted host workloads that receive an explicit process-execution capability. The Build Worker uses it for binaries declared by the verified toolchain manifest. The service must:
@@ -47,6 +35,19 @@ IProcessService is available only to trusted host workloads that receive an expl
 - reject arbitrary shell scripts and implicit process inheritance.
 
 Plugin process permissions are separate; a plugin never inherits the Build Worker's process capability.
+
+
+Native OS handles остаются opaque и не пересекают Native ABI напрямую. Renderer получает opaque SurfaceToken и запрашивает platform-specific presentation bridge через Renderer API.
+
+## 3. Filesystem and path security
+
+- Все project-relative paths нормализуются и проверяются на traversal.
+- Доступ ограничивается разрешёнными project roots и явно выданными capabilities.
+- Symlink/reparse point handling задаётся policy и проверяется при открытии, а не только при нормализации строки.
+- Запись конфигурации и project metadata выполняется через temp + flush + atomic replace, где это поддерживается.
+- File watcher может объединять повторные события; consumers должны уметь перечитывать актуальное состояние.
+- Нельзя трактовать пользовательский путь как shell command.
+- Внешние диски/пути доступны только по явному разрешению проекта/пользователя.
 
 ## 4. Window and surface lifecycle
 
