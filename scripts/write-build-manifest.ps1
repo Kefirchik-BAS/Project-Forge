@@ -27,6 +27,18 @@ try {
 
     $artifactSources = @(
         @{
+            Source = (Join-Path $repositoryRoot "out/build/windows-msvc/bin/$Configuration/Forge.Native.dll")
+            Name = "Forge.Native.dll"
+        },
+        @{
+            Source = (Join-Path $repositoryRoot "out/build/windows-msvc/bin/$Configuration/forge_native_core_tests.exe")
+            Name = "forge_native_core_tests.exe"
+        },
+        @{
+            Source = (Join-Path $repositoryRoot "out/build/windows-msvc/bin/$Configuration/forge_native_abi_tests.exe")
+            Name = "forge_native_abi_tests.exe"
+        },
+        @{
             Source = (Join-Path $repositoryRoot "out/build/windows-msvc/tests/BuildSmoke/native/$Configuration/forge_native_build_smoke.exe")
             Name = "forge_native_build_smoke.exe"
         },
