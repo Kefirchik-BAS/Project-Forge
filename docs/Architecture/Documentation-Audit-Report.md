@@ -107,6 +107,7 @@
 
 
 
+| AUD-034 | Project Intelligence использовал Core Commands/Transactions по тексту, но не декларировал dependency edge и не имел отдельного stable error/recovery catalog | Исправлено: добавлена dependency `forge.project.intelligence` → `forge.core` in-process, обновлена contract matrix, добавлены ownership and stable diagnostic categories |
 | AUD-033 | Engine Host был process-level частью TDD/Architecture, но отсутствовал как отдельный process-host module; Editor/Build Worker process dependencies were incomplete in the registry | Исправлено: добавлен `forge.engine.host` passport; Editor → Engine Host/AI/Build/Plugin Host IPC and Project Intelligence in-process dependencies are explicit; Build Worker → Engine Host and Engine Host → Asset Worker/Plugin Host IPC edges are registered |
 | AUD-032 | UX Specification использовалась как единственный паспорт Editor, а Animation/Plugin/Build не имели достаточно явных стабильных error/recovery categories | Исправлено на уровне документации: создан Editor Module Specification; добавлены explicit error/recovery contracts для Animation, Plugin Host and Build Worker. Runtime behavior remains untested |
 
