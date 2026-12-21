@@ -36,6 +36,7 @@
 | AI Tool Catalog | Draft 1.0 | Permission tier, side effects and execution boundary for every AI tool |
 | Project Intelligence Specification | Draft 1.0 | Анализ, диагностика, планирование и безопасное применение изменений |
 | UX Specification | Draft 1.0 | Режимы интерфейса, рабочие пространства, доступность |
+| Editor Module Specification | Draft 0.1.0 | Editor process lifecycle, state ownership, commands, Build Supervisor, diagnostics and acceptance |
 | Testing Specification | Draft 1.0 | Автоматические и ручные проверки, регрессии |
 | Security Specification | Draft 1.0 | Модель угроз, sandbox, права, секреты, аудит |
 | Build Specification | Draft 1.0 | Компиляторы, профили сборки, упаковка и релизы |
@@ -52,6 +53,7 @@
 - [JSON Schema реестра модулей](Architecture/schemas/module-registry.schema.json)
 - [Стандарт разработки и документирования функций](Development/Development-Workflow-and-Code-Documentation-Standard.md)
 - [Каталог AI-инструментов и уровней доступа](AI/AI-Tool-Catalog.md)
+- [Спецификация Editor Module](Modules/Editor-Specification.md)
 
 ## Что означает Draft
 
