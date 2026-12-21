@@ -3,8 +3,8 @@
 **Версия статуса:** 1.0  
 **Последнее обновление:** 21 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
-**Текущая фаза:** M1 — build infrastructure implementation  
-**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). Сейчас добавлена только build-инфраструктура и smoke probes; игровой движок ещё не реализован.
+**Текущая фаза:** M2 — Native Core and Platform implementation  
+**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M1 build infrastructure прошла CI; в M2 реализован первый Native Core/Platform slice (Result/Error, UUID, logger, lifecycle, monotonic clock). ECS, renderer, Editor и gameplay пока не реализованы.
 
 ## 1. Краткое состояние
 
@@ -17,10 +17,10 @@
 | Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
 | Native ABI / IPC | Draft + schemas | Контракты описаны; implementation tests ещё нет |
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
-| Build/dependencies | M1 bootstrap in progress | CMake/.NET presets, PowerShell diagnostics/build script and Windows CI workflow added; dependency lock remains pending provenance review |
+| Build/dependencies | M1 CI verified | Windows x64 build, validation, artifact manifest/hash checks and CI are passing; owner Windows 11 clean-build check and runtime dependency admission remain pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | M1 CI bootstrap | Windows CI run #165 passed: native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixture outcomes, 10 semantic rules, 10 validator unit tests and build-manifest/artifact hash verification; full engine tests remain future tasks |
-| Code implementation | M1 infrastructure only | Build probes and automation exist; no engine runtime, editor or game features are claimed |
+| Testing strategy | M1 + M2 CI | Windows CI run #210 passed: 3/3 CTest targets (native smoke, Core unit, Platform clock), 12 schemas, 163 fixtures, 10 semantic rules, 10 validator unit tests and managed build smoke; broader engine tests remain future tasks |
+| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded logger, lifecycle manager and Platform monotonic clock are implemented and tested; no ECS, renderer, Engine Host, Editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -46,11 +46,11 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: M1 — Windows x64 build infrastructure.**
+**Текущий workstream: M2 — Native Core and Platform foundation.**
 
-TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 now includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Windows CI run #165 passed; a clean local Windows 11 build remains pending.
+TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both received on 21 December 2026. M1 build infrastructure and validation are CI-verified (run #165); the local Windows 11 clean-build check remains an owner-machine gate. M2 first slice is implemented on branch `implementation/m2-core-platform`; Windows CI run #210 passed the native build and all three CTest targets. The current focus is expanding Core services and Platform contracts in small, testable increments.
 
-DOC-03 cross-document consistency pass is complete at the documentation level. DOC-02 module governance baseline is also complete. Implementation is authorized and underway: the current focus is hardening M1 build/validation infrastructure, then moving to the first real native/managed engine foundation only after build, dependency and test gates are reliable.
+DOC-03 cross-document consistency and DOC-02 module governance baselines are complete. The project remains far from a playable engine: jobs, event bus, allocators, transactions, filesystem, ECS, renderer, Engine Host, Editor and gameplay systems are still future work.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
@@ -114,14 +114,16 @@ DOC-03 cross-document consistency pass is complete at the documentation level. D
 | DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 24/24 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
 | DOC-04 | Semantic validator and migration test coverage | P0 | Maintained offline schema/semantic/dependency validator and Windows CI integration are complete (run #165). Migration compatibility, upgrade/recovery and unknown-field-preservation execution tests remain release gates for the data-format milestones. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
-| M1 | Build and validation infrastructure | In progress | Windows CI run #165 passed native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixtures, ten validator tests and both build-manifest/artifact integrity checks. Local Windows 11 build and release signing remain open. |
+| M1 | Build and validation infrastructure | CI verified / owner check pending | Windows CI run #165 passed native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixtures, ten validator tests and both build-manifest/artifact integrity checks. A clean local Windows 11 build remains an owner-machine gate; release signing is deferred. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
 | SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | После M1; до production Engine Host integration |
 | SPIKE-02 | Avalonia viewport embedding proof | P1 | До milestone первого Editor viewport |
 | SPIKE-03 | bgfx/shader toolchain clean build | P1 | До milestone Renderer integration |
 | SPIKE-04 | Box2D/Jolt adapter scheduling proof | P1 | До physics backend integration milestones |
-| IMPL-01 | Build infrastructure and CI | P0 | Authorized; M1 implementation is in progress |
+| M1-OWNER | Local Windows 11 clean build | P0 | Run the documented doctor/build commands on the owner's Windows 11 machine before declaring M1 fully closed. |
+| M2 | Native Core and Platform foundation | P0 | In progress; first slice passed Windows CI run #210. |
+| IMPL-01 | Build infrastructure and CI | P0 | Authorized; M1 CI verified and M2 implementation underway |
 
 
 ## 4.1. Consolidated blocker summary
@@ -434,3 +436,11 @@ DOC-03 cross-document consistency pass is complete at the documentation level. D
 - Build manifest schema, source commit, two artifact paths, sizes and SHA-256 values were checked by both the local PowerShell verifier and the Python CI validator.
 - Artifact upload succeeded; ZIP SHA-256 `3574f38d74c1c74fb61797521264bae6a441f3dff0ed81512bcec310bfd1e7f9`.
 - Local Windows 11 clean-build validation remains an owner-machine gate; no runtime engine functionality is claimed.
+
+
+### 2026-12-21 — M2 (first Core/Platform vertical slice)
+- Added Platform.Contracts monotonic clock interface and Platform.Host system clock implementation.
+- Added Native Core typed Error/Result, canonical UUID parsing/formatting, bounded thread-safe logger and lifecycle manager with reverse-order rollback.
+- Added dependency-free CTest unit suites for Core and Platform; total CTest targets now 3/3 pass on Windows CI run #210.
+- Existing schema/semantic validation (12 schemas, 102 refs, 163 fixtures), ten validator tests, managed smoke build and build-manifest/hash verification continue to pass.
+- No ECS, renderer, Engine Host, Editor, gameplay or third-party runtime dependencies are claimed as implemented.
