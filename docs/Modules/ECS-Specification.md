@@ -54,13 +54,13 @@ Entity ID не является указателем. Destroy увеличива
 The baseline scheduler phases are ordered as follows within a simulation frame:
 1. `PreUpdate` — prepare simulation inputs and state;
 2. `FixedUpdate` — zero or more fixed-timestep system passes;
-3. `PhysicsSync` — synchronize ECS state with the selected physics backend and collect completed physics results;
+3. `PhysicsSync` — publish post-step physics state and contact results into the ECS-visible snapshot;
 4. `Update` — variable-step gameplay systems;
 5. `Animation` — evaluate animation state and pose;
 6. `PostUpdate` — finalize gameplay state after simulation/animation;
 7. `RenderPrep` — prepare immutable render-facing snapshots.
 
-The physics backend's internal fixed-step execution is owned by the Physics module; `PhysicsSync` is the ECS integration boundary, not a second physics simulation. Systems declare read/write component access before registration. A system callback receives a bounded `SystemContext` containing World identity, current phase, frame/fixed-step metadata, cancellation state and declared query/command-buffer access. The context, query enumerators and component views are callback-scoped and cannot be retained across callbacks, frames or awaits.
+Between `FixedUpdate` and `PhysicsSync`, the Physics module performs its internal pre-step ECS-to-backend synchronization, executes the fixed physics step, and copies authoritative post-step state/contact results into the ECS-visible snapshot. `PhysicsSync` systems then consume those completed results; the phase is not a second physics simulation. Systems declare read/write component access before registration. A system callback receives a bounded `SystemContext` containing World identity, current phase, frame/fixed-step metadata, cancellation state and declared query/command-buffer access. The context, query enumerators and component views are callback-scoped and cannot be retained across callbacks, frames or awaits.
 
 The first release does not support concurrent invocation of one system instance or user-defined partitioned execution. Different systems may run in parallel only when declared read/write sets and service capabilities prove the schedule safe. Structural mutations are submitted through a world-owned command buffer and committed at a documented barrier.
 
@@ -98,6 +98,7 @@ Editor получает snapshot/commands через Engine Host. Inspector не
 - unknown component fields round-trip;
 - add/remove component во время system iteration безопасно;
 - system scheduler выявляет read/write conflicts;
+- PhysicsSync observes post-step transforms/contact results from the same fixed-step cycle;
 - parallel read-only query проходит race tests;
 - editor undo восстанавливает component value;
 - serialization не содержит native pointers.
