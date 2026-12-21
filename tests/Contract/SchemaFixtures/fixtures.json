@@ -140,7 +140,8 @@
             "execution_boundary": "library",
             "dependencies": [],
             "external_contracts": [],
-            "specification": "docs/Architecture/Module-System-Specification.md"
+            "specification": "docs/Architecture/Module-System-Specification.md",
+            "process_role": null
           }
         ]
       }
