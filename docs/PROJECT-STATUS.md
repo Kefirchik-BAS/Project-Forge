@@ -68,6 +68,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Добавить Platform.Host IProcessService в Build Worker dependency graph и описать ограниченный запуск toolchain binaries.
 - [x] Согласовать Native ABI buffer token, buffer pointer lifetime, diagnostics-after-shutdown semantics и canonical function names между ABI, Native Core и TDD.
 - [x] Добавить AI Tool Catalog и отдельный Execute tier для build/test, разграничив Apply, Execute and Destructive/System.
+- [x] Назначить Editor-side Build Supervisor единственным issuer для ProcessGrantId; worker/AI/model не могут выпускать или расширять grants.
 - [x] Уточнить Native ABI UUID representation, component input byte length, SaveScene path restrictions and world update/step semantics.
 - [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
