@@ -151,7 +151,7 @@ Project Forge — универсальный игровой движок с ви
 
 | Process role | Modules |
 |---|---|
-| `engine_host` | Resources, Scene, Renderer, Physics, Animation, Audio, Input, In-Game UI, Scripting, Visual Logic |
+| `engine_host` | Engine Host composition root; Resources, Scene, Renderer, Physics, Animation, Audio, Input, In-Game UI, Scripting, Visual Logic |
 | `editor` | Editor, Project Intelligence |
 | `build_worker` | Build |
 | `asset_worker` | Asset Pipeline |
@@ -1158,6 +1158,11 @@ A milestone is complete only when all apply:
 ### 1.2.21 — managed game SDK proposal and owner decision
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
+
+### 1.2.24 — explicit Engine Host process module
+- Добавлен `forge.engine.host` как process-host module: lifecycle, module composition, IPC sessions, runtime modes and crash recovery.
+- Editor теперь явно зависит от Project Intelligence in-process и Engine Host/AI/Build/Plugin Host по IPC; Build Worker явно зависит от Engine Host для headless build-service sessions.
+- Registry, module API matrix, architecture and TDD process-role map синхронизированы; module count увеличен с 21 до 22.
 
 ### 1.2.23 — module process-role and contract audit
 - Добавлен обязательный `process_role` в machine-readable module registry and schema; process-role/mode invariants описаны в Module System, Registry and API Contract Matrix.
