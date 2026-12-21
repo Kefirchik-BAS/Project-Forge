@@ -99,12 +99,12 @@ No milestone is complete until automated tests pass, manual checklist is signed 
 
 ## 11. Schema fixture suite
 
-The machine-readable fixture set is stored at `tests/Contract/SchemaFixtures/fixtures.json`. It currently contains 52 unique cases:
+The machine-readable fixture set is stored at `tests/Contract/SchemaFixtures/fixtures.json`. It currently contains 88 unique cases:
 - 63 positive structural fixtures covering project, scene, prefab, graph, IPC envelope/error, module registry and all common IPC message payload definitions/response branches and all 31 command argument definitions;
 - 15 structural-negative fixtures covering malformed values, missing fields, invalid process identity, message/operation/transfer payloads, command arguments, missing grants, unsafe paths and unsupported targets;
 - 5 semantic-negative fixtures for uint64 overflow, dangling graph entry node, duplicate module ID, missing dependency and dependency cycle.
 
-Eight local JSON Schema files use Draft 2020-12 and have unique `$id` values. The IPC payload schema exposes reusable definitions under `$defs`; fixture entries may use `schema_ref` to target a specific definition. The harness must resolve all relative/local `$ref` values from the local schema registry with network access disabled and enable format assertion.
+Nine local JSON Schema files use Draft 2020-12 and have unique `$id` values. The IPC payload schema exposes reusable definitions under `$defs`; fixture entries may use `schema_ref` to target a specific definition. The harness must resolve all relative/local `$ref` values from the local schema registry with network access disabled and enable format assertion.
 
 For `layer: schema`, the official harness asserts the expected Draft 2020-12 result. For `layer: semantic`, it first asserts schema validity and then asserts rejection by the named semantic rule. Semantic rules include uint64 range, canonical/unique module IDs, safe/existing specification paths, dependency existence, process-role/mode consistency, DAG acyclicity and graph-reference integrity.
 
