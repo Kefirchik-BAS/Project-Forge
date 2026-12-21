@@ -19,7 +19,7 @@
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
 | Build/dependencies | M1 CI verified | Windows x64 build, validation, artifact manifest/hash checks and CI are passing; owner Windows 11 clean-build check and runtime dependency admission remain pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | M1 + M2 CI | Windows CI run #224 passed: 3/3 CTest targets (native smoke, Core unit, Platform clock), 12 schemas, 163 fixtures, 10 semantic rules, 10 validator unit tests, managed build smoke and build-manifest integrity; broader engine tests remain future tasks |
+| Testing strategy | M1 + M2 CI | Windows CI run #232 passed: 3/3 CTest targets (native smoke, Core unit, Platform clock), 12 schemas, 163 fixtures, 10 semantic rules, 10 validator unit tests, managed build smoke and build-manifest integrity; broader engine tests remain future tasks |
 | Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager and Platform monotonic clock are implemented and tested; no ECS, renderer, Engine Host, Editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
@@ -48,7 +48,7 @@
 
 **Текущий workstream: M2 — Native Core and Platform foundation.**
 
-TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both received on 21 December 2026. M1 build infrastructure and validation are CI-verified (run #165); the local Windows 11 clean-build check remains an owner-machine gate. M2 first slice is implemented on branch `implementation/m2-core-platform`; Windows CI run #224 passed the native build and all three CTest targets. The current focus is expanding Core services and Platform contracts in small, testable increments.
+TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both received on 21 December 2026. M1 build infrastructure and validation are CI-verified (run #165); the local Windows 11 clean-build check remains an owner-machine gate. M2 first slice is implemented on branch `implementation/m2-core-platform`; Windows CI run #232 passed the native build and all three CTest targets. The current focus is expanding Core services and Platform contracts in small, testable increments.
 
 DOC-03 cross-document consistency and DOC-02 module governance baselines are complete. The project remains far from a playable engine: jobs, event bus, allocators, transactions, filesystem, ECS, renderer, Engine Host, Editor and gameplay systems are still future work.
 
@@ -441,8 +441,8 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 ### 2026-12-21 — M2 (first Core/Platform vertical slice)
 - Added Platform.Contracts monotonic clock interface and Platform.Host system clock implementation.
 - Added Native Core typed Error/Result, canonical UUID parsing/formatting, bounded thread-safe logger and lifecycle manager with reverse-order rollback.
-- Added dependency-free CTest unit suites for Core and Platform; total CTest targets now 3/3 pass on Windows CI run #224.
+- Added dependency-free CTest unit suites for Core and Platform; total CTest targets now 3/3 pass on Windows CI run #232.
 - Existing schema/semantic validation (12 schemas, 102 refs, 163 fixtures), ten validator tests, managed smoke build and build-manifest/hash verification continue to pass.
 - No ECS, renderer, Engine Host, Editor, gameplay or third-party runtime dependencies are claimed as implemented.
 
-- M2 latest verified source commit: `ec949fa643bee02ada2713f15bbccda18efd71cc`; CI artifact ZIP SHA-256: `094ff420a954a5b749f11be631cab7c111d76cc8d0b79967b88f9692f827b6d3`.
+- M2 latest verified source commit: `87483e2fdd2be63a4fcc8f8550015b8b270ac2e3`; CI artifact ZIP SHA-256: `299059d4647b5402a32f7e1e625276c926d48f34af069ffb4d232dc63500b317`.
