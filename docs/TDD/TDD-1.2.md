@@ -192,21 +192,23 @@ Project Forge — универсальный игровой движок с ви
 ### 5.3 Схема взаимодействия
 
 ```text
-+----------------------+       IPC       +-------------------------+
-|     Forge Editor     | <-------------> |     Forge Engine Host   |
-| Avalonia / C#        |                 | Native C++ Core          |
-| Scene/Asset/AI/Logic |                 | ECS / Renderer / Physics |
-+----------+-----------+                 | Audio / .NET Game Runtime|
-           |                             +------------+------------+
-           |                                          |
-           | IPC                                      | C ABI / hostfxr
-           v                                          v
-+----------------------+                 +-------------------------+
-| Project Intelligence |                 |   Managed Game SDK      |
-| AI Provider Workers  |                 |   User C# Assemblies    |
-+----------------------+                 +-------------------------+
++----------------------+ <--- IPC ---> +-------------------------+
+|     Forge Editor     |                |     Forge Engine Host   |
+| Avalonia / C#        |                | Native Core / ECS        |
+| Project Intelligence |                | Renderer / Physics       |
+| AI Studio UI / Broker|                | Audio / C# Runtime       |
++----+----------+------+                +-----+-----------+-------+
+     |          |                             |           |
+     | IPC      | IPC                         | IPC       | C ABI / hostfxr
+     v          v                             v           v
++---------+ +-------------+             +-----------+ +------------------+
+| AI      | | Build       |             | Asset     | | Managed Game SDK |
+| Worker  | | Worker      |             | Worker    | | User C# Assemblies|
++----+----+ +-------------+             +-----------+ +------------------+
+     |
+     +---- IPC ----> Editor-side Project Intelligence / Tool Broker
 
-       Forge Editor <---- IPC ----> Forge Plugin Host(s)
+Forge Editor / Engine Host <---- IPC ----> Forge Plugin Host(s)
 ```
 
 ### 5.4 Отказоустойчивость
@@ -215,7 +217,8 @@ Project Forge — универсальный игровой движок с ви
 - Падение Engine Host не должно уничтожать файлы проекта.
 - Перед массовыми изменениями выполняется транзакционный журнал и/или резервная копия.
 - Редактор должен уметь предложить перезапуск Engine Host и восстановить последнее сохранённое состояние сцены.
-- Ошибка AI Provider не должна блокировать ручное редактирование.
+- Ошибка AI Worker/Provider не должна блокировать ручное редактирование.
+- Падение Asset Worker не должно повреждать исходные assets или удалять предыдущие успешные импортированные outputs.
 
 ---
 
