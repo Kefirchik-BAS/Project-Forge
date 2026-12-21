@@ -107,6 +107,7 @@
 
 
 
+| AUD-033 | Engine Host был process-level частью TDD/Architecture, но отсутствовал как отдельный process-host module; Editor/Build Worker process dependencies were incomplete in the registry | Исправлено: добавлен `forge.engine.host` passport; Editor → Engine Host/AI/Build/Plugin Host IPC and Project Intelligence in-process dependencies are explicit; Build Worker → Engine Host and Engine Host → Asset Worker/Plugin Host IPC edges are registered |
 | AUD-032 | UX Specification использовалась как единственный паспорт Editor, а Animation/Plugin/Build не имели достаточно явных стабильных error/recovery categories | Исправлено на уровне документации: создан Editor Module Specification; добавлены explicit error/recovery contracts для Animation, Plugin Host and Build Worker. Runtime behavior remains untested |
 
 ## 5. Дополнительные находки DOC-03 — schema patterns and process roles
@@ -122,7 +123,7 @@
 - `in_process` допустим, если provider — reusable library либо consumer/provider имеют одинаковый non-null process role.
 - `ipc` обязателен между разными non-null process roles.
 - Cross-role `in_process`, same-role `ipc`, library → process-hosted dependency, missing dependencies, duplicate IDs and cycles — ошибки semantic validation.
-- Registry declares 21 modules. Повторный статический анализ после введения process_role: unique IDs, all dependencies resolved, no dependency cycles, no invalid dependency modes. Specification paths будут повторно проверены вместе с финальным schema validator.
+- Registry now declares 22 modules and 21 unique specification paths after adding `forge.engine.host`. Repeat static semantic validation: unique IDs, all dependencies resolved, no dependency cycles, no invalid dependency modes. Full Draft 2020-12 validator remains Not Run.
 
 - Повторная одноразовая semantic validation после добавления `process_role`: 21 modules, 21 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; registry содержит 20 unique specification paths.
 - Все 7 schema JSON parse, все `$id` уникальны, 11 локальных/относительных `$ref` разрешены. Fixture manifest: 19 unique cases (7 schema-pass, 7 schema-fail, 5 semantic-fail); fixtures не запускались JSON Schema engine.
