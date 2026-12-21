@@ -143,6 +143,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- Создан `docs/API/Native-ABI-Function-Catalog.md`: proposed exported signatures, fixed numeric ForgeResult values, structs, operation polling/cancellation, buffer ownership and per-function thread/concurrency baseline. Native Core and Native ABI post-shutdown allowlists синхронизированы; каталог остаётся Draft до ABI review.
 - Headless Engine Host launch для build/test теперь явно привязан к verified runtime manifest и ProcessGrantId от Editor-side Build Supervisor; Build Worker не может подменить executable path или расширить grant.
 - Согласованы Native Core и Native ABI: thread affinity (`AnyThread`/`EngineThread`/`SimulationThread`/`RenderThread`) отделена от concurrency guarantees (`ThreadSafe`/`SerializedByEngine`/`WorldLocked`).
 - Project Intelligence получил явную in-process dependency на Core для Commands/Transactions; его паспорт дополнен ownership, analyzer isolation и stable error/recovery categories. Registry dependency matrix синхронизирована.
