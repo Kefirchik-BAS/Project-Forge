@@ -1168,6 +1168,11 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.44 — cross-document consistency pass closure
+- Closed DOC-03 after exact inventory checks: 22/22 module IDs, 24/24 Native ABI functions and 31/31 IPC policy/argument/result mappings match.
+- All 47 docs Markdown files have no duplicate headings; 39 relative links across 49 repository documents resolve.
+- Active schema, owner-decision and API-freeze status statements are reconciled. Audit AUD-075 recorded; implementation remains blocked by owner approval.
+
 ### 1.2.43 — module API freeze sequencing clarification
 - Clarified that pre-approval requires reviewed logical API surfaces and Draft proposals; exact source signatures, generated headers and compiler/contract tests are post-authorization gates before stable packages.
 - Synchronized the active audit follow-up with TDD section 29 and Module API Contract Matrix. Audit AUD-073 recorded.
