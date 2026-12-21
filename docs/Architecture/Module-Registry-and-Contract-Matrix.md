@@ -1,0 +1,91 @@
+# Module Registry and Contract Matrix
+
+**Версия:** Draft 1.0  
+**Статус:** Registry baseline — module API review pending  
+**Связанные документы:** Module System Specification, Architecture Specification, TDD 1.2.
+
+## 1. Правила реестра
+
+- Stable module IDs не меняются при переименовании каталога или сборочной единицы.
+- Каждая строка описывает архитектурную ответственность, а не обещание реализованной функции.
+- Physical assembly boundaries (CMake targets, .NET assemblies, processes) фиксируются отдельно после build graph review.
+- Все модули обязаны иметь паспорт по Module System Specification.
+- Модуль не может ссылаться на внутренние типы другого модуля; только на опубликованный contract.
+- Зависимость добавляется в реестр до изменения build graph.
+
+## 2. Module registry
+
+| Stable ID | Module | Responsibility | Contract specification | Baseline dependencies |
+|---|---|---|---|---|
+| forge.core | Core | Lifecycle, diagnostics, memory services, jobs, events, commands and transactions | Native Core Specification | Platform |
+| forge.platform | Platform | OS abstraction, files, window/input primitives, timers and system services | Native Core / Architecture | OS APIs |
+| forge.ecs | ECS | Entity identity, component storage, queries, systems and scheduling | ECS Specification | Core |
+| forge.resources | Resource System | Asset identity, resource handles, cache, versioning and dependency graph | Asset Pipeline / Scene Format | Core, Platform |
+| forge.scene | Scene | Scene graph, entity persistence, prefab instances and references | Scene Format Specification | Core, ECS, Resources |
+| forge.renderer | Renderer | Forge render API, render graph, 2D/2.5D/3D backend abstraction | Renderer Specification | Core, Platform, Resources |
+| forge.physics | Physics | 2D and 3D worlds, queries, collision events and backend adapters | Physics Specification | Core, ECS, Platform |
+| forge.animation | Animation | Sprite/skeletal animation, state machines, blending and animation events | TDD animation module section | Core, ECS, Resources |
+| forge.audio | Audio | Mixer, sources, listeners, streaming and device recovery | Audio Specification | Core, Platform, Resources |
+| forge.input | Input | Action maps, device abstraction, contexts, focus and remapping | Input Specification | Core, Platform |
+| forge.ui.runtime | In-Game UI | Runtime UI tree, layout, text, navigation and accessibility | In-Game UI Specification | Core, Renderer, Input, Resources |
+| forge.scripting | Scripting Runtime | C# assembly loading, script lifecycle and managed/native bridge | Managed Runtime Specification | Core, ECS, Scene, Native ABI |
+| forge.asset.pipeline | Asset Pipeline | Importers, processors, metadata, validation and reimport | Asset Pipeline Specification | Core, Resources, Platform |
+| forge.visual.logic | Visual Logic | Graph model, type checking, IR execution and debugger | Visual Logic Specification | Core, ECS, Scripting |
+| forge.editor | Editor | Workspaces, inspectors, scene/asset tools and editor interaction | UX Specification / Architecture | Editor SDK, IPC contracts |
+| forge.project.intelligence | Project Intelligence | Code/graph/project analysis, diagnostics and transactional fixes | Project Intelligence Specification | Tools, Commands, Transactions, SDK |
+| forge.ai | AI Studio | Providers, routing, agents, context and permission-controlled tools | AI Agent Protocol | Project Intelligence, Tools, IPC, SDK |
+| forge.plugin.host | Plugin Host | Isolated plugin lifecycle, permissions, package validation and IPC | Plugin SDK Specification | IPC, Security, SDK |
+| forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Resources, Scripting |
+| forge.serialization | Serialization | Versioned schemas, serializers, validation and migrations | Scene Format Specification | Core |
+
+## 3. Dependency direction
+
+Allowed baseline direction:
+
+- Platform → OS APIs only.
+- Core → Platform contracts; Core must not depend on domain modules.
+- ECS / Resources → Core.
+- Scene → ECS + Resources + Core.
+- Renderer / Physics / Audio / Input → Core and their declared data/service contracts.
+- Runtime/Scripting → Engine services through public contracts.
+- In-Game UI → Renderer + Input + Resources through contracts.
+- Editor → editor-facing SDK and IPC; it must not link to private Engine Host implementation.
+- Project Intelligence / AI → command/tool/SDK surfaces; no direct mutation of engine internals.
+- Plugin Host → IPC + security contracts; plugin code remains out-of-process.
+- Build → explicit build and asset contracts.
+
+Any dependency that points upward against these rules requires an ADR and architecture review. Cycles are prohibited.
+
+## 4. Contract completion checklist
+
+A module row is not Ready for implementation until its module spec explicitly records:
+- public API surface and version;
+- ownership of mutable state and resources;
+- lifecycle and rollback behavior;
+- thread affinity and concurrency model;
+- dependency and capability contract;
+- stable error codes and diagnostics;
+- serialization schema and migration, if applicable;
+- security and permission boundary;
+- performance budgets and test workloads;
+- contract/integration tests and acceptance criteria.
+
+## 5. Registry maintenance
+
+Every module addition, split, merge, rename, or dependency change updates:
+1. this registry;
+2. Architecture Specification dependency map;
+3. module specification;
+4. build graph documentation;
+5. ADR if a boundary or architectural invariant changes;
+6. Project Status and Work Log.
+
+A module split is justified only when it creates a real independent responsibility, lifecycle, owner, test boundary or release boundary. Avoid splitting purely to increase file or project count.
+
+## 6. Open validation items
+
+- Animation currently has a TDD module section but no dedicated standalone specification file.
+- Serialization is currently represented by the data format specification and shared contracts; whether it becomes a separate assembly is not decided.
+- Editor sub-tools may remain assemblies within one Editor process; they are not automatically plugins.
+- AI provider workers and plugin hosts are process boundaries, not ordinary in-process modules.
+- Final dependency edges and assembly boundaries require review against the complete API matrix before implementation approval.
