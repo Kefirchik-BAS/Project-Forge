@@ -93,6 +93,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Согласовать IPC Protocol schema inventory с фактически опубликованными common payload и command argument schemas; убрать устаревшее утверждение, что common message payload schemas ещё предстоит создать.
 - [x] Согласовать Native ABI overview с точными сигнатурами Function Catalog: diagnostic UUID, update result, async scene operations, nullable entity UUID и component buffer sizing.
 - [x] Повторно проверить все 9 schema files: 9 unique $id, 66 local/relative $ref resolve; fixture manifest contains 88 unique IDs, all schema paths and schema_ref fragments resolve.
+- [x] Сверить Module API Contract Matrix с машинно-читаемым registry: все 22 module IDs совпадают, отсутствуют пропуски/лишние строки.
+- [x] Сверить Native ABI Function Catalog с ABI overview: все 24 экспортируемые функции перечислены в обоих документах.
+- [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Запустить 88 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
@@ -241,3 +244,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Read all 9 JSON Schema files from the repository and confirmed valid JSON parsing, 9 unique $id values and 66 resolvable local/relative $ref targets.
 - Re-read fixture manifest: 88 unique fixture IDs; 63 schema-pass, 20 schema-fail and 5 semantic-fail expectations; every fixture schema path and schema_ref fragment resolves.
 - This confirms file/reference/manifest integrity only. No authoritative JSON Schema Draft 2020-12 validator was executed, and fixture pass/fail behavior is not certified by a schema engine.
+
+### 2026-12-21 — DOC-03 (API inventory cross-check)
+- Compared machine-readable registry and Module API Contract Matrix: 22/22 module IDs match, with no missing or extra rows.
+- Compared Native ABI Function Catalog with Native ABI overview: all 24 exported function names are represented in both documents.
+- Compared IPC command namespace, policy matrix and argument schema mapping: all 31 commands have a policy row and a mapped argument definition; all 19 common payload definitions are present.
+- This is a static inventory consistency check, not compilation or runtime contract testing.
