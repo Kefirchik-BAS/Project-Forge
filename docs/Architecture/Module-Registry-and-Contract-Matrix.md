@@ -36,7 +36,7 @@
 | forge.asset.pipeline | Asset Pipeline | Importers, processors, metadata, validation and reimport | Asset Pipeline Specification | Core, Resources, Platform.Host, Serialization |
 | forge.visual.logic | Visual Logic | Graph model, type checking, IR execution and debugger | Visual Logic Specification | Core, ECS, Scripting, Serialization |
 | forge.editor | Editor | Workspaces, inspectors, scene/asset tools and editor interaction | Editor Module Specification + UX Specification | Project Intelligence (in-process), Engine Host, AI Worker, Build Worker, Plugin Host (IPC) |
-| forge.project.intelligence | Project Intelligence | Code/graph/project analysis, diagnostics and transactional fixes | Project Intelligence Specification | Tools, Commands, Transactions, SDK |
+| forge.project.intelligence | Project Intelligence | Code/graph/project analysis, diagnostics and transactional fixes | Project Intelligence Specification | Core (Commands/Transactions), Roslyn, SDK |
 | forge.ai | AI Studio | Providers, routing, agents, context and permission-controlled tools | AI Agent Protocol | Project Intelligence, Tools, IPC, SDK |
 | forge.plugin.host | Plugin Host | Isolated plugin lifecycle, permissions, package validation and IPC | Plugin SDK Specification | IPC, Security, SDK |
 | forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Platform.Host, Engine Host, Asset Pipeline (IPC), Resources (IPC), Scripting (IPC), Serialization |
