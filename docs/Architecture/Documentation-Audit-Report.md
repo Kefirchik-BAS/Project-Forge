@@ -20,6 +20,9 @@
 | AUD-006 | ADR-0008/0010/0011/0012 имели статус Proposed baseline, тогда как TDD и module specs использовали их как baseline | Закрыто: статусы обновлены до Accepted baseline с явными условиями проверки реализации |
 | AUD-007 | Windows 10 22H2 указан как минимальная конфигурация без оговорки о завершении поддержки ОС | Закрыто: Windows 11 — официальный target; Windows 10 — legacy compatibility only |
 | AUD-008 | В спецификации Physics не было согласованной общей системы координат | Закрыто документом Coordinate System и ADR-0015; adapter conformance tests обязательны |
+| AUD-009 | JSON number не может без потери точности представлять весь uint64 sequence range | Закрыто: IPC sequence передаётся десятичной строкой; диапазон проверяется receiver-side |
+| AUD-010 | AI permission level назывался Modify в TDD и Apply в tool protocol | Закрыто: единое имя уровня — Apply |
+| AUD-011 | Базовая In-Game UI подсистема не имела roadmap milestone | Закрыто: добавлена в M9; это отдельный runtime UI, не Avalonia Editor UI |
 
 ## 3. Дополнения к спецификациям
 
@@ -68,9 +71,9 @@
 
 ## 7. Следующий аудитный проход
 
-- Verify all module specs have matching TDD scope and milestone ownership.
-- Add machine-readable schemas for project, scene, prefab and graph formats.
-- Complete ABI and IPC envelope field definitions.
-- Define error code registry and version compatibility rules.
-- Add dependency/license inventory template and threat-model matrix.
-- Perform final terminology and roadmap consistency pass.
+- Полная валидация всех JSON Schema специализированным Draft 2020-12 validator и тестовыми fixtures (JSON syntax проверен; полноценная schema engine validation ещё не выполнялась).
+- Прототипировать hostfxr lifecycle, native viewport embedding, bgfx/shader toolchain и physics task scheduling после согласования документации.
+- Зафиксировать точные upstream commit hashes и dependency lock после clean-build проверки; сейчас опубликованы candidate versions и review policy.
+- Уточнить platform-specific sandbox guarantees для Plugin Host.
+- Закрыть продуктовые owner decisions OD-001/OD-002 до публичного релиза.
+- Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
