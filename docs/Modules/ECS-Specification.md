@@ -131,3 +131,8 @@ Out of scope: scene document ownership, asset import/loading, renderer/physics b
 - Query and command-buffer limits prevent unbounded allocations or unbounded structural work.
 - ECS does not execute component data as code and does not expose raw native pointers through Managed SDK.
 - User scripts interact through validated SDK operations; direct memory access is prohibited.
+
+
+## 16. Error and recovery model
+
+Stable ECS diagnostic categories include invalid/stale/cross-world entity handle, component type unregistered, component missing, duplicate component add, invalid component payload, structural command rejected, command batch failed, scheduler access conflict, world disposed and resource exhausted. Expected API failures return typed results or documented managed exceptions; diagnostics include world/entity/system IDs and correlation IDs. Structural command batches are atomic: a failed batch leaves the previous valid world structure intact. A system exception quarantines/disables the failing system according to policy and does not silently stop unrelated systems. If world invariants cannot be verified after an internal failure, the world transitions to Failed and is not exposed as healthy.
