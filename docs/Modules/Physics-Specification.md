@@ -125,3 +125,14 @@ PhysicsWorld states: Created → Configured → Running → Paused → Stepping 
 - 2D and 3D budgets are measured separately; no unverified universal object-count promise is made.
 
 Acceptance extension: stress tests include high object counts, contact bursts, repeated create/destroy and backend shutdown during pending work.
+## 15. Scope and security boundary
+
+In scope: 2D/3D simulation worlds, bodies, colliders, shapes, joints, collision filtering, queries, contact events and deterministic stepping contracts.
+
+Out of scope: scene document persistence, rendering, asset import, audio, input-device ownership and network transport.
+
+Security:
+- Collider dimensions, mass, velocities, iteration counts and query limits are validated and bounded.
+- Invalid or extreme user-provided physics values are rejected or clamped only where the API explicitly defines clamping.
+- Physics backends do not access project files or launch processes.
+- Backend faults are diagnosed and isolated; corrupted simulation state is not published as valid.
