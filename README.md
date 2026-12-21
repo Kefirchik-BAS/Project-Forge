@@ -31,6 +31,7 @@
 - [Машиночитаемый реестр модулей](docs/Architecture/module-registry.json)
 - [Стандарт разработки и комментариев функций](docs/Development/Development-Workflow-and-Code-Documentation-Standard.md)
 - [Отчёт перекрёстного аудита](docs/Architecture/Documentation-Audit-Report.md)
+- [Требования к изоляции плагинов по платформам](docs/Security/Platform-Sandbox-Matrix.md)
 - [Решения, требующие владельца проекта](docs/Decisions/Owner-Decisions.md)
 
 ## Этапы
