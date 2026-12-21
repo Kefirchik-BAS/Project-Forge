@@ -9,8 +9,8 @@ Forge Physics предоставляет два отдельных backend: Box2
 
 ## 2. Backend policy
 
-- Box2D 3.x, предпочтительно стабильная ветка 3.2.x на дату фиксации dependency lock.
-- Jolt Physics — стабильный релиз/commit, прошедший совместную сборку; upstream требует C++17 и поддерживает Windows/Linux/macOS/WebAssembly, но фактические цели Forge проверяются отдельно.
+- Box2D 3.2.0 — текущий кандидат baseline по upstream release list. Точный source hash и build options фиксируются в dependency lock после совместной сборки.
+- Jolt Physics 5.7.0 — текущий кандидат baseline по upstream release list. Точный source hash и build options фиксируются после совместной сборки; поддержка Forge ограничивается собственной platform matrix.
 - Версии и commit SHA записываются в dependency manifest.
 - Любые локальные patches хранятся в third_party/patches и документируются.
 
