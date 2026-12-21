@@ -138,11 +138,12 @@ Project Forge — универсальный игровой движок с ви
 
 ### 5.1 Процессы
 
-1. **Forge Editor** — UI, рабочие пространства, инспекторы, Asset Browser, визуальные редакторы, Project Intelligence и AI Studio.
+1. **Forge Editor** — UI, рабочие пространства, инспекторы, Asset Browser, визуальные редакторы, Project Intelligence и AI Studio UI. В Editor размещается authoritative Tool Broker/Policy Engine/Transaction Manager.
 2. **Forge Engine Host** — игровой runtime, Native Core, ECS, renderer, physics, audio и managed game runtime.
 3. **Forge Plugin Host** — отдельный процесс для каждого стороннего плагина или изолированной группы плагинов.
-4. **Forge Build Worker** — отдельная задача/процесс сборки, чтобы длительная компиляция не блокировала UI.
-5. **AI Provider Worker** — изолированный адаптер к локальному или облачному провайдеру; сетевые ключи не передаются игровому runtime.
+4. **Forge Build Worker** — отдельный процесс сборки, чтобы длительная компиляция не блокировала UI.
+5. **Forge Asset Worker** — отдельный ограниченный процесс для импорта и обработки недоверенных исходных assets.
+6. **Forge AI Worker** — отдельный процесс для agent orchestration и локальных/облачных provider adapters; tool requests выполняются только через host-side broker.
 
 ### 5.2 Границы ответственности
 
@@ -158,6 +159,18 @@ Project Forge — универсальный игровой движок с ви
 - выполняет симуляцию и рендеринг;
 - загружает игровые C# сборки;
 - отправляет редактору события, статистику и диагностические данные.
+
+**Asset Worker**
+- получает исходные данные через разрешённые project-root file capabilities или session-scoped transfer IDs;
+- выполняет import/convert/validate в ограниченных ресурсах;
+- регистрирует готовые outputs в Resource Manager через IPC;
+- не получает произвольный доступ к файловой системе.
+
+**AI Worker**
+- строит планы и формирует typed tool requests;
+- получает только минимальный разрешённый контекст;
+- не выполняет прямую запись в проект и не владеет policy/transaction authority;
+- вызывает Editor Tool Broker через IPC.
 
 **Native Core**
 - жизненный цикл;
@@ -436,6 +449,8 @@ Audio callback не выполняет блокирующие операции, 
 ## 12. Resource и Asset Pipeline
 
 ### 12.1 Pipeline
+
+Импорт и обработка выполняются в отдельном Forge Asset Worker. Worker читает только разрешённые project-root inputs или session-scoped transfer IDs, а готовые outputs передаёт Resource Manager через IPC broker. Asset Worker не открывает произвольные пользовательские пути.
 
 Discover → Validate → Import → Convert → Optimize → Generate Metadata → Cache → Register → Reimport.
 
@@ -1097,6 +1112,11 @@ A milestone is complete only when all apply:
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
+
+### 1.2.11 — process topology and host-side AI tool authority
+- В process topology добавлен Forge Asset Worker; AI Worker отделён от AI Studio UI и использует Editor-side Tool Broker.
+- Зафиксированы IPC boundaries Asset Worker ↔ Resource Manager и AI Worker ↔ Project Intelligence/Tool Broker.
+- Tool Registry, Policy Engine and Transaction Manager определены как authoritative host-side services; модель/worker не получает прямого доступа к проектным файлам.
 
 ### 1.2.10 — Native ABI identity, path and simulation semantics
 - Добавлен стабильный 16-byte ForgeUuid с RFC 9562/network byte order.
