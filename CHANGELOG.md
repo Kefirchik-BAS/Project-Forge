@@ -5,6 +5,7 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Extended schema fixture set to 20 unique cases with a positive `unsupported_message` IPC error case (8 positive, 7 structural-negative, 5 semantic-negative); execution remains pending.
 - Added a proposed IPC Message Catalog with canonical session, request/response, operation and transfer messages; sender identity is bound to an authenticated process-role/instance principal.
 - Added a proposed Native ABI Function Catalog with C signatures, numeric result codes, struct layouts, operation semantics and buffer/thread lifetime rules; ABI freeze remains pending.
 - Headless Engine Host sessions for build/test now require a runtime-manifest-verified executable grant issued by the Editor-side Build Supervisor.
