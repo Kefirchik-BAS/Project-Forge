@@ -101,6 +101,8 @@ Process separation is mandatory for third-party plugins. OS sandboxing is applie
 - plugin cannot read external path without capability;
 - malformed archive traversal is blocked;
 - secret redaction test passes;
+- AI Execute tier cannot invoke arbitrary commands and only launches host-granted build/test jobs;
+- job-artifact ProcessGrantId cannot be replayed for another job or artifact hash;
 - cloud context exclusion test passes;
 - IPC session rejects unauthenticated client;
 - interrupted transaction recovers without data loss;
