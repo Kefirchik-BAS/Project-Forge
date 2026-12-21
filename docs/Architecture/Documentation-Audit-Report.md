@@ -30,6 +30,7 @@
 | AUD-016 | Serialization, Animation, Input и Visual Logic specifications содержали повторно вставленные идентичные contract sections с дублирующей нумерацией | Закрыто: удалены только повторные копии; исходные контракты сохранены по одному экземпляру. Проверка охватила эти четыре файла, не весь репозиторий |
 | AUD-017 | Build Worker запускает compiler/toolchain processes и управляет временными файлами, но его зависимость от Platform.Host и ограничения process launch были неявными | Закрыто на уровне документации: Build Worker зависит от Platform.Host IProcessService; запуск только через verified toolchain allowlist, argv array, scoped environment/working directory, bounded output/resources, timeout and process-tree cancellation. Shell execution запрещён |
 | AUD-018 | Native ABI ForgeBuffer описывал Forge-owned output, но не содержал release token; Native Core/TDD не полностью совпадали с ABI по diagnostic functions и canonical names | Закрыто на уровне контракта: добавлен buffer_token и pointer lifetime; уточнён thread-local diagnostics lifetime after shutdown; TDD и Native Core синхронизированы с canonical ABI functions |
+| AUD-019 | Native ABI использовал UUID, component payload, SaveScene path и world update semantics без достаточной типовой/поведенческой конкретики | Закрыто на уровне контракта: введён ForgeUuid (16 bytes, RFC 9562/network order), explicit input payload size, scoped project-relative SaveScene path, distinct frame-update and single-fixed-step semantics |
 
 ## 3. Дополнения к спецификациям
 
@@ -85,6 +86,6 @@
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
 - Закрыть продуктовые owner decisions OD-001/OD-002 до публичного релиза.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
-- На этапе ABI prototype подтвердить buffer token generation/release, thread-local error context and shutdown cleanup tests; документ не заменяет ABI layout/runtime tests.
+- На этапе ABI prototype подтвердить buffer token generation/release, thread-local error context, UUID layout, path enforcement and shutdown cleanup tests; документ не заменяет ABI layout/runtime tests.
 - Проверить реализацию и enforceability IProcessService/Build Worker restrictions в prototype; документационный контракт сам по себе не доказывает OS-level enforcement.
 - Machine-readable registry проверен одноразовым статическим анализом: 21 уникальный module ID, все внутренние зависимости разрешаются, execution modes заданы, отсутствуют недопустимые in-process cross-boundary edges и dependency cycles. Все 20 уникальных specification paths существуют. Постоянный validator в CI ещё не создан.
