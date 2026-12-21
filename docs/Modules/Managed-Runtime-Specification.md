@@ -115,7 +115,7 @@ Hot Reload не является обязательным условием пе�
 - Сохранение binary/source compatibility в рамках SDK major.
 - API analyzer предупреждает об устаревших и опасных вызовах.
 
-Начальные интерфейсы: IEngine, IWorld, Entity handle, IComponent, ISceneService, IAssetService, IInput, IPhysicsWorld2D, IPhysicsWorld3D, IAnimationController, IAudioService. Предлагаемый Entity/Behaviour facade и C# signatures описаны в [Managed Game SDK Specification](../API/Managed-Game-SDK-Specification.md); это Draft proposal до owner review.
+Начальные интерфейсы: IEngine, IWorld, Entity handle, IComponent, ISceneService, IAssetService, IInput, IPhysicsWorld2D, IPhysicsWorld3D, IAnimationService, IAnimationController, IAudioService. Предлагаемый Entity/Behaviour facade и C# signatures описаны в [Managed Game SDK Specification](../API/Managed-Game-SDK-Specification.md); это Draft proposal до owner review.
 
 ## 11. Security
 
