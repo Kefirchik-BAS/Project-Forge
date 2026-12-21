@@ -22,7 +22,10 @@
 
 - [Технический дизайн TDD 1.2](docs/TDD/TDD-1.2.md)
 - [Реестр архитектурных решений](docs/ADR/README.md)
+- [Текущий статус проекта](docs/PROJECT-STATUS.md)
 - [Статус и каталог документации](docs/README.md)
+- [Спецификация модульной системы](docs/Architecture/Module-System-Specification.md)
+- [Стандарт разработки и комментариев функций](docs/Development/Development-Workflow-and-Code-Documentation-Standard.md)
 - [Отчёт перекрёстного аудита](docs/Architecture/Documentation-Audit-Report.md)
 - [Решения, требующие владельца проекта](docs/Decisions/Owner-Decisions.md)
 
