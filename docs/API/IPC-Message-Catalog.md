@@ -14,7 +14,7 @@ The envelope fields are defined by `ipc-envelope.schema.json`:
 - `protocol_version`: negotiated major.minor;
 - `message_id`: unique UUID within the sender session;
 - `correlation_id`: originating request UUID or null;
-- `sender_id`: authenticated logical sender;
+- `sender_id`: canonical `<process_role>:<process_instance_uuid>` principal, bound to the authenticated OS peer/session; roles are the registered process roles and UUID is generated once per process instance;
 - `message_type`: canonical lowercase dot-separated message identifier;
 - `payload`: object validated by the message-specific schema;
 - `sequence`: decimal string representing uint64, monotonic per sender/channel.
@@ -25,8 +25,8 @@ Optional `deadline_utc`, `cancellation_id` and `trace_id` are metadata, not capa
 
 | Message type | Direction | Required payload fields | Purpose |
 |---|---|---|---|
-| `session.hello` | client → server | client_id, client_version, supported_protocols[], capabilities[] | Negotiate protocol and client capabilities after OS/session authentication |
-| `session.hello_ack` | server → client | server_id, server_version, selected_protocol, session_id, capabilities[], limits | Confirm protocol, session identity and negotiated limits |
+| `session.hello` | client → server | client_id (process_role), client_instance_id (UUID), client_version, supported_protocols[], capabilities[] | Negotiate protocol and client capabilities after OS/session authentication |
+| `session.hello_ack` | server → client | server_id (process_role), server_instance_id (UUID), server_version, selected_protocol, session_id, capabilities[], limits | Confirm protocol, session identity and negotiated limits |
 | `request` | either direction | command, arguments | Invoke one authorized command |
 | `response` | reply to request | status, result or error | Return accepted/succeeded/failed result |
 | `event` | either direction | event, event_version, data | Publish versioned state/diagnostic events |
@@ -169,5 +169,5 @@ The following command names define the initial routing taxonomy. They are identi
 - Publish JSON Schemas for hello/hello_ack, request/response, event, operation and transfer payloads.
 - Assign exact command owner, permission tier, idempotency class, timeout and payload schema for every command in section 7.
 - Define negotiated limits and default per-message quotas.
-- Confirm whether `sender_id` is a stable module ID, process role plus instance ID, or a dedicated session principal; recommendation is authenticated process-role + session-instance identity.
+- Process identity is `process_role:process_instance_uuid`; the OS-authenticated session binds this principal to the peer process. Plugin identity and granted capabilities remain separate session metadata.
 - Generate contract fixtures for every payload schema and run them with a Draft 2020-12 validator.
