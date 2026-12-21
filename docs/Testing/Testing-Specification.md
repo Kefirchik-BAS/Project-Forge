@@ -95,3 +95,17 @@ Project files must remain recoverable.
 ## 10. Acceptance
 
 No milestone is complete until automated tests pass, manual checklist is signed off, known issues are documented and sample projects work on the declared platform matrix.
+
+
+## 11. Schema fixture suite
+
+The initial machine-readable fixture set is stored at `tests/Contract/SchemaFixtures/fixtures.json`.
+
+It contains 19 cases:
+- 7 positive structural fixtures (project, scene, prefab, graph, IPC envelope, IPC error, module registry);
+- 7 structural-negative fixtures;
+- 5 semantic-negative fixtures for uint64 overflow, dangling graph entry node, duplicate module ID, missing dependency and dependency cycle.
+
+The harness must load the matching local Draft 2020-12 schema. For `layer: schema`, it asserts the expected schema result. For `layer: semantic`, it first asserts schema validity and then asserts rejection by the named semantic rule. Format assertion must be enabled. The prefab schema's relative reference to the scene schema must resolve from the local schema registry with network access disabled.
+
+Fixture creation is complete; execution against a specialized JSON Schema validator is not yet performed.
