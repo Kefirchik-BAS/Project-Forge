@@ -61,6 +61,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Установить обязательное документирование каждой функции.
 - [x] Установить Definition of Done и требования к work log.
 - [x] Проверить наличие явных контрактов purpose, dependencies, ownership, lifecycle, errors, performance, tests and acceptance в module specifications; cross-cutting UX/Security documents проверяются по их собственным критериям.
+- [x] Исправить дублирующую ссылку в docs index и распределение JSON Schema по фактическим каталогам.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
 - [ ] Проверить согласованность терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
@@ -116,6 +117,11 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Перед передачей работы пользователю указывать готовое, текущее, следующее и блокеры.
 
 ## 8. Work Log
+
+### 2026-12-21 — DOC-03 (continued)
+- Cross-check обнаружил дублирующую ссылку на module registry и ошибочную классификацию `module-registry.schema.json` как DataFormats schema; docs index исправлен.
+- Повторно просмотрены module registry, contract matrix, Plugin SDK, AI Agent Protocol, Project Intelligence, Build, IPC и Native ABI: process boundaries и внешние контракты сопоставлены; несогласованности по этим проверенным участкам не обнаружены.
+- Полная JSON Schema Draft 2020-12 validation не запускалась; задача остаётся открытой.
 
 ### 2026-12-21 — DOC-02 (continued)
 - Cross-audit выявил потенциальные циклы Core ↔ Platform и Resource Management ↔ Asset Pipeline; dependency inversion и ownership direction исправлены в документации.
