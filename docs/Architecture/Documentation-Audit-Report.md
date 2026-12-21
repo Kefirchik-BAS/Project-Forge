@@ -136,6 +136,6 @@
 - Registry now declares 22 modules and 21 unique specification paths after adding `forge.engine.host`. Repeat static semantic validation: unique IDs, all dependencies resolved, no dependency cycles, no invalid dependency modes. Full Draft 2020-12 validator remains Not Run.
 
 - Повторная одноразовая semantic validation после добавления `process_role`: 21 modules, 21 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; registry содержит 20 unique specification paths.
-- Все 8 schema JSON parse, все `$id` уникальны, 14 локальных/относительных `$ref` разрешены. Fixture manifest: 88 unique cases (63 schema-pass, 20 schema-fail, 5 semantic-fail); fixtures не запускались JSON Schema engine.
+- Все 9 schema JSON parse, все `$id` уникальны, 66 локальных/относительных `$ref` разрешены. Fixture manifest: 88 unique cases (63 schema-pass, 20 schema-fail, 5 semantic-fail); fixtures не запускались JSON Schema engine.
 
-**Граница доказательств:** pattern smoke checks и custom registry graph checks не являются полной проверкой JSON Schema Draft 2020-12. Специализированный validator и authoritative execution of 51 fixtures remains Not Run.
+**Граница доказательств:** pattern smoke checks и custom registry graph checks не являются полной проверкой JSON Schema Draft 2020-12. Специализированный validator и authoritative execution of 88 fixtures remains Not Run.
