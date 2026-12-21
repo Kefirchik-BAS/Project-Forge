@@ -7,7 +7,7 @@ import argparse
 import json
 import re
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from urllib.parse import urljoin
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -167,6 +167,71 @@ def validate_graph(graph: dict) -> list[dict]:
     return diagnostics
 
 
+
+def find_dependency_cycles(
+    graph: dict[str, list[str]],
+    rule_id: str,
+    diagnostic_path: str,
+) -> list[dict]:
+    """Find directed dependency cycles iteratively to avoid recursion limits on large manifests."""
+    diagnostics: list[dict] = []
+    visit_state: dict[str, int] = {}
+    active_path: list[str] = []
+    active_positions: dict[str, int] = {}
+    reported_cycles: set[tuple[str, ...]] = set()
+
+    for root_id in sorted(graph):
+        if visit_state.get(root_id, 0) != 0:
+            continue
+
+        visit_state[root_id] = 1
+        active_positions[root_id] = 0
+        active_path.append(root_id)
+        frames: list[tuple[str, object]] = [
+            (root_id, iter(sorted(set(graph.get(root_id, [])))))
+        ]
+
+        while frames:
+            current_id, neighbors = frames[-1]
+            try:
+                dependency_id = next(neighbors)
+            except StopIteration:
+                frames.pop()
+                finished_id = active_path.pop()
+                active_positions.pop(finished_id, None)
+                visit_state[finished_id] = 2
+                continue
+
+            state = visit_state.get(dependency_id, 0)
+            if state == 0:
+                visit_state[dependency_id] = 1
+                active_positions[dependency_id] = len(active_path)
+                active_path.append(dependency_id)
+                frames.append(
+                    (dependency_id, iter(sorted(set(graph.get(dependency_id, [])))))
+                )
+            elif state == 1:
+                cycle_body = active_path[active_positions[dependency_id]:]
+                rotations = [
+                    tuple(cycle_body[index:] + cycle_body[:index])
+                    for index in range(len(cycle_body))
+                ]
+                canonical_body = min(rotations)
+                canonical_cycle = canonical_body + (canonical_body[0],)
+                if canonical_cycle in reported_cycles:
+                    continue
+                reported_cycles.add(canonical_cycle)
+                cycle = tuple(cycle_body + [dependency_id])
+                add_diagnostic(
+                    diagnostics,
+                    rule_id,
+                    diagnostic_path,
+                    "dependency cycle: " + " -> ".join(cycle),
+                )
+
+    diagnostics.sort(key=lambda item: (item["rule_id"], item["path"], item["message"]))
+    return diagnostics
+
 def validate_module_registry(registry_document: dict, root: Path) -> list[dict]:
     """Validate canonical module identity, dependencies, process roles, safe paths and dependency cycles."""
     diagnostics: list[dict] = []
@@ -283,40 +348,7 @@ def validate_module_registry(registry_document: dict, root: Path) -> list[dict]:
             if consumer_id in graph and provider_id in graph and consumer_id != provider_id:
                 graph[consumer_id].append(provider_id)
 
-    visit_state: dict[str, int] = {}
-    stack: list[str] = []
-    reported_cycles: set[tuple[str, ...]] = set()
-
-    def visit(module_id: str) -> None:
-        """Depth-first visit one module and report each deterministic dependency cycle."""
-        visit_state[module_id] = 1
-        stack.append(module_id)
-        for dependency_id in sorted(graph.get(module_id, [])):
-            state = visit_state.get(dependency_id, 0)
-            if state == 0:
-                visit(dependency_id)
-            elif state == 1:
-                start = stack.index(dependency_id)
-                cycle = tuple(stack[start:] + [dependency_id])
-                canonical_cycle = min(
-                    tuple(cycle[index:-1] + cycle[:index] + (cycle[index],))
-                    for index in range(len(cycle) - 1)
-                )
-                if canonical_cycle not in reported_cycles:
-                    reported_cycles.add(canonical_cycle)
-                    add_diagnostic(
-                        diagnostics,
-                        "SEM-MOD-005",
-                        "/modules",
-                        "dependency cycle: " + " -> ".join(cycle),
-                    )
-        stack.pop()
-        visit_state[module_id] = 2
-
-    for module_id in sorted(graph):
-        if visit_state.get(module_id, 0) == 0:
-            visit(module_id)
-
+    diagnostics.extend(find_dependency_cycles(graph, "SEM-MOD-005", "/modules"))
     diagnostics.sort(key=lambda item: (item["rule_id"], item["path"], item["message"]))
     return diagnostics
 
@@ -410,33 +442,7 @@ def validate_dependency_manifest(manifest: dict, root: Path) -> list[dict]:
             if consumer_id in dependency_graph and dependency_id in dependency_graph:
                 dependency_graph[consumer_id].append(dependency_id)
 
-    visit_state: dict[str, int] = {}
-    stack: list[str] = []
-
-    def visit(package_id: str) -> None:
-        """Depth-first visit one package and report dependency cycles."""
-        visit_state[package_id] = 1
-        stack.append(package_id)
-        for dependency_id in sorted(dependency_graph.get(package_id, [])):
-            state = visit_state.get(dependency_id, 0)
-            if state == 0:
-                visit(dependency_id)
-            elif state == 1:
-                start = stack.index(dependency_id)
-                cycle = stack[start:] + [dependency_id]
-                add_diagnostic(
-                    diagnostics,
-                    "SEM-DEP-001",
-                    "/packages",
-                    "dependency cycle: " + " -> ".join(cycle),
-                )
-        stack.pop()
-        visit_state[package_id] = 2
-
-    for package_id in sorted(dependency_graph):
-        if visit_state.get(package_id, 0) == 0:
-            visit(package_id)
-
+    diagnostics.extend(find_dependency_cycles(dependency_graph, "SEM-DEP-001", "/packages"))
     diagnostics.sort(key=lambda item: (item["rule_id"], item["path"], item["message"]))
     return diagnostics
 
