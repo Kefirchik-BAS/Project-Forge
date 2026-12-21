@@ -80,3 +80,16 @@ Stable categories: invalid_path, access_denied, not_found, already_exists, shari
 - platform capability fallback tests.
 
 Acceptance: no OS-specific handle leaks into public gameplay SDK; project file access is scoped; failures are diagnosable; UI and runtime remain responsive under slow I/O.
+
+
+## 9. Dependency contract
+
+Platform depends only on OS APIs and approved low-level support libraries. It may use Core diagnostics, cancellation and job abstractions, but Core must not depend on concrete OS-specific Platform implementations. Renderer receives only opaque surface capabilities. Input mapping, physics, audio mixing and Editor UI are outside this module's dependency graph.
+
+## 10. Lifecycle contract
+
+PlatformContext: Uninitialized → Initializing → Ready → Quiescing → Stopped. Initialization failure releases partially created OS resources in reverse order. Window/surface objects have independent Created/Attached/Detached/Destroyed states. Repeated destruction is safe and stale tokens are rejected.
+
+## 11. Acceptance extension
+
+Contract tests must also prove dependency direction, opaque native handle behavior, and cleanup after partial initialization.
