@@ -46,10 +46,10 @@
 ## 3. Дополнения к спецификациям
 
 - Добавлены Native ABI и IPC Protocol specifications.
-- Добавлены machine-readable JSON Schema Draft 2020-12 для project, scene, prefab, visual graph и IPC envelope/error. Все опубликованные schema files успешно разобраны как JSON; это пока не заменяет полную schema-validation suite.
+- Добавлены machine-readable JSON Schema Draft 2020-12 для project, scene, prefab, visual graph и IPC contracts. Историческая первичная проверка JSON syntax была заменена authoritative validation, зафиксированной в AUD-064.
 - IPC sequence представлен десятичной строкой, чтобы не терять точность 64-bit значения в JSON; принимающий код обязан проверить диапазон uint64.
 - Зафиксированы отдельные Audio, Input и In-Game UI specifications.
-- Опубликованы machine-readable module registry и JSON Schema; registry задаёт in-process/IPC dependency modes. Актуальная повторная проверка подтвердила 22 уникальных module ID, отсутствие отсутствующих внутренних зависимостей, некорректных process-boundary edges и циклов. Реестр использует 21 уникальный specification path; два модуля намеренно ссылаются на общую Platform specification. Это не заменяет полноценную JSON Schema validation и будущий CI validator.
+- Опубликованы machine-readable module registry и JSON Schema; registry задаёт in-process/IPC dependency modes. Актуальная повторная проверка подтвердила 22 уникальных module ID, отсутствие отсутствующих внутренних зависимостей, некорректных process-boundary edges и циклов. Реестр использует 21 уникальный specification path; два модуля намеренно ссылаются на общую Platform specification. Registry прошёл authoritative JSON Schema validation (AUD-064); отсутствие постоянного CI semantic validator остаётся отдельной задачей.
 - Сериализуемые поля нормализуются к snake_case.
 
 ## 4. Подтверждённые upstream сведения
@@ -99,7 +99,7 @@
 - Детализировать exact signatures, parameter/result schemas and error contracts для каждого модуля; текущая Module API Matrix намеренно фиксирует только logical surface.
 - Проверить OS-level enforcement и child-process containment для Execute/test.run; текущие ProcessGrantId and Build Supervisor policy — contract, not proof of sandbox.
 - Authoritative Draft 2020-12 validation завершена: 10 schemas pass metaschema, 101 references resolve, 152/152 schema-stage fixture expectations match. Не дублировать этот пункт как открытый; maintained semantic validator и migration execution tests остаются отдельными задачами.
-- Запустить semantic module-registry checks на canonical IDs, safe specification paths, unique IDs, dependency existence and DAG.
+- Создать поддерживаемый semantic module-registry validator и подключить его к CI: canonical IDs, safe specification paths, unique IDs, dependency existence, process_role/mode consistency and DAG. Одноразовый smoke-check AUD-065 не заменяет постоянный validator.
 - На этапе ABI prototype подтвердить buffer token generation/release, thread-local error context, UUID layout, path enforcement and shutdown cleanup tests; документ не заменяет ABI layout/runtime tests.
 - На этапе process integration проверить реальные IPC ACL/peer authentication, Asset Worker crash isolation и host-side AI Tool Broker enforcement; документационная карта не доказывает runtime isolation.
 - Проверить реализацию и enforceability IProcessService/Build Worker restrictions в prototype; документационный контракт сам по себе не доказывает OS-level enforcement.
