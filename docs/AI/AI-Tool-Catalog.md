@@ -50,7 +50,7 @@ Permission tier — это верхний уровень политики, а н
 - Tool Broker derives the required tier from the registered tool definition, not from model-supplied fields.
 - Apply operations include a transaction ID, before/after diff, scope and rollback strategy.
 - Execute operations use fixed allowlisted job types; no arbitrary executable path, shell string or command-line passthrough is accepted from the model.
-- Build/test jobs receive bounded time, memory, process count, output and filesystem scopes. Test execution is treated as execution of untrusted project code. Process launch accepts only a verified toolchain grant or a hash-bound artifact grant from the current job.
+- Build/test jobs receive bounded time, memory, process count, output and filesystem scopes. Test execution is treated as execution of untrusted project code. Process launch accepts only a verified toolchain grant or a hash-bound artifact grant from the current job, issued by the trusted Editor-side Build Supervisor; AI Worker cannot mint or broaden grants.
 - Destructive/System actions require a separate confirmation and recovery plan.
 - Cloud provider use and data transfer require the separate provider/data-sharing policy; Read permission does not imply consent to upload data.
 - Cancellation prevents new operations; already committed transactions are not reported as rolled back unless rollback is verified.
