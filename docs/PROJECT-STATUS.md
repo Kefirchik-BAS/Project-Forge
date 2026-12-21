@@ -110,7 +110,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Baseline review pass completed: 21 unique module specifications reviewed; 22/22 registry/matrix rows match; Native ABI 24/24 functions represented; IPC 31/31 argument + 31/31 result schemas mapped; SDK/ECS/Physics scheduler and process/security boundaries aligned. Remaining exact API signature freeze is tracked in DOC-05. |
 | DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative schema-stage validation and one-off semantic smoke-check complete (AUD-064/065). Remaining: maintained semantic validator/CI integration and executable migration compatibility/upgrade tests. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
-| DOC-06 | Final TDD 1.2 approval package | P0 | Documentation baseline and authoritative schema-stage validation complete; awaiting explicit owner review/approval. Implementation remains blocked until approval. |
+| DOC-06 | Final TDD 1.2 approval package | P0 | Final cross-document terminology/API/error/lifecycle pass and consolidated blocker register are still being completed. Owner review/approval follows that package; implementation remains blocked until explicit approval. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
 | SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | Только после согласования документации |
@@ -118,6 +118,20 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | SPIKE-03 | bgfx/shader toolchain clean build | P1 | Только после согласования документации |
 | SPIKE-04 | Box2D/Jolt adapter scheduling proof | P1 | Только после согласования документации |
 | IMPL-01 | Build infrastructure and CI | P0 | После согласования документации и отдельного разрешения |
+
+
+## 4.1. Consolidated blocker summary
+
+| Priority | Blocker | Current state / release condition |
+|---|---|---|
+| P0 | DOC-03 final documentation consistency pass | Remaining terminology, API names, errors, versioning and lifecycle sweep; no unresolved P0 contradiction may remain before owner review. |
+| P0 | DOC-04 maintained semantic and migration validation | Schema-stage validation is complete. A maintained semantic validator/CI integration and executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release. |
+| P0 | DOC-05 exact API contract freeze | Logical public surfaces are documented; exact per-module signatures, generated headers and contract tests are frozen/validated after implementation authorization and before stable packages. |
+| P0 | DOC-06 owner approval | The complete documentation package must be reviewed and explicitly approved; implementation is prohibited before separate authorization. |
+| P1 | Platform/technology proof points | hostfxr lifecycle, Avalonia viewport embedding, bgfx/shader toolchain, Box2D/Jolt scheduling and OS-level plugin/process sandbox enforcement are validated only after authorization and before dependent production milestones. |
+| Owner | OD-001 source license | Owner decision required before first public release or external contribution. Until then, no license is inferred or added. |
+| Owner | OD-002 product/revenue model | Owner decision required before public product/commercial announcement. Current local-first AI suggestion remains a proposal, not an approved business model. |
+
 
 ## 5. Технические вопросы, требующие прототипа
 
