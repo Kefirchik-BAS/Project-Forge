@@ -34,7 +34,8 @@
 - [x] Native ABI и IPC protocol specifications добавлены.
 - [x] Coordinate system and units document добавлен.
 - [x] JSON Schema для project, scene, prefab, graph, IPC envelope/error/common payloads/command arguments/command results и module registry добавлены.
-- [x] Dependency inventory и supply-chain review policy добавлены.\n- [x] Migration Test Matrix Draft 0.1 добавлена: определены 17 сценариев, fixture evidence и release gates; конкретные legacy migrations и executable tests не заявляются.
+- [x] Dependency inventory и supply-chain review policy добавлены.
+- [x] Migration Test Matrix Draft 0.1 добавлена: определены 17 сценариев, fixture evidence и release gates; конкретные legacy migrations и executable tests не заявляются.
 - [x] Owner Decisions Register создан.
 - [x] Cross-document audit report создан и дополнен.
 - [x] Главный README связан с TDD, аудитом и owner decisions.
