@@ -10,6 +10,7 @@ This matrix makes the public surface, operations and state ownership visible for
 
 - Exact Native/Managed declarations are frozen in API specifications and generated headers before the first ABI release.
 - Cross-process calls use versioned IPC request/response/event contracts; object references and raw pointers never cross process boundaries.
+- The machine-readable registry is authoritative for `process_role`; the broad `Process boundary` column below must not be used alone to infer whether two worker modules share a process.
 - In-process consumers use only published module contracts, not private implementation types.
 - Every returned handle/reference must document ownership, lifetime, thread affinity and invalidation.
 - Each module specification remains authoritative for detailed error codes, lifecycle, performance budgets and acceptance tests.
@@ -47,7 +48,7 @@ This matrix makes the public surface, operations and state ownership visible for
 3. **Worker ↔ Host:** authenticated IPC and session-scoped transfer IDs; no peer-supplied filesystem path is authority.
 4. **AI Worker → Editor Tool Broker:** AI sends typed proposals only. The host derives permission tier, validates schemas and authorizes Apply/Execute/Destructive actions.
 5. **Build Worker → Platform.Host:** process launch requires host-issued ProcessGrantId; raw executable paths and shell strings are rejected.
-6. **Build Worker → Asset Worker:** asset cooking is a versioned IPC job; Build Worker does not link importer internals.
+6. **Build Worker → Asset Worker:** asset cooking is a versioned IPC job; Build Worker (`build_worker`) and Asset Worker (`asset_worker`) are separate processes even though both have the broad `worker_process` boundary; Build Worker does not link importer internals.
 7. **Asset Worker → Resource Manager:** processed outputs are staged and registered through the documented IPC/broker flow.
 8. **Plugin Host:** plugin permissions are checked host-side; plugin crashes and timeouts cannot corrupt Editor/Engine Host state.
 
