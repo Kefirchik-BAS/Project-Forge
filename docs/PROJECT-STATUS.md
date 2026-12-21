@@ -280,3 +280,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Updated Testing Specification to the current 152-case manifest: 95 positive structural, 52 negative structural and 5 semantic-negative fixtures.
 - Documented 10 Draft 2020-12 schema files, 101 resolvable local/relative references and the 19 message payload definitions plus accepted-operation helper.
 - Clarified that lightweight checks matched expected fixture outcomes but do not replace authoritative Draft 2020-12 validation. No implementation tests are claimed.
+
+
+### 2026-12-21 — DOC-13 (module error and security contract coverage)
+- Reviewed the 21 unique module specification documents referenced by the registry for responsibility, API/ownership, lifecycle, errors/recovery, performance and acceptance coverage.
+- Added explicit ECS, Renderer and Audio error/recovery models; added explicit security boundaries for Visual Logic, Project Intelligence, Build Worker, Serialization and AI Agent Protocol.
+- Audit AUD-056 recorded. This is documentation coverage only; implementation, measurable budgets and runtime enforcement remain unverified.
