@@ -47,6 +47,7 @@ private:
         const std::size_t async_capacity;
         mutable std::mutex mutex;
         std::mutex dispatch_mutex;
+        std::mutex drain_mutex;
         std::unordered_map<std::type_index, std::vector<Subscriber>> subscribers;
         std::deque<std::function<Result<void>()>> async_queue;
         std::uint64_t next_subscription_id{1};
@@ -87,7 +88,7 @@ public:
         /// Prevents accidental copy assignment of a single subscription registration.
         Subscription& operator=(const Subscription&) = delete;
 
-        /// Removes the registration if its EventBus still exists; repeated calls are safe.
+        /// Removes the registration from future snapshots; an already copied in-flight callback may finish.
         void reset() noexcept {
             if (id_ == 0) {
                 return;
@@ -225,6 +226,8 @@ public:
                       "An asynchronous queue cannot be drained reentrantly from an event callback."});
         }
 
+        // Serialize drain callers so two consumers cannot dispatch popped FIFO entries out of order.
+        std::unique_lock<std::mutex> drain_lock(state_->drain_mutex);
         std::size_t processed = 0;
         bool has_failure = false;
         Error first_failure{};
