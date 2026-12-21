@@ -23,7 +23,7 @@ Validation stages:
 1. byte-size and encoding checks;
 2. format/header identification;
 3. JSON/binary syntax parsing;
-4. schema validation;
+4. schema validation with a Draft 2020-12 implementation and format assertion enabled for supported formats (including UUID/date-time);
 5. semantic validation (references, ranges, invariants);
 6. dependency resolution;
 7. compatibility check;
@@ -63,7 +63,7 @@ Each schema registration includes:
 - validator implementation version;
 - positive and negative fixtures.
 
-JSON Schema Draft 2020-12 is used for supported JSON structures. Semantic rules not expressible in JSON Schema remain explicit validators with dedicated tests.
+JSON Schema Draft 2020-12 is used for supported JSON structures. The validator must enable format assertion for declared UUID/date-time formats. `$ref` resolution uses only the checked-in local schema registry; network retrieval of arbitrary schema URIs is disabled. Unknown or unresolved references fail closed. Semantic rules not expressible in JSON Schema remain explicit validators with dedicated tests. Module registry semantic validation additionally enforces unique module IDs, dependency existence, process-boundary mode correctness and an acyclic dependency graph. IPC sequence strings receive a numeric uint64 range check after structural validation.
 
 ## 7. Errors
 
@@ -91,7 +91,11 @@ Errors include file/asset identity and JSON pointer/path when safe, expected and
 - crash during staging/replace;
 - concurrent external modification conflict;
 - oversized/deeply nested document rejection;
-- reference integrity and missing dependency tests.
+- reference integrity and missing dependency tests;
+- unresolved/remote `$ref` rejection and offline schema resolution;
+- UUID/date-time format assertion;
+- IPC sequence uint64 overflow rejection;
+- duplicate module ID and dependency-cycle rejection.
 
 Acceptance: failed validation or migration never overwrites the last valid source document, and every format is traceable to a versioned schema and owner module.
 
