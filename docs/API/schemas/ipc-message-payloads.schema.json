@@ -558,14 +558,14 @@
           "maxLength": 20,
           "pattern": "^(0|[1-9][0-9]{0,19})$"
         },
-        "sha": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
         "purpose": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         }
       }
     },
@@ -588,13 +588,13 @@
           "maxLength": 20,
           "pattern": "^(0|[1-9][0-9]{0,19})$"
         },
-        "sha": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
         "expires_at_utc": {
           "type": "string",
           "format": "date-time"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         }
       }
     },
