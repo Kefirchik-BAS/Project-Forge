@@ -188,3 +188,7 @@
 ### DOC-23 — validation status reconciliation
 - Synchronized active Testing/TDD/docs-index statements with AUD-064 authoritative schema-stage results and AUD-065 temporary semantic smoke-check.
 - Clarified remaining maintained semantic-validation, CI and migration compatibility/recovery tests; historical audit snapshots remain intact. AUD-066 recorded.
+
+### DOC-24 — migration test matrix
+- Added a 17-scenario migration validation matrix covering version chains, determinism, preservation, rollback, crash recovery, conflicts, cancellation and hostile input.
+- The matrix defines fixture evidence without inventing legacy versions or claiming migration implementation. Executable migration tests remain pending. Audit AUD-067 recorded.
