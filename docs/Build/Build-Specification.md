@@ -35,15 +35,18 @@ Debug enables assertions/symbols. Release enables optimization and strips noness
 
 ## 4. Build graph
 
+Build Worker requests asset cooking from Asset Worker over IPC before packaging. It does not link to importer implementations or access their internal state. Cooked outputs are registered with Resource Manager through the documented broker/IPC flow.
+
 Dependency order:
 1. third-party dependencies;
 2. Native Core;
 3. Native backend modules;
-4. Managed bridge/runtime;
-5. Engine Host;
-6. Editor;
-7. tools and samples;
-8. package assembly.
+4. Asset cook jobs through Asset Worker;
+5. Managed bridge/runtime;
+6. Engine Host;
+7. Editor;
+8. tools and samples;
+9. package assembly.
 
 Parallelization is allowed only when dependency graph permits.
 
