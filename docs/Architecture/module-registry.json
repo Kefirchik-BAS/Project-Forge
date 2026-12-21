@@ -500,7 +500,7 @@
         "IPC Protocol",
         "Project Services"
       ],
-      "specification": "docs/UX/UX-Specification.md",
+      "specification": "docs/Modules/Editor-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
       ],
