@@ -29,6 +29,7 @@
 | Testing Specification | Draft 1.0 | Автоматические и ручные проверки, регрессии |
 | Security Specification | Draft 1.0 | Модель угроз, sandbox, права, секреты, аудит |
 | Build Specification | Draft 1.0 | Компиляторы, профили сборки, упаковка и релизы |
+| Dependency Inventory | Initial | Кандидаты зависимостей, лицензии, происхождение и lock policy |
 
 ## Что означает Draft
 
