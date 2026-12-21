@@ -44,6 +44,7 @@
 ## Управление проектом
 
 - [Текущий статус проекта](PROJECT-STATUS.md)
+- [История изменений](../CHANGELOG.md)
 - [Модульная система](Architecture/Module-System-Specification.md)
 - [Реестр модулей и матрица контрактов](Architecture/Module-Registry-and-Contract-Matrix.md)
 - [Машиночитаемый реестр модулей](Architecture/module-registry.json)
