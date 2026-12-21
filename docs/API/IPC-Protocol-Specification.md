@@ -144,10 +144,10 @@ Initial default message size: 8 MiB. Transfer size limits are configured per ope
 
 - `schemas/ipc-envelope.schema.json`
 - `schemas/ipc-error.schema.json`
-- `schemas/ipc-message-payloads.schema.json` (19 common control/operation/transfer payload `$defs`: hello, request/response, events, cancellation, liveness, shutdown and transfer);
+- `schemas/ipc-message-payloads.schema.json` (20 common control/operation/transfer payload `$defs`: hello, request/response, events, cancellation, liveness, shutdown and transfer);
 - `schemas/ipc-command-arguments.schema.json` (31 command-specific argument `$defs` plus 9 shared primitive definitions; 40 `$defs` total);
 - `schemas/ipc-command-results.schema.json` (31 command-specific successful final-result `$defs` plus shared primitive definitions);
-- [IPC Message Catalog](IPC-Message-Catalog.md) maps the 19 common message types and all 31 command identifiers to their payload, argument and final-result contracts.
+- [IPC Message Catalog](IPC-Message-Catalog.md) maps the 20 common message types and all 31 command identifiers to their payload, argument and final-result contracts.
 
 The envelope, error, common message payload and command argument files are JSON Schema Draft 2020-12 contracts. They remain Draft until authoritative validator execution and protocol freeze. The generic response payload validates response envelope/status. The request command selects the final-result schema from `ipc-command-results.schema.json`; the operation registry retains that command identity until terminal completion. This selector rule is documented in the IPC Message Catalog. The command result schemas remain Draft until authoritative validator execution and fixture coverage.
 
