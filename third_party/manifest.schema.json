@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/third-party-manifest.schema.json",
+  "title": "Project Forge Third-Party Dependency Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "packages"],
+  "properties": {
+    "format": {
+      "const": "forge.third-party-manifest"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "packages": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/$defs/package"
+      }
+    }
+  },
+  "$defs": {
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package_id",
+        "name",
+        "version_or_commit",
+        "source_kind",
+        "source_url",
+        "retrieval_date_utc",
+        "archive_sha256",
+        "license_expression",
+        "license_file_path",
+        "transitive_dependencies",
+        "local_patches",
+        "supported_platforms",
+        "build_options",
+        "validation_status",
+        "review_reference"
+      ],
+      "properties": {
+        "package_id": {
+          "type": "string",
+          "pattern": "^thirdparty(?:\\.[a-z0-9]+)+$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "version_or_commit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "source_kind": {
+          "enum": ["git_commit", "release_archive", "package_registry", "official_installer"]
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://",
+          "maxLength": 2048
+        },
+        "source_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40,64}$"
+        },
+        "retrieval_date_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "archive_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "license_expression": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "license_file_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "transitive_dependencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^thirdparty(?:\\.[a-z0-9]+)+$"
+          }
+        },
+        "local_patches": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "supported_platforms": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["windows-x64", "linux-x64", "macos-x64", "macos-arm64", "web", "all"]
+          }
+        },
+        "build_options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "boolean", "integer", "number"]
+          }
+        },
+        "validation_status": {
+          "enum": ["candidate", "reviewed", "approved", "rejected"]
+        },
+        "review_reference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source_kind": {
+                "const": "git_commit"
+              }
+            },
+            "required": ["source_kind"]
+          },
+          "then": {
+            "required": ["source_revision"]
+          }
+        }
+      ]
+    }
+  }
+}
