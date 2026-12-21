@@ -5,6 +5,8 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Aligned Native ABI overview signatures with the proposed ABI 1.0 Function Catalog (AUD-046); implementation and ABI layout tests remain pending.
+
 - Reconciled IPC Protocol schema inventory with the published 19 common payload definitions and 31 command argument definitions; clarified that command-specific result schemas remain pending (AUD-045).
 
 - Aligned Managed Game SDK and Managed Runtime lifecycle semantics; recorded audit finding AUD-044 as resolved at documentation level, with contract tests still pending.
