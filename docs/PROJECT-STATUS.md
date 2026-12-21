@@ -76,9 +76,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Создать отдельную Scene Module Specification; Scene Data Formats больше не используются как единственный паспорт Scene module.
 - [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
-- [x] Создать machine-readable schema fixture set: 51 positive/negative structural and semantic cases.
+- [x] Создать machine-readable schema fixture set: 52 positive/negative structural and semantic cases.
 - [x] Статически проверить JSON syntax всех 8 schema files, уникальность `$id`, Draft 2020-12 declarations, разрешение всех 14 local/relative `$ref` (включая prefab → scene) и наличие schema paths для всех fixtures.
-- [x] Проверить fixture manifest: 51 уникальный case (32 schema-pass, 14 schema-fail, 5 semantic-fail); 46 structural fixtures и 5 semantic fixtures прошли lightweight subset/semantic smoke-check без mismatch; authoritative Draft 2020-12 engine остаётся pending.
+- [x] Проверить fixture manifest: 52 уникальных cases (32 schema-pass, 15 schema-fail, 5 semantic-fail); 46 structural fixtures и 5 semantic fixtures прошли lightweight subset/semantic smoke-check без mismatch; authoritative Draft 2020-12 engine остаётся pending.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
 - [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
@@ -87,7 +87,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
-- [ ] Запустить 51 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
+- [ ] Запустить 52 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
 - [ ] Запустить module registry semantic validator для canonical IDs, safe paths, uniqueness, dependency existence, process_role/mode consistency and DAG.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
@@ -97,7 +97,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 8 schemas/51 fixtures prepared; all 51 fixture expectations match lightweight subset/semantic checks; authoritative Draft 2020-12 validator remains pending |
+| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 8 schemas/51 fixtures prepared; all 52 fixture expectations match lightweight subset/semantic checks; authoritative Draft 2020-12 validator remains pending |
 | DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog, IPC Message Catalog and 31-command policy matrix published; common IPC payload schemas and 51 fixtures prepared; command-specific argument/result schemas and remaining module API signatures still require detail; C# Game SDK freeze awaits OD-008 |
 | DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
@@ -143,10 +143,11 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- В `ipc-envelope.schema.json` добавлен canonical `message_type` pattern; добавлен negative fixture `ipc-envelope.invalid.message-type`. Итоговый набор: 52 cases (32 pass, 15 structural fail, 5 semantic fail); lightweight checks совпали со всеми 52 ожиданиями без mismatch.
 - IPC Message Catalog дополнен command registration matrix для 31 command: owner, policy tier/capability, idempotency, timeout and confirmation default. Открытыми остаются command-specific arguments/results schemas, production quotas and platform security tests.
 - Полный текущий `module-registry.json` (22 modules) прошёл lightweight schema-subset validation по `module-registry.schema.json`: 0 mismatches; это дополняет graph/process-role checks, но не заменяет официальный Draft 2020-12 validator.
-- Добавлен `ipc-message-payloads.schema.json` с 19 общими `$defs` для handshake, request/response, events, operations and transfers; fixture manifest расширен до 51 cases (32 positive, 14 structural-negative, 5 semantic-negative).
-- Lightweight subset smoke-check прогнал 46 structural fixtures (32 pass/14 fail) and 5 semantic fixtures all matched expected outcomes, 0 mismatches. This is not an official Draft 2020-12 engine; authoritative validator remains open.
+- Добавлен `ipc-message-payloads.schema.json` с 19 общими `$defs` для handshake, request/response, events, operations and transfers; fixture manifest расширен до 52 cases (32 positive, 15 structural-negative, 5 semantic-negative).
+- Lightweight subset smoke-check прогнал 47 structural fixtures (32 pass/15 fail) and 5 semantic fixtures all matched expected outcomes, 0 mismatches. This is not an official Draft 2020-12 engine; authoritative validator remains open.
 - Обновлена schema inventory: 8 Draft 2020-12 schemas, 8 unique `$id`, 14 local/relative `$ref` targets.
 - Fixture manifest расширен до 20 уникальных cases: добавлен positive case для `unsupported_message`; распределение теперь 8 schema-pass, 7 schema-fail, 5 semantic-fail. Выполнение Draft 2020-12 validator по-прежнему Not Run.
 - Создан IPC Message Catalog Draft 0.1.0: canonical session/request/response/operation/transfer message taxonomy and initial command namespace. `sender_id` связан с `process_role:process_instance_uuid` и проверяется через trusted launch descriptor; schema and fixtures updated, `unsupported_message` added.
