@@ -52,6 +52,8 @@
 
 - stable_module_id;
 - display_name;
+- execution_boundary;
+- process_role;
 - purpose;
 - owner_responsibility;
 - in_scope / out_of_scope;
