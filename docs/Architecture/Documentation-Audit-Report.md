@@ -234,3 +234,8 @@ Compared the IPC Message Catalog with the command argument and command result sc
 ### AUD-062 — module API matrix synchronization with Managed Game SDK/ECS
 
 Updated the ECS and Scripting rows of the Module API Contract Matrix to include the newly specified ordered system phases, stack-only SystemContext, typed query snapshots and structural command-buffer surface. This keeps the 22-row matrix aligned with the detailed Managed Game SDK and ECS specifications. Exact implementation signatures remain Draft and require compiler/API analyzer plus contract tests.
+
+
+### AUD-063 — implementation approval gate versus post-approval validation
+
+The TDD previously required SDK contract tests and a clean integration build as part of the pre-code documentation gate, while also prohibiting code before documentation approval. That created a circular prerequisite. Clarified the sequence: pre-approval requires complete, reviewed Draft API surfaces/signatures, authoritative JSON Schema validation, dependency provenance/license review and prototype acceptance plans. After explicit owner authorization, implementation-stage compiler/API analyzer checks, contract tests, exact per-module signature freeze, dependency lock and clean integration builds run before the corresponding stable package/release. No code is authorized by this clarification; the owner approval gate remains mandatory.
