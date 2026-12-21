@@ -69,6 +69,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Согласовать Native ABI buffer token, buffer pointer lifetime, diagnostics-after-shutdown semantics и canonical function names между ABI, Native Core и TDD.
 - [x] Добавить AI Tool Catalog и отдельный Execute tier для build/test, разграничив Apply, Execute and Destructive/System.
 - [x] Уточнить Managed Game SDK proposal: persistent EntityId vs runtime handle, typed query lifetime, component access semantics and animation service/controller separation.
+- [x] Зафиксировать решение владельца: Entity/Behaviour — основной C# API; advanced ECS — профессиональный уровень поверх той же ECS.
+- [x] Обновить Managed Game SDK до Draft 0.2: добавить утверждённое направление, advanced system API proposal, уточнения query lifetime, deferred structural changes и lifecycle callback order.
 - [x] Назначить Editor-side Build Supervisor единственным issuer для ProcessGrantId; worker/AI/model не могут выпускать или расширять grants.
 - [x] Уточнить Native ABI UUID representation, component input byte length, SaveScene path restrictions and world update/step semantics.
 - [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
