@@ -2,7 +2,7 @@
 
 **Версия:** Draft 1.0  
 **Статус:** Registry baseline — module API review pending  
-**Связанные документы:** Module System Specification, Architecture Specification, TDD 1.2.
+**Связанные документы:** Module System Specification, Architecture Specification, Module API Contract Matrix, TDD 1.2.
 
 ## 1. Правила реестра
 
@@ -75,7 +75,7 @@ Platform.Host is a reusable platform-provider library that may be loaded by Engi
 ## 4. Contract completion checklist
 
 A module row is not Ready for implementation until its module spec explicitly records:
-- public API surface and version;
+- public API surface and version, linked to the Module API Contract Matrix;
 - ownership of mutable state and resources;
 - lifecycle and rollback behavior;
 - thread affinity and concurrency model;
