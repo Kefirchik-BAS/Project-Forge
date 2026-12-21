@@ -2340,6 +2340,64 @@
           }
         ]
       }
+    },
+    {
+      "id": "build-manifest.valid.complete",
+      "schema": "docs/Build/schemas/build-manifest.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema_version": 1,
+        "generated_at_utc": "2026-12-21T00:00:00Z",
+        "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target": "windows-x64",
+        "configuration": "Release",
+        "toolchain": {
+          "cmake": "3.31.6",
+          "dotnet_sdk": "10.0.405"
+        },
+        "artifacts": [
+          {
+            "path": "out/artifacts/forge_native_build_smoke.exe",
+            "size_bytes": 1024,
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          {
+            "path": "out/artifacts/Forge.BuildProbe.dll",
+            "size_bytes": 2048,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        ]
+      }
+    },
+    {
+      "id": "build-manifest.invalid.duplicate-artifact-path",
+      "schema": "docs/Build/schemas/build-manifest.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema_version": 1,
+        "generated_at_utc": "2026-12-21T00:00:00Z",
+        "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "target": "windows-x64",
+        "configuration": "Release",
+        "toolchain": {
+          "cmake": "3.31.6",
+          "dotnet_sdk": "10.0.405"
+        },
+        "artifacts": [
+          {
+            "path": "out/artifacts/forge_native_build_smoke.exe",
+            "size_bytes": 1024,
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          {
+            "path": "out/artifacts/forge_native_build_smoke.exe",
+            "size_bytes": 2048,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        ]
+      }
     }
   ]
 }
