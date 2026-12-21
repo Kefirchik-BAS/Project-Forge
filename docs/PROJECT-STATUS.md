@@ -1,0 +1,113 @@
+# Project Forge — Project Status
+
+**Версия статуса:** 1.0  
+**Последнее обновление:** 21 декабря 2026  
+**Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
+**Текущая фаза:** TDD 1.2 — документация и архитектурная проверка  
+**Реализация кода:** Не начиналась; начало запрещено до отдельного согласования владельца проекта.
+
+## 1. Краткое состояние
+
+| Область | Статус | Что это означает |
+|---|---|---|
+| Product vision and scope | Baseline | Основные продуктовые требования записаны в TDD |
+| Core architecture | Draft baseline | Архитектура описана, часть вопросов требует прототипов |
+| Module system | Draft baseline | Добавлена единая спецификация модульных границ |
+| Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
+| Data formats | Draft + schemas | Четыре JSON Schema опубликованы; полная schema validation не запускалась |
+| Native ABI / IPC | Draft + schemas | Контракты описаны; implementation tests ещё нет |
+| Security | Draft | Модель угроз и политики описаны, platform sandbox не подтверждён |
+| Build/dependencies | Draft inventory | Кандидаты записаны; точные lock versions/hashes не зафиксированы |
+| UX | Draft | Режимы и рабочие процессы описаны |
+| Testing strategy | Draft | Тестовые уровни и gates описаны; CI ещё не создан |
+| Code implementation | Not started | Никакого рабочего кода движка пока нет |
+| Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
+
+## 2. Завершено в документационной фазе
+
+- [x] TDD 1.2 подготовлен как общий архитектурный baseline.
+- [x] Architecture, Native Core, Managed Runtime, Renderer, Physics, ECS specifications созданы.
+- [x] Scene/Data Formats, Asset Pipeline, Visual Logic specifications созданы.
+- [x] Plugin SDK, AI Agent Protocol, Project Intelligence specifications созданы.
+- [x] UX, Testing, Security, Build specifications созданы.
+- [x] Audio, Input, In-Game UI specifications добавлены.
+- [x] Native ABI и IPC protocol specifications добавлены.
+- [x] Coordinate system and units document добавлен.
+- [x] JSON Schema для project, scene, prefab, graph, IPC envelope и IPC error добавлены.
+- [x] Dependency inventory и supply-chain review policy добавлены.
+- [x] Owner Decisions Register создан.
+- [x] Cross-document audit report создан и дополнен.
+- [x] Главный README связан с TDD, аудитом и owner decisions.
+
+**Важно:** «создано» означает, что документ находится в репозитории. Это не означает, что все его положения прошли технический эксперимент или окончательное утверждение.
+
+## 3. Текущая работа
+
+**Текущий workstream: DOC-02 — Module system and engineering governance.**
+
+- [x] Определить различия Subsystem / Module / Assembly / Plugin.
+- [x] Определить направление зависимостей и запрет циклов.
+- [x] Описать module lifecycle, ownership, failure isolation и versioning.
+- [x] Установить обязательное документирование каждой функции.
+- [x] Установить Definition of Done и требования к work log.
+- [ ] Проверить соответствие каждой module specification общему паспорту модуля.
+- [ ] Проверить согласованность терминов, API names, ошибок, versioning и lifecycle между документами.
+- [ ] Проверить все JSON Schema специализированным Draft 2020-12 validator с positive/negative fixtures.
+- [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
+- [ ] Подготовить единый пакет TDD 1.2 для owner review.
+
+## 4. Следующие workstreams
+
+| ID | Работа | Приоритет | Условие начала |
+|---|---|---:|---|
+| DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
+| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Текущая фаза |
+| DOC-05 | Module passports and API contract matrix | P0 | Текущая фаза |
+| DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
+| OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
+| OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
+| SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | Только после согласования документации |
+| SPIKE-02 | Avalonia viewport embedding proof | P1 | Только после согласования документации |
+| SPIKE-03 | bgfx/shader toolchain clean build | P1 | Только после согласования документации |
+| SPIKE-04 | Box2D/Jolt adapter scheduling proof | P1 | Только после согласования документации |
+| IMPL-01 | Build infrastructure and CI | P0 | После согласования документации и отдельного разрешения |
+
+## 5. Технические вопросы, требующие прототипа
+
+Это не забытые задачи и не повод сейчас писать код. Они сознательно отмечены как Validation Required:
+
+- .NET hostfxr lifecycle, native/managed ownership, callback lifetime.
+- Native viewport embedding inside Avalonia editor.
+- bgfx initialization, shader compiler compatibility and packaging.
+- Box2D and Jolt integration with Forge Job System.
+- Plugin process sandbox guarantees per OS.
+- Hot Reload and safe unloading of game assemblies.
+- Desktop-to-web runtime portability.
+
+Для каждого proof-of-concept будут отдельная цель, минимальный scope, тестовый сценарий, критерий успеха и решение продолжать/изменить архитектуру.
+
+## 6. Продуктовые решения владельца
+
+Открыты в Owner Decisions Register:
+- OD-001: лицензия исходного кода.
+- OD-002: коммерческая модель.
+
+Остальные вопросы пока зафиксированы как baseline или рекомендация и не требуют прерывать текущую документационную работу.
+
+## 7. Правила обновления этого файла
+
+- Обновлять при завершении/начале каждого workstream.
+- Не ставить Done без commit и проверяемого результата.
+- Для тестов указывать Passed / Failed / Not Run, а не общую фразу «проверено».
+- Отдельно указывать, если результат основан только на чтении документации.
+- Не удалять старые записи из Work Log; исправления добавлять новой записью.
+- Перед передачей работы пользователю указывать готовое, текущее, следующее и блокеры.
+
+## 8. Work Log
+
+### 2026-12-21 — DOC-02
+- Добавлена спецификация модульной системы.
+- Добавлен стандарт разработки, комментариев функций и Definition of Done.
+- Создан единый status tracker.
+- Код движка не создавался.
+- Техническая сборка и тесты не запускались.
