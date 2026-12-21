@@ -135,3 +135,13 @@ Audio callback:
 - подтвердить отсутствие file I/O и user callbacks в audio callback;
 - проверить cancellation и освобождение streaming buffers;
 - собрать sample без наличия Editor.
+
+## 12. Audio module lifecycle
+
+Audio states: Uninitialized → DeviceDiscovery → Ready/SilentMode → Running → Quiescing → Stopped. Device loss transitions to SilentMode or a recoverable device-reinitialization state; it must not crash the game loop. Shutdown stops new commands, drains/terminates callback work safely, releases voices and streams, then closes the backend. Audio callbacks never call Editor UI or blocking filesystem APIs.
+
+## 13. Performance constraints
+
+Audio processing uses a bounded real-time callback path. No blocking locks, disk I/O, network I/O or unbounded allocation is allowed inside the audio callback. Streaming decode and file access occur on worker threads; callback consumes bounded prepared buffers. Track callback duration, underruns, active voices, stream queue depth, mixer CPU and memory. Device and sample-rate changes are measured separately.
+
+Acceptance extension: stress voice counts, stream underrun recovery, device unplug/reconnect, callback shutdown races and memory pressure.
