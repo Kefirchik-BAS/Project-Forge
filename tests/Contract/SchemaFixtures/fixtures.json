@@ -110,6 +110,18 @@
       }
     },
     {
+      "id": "ipc-error.valid.unsupported-message",
+      "schema": "docs/API/schemas/ipc-error.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "code": "unsupported_message",
+        "message": "Unknown message type",
+        "retryable": false,
+        "diagnostic_id": null
+      }
+    },
+    {
       "id": "module-registry.valid.single-module",
       "schema": "docs/Architecture/schemas/module-registry.schema.json",
       "layer": "schema",
