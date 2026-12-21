@@ -76,9 +76,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Создать отдельную Scene Module Specification; Scene Data Formats больше не используются как единственный паспорт Scene module.
 - [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
-- [x] Создать machine-readable schema fixture set: 19 positive/negative structural and semantic cases.
+- [x] Создать machine-readable schema fixture set: 20 positive/negative structural and semantic cases.
 - [x] Статически проверить JSON syntax всех 7 schema files, уникальность `$id`, Draft 2020-12 declarations, разрешение всех 11 local/relative `$ref` (включая prefab → scene) и наличие schema paths для всех fixtures.
-- [x] Проверить fixture manifest: 19 уникальных cases (7 schema-pass, 7 schema-fail, 5 semantic-fail); сами fixtures ещё не исполнялись JSON Schema engine.
+- [x] Проверить fixture manifest: 20 уникальных cases (8 schema-pass, 7 schema-fail, 5 semantic-fail); сами fixtures ещё не исполнялись JSON Schema engine.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
 - [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
@@ -87,7 +87,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
-- [ ] Запустить 19 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
+- [ ] Запустить 20 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
 - [ ] Запустить module registry semantic validator для canonical IDs, safe paths, uniqueness, dependency existence, process_role/mode consistency and DAG.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
@@ -143,6 +143,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- Fixture manifest расширен до 20 уникальных cases: добавлен positive case для `unsupported_message`; распределение теперь 8 schema-pass, 7 schema-fail, 5 semantic-fail. Выполнение Draft 2020-12 validator по-прежнему Not Run.
 - Создан IPC Message Catalog Draft 0.1.0: canonical session/request/response/operation/transfer message taxonomy and initial command namespace. `sender_id` связан с `process_role:process_instance_uuid` и проверяется через trusted launch descriptor; schema and fixtures updated, `unsupported_message` added.
 - Создан `docs/API/Native-ABI-Function-Catalog.md`: proposed exported signatures, fixed numeric ForgeResult values, structs, operation polling/cancellation, buffer ownership and per-function thread/concurrency baseline. Native Core and Native ABI post-shutdown allowlists синхронизированы; каталог остаётся Draft до ABI review.
 - Headless Engine Host launch для build/test теперь явно привязан к verified runtime manifest и ProcessGrantId от Editor-side Build Supervisor; Build Worker не может подменить executable path или расширить grant.
@@ -151,7 +152,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Добавлен `forge.engine.host` как самостоятельный process-host module; Editor и Build Worker получили явные IPC dependencies на Engine Host, Editor — на Project Intelligence (in-process), AI Worker, Build Worker и Plugin Host (IPC). Engine Host также координирует Asset Worker по IPC.
 - Module registry/API matrix теперь содержат 22 модуля и 21 уникальный module specification path; process-role semantic validation повторно выполнена после добавления Engine Host.
 - Повторная одноразовая semantic validation после добавления process_role: 22 modules, 22 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; 21 unique module specification paths.
-- Все 7 JSON Schema файлов корректно разбираются как JSON и декларируют Draft 2020-12; `$id` уникальны; 11 локальных/относительных `$ref` разрешаются; fixture manifest содержит 19 уникальных cases: 7 schema-pass, 7 schema-fail, 5 semantic-fail. Полный JSON Schema engine execution остаётся Not Run.
+- Все 7 JSON Schema файлов корректно разбираются как JSON и декларируют Draft 2020-12; `$id` уникальны; 11 локальных/относительных `$ref` разрешаются; fixture manifest содержит 20 уникальных cases: 8 schema-pass, 7 schema-fail, 5 semantic-fail. Полный JSON Schema engine execution остаётся Not Run.
 
 ### 2026-12-21 — DOC-03 (continued: module passport completion)
 - UX Specification отделена от поведения Editor process: создана `docs/Modules/Editor-Specification.md` с lifecycle, ownership, logical API, commands/transactions, Build Supervisor, security, diagnostics, performance, tests and acceptance.
