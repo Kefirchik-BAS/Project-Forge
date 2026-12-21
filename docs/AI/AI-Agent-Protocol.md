@@ -41,6 +41,8 @@ project.inspect, project.validate, project.organize.preview, project.organize.ap
 
 ## 5. Permission levels
 
+The per-tool tier, side effects and execution host are defined in [AI Tool Catalog](AI-Tool-Catalog.md).
+
 - Read: анализ и чтение разрешённого контекста.
 - Draft: создать предложение/diff/preview без записи в authoritative project state.
 - Apply: применить ограниченные изменения через transaction после подтверждения или в рамках заранее разрешённой политики.
@@ -103,6 +105,7 @@ Audit record contains task ID, provider/model, tool calls, permission decisions,
 - Cloud request excludes secret paths.
 - Invalid schema causes no mutation.
 - Apply produces transaction and rollback.
+- build.run/test.run require Execute authorization and cannot accept arbitrary shell strings or executable paths.
 - Cancellation stops supported long-running tasks.
 - Final report matches actual project state.
 
