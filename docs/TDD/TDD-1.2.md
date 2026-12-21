@@ -1167,6 +1167,11 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.41 — IPC schema and owner-decision status reconciliation
+- IPC Message Catalog and Protocol Specification now reflect authoritative schema-stage validation (AUD-064); semantic validation, protocol freeze, OS peer-authentication proof and runtime tests remain open.
+- Reconciled ADR-0012 and Engine Host passport status; OD-008 is approved and OD-001/OD-002 remain deferred owner decisions.
+- No runtime implementation, protocol freeze or platform security proof is claimed. Audit AUD-068 recorded.
+
 ### 1.2.22 — managed SDK identity and query semantics
 - Разделены persistent EntityId (UUID) и generation-checked runtime Entity handle.
 - Уточнены typed disposable EntityQuery semantics, component access behavior and IAnimationService/Controller separation.
