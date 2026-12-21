@@ -1168,6 +1168,10 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.43 — module API freeze sequencing clarification
+- Clarified that pre-approval requires reviewed logical API surfaces and Draft proposals; exact source signatures, generated headers and compiler/contract tests are post-authorization gates before stable packages.
+- Synchronized the active audit follow-up with TDD section 29 and Module API Contract Matrix. Audit AUD-073 recorded.
+
 ### 1.2.42 — semantic and migration validation contracts
 - Added Semantic Validation Catalog with nine stable rule IDs, five existing semantic fixture mappings and explicit missing-coverage requirements (AUD-069).
 - Added Migration Test Matrix with 17 migration scenario classes; no historical schema versions or executable migrations are invented (AUD-067).
