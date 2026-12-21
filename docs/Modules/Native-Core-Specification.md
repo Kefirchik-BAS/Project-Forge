@@ -1,0 +1,147 @@
+# Native Core Specification
+
+**Статус:** Draft 1.0  
+**Основа:** TDD 1.2, ADR-0001, ADR-0008.
+
+## 1. Назначение
+
+Native Core предоставляет низкоуровневые службы движка: жизненный цикл, память, потоки, время, события, диагностику, платформенные абстракции и стабильный C ABI. Core не реализует UI и не содержит зависимости от конкретной физики или renderer.
+
+## 2. Состав
+
+| Подмодуль | Ответственность |
+|---|---|
+| Lifecycle | Инициализация/завершение и зависимости |
+| Memory | Allocators, tags, tracking |
+| Jobs | Worker pool, task dependencies, cancellation |
+| Time | Monotonic clock, frame/tick timing |
+| Events | Typed event dispatch |
+| Logging | Structured logs, sinks, levels |
+| Diagnostics | Error codes, reports, crash context |
+| Commands | Command registry and execution |
+| Transactions | Journal, commit, rollback |
+| Platform | OS/window/input/filesystem/process adapters |
+| ABI | Exported C interface |
+
+## 3. Lifecycle contract
+
+Core имеет состояния Uninitialized, Initializing, Initialized, ShuttingDown, Shutdown, Failed.
+
+- Инициализация повторно не выполняется для активного экземпляра.
+- Каждый этап регистрирует завершение/cleanup action.
+- Ошибка инициализации откатывает уже созданные ресурсы в обратном порядке.
+- Shutdown идемпотентен.
+- После Shutdown любые API-вызовы кроме GetVersion/GetLastError возвращают InvalidState.
+
+## 4. Memory
+
+### 4.1 Правила
+- Использовать allocator abstraction, а не глобальный custom new/delete на раннем этапе.
+- Каждая аллокация может иметь tag/subsystem ID.
+- Alloc/free должны быть парными через один allocator.
+- Нельзя передавать владельца памяти через ABI без явного release contract.
+- Большие временные буферы используют arenas/frame allocators только там, где lifetime гарантирован.
+
+### 4.2 Handles
+Handle содержит index + generation + type tag. Невалидный, stale или неверно типизированный handle возвращает ошибку, а не разыменовывается.
+
+### 4.3 Диагностика
+Debug builds ведут allocation counters, high-water marks и optional leak reports. Release builds сохраняют низкую стоимость telemetry.
+
+## 5. Job System
+
+- Worker count определяется hardware concurrency с возможностью пользовательского ограничения.
+- Поддерживаются task dependencies, cancellation и priorities.
+- UI/renderer thread affinity задаётся явно.
+- Worker tasks не должны блокировать друг друга через синхронные ожидания без необходимости.
+- Shutdown отменяет необязательные задачи, дожидается обязательных и имеет timeout.
+- Очереди ограничены; система сообщает перегрузку.
+
+## 6. Time and frame scheduler
+
+- Monotonic clock — источник времени.
+- Simulation использует fixed timestep.
+- Render использует variable frame delta и interpolation.
+- При большом frame hitch накопленный simulation time ограничивается, чтобы избежать spiral of death.
+- Pause, single-step и time scale реализуются явно.
+- Время сцены не смешивается с wall clock.
+
+Стартовая конфигурация fixed timestep: 1/60 s; настраиваемая per project. Изменение tick rate требует проверки физики и сетевой детерминированности.
+
+## 7. Event Bus
+
+- События имеют тип и версию.
+- Синхронная доставка допускается только для коротких внутренних событий.
+- Асинхронная очередь ограничена.
+- Subscriber lifecycle управляется token/RAII.
+- Ошибка обработчика логируется и не прерывает остальных подписчиков, если событие не объявлено critical.
+- Re-entrant dispatch запрещён по умолчанию или явно ограничивается.
+
+## 8. Logging and Diagnostics
+
+Структурированная запись:
+- timestamp;
+- severity;
+- subsystem;
+- event code;
+- message;
+- correlation/session ID;
+- optional source location.
+
+Уровни: Trace, Debug, Info, Warning, Error, Critical.
+
+Критические ошибки включают диагностический пакет: версия движка, OS, backend, последние события, crash context. Секреты и содержимое пользовательских файлов не добавляются автоматически.
+
+## 9. Command and Transaction
+
+Command имеет ID, schema version, validate, prepare, execute и optional undo. Transaction выполняет набор команд атомарно настолько, насколько это позволяет файловая система и backend.
+
+Journal хранит:
+- transaction ID;
+- список операций;
+- затронутые пути/UUID;
+- backup references;
+- состояние Prepared/Applied/Committed/RolledBack;
+- diagnostic ID.
+
+После аварии при старте выполняется recovery scan. Незавершённые транзакции не применяются повторно автоматически без проверки.
+
+## 10. C ABI
+
+### 10.1 Общие правила
+- `extern "C"`;
+- fixed-width types;
+- opaque handles;
+- POD structs;
+- explicit buffer lengths;
+- explicit ownership/release functions;
+- versioned API entrypoint.
+
+### 10.2 Ошибки
+Каждый API возвращает ForgeResult. Last-error context доступен для текущего thread/session. Код ошибки не зависит от локализованного текста.
+
+### 10.3 Thread safety
+Каждая функция документирует: ThreadSafe, MainThreadOnly, RenderThreadOnly или WorldLocked. Неопределённая thread safety запрещена.
+
+### 10.4 Версионирование
+- ABI имеет major/minor.
+- Добавление совместимого поля/функции — minor при соблюдении struct_size.
+- Удаление/изменение смысла — major.
+- Engine Host и Managed bridge сверяют ABI при запуске.
+
+## 11. Ошибки и recovery
+
+- Out-of-memory — controlled failure с диагностикой; не продолжать работу с частично изменённым состоянием.
+- Device lost — renderer recovery path или controlled stop.
+- Job queue overload — backpressure.
+- Invalid handle — диагностируемая ошибка.
+- File IO failure — операция не считается committed.
+
+## 12. Performance and acceptance
+
+- Core unit tests не зависят от GPU.
+- ABI smoke test вызывает initialize/version/shutdown из managed harness.
+- Memory tests проверяют stale handles и double release.
+- Job tests проверяют cancellation, dependencies и shutdown.
+- Transaction tests проверяют crash-recovery simulation.
+- Benchmark фиксирует latency и throughput; пороги задаются после baseline build.
