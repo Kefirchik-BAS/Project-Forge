@@ -200,3 +200,8 @@ Cross-review found that the Managed Game SDK described a non-baseline exception 
 ### AUD-055 — explicit ECS/Physics fixed-step ordering
 
 The new ECS phase sequence described PhysicsSync as both synchronization and result collection, while the Physics module only required a deterministic relative phase. Clarified the shared fixed-tick contract: ECS FixedUpdate systems → Physics pre-step sync → one backend fixed step → post-step state/contact publication → ECS PhysicsSync systems. Added a matching acceptance assertion. This removes ambiguity at the module boundary; deterministic runtime behavior still requires adapter conformance tests.
+
+
+### AUD-056 — module specification error/security contract review
+
+Reviewed the 21 unique specification documents referenced by the 22-module registry and checked their section structure for responsibility, API/ownership, lifecycle, error/recovery, performance and acceptance coverage. Added explicit error/recovery contracts where they were missing or only implicit in ECS, Renderer and Audio specifications. Added explicit security boundaries for Visual Logic, Project Intelligence, Build Worker, Serialization and AI Agent Protocol. Existing platform, native core, scene, resource, asset, physics, animation, input, editor, engine-host and plugin specifications already contained corresponding controls or acceptance coverage. This is a documentation/section-coverage review, not a proof of implementation or runtime enforcement. Exact public signatures, measurable budgets and platform security tests remain open validation work.
