@@ -81,6 +81,7 @@ try {
     [System.IO.File]::WriteAllText($manifestPath, $json, $utf8WithoutBom)
 
     Write-Host "Build manifest written: $manifestPath" -ForegroundColor Green
+    & (Join-Path $PSScriptRoot "verify-build-manifest.ps1") -Configuration $Configuration -ExpectedSourceCommit $sourceCommit.Trim()
 }
 finally {
     Pop-Location
