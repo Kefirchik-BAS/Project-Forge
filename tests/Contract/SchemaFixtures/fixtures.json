@@ -1,0 +1,419 @@
+{
+  "format": "forge.schema-fixture-set",
+  "schema_version": 1,
+  "description": "Positive, structural-negative and semantic-negative fixtures. Semantic fixtures must first pass their JSON Schema and then fail the corresponding semantic validator.",
+  "fixtures": [
+    {
+      "id": "project.valid.minimal",
+      "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-project",
+        "schema_version": 1,
+        "project_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Schema Fixture",
+        "engine_version_range": "^1.0.0",
+        "default_scene": null,
+        "asset_roots": [
+          "Assets"
+        ],
+        "scripting": {
+          "language": "CSharp",
+          "sdk_version": "0.1.0"
+        },
+        "build_profiles": [
+          "Development"
+        ]
+      }
+    },
+    {
+      "id": "scene.valid.empty",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Scene",
+        "settings": {},
+        "entities": []
+      }
+    },
+    {
+      "id": "prefab.valid.root",
+      "schema": "docs/DataFormats/schemas/forgePrefab.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-prefab",
+        "schema_version": 1,
+        "prefab_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Prefab",
+        "root": {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "name": "Root",
+          "parent_id": null,
+          "enabled": true,
+          "components": []
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": "graph.valid.empty",
+      "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-graph",
+        "schema_version": 1,
+        "graph_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Graph",
+        "variables": [],
+        "functions": [],
+        "events": [],
+        "nodes": [],
+        "connections": [],
+        "exposed_parameters": []
+      }
+    },
+    {
+      "id": "ipc-envelope.valid.request",
+      "schema": "docs/API/schemas/ipc-envelope.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "protocol_version": "1.0",
+        "message_id": "11111111-1111-4111-8111-111111111111",
+        "correlation_id": null,
+        "sender_id": "editor",
+        "message_type": "request",
+        "payload": {
+          "command": "ping"
+        },
+        "sequence": "0"
+      }
+    },
+    {
+      "id": "ipc-error.valid.basic",
+      "schema": "docs/API/schemas/ipc-error.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "code": "invalid_message",
+        "message": "Malformed request",
+        "retryable": false,
+        "diagnostic_id": null,
+        "field_errors": []
+      }
+    },
+    {
+      "id": "module-registry.valid.single-module",
+      "schema": "docs/Architecture/schemas/module-registry.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge.module-registry",
+        "schema_version": 1,
+        "registry_version": "1.0.0",
+        "modules": [
+          {
+            "module_id": "forge.fixture",
+            "display_name": "forge.fixture",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "library",
+            "dependencies": [],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md"
+          }
+        ]
+      }
+    },
+    {
+      "id": "project.invalid.missing-id",
+      "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-project",
+        "schema_version": 1,
+        "name": "Schema Fixture",
+        "engine_version_range": "^1.0.0",
+        "default_scene": null,
+        "asset_roots": [
+          "Assets"
+        ],
+        "scripting": {
+          "language": "CSharp",
+          "sdk_version": "0.1.0"
+        },
+        "build_profiles": [
+          "Development"
+        ]
+      }
+    },
+    {
+      "id": "scene.invalid.uuid",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "not-a-uuid",
+        "name": "Fixture Scene",
+        "settings": {},
+        "entities": []
+      }
+    },
+    {
+      "id": "prefab.invalid.root",
+      "schema": "docs/DataFormats/schemas/forgePrefab.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-prefab",
+        "schema_version": 1,
+        "prefab_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Prefab",
+        "root": {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "name": "Root",
+          "parent_id": null,
+          "components": []
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": "graph.invalid.function-entry-missing",
+      "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-graph",
+        "schema_version": 1,
+        "graph_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Graph",
+        "variables": [],
+        "functions": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Broken",
+            "input_parameters": [],
+            "output_parameters": []
+          }
+        ],
+        "events": [],
+        "nodes": [],
+        "connections": [],
+        "exposed_parameters": []
+      }
+    },
+    {
+      "id": "ipc-envelope.invalid.sequence-type",
+      "schema": "docs/API/schemas/ipc-envelope.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "protocol_version": "1.0",
+        "message_id": "11111111-1111-4111-8111-111111111111",
+        "correlation_id": null,
+        "sender_id": "editor",
+        "message_type": "request",
+        "payload": {
+          "command": "ping"
+        },
+        "sequence": 0
+      }
+    },
+    {
+      "id": "ipc-error.invalid.code",
+      "schema": "docs/API/schemas/ipc-error.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "code": "unknown_error",
+        "message": "Malformed request",
+        "retryable": false,
+        "diagnostic_id": null,
+        "field_errors": []
+      }
+    },
+    {
+      "id": "module-registry.invalid.module-shape",
+      "schema": "docs/Architecture/schemas/module-registry.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge.module-registry",
+        "schema_version": 1,
+        "registry_version": "1.0.0",
+        "modules": [
+          {
+            "module_id": "forge.fixture"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ipc-envelope.semantic.uint64-overflow",
+      "schema": "docs/API/schemas/ipc-envelope.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "instance": {
+        "protocol_version": "1.0",
+        "message_id": "11111111-1111-4111-8111-111111111111",
+        "correlation_id": null,
+        "sender_id": "editor",
+        "message_type": "request",
+        "payload": {
+          "command": "ping"
+        },
+        "sequence": "18446744073709551616"
+      }
+    },
+    {
+      "id": "graph.semantic.dangling-entry-node",
+      "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-graph",
+        "schema_version": 1,
+        "graph_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Fixture Graph",
+        "variables": [],
+        "functions": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Dangling",
+            "input_parameters": [],
+            "output_parameters": [],
+            "entry_node_id": "33333333-3333-4333-8333-333333333333"
+          }
+        ],
+        "events": [],
+        "nodes": [],
+        "connections": [],
+        "exposed_parameters": []
+      }
+    },
+    {
+      "id": "module-registry.semantic.duplicate-id",
+      "schema": "docs/Architecture/schemas/module-registry.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "instance": {
+        "format": "forge.module-registry",
+        "schema_version": 1,
+        "registry_version": "1.0.0",
+        "modules": [
+          {
+            "module_id": "forge.duplicate",
+            "display_name": "forge.duplicate",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "library",
+            "dependencies": [],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md"
+          },
+          {
+            "module_id": "forge.duplicate",
+            "display_name": "forge.duplicate",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "library",
+            "dependencies": [],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md"
+          }
+        ]
+      }
+    },
+    {
+      "id": "module-registry.semantic.missing-dependency",
+      "schema": "docs/Architecture/schemas/module-registry.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "instance": {
+        "format": "forge.module-registry",
+        "schema_version": 1,
+        "registry_version": "1.0.0",
+        "modules": [
+          {
+            "module_id": "forge.consumer",
+            "display_name": "forge.consumer",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "library",
+            "dependencies": [
+              {
+                "module_id": "forge.missing",
+                "version_range": "^1.0.0",
+                "mode": "in_process"
+              }
+            ],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md"
+          }
+        ]
+      }
+    },
+    {
+      "id": "module-registry.semantic.cycle",
+      "schema": "docs/Architecture/schemas/module-registry.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "instance": {
+        "format": "forge.module-registry",
+        "schema_version": 1,
+        "registry_version": "1.0.0",
+        "modules": [
+          {
+            "module_id": "forge.a",
+            "display_name": "forge.a",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "library",
+            "dependencies": [
+              {
+                "module_id": "forge.b",
+                "version_range": "^1.0.0",
+                "mode": "in_process"
+              }
+            ],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md"
+          },
+          {
+            "module_id": "forge.b",
+            "display_name": "forge.b",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "library",
+            "dependencies": [
+              {
+                "module_id": "forge.a",
+                "version_range": "^1.0.0",
+                "mode": "in_process"
+              }
+            ],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md"
+          }
+        ]
+      }
+    }
+  ]
+}
