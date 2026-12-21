@@ -31,8 +31,8 @@
 ## 3. Default deny
 
 - Plugin network/file/process access off by default.
-- Internal Build Worker process execution is a separate host capability scoped to verified toolchain entries; it is not exposed as a general plugin permission.
-- AI destructive operations require confirmation.
+- Internal Build Worker process execution is a separate host capability scoped to verified toolchain entries and hash-bound artifacts produced by the current job; it is not exposed as a general plugin permission. Test execution is treated as untrusted project code and requires a restricted run profile.
+- AI Apply operations use transactions; Execute operations (build/test) require explicit run authorization and restricted worker profiles; Destructive/System operations require separate confirmation.
 - Cloud context includes only approved files.
 - Project paths are canonicalized and constrained to project root unless explicit external access is granted.
 - Imported documents and assets are data, never trusted instructions.
