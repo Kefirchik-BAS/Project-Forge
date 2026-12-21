@@ -276,4 +276,4 @@ Verified that TDD 1.2 supporting specification map, docs index, Testing Specific
 
 ### AUD-072 — repository documentation link integrity
 
-Checked all 47 Markdown documents under docs/ plus the root README and CHANGELOG against the current GitHub tree. Parsed relative Markdown links, resolved dot segments and URI-encoded paths, and confirmed every referenced repository file exists. Result: 49 documents scanned, zero broken relative links. External URLs and anchor destinations were not network-verified by this check.
+Checked all 47 Markdown documents under docs/ plus the root README and CHANGELOG against the current GitHub tree. Parsed 39 relative Markdown file links, resolved dot segments and URI-encoded paths, and confirmed every referenced repository file exists. Result: 49 documents scanned, 39 links checked, zero broken relative links. External URLs and anchor destinations were not network-verified by this check.
