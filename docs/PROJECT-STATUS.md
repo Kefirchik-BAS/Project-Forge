@@ -36,6 +36,7 @@
 - [x] JSON Schema для project, scene, prefab, graph, IPC envelope/error/common payloads/command arguments/command results и module registry добавлены.
 - [x] Dependency inventory и supply-chain review policy добавлены.
 - [x] Migration Test Matrix Draft 0.1 добавлена: определены 17 сценариев, fixture evidence и release gates; конкретные legacy migrations и executable tests не заявляются.
+- [x] Semantic Validation Catalog Draft 0.1 добавлен: 9 rule IDs, deterministic order, failure contract, fixture mapping and required test coverage; validator implementation remains pending.
 - [x] Owner Decisions Register создан.
 - [x] Cross-document audit report создан и дополнен.
 - [x] Главный README связан с TDD, аудитом и owner decisions.
@@ -109,7 +110,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Baseline review pass completed: 21 unique module specifications reviewed; 22/22 registry/matrix rows match; Native ABI 24/24 functions represented; IPC 31/31 argument + 31/31 result schemas mapped; SDK/ECS/Physics scheduler and process/security boundaries aligned. Remaining exact API signature freeze is tracked in DOC-05. |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative schema-stage validation and one-off semantic smoke-check complete (AUD-064/065). Remaining: maintained semantic validator/CI integration and executable migration compatibility/upgrade/recovery tests; scenario matrix is documented in Migration-Test-Matrix.md. |
+| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative schema-stage validation and one-off semantic smoke-check complete (AUD-064/065). Remaining: maintained semantic validator/CI integration and executable migration compatibility/upgrade/recovery tests; semantic and migration contracts are documented in Semantic-Validation-Catalog.md and Migration-Test-Matrix.md. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
 | DOC-06 | Final TDD 1.2 approval package | P0 | Final cross-document terminology/API/error/lifecycle pass and consolidated blocker register are still being completed. Owner review/approval follows that package; implementation remains blocked until explicit approval. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
@@ -126,7 +127,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | Priority | Blocker | Current state / release condition |
 |---|---|---|
 | P0 | DOC-03 final documentation consistency pass | Remaining terminology, API names, errors, versioning and lifecycle sweep; no unresolved P0 contradiction may remain before owner review. |
-| P0 | DOC-04 maintained semantic and migration validation | Schema-stage validation is complete. A maintained semantic validator/CI integration and executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release. Migration-Test-Matrix.md now defines 17 required scenario classes without inventing legacy versions. |
+| P0 | DOC-04 maintained semantic and migration validation | Schema-stage validation is complete. A maintained semantic validator/CI integration and executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release. Semantic-Validation-Catalog.md defines nine semantic rule IDs; Migration-Test-Matrix.md defines 17 migration scenario classes without inventing legacy versions. |
 | P0 | DOC-05 exact API contract freeze | Logical public surfaces are documented; exact per-module signatures, generated headers and contract tests are frozen/validated after implementation authorization and before stable packages. |
 | P0 | DOC-06 owner approval | The complete documentation package must be reviewed and explicitly approved; implementation is prohibited before separate authorization. |
 | P1 | Platform/technology proof points | hostfxr lifecycle, Avalonia viewport embedding, bgfx/shader toolchain, Box2D/Jolt scheduling and OS-level plugin/process sandbox enforcement are validated only after authorization and before dependent production milestones. |
