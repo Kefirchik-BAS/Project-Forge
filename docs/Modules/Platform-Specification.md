@@ -25,7 +25,7 @@ Platform — единственный слой, предоставляющий E
 
 ### 2.1 Controlled process execution
 
-IProcessService is available only to trusted host workloads that receive an explicit process-execution capability. The Build Worker uses it for binaries declared by the verified toolchain manifest. The service must:
+IProcessService is available only to trusted host workloads that receive an explicit process-execution capability. `ProcessGrantId` is an opaque, unguessable, job/session-scoped capability issued by the trusted Build Supervisor; it is not a filesystem path and cannot be constructed by a caller. A grant binds executable identity/hash, permitted run profile, job/session, working-directory scope, environment allowlist, resource quotas, expiry and invocation limit. The Build Worker uses grants for verified toolchain binaries or verified artifacts produced by the current job. The service must:
 - resolve a host-issued ProcessGrantId to either an approved toolchain executable or a verified artifact produced by the current build/test job; reject undeclared executables and caller-supplied arbitrary paths;
 - pass arguments as an array without shell parsing or command-string concatenation;
 - require a scoped working directory and an explicit environment allowlist;
@@ -33,7 +33,9 @@ IProcessService is available only to trusted host workloads that receive an expl
 - support timeout and cancellation that terminates the owned process tree;
 - record executable identity, toolchain entry, exit code and diagnostics without logging secrets;
 - reject arbitrary shell scripts and implicit process inheritance;
-- job-artifact grants are scoped to the current job staging directory, artifact hash and declared run profile; they cannot be reused for unrelated executables.
+- job-artifact grants are scoped to the current job staging directory, artifact hash and declared run profile; they cannot be reused for unrelated executables;
+- grants expire, can be revoked, and are not serialized into project files or exposed in normal logs;
+- child processes are denied or remain inside the same supervised process group/job and inherit the same limits; breakaway is rejected.
 
 Plugin process permissions are separate; a plugin never inherits the Build Worker's process capability.
 
