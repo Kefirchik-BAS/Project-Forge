@@ -1,7 +1,7 @@
 # Semantic Validation Catalog
 
 **Version:** Draft 0.1  
-**Status:** Validation contract; no maintained validator implementation is claimed.  
+**Status:** Maintained repository validator implemented and enforced in Windows CI; Engine Host/runtime integration remains future work.  
 **Primary owners:** Serialization, Module System, IPC and Visual Logic.
 
 ## 1. Purpose and execution order
@@ -37,15 +37,19 @@ Rule IDs are stable contract identifiers. Diagnostic codes may be more specific 
 
 ## 3. Fixture mapping
 
-The current tests/Contract/SchemaFixtures/fixtures.json contains five semantic-negative fixtures:
+The current tests/Contract/SchemaFixtures/fixtures.json contains nine semantic-negative fixtures, one for each stable rule ID:
 
 | Fixture ID | Required rule | Schema-stage expectation | Semantic-stage expectation |
 |---|---|---|---|
 | ipc-envelope.semantic.uint64-overflow | SEM-IPC-001 | Accept | Reject |
 | graph.semantic.dangling-entry-node | SEM-GRAPH-001 | Accept | Reject |
+| graph.semantic.dangling-exposed-variable | SEM-GRAPH-002 | Accept | Reject |
 | module-registry.semantic.duplicate-id | SEM-MOD-001 | Accept | Reject |
 | module-registry.semantic.missing-dependency | SEM-MOD-002 | Accept | Reject |
+| module-registry.semantic.process-role-mismatch | SEM-MOD-003 | Accept | Reject |
+| module-registry.semantic.unsafe-specification-path | SEM-MOD-004 | Accept | Reject |
 | module-registry.semantic.cycle | SEM-MOD-005 | Accept | Reject |
+| module-registry.semantic.display-name-used-as-identity | SEM-MOD-006 | Accept | Reject |
 
 The existing five fixtures do not yet cover every rule. Add explicit positive and negative semantic fixtures for SEM-GRAPH-002, SEM-MOD-003 and SEM-MOD-004 before claiming complete semantic-rule fixture coverage. SEM-MOD-006 should be tested as part of identity/reference consistency cases.
 
@@ -90,4 +94,4 @@ The validator must not infer process identity from the broad execution_boundary 
 - Cancellation, timeout, malformed input, size limits and no-partial-activation behavior.
 - Deterministic diagnostic codes and stable rule IDs.
 
-**Current evidence boundary:** AUD-064 proves schema-stage behavior for all 152 fixtures. AUD-065 is a temporary smoke-check for the five existing semantic-negative fixtures and current module registry. Neither is a maintained semantic validator, CI gate, IPC runtime test or complete test of every rule in this catalog.
+**Current evidence boundary (21 December 2026):** the maintained validator at tools/validation/validate_schemas.py runs in Windows CI with network reference resolution disabled. Run #47 passed: 10 schemas, 101 offline $refs, 156 fixtures (95 schema-pass, 52 schema-fail, 9 semantic-negative) and the 22-module authoritative registry; all nine semantic-negative fixtures were rejected by their named rule. Four dependency-free Python unit tests passed. This is repository/CI validation, not yet Engine Host runtime enforcement, IPC dispatch validation, migration execution or a complete release security proof. SEM-MOD-006 currently detects dependency references that substitute a provider display name or specification path for a stable module_id; cross-version identity continuity still requires future registry migration/compatibility tests.
