@@ -297,3 +297,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-15 (structural command visibility)
 - Defined end-of-phase command-buffer commit visibility, atomic batch failure behavior and reserved Entity handle activation/invalidation.
 - Clarified SystemContext frame/fixed-step metadata and phase-appropriate delta time. Audit AUD-058 recorded; runtime semantics remain unimplemented.
+
+
+### 2026-12-21 — DOC-16 (TDD synchronization for SDK lifetime contracts)
+- Updated TDD ECS section with stack-only query/context rules, end-of-phase atomic command-buffer visibility and reserved entity handle commit semantics.
+- Added TDD history entries 1.2.37–1.2.38. Implementation remains blocked by documentation approval gate.
