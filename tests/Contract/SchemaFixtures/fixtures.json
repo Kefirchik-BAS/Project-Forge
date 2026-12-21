@@ -1303,6 +1303,688 @@
         "change_plan_id": "00000118-0000-4000-8000-000000000001",
         "expected_project_version": "17"
       }
+    },
+    {
+      "id": "ipc-result.engine_open_project.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_open_project",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "11111111-1111-4111-8111-111111111111",
+        "project_id": "11111111-1111-4111-8111-111111111111",
+        "project_revision": "sample"
+      }
+    },
+    {
+      "id": "ipc-result.engine_open_project.missing-project_session_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_open_project",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "project_id": "11111111-1111-4111-8111-111111111111",
+        "project_revision": "sample"
+      }
+    },
+    {
+      "id": "ipc-result.engine_close_project.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_close_project",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "closed": false
+      }
+    },
+    {
+      "id": "ipc-result.engine_close_project.missing-closed",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_close_project",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {}
+    },
+    {
+      "id": "ipc-result.engine_start_preview.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_start_preview",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "11111111-1111-4111-8111-111111111111",
+        "state": "idle"
+      }
+    },
+    {
+      "id": "ipc-result.engine_start_preview.missing-runtime_session_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_start_preview",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "idle"
+      }
+    },
+    {
+      "id": "ipc-result.engine_pause.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_pause",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "11111111-1111-4111-8111-111111111111",
+        "state": "paused"
+      }
+    },
+    {
+      "id": "ipc-result.engine_pause.missing-runtime_session_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_pause",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "paused"
+      }
+    },
+    {
+      "id": "ipc-result.engine_resume.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_resume",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "11111111-1111-4111-8111-111111111111",
+        "state": "running"
+      }
+    },
+    {
+      "id": "ipc-result.engine_resume.missing-runtime_session_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_resume",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "running"
+      }
+    },
+    {
+      "id": "ipc-result.engine_stop.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_stop",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "11111111-1111-4111-8111-111111111111",
+        "state": "stopped"
+      }
+    },
+    {
+      "id": "ipc-result.engine_stop.missing-runtime_session_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/engine_stop",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "stopped"
+      }
+    },
+    {
+      "id": "ipc-result.scene_load.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/scene_load",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "scene_asset_id": "11111111-1111-4111-8111-111111111111",
+        "scene_revision": "sample",
+        "entity_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.scene_load.missing-scene_asset_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/scene_load",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "scene_revision": "sample",
+        "entity_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.scene_save.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/scene_save",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "scene_asset_id": "11111111-1111-4111-8111-111111111111",
+        "scene_revision": "sample",
+        "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "ipc-result.scene_save.missing-scene_asset_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/scene_save",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "scene_revision": "sample",
+        "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "ipc-result.viewport_resize.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/viewport_resize",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "viewport_id": "11111111-1111-4111-8111-111111111111",
+        "applied": false
+      }
+    },
+    {
+      "id": "ipc-result.viewport_resize.missing-viewport_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/viewport_resize",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "applied": false
+      }
+    },
+    {
+      "id": "ipc-result.diagnostics_query.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/diagnostics_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "items": [],
+        "has_more": false
+      }
+    },
+    {
+      "id": "ipc-result.diagnostics_query.missing-items",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/diagnostics_query",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "has_more": false
+      }
+    },
+    {
+      "id": "ipc-result.build_configure.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_configure",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "build_profile_id": "11111111-1111-4111-8111-111111111111",
+        "project_revision": "sample"
+      }
+    },
+    {
+      "id": "ipc-result.build_configure.missing-build_profile_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_configure",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "project_revision": "sample"
+      }
+    },
+    {
+      "id": "ipc-result.build_compile.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_compile",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "build_id": "11111111-1111-4111-8111-111111111111",
+        "state": "idle",
+        "artifact_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.build_compile.missing-build_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_compile",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "idle",
+        "artifact_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.build_test.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_test",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "test_run_id": "11111111-1111-4111-8111-111111111111",
+        "state": "idle",
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "id": "ipc-result.build_test.missing-test_run_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_test",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "idle",
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "id": "ipc-result.build_package.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_package",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "package_id": "11111111-1111-4111-8111-111111111111",
+        "state": "idle",
+        "artifact_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.build_package.missing-package_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_package",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "idle",
+        "artifact_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.build_cancel.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_cancel",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "operation_id": "11111111-1111-4111-8111-111111111111",
+        "cancellation_accepted": false
+      }
+    },
+    {
+      "id": "ipc-result.build_cancel.missing-operation_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_cancel",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "cancellation_accepted": false
+      }
+    },
+    {
+      "id": "ipc-result.build_query.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "build_id": "11111111-1111-4111-8111-111111111111",
+        "state": "idle",
+        "updated_at_utc": "2026-12-21T12:00:00Z"
+      }
+    },
+    {
+      "id": "ipc-result.build_query.missing-build_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/build_query",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "idle",
+        "updated_at_utc": "2026-12-21T12:00:00Z"
+      }
+    },
+    {
+      "id": "ipc-result.asset_import.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/asset_import",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "asset_ids": [
+          "11111111-1111-4111-8111-111111111111"
+        ],
+        "imported_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.asset_import.missing-asset_ids",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/asset_import",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "imported_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.asset_reimport.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/asset_reimport",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "asset_id": "11111111-1111-4111-8111-111111111111",
+        "asset_revision": "sample",
+        "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "ipc-result.asset_reimport.missing-asset_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/asset_reimport",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "asset_revision": "sample",
+        "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "ipc-result.asset_cook.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/asset_cook",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "cooked_asset_ids": [],
+        "cooked_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.asset_cook.missing-cooked_asset_ids",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/asset_cook",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "cooked_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.asset_query.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/asset_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "items": [],
+        "has_more": false
+      }
+    },
+    {
+      "id": "ipc-result.asset_query.missing-items",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/asset_query",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "has_more": false
+      }
+    },
+    {
+      "id": "ipc-result.ai_task_start.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/ai_task_start",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "task_id": "11111111-1111-4111-8111-111111111111",
+        "state": "idle"
+      }
+    },
+    {
+      "id": "ipc-result.ai_task_start.missing-task_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/ai_task_start",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "idle"
+      }
+    },
+    {
+      "id": "ipc-result.ai_task_cancel.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/ai_task_cancel",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "task_id": "11111111-1111-4111-8111-111111111111",
+        "cancellation_accepted": false
+      }
+    },
+    {
+      "id": "ipc-result.ai_task_cancel.missing-task_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/ai_task_cancel",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "cancellation_accepted": false
+      }
+    },
+    {
+      "id": "ipc-result.ai_task_query.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/ai_task_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "task_id": "11111111-1111-4111-8111-111111111111",
+        "state": "idle",
+        "updated_at_utc": "2026-12-21T12:00:00Z"
+      }
+    },
+    {
+      "id": "ipc-result.ai_task_query.missing-task_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/ai_task_query",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "idle",
+        "updated_at_utc": "2026-12-21T12:00:00Z"
+      }
+    },
+    {
+      "id": "ipc-result.project_inspect.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/project_inspect",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "analysis_id": "11111111-1111-4111-8111-111111111111",
+        "project_revision": "sample",
+        "finding_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.project_inspect.missing-analysis_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/project_inspect",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "project_revision": "sample",
+        "finding_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.project_validate.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/project_validate",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "validation_id": "11111111-1111-4111-8111-111111111111",
+        "project_revision": "sample",
+        "error_count": 0,
+        "warning_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.project_validate.missing-validation_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/project_validate",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "project_revision": "sample",
+        "error_count": 0,
+        "warning_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.tool_propose.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/tool_propose",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "proposal_id": "11111111-1111-4111-8111-111111111111",
+        "change_count": 0,
+        "requires_confirmation": false
+      }
+    },
+    {
+      "id": "ipc-result.tool_propose.missing-proposal_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/tool_propose",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "change_count": 0,
+        "requires_confirmation": false
+      }
+    },
+    {
+      "id": "ipc-result.tool_apply.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/tool_apply",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "transaction_id": "11111111-1111-4111-8111-111111111111",
+        "applied": false,
+        "changed_resource_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.tool_apply.missing-transaction_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/tool_apply",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "applied": false,
+        "changed_resource_count": 0
+      }
+    },
+    {
+      "id": "ipc-result.plugin_start.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/plugin_start",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "plugin_instance_id": "11111111-1111-4111-8111-111111111111",
+        "state": "running"
+      }
+    },
+    {
+      "id": "ipc-result.plugin_start.missing-plugin_instance_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/plugin_start",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "running"
+      }
+    },
+    {
+      "id": "ipc-result.plugin_stop.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/plugin_stop",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "plugin_instance_id": "11111111-1111-4111-8111-111111111111",
+        "state": "stopped"
+      }
+    },
+    {
+      "id": "ipc-result.plugin_stop.missing-plugin_instance_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/plugin_stop",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "state": "stopped"
+      }
+    },
+    {
+      "id": "ipc-result.plugin_invoke.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/plugin_invoke",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "invocation_id": "11111111-1111-4111-8111-111111111111",
+        "plugin_result": {}
+      }
+    },
+    {
+      "id": "ipc-result.plugin_invoke.missing-invocation_id",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/plugin_invoke",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "plugin_result": {}
+      }
+    },
+    {
+      "id": "ipc-result.plugin_query.valid-minimal",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/plugin_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "items": [],
+        "has_more": false
+      }
+    },
+    {
+      "id": "ipc-result.plugin_query.missing-items",
+      "schema": "docs/API/schemas/ipc-command-results.schema.json",
+      "schema_ref": "#/$defs/plugin_query",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "has_more": false
+      }
     }
   ]
 }
