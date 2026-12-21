@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -551,7 +552,79 @@ def validate_instance(
     )
 
 
-def validate_repository(root: Path) -> dict:
+
+def validate_build_manifest(
+    manifest: dict,
+    root: Path,
+    schema: dict,
+    registry: Registry,
+    expected_source_commit: str | None = None,
+) -> int:
+    """Validate the build manifest and verify every declared artifact's path, size and SHA-256."""
+    schema_errors = validate_instance(manifest, schema, registry)
+    if schema_errors:
+        raise ValidationFailure(
+            f"Build manifest fails schema validation: {schema_errors[0].message}"
+        )
+
+    source_commit = manifest.get("source_commit")
+    if expected_source_commit is not None and source_commit != expected_source_commit:
+        raise ValidationFailure(
+            "Build manifest source_commit does not match the expected source revision."
+        )
+
+    expected_paths = {
+        "out/artifacts/forge_native_build_smoke.exe",
+        "out/artifacts/Forge.BuildProbe.dll",
+    }
+    artifact_records = manifest.get("artifacts", [])
+    declared_paths = {record.get("path") for record in artifact_records}
+    if declared_paths != expected_paths or len(artifact_records) != len(expected_paths):
+        raise ValidationFailure("Build manifest must contain exactly the two expected smoke artifacts.")
+
+    repository_root = root.resolve()
+    for artifact in artifact_records:
+        relative_path = artifact["path"]
+        valid_path, path_error = safe_repository_path(relative_path, repository_root)
+        if not valid_path:
+            raise ValidationFailure(
+                f"Build artifact path '{relative_path}' is unsafe: {path_error}"
+            )
+
+        current = repository_root
+        for segment in relative_path.split("/"):
+            current = current / segment
+            is_junction = getattr(current, "is_junction", lambda: False)
+            if current.is_symlink() or is_junction():
+                raise ValidationFailure(
+                    f"Build artifact path contains a symlink or junction: {relative_path}"
+                )
+
+        artifact_path = repository_root.joinpath(*relative_path.split("/"))
+        stat = artifact_path.stat()
+        if stat.st_size != artifact["size_bytes"]:
+            raise ValidationFailure(
+                f"Build artifact size mismatch for '{relative_path}': "
+                f"manifest={artifact['size_bytes']}, actual={stat.st_size}"
+            )
+
+        digest = hashlib.sha256()
+        with artifact_path.open("rb") as artifact_stream:
+            for chunk in iter(lambda: artifact_stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        actual_hash = digest.hexdigest()
+        if actual_hash != artifact["sha256"]:
+            raise ValidationFailure(
+                f"Build artifact SHA-256 mismatch for '{relative_path}'."
+            )
+
+    return len(artifact_records)
+
+def validate_repository(
+    root: Path,
+    verify_build_manifest: bool = False,
+    expected_source_commit: str | None = None,
+) -> dict:
     """Validate all schemas, fixture expectations, semantic rules and the authoritative module registry."""
     schema_paths = sorted(root.rglob("*.schema.json"))
     if not schema_paths:
@@ -684,6 +757,19 @@ def validate_repository(root: Path) -> dict:
             f"Third-party manifest fails {first['rule_id']} at {first['path']}: {first['message']}"
         )
 
+    build_artifact_count = 0
+    if verify_build_manifest:
+        build_manifest_path = root / "out/artifacts/build-manifest.json"
+        build_manifest = load_json_file(build_manifest_path, root)
+        build_manifest_schema = schema_documents["docs/Build/schemas/build-manifest.schema.json"]
+        build_artifact_count = validate_build_manifest(
+            build_manifest,
+            root,
+            build_manifest_schema,
+            registry,
+            expected_source_commit,
+        )
+
     return {
         "schema_count": len(schema_documents),
         "reference_count": reference_count,
@@ -693,6 +779,7 @@ def validate_repository(root: Path) -> dict:
         "semantic_fail": semantic_fail,
         "module_count": len(module_document.get("modules", [])),
         "dependency_count": len(dependency_manifest.get("packages", [])),
+        "build_artifact_count": build_artifact_count,
     }
 
 
@@ -705,9 +792,24 @@ def main() -> int:
         default=Path(__file__).resolve().parents[2],
         help="Project Forge repository root (defaults to the parent repository).",
     )
+    parser.add_argument(
+        "--verify-build-manifest",
+        action="store_true",
+        help="Also validate the generated build manifest and hash-check its artifacts.",
+    )
+    parser.add_argument(
+        "--expected-source-commit",
+        help="Expected Git source commit; requires --verify-build-manifest.",
+    )
     arguments = parser.parse_args()
+    if arguments.expected_source_commit and not arguments.verify_build_manifest:
+        parser.error("--expected-source-commit requires --verify-build-manifest")
     try:
-        result = validate_repository(arguments.root.resolve())
+        result = validate_repository(
+            arguments.root.resolve(),
+            arguments.verify_build_manifest,
+            arguments.expected_source_commit,
+        )
     except Exception as error:
         print(f"VALIDATION FAILED: {error}", file=sys.stderr)
         return 1
@@ -723,6 +825,11 @@ def main() -> int:
         f"{result['module_count']} authoritative modules; "
         f"{result['dependency_count']} third-party packages in manifest."
     )
+    if result["build_artifact_count"]:
+        print(
+            "BUILD MANIFEST PASSED: "
+            f"{result['build_artifact_count']} artifacts match their declared size and SHA-256."
+        )
     return 0
 
 
