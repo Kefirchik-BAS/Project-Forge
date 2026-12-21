@@ -63,6 +63,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Проверить наличие явных контрактов purpose, dependencies, ownership, lifecycle, errors, performance, tests and acceptance в module specifications; cross-cutting UX/Security documents проверяются по их собственным критериям.
 - [x] Исправить дублирующую ссылку в docs index и распределение JSON Schema по фактическим каталогам.
 - [x] Удалить повторно вставленные идентичные contract sections в Serialization, Animation, Input и Visual Logic.
+- [x] Выполнить повторный duplicate-heading/paragraph scan по 30 основным спецификациям и индексам: повторных заголовков и длинных повторяющихся параграфов не обнаружено.
 - [x] Добавить в TDD явный approval gate: согласование документации плюс отдельное разрешение на реализацию.
 - [x] Добавить Platform.Host IProcessService в Build Worker dependency graph и описать ограниченный запуск toolchain binaries.
 - [x] Согласовать Native ABI buffer token, buffer pointer lifetime, diagnostics-after-shutdown semantics и canonical function names между ABI, Native Core и TDD.
@@ -130,6 +131,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued)
+- Выполнен repository-wide duplicate heading/long-paragraph scan по 30 основным документам (module specs, architecture, API, TDD, security, testing, docs index): повторных заголовков и длинных дублирующихся параграфов не обнаружено.
 - Module Registry schema patterns tightened for canonical dot-separated IDs and SemVer; safe relative specification paths defined as semantic validation.
 - Создан `tests/Contract/SchemaFixtures/fixtures.json`: 19 тест-кейсов (7 positive, 7 structural-negative, 5 semantic-negative); выполнение validator ещё не запускалось.
 - Visual Logic schema contract расширен GraphFunction/GraphEvent/GraphParameter/ExposedParameter; добавлены offline `$ref` resolution, format assertion and semantic validation requirements в Serialization/Testing.
