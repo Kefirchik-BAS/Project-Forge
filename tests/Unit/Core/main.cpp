@@ -1,5 +1,6 @@
 #include <forge/core/event_bus.hpp>
 #include <forge/core/lifecycle.hpp>
+#include <forge/core/memory.hpp>
 #include <forge/core/logger.hpp>
 #include <forge/core/result.hpp>
 #include <forge/core/uuid.hpp>
@@ -318,6 +319,48 @@ void test_event_bus(TestContext& context) {
                    "EventBus preserves FIFO order across multiple drain calls.");
 }
 
+/// Verifies aligned heap allocation, per-tag accounting and rejection of invalid ownership requests.
+void test_memory_allocator(TestContext& context) {
+    forge::core::HeapAllocator allocator;
+    auto allocation = allocator.allocate(64, 64, forge::core::MemoryTag::Core);
+    context.expect(allocation.has_value(), "HeapAllocator creates a valid aligned allocation.");
+
+    if (allocation) {
+        void* pointer = allocation.value();
+        const auto address = reinterpret_cast<std::uintptr_t>(pointer);
+        context.expect(address % 64 == 0, "HeapAllocator honors the requested alignment.");
+
+        const auto allocated_stats = allocator.stats();
+        context.expect(allocated_stats.active_bytes == 64,
+                       "HeapAllocator tracks active bytes.");
+        context.expect(allocated_stats.by_tag[static_cast<std::size_t>(forge::core::MemoryTag::Core)].active_bytes == 64,
+                       "HeapAllocator tracks bytes by memory tag.");
+        context.expect(allocated_stats.peak_bytes == 64,
+                       "HeapAllocator records peak active bytes.");
+
+        context.expect(allocator.deallocate(pointer).has_value(),
+                       "HeapAllocator releases a pointer it owns.");
+        context.expect(!allocator.deallocate(pointer).has_value(),
+                       "HeapAllocator rejects a repeated release.");
+        const auto released_stats = allocator.stats();
+        context.expect(released_stats.active_bytes == 0,
+                       "HeapAllocator returns active bytes to zero after release.");
+        context.expect(released_stats.allocation_count == 1,
+                       "HeapAllocator retains its successful allocation count.");
+    }
+
+    const auto zero_size = allocator.allocate(0, 16, forge::core::MemoryTag::Core);
+    const auto invalid_alignment = allocator.allocate(16, 3, forge::core::MemoryTag::Core);
+    const auto invalid_tag = allocator.allocate(16, 16, forge::core::MemoryTag::Count);
+    const auto null_release = allocator.deallocate(nullptr);
+    context.expect(!zero_size.has_value(), "HeapAllocator rejects zero-byte requests.");
+    context.expect(!invalid_alignment.has_value(), "HeapAllocator rejects non-power-of-two alignment.");
+    context.expect(!invalid_tag.has_value(), "HeapAllocator rejects unknown memory tags.");
+    context.expect(!null_release.has_value(), "HeapAllocator rejects null-pointer release.");
+    context.expect(allocator.stats().failed_allocation_count == 3,
+                   "HeapAllocator counts failed allocation requests.");
+}
+
 /// Verifies bounded log retention, dropped-record accounting and monotonic timestamps.
 void test_logger(TestContext& context) {
     FakeClock clock;
@@ -365,6 +408,7 @@ int run_core_tests() {
     test_lifecycle_rollback(context);
     test_lifecycle_cleanup_failure(context);
     test_event_bus(context);
+    test_memory_allocator(context);
     test_logger(context);
 
     if (context.failures() != 0) {
