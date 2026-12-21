@@ -381,3 +381,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-29 (repository documentation link integrity)
 - Scanned all 47 docs Markdown files plus root README and CHANGELOG; all relative Markdown file links resolve in the current repository tree.
 - Result: 49 documents scanned, 39 relative links checked, zero broken relative links. External URLs and anchors were not network-verified. Audit AUD-072 recorded.
+
+### 2026-12-21 — DOC-30 (module API freeze sequencing)
+- Clarified pre-approval logical API documentation versus post-authorization exact signature freeze and implementation contract tests.
+- Audit AUD-073 recorded; implementation remains blocked by explicit owner approval.
