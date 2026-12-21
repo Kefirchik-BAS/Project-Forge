@@ -1129,6 +1129,10 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.22 — managed SDK identity and query semantics
+- Разделены persistent EntityId (UUID) и generation-checked runtime Entity handle.
+- Уточнены typed disposable EntityQuery semantics, component access behavior and IAnimationService/Controller separation.
+
 ### 1.2.21 — managed game SDK proposal and owner decision
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
