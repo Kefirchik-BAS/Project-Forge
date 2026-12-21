@@ -208,3 +208,7 @@
 ### DOC-28 — validation contract index synchronization
 - Added TDD 1.2.42 history entry for the semantic and migration validation contracts.
 - Verified docs index, TDD supporting map, Testing Specification and Project Status references; audit AUD-071 recorded.
+
+### DOC-29 — repository documentation link integrity
+- Scanned all 47 docs Markdown files plus root README and CHANGELOG for relative Markdown links against the repository tree.
+- All 49 documents scanned; zero broken relative file links. External URLs and anchors were not network-verified. Audit AUD-072 recorded.
