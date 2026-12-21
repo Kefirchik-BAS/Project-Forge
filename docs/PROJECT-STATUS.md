@@ -87,6 +87,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Развести Build Worker и Asset Worker по явным process_role, поскольку одинаковый `worker_process` не определял, что это разные процессы.
 - [x] Обновить Module System, Registry and API Contract Matrix: `in_process` допустим только для reusable library или одинакового process_role; между разными process_role обязателен IPC.
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
+- [x] Согласовать основной C# SDK direction в Managed Game SDK, Managed Runtime, TDD, docs index, Changelog и Owner Decisions Register.
+- [x] Синхронизировать точный Behaviour callback order между Managed Game SDK и Managed Runtime.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Запустить 88 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
@@ -100,7 +102,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
 | DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 9 schemas/88 fixtures prepared; all 88 fixture expectations match lightweight subset/semantic checks; authoritative Draft 2020-12 validator remains pending |
-| DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog, IPC Message Catalog, 31-command policy matrix and 31 command-argument schemas published; 88 fixtures prepared; command-specific result schemas and remaining module API signatures still require detail; C# Game SDK freeze awaits OD-008 |
+| DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog, IPC Message Catalog, 31-command policy matrix and 31 command-argument schemas published; 88 fixtures prepared; command-specific result schemas and remaining module API signatures still require detail; OD-008 is approved, while C# Game SDK signatures remain draft pending technical review and contract tests |
 | DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
