@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from tools.validation.validate_schemas import (
+    find_dependency_cycles,
     validate_dependency_manifest,
     validate_graph,
     validate_ipc_sequence,
@@ -164,6 +165,49 @@ class SemanticValidationTests(unittest.TestCase):
             self.assertIn("SEM-DEP-001", {item["rule_id"] for item in diagnostics})
             self.assertTrue(any("cycle" in item["message"] for item in diagnostics))
             self.assertTrue(any("does not resolve" in item["message"] for item in diagnostics))
+
+    def test_iterative_cycle_detection_handles_deep_graphs(self) -> None:
+        """Handle long dependency chains without relying on Python's recursion limit."""
+        graph = {
+            f"node.{index}": [f"node.{index + 1}"]
+            for index in range(3000)
+        }
+        graph["node.3000"] = []
+        self.assertEqual([], find_dependency_cycles(graph, "TEST-CYCLE", "/graph"))
+
+        graph["node.3000"] = ["node.0"]
+        diagnostics = find_dependency_cycles(graph, "TEST-CYCLE", "/graph")
+        self.assertEqual(1, len(diagnostics))
+        self.assertEqual("TEST-CYCLE", diagnostics[0]["rule_id"])
+
+    def test_iterative_cycle_detection_reports_distinct_cycles_once(self) -> None:
+        """Report separate directed cycles deterministically without duplicate diagnostics."""
+        graph = {
+            "node.a": ["node.b", "node.c"],
+            "node.b": ["node.a"],
+            "node.c": ["node.d"],
+            "node.d": ["node.c"],
+        }
+        diagnostics = find_dependency_cycles(graph, "TEST-CYCLE", "/graph")
+        self.assertEqual(2, len(diagnostics))
+        self.assertEqual(diagnostics, find_dependency_cycles(graph, "TEST-CYCLE", "/graph"))
+
+    def test_dependency_manifest_rejects_unsafe_paths_and_non_https_origins(self) -> None:
+        """Reject path traversal in license/patch paths and non-HTTPS package origins."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            package = make_package("thirdparty.unsafe")
+            package["source_url"] = "http://example.invalid/archive.zip"
+            package["license_file_path"] = "../LICENSES.md"
+            package["local_patches"] = ["../patches/fix.patch"]
+            manifest = {
+                "format": "forge.third-party-manifest",
+                "schema_version": 1,
+                "packages": [package],
+            }
+            diagnostics = validate_dependency_manifest(manifest, root)
+            self.assertEqual(3, len(diagnostics))
+            self.assertEqual({"SEM-DEP-001"}, {item["rule_id"] for item in diagnostics})
 
     def test_valid_module_registry(self) -> None:
         """Accept a valid reusable-library registry with an existing repository-relative specification."""
