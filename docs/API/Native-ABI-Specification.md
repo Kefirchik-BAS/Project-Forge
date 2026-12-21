@@ -41,6 +41,11 @@ C ABI booleans use uint8_t with values 0 or 1.
     typedef uint64_t ForgeEngineHandle;
     typedef uint64_t ForgeWorldHandle;
     typedef uint64_t ForgeEntityHandle;
+    typedef uint64_t ForgeOperationId;
+
+    typedef struct ForgeUuid {
+        uint8_t bytes[16];
+    } ForgeUuid;
 
     typedef struct ForgeApiVersion {
         uint32_t struct_size;
@@ -67,7 +72,7 @@ C ABI booleans use uint8_t with values 0 or 1.
         uint64_t buffer_token;
     } ForgeBuffer;
 
-Этот фрагмент фиксирует типы и ownership semantics; окончательный header должен проверяться ABI layout tests на всех target compilers. `ForgeBuffer` зарезервирован для функций, возвращающих Forge-owned bytes; `buffer_token` равен 0 для caller-owned storage. Для Forge-owned storage указатель `data` действителен только до `Forge_ReleaseBuffer(engine, buffer_token)` или `Forge_Shutdown(engine)`.
+UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use canonical hyphenated UUID strings. `ForgeHostConfig` input pointers are borrowed for the duration of `Forge_Initialize`; the host copies any values it needs afterward. This fragment fixes type and ownership semantics; the final header must pass ABI layout tests on all target compilers. `ForgeBuffer` зарезервирован для функций, возвращающих Forge-owned bytes; `buffer_token` равен 0 для caller-owned storage. Для Forge-owned storage указатель `data` действителен только до `Forge_ReleaseBuffer(engine, buffer_token)` или `Forge_Shutdown(engine)`.
 
 ## 5. Result codes
 
@@ -106,19 +111,21 @@ C ABI booleans use uint8_t with values 0 or 1.
 ### World lifecycle
 - Forge_CreateWorld(engine, config, out_world)
 - Forge_DestroyWorld(engine, world)
-- Forge_UpdateWorld(engine, world, fixed_delta_seconds)
-- Forge_StepWorld(engine, world)
+- Forge_UpdateWorld(engine, world, frame_delta_seconds) — accumulates elapsed time and performs bounded fixed simulation steps.
+- Forge_StepWorld(engine, world) — advances exactly one fixed simulation step for controlled stepping and deterministic tests.
 
 ### Scene
-- Forge_LoadScene(engine, world, scene_asset_id, flags)
+- Forge_LoadScene(engine, world, const ForgeUuid* scene_asset_id, flags)
 - Forge_SaveScene(engine, world, destination_utf8, destination_length)
 
+`scene_asset_id` is a stable asset UUID. `destination_utf8` is a normalized project-relative virtual path; absolute paths, device paths, UNC paths and traversal outside authorized project roots are rejected by Platform.Host.
+
 ### Entity and component data
-- Forge_CreateEntity(engine, world, entity_uuid, out_entity)
+- Forge_CreateEntity(engine, world, const ForgeUuid* entity_uuid, out_entity)
 - Forge_DestroyEntity(engine, world, entity)
-- Forge_GetEntityUuid(engine, world, entity, out_uuid_bytes)
+- Forge_GetEntityUuid(engine, world, entity, ForgeUuid* out_uuid)
 - Forge_GetComponentData(engine, world, entity, component_type_id, output_buffer, inout_size)
-- Forge_SetComponentData(engine, world, entity, component_type_id, input_buffer)
+- Forge_SetComponentData(engine, world, entity, component_type_id, const uint8_t* input_data, uint64_t input_size)
 
 Component data crosses ABI as versioned serialized payload, not a pointer to native component memory. High-frequency runtime operations use dedicated typed functions only after profiling.
 
@@ -129,7 +136,7 @@ Component data crosses ABI as versioned serialized payload, not a pointer to nat
 
 ### Resource and shutdown
 - Forge_ReleaseBuffer(engine, buffer_token)
-- Forge_CancelOperation(engine, operation_id)
+- Forge_CancelOperation(engine, ForgeOperationId operation_id)
 
 Exact signatures and numeric enums are frozen in the public header before the first ABI release.
 
