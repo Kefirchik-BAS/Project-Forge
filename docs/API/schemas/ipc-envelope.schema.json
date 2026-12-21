@@ -32,7 +32,8 @@
     "sender_id": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 128
+      "maxLength": 128,
+      "pattern": "^(engine_host|editor|build_worker|asset_worker|ai_worker|plugin_host):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     },
     "message_type": {
       "type": "string",
