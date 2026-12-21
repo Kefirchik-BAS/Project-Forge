@@ -26,6 +26,7 @@
 | AUD-012 | Platform implementation и Core могли образовать циклическую compile-time зависимость через diagnostics/jobs | Закрыто на уровне контракта: Core зависит от Platform.Contracts; Platform.Host реализует contracts и зависит от Core; contracts не зависят от Core |
 | AUD-013 | Asset Pipeline и Resource Management могли образовать обратную зависимость | Закрыто: Asset Pipeline публикует imported assets в Resource Manager; Resource Manager не зависит от import pipeline |
 | AUD-014 | В отдельных module specs lifecycle, ownership, performance или test contracts были неявными | Закрыто на уровне документации: добавлены явные contract addenda; физические assembly boundaries и измеримые budgets остаются validation tasks |
+| AUD-015 | Docs index дублировал ссылку на module registry и ошибочно относил module-registry schema к DataFormats | Закрыто: удалён дубль; каталог схем приведён к фактическому расположению файлов в Architecture, API и DataFormats. Это исправление навигации, не schema validation |
 
 ## 3. Дополнения к спецификациям
 
