@@ -47,6 +47,7 @@
 - [Модульная система](Architecture/Module-System-Specification.md)
 - [Реестр модулей и матрица контрактов](Architecture/Module-Registry-and-Contract-Matrix.md)
 - [Машиночитаемый реестр модулей](Architecture/module-registry.json)
+- [JSON Schema реестра модулей](Architecture/schemas/module-registry.schema.json)
 - [Машиночитаемый реестр модулей](Architecture/module-registry.json)
 - [Стандарт разработки и документирования функций](Development/Development-Workflow-and-Code-Documentation-Standard.md)
 
