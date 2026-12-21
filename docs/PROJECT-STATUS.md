@@ -107,7 +107,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
-| DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
+| DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Baseline review pass completed: 21 unique module specifications reviewed; 22/22 registry/matrix rows match; Native ABI 24/24 functions represented; IPC 31/31 argument + 31/31 result schemas mapped; SDK/ECS/Physics scheduler and process/security boundaries aligned. Remaining exact API signature freeze and authoritative schema validation are tracked separately in DOC-04/05. |
 | DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 10 schemas/152 fixture manifest entries; 147 structural fixtures and 5 semantic-negative checks match lightweight subset expectations; authoritative Draft 2020-12 validation of all 152 cases remains pending |
 | DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog, IPC Message Catalog, 31-command policy matrix, 31 argument schemas and 31 result schemas published; all 21 unique module specification paths exist; remaining public API signatures still require technical review and contract tests; OD-008 is approved |
 | DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
