@@ -103,7 +103,7 @@ Localized message text is for UI only. Logic branches on code.
 
 ## 8. Long-running operations
 
-A request may return operation_id. Progress events include operation_id, phase, completed, total (optional), and cancellable. Cancellation is cooperative. Host reports final state: succeeded, failed, cancelled, or rollback_required.
+A `request` may return `accepted` with `operation_id`, followed by `operation.started`, zero or more coalescible `operation.progress` messages and exactly one terminal `operation.completed`. Cancellation uses `operation.cancel` / `operation.cancel_ack` and is cooperative. Terminal state is `succeeded`, `failed`, `cancelled` or `rollback_required` and remains queryable for the session retention period.
 
 ## 9. Large payload transfer
 
