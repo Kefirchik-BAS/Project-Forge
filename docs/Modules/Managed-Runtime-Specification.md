@@ -130,3 +130,15 @@ Hot Reload не является обязательным условием пе�
 - Несовместимая версия SDK отклоняется с понятной ошибкой.
 - Shutdown корректно выгружает runtime.
 - Hot Reload остаётся отдельной проверкой и не блокирует первый релиз.
+
+
+## 13. Performance and memory constraints
+
+- CLR startup and first assembly load are measured separately from steady-state frame cost.
+- Managed/native crossings are batched where practical; high-frequency per-entity P/Invoke is prohibited unless profiling justifies it.
+- Game assemblies have explicit load contexts and ownership; collectible unload is not assumed to work until verified by tests.
+- Managed allocations in hot update callbacks are tracked; the SDK provides allocation diagnostics in development builds.
+- GC pauses, native heap use and assembly reload time are included in reference profiling.
+- The runtime must expose cancellation and progress for assembly discovery/build/load operations.
+
+Acceptance extension: runtime performance reports include startup, script dispatch, GC and interop costs on reference projects.
