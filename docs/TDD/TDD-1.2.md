@@ -1179,7 +1179,7 @@ A milestone is complete only when all apply:
 - Schema inventory now contains 8 unique Draft 2020-12 schemas and 14 local/relative `$ref` references.
 
 ### 1.2.27 — IPC error fixture extension
-- Добавлен positive schema fixture для `unsupported_message`; общий fixture manifest содержит 20 уникальных cases: 8 schema-pass, 7 schema-fail, 5 semantic-fail.
+- Добавлен positive schema fixture для `unsupported_message`; общий fixture manifest после добавления common payload schemas содержит 51 unique cases: 32 schema-pass, 14 schema-fail, 5 semantic-fail.
 
 ### 1.2.26 — IPC message taxonomy draft
 - Добавлен IPC Message Catalog: canonical session/request/response/operation/transfer message types and initial command namespace.
