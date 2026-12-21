@@ -65,10 +65,15 @@ The machine-readable registry distinguishes dependency mode explicitly:
 - ipc — consumer and provider are in separate processes and interact only through the versioned IPC contract. A process boundary must never be represented as a direct library link.
 
 Baseline cross-process dependencies:
-- AI Studio → Project Intelligence: IPC.
-- Asset Pipeline worker → Resource Manager: IPC.
-- Build Worker → Resource Manager and Scripting Build API: IPC.
-- Build Worker → Platform.Host process/filesystem services: in-process, with a restricted host capability; it may execute only declared toolchain binaries.
+- Editor ↔ Engine Host: IPC.
+- Editor/Engine Host ↔ Plugin Host: IPC; runtime plugins are controlled by Engine Host, editor plugins by Editor.
+- Editor ↔ Build Worker: IPC.
+- Build Worker ↔ Asset Pipeline Worker: IPC for asset-cook jobs.
+- Engine Host/Resource Manager ↔ Asset Pipeline Worker: IPC for import registration and resource publication.
+- Build Worker ↔ Resource Manager and Scripting Build API: IPC.
+- Editor ↔ AI Worker: IPC for agent/provider task lifecycle.
+- AI Worker ↔ Editor Project Intelligence/Tool Broker: IPC for typed tool proposals and approved results.
+- Build Worker → Platform.Host process/filesystem services: in-process, with a restricted host capability and host-issued ProcessGrantId; only verified toolchain binaries or hash-bound artifacts from the current job may be launched.
 
 Platform.Host is a reusable platform-provider library that may be loaded by Engine Host or an approved worker process; Platform.Contracts remains dependency-free.
 
