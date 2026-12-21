@@ -53,15 +53,14 @@
 
 ## OD-008 — Primary C# Game SDK interaction style
 
-**Вопрос:** какой стиль должен быть основным пользовательским API для игровых C# скриптов?
+**Решение владельца (21 декабря 2026): Approved.**
 
-**Варианты:**
-- Entity/Behaviour facade: простые Entity handles, GameBehaviour lifecycle и typed component access; advanced ECS queries доступны отдельно.
-- Direct ECS-first: пользователи напрямую работают с World/Entity/Component/System и должны понимать ECS с самого начала.
+- Entity/Behaviour facade — основной пользовательский C# API.
+- Advanced ECS API — отдельный профессиональный уровень с typed queries, systems и явным read/write access.
+- Оба уровня используют одну внутреннюю ECS; отдельная объектная runtime-система не создаётся.
+- Archetype/chunk storage остаётся внутренней деталью реализации.
 
-**Рекомендация:** Entity/Behaviour facade как основной beginner-friendly путь, при этом ECS остаётся внутренней архитектурой и доступен через advanced typed API. Это не меняет Native Core/ECS storage.
-
-**Статус:** Pending owner decision. Не замораживать публичные C# signatures до выбора.
+Технические сигнатуры, правила ошибок, query lifetime, scheduling и XML documentation остаются предметом cross-document review и contract tests. Продуктовое направление выбрано, но публичный SDK ещё не заморожен.
 
 ## Когда нужно вернуться к решениям
 
