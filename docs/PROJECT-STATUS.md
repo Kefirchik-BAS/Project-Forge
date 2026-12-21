@@ -70,11 +70,13 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
 - [x] Создать machine-readable schema fixture set: 19 positive/negative structural and semantic cases.
+- [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Запустить 19 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
+- [ ] Запустить module registry semantic validator для canonical IDs, safe paths, uniqueness, dependency existence and DAG.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
 
@@ -128,6 +130,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued)
+- Module Registry schema patterns tightened for canonical dot-separated IDs and SemVer; safe relative specification paths defined as semantic validation.
 - Создан `tests/Contract/SchemaFixtures/fixtures.json`: 19 тест-кейсов (7 positive, 7 structural-negative, 5 semantic-negative); выполнение validator ещё не запускалось.
 - Visual Logic schema contract расширен GraphFunction/GraphEvent/GraphParameter/ExposedParameter; добавлены offline `$ref` resolution, format assertion and semantic validation requirements в Serialization/Testing.
 - Process topology audit выявил отсутствующий Asset Worker в process list и недоопределённую host-side AI tool authority; добавлены Asset Worker, AI Worker → Project Intelligence/Tool Broker и Engine Host ↔ Plugin Host IPC paths, синхронизированы TDD/Architecture/IPC/Security/module specs.
