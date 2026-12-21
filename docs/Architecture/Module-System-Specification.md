@@ -95,10 +95,11 @@
 
 - Зависимость указывает stable_module_id и совместимый диапазон версий.
 - Для одного запуска выбирается одна согласованная версия контракта модуля.
+- Module registry requires globally unique stable_module_id values; duplicates are a validation error.
 - Разрешение зависимостей выполняется до запуска.
 - Отсутствующая обязательная зависимость — ошибка запуска с диагностикой цепочки зависимостей.
 - Необязательная зависимость проверяется через capability negotiation.
-- Цикл dependency graph — ошибка валидации.
+- Цикл dependency graph — ошибка валидации; JSON Schema shape validation is followed by semantic graph validation.
 - Порядок запуска вычисляется топологической сортировкой.
 - Порядок остановки — обратный порядку запуска.
 - Runtime dependency graph сохраняется в диагностике проекта.
