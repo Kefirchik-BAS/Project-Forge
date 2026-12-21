@@ -1,7 +1,7 @@
 # IPC Protocol Specification
 
 **Статус:** Draft 1.0  
-**Используется:** Editor ↔ Engine Host; Editor/Engine Host ↔ Plugin Host; Editor ↔ Build Worker; Engine Host ↔ Asset Worker; Editor ↔ AI Worker; Asset Worker ↔ Engine Host Resource Manager; AI Worker ↔ Editor Project Intelligence/Tool Broker.
+**Используется:** Editor ↔ Engine Host; Editor/Engine Host ↔ Plugin Host; Editor ↔ Build Worker; Build Worker ↔ Asset Worker (asset cook jobs); Engine Host ↔ Asset Worker; Editor ↔ AI Worker; Asset Worker ↔ Engine Host Resource Manager; AI Worker ↔ Editor Project Intelligence/Tool Broker.
 
 ## 1. Protocol principles
 
