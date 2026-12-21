@@ -1985,6 +1985,35 @@
       "instance": {
         "has_more": false
       }
+    },
+    {
+      "id": "ipc-response.accepted.valid-metadata",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/response",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "status": "accepted",
+        "operation_id": "11111111-1111-4111-8111-111111111111",
+        "result": {
+          "phase": "queued",
+          "cancellable": true
+        }
+      }
+    },
+    {
+      "id": "ipc-response.accepted.missing-phase",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/response",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "status": "accepted",
+        "operation_id": "11111111-1111-4111-8111-111111111111",
+        "result": {
+          "cancellable": true
+        }
+      }
     }
   ]
 }
