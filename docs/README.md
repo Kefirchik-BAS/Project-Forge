@@ -37,7 +37,7 @@
 | Input Specification | Draft 1.0 | Actions, bindings, devices, focus and remapping |
 | In-Game UI Specification | Draft 1.0 | UI создаваемых игр; отдельно от Avalonia Editor UI |
 | Coordinate System | Draft 1.0 | Единая система координат и физические единицы |
-| Documentation Audit Report | In progress | Найденные несогласованности и критерии закрытия |
+| Documentation Audit Report | Cross-document baseline review complete | Исправления, подтверждения и оставшиеся implementation/owner gates |
 | Asset Pipeline Specification | Draft 1.0 | Импорт, обработка, метаданные, кэш |
 | Visual Logic Specification | Draft 1.0 | Типы узлов, граф, IR, исполнение и отладка |
 | Plugin SDK Specification | Draft 1.0 | Манифесты, изоляция, IPC, разрешения |
