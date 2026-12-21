@@ -97,6 +97,10 @@ Project files must remain recoverable.
 No milestone is complete until automated tests pass, manual checklist is signed off, known issues are documented and sample projects work on the declared platform matrix.
 
 
+## 11. Semantic validation contract
+
+The rule IDs, deterministic execution order, fixture mapping and required semantic test matrix are defined in [Semantic Validation Catalog](Semantic-Validation-Catalog.md). Schema-stage fixture success is not semantic acceptance. The maintained validator must reject every applicable semantic-negative case and validate registry process-role/path/DAG rules before activation. Temporary AUD-065 smoke checks do not satisfy this release gate.
+
 ## 11. Schema fixture suite
 
 The machine-readable fixture set is stored at `tests/Contract/SchemaFixtures/fixtures.json`. It currently contains 152 unique cases:
