@@ -107,6 +107,7 @@
 
 
 
+| AUD-036 | Headless Engine Host is used by Build Worker, but launch authorization and runtime-manifest binding were not explicit in the Build/Engine Host contract | Исправлено: Build Worker requests a headless session through authenticated IPC; Editor-side Build Supervisor issues a ProcessGrantId bound to the verified Engine Host executable and current job/session |
 | AUD-035 | Native Core называл thread affinity терминами thread-safety, тогда как Native ABI использовал отдельные affinity labels; это смешивало две независимые гарантии | Исправлено: единые affinity labels (`AnyThread`, `EngineThread`, `SimulationThread`, `RenderThread`) согласованы; concurrency guarantees (`ThreadSafe`, `SerializedByEngine`, `WorldLocked`) описываются отдельно |
 | AUD-034 | Project Intelligence использовал Core Commands/Transactions по тексту, но не декларировал dependency edge и не имел отдельного stable error/recovery catalog | Исправлено: добавлена dependency `forge.project.intelligence` → `forge.core` in-process, обновлена contract matrix, добавлены ownership and stable diagnostic categories |
 | AUD-033 | Engine Host был process-level частью TDD/Architecture, но отсутствовал как отдельный process-host module; Editor/Build Worker process dependencies were incomplete in the registry | Исправлено: добавлен `forge.engine.host` passport; Editor → Engine Host/AI/Build/Plugin Host IPC and Project Intelligence in-process dependencies are explicit; Build Worker → Engine Host and Engine Host → Asset Worker/Plugin Host IPC edges are registered |
