@@ -30,7 +30,7 @@ Required fields:
 - protocol_version: string;
 - message_id: UUID;
 - correlation_id: UUID or null;
-- sender_id: string;
+- sender_id: canonical `<process_role>:<process_instance_uuid>` principal, bound to the authenticated OS peer and IPC session;
 - message_type: string;
 - payload: object;
 - sequence: decimal string representing an unsigned 64-bit integer (0 through 18446744073709551615); this avoids JSON number precision loss.
@@ -46,21 +46,23 @@ Serialized field names are snake_case. Unknown envelope fields may be ignored on
 
 1. Client connects to endpoint created by trusted parent process.
 2. Server validates OS peer identity/ACL and one-time session secret.
-3. Client sends hello with protocol range, client version and supported capabilities.
-4. Server responds with selected protocol version, server version, session ID and capability set.
+3. Client sends `session.hello` with process role, process-instance UUID, client version, supported protocol range and capabilities.
+4. Server responds with `session.hello_ack`, selected protocol version, server process role/instance UUID, session ID, capabilities and negotiated limits.
 5. Client must complete handshake before sending commands.
 
 Endpoint names are unpredictable per session. Session secret is passed through a protected inherited channel/handle, not command-line text or project files.
 
 ## 5. Message categories
 
-- hello / hello_ack;
-- request / response;
-- event;
-- operation_started / operation_progress / operation_completed;
-- cancel / cancel_ack;
-- ping / pong;
-- shutdown / shutdown_ack.
+- `session.hello` / `session.hello_ack`;
+- `request` / `response`;
+- `event`;
+- `operation.started` / `operation.progress` / `operation.completed`;
+- `operation.cancel` / `operation.cancel_ack`;
+- `session.ping` / `session.pong`;
+- `session.shutdown` / `session.shutdown_ack`.
+
+The complete message taxonomy and initial command namespace are defined in [IPC Message Catalog](IPC-Message-Catalog.md).
 
 Each request response includes message_id/correlation_id and stable status.
 
@@ -69,6 +71,7 @@ Each request response includes message_id/correlation_id and stable status.
 Categories:
 - invalid_message;
 - unsupported_protocol;
+- unsupported_message;
 - unauthorized;
 - not_found;
 - conflict;
@@ -141,6 +144,7 @@ Initial default message size: 8 MiB. Transfer size limits are configured per ope
 
 - `schemas/ipc-envelope.schema.json`
 - `schemas/ipc-error.schema.json`
+- [IPC Message Catalog](IPC-Message-Catalog.md) defines the common message taxonomy; per-message payload schemas are a required follow-up before protocol freeze.
 
 These JSON Schema Draft 2020-12 files are normative for envelope and error payload shape.
 
