@@ -1172,14 +1172,6 @@ A milestone is complete only when all apply:
 - Reconciled ADR-0012 and Engine Host passport status; OD-008 is approved and OD-001/OD-002 remain deferred owner decisions.
 - No runtime implementation, protocol freeze or platform security proof is claimed. Audit AUD-068 recorded.
 
-### 1.2.22 — managed SDK identity and query semantics
-- Разделены persistent EntityId (UUID) и generation-checked runtime Entity handle.
-- Уточнены typed disposable EntityQuery semantics, component access behavior and IAnimationService/Controller separation.
-
-### 1.2.21 — managed game SDK proposal and owner decision
-- Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
-- Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
-
 ### 1.2.40 — semantic fixture invariant smoke-check
 - All five semantic-negative fixtures were independently checked against their stated invariants and correctly rejected.
 - Actual module registry: 22 unique IDs, no missing dependencies and no in-process cycles.
@@ -1189,6 +1181,14 @@ A milestone is complete only when all apply:
 - All 10 Draft 2020-12 schemas pass metaschema checks; all 101 references resolve.
 - All 152 fixture schema-stage expectations match (95 positive, 52 negative, 5 semantic fixtures pass schema gate); zero mismatches.
 - Separate semantic-rule execution and migration tests remain pending.
+
+### 1.2.22 — managed SDK identity and query semantics
+- Разделены persistent EntityId (UUID) и generation-checked runtime Entity handle.
+- Уточнены typed disposable EntityQuery semantics, component access behavior and IAnimationService/Controller separation.
+
+### 1.2.21 — managed game SDK proposal and owner decision
+- Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
+- Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
 
 ### 1.2.38 — Managed Game SDK stack-only query/context types
 - Added Draft ref-struct shapes for EntityQuery snapshots/enumerators, SystemPhase, SystemContext and EntityCommandBuffer.
