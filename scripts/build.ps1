@@ -8,7 +8,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-$repositoryRoot = Split-Path -Parent $PSScriptRoot
+$repositoryRoot = (Resolve-Path -LiteralPath (Split-Path -Parent $PSScriptRoot)).Path
 
 <#
 .SYNOPSIS
@@ -45,11 +45,34 @@ function Clear-GeneratedBuildOutput {
 
     foreach ($path in $generatedPaths) {
         $fullPath = [System.IO.Path]::GetFullPath($path)
-        if (-not $fullPath.StartsWith($repositoryRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $relativePath = [System.IO.Path]::GetRelativePath($repositoryRoot, $fullPath)
+        if ([System.IO.Path]::IsPathRooted($relativePath) -or
+            $relativePath -eq "." -or
+            $relativePath -eq ".." -or
+            $relativePath.StartsWith(".." + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
             throw "Refusing to clean a path outside the repository: $fullPath"
         }
 
-        if (Test-Path $fullPath) {
+        $currentPath = $repositoryRoot
+        foreach ($segment in $relativePath.Split([System.IO.Path]::DirectorySeparatorChar)) {
+            $currentPath = Join-Path $currentPath $segment
+            if (Test-Path -LiteralPath $currentPath) {
+                $item = Get-Item -LiteralPath $currentPath -Force
+                if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    throw "Refusing to clean through a symbolic link or junction: $currentPath"
+                }
+            }
+        }
+
+        if (Test-Path -LiteralPath $fullPath) {
+            $resolvedPath = (Resolve-Path -LiteralPath $fullPath).Path
+            if (-not $resolvedPath.StartsWith(
+                $repositoryRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar,
+                [System.StringComparison]::OrdinalIgnoreCase
+            )) {
+                throw "Refusing to clean a resolved path outside the repository: $resolvedPath"
+            }
+
             Remove-Item -LiteralPath $fullPath -Recurse -Force
             Write-Host "Removed generated output: $fullPath"
         }
