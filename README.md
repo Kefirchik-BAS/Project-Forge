@@ -27,7 +27,7 @@
 - [Текущий статус проекта](docs/PROJECT-STATUS.md)
 - [Статус и каталог документации](docs/README.md)
 - [Спецификация модульной системы](docs/Architecture/Module-System-Specification.md)
-- [Реестр 21 модуля и их зависимостей](docs/Architecture/Module-Registry-and-Contract-Matrix.md)
+- [Реестр 22 модулей и их зависимостей](docs/Architecture/Module-Registry-and-Contract-Matrix.md)
 - [Машиночитаемый реестр модулей](docs/Architecture/module-registry.json)
 - [Стандарт разработки и комментариев функций](docs/Development/Development-Workflow-and-Code-Documentation-Standard.md)
 - [Отчёт перекрёстного аудита](docs/Architecture/Documentation-Audit-Report.md)
