@@ -1,6 +1,6 @@
 # Changelog
 
-Все заметные изменения Project Forge фиксируются здесь. Формат ориентирован на Keep a Changelog; версии продукта пока не объявляются, поскольку реализация ещё не началась.
+Все заметные изменения Project Forge фиксируются здесь. Формат ориентирован на Keep a Changelog; версия продукта будет объявлена после появления первого полноценного проверенного вертикального среза.
 
 ## [Unreleased] — 2026-12-21
 
@@ -254,3 +254,10 @@
 - Build manifest records CMake 3.31.6 and .NET SDK 10.0.405, source commit `780118419a213656da676e0b3f6ce437a35d7129`, and SHA-256 for both smoke artifacts.
 - Downloaded CI artifact was independently checked against the manifest; both file hashes and sizes matched.
 - This verifies build infrastructure only. No engine feature or local Windows 11 owner-machine build is claimed.
+
+
+### M1 verification — Windows CI run #47
+- Added a maintained offline Draft 2020-12 schema and semantic validator, nine semantic-negative fixtures and four dependency-free unit tests.
+- Hash-locked CI validation packages and recorded PyPI provenance/license/hash review.
+- Windows CI passed: 10 schemas, 101 offline references, 156 fixtures (95 schema-pass, 52 schema-fail, 9 semantic-negative), 22 modules, 4 unit tests, native C++20 build/CTest and managed .NET 10 build/self-test.
+- Independently verified the uploaded artifact ZIP and both per-file SHA-256 hashes. The build remains infrastructure-only; engine runtime implementation is not claimed.
