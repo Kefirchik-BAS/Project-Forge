@@ -96,3 +96,12 @@ No confirmation for harmless navigation and read-only analysis. Confirmation for
 - progress tasks cancellable;
 - errors link to source resource;
 - UI scale and language setting persist.
+
+## 11. Interaction performance and verification
+
+- Editor interactions that do not require Engine Host response should complete locally without IPC.
+- Long-running operations show phase, progress, cancellation availability and final diagnostics.
+- The UI must remain responsive during import, analysis, build and AI tasks.
+- Accessibility checks cover keyboard-only navigation, focus visibility, scaling and screen-reader labels for primary workflows.
+- UX tests include first project creation, scene editing, asset import, error recovery, undo/redo and build/export.
+- Performance is measured for startup, workspace restore, project search, inspector refresh and large-scene selection; exact budgets are fixed by reference hardware tests.
