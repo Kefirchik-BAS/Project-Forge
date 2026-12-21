@@ -23,6 +23,9 @@
 | AUD-009 | JSON number не может без потери точности представлять весь uint64 sequence range | Закрыто: IPC sequence передаётся десятичной строкой; диапазон проверяется receiver-side |
 | AUD-010 | AI permission level назывался Modify в TDD и Apply в tool protocol | Закрыто: единое имя уровня — Apply |
 | AUD-011 | Базовая In-Game UI подсистема не имела roadmap milestone | Закрыто: добавлена в M9; это отдельный runtime UI, не Avalonia Editor UI |
+| AUD-012 | Platform implementation и Core могли образовать циклическую compile-time зависимость через diagnostics/jobs | Закрыто на уровне контракта: Core зависит от Platform.Contracts; Platform.Host реализует contracts и зависит от Core; contracts не зависят от Core |
+| AUD-013 | Asset Pipeline и Resource Management могли образовать обратную зависимость | Закрыто: Asset Pipeline публикует imported assets в Resource Manager; Resource Manager не зависит от import pipeline |
+| AUD-014 | В отдельных module specs lifecycle, ownership, performance или test contracts были неявными | Закрыто на уровне документации: добавлены явные contract addenda; физические assembly boundaries и измеримые budgets остаются validation tasks |
 
 ## 3. Дополнения к спецификациям
 
@@ -77,3 +80,4 @@
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
 - Закрыть продуктовые owner decisions OD-001/OD-002 до публичного релиза.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
+- Проверить автоматическим dependency graph validator отсутствие циклов после появления machine-readable module manifest.
