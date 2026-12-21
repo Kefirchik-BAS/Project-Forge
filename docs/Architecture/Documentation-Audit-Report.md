@@ -148,6 +148,10 @@
 
 The Native ABI overview used shorthand signatures that no longer reflected the exact Function Catalog for diagnostic UUID output, world update result, asynchronous scene operation IDs, nullable entity UUID input and component buffer sizing. Updated the overview to match the ABI 1.0 catalog and explicitly designated the catalog as the proposed exact-signature inventory. No native header or implementation was generated; ABI layout and runtime tests remain pending.
 
+### AUD-047 — schema graph and fixture manifest integrity recheck
+
+A fresh read-only pass over all 9 published schema files confirmed valid JSON parsing, 9 unique $id values and 66 resolvable local/relative $ref targets. The fixture manifest contains 88 unique fixture IDs (63 schema-pass, 20 schema-fail, 5 semantic-fail expectations); every referenced schema path and schema_ref fragment resolves. This is a structural/reference integrity check only. Authoritative Draft 2020-12 validation, format assertion behavior and execution of all fixtures remain Not Run.
+
 ### AUD-045 — IPC schema inventory documentation lag
 
 The IPC Protocol Specification still described common per-message payload schemas as future work even though ipc-message-payloads.schema.json had already been published. Corrected section 12 to enumerate the 19 common payload definitions, 31 command-specific argument definitions and 9 shared primitive definitions. Explicitly retained command-specific result schemas as an open item: the generic response schema validates status/shape but does not yet constrain each command's result object. This is a documentation reconciliation; authoritative Draft 2020-12 validation remains Not Run.
