@@ -128,9 +128,14 @@ Both decisions were explicitly received on 21 December 2026. M1 implementation i
 
 ## 9. Owner approval record
 
-**Documentation baseline: APPROVED — 21 December 2026.** The project owner explicitly approved TDD 1.2 and its supporting specifications as the basis for further Project Forge development. This approval does not authorize code implementation. M1 remains blocked pending a separate explicit owner authorization.
+**Documentation baseline: APPROVED — 21 December 2026 (OD-009).** The project owner approved TDD 1.2 and its supporting specifications. The separate implementation authorization was subsequently granted under OD-010 on the same date; M1 is authorized and underway.
 
 
 ## 10. Implementation authorization record
 
 **M1 implementation: AUTHORIZED — 21 December 2026 (OD-010).** Work has begun on branch `implementation/m1-build-infrastructure`. The first slice establishes build automation and toolchain smoke tests only; it does not claim that engine modules are implemented or verified.
+
+
+## 11. Post-approval M1 evidence
+
+Windows CI run #47 passed on 21 December 2026. It validated 10 Draft 2020-12 schemas, 101 offline references, 156 fixtures (95 schema-pass, 52 schema-fail, 9 semantic-negative), all nine named semantic rejections, four validator unit tests, the 22-module registry, native C++20 build/CTest and managed .NET 10 build/self-test. The uploaded build manifest and artifact hashes were independently checked. This evidence verifies M1 infrastructure only; no Engine Core, Editor, Engine Host or playable game functionality is claimed.
