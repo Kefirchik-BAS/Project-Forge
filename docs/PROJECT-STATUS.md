@@ -46,11 +46,14 @@
 **Текущий workstream: DOC-02 — Module system and engineering governance.**
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
+- [x] Создать реестр модулей и матрицу контрактов.
+- [x] Добавить отдельные Platform, Resource Management, Animation и Serialization specifications.
 - [x] Определить направление зависимостей и запрет циклов.
 - [x] Описать module lifecycle, ownership, failure isolation и versioning.
 - [x] Установить обязательное документирование каждой функции.
 - [x] Установить Definition of Done и требования к work log.
 - [ ] Проверить соответствие каждой module specification общему паспорту модуля.
+- [ ] Добавить module passport metadata для каждого модуля и зафиксировать обязательные/опциональные зависимости.
 - [ ] Проверить согласованность терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Проверить все JSON Schema специализированным Draft 2020-12 validator с positive/negative fixtures.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
@@ -107,6 +110,8 @@
 
 ### 2026-12-21 — DOC-02
 - Добавлена спецификация модульной системы.
+- Добавлен реестр модулей и матрица архитектурных зависимостей.
+- Добавлены отдельные Platform, Resource Management, Animation и Serialization specifications.
 - Добавлен стандарт разработки, комментариев функций и Definition of Done.
 - Создан единый status tracker.
 - Код движка не создавался.
