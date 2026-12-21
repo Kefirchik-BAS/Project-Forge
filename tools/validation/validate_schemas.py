@@ -393,7 +393,7 @@ def validate_instance(instance: object, schema: dict, registry: Registry) -> lis
     )
     return sorted(
         validator.iter_errors(instance),
-        key=lambda error: (list(error.absolute_path), error.message),
+        key=lambda error: (tuple(str(part) for part in error.absolute_path), error.message),
     )
 
 
@@ -444,9 +444,17 @@ def validate_repository(root: Path) -> dict:
         schema_ref = fixture.get("schema_ref")
         if schema_ref is not None:
             try:
-                target_schema = registry.resolver(base_uri=schema["$id"]).lookup(schema_ref).contents
+                registry.resolver(base_uri=schema["$id"]).lookup(schema_ref)
             except Exception as error:
                 raise ValidationFailure(f"{fixture_id}: unresolved schema_ref '{schema_ref}': {error}") from error
+            # Keep the original schema resource as the reference base. Validating the
+            # resolved fragment as a standalone schema would incorrectly rebase local
+            # references such as #/$defs/... to the fragment instead of the document root.
+            target_schema = {
+                "$schema": schema["$schema"],
+                "$id": schema["$id"],
+                "$ref": schema_ref,
+            }
 
         instance = fixture.get("instance")
         schema_errors = validate_instance(instance, target_schema, registry)
@@ -529,7 +537,7 @@ def main() -> int:
     arguments = parser.parse_args()
     try:
         result = validate_repository(arguments.root.resolve())
-    except (ValidationFailure, OSError, ValueError) as error:
+    except Exception as error:
         print(f"VALIDATION FAILED: {error}", file=sys.stderr)
         return 1
 
