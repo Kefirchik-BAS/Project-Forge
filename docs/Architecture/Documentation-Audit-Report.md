@@ -1,0 +1,68 @@
+# Documentation Audit Report — TDD 1.2 baseline
+
+**Статус:** In progress  
+**Проверка:** Cross-document consistency review  
+**Код:** не создавался; реализация не запускалась.
+
+## 1. Вывод
+
+Первый комплект спецификаций задаёт пригодное архитектурное направление, но до статуса implementation-ready ему не хватало нескольких контрактов и согласования терминов. Ни один пункт ниже не означает, что соответствующая функция уже реализована.
+
+## 2. Обнаруженные несогласованности и исправления
+
+| ID | Проблема | Исправление / статус |
+|---|---|---|
+| AUD-001 | TDD описывает audio, input и in-game UI, но не было отдельных модульных спецификаций | Добавлены Audio, Input и In-Game UI specifications |
+| AUD-002 | Не была единообразно зафиксирована система координат между Renderer, Physics и Import Pipeline | Добавлена единая coordinate convention; требуется fixture test на этапе реализации |
+| AUD-003 | IPC envelope использовал разные имена полей и не везде совпадали с TDD | Требуется унифицировать на snake_case и определить out-of-band transfer contract |
+| AUD-004 | ECS storage strategy описана как открытая альтернатива, хотя решение о собственной ECS уже принято | Сохраняется собственная ECS; storage layout остаётся внутренним выбором, который фиксируется до оптимизации на основании прототипных benchmark |
+| AUD-005 | TDD roadmap размещал runtime/editor после нескольких engine subsystems, но спецификации подразумевали интеграцию viewport раньше | Roadmap остаётся последовательностью вертикальных зависимостей; отдельное preview window допустимо до полноценного embedding |
+| AUD-006 | ADR-0008/0010/0011/0012 имели статус Proposed baseline, тогда как TDD и module specs использовали их как baseline | Статусы нужно привести к “Accepted baseline — implementation validation pending”, не выдавая это за подтверждение интеграционной сборки |
+| AUD-007 | Windows 10 22H2 указан как минимальная конфигурация без оговорки о завершении поддержки ОС | Уточнить статус Windows 10 как legacy compatibility; официальный поддерживаемый профиль должен использовать поддерживаемую Microsoft версию Windows |
+| AUD-008 | В спецификации Physics не было согласованной общей системы координат | Закрыто документом Coordinate System; adapter conformance tests обязательны |
+
+## 3. Подтверждённые upstream сведения
+
+На дату аудита:
+- .NET 10 — активная LTS-линия; .NET 11 — активная STS-линия. Для продукта выбрана LTS-линия .NET 10 как baseline, patch обновляется по поддерживаемому каналу.
+- Avalonia 12 рекомендует .NET 10; Windows 10 22H2 обозначена в Avalonia platform matrix как Tier 2, Windows 11 — Tier 1.
+- Windows 10 Home/Pro завершила обычную поддержку 14 октября 2025 года. Поэтому техническая совместимость не означает, что Windows 10 остаётся рекомендуемой безопасной ОС.
+- Upstream Box2D release page показывает v3.2.0 как latest stable release на момент проверки.
+- Upstream Jolt release page показывает v5.7.0 как latest release на момент проверки.
+- bgfx заявляет D3D11/D3D12/Vulkan/Metal/OpenGL/WebGL2 и Wasm/Emscripten support; это не подтверждает готовность Forge web export.
+
+Источники:
+- https://dotnet.microsoft.com/en-us/platform/support/policy
+- https://docs.avaloniaui.net/docs/avalonia12-breaking-changes
+- https://docs.avaloniaui.net/docs/supported-platforms
+- https://learn.microsoft.com/en-us/lifecycle/products/windows-10-home-and-pro
+- https://github.com/erincatto/box2d/releases
+- https://github.com/jrouwe/JoltPhysics/releases
+- https://github.com/bkaradzic/bgfx
+
+## 4. Вопросы, которые нельзя честно закрыть только документацией
+
+1. Native/Managed hostfxr lifecycle, callback lifetime and memory ownership — minimal native/managed spike required.
+2. Avalonia native viewport embedding — Windows spike with resize, DPI, focus and input capture.
+3. bgfx initialization, shaderc revision and shader profiles — clean build spike.
+4. Box2D task scheduling integration with Forge Job System — adapter test.
+5. Jolt allocator/thread pool integration — adapter test.
+6. C# Hot Reload/unload — runtime experiment; not a first-slice blocker.
+7. Plugin OS sandbox guarantees — platform-specific security validation.
+8. Web export — separate proof of concept after desktop vertical slice.
+
+## 5. Правила закрытия
+
+- A design question can be marked Closed only when its contract is explicit and consistent.
+- A prototype-dependent question is marked Validation Required until a test artifact exists.
+- A product decision is marked Owner Decision and is not silently inferred.
+- No code implementation begins until the complete documentation package is reviewed and approved by the project owner.
+
+## 6. Следующий аудитный проход
+
+- Verify all module specs have matching TDD scope and milestone ownership.
+- Add machine-readable schemas for project, scene, prefab and graph formats.
+- Complete ABI and IPC envelope field definitions.
+- Define error code registry and version compatibility rules.
+- Add dependency/license inventory template and threat-model matrix.
+- Perform final terminology and roadmap consistency pass.
