@@ -44,7 +44,9 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: DOC-02 — Module system and engineering governance.**
+**Текущий workstream: DOC-03 — Cross-document consistency and contract hardening.**
+
+DOC-02 (Module system and engineering governance) завершил основной baseline: модульные границы, реестр, зависимости, process modes и правила документации функций зафиксированы. Дальше проверяется их согласованность со всеми остальными спецификациями.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
@@ -58,8 +60,8 @@
 - [x] Описать module lifecycle, ownership, failure isolation и versioning.
 - [x] Установить обязательное документирование каждой функции.
 - [x] Установить Definition of Done и требования к work log.
-- [ ] Проверить соответствие каждой module specification общему паспорту модуля.
-- [ ] Добавить module passport metadata для каждого модуля и зафиксировать обязательные/опциональные зависимости.
+- [x] Проверить наличие явных контрактов purpose, dependencies, ownership, lifecycle, errors, performance, tests and acceptance в module specifications; cross-cutting UX/Security documents проверяются по их собственным критериям.
+- [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
 - [ ] Проверить согласованность терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Проверить все JSON Schema специализированным Draft 2020-12 validator с positive/negative fixtures.
