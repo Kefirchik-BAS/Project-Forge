@@ -111,3 +111,22 @@ A plugin declares all SDK and plugin dependencies in its manifest. Dependencies 
 Host limits CPU time, memory, message rate, payload size, concurrent operations and startup time. Quotas are configurable by trust policy and must be enforced by the host, not trusted to plugin self-reporting. Exceeding a quota produces a stable diagnostic and may terminate the plugin process.
 
 Acceptance extension: dependency-conflict, quota-exhaustion, hung-plugin, crash-restart and unauthorized-capability tests.
+
+
+## 12. Error model and recovery
+
+Stable host diagnostic categories:
+- `plugin.manifest_invalid`;
+- `plugin.signature_invalid`;
+- `plugin.hash_mismatch`;
+- `plugin.dependency_conflict`;
+- `plugin.permission_denied`;
+- `plugin.protocol_mismatch`;
+- `plugin.handshake_failed`;
+- `plugin.timeout`;
+- `plugin.quota_exceeded`;
+- `plugin.process_crashed`;
+- `plugin.operation_failed`;
+- `plugin.incompatible_sdk`.
+
+Every failure includes plugin ID, operation/session ID, diagnostic ID, retryability and a safe next action. Invalid packages fail before installation; permission failures are denied host-side; timeout/quota violations may terminate the plugin process; process crashes transition the plugin session to Failed and revoke its capabilities. Restart is a new session with a new endpoint and fresh permission check. The host never retries non-idempotent plugin operations without an operation-status query.
