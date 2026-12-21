@@ -70,7 +70,7 @@ Assembly имеет manifest с:
 - OnDisable;
 - OnDestroy.
 
-Точный порядок, поведение при disable/enable и ошибки callback должны быть одинаковы в Editor Preview и standalone runtime.
+Порядок callbacks одинаков в Editor Preview и standalone runtime: OnCreate вызывается один раз после привязки; OnEnable — при включении; OnStart — один раз перед первым enabled update; OnUpdate/OnFixedUpdate выполняются в своих фазах; OnDisable вызывается при выключении; OnDestroy — один раз перед уничтожением. Повторное enable/disable не повторяет OnCreate/OnStart. При уничтожении включённого поведения сначала вызывается OnDisable, затем OnDestroy. Исключение в callback фиксируется и изолируется согласно разделу 7.
 
 Скрипты не должны создавать скрытые глобальные зависимости от порядка загрузки. Entity references проверяются на validity перед использованием.
 
@@ -115,7 +115,7 @@ Hot Reload не является обязательным условием пе�
 - Сохранение binary/source compatibility в рамках SDK major.
 - API analyzer предупреждает об устаревших и опасных вызовах.
 
-Начальные интерфейсы: IEngine, IWorld, Entity handle, IComponent, ISceneService, IAssetService, IInput, IPhysicsWorld2D, IPhysicsWorld3D, IAnimationService, IAnimationController, IAudioService. Предлагаемый Entity/Behaviour facade и C# signatures описаны в [Managed Game SDK Specification](../API/Managed-Game-SDK-Specification.md); это Draft proposal до owner review.
+Начальные интерфейсы: IEngine, IWorld, Entity handle, IComponent, GameBehaviour, ISceneService, IAssetService, IInput, IPhysicsWorld2D, IPhysicsWorld3D, IAnimationService, IAnimationController, IAudioService. Entity/Behaviour — утверждённый основной стиль API; advanced ECS API предоставляется отдельно. Сигнатуры описаны в [Managed Game SDK Specification](../API/Managed-Game-SDK-Specification.md) и остаются Draft до технического review и contract tests.
 
 ## 11. Security
 
@@ -124,6 +124,7 @@ Hot Reload не является обязательным условием пе�
 ## 12. Acceptance tests
 
 - Engine Host поднимает .NET runtime и проходит handshake.
+- Callback order (including disable/destroy) is identical in Editor Preview and standalone runtime.
 - Managed assembly загружается и вызывает lifecycle callbacks.
 - Ошибка скрипта отображается в Editor с entity и stack trace.
 - Невалидный handle не приводит к crash.
