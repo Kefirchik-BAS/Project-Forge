@@ -211,4 +211,4 @@
 
 ### DOC-29 — repository documentation link integrity
 - Scanned all 47 docs Markdown files plus root README and CHANGELOG for relative Markdown links against the repository tree.
-- All 49 documents scanned; zero broken relative file links. External URLs and anchors were not network-verified. Audit AUD-072 recorded.
+- All 49 documents scanned; 39 relative file links checked; zero broken relative file links. External URLs and anchors were not network-verified. Audit AUD-072 recorded.
