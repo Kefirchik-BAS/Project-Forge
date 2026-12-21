@@ -173,3 +173,13 @@ The first M2 code slice currently implements:
 - monotonic time injection through Platform.Contracts.
 
 Windows CI run #224 passed Core and Platform CTest suites. Job scheduling, Event Bus, allocator suite, transaction journal, crash recovery and C ABI remain unimplemented.
+
+
+### Event Bus — initial implementation contract
+
+- Event types provide a stable EventTraits type name and non-zero schema version.
+- Synchronous callbacks are serialized per EventBus. Reentrant synchronous dispatch on the same bus is rejected.
+- Subscription tokens are move-only RAII handles. Reset removes the handler from future subscriber snapshots; a callback already copied into an in-flight snapshot may complete.
+- Noncritical callback exceptions are logged and do not stop remaining handlers. Critical callback exceptions are logged, remaining handlers still run, and the publish/drain result reports the first critical failure.
+- Deferred delivery uses a bounded FIFO queue (default capacity 1024). Drain callers are serialized so concurrently draining threads cannot reorder queued events. Queue overflow returns QueueFull.
+- EventBus requires the injected Logger to outlive the bus. Cross-process event serialization and persistent event replay are not part of this initial implementation.
