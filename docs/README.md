@@ -13,7 +13,9 @@
 | Development Workflow Standard | Draft 1.0 | Комментарии функций, Definition of Done, work log и правила изменений |
 | Project Status | Active | Готовое, текущая работа, планы, блокеры и история работ |
 | Native ABI Specification | Draft 1.0 | C ABI types, handles, errors, ownership and thread affinity |
+| Native ABI Function Catalog | Draft 0.1.0 | Proposed exact C declarations, result codes, struct layouts and lifetime semantics |
 | IPC Protocol Specification | Draft 1.0 | Handshake, envelopes, errors, cancellation and binary transfer |
+| IPC Message Catalog | Draft 0.1.0 | Canonical session/request/operation/transfer messages and command namespace |
 | Native Core Specification | Draft 1.0 | Жизненный цикл, память, потоки, события, C ABI |
 | Engine Host Specification | Draft 0.1.0 | Process lifecycle, module composition, IPC sessions, runtime modes and recovery |
 | Platform Specification | Draft 1.0 | OS abstraction, filesystem, window/surface and capabilities |
