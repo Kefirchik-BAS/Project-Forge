@@ -9,6 +9,11 @@ namespace forge::core
 /// @brief Initializes Core services and rolls back partial initialization on failure.
 Result EngineCore::Initialize(const EngineConfig& config)
 {
+    if (config.project_root.empty())
+    {
+        return Result::InvalidArgument;
+    }
+
     {
         std::scoped_lock lock{mutex_};
         if (state_ != EngineState::Uninitialized)
@@ -28,7 +33,14 @@ Result EngineCore::Initialize(const EngineConfig& config)
             jobs_ = std::move(jobs);
             state_ = EngineState::Ready;
         }
-        logger_.Write(LogLevel::Info, "Core.Lifecycle", "Engine Core initialized.");
+        try
+        {
+            logger_.Write(LogLevel::Info, "Core.Lifecycle", "Engine Core initialized.");
+        }
+        catch (...)
+        {
+            // Logging failure must not invalidate an otherwise initialized engine session.
+        }
         return Result::Ok;
     }
     catch (const std::bad_alloc&)
@@ -70,7 +82,14 @@ Result EngineCore::Shutdown()
         jobs->Shutdown();
     }
 
-    logger_.Write(LogLevel::Info, "Core.Lifecycle", "Engine Core shut down.");
+    try
+    {
+        logger_.Write(LogLevel::Info, "Core.Lifecycle", "Engine Core shut down.");
+    }
+    catch (...)
+    {
+        // Shutdown must complete even when the diagnostic buffer cannot allocate.
+    }
     {
         std::scoped_lock lock{mutex_};
         jobs_.reset();
