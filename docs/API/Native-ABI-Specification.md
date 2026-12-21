@@ -90,6 +90,8 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - FORGE_OUT_OF_MEMORY;
 - FORGE_IO_ERROR;
 - FORGE_BACKEND_ERROR;
+- FORGE_RESOURCE_EXHAUSTED;
+- FORGE_CONFLICT;
 - FORGE_INTERNAL_ERROR.
 
 Числовые значения назначаются один раз в отдельном generated header и никогда не переиспользуются. Текст ошибки не является машинным контрактом.
@@ -101,7 +103,7 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - Forge_GetLastError(buffer, capacity, out_required_bytes)
 - Forge_GetDiagnosticId(out_id)
 
-`Forge_GetLastError` and `Forge_GetDiagnosticId` read the calling thread's last-error context for its current/most recent Forge ABI session. The context is thread-local, is not owned by an Engine handle, and remains queryable after shutdown; it is replaced by the next ABI error on that thread. `Forge_GetApiVersion` is process-independent. These three read-only functions are the only ABI calls permitted after Engine shutdown.
+`Forge_GetLastError` and `Forge_GetDiagnosticId` read the calling thread's last-error context for its current/most recent Forge ABI session. The context is thread-local, is not owned by an Engine handle, and remains queryable after shutdown; it is replaced by the next ABI error on that thread. `Forge_GetApiVersion` is process-independent. These three read-only functions and repeated `Forge_Shutdown` for the same session are the only ABI calls permitted after Engine shutdown.
 
 ### Engine lifecycle
 - Forge_Initialize(config, out_engine)
@@ -136,9 +138,11 @@ Component data crosses ABI as versioned serialized payload, not a pointer to nat
 
 ### Resource and shutdown
 - Forge_ReleaseBuffer(engine, buffer_token)
+- Forge_GetOperationInfo(engine, operation_id, out_info)
 - Forge_CancelOperation(engine, ForgeOperationId operation_id)
+- Forge_GetDiagnosticReport(engine, diagnostic_id, out_utf8_json_buffer)
 
-Exact signatures and numeric enums are frozen in the public header before the first ABI release.
+Exact proposed declarations, numeric values, struct layouts and lifetime semantics are listed in [Native ABI Function Catalog](Native-ABI-Function-Catalog.md). The catalog remains Draft until cross-document review and TDD approval.
 
 ## 7. Buffer ownership
 
