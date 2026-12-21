@@ -250,3 +250,10 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Compared Native ABI Function Catalog with Native ABI overview: all 24 exported function names are represented in both documents.
 - Compared IPC command namespace, policy matrix and argument schema mapping: all 31 commands have a policy row and a mapped argument definition; all 19 common payload definitions are present.
 - This is a static inventory consistency check, not compilation or runtime contract testing.
+
+
+### 2026-12-21 — DOC-05 (specification path coverage and IPC result schemas)
+- Re-read the current recursive repository tree and module registry: 22 module entries, 21 unique specification paths, zero missing specification files. Platform Contracts and Platform Host intentionally share one Platform specification.
+- Added `ipc-command-results.schema.json` with 31 command-specific final-result definitions and mapped every baseline IPC command in the catalog.
+- Defined how asynchronous operations retain the originating command ID for terminal-result validation; accepted responses remain distinct from final results.
+- Audit AUD-049 recorded. This is static documentation/schema inventory work only; authoritative JSON Schema validation, new result fixtures, IPC runtime checks and protocol freeze remain pending.
