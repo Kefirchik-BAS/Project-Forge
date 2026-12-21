@@ -1071,6 +1071,9 @@ A milestone is complete only when all apply:
 
 ## 29. История изменений
 
+### 1.2.4 — owner decision register
+- Добавлен реестр продуктовых решений, которые нельзя молча принимать за владельца проекта.
+
 ### 1.2.3 — product workflow alignment
 - Унифицирован уровень применения AI изменений: Apply.
 - В roadmap добавлен отдельный milestone базового In-Game UI.
