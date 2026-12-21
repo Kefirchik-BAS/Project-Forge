@@ -40,6 +40,8 @@ Optional `deadline_utc`, `cancellation_id` and `trace_id` are metadata, not capa
 | `session.shutdown` | supervisor → child | reason, deadline_utc, graceful | Request bounded shutdown |
 | `session.shutdown_ack` | child → supervisor | accepted, final_state | Confirm shutdown handling |
 
+The hello `client_id`/`client_instance_id` pair must exactly match the envelope `sender_id`; hello_ack `server_id`/`server_instance_id` must match the server's envelope principal. The receiver also verifies that principal against the trusted launch descriptor and OS peer identity.
+
 Payload field definitions above are logical requirements. Exact JSON Schemas, length limits and enum values are frozen before the first IPC protocol release. Unknown command/event payload fields are rejected unless the message schema explicitly permits extension data.
 
 ## 4. Request/response semantics
