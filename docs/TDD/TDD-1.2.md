@@ -186,6 +186,7 @@ Dependency mode rules:
 **Build Worker**
 - запускает только toolchain binaries из verified manifest и hash-bound artifacts текущего build/test job;
 - запрашивает asset cook у Asset Worker по IPC до упаковки, не вызывая importer internals напрямую;
+- для headless runtime validation запрашивает Engine Host session; запуск verified Engine Host executable разрешается только отдельным ProcessGrantId от Editor-side Build Supervisor;
 - использует argv, bounded environment/output/resources, timeout and process-tree cancellation;
 - не принимает arbitrary shell commands or executable paths.
 
