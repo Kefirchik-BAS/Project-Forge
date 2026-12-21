@@ -32,12 +32,13 @@ Semantic validation must be deterministic, side-effect-free, cancellable at safe
 | SEM-MOD-004 | Module registry / Module System | Specification path is repository-relative, canonical, contained under the repository root and resolves to an existing expected specification file. Absolute paths, traversal and missing files are rejected. | Reject registry load; do not open or follow a path outside the trusted repository root. |
 | SEM-MOD-005 | Module registry / Module System | Dependency graph is acyclic. Report a concrete cycle path; do not silently drop an edge. | Reject registry activation/build graph creation. |
 | SEM-MOD-006 | Module registry / Module System | Registry module IDs and dependency references remain stable identities; display names and file paths are not used as substitutes for IDs. | Reject invalid identity/reference mapping. |
+| SEM-DEP-001 | Third-party dependency manifest / Build and Supply Chain | Package IDs are canonical and unique; every dependency resolves exactly once; the package graph is acyclic; origins use HTTPS; license and patch paths are safe and exist. | Reject the manifest; no unresolved, cyclic or unreviewed package may enter a build.
 
 Rule IDs are stable contract identifiers. Diagnostic codes may be more specific but must retain a machine-readable rule ID so tests and editor UI can group failures consistently.
 
 ## 3. Fixture mapping
 
-The current tests/Contract/SchemaFixtures/fixtures.json contains nine semantic-negative fixtures, one for each stable rule ID:
+The current tests/Contract/SchemaFixtures/fixtures.json contains eleven semantic-negative fixtures covering all ten stable rule IDs:
 
 | Fixture ID | Required rule | Schema-stage expectation | Semantic-stage expectation |
 |---|---|---|---|
@@ -50,12 +51,14 @@ The current tests/Contract/SchemaFixtures/fixtures.json contains nine semantic-n
 | module-registry.semantic.unsafe-specification-path | SEM-MOD-004 | Accept | Reject |
 | module-registry.semantic.cycle | SEM-MOD-005 | Accept | Reject |
 | module-registry.semantic.display-name-used-as-identity | SEM-MOD-006 | Accept | Reject |
+| third-party-manifest.semantic.missing-dependency | SEM-DEP-001 | Accept | Reject |
+| third-party-manifest.semantic.dependency-cycle | SEM-DEP-001 | Accept | Reject |
 
-The existing five fixtures do not yet cover every rule. Add explicit positive and negative semantic fixtures for SEM-GRAPH-002, SEM-MOD-003 and SEM-MOD-004 before claiming complete semantic-rule fixture coverage. SEM-MOD-006 should be tested as part of identity/reference consistency cases.
+All ten rule IDs have at least one named semantic-negative fixture. SEM-DEP-001 has separate missing-target and dependency-cycle cases. Positive boundary tests are also required; the current authoritative module registry and empty third-party manifest are validated as passing documents.
 
 ## 4. Registry validation algorithm contract
 
-A maintained registry validator must:
+A maintained module registry validator must:
 
 1. Build an index keyed only by canonical module_id; detect duplicates before resolving dependencies.
 2. Validate every dependency target against that index.
@@ -66,7 +69,19 @@ A maintained registry validator must:
 
 The validator must not infer process identity from the broad execution_boundary field alone. process_role is authoritative for distinguishing Engine Host, Editor, Build Worker, Asset Worker, AI Worker and Plugin Host.
 
-## 5. IPC and graph validation details
+## 5. Third-party dependency manifest validation
+
+The maintained validator applies SEM-DEP-001 to third_party/manifest.json:
+
+1. Index package_id values and reject duplicates or non-canonical IDs.
+2. Require every transitive dependency to resolve exactly once; reject self-dependencies.
+3. Detect dependency cycles and report a concrete path.
+4. Require HTTPS origins and existing repository-contained license/local-patch paths.
+5. Require a schema-valid version/source record, retrieval timestamp, archive SHA-256, license expression, platform/build metadata and review reference.
+
+The manifest is currently empty. Candidate engine libraries remain in Dependency-Inventory.md and are not considered accepted or integrated. The validator does not determine whether a license interpretation is legally correct or whether a source archive is malware-free; those remain explicit human supply-chain review gates.
+
+## 6. IPC and graph validation details
 
 - IPC sequence is never converted through IEEE-754 floating point. Parse bounded ASCII decimal digits into an integer type capable of exact uint64 range checking; reject overflow, sign characters, whitespace and non-decimal forms.
 - Graph references resolve against the current graph snapshot, not global names or another graph's node table.
@@ -81,7 +96,7 @@ The validator must not infer process identity from the broad execution_boundary 
 - Diagnostics must avoid logging secret values or dumping untrusted document contents.
 - Validation work is bounded by documented size/depth/collection limits and reports resource-limit failures distinctly from semantic violations.
 
-## 7. Required test coverage before stable release
+## 8. Required test coverage before stable release
 
 - Positive and negative fixtures for every rule ID.
 - Duplicate, missing and malformed references at boundary sizes.
@@ -94,4 +109,4 @@ The validator must not infer process identity from the broad execution_boundary 
 - Cancellation, timeout, malformed input, size limits and no-partial-activation behavior.
 - Deterministic diagnostic codes and stable rule IDs.
 
-**Current evidence boundary (21 December 2026):** the maintained validator at tools/validation/validate_schemas.py runs in Windows CI with network reference resolution disabled. Run #47 passed: 10 schemas, 101 offline $refs, 156 fixtures (95 schema-pass, 52 schema-fail, 9 semantic-negative) and the 22-module authoritative registry; all nine semantic-negative fixtures were rejected by their named rule. Four dependency-free Python unit tests passed. This is repository/CI validation, not yet Engine Host runtime enforcement, IPC dispatch validation, migration execution or a complete release security proof. SEM-MOD-006 currently detects dependency references that substitute a provider display name or specification path for a stable module_id; cross-version identity continuity still requires future registry migration/compatibility tests.
+**Current evidence boundary:** the maintained validator at tools/validation/validate_schemas.py runs in Windows CI with network reference resolution disabled. The latest passing CI evidence is recorded in M1-Build-Infrastructure-Implementation.md. The validator now covers 11 schemas, 160 fixtures, all ten semantic rule IDs, the 22-module registry and the empty third-party manifest. Engine Host/runtime enforcement, IPC dispatch validation, migration execution, cross-version identity continuity and complete release security proof remain future gates. SEM-MOD-006 currently detects dependency references that substitute a provider display name or specification path for a stable module_id.
