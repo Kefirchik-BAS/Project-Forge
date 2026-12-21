@@ -56,6 +56,7 @@
 - [Каталог AI-инструментов и уровней доступа](AI/AI-Tool-Catalog.md)
 - [Спецификация Editor Module](Modules/Editor-Specification.md)
 - [Спецификация Engine Host Module](Modules/Engine-Host-Specification.md)
+- [Каталог функций Native ABI](API/Native-ABI-Function-Catalog.md)
 
 ## Что означает Draft
 
