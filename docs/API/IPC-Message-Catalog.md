@@ -172,4 +172,4 @@ The following command names define the initial routing taxonomy. They are identi
 - Define negotiated limits and default per-message quotas for production profiles.
 - Generate fixtures for every command-specific argument/result schema and run them with the authoritative Draft 2020-12 validator.
 - Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
-- Generate contract fixtures for every payload schema and run them with a Draft 2020-12 validator.
+- Execute the current 51-case schema suite with the authoritative Draft 2020-12 validator; the lightweight subset smoke-check is not a substitute.
