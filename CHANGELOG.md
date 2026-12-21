@@ -167,3 +167,8 @@
 ### DOC-19 — module API matrix synchronization
 - Updated ECS/Scripting API matrix rows for ordered system phases, callback context, query snapshots and structural command buffers.
 - Audit AUD-062 recorded; exact public signatures remain subject to compiler/API analyzer and contract tests.
+
+
+### DOC-20 — approval gate sequencing
+- Clarified documentation approval prerequisites separately from post-approval compiler/API analyzer, contract tests, API freeze, dependency lock and clean-build gates.
+- No implementation was started or authorized; explicit owner approval remains required. Audit AUD-063 recorded.
