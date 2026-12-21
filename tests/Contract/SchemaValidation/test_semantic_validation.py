@@ -75,11 +75,11 @@ class SemanticValidationTests(unittest.TestCase):
                 process_role="editor",
                 dependencies=[
                     {"module_id": "forge.b", "version_range": "^1.0.0", "mode": "in_process"},
-                    {"module_id": "forge.b-alias", "version_range": "^1.0.0", "mode": "ipc"},
+                    {"module_id": "forge.balias", "version_range": "^1.0.0", "mode": "ipc"},
                     {"module_id": "forge.missing", "version_range": "^1.0.0", "mode": "ipc"},
                 ],
             )
-            module_b = make_module("forge.b", "forge.b-alias", process_role="engine_host")
+            module_b = make_module("forge.b", "forge.balias", process_role="engine_host")
             module_c = make_module(
                 "forge.c",
                 "Module C",
