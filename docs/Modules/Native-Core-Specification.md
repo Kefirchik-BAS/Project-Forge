@@ -20,7 +20,7 @@ Native Core предоставляет низкоуровневые службы
 | Diagnostics | Error codes, reports, crash context |
 | Commands | Command registry and execution |
 | Transactions | Journal, commit, rollback |
-| Platform | OS/window/input/filesystem/process adapters |
+| Platform.Contracts | OS-independent window/filesystem/clock/capability interfaces; Core references contracts only |
 | ABI | Exported C interface |
 
 ## 3. Lifecycle contract
