@@ -247,3 +247,10 @@
 - Added native/managed smoke probes, PowerShell prerequisite diagnostics and a guarded build script.
 - Added Windows GitHub Actions CI for native configure/build/test and managed build/smoke test.
 - Added the M1 implementation log. Smoke probes are not engine functionality; CI and local clean-build results remain pending.
+
+
+### M1 verification — Windows CI run #21
+- Windows Server 2022 CI passed native CMake configure/build/CTest and .NET 10 build/self-test.
+- Build manifest records CMake 3.31.6 and .NET SDK 10.0.405, source commit `780118419a213656da676e0b3f6ce437a35d7129`, and SHA-256 for both smoke artifacts.
+- Downloaded CI artifact was independently checked against the manifest; both file hashes and sizes matched.
+- This verifies build infrastructure only. No engine feature or local Windows 11 owner-machine build is claimed.
