@@ -2,7 +2,7 @@
 
 **Version:** Draft 0.1  
 **Status:** Maintained repository validator implemented and enforced in Windows CI; Engine Host/runtime integration remains future work.  
-**Primary owners:** Serialization, Module System, IPC and Visual Logic.
+**Primary owners:** Serialization, Module System, IPC, Visual Logic and Build/Supply Chain.
 
 ## 1. Purpose and execution order
 
@@ -110,4 +110,4 @@ The manifest is currently empty. Candidate engine libraries remain in Dependency
 - Cancellation, timeout, malformed input, size limits and no-partial-activation behavior.
 - Deterministic diagnostic codes and stable rule IDs.
 
-**Current evidence boundary:** the maintained validator at tools/validation/validate_schemas.py runs in Windows CI with network reference resolution disabled. The latest passing CI evidence is recorded in M1-Build-Infrastructure-Implementation.md. The validator now covers 11 schemas, 160 fixtures, all ten semantic rule IDs, the 22-module registry and the empty third-party manifest. The dependency manifest rule also has negative fixtures for missing targets, duplicate IDs and cycles. Engine Host/runtime enforcement, IPC dispatch validation, migration execution, cross-version identity continuity and complete release security proof remain future gates. SEM-MOD-006 currently detects dependency references that substitute a provider display name or specification path for a stable module_id.
+**Current evidence boundary:** the maintained validator at tools/validation/validate_schemas.py runs in Windows CI with network reference resolution disabled. The latest passing CI evidence is recorded in M1-Build-Infrastructure-Implementation.md. The validator now covers 11 schemas, 102 offline references, 161 fixtures (96 schema-pass, 53 schema-fail, 12 semantic-negative), all ten semantic rule IDs, the 22-module registry and the empty third-party manifest. Windows CI run #82 passed with six unit tests. The dependency manifest rule also has negative fixtures for missing targets, duplicate IDs and cycles. Engine Host/runtime enforcement, IPC dispatch validation, migration execution, cross-version identity continuity and complete release security proof remain future gates. SEM-MOD-006 currently detects dependency references that substitute a provider display name or specification path for a stable module_id.
