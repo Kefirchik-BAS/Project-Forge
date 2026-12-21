@@ -5,6 +5,10 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Recorded owner approval for Entity/Behaviour as the primary C# Game SDK experience, with advanced ECS APIs as a professional layer over the same ECS implementation.
+- Updated Managed Game SDK specification to Draft 0.2 with advanced system contracts, clarified query scope/lifetime, deferred structural mutation and Behaviour lifecycle ordering.
+- Updated Project Status, documentation index and Owner Decisions Register to reflect OD-008 approval; public API signatures remain draft pending technical review and contract tests.
+
 - Added 31 command-specific IPC argument schema definitions and a complete command-to-`$defs` mapping; 36 command argument fixtures expand the suite to 88 cases (63 positive, 20 structural-negative, 5 semantic-negative).
 - IPC envelope now validates canonical lowercase dot-separated `message_type`; a negative fixture covers uppercase/invalid identifiers. The suite now contains 88 cases (63 positive, 20 structural-negative, 5 semantic-negative).
 - Added an IPC command registration matrix for 31 commands: owner, policy tier/capability, idempotency class, timeout and confirmation defaults; command-specific argument/result schemas remain pending.
