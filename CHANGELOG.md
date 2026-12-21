@@ -17,6 +17,7 @@
 - Добавлен Project Status tracker и расширен Documentation Audit Report.
 - Добавлены JSON Schema для project, scene, prefab, visual graph, IPC envelope и IPC errors.
 - Добавлен Dependency Inventory и Owner Decisions Register.
+- Исправлена навигация документации: удалена дублирующая ссылка на module registry, уточнено расположение module-registry JSON Schema.
 
 ### Validation performed
 - Все JSON файлы репозитория разобраны как корректный JSON.
@@ -25,6 +26,7 @@
 - Dependency graph не содержит циклов.
 - In-process/IPC modes заданы; некорректных cross-process in-process edges не обнаружено.
 - Все уникальные specification paths, перечисленные в registry, существуют.
+- Проверены соответствия module registry и contract matrix для Editor, Project Intelligence, AI, Plugin Host, Asset Pipeline и Build; внешние API и IPC dependencies отражены в external_contracts или dependency edges.
 - Проверки выше — одноразовые статические проверки; полноценная JSON Schema Draft 2020-12 validation, CI, сборка и runtime tests ещё не запускались.
 
 ### Not changed
