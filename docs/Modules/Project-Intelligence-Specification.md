@@ -155,3 +155,12 @@ Stable diagnostic categories:
 - `project_intelligence.resource_exhausted` — bounded analysis capacity was reached.
 
 Every failure includes a diagnostic ID, rule/analyzer ID, project snapshot version, affected resources, retryability and recovery guidance. Analyzer failures are isolated and do not mutate the project. Apply rechecks snapshot/version and all preconditions inside the transaction. If rollback itself fails, the module preserves the transaction journal and backup references and raises a Critical diagnostic; it must never claim that rollback succeeded without verification.
+
+
+## 14. Security boundary
+
+- Project source files, scripts, manifests and imported metadata are untrusted input to analyzers.
+- Analyze and Preview modes are read-only; Apply is performed only through the Editor Tool Broker and transaction/journal services.
+- Analyzer workers receive only the scoped project snapshot and declared file roots; no arbitrary process, network or external filesystem access is implied.
+- Diagnostics and plans redact secrets and do not embed unrestricted source dumps by default.
+- Analyzer plugins/rules are subject to the same origin, signature, capability and resource-quota policy as other extensions.
