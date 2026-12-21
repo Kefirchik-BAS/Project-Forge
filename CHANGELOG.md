@@ -224,3 +224,7 @@
 ### DOC-32 — cross-document consistency pass closure
 - Closed DOC-03 after final module/API/IPC inventory comparisons, duplicate-heading scan and relative-link validation.
 - Updated Project Status to DOC-06 approval-package preparation. No implementation started. Audit AUD-075 recorded.
+
+### DOC-33 — TDD 1.2 owner review package
+- Published a consolidated owner review package with architecture summary, validation evidence, remaining gates and deferred decisions.
+- Separated documentation approval from implementation authorization. No code started. Audit AUD-076 recorded.
