@@ -16,7 +16,8 @@ enum class ErrorCode : std::uint32_t {
     Cancelled = 7,
     Timeout = 8,
     Unsupported = 9,
-    InternalError = 10
+    InternalError = 10,
+    QueueFull = 11
 };
 
 /// Carries a stable error category and safe diagnostic context without throwing across APIs.
