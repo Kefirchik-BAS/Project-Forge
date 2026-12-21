@@ -1,0 +1,31 @@
+# Generated build outputs
+/out/
+/build/
+/cmake-build-*/
+/**/bin/
+/**/obj/
+
+# IDE and local-only settings
+.vs/
+.idea/
+.vscode/
+CMakeUserPresets.json
+*.user
+*.suo
+
+# Native build products
+*.obj
+*.o
+*.pdb
+*.ilk
+*.pch
+*.lib
+*.a
+*.dll
+*.so
+*.dylib
+*.exe
+
+# Managed build products
+*.deps.json
+*.runtimeconfig.json
