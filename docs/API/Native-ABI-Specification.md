@@ -1,0 +1,175 @@
+# Native ABI Specification
+
+**Статус:** Draft 1.0  
+**Область:** граница Native C++ ↔ Managed .NET и внутренний bridge Engine Host.
+
+## 1. Цели и ограничения
+
+C ABI — единственная прямая граница Native/Managed. Публичный ABI не раскрывает C++ classes, STL, templates, exceptions, allocator internals или backend handles.
+
+ABI предназначен для контролируемого вызова Native Engine Host из Managed bootstrap/runtime. Это не игровой пользовательский API: разработчики игр используют C# SDK.
+
+## 2. ABI versioning
+
+- ABI version: MAJOR.MINOR.
+- Engine Host публикует ABI version при старте.
+- Managed bootstrap запрашивает ApiInfo до любого другого вызова.
+- Несовпадающий MAJOR — отказ загрузки.
+- Новый MINOR допускает добавление функций и полей только при соблюдении struct_size/feature negotiation.
+- Удаление функции, изменение layout или семантики — новый MAJOR.
+- Каждая функция документирует thread affinity.
+
+## 3. Primitive types
+
+Разрешены:
+- uint8_t, uint16_t, uint32_t, uint64_t;
+- int32_t, int64_t;
+- float, double;
+- fixed-layout POD structs;
+- opaque handles represented by uint64_t;
+- pointer + explicit byte length for call-scoped buffers.
+
+Не используются size_t, long, wchar_t, C++ bool, STL containers, C++ enums with unspecified underlying type, compiler-dependent bitfields.
+
+C ABI booleans use uint8_t with values 0 or 1.
+
+## 4. Core structs
+
+Концептуальный заголовок:
+
+    typedef uint32_t ForgeResult;
+    typedef uint64_t ForgeEngineHandle;
+    typedef uint64_t ForgeWorldHandle;
+    typedef uint64_t ForgeEntityHandle;
+
+    typedef struct ForgeApiVersion {
+        uint32_t struct_size;
+        uint32_t abi_major;
+        uint32_t abi_minor;
+        uint32_t engine_major;
+        uint32_t engine_minor;
+        uint32_t engine_patch;
+    } ForgeApiVersion;
+
+    typedef struct ForgeHostConfig {
+        uint32_t struct_size;
+        uint32_t flags;
+        const char* project_root_utf8;
+        uint32_t project_root_length;
+        const char* diagnostics_path_utf8;
+        uint32_t diagnostics_path_length;
+    } ForgeHostConfig;
+
+    typedef struct ForgeBuffer {
+        uint32_t struct_size;
+        const uint8_t* data;
+        uint64_t size;
+    } ForgeBuffer;
+
+Этот фрагмент фиксирует типы и ownership semantics; окончательный header должен проверяться ABI layout tests на всех target compilers.
+
+## 5. Result codes
+
+Стабильные категории:
+- FORGE_OK;
+- FORGE_INVALID_ARGUMENT;
+- FORGE_INVALID_STATE;
+- FORGE_UNSUPPORTED_VERSION;
+- FORGE_INVALID_HANDLE;
+- FORGE_NOT_FOUND;
+- FORGE_BUFFER_TOO_SMALL;
+- FORGE_PERMISSION_DENIED;
+- FORGE_TIMEOUT;
+- FORGE_CANCELLED;
+- FORGE_OUT_OF_MEMORY;
+- FORGE_IO_ERROR;
+- FORGE_BACKEND_ERROR;
+- FORGE_INTERNAL_ERROR.
+
+Числовые значения назначаются один раз в отдельном generated header и никогда не переиспользуются. Текст ошибки не является машинным контрактом.
+
+## 6. Initial function groups
+
+### Version and diagnostics
+- Forge_GetApiVersion(out_version)
+- Forge_GetLastError(buffer, capacity, out_required_bytes)
+- Forge_GetDiagnosticId(out_id)
+
+### Engine lifecycle
+- Forge_Initialize(config, out_engine)
+- Forge_Shutdown(engine)
+- Forge_GetEngineState(engine, out_state)
+
+### World lifecycle
+- Forge_CreateWorld(engine, config, out_world)
+- Forge_DestroyWorld(engine, world)
+- Forge_UpdateWorld(engine, world, fixed_delta_seconds)
+- Forge_StepWorld(engine, world)
+
+### Scene
+- Forge_LoadScene(engine, world, scene_asset_id, flags)
+- Forge_SaveScene(engine, world, destination_utf8, destination_length)
+
+### Entity and component data
+- Forge_CreateEntity(engine, world, entity_uuid, out_entity)
+- Forge_DestroyEntity(engine, world, entity)
+- Forge_GetEntityUuid(engine, world, entity, out_uuid_bytes)
+- Forge_GetComponentData(engine, world, entity, component_type_id, output_buffer, inout_size)
+- Forge_SetComponentData(engine, world, entity, component_type_id, input_buffer)
+
+Component data crosses ABI as versioned serialized payload, not a pointer to native component memory. High-frequency runtime operations use dedicated typed functions only after profiling.
+
+### Runtime loop
+- Forge_BeginFrame(engine)
+- Forge_RenderFrame(engine, world)
+- Forge_EndFrame(engine)
+
+### Resource and shutdown
+- Forge_ReleaseBuffer(engine, buffer_token)
+- Forge_CancelOperation(engine, operation_id)
+
+Exact signatures and numeric enums are frozen in the public header before the first ABI release.
+
+## 7. Buffer ownership
+
+- Input buffers are borrowed for the duration of the call and are never retained unless the API explicitly states otherwise.
+- Output buffers are caller-owned when caller provides storage.
+- If Forge allocates output, it returns an opaque buffer token and requires Forge_ReleaseBuffer.
+- A pointer returned by a function must never be freed by the caller using CRT/free/delete.
+- Buffer size is always explicit; UTF-8 is used for text.
+- BUFFER_TOO_SMALL returns required size without partial mutation.
+
+## 8. Handles
+
+Opaque handles are values, not pointers. Internally they include type and generation validation. The caller must not inspect or construct their bit layout. A handle becomes invalid after destroy/shutdown and stale use returns FORGE_INVALID_HANDLE.
+
+## 9. Thread affinity
+
+Each function is annotated:
+- AnyThread;
+- EngineThread;
+- SimulationThread;
+- RenderThread.
+
+Calls from the wrong thread return FORGE_INVALID_STATE in debug and diagnostic builds. No function silently blocks the UI thread on GPU or simulation work.
+
+## 10. Exceptions and callbacks
+
+- C++ exceptions are caught before ABI return.
+- Managed exceptions are caught before returning through reverse P/Invoke.
+- Native callbacks into Managed code use registration tokens and explicit unregister.
+- Callback execution thread is documented.
+- Callback reentrancy is disabled unless explicitly stated.
+- Callback lifetime is terminated before CLR shutdown.
+
+## 11. Acceptance tests
+
+- ABI header compiles as C and C++;
+- struct sizes/offsets match generated assertions;
+- P/Invoke source-generated interop smoke test passes;
+- invalid/stale handles return stable errors;
+- undersized output buffer returns required size safely;
+- no exception crosses ABI;
+- repeated initialize/shutdown is deterministic;
+- incompatible major ABI is rejected;
+- thread-affinity violations produce diagnostics.
