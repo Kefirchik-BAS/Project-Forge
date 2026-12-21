@@ -1,7 +1,7 @@
 # Project Forge — TDD 1.2 Owner Review Package
 
-**Status:** Ready for owner review  
-**Decision requested:** Approve the documentation baseline; separately authorize implementation start.  
+**Status:** Documentation baseline approved by owner on 21 December 2026  
+**Owner decision:** Documentation baseline approved on 21 December 2026 (OD-009). Separate implementation authorization is still required.  
 **Implementation status:** Not started. This package does not authorize code changes by itself.
 
 ## 1. Purpose
@@ -124,3 +124,8 @@ No code is to be started until both decisions are explicit. Silence, continued d
 - [Semantic Validation Catalog](../Testing/Semantic-Validation-Catalog.md)
 - [Migration Test Matrix](../DataFormats/Migration-Test-Matrix.md)
 
+
+
+## 9. Owner approval record
+
+**Documentation baseline: APPROVED — 21 December 2026.** The project owner explicitly approved TDD 1.2 and its supporting specifications as the basis for further Project Forge development. This approval does not authorize code implementation. M1 remains blocked pending a separate explicit owner authorization.
