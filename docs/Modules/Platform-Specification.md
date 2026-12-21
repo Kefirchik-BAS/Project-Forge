@@ -21,18 +21,19 @@ Platform — единственный слой, предоставляющий E
 - IWindowService for window/surface creation and lifecycle;
 - IFileWatcher with bounded event delivery;
 - ISystemInfo for supported capability queries;
-- IProcessService for capability-scoped process launch using an executable identity and argument array (never a shell command string), bounded stdio, explicit working directory/environment, timeout and process-tree cancellation.
+- IProcessService for capability-scoped process launch using a host-issued ProcessGrantId and argument array (never a shell command string), bounded stdio, explicit working directory/environment, timeout and process-tree cancellation.
 
 ### 2.1 Controlled process execution
 
 IProcessService is available only to trusted host workloads that receive an explicit process-execution capability. The Build Worker uses it for binaries declared by the verified toolchain manifest. The service must:
-- resolve executable identity from an approved toolchain entry; reject undeclared executables;
+- resolve a host-issued ProcessGrantId to either an approved toolchain executable or a verified artifact produced by the current build/test job; reject undeclared executables and caller-supplied arbitrary paths;
 - pass arguments as an array without shell parsing or command-string concatenation;
 - require a scoped working directory and an explicit environment allowlist;
 - bound stdout/stderr capture, process count, runtime and resource usage;
 - support timeout and cancellation that terminates the owned process tree;
 - record executable identity, toolchain entry, exit code and diagnostics without logging secrets;
-- reject arbitrary shell scripts and implicit process inheritance.
+- reject arbitrary shell scripts and implicit process inheritance;
+- job-artifact grants are scoped to the current job staging directory, artifact hash and declared run profile; they cannot be reused for unrelated executables.
 
 Plugin process permissions are separate; a plugin never inherits the Build Worker's process capability.
 
