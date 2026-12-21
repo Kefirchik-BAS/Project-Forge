@@ -38,6 +38,7 @@ Removes only the generated build and intermediate directories owned by this boot
 function Clear-GeneratedBuildOutput {
     $generatedPaths = @(
         (Join-Path $repositoryRoot "out/build/windows-msvc"),
+        (Join-Path $repositoryRoot "out/artifacts"),
         (Join-Path $repositoryRoot "tools/BuildProbe/bin"),
         (Join-Path $repositoryRoot "tools/BuildProbe/obj")
     )
@@ -73,6 +74,7 @@ function Invoke-ForgeBuild {
         Invoke-CheckedCommand -Executable "ctest" -Arguments @("--test-dir", "out/build/windows-msvc", "-C", $Configuration, "--output-on-failure")
         Invoke-CheckedCommand -Executable "dotnet" -Arguments @("build", "tools/BuildProbe/Forge.BuildProbe.csproj", "--configuration", $Configuration)
         Invoke-CheckedCommand -Executable "dotnet" -Arguments @("run", "--project", "tools/BuildProbe/Forge.BuildProbe.csproj", "--configuration", $Configuration, "--no-build", "--", "--self-test")
+        & (Join-Path $PSScriptRoot "write-build-manifest.ps1") -Configuration $Configuration
 
         Write-Host "Project Forge M1 bootstrap build: PASS" -ForegroundColor Green
     }
