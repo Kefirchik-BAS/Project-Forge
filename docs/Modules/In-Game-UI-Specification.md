@@ -1,0 +1,101 @@
+# In-Game UI Specification
+
+**Статус:** Draft 1.0  
+**Важно:** Forge Editor UI на Avalonia и UI создаваемой игры — разные подсистемы.
+
+## 1. Назначение
+
+In-Game UI позволяет создавать интерфейс самой игры: меню, HUD, настройки, диалоги, инвентарь и интерактивные элементы. Он не использует Avalonia и не зависит от Editor process.
+
+## 2. Архитектура
+
+- UI Scene/Canvas — контейнер интерфейса.
+- UI Element — базовый элемент и hierarchy node.
+- Layout — anchors, offsets, size constraints и layout groups.
+- Renderer Adapter — вывод через Forge Renderer API.
+- Input Adapter — взаимодействие через Forge Input.
+- Text Service — шрифты, shaping и текстовые ресурсы.
+- UI Events — pointer, focus, submit, cancel и value changed.
+- Accessibility metadata — labels, roles, navigation order.
+
+## 3. Первый базовый набор
+
+- Canvas;
+- Panel/Container;
+- Image;
+- Text;
+- Button;
+- Toggle;
+- Slider;
+- ProgressBar;
+- ScrollView;
+- LayoutGroup.
+
+Более сложные controls (TreeView, DataGrid, rich text editor) не входят в базовый игровой UI.
+
+## 4. Layout
+
+- anchors relative to parent/screen;
+- offsets and size;
+- min/max constraints;
+- horizontal/vertical layout groups;
+- padding and spacing;
+- aspect ratio constraint;
+- safe-area insets where platform provides them;
+- resolution scaling.
+
+Layout calculation выполняется отдельно от draw submission. Циклические layout dependencies диагностируются.
+
+## 5. Input and navigation
+
+- pointer hit testing;
+- focus;
+- keyboard/gamepad navigation;
+- submit/cancel;
+- modal layer;
+- input context integration;
+- deterministic z-order and event propagation.
+
+UI input имеет приоритет над Gameplay context, когда UI modal/active и настроен как input consumer.
+
+## 6. Text and localization
+
+Text elements используют font assets и localization keys. Локализованный текст не должен быть жёстко встроен в component logic. Runtime поддерживает Unicode strings; shaping/complex scripts проверяются отдельными tests.
+
+## 7. Performance
+
+- batch compatible UI draw commands;
+- cache layout until dirty;
+- virtualize large scroll lists in a later extension;
+- avoid per-frame allocation;
+- expose UI element count and layout/render timings in profiler.
+
+## 8. Serialization and editing
+
+UI hierarchy сериализуется как часть scene/prefab. Изменения через Editor идут командами с Undo/Redo. Runtime-only transient state не записывается в scene unless explicitly marked.
+
+## 9. C# and Visual Logic integration
+
+UI events can invoke C# methods or Visual Logic graph events through stable IDs. UI components do not hold raw managed delegate pointers in Native memory; registrations have explicit lifetime tokens.
+
+## 10. Accessibility
+
+- keyboard/gamepad navigation;
+- focus indicators;
+- configurable text scaling;
+- semantic labels/roles;
+- status is not communicated by color alone;
+- contrast settings are available where applicable.
+
+Screen-reader integration is platform-specific and requires dedicated validation before claiming full support.
+
+## 11. Acceptance tests
+
+- create canvas with text/image/button;
+- layout adapts to two aspect ratios;
+- button receives mouse and keyboard/gamepad activation;
+- focus and modal navigation work;
+- scene save/load preserves hierarchy;
+- localization key resolves at runtime;
+- UI remains usable at configured UI scale;
+- no per-frame allocation in stable static UI scene beyond documented exceptions.
