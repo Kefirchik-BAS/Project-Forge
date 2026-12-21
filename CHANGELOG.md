@@ -24,6 +24,7 @@
 - Native ABI ForgeBuffer дополнен release token и определён pointer lifetime; diagnostic functions and canonical names синхронизированы с Native Core и TDD.
 - Native ABI уточнён по ForgeUuid, component payload length, безопасному SaveScene path и различию frame update vs single fixed step.
 - Process topology расширена отдельным Asset Worker; host-side AI Tool Broker и IPC/security boundaries согласованы для Asset Worker, AI Worker и runtime plugins.
+- Visual Logic Graph schema уточнена для функций, событий и exposed parameters; JSON Schema validation policy теперь требует offline refs, format assertion and semantic fixtures.
 
 ### Validation performed
 - Все JSON файлы репозитория разобраны как корректный JSON.
@@ -36,6 +37,7 @@
 - В четырёх исправленных module specifications повторная проверка подтвердила отсутствие дублирующихся заголовков contract addenda.
 - Cross-document check подтвердил, что Build Worker dependency и process-launch policy отражены в TDD, Architecture, Module Registry/Matrix, Platform, Build и Security; это документационная проверка, не OS-level security test.
 - Process topology review сверил TDD, Architecture, IPC, Security, Asset Pipeline and Plugin SDK: Asset Worker and AI Worker boundaries documented; runtime IPC routes for Plugin Host included. Runtime isolation remains untested.
+- Schema contract review проверил структуру и локальные `$ref` визуального графа на уровне документации; специализированная Draft 2020-12 validation and fixtures ещё не запускались.
 - Native ABI contract review подтвердил наличие ForgeBuffer.buffer_token, описанный pointer lifetime и совпадение diagnostic-after-shutdown policy между Native ABI и Native Core; это review документации, не ABI layout/runtime test.
 - Проверены типы UUID, explicit payload length, path policy и world stepping semantics; enforcement и layout остаются задачами ABI prototype.
 - Проверки выше — одноразовые статические проверки; полноценная JSON Schema Draft 2020-12 validation, CI, сборка и runtime tests ещё не запускались.
