@@ -13,7 +13,7 @@ This matrix makes the public surface, operations and state ownership visible for
 - The machine-readable registry is authoritative for `process_role`; the broad `Process boundary` column below must not be used alone to infer whether two worker modules share a process.
 - In-process consumers use only published module contracts, not private implementation types.
 - Every returned handle/reference must document ownership, lifetime, thread affinity and invalidation.
-- Each module specification remains authoritative for detailed error codes, lifecycle, performance budgets and acceptance tests.
+- Each module specification remains authoritative for detailed error codes, lifecycle, performance budgets and acceptance tests. The Editor module passport is `docs/Modules/Editor-Specification.md`; UX Specification remains the user-experience policy document.
 
 ## 2. Registered module surfaces
 
