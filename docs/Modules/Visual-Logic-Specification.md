@@ -117,3 +117,16 @@ Graph lifecycle: Draft → Validating → Valid → Compiling → Compiled → I
 ## 13. Testing and acceptance extension
 
 Add positive/negative fixtures for type checking, missing ports, invalid references, cycles, migration and deterministic IR. Runtime tests cover instruction budgets, cancellation, event ordering, debugger pause/resume and preservation of the last valid compiled artifact.
+
+
+## 14. Error and recovery model
+
+Stable graph diagnostics include graph schema invalid, missing node/port, incompatible port type, unresolved asset/function reference, invalid cycle, unsupported node version, compile failed, runtime budget exceeded, cancelled and stale compiled artifact. Validation/compile failure preserves the last valid compiled artifact but marks it stale; runtime budget exhaustion pauses or terminates the current graph instance without hanging the game. Diagnostics include graph/node IDs and source location where available. No partially compiled artifact becomes active.
+
+## 15. Security boundary
+
+- Graphs are data, not trusted executable code; only validated IR may execute.
+- Runtime node execution is bounded by instruction/time/memory budgets and cancellation.
+- Native calls, filesystem, process, network and editor authority are unavailable unless a separately reviewed node capability is granted through the host.
+- Imported/custom node definitions are untrusted and must pass schema, version and provenance checks before registration.
+- Debugger snapshots are read-only and bounded; graph data cannot bypass Tool Broker permissions.
