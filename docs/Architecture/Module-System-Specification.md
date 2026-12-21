@@ -73,6 +73,8 @@
 - compatibility_policy;
 - acceptance_criteria.
 
+Сводная логическая поверхность и ownership каждого зарегистрированного модуля ведётся в [Module API Contract Matrix](Module-API-Contract-Matrix.md). Матрица не заменяет подробный паспорт: точные signatures, parameter/result schemas, error codes and lifecycle details должны быть закреплены в module specification/API reference до статуса Ready.
+
 Изменение публичного контракта требует обновления спецификации и ADR, если затронута архитектурная граница.
 
 ## 5. Lifecycle
