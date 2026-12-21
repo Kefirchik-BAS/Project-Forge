@@ -56,8 +56,8 @@ The documentation baseline currently contains 22 registered modules and 22 match
 | Local/relative JSON Schema references | 101/101 resolve | Validator registry resolution |
 | Fixture schema-stage outcomes | 152/152 match expectations | 95 positive accepted, 52 negative rejected, 5 semantic-negative fixtures accepted at schema layer |
 | Semantic smoke-check | 5/5 existing semantic-negative cases detected | Temporary audit script only; not a maintained validator |
-| Documentation links | 39/39 relative links resolve | 49 Markdown documents checked |
-| Duplicate headings | 0 found | 47 docs Markdown files scanned |
+| Documentation links | 50/50 relative links resolve | 50 Markdown documents checked (48 under docs/ plus root README and CHANGELOG) |
+| Duplicate headings | 0 found | 48 docs Markdown files scanned |
 
 Full details are in Documentation Audit Report AUD-064 through AUD-075. These checks do not claim a compiled engine, runtime behavior, platform sandbox enforcement, migration execution or CI.
 
