@@ -10,6 +10,7 @@
 - Добавлена спецификация модульной системы, реестр модулей и матрица контрактов.
 - Опубликован machine-readable registry для 21 модуля и JSON Schema его структуры.
 - Зафиксированы in-process и IPC dependency modes, module lifecycle, ownership, failure isolation and versioning.
+- Разделены Platform.Contracts и Platform.Host; Asset Pipeline использует Resource Manager по IPC; AI и Build cross-process edges помечены явно.
 - Устранены потенциальные циклы Core/Platform и Asset Pipeline/Resource Management на уровне архитектурных контрактов.
 - Добавлены контракты lifecycle, performance, errors, ownership and tests для модулей.
 - Добавлены правила комментариев для каждой функции/метода, Definition of Done и ведения Work Log.
