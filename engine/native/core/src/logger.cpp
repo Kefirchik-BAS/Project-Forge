@@ -13,6 +13,7 @@ void Logger::write(LogLevel level,
                    std::string event_code,
                    std::string message,
                    std::optional<Uuid> correlation_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
     LogRecord record{
         clock_.now(),
         level,
@@ -22,7 +23,6 @@ void Logger::write(LogLevel level,
         std::move(correlation_id)
     };
 
-    std::lock_guard<std::mutex> lock(mutex_);
     if (records_.size() == capacity_) {
         records_.pop_front();
         ++dropped_count_;
