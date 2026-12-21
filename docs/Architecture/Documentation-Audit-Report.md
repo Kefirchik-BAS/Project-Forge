@@ -90,6 +90,7 @@
 - Закрыть продуктовые owner decisions OD-001/OD-002 до публичного релиза.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
 - Выполнить полноценную Draft 2020-12 schema validation со всеми 19 fixtures и проверить все локальные `$ref`; текущая работа подготовила данные, но validator не запускала.
+- Запустить semantic module-registry checks на canonical IDs, safe specification paths, unique IDs, dependency existence and DAG.
 - На этапе ABI prototype подтвердить buffer token generation/release, thread-local error context, UUID layout, path enforcement and shutdown cleanup tests; документ не заменяет ABI layout/runtime tests.
 - На этапе process integration проверить реальные IPC ACL/peer authentication, Asset Worker crash isolation и host-side AI Tool Broker enforcement; документационная карта не доказывает runtime isolation.
 - Проверить реализацию и enforceability IProcessService/Build Worker restrictions в prototype; документационный контракт сам по себе не доказывает OS-level enforcement.
