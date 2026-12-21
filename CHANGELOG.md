@@ -95,3 +95,9 @@
 - Confirmed all 21 unique module specification paths in the current registry exist in the repository tree (22 modules; Platform Contracts and Platform Host share one specification).
 - Added 31 command-specific IPC final-result schema definitions and exhaustive command mapping; documented async operation command retention for terminal validation.
 - Recorded audit AUD-049. Result schemas remain Draft pending authoritative validator execution and fixtures; no runtime behavior is claimed.
+
+
+### DOC-06 — IPC result fixtures
+- Added 62 result-schema fixtures covering all 31 IPC commands (positive minimal case plus missing-required-field negative case).
+- Fixture manifest now contains 150 unique cases: 94 schema-pass, 51 schema-fail, 5 semantic-fail.
+- A lightweight structural smoke-check of the 62 new result fixtures matched expected outcomes. Authoritative Draft 2020-12 validation of all 150 cases remains pending.
