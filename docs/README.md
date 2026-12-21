@@ -39,7 +39,7 @@
 
 ## Machine-readable schemas
 
-JSON Schema Draft 2020-12 находятся в `docs/DataFormats/schemas/`:
+JSON Schema Draft 2020-12 находятся в `docs/DataFormats/schemas/` и `docs/API/schemas/`. В API schemas опубликованы IPC envelope и error payload. В DataFormats schemas опубликованы:
 - forgeproj.schema.json
 - forgeScene.schema.json
 - forgePrefab.schema.json
