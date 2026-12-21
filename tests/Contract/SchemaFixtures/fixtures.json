@@ -859,6 +859,450 @@
         },
         "sequence": "0"
       }
+    },
+    {
+      "id": "ipc-command.engine-open-project.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/engine_open_project",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_id": "00000101-0000-4000-8000-000000000001",
+        "project_root_grant_id": "00000102-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.engine-close-project.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/engine_close_project",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "close_policy": "prompt"
+      }
+    },
+    {
+      "id": "ipc-command.engine-start-preview.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/engine_start_preview",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "runtime_profile_id": "00000104-0000-4000-8000-000000000001",
+        "scene_asset_id": "00000105-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.engine-pause.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/engine_pause",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "00000106-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.engine-resume.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/engine_resume",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "00000106-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.engine-stop.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/engine_stop",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "00000106-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.scene-load.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/scene_load",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "00000106-0000-4000-8000-000000000001",
+        "scene_asset_id": "00000105-0000-4000-8000-000000000001",
+        "load_mode": "replace"
+      }
+    },
+    {
+      "id": "ipc-command.scene-save.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/scene_save",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "00000106-0000-4000-8000-000000000001",
+        "scene_asset_id": "00000105-0000-4000-8000-000000000001",
+        "expected_revision": "42"
+      }
+    },
+    {
+      "id": "ipc-command.viewport-resize.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/viewport_resize",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "runtime_session_id": "00000106-0000-4000-8000-000000000001",
+        "viewport_id": "00000107-0000-4000-8000-000000000001",
+        "width": 1280,
+        "height": 720,
+        "dpi_scale": 1
+      }
+    },
+    {
+      "id": "ipc-command.diagnostics-query.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/diagnostics_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "scope": "project",
+        "severity": "warning",
+        "categories": [
+          "asset.import"
+        ],
+        "limit": 100
+      }
+    },
+    {
+      "id": "ipc-command.build-configure.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/build_configure",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "build_profile_id": "00000108-0000-4000-8000-000000000001",
+        "target_platform": "windows-x64",
+        "configuration": "debug"
+      }
+    },
+    {
+      "id": "ipc-command.build-compile.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/build_compile",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "build_profile_id": "00000108-0000-4000-8000-000000000001",
+        "target_platform": "windows-x64",
+        "clean": false
+      }
+    },
+    {
+      "id": "ipc-command.build-test.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/build_test",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "test_profile_id": "00000109-0000-4000-8000-000000000001",
+        "test_scope": "unit"
+      }
+    },
+    {
+      "id": "ipc-command.build-package.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/build_package",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "build_profile_id": "00000108-0000-4000-8000-000000000001",
+        "target_platform": "windows-x64",
+        "artifact_name": "Game-Release.zip"
+      }
+    },
+    {
+      "id": "ipc-command.build-cancel.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/build_cancel",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "job_id": "00000110-0000-4000-8000-000000000001",
+        "reason": "User cancelled"
+      }
+    },
+    {
+      "id": "ipc-command.build-query.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/build_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "job_id": "00000110-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.asset-import.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/asset_import",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "source_transfer_id": "00000111-0000-4000-8000-000000000001",
+        "asset_kind": "sprite_sheet",
+        "import_profile_id": "00000112-0000-4000-8000-000000000001",
+        "target_folder_asset_id": "00000113-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.asset-reimport.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/asset_reimport",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "asset_id": "00000114-0000-4000-8000-000000000001",
+        "expected_source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "import_profile_id": "00000112-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.asset-cook.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/asset_cook",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "asset_id": "00000114-0000-4000-8000-000000000001",
+        "cook_profile_id": "00000115-0000-4000-8000-000000000001",
+        "target_platform": "windows-x64"
+      }
+    },
+    {
+      "id": "ipc-command.asset-query.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/asset_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "query": "soldier",
+        "asset_kinds": [
+          "sprite_sheet",
+          "texture"
+        ],
+        "limit": 50
+      }
+    },
+    {
+      "id": "ipc-command.ai-task-start.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/ai_task_start",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "task_kind": "asset.generate",
+        "prompt_text": "Generate a character concept",
+        "context_refs": [
+          "00000103-0000-4000-8000-000000000001"
+        ],
+        "output_format": "image"
+      }
+    },
+    {
+      "id": "ipc-command.ai-task-cancel.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/ai_task_cancel",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "task_id": "00000116-0000-4000-8000-000000000001",
+        "reason": "Stop generation"
+      }
+    },
+    {
+      "id": "ipc-command.ai-task-query.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/ai_task_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "task_id": "00000116-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.project-inspect.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/project_inspect",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_id": "00000101-0000-4000-8000-000000000001",
+        "scope": "assets",
+        "snapshot_version": "17"
+      }
+    },
+    {
+      "id": "ipc-command.project-validate.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/project_validate",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "project_id": "00000101-0000-4000-8000-000000000001",
+        "ruleset_id": "00000117-0000-4000-8000-000000000001",
+        "include_categories": [
+          "architecture",
+          "assets"
+        ]
+      }
+    },
+    {
+      "id": "ipc-command.tool-propose.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/tool_propose",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "tool_id": "asset.import",
+        "arguments": {
+          "asset_kind": "sprite_sheet"
+        },
+        "expected_project_version": "17"
+      }
+    },
+    {
+      "id": "ipc-command.tool-apply.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/tool_apply",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "change_plan_id": "00000118-0000-4000-8000-000000000001",
+        "confirmation_token": "00000119-0000-4000-8000-000000000001",
+        "expected_project_version": "17"
+      }
+    },
+    {
+      "id": "ipc-command.plugin-start.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/plugin_start",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "plugin_id": "00000120-0000-4000-8000-000000000001",
+        "requested_capabilities": [
+          "assets.read",
+          "editor.ui.register"
+        ]
+      }
+    },
+    {
+      "id": "ipc-command.plugin-stop.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/plugin_stop",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "plugin_id": "00000120-0000-4000-8000-000000000001",
+        "plugin_session_id": "00000121-0000-4000-8000-000000000001",
+        "graceful": true
+      }
+    },
+    {
+      "id": "ipc-command.plugin-invoke.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/plugin_invoke",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "plugin_id": "00000120-0000-4000-8000-000000000001",
+        "plugin_session_id": "00000121-0000-4000-8000-000000000001",
+        "method_id": "assets.import",
+        "arguments": {
+          "asset_id": "00000114-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "id": "ipc-command.plugin-query.valid",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/plugin_query",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "plugin_id": "00000120-0000-4000-8000-000000000001",
+        "plugin_session_id": "00000121-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.engine-open-project.missing-grant",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/engine_open_project",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "project_id": "00000101-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.scene-load.arbitrary-path",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/scene_load",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "runtime_session_id": "00000106-0000-4000-8000-000000000001",
+        "scene_asset_id": "00000105-0000-4000-8000-000000000001",
+        "path": "C:\\secret\\scene.json"
+      }
+    },
+    {
+      "id": "ipc-command.build-compile.unsupported-target",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/build_compile",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "build_profile_id": "00000108-0000-4000-8000-000000000001",
+        "target_platform": "freebsd-x64"
+      }
+    },
+    {
+      "id": "ipc-command.asset-import.invalid-transfer-id",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/asset_import",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "project_session_id": "00000103-0000-4000-8000-000000000001",
+        "source_transfer_id": "not-a-uuid",
+        "asset_kind": "sprite_sheet",
+        "import_profile_id": "00000112-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-command.tool-apply.missing-confirmation",
+      "schema": "docs/API/schemas/ipc-command-arguments.schema.json",
+      "schema_ref": "#/$defs/tool_apply",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "change_plan_id": "00000118-0000-4000-8000-000000000001",
+        "expected_project_version": "17"
+      }
     }
   ]
 }
