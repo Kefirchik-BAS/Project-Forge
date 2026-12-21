@@ -72,6 +72,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
 - [x] Создать machine-readable schema fixture set: 19 positive/negative structural and semantic cases.
+- [x] Статически проверить JSON syntax всех 7 schema files, уникальность `$id`, Draft 2020-12 declarations, разрешение локальных `$ref` (включая prefab → scene) и наличие schema paths для всех fixtures.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
@@ -132,6 +133,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued)
+- Статическая проверка подтвердила: все 7 schema JSON parse, все `$id` уникальны, все `$ref` разрешаются через локальные schema files; fixture set содержит 19 корректно разобранных cases и все schema paths существуют. Полная Draft 2020-12 validation не запускалась.
 - Добавлен AI Tool Catalog с permission tier, side effects and execution boundaries; build.run/test.run выделены в Execute и требуют host authorization, Build Worker grants ограничены toolchain manifest или hash-bound artifact текущего job.
 - Выполнен repository-wide duplicate heading/long-paragraph scan по 30 основным документам (module specs, architecture, API, TDD, security, testing, docs index): повторных заголовков и длинных дублирующихся параграфов не обнаружено.
 - Module Registry schema patterns tightened for canonical dot-separated IDs and SemVer; safe relative specification paths defined as semantic validation.
