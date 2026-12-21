@@ -293,3 +293,7 @@ Re-ran exact current-tree comparisons: module registry and Module API Contract M
 ### AUD-076 — TDD 1.2 owner review package
 
 Published `docs/TDD/TDD-1.2-Approval-Package.md` as the consolidated review entry point. It summarizes the approved product/architecture baseline, exact documentation validation evidence, remaining implementation/release gates, deferred owner decisions and the two separate approvals required: documentation approval and implementation authorization. The package explicitly states that no implementation has started and that neither approval is inferred. This closes documentation package preparation, not the owner approval gate.
+
+### AUD-077 — owner package evidence refresh
+
+Updated the TDD 1.2 Owner Review Package after its addition increased the repository documentation set to 48 Markdown files under docs/ plus root README and CHANGELOG. The final scan covers 50 documents and 50 relative file links with zero broken links; duplicate-heading scan covers all 48 docs Markdown files with zero duplicates. The package's evidence table now matches these final counts.
