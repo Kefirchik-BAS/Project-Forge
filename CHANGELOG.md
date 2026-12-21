@@ -5,6 +5,7 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Added a proposed Native ABI Function Catalog with C signatures, numeric result codes, struct layouts, operation semantics and buffer/thread lifetime rules; ABI freeze remains pending.
 - Headless Engine Host sessions for build/test now require a runtime-manifest-verified executable grant issued by the Editor-side Build Supervisor.
 - Native Core and Native ABI thread contracts aligned: affinity and concurrency-safety guarantees are now separate dimensions.
 - Project Intelligence explicitly depends on Core for Commands/Transactions; its module passport now defines ownership, analyzer isolation and stable error/recovery categories.
