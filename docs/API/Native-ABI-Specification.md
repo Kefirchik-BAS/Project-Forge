@@ -157,13 +157,13 @@ Opaque handles are values, not pointers. Internally they include type and genera
 
 ## 9. Thread affinity
 
-Each function is annotated:
+Each function is annotated with one thread-affinity value:
 - AnyThread;
 - EngineThread;
 - SimulationThread;
 - RenderThread.
 
-Calls from the wrong thread return FORGE_INVALID_STATE in debug and diagnostic builds. No function silently blocks the UI thread on GPU or simulation work.
+Concurrency safety is documented separately as ThreadSafe, SerializedByEngine or WorldLocked; affinity does not imply thread safety. Calls from the wrong thread return FORGE_INVALID_STATE in debug and diagnostic builds. No function silently blocks the UI thread on GPU or simulation work.
 
 ## 10. Exceptions and callbacks
 
