@@ -135,7 +135,7 @@ public abstract class GameBehaviour
 
 - Callbacks execute on the simulation thread unless a specific API states otherwise.
 - OnCreate occurs once after the instance and Entity binding are valid.
-- OnStart occurs once before the first enabled update.
+- OnStart occurs once immediately before the first enabled simulation callback (`OnUpdate` or `OnFixedUpdate`, whichever is first); it is not repeated after disable/enable.
 - OnEnable/OnDisable may repeat; OnDestroy occurs once.
 - Exceptions are caught at the managed/native boundary, correlated with entity UUID and script type, and cannot unwind into Native Core.
 - Script instances do not own Entity or component storage.
@@ -210,7 +210,7 @@ System contract rules:
 - A system instance is registered with one World and has an explicit lifecycle: Created → Configured → Registered → Active/Paused → Disposed.
 - Configure runs once before registration becomes visible to the scheduler. Read/Write declarations are immutable while the system is active; changing them requires a safe-point reconfiguration.
 - SystemContext is a callback-scoped value. It exposes the current World identity, phase, frame/fixed-step metadata, cancellation state and declared query/command-buffer access; it cannot be retained after Update returns.
-- Update executes in the phase selected by the scheduler. A system is never invoked concurrently with itself unless it explicitly opts into partitioned execution and passes scheduler validation.
+- Update executes in the phase selected by the scheduler. In the first SDK baseline, one system instance is never invoked concurrently with itself. Partitioned execution is deferred until a separate API and deterministic-access contract is approved.
 - Parallel execution is allowed only when declared read/write sets do not conflict and all accessed services support that execution mode.
 - Structural changes use a world-owned command buffer. The buffer is applied at a documented barrier; failure is atomic per command batch and produces stable diagnostics.
 - Exceptions are caught at the managed system boundary. The failing system is disabled or quarantined according to policy; unrelated systems and the Engine Host continue where safe.
