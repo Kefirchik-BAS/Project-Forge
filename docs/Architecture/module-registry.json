@@ -37,7 +37,7 @@
       "specification": "docs/Modules/Native-Core-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented.",
-        "Implementation status: Partial M2 slice implemented: Error/Result, UUID parsing/formatting, bounded Logger and LifecycleManager; Job System, Event Bus, allocator suite, transaction journal and C ABI remain future work."
+        "Implementation status: Partial M2 slice implemented and CI-verified: Error/Result, UUID parsing/formatting, bounded Logger, LifecycleManager and typed synchronous/deferred EventBus. Job System, allocator suite, transaction journal and C ABI remain future work."
       ],
       "process_role": null
     },
