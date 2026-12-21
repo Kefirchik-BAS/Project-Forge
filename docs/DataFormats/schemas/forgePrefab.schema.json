@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/forgePrefab.schema.json",
+  "title": "Forge Prefab",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schema_version",
+    "prefab_id",
+    "name",
+    "root",
+    "overrides"
+  ],
+  "properties": {
+    "format": {
+      "const": "forge-prefab"
+    },
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "prefab_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "root": {
+      "$ref": "forgeScene.schema.json#/$defs/entity"
+    },
+    "overrides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "entity_id",
+          "component_type_id",
+          "property_path",
+          "value"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "component_type_id": {
+            "type": "string"
+          },
+          "property_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {}
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "uniqueItems": true
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}
