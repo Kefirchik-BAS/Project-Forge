@@ -49,6 +49,8 @@
 - [x] Создать реестр модулей и матрицу контрактов.
 - [x] Добавить отдельные Platform, Resource Management, Animation и Serialization specifications.
 - [x] Добавить явные lifecycle/ownership/performance/error/test addenda для модулей.
+- [x] Опубликовать machine-readable registry 21 модуля и JSON Schema.
+- [x] Выполнить одноразовую статическую проверку: уникальность ID, разрешение внутренних dependencies, отсутствие cycles.
 - [x] Найти и устранить две потенциальные dependency cycles в архитектурных документах.
 - [x] Определить направление зависимостей и запрет циклов.
 - [x] Описать module lifecycle, ownership, failure isolation и versioning.
@@ -57,7 +59,7 @@
 - [ ] Проверить соответствие каждой module specification общему паспорту модуля.
 - [ ] Добавить module passport metadata для каждого модуля и зафиксировать обязательные/опциональные зависимости.
 - [ ] Проверить согласованность терминов, API names, ошибок, versioning и lifecycle между документами.
-- [ ] Создать machine-readable module manifest и автоматический dependency-cycle check после согласования TDD.
+- [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Проверить все JSON Schema специализированным Draft 2020-12 validator с positive/negative fixtures.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
@@ -123,3 +125,4 @@
 - Создан единый status tracker.
 - Код движка не создавался.
 - Техническая сборка и тесты не запускались.
+- Выполненная статическая проверка JSON registry и dependency DAG: Passed (одноразовая проверка в этой сессии; не CI).
