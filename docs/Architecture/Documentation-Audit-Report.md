@@ -289,3 +289,7 @@ Scanned all 47 Markdown documents under docs/ for duplicate exact Markdown headi
 ### AUD-075 — final API and registry inventory cross-check
 
 Re-ran exact current-tree comparisons: module registry and Module API Contract Matrix each contain 22 unique IDs with exact set equality; Native ABI Function Catalog and overview contain the same 24 function names; IPC policy, argument-schema and result-schema mappings each contain the same 31 command IDs with exact set equality. No missing or extra entries were found. This is documentation/inventory consistency evidence, not compiled ABI, IPC runtime or contract-test evidence.
+
+### AUD-076 — TDD 1.2 owner review package
+
+Published `docs/TDD/TDD-1.2-Approval-Package.md` as the consolidated review entry point. It summarizes the approved product/architecture baseline, exact documentation validation evidence, remaining implementation/release gates, deferred owner decisions and the two separate approvals required: documentation approval and implementation authorization. The package explicitly states that no implementation has started and that neither approval is inferred. This closes documentation package preparation, not the owner approval gate.
