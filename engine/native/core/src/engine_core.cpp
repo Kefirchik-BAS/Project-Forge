@@ -1,6 +1,7 @@
 #include "forge/core/engine_core.hpp"
 
 #include <exception>
+#include <new>
 #include <utility>
 
 namespace forge::core
