@@ -7,6 +7,8 @@
 | TDD 1.2 | Draft / baseline | Общая архитектура, системные границы, технические решения и план |
 | ADR register | Initial | Реестр принятых архитектурных решений |
 | Architecture Specification | Draft 1.0 | Процессы, границы модулей, IPC, запуск и отказоустойчивость |
+| Native ABI Specification | Draft 1.0 | C ABI types, handles, errors, ownership and thread affinity |
+| IPC Protocol Specification | Draft 1.0 | Handshake, envelopes, errors, cancellation and binary transfer |
 | Native Core Specification | Draft 1.0 | Жизненный цикл, память, потоки, события, C ABI |
 | Managed Runtime Specification | Draft 1.0 | .NET hosting, C# SDK, загрузка сборок, отладка |
 | Renderer Specification | Draft 1.0 | bgfx backend, render graph, ресурсы, шейдеры |
@@ -36,7 +38,13 @@
 
 ## Machine-readable schemas
 
-JSON Schema Draft 2020-12 находятся в `docs/DataFormats/schemas/` и являются нормативной проверкой структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы.
+JSON Schema Draft 2020-12 находятся в `docs/DataFormats/schemas/`:
+- forgeproj.schema.json
+- forgeScene.schema.json
+- forgePrefab.schema.json
+- forgeGraph.schema.json
+
+Они являются нормативной проверкой структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы.
 
 ## Правила документации
 
