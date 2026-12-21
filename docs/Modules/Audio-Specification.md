@@ -1,0 +1,137 @@
+# Audio Specification
+
+**Статус:** Draft 1.0  
+**Основа:** TDD 1.2, ADR-0015 (backend abstraction).
+
+## 1. Назначение и границы
+
+Forge Audio предоставляет единый runtime API для воспроизведения звука в 2D/3D играх. Первый backend — miniaudio. Публичный SDK и игровые проекты не зависят от типов miniaudio.
+
+Audio Runtime работает в Engine Host. Импорт, waveform preview и редактирование настроек выполняются инструментами Editor, но аудиоустройство и mixer не принадлежат процессу Editor.
+
+## 2. Состав
+
+- Audio Device Manager — выбор, открытие, закрытие и hot-plug устройств.
+- Audio Engine — render/mix graph и clock.
+- Audio Source — воспроизводимый экземпляр.
+- Audio Clip — импортированный звуковой ресурс.
+- Audio Listener — точка прослушивания.
+- Audio Mixer — buses, routing, volume и effects.
+- Streaming Service — потоковая подача больших файлов.
+- Audio Events — события завершения, ошибки и смены состояния.
+- Diagnostics — устройство, underruns, voice count, CPU и latency metrics.
+
+## 3. Backend policy
+
+- miniaudio — первый backend.
+- Точная версия/commit и license notice фиксируются в dependency lock после проверки.
+- Все вызовы backend скрыты внутри Forge Audio Backend.
+- Не использовать backend-specific handles в публичном SDK.
+- Backend можно заменить без изменения игрового API.
+
+## 4. Audio data model
+
+AudioClip metadata:
+- asset UUID;
+- duration;
+- sample rate;
+- channel count;
+- source encoding;
+- import settings;
+- streaming recommendation;
+- loudness/peak metadata when available.
+
+AudioSource settings:
+- clip reference;
+- volume;
+- pitch;
+- looping;
+- playback state;
+- priority;
+- bus routing;
+- spatial mode;
+- attenuation parameters.
+
+AudioListener settings:
+- active state;
+- transform;
+- listener priority.
+
+## 5. Mixer
+
+Базовая иерархия buses:
+- Master;
+- Music;
+- SFX;
+- UI;
+- Voice.
+
+Пользователь может добавлять buses и задавать parent routing. Bus поддерживает gain, mute, solo (editor/debug), effect chain и snapshot automation в последующих этапах.
+
+Изменение mixer graph валидируется на циклическую маршрутизацию. Невалидный граф не применяется.
+
+## 6. 2D и 3D audio
+
+2D:
+- pan;
+- volume;
+- pitch;
+- attenuation by distance/viewport only when configured.
+
+3D:
+- position and velocity;
+- listener-relative attenuation;
+- configurable distance model;
+- optional cone/directivity;
+- doppler as opt-in effect.
+
+2D и 3D modes являются явными. Renderer camera не становится автоматически Audio Listener без настройки.
+
+## 7. Threading and callback rules
+
+Audio callback:
+- не выполняет file I/O;
+- не декодирует compressed files;
+- не ждёт mutex/condition variable с потенциальной блокировкой;
+- не выделяет память непредсказуемого размера;
+- не вызывает Editor/managed UI;
+- не выполняет произвольный user script.
+
+Подготовка буферов и декодирование выполняются заранее или асинхронно. Передача команд в audio thread использует bounded lock-free или коротко блокируемую очередь с доказанным worst-case поведением. Переполнение очереди диагностируется.
+
+## 8. Streaming and memory
+
+Короткие clips могут быть декодированы в память. Длинные музыкальные/окружные записи могут стримиться. Решение задаётся import settings и может быть переопределено AudioSource.
+
+- ограниченный decode buffer;
+- prefetch;
+- cancellation;
+- graceful end-of-stream;
+- ресурс освобождается только после завершения audio-thread usage.
+
+## 9. Device loss and silent mode
+
+Если устройство отключено:
+1. сохранить logical playback state;
+2. освободить backend device resources безопасно;
+3. выдать diagnostic;
+4. перейти в silent mode;
+5. повторить обнаружение/инициализацию согласно policy.
+
+Игра продолжает simulation без аудиоустройства. Ошибка backend не должна завершать Engine Host.
+
+## 10. C# SDK surface
+
+Начальные концепты: IAudioService, IAudioClip, IAudioSource, IAudioListener, IAudioMixer, IAudioBus. Все объекты имеют явный lifetime и безопасные handles. API поддерживает Play, Pause, Stop, Seek (если clip/stream поддерживает), Volume, Pitch и Loop.
+
+## 11. Acceptance tests
+
+- открыть/закрыть устройство;
+- воспроизвести WAV и OGG импортированные clips;
+- проверить loop, pause, stop и volume;
+- проверить bus routing;
+- проверить 2D pan и 3D attenuation;
+- отключить устройство во время playback и продолжить в silent mode;
+- подтвердить отсутствие file I/O и user callbacks в audio callback;
+- проверить cancellation и освобождение streaming buffers;
+- собрать sample без наличия Editor.
