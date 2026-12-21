@@ -48,7 +48,7 @@
 - [История изменений](../CHANGELOG.md)
 - [Модульная система](Architecture/Module-System-Specification.md)
 - [Реестр модулей и матрица контрактов](Architecture/Module-Registry-and-Contract-Matrix.md)
-- [Машиночитаемый реестр модулей](Architecture/module-registry.json)
+- [Машиночитаемый реестр модулей](Architecture/module-registry.json) (включает `process_role` для точной идентификации процессов)
 - [JSON Schema реестра модулей](Architecture/schemas/module-registry.schema.json)
 - [Стандарт разработки и документирования функций](Development/Development-Workflow-and-Code-Documentation-Standard.md)
 - [Каталог AI-инструментов и уровней доступа](AI/AI-Tool-Catalog.md)
@@ -68,8 +68,6 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 - `docs/Architecture/schemas/`: `module-registry.schema.json`.
 
 Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Полная проверка Draft 2020-12 validator и positive/negative fixtures остаются отдельной задачей.
-
-Они являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы.
 
 Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (19 cases; execution pending).
 
