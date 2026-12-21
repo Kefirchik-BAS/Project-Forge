@@ -41,3 +41,11 @@ jobs:
       - name: Run M1 build, diagnostics and smoke tests
         shell: pwsh
         run: .\scripts\build.ps1 -Configuration Release -Clean
+
+      - name: Upload build manifest and smoke artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-m1-build-${{ github.run_number }}
+          path: out/artifacts/
+          if-no-files-found: error
+          retention-days: 14
