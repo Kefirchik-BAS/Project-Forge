@@ -5,6 +5,7 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Headless Engine Host sessions for build/test now require a runtime-manifest-verified executable grant issued by the Editor-side Build Supervisor.
 - Native Core and Native ABI thread contracts aligned: affinity and concurrency-safety guarantees are now separate dimensions.
 - Project Intelligence explicitly depends on Core for Commands/Transactions; its module passport now defines ownership, analyzer isolation and stable error/recovery categories.
 - Добавлен `forge.engine.host` как отдельный process-host module с lifecycle, module composition, IPC sessions, runtime modes and crash recovery; Editor/Build/Asset Worker dependencies made explicit.
