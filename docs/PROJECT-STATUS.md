@@ -123,6 +123,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued)
+- После добавления Build → Platform.Host выполнена повторная статическая проверка registry: 21 уникальный module ID, отсутствуют unresolved dependencies и dependency cycles.
 - Обнаружено, что Build Worker использует компиляторы и инструменты, но не имел явной зависимости от Platform.Host; добавлен IProcessService contract и синхронизированы TDD, Architecture, Module Registry/Matrix, Platform, Build и Security.
 - Обнаружены повторно вставленные дублирующие секции в Serialization, Animation, Input и Visual Logic; повторные копии удалены, оригинальные контракты сохранены.
 - В TDD добавлен раздел 29 с обязательными критериями завершения документации и отдельным approval gate перед реализацией.
