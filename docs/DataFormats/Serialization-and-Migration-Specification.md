@@ -107,3 +107,13 @@ Schema providers are discovered and validated before project loading. The regist
 ## 11. Performance and acceptance extension
 
 Measure parse/validate/migrate/serialize phases independently on small, typical and stress fixtures. Validation must enforce document size and nesting limits before expensive allocation. Repeated serialization of unchanged canonical data should be stable. Acceptance also includes concurrent read/write conflict tests and recovery after process termination during a multi-file transaction.
+
+
+## 12. Security boundary
+
+- Serialized documents, manifests and migration payloads are untrusted data; they are never evaluated as code or instructions.
+- Schema and semantic validation occur before data mutates authoritative project/runtime state.
+- Local/relative schema references are resolved from a pinned local schema registry; remote references are rejected to prevent network retrieval and schema substitution.
+- Path and resource references are canonicalized and checked against the granted project scope; symlink/reparse-point checks occur at the filesystem open boundary.
+- Migration runs on a copy/transaction with a verified backup; failed validation or migration preserves the last valid source document.
+- Parsers enforce document size, nesting, collection and string limits before expensive allocation.
