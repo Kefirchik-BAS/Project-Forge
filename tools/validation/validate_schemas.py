@@ -449,7 +449,7 @@ def validate_semantics(instance: dict, schema_path: str, root: Path) -> list[dic
         return validate_graph(instance)
     if schema_path.endswith("module-registry.schema.json"):
         return validate_module_registry(instance, root)
-    if schema_path.endswith("third-party-manifest.schema.json"):
+    if schema_path == "third_party/manifest.schema.json":
         return validate_dependency_manifest(instance, root)
     return []
 
