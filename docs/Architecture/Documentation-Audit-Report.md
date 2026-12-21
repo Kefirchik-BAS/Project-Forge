@@ -1,6 +1,6 @@
 # Documentation Audit Report — TDD 1.2 baseline
 
-**Статус:** In progress  
+**Статус:** Cross-document baseline review complete; owner approval package preparation pending  
 **Проверка:** Cross-document consistency review  
 **Код:** не создавался; реализация не запускалась.
 
@@ -285,3 +285,7 @@ Clarified the active audit follow-up item for module APIs. The pre-approval docu
 ### AUD-074 — duplicate heading scan
 
 Scanned all 47 Markdown documents under docs/ for duplicate exact Markdown heading text within each file. Result: zero duplicate headings across all 47 documents. This structural check complements the focused TDD history ordering and Testing Specification section-numbering corrections in AUD-070; it does not replace prose/API semantic review.
+
+### AUD-075 — final API and registry inventory cross-check
+
+Re-ran exact current-tree comparisons: module registry and Module API Contract Matrix each contain 22 unique IDs with exact set equality; Native ABI Function Catalog and overview contain the same 24 function names; IPC policy, argument-schema and result-schema mappings each contain the same 31 command IDs with exact set equality. No missing or extra entries were found. This is documentation/inventory consistency evidence, not compiled ABI, IPC runtime or contract-test evidence.
