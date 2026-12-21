@@ -267,7 +267,7 @@ Project Forge — универсальный игровой движок с ви
 - `Forge_Update`, `Forge_Render`
 - `Forge_GetDiagnostics`, `Forge_GetVersion`
 
-Это перечень направлений, не окончательная сигнатура ABI. Сигнатуры фиксируются в Native Core Specification.
+Это перечень направлений, не окончательная сигнатура ABI. Группы и ownership/threading contracts фиксируются в Native ABI Specification; точные C declarations публикуются в generated public header и проходят ABI layout tests.
 
 ---
 
@@ -504,7 +504,7 @@ Discover → Validate → Import → Convert → Optimize → Generate Metadata 
 - Путь хранится относительно корня проекта, если это возможно.
 - Абсолютные пути и machine-specific settings не должны попадать в portable project без явного согласия.
 
-Полные JSON Schema и правила миграций должны быть в Scene Format Specification и Data Format Specification.
+Нормативные JSON Schema Draft 2020-12 размещены в `docs/DataFormats/schemas/`; scene/project/prefab/graph serializer обязан валидировать данные по соответствующей схеме. Правила миграций описаны в Scene Format Specification.
 
 ---
 
