@@ -19,7 +19,7 @@
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
 | Build/dependencies | M1 bootstrap in progress | CMake/.NET presets, PowerShell diagnostics/build script and Windows CI workflow added; dependency lock remains pending provenance review |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | M1 CI bootstrap | Windows CI workflow added; first runner result is pending. Schema/semantic checks and full engine tests remain future tasks |
+| Testing strategy | M1 CI bootstrap | Windows CI run #21 passed: native configure/build/CTest and managed build/self-test; schema/semantic checks and full engine tests remain future tasks |
 | Code implementation | M1 infrastructure only | Build probes and automation exist; no engine runtime, editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
@@ -412,7 +412,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - **21 декабря 2026:** владелец согласовал TDD 1.2 и supporting specifications как документационную основу Project Forge (OD-009).
 - **21 декабря 2026:** владелец отдельно разрешил начать реализацию с M1 (OD-010).
 - **Текущий результат:** создана отдельная implementation-ветка с CMake/.NET build bootstrap, native/managed smoke probes, PowerShell scripts и Windows CI workflow.
-- **Ограничение:** smoke probes проверяют только toolchain; это не реализация игрового движка. Первый CI run и чистая локальная сборка Windows 11 ещё не подтверждены.
+- **Ограничение:** smoke probes проверяют только toolchain; это не реализация игрового движка. Windows CI run #21 подтверждён как Passed; локальная чистая сборка на Windows 11 владельца ещё не выполнена.
 - **Следующий шаг:** дождаться и устранить реальные ошибки первого CI run, затем расширить M1 автоматической валидацией схем, зависимостей и build manifests.
 
 
