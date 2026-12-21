@@ -22,7 +22,8 @@ function Test-BuildManifest {
         throw "Build manifest is missing: $manifestPath"
     }
 
-    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $manifestJson = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8
+    $manifest = $manifestJson | ConvertFrom-Json
     if ($manifest.schema_version -ne 1) {
         throw "Unsupported build manifest schema_version."
     }
@@ -33,10 +34,17 @@ function Test-BuildManifest {
         throw "Build manifest target/configuration does not match this build."
     }
 
+    # ConvertFrom-Json may coerce ISO date strings into DateTime objects, so read the
+    # original JSON token to preserve and verify its explicit UTC "Z" suffix.
+    $timestampMatch = [regex]::Match(
+        $manifestJson,
+        '"generated_at_utc"\s*:\s*"([^"]+)"'
+    )
     $timestamp = [DateTimeOffset]::MinValue
-    if (-not ([string]$manifest.generated_at_utc).EndsWith("Z") -or
+    if (-not $timestampMatch.Success -or
+        -not $timestampMatch.Groups[1].Value.EndsWith("Z") -or
         -not [DateTimeOffset]::TryParse(
-            [string]$manifest.generated_at_utc,
+            $timestampMatch.Groups[1].Value,
             [Globalization.CultureInfo]::InvariantCulture,
             [Globalization.DateTimeStyles]::None,
             [ref]$timestamp
