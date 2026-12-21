@@ -5,6 +5,9 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Исправлено лишнее экранирование regex в Module Registry JSON Schema; canonical module ID/SemVer smoke checks passed.
+- Добавлено обязательное поле `process_role` для различения Engine Host, Editor, Build Worker, Asset Worker, AI Worker и Plugin Host; schema и dependency-mode rules синхронизированы.
+- Уточнено, что Build Worker ↔ Asset Worker — IPC между разными процессами, хотя оба имеют общий execution boundary `worker_process`.
 - Расширен TDD 1.2 и добавлены спецификации Native ABI и IPC.
 - Добавлены отдельные спецификации Platform, Resource Management, Animation, Serialization and Migration.
 - Добавлена спецификация модульной системы, реестр модулей и матрица контрактов.
