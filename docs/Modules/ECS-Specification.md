@@ -49,6 +49,21 @@ Entity ID не является указателем. Destroy увеличива
 - Системы имеют phase: PreUpdate, FixedUpdate, Update, PostUpdate, Animation, PhysicsSync, RenderPrep.
 - Renderer/physics backend вызываются в своих фазах.
 
+### 6.1 System callback and phase contract
+
+The baseline scheduler phases are ordered as follows within a simulation frame:
+1. `PreUpdate` — prepare simulation inputs and state;
+2. `FixedUpdate` — zero or more fixed-timestep system passes;
+3. `PhysicsSync` — synchronize ECS state with the selected physics backend and collect completed physics results;
+4. `Update` — variable-step gameplay systems;
+5. `Animation` — evaluate animation state and pose;
+6. `PostUpdate` — finalize gameplay state after simulation/animation;
+7. `RenderPrep` — prepare immutable render-facing snapshots.
+
+The physics backend's internal fixed-step execution is owned by the Physics module; `PhysicsSync` is the ECS integration boundary, not a second physics simulation. Systems declare read/write component access before registration. A system callback receives a bounded `SystemContext` containing World identity, current phase, frame/fixed-step metadata, cancellation state and declared query/command-buffer access. The context, query enumerators and component views are callback-scoped and cannot be retained across callbacks, frames or awaits.
+
+The first release does not support concurrent invocation of one system instance or user-defined partitioned execution. Different systems may run in parallel only when declared read/write sets and service capabilities prove the schedule safe. Structural mutations are submitted through a world-owned command buffer and committed at a documented barrier.
+
 ## 7. Structural changes
 
 Entity/component create/destroy во время query iteration выполняется через command buffer. Команды применяются в barrier point. При ошибке команда не должна оставлять частично повреждённую storage structure.
@@ -90,7 +105,7 @@ Editor получает snapshot/commands через Engine Host. Inspector не
 
 ## 12. World and system lifecycle
 
-World states: Created → Configured → Running → Paused → Stopping → Disposed. Structural changes are applied at defined synchronization points. System registration is frozen for an update phase; changes are staged and applied at a safe point. Destroying a world invalidates all entity/component views and handles.
+World states: Created → Configured → Running → Paused → Stopping → Disposed. Structural changes are applied at defined synchronization points. System registration is frozen for an update phase; changes are staged and applied at a safe point. A system is configured once before registration; read/write declarations remain immutable while active. System callback context and query/component views expire when the callback/scope ends and cannot cross an await. Destroying a world invalidates all entity/component views and handles.
 
 ## 13. Performance constraints
 
