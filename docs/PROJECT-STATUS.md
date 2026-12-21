@@ -3,8 +3,8 @@
 **Версия статуса:** 1.0  
 **Последнее обновление:** 21 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
-**Текущая фаза:** TDD 1.2 — документация и архитектурная проверка  
-**Реализация кода:** Не начиналась; начало запрещено до отдельного согласования владельца проекта.
+**Текущая фаза:** TDD 1.2 approved; ожидание отдельного разрешения на реализацию  
+**Реализация кода:** Не начиналась; документационный baseline одобрен владельцем 21 декабря 2026. Начало M1 ожидает отдельного явного разрешения владельца.
 
 ## 1. Краткое состояние
 
@@ -46,7 +46,9 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: DOC-06 — Final TDD 1.2 approval package.**
+**Текущий workstream: DOC-07 — record owner approval and implementation authorization gate.**
+
+Owner approved the TDD 1.2 documentation baseline on 21 December 2026 (OD-009). This approval does not authorize implementation. M1 remains blocked until a separate explicit owner authorization is received.
 
 DOC-03 cross-document consistency pass is complete at the documentation level. Current inventories and active status statements are synchronized; historical audit snapshots are retained. The next task is packaging the review evidence and explicit approval gate, not implementation.
 
@@ -403,3 +405,10 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-34 (owner package evidence refresh)
 - Updated the owner review package with final repository scan counts: 50 documents, 50 relative links, zero broken links; 48 docs Markdown files, zero duplicate headings.
 - Audit AUD-077 recorded.
+
+
+## 4. Owner approval record
+
+- **21 декабря 2026:** владелец согласовал TDD 1.2 и supporting specifications как документационную основу Project Forge (OD-009).
+- **Реализация:** отдельное разрешение на начало M1 ещё не получено. Код движка не создавался; implementation gate остаётся закрытым.
+- **Следующий шаг:** получить явное разрешение владельца на начало реализации с M1.
