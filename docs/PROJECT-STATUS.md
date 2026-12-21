@@ -143,6 +143,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- IPC Message Catalog дополнен command registration matrix для 31 command: owner, policy tier/capability, idempotency, timeout and confirmation default. Открытыми остаются command-specific arguments/results schemas, production quotas and platform security tests.
 - Полный текущий `module-registry.json` (22 modules) прошёл lightweight schema-subset validation по `module-registry.schema.json`: 0 mismatches; это дополняет graph/process-role checks, но не заменяет официальный Draft 2020-12 validator.
 - Добавлен `ipc-message-payloads.schema.json` с 19 общими `$defs` для handshake, request/response, events, operations and transfers; fixture manifest расширен до 51 cases (32 positive, 14 structural-negative, 5 semantic-negative).
 - Lightweight subset smoke-check прогнал 46 structural fixtures (32 pass/14 fail) and 5 semantic fixtures all matched expected outcomes, 0 mismatches. This is not an official Draft 2020-12 engine; authoritative validator remains open.
