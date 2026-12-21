@@ -141,7 +141,7 @@ Project Forge — универсальный игровой движок с ви
 1. **Forge Editor** — UI, рабочие пространства, инспекторы, Asset Browser, визуальные редакторы, Project Intelligence и AI Studio UI. В Editor размещается authoritative Tool Broker/Policy Engine/Transaction Manager.
 2. **Forge Engine Host** — игровой runtime, Native Core, ECS, renderer, physics, audio и managed game runtime.
 3. **Forge Plugin Host** — отдельный процесс для каждого стороннего плагина или изолированной группы плагинов.
-4. **Forge Build Worker** — отдельный процесс сборки, чтобы длительная компиляция не блокировала UI.
+4. **Forge Build Worker** — отдельный процесс сборки и запуска одобренных test jobs, чтобы длительная компиляция/проверки не блокировали UI.
 5. **Forge Asset Worker** — отдельный ограниченный процесс для импорта и обработки недоверенных исходных assets.
 6. **Forge AI Worker** — отдельный процесс для agent orchestration и локальных/облачных provider adapters; tool requests выполняются только через host-side broker.
 
@@ -159,6 +159,11 @@ Project Forge — универсальный игровой движок с ви
 - выполняет симуляцию и рендеринг;
 - загружает игровые C# сборки;
 - отправляет редактору события, статистику и диагностические данные.
+
+**Build Worker**
+- запускает только toolchain binaries из verified manifest и hash-bound artifacts текущего build/test job;
+- использует argv, bounded environment/output/resources, timeout and process-tree cancellation;
+- не принимает arbitrary shell commands or executable paths.
 
 **Asset Worker**
 - получает исходные данные через разрешённые project-root file capabilities или session-scoped transfer IDs;
@@ -665,6 +670,7 @@ Model Router выбирает модель по задаче, доступнос
 - Read — анализ и контекст.
 - Draft — подготовка изменений без применения.
 - Apply — применение после подтверждения или в рамках заранее заданных безопасных правил.
+- Execute — build.run/test.run в ограниченном Build Worker; подтверждение каждого запуска по умолчанию, без arbitrary shell/process access.
 - Destructive/System — удаление, установка зависимостей, системные команды и действия вне корня проекта требуют отдельного подтверждения.
 
 ИИ не обращается напрямую к памяти Native Core. Все изменения проходят через инструменты, API, валидацию и транзакции. Каждое действие журналируется.
@@ -1117,6 +1123,10 @@ A milestone is complete only when all apply:
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
+
+### 1.2.15 — AI Execute permission and job-bound process grants
+- Добавлен отдельный Execute tier для build.run/test.run; он не эквивалентен Apply и не предоставляет произвольный process access.
+- Build Worker process grants разделены на verified toolchain executables и hash-bound artifacts текущего job; test execution считается запуском недоверенного project code.
 
 ### 1.2.14 — module registry schema hardening
 - Module ID and SemVer patterns tightened to reject non-canonical IDs and leading-zero version segments.
