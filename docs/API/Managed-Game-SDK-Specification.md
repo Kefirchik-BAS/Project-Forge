@@ -86,6 +86,7 @@ public interface IEngine
     IPhysicsWorld2D Physics2D { get; }
     IPhysicsWorld3D Physics3D { get; }
     IAudioService Audio { get; }
+    IAnimationService Animations { get; }
     ITimeService Time { get; }
     IEventService Events { get; }
 }
@@ -95,6 +96,7 @@ Rules:
 - Entity is a runtime handle, not a pointer; stale generations fail safely. EntityId is the stable serialized identity.
 - Component structs are data-only by default. Behavior belongs in GameBehaviour or systems.
 - Component access is validated against world ownership and thread affinity.
+- EntityQuery<T...> is an opaque disposable query scope with a typed enumerator; the concrete enumerator is stack-bound and cannot be retained across frames or awaits.
 - Query enumerators are typed disposable snapshots with explicit lifetime and cannot escape their world snapshot.
 - Get<T> fails with a stable missing-component diagnostic when absent; TryGet<T> is the non-throwing probe. Add<T> fails if the component already exists; Set<T> requires an existing component; Remove<T> returns false if absent.
 - Structural changes during iteration are deferred through a command buffer or rejected with a diagnostic; they never invalidate an active native iterator silently.
@@ -148,6 +150,7 @@ public abstract class GameBehaviour
 | IInput | IsPressed, WasPressed, GetValue, GetVector2 | Reads immutable per-frame input snapshot |
 | IPhysicsWorld2D | Raycast, Overlap, GetBody, ApplyImpulse | Queries are snapshot-safe; mutations are queued at physics-safe boundaries |
 | IPhysicsWorld3D | Raycast, Overlap, GetBody, ApplyImpulse | Separate 3D world and coordinate/scale contract |
+| IAnimationService | GetController(Entity) | Returns a handle to the animator bound to the entity; it does not expose backend state |
 | IAnimationController | Play, Stop, SetFloat, SetBool, SetTrigger, IsPlaying | Controller state belongs to Animation module |
 | IAudioService | PlayOneShot, CreateEmitter, Stop, SetBusVolume | Audio handles are opaque and explicitly released |
 | ITimeService | DeltaTime, FixedDeltaTime, FrameIndex, TimeScale | Monotonic simulation time; wall clock is separate |
