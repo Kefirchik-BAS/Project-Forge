@@ -99,3 +99,16 @@ Screen-reader integration is platform-specific and requires dedicated validation
 - localization key resolves at runtime;
 - UI remains usable at configured UI scale;
 - no per-frame allocation in stable static UI scene beyond documented exceptions.
+
+
+## 12. Dependencies and lifecycle
+
+In-Game UI depends on Core, Renderer, Input and Resource Management public contracts. It must not depend on Avalonia or Editor assemblies. UI document states: Loaded → Instantiated → Active → Suspended → Disposed. Layout and tree mutations are staged at safe points; event dispatch uses a stable snapshot so handlers cannot invalidate active iteration.
+
+## 13. Error handling
+
+Stable categories: invalid_ui_document, missing_resource, unsupported_widget, invalid_layout_constraint, focus_target_missing, binding_failed, event_handler_failed. A failed optional widget is isolated where possible; malformed root documents fail validation before activation. Errors include document/widget IDs and diagnostic IDs without leaking private source content.
+
+## 14. Acceptance extension
+
+Test UI document lifecycle, focus/navigation, event reentrancy, missing resources, layout overflow, scale/DPI changes and disposal with pending asynchronous resource requests.
