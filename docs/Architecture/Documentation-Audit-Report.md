@@ -281,3 +281,7 @@ Checked all 47 Markdown documents under docs/ plus the root README and CHANGELOG
 ### AUD-073 — API freeze sequencing consistency
 
 Clarified the active audit follow-up item for module APIs. The pre-approval documentation gate requires complete logical public surfaces, ownership, behavior and reviewed Draft proposals; exact source-level signatures, generated headers and compiler/contract tests are post-authorization implementation gates before stable packages. This matches TDD section 29 and the Module API Contract Matrix and avoids reintroducing a circular pre-code requirement.
+
+### AUD-074 — duplicate heading scan
+
+Scanned all 47 Markdown documents under docs/ for duplicate exact Markdown heading text within each file. Result: zero duplicate headings across all 47 documents. This structural check complements the focused TDD history ordering and Testing Specification section-numbering corrections in AUD-070; it does not replace prose/API semantic review.
