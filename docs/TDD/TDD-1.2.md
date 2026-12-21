@@ -1069,7 +1069,29 @@ A milestone is complete only when all apply:
 
 ---
 
-## 29. История изменений
+## 30. Supporting specification map
+
+Детальные контракты модулей и правила работы находятся в отдельных документах:
+- Architecture: Architecture Specification, Module System Specification, Module Registry and Contract Matrix.
+- Native/Platform: Native Core, Platform, Native ABI and IPC Protocol specifications.
+- Runtime: Managed Runtime, ECS, Scene/Data Formats, Resource Management, Animation, Renderer, Physics, Audio, Input and In-Game UI specifications.
+- Creation tools: Asset Pipeline, Serialization and Migration, Visual Logic and Plugin SDK specifications.
+- Intelligence: AI Agent Protocol and Project Intelligence specifications.
+- Product quality: UX, Testing, Security, Build and Development Workflow standards.
+- Live project state: docs/PROJECT-STATUS.md.
+
+## 31. История изменений
+
+### 1.2.6 — module dependency and contract audit
+- Разделены Platform.Contracts и Platform.Host, чтобы исключить compile-time cycle с Core.
+- Зафиксировано направление зависимости Asset Pipeline → Resource Management без обратной зависимости.
+- Добавлены отдельные Platform, Resource Management, Animation и Serialization specifications.
+- Расширены lifecycle, ownership, performance, error and acceptance contracts для модулей.
+- Добавлены Module Registry, Code Documentation Standard и Project Status tracker.
+
+### 1.2.5 — module governance
+- Зафиксированы Subsystem/Module/Assembly/Plugin boundaries, dependency rules, module lifecycle and versioning.
+- Установлено обязательное документирование каждой функции/метода и Definition of Done.
 
 ### 1.2.4 — owner decision register
 - Добавлен реестр продуктовых решений, которые нельзя молча принимать за владельца проекта.
