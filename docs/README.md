@@ -20,9 +20,9 @@
 | IPC Message Payload Schemas | Draft 0.1.0 | Draft 2020-12 `$defs` for session, request/response, events, operations and transfer messages |
 | IPC Command Argument Schemas | Draft 0.1.0 | Draft 2020-12 `$defs` for all 31 initial IPC commands |
 | IPC Command Result Schemas | Draft 0.1.0 | Draft 2020-12 final-result `$defs` for all 31 initial IPC commands |
-| Native Core Specification | Draft 1.0 | Жизненный цикл, память, потоки, события, C ABI |
+| Native Core Specification | Draft 1.0 / first slice implemented | Lifecycle, Result/Error, UUID, bounded logging; jobs/events/allocators/transactions remain future increments |
 | Engine Host Specification | Draft 0.1.0 | Process lifecycle, module composition, IPC sessions, runtime modes and recovery |
-| Platform Specification | Draft 1.0 | OS abstraction, filesystem, window/surface and capabilities |
+| Platform Specification | Draft 1.0 / clock contract implemented | Platform.Contracts monotonic clock interface and Platform.Host system clock implementation |
 | Resource Management Specification | Draft 1.0 | Resource identity, handles, async loading, streaming and cache |
 | Animation Specification | Draft 1.0 | Sprite/skeletal animation, state machines, blending and events |
 | Serialization and Migration Specification | Draft 1.0 | Schema validation, migration, atomic save and recovery |
@@ -52,7 +52,8 @@
 | Security Specification | Draft 1.0 | Модель угроз, sandbox, права, секреты, аудит |
 | Platform Sandbox Matrix | Draft | Platform-specific sandbox requirements and release gates; not yet implemented |
 | Build Specification | Draft 1.0 | Компиляторы, профили сборки, упаковка и релизы |
-| M1 Build Infrastructure Log | In progress / CI verified | Windows x64 native/managed bootstrap, validation tooling, artifact manifests and build checks |
+| M1 Build Infrastructure Log | CI verified / owner-machine check pending | Windows x64 native/managed bootstrap, validation tooling, artifact manifests and build checks |
+| M2 Core and Platform Log | In progress / first slice CI verified | Initial native Core services, Platform.Contracts and Platform.Host clock service |
 | Build Manifest Schema | Draft 1.0 / CI-enforced | Machine-readable build manifest with artifact identity, sizes and hashes |
 | Dependency Inventory | Initial | Кандидаты зависимостей, лицензии, происхождение и lock policy |
 | Owner Decisions Register | Open | Только продуктовые решения, требующие владельца проекта |
@@ -122,6 +123,7 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 ## M1 implementation
 
 - [M1 build infrastructure implementation log](Build/M1-Build-Infrastructure-Implementation.md)
+- [M2 Core and Platform implementation log](Build/M2-Core-Platform-Implementation.md)
 - [Test strategy and conventions](../tests/README.md)
 - [Build manifest schema](Build/schemas/build-manifest.schema.json)
 - [CI validation toolchain provenance](Build/Validation-Toolchain-Provenance.md)
