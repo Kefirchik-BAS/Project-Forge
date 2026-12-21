@@ -91,3 +91,10 @@ Acceptance: Resource Manager never exposes raw backend ownership, no stale handl
 ## 11. Module lifecycle
 
 Resource Manager starts after Platform.Contracts, Core and Serialization are validated. It registers resource types, opens the asset index, initializes caches and then accepts requests. Shutdown stops new loads, cancels or drains active operations, releases unpinned resources, closes the index and invalidates handles. Failure during startup rolls back opened stores and cache state.
+## 12. Security boundary
+
+- Resource paths are resolved only through Platform path/file capabilities; caller-supplied absolute paths are not authority.
+- Resource Manager accepts processed outputs with validated metadata/hash; it does not execute importers or decode arbitrary source files in the Engine Host.
+- Resource sizes, dimensions, dependency depth and concurrent loads are bounded before allocation.
+- Asset IDs and handles are validated against registry generation and project identity.
+- Missing/corrupt resources return diagnostics and safe fallback behavior; they do not silently alias another asset.
