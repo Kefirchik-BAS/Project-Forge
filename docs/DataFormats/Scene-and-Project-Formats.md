@@ -18,14 +18,14 @@
 
 Обязательные поля:
 - format: "forge-project";
-- schemaVersion;
-- projectId;
+- schema_version;
+- project_id;
 - name;
-- engineVersionRange;
-- defaultScene;
-- assetRoots;
+- engine_version_range;
+- default_scene;
+- asset_roots;
 - scripting;
-- buildProfiles;
+- build_profiles;
 - settings.
 
 Необязательные:
@@ -42,7 +42,7 @@ Machine-specific absolute paths запрещены в portable project manifest.
 Обязательные поля:
 - format: "forge-scene";
 - schemaVersion;
-- sceneId;
+- scene_id;
 - name;
 - settings;
 - entities.
@@ -50,23 +50,23 @@ Machine-specific absolute paths запрещены в portable project manifest.
 Entity:
 - id (UUID);
 - name;
-- parentId (nullable);
+- parent_id (nullable);
 - enabled;
 - components.
 
 Component:
-- typeId;
+- type_id;
 - schemaVersion;
 - data.
 
 Resource reference:
 - assetId (UUID);
-- optional subresourceId;
+- optional subresource_id;
 - optional fallback metadata.
 
 ## 4. Prefab (.forgePrefab)
 
-Prefab имеет prefabId, schemaVersion, root entity graph и overrides. Instance хранит prefabId и override set. Обновление prefab не должно молча уничтожать локальные overrides. Conflict показывается в editor.
+Prefab имеет prefab_id, schemaVersion, root entity graph и overrides. Instance хранит prefabId и override set. Обновление prefab не должно молча уничтожать локальные overrides. Conflict показывается в editor.
 
 ## 5. Ссылки
 
@@ -104,15 +104,24 @@ Prefab имеет prefabId, schemaVersion, root entity graph и overrides. Insta
   "assetRoots": ["Assets"],
   "scripting": {
     "language": "CSharp",
-    "sdkVersion": "0.1"
+    "sdk_version": "0.1"
   },
   "buildProfiles": ["Development", "Release"]
 }
 ```
 
-Это illustrative schema sample; окончательные JSON Schema должны быть опубликованы как отдельные machine-readable файлы до реализации serializer.
+Это illustrative schema sample. Machine-readable JSON Schema находятся в каталоге `schemas/`; serializer обязан проходить schema validation tests.
 
-## 9. Acceptance tests
+## 9. Machine-readable schemas
+
+- `schemas/forgeproj.schema.json`
+- `schemas/forgeScene.schema.json`
+- `schemas/forgePrefab.schema.json`
+- `schemas/forgeGraph.schema.json`
+
+Схемы используют JSON Schema Draft 2020-12. Форматные ключи сериализуются в snake_case. Неизвестные пользовательские поля разрешены только в специально предусмотренных metadata/data objects; обязательные structural objects валидируются строго.
+
+## 10. Acceptance tests
 
 - create/save/load project round-trip;
 - scene entity UUIDs preserved;
