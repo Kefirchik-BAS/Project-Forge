@@ -269,3 +269,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Aligned Managed Game SDK and ECS system concurrency: no concurrent invocation of one system instance in the first baseline; partitioned execution deferred.
 - Defined ordered ECS phases and callback-scoped SystemContext/query/component-view lifetime; clarified PhysicsSync ownership boundary.
 - Audit AUD-054 recorded. No scheduler implementation or runtime concurrency test is claimed.
+
+
+### 2026-12-21 — DOC-11 (ECS/Physics fixed-step order)
+- Defined the exact fixed-tick sequence across ECS and Physics, including pre-step sync, backend step and post-step publication before ECS PhysicsSync callbacks.
+- Added a matching ECS acceptance assertion. Audit AUD-055 recorded; runtime conformance tests remain pending.
