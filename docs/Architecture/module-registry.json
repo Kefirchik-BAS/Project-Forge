@@ -539,7 +539,13 @@
       "status": "draft",
       "kind": "intelligence_service",
       "execution_boundary": "editor_process",
-      "dependencies": [],
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0",
+          "mode": "in_process"
+        }
+      ],
       "external_contracts": [
         "Tools API",
         "Commands",
