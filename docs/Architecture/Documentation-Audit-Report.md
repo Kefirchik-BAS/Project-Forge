@@ -220,3 +220,12 @@ Clarified the Managed SDK/ECS barrier semantics: command buffers commit atomical
 ### AUD-059 — Owner Decision OD-008 status synchronization
 
 Updated OD-008 to reflect the current documentation: query lifetime, callback-scoped SystemContext, scheduler phases and structural command barriers are now explicitly described as Draft contracts. Exact public signatures, exception/result conventions, generated XML documentation and compiler/API analyzer validation remain open; the product direction remains approved and the SDK is not frozen. No new owner decision was made.
+
+
+### AUD-060 — final registry/schema/fixture reference integrity recheck
+
+After the accepted-response metadata and documentation updates, re-read the current repository tree and all ten JSON Schema files. Results: 10 valid JSON documents, 10 unique `$id` values, 101 local/relative `$ref` references and zero unresolved files/pointers. The fixture manifest contains 152 unique IDs (95 schema-pass, 52 schema-fail, 5 semantic-fail); every fixture schema path and `schema_ref` resolves. The module registry contains 22 unique module IDs, 21 unique specification paths and zero missing specification files. This is static syntax/reference/manifest integrity only; it is not authoritative JSON Schema validation or runtime testing.
+
+### AUD-061 — complete IPC command argument/result mapping
+
+Compared the IPC Message Catalog with the command argument and command result schemas. All 31 baseline command IDs have exactly one argument definition and one final-result definition; the catalog contains 62 mapping rows (31 argument + 31 result), 31 unique command IDs and zero mapping mismatches. The argument schema has 9 shared definitions and the result schema has 6 shared definitions in addition to the 31 command-specific definitions. This is a static inventory check; command behavior and payload compatibility remain untested.
