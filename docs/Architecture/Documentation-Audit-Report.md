@@ -38,7 +38,8 @@
 | AUD-023 | Module Registry schema допускала неканонические module IDs и слишком свободные version strings; безопасная проверка specification paths была неявной | Закрыто на уровне контракта: ужесточены module ID и SemVer patterns; semantic validator обязан проверять repo-relative path, отсутствие traversal и существование specification file |
 | AUD-024 | AI tool permissions не отделяли запись изменений от запуска build/test code; риск смешения Apply и process execution | Закрыто на уровне документации: создан AI Tool Catalog; добавлен Execute tier для build.run/test.run; host-side Tool Broker выводит tier из регистрации, а Build Worker принимает только ProcessGrantId для verified toolchain или hash-bound artifact текущего job |
 | AUD-025 | ProcessGrantId имел lifecycle/scope, но не был назначен единственный доверенный issuer; worker/model could otherwise appear able to mint grants | Закрыто на уровне контракта: issuer назначен Editor-side Build Supervisor; выдача только через authenticated IPC; Build Worker, AI Worker и project scripts не могут mint/broaden grants |
-| AUD-026 | Build Worker выполняет asset cook, но dependency на Asset Pipeline отсутствовала; build graph размещал cook до Engine Host/Resource Manager startup | Закрыто на уровне документации: Build Worker → Asset Worker добавлен как IPC dependency; Asset Worker → Resource Manager остаётся IPC; asset cook перенесён после запуска Engine Host в headless build-service mode
+| AUD-026 | Build Worker выполняет asset cook, но dependency на Asset Pipeline отсутствовала; build graph размещал cook до Engine Host/Resource Manager startup | Закрыто на уровне документации: Build Worker → Asset Worker добавлен как IPC dependency; Asset Worker → Resource Manager остаётся IPC; asset cook перенесён после запуска Engine Host в headless build-service mode |
+| AUD-027 | Публичные поверхности ряда модулей были распределены по спецификациям без единой сводной API/ownership картины | Закрыто на уровне логической архитектурной карты: создана Module API Contract Matrix для всех 21 модулей. Exact signatures, parameter/result schemas and per-module API freeze остаются открытыми до API review |
 
 ## 3. Дополнения к спецификациям
 
@@ -93,6 +94,7 @@
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
 - Закрыть продуктовые owner decisions OD-001/OD-002 до публичного релиза.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
+- Детализировать exact signatures, parameter/result schemas and error contracts для каждого модуля; текущая Module API Matrix намеренно фиксирует только logical surface.
 - Проверить OS-level enforcement и child-process containment для Execute/test.run; текущие ProcessGrantId and Build Supervisor policy — contract, not proof of sandbox.
 - Выполнить полноценную Draft 2020-12 schema validation со всеми 19 fixtures; JSON syntax, Draft declarations, unique `$id` and local `$ref` target resolution уже проверены статически, но schema engine ещё не запускалась.
 - Запустить semantic module-registry checks на canonical IDs, safe specification paths, unique IDs, dependency existence and DAG.
