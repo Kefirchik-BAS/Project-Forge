@@ -20,6 +20,7 @@
 - Исправлена навигация документации: удалена дублирующая ссылка на module registry, уточнено расположение module-registry JSON Schema.
 - Удалены повторно вставленные contract sections в Serialization, Animation, Input и Visual Logic specifications.
 - В TDD добавлен обязательный gate согласования документации и отдельного разрешения на начало реализации.
+- Build Worker получил явный Platform.Host dependency и ограниченный IProcessService contract для безопасного запуска toolchain binaries.
 
 ### Validation performed
 - Все JSON файлы репозитория разобраны как корректный JSON.
@@ -30,6 +31,7 @@
 - Все уникальные specification paths, перечисленные в registry, существуют.
 - Проверены соответствия module registry и contract matrix для Editor, Project Intelligence, AI, Plugin Host, Asset Pipeline и Build; внешние API и IPC dependencies отражены в external_contracts или dependency edges.
 - В четырёх исправленных module specifications повторная проверка подтвердила отсутствие дублирующихся заголовков contract addenda.
+- Cross-document check подтвердил, что Build Worker dependency и process-launch policy отражены в TDD, Architecture, Module Registry/Matrix, Platform, Build и Security; это документационная проверка, не OS-level security test.
 - Проверки выше — одноразовые статические проверки; полноценная JSON Schema Draft 2020-12 validation, CI, сборка и runtime tests ещё не запускались.
 
 ### Not changed
