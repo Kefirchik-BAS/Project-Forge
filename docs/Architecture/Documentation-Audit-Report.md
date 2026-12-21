@@ -35,6 +35,11 @@
 | AUD-021 | Visual Logic schema оставляла functions/events как произвольные объекты и не описывала exposed_parameters; schema validator policy не требовала offline `$ref` resolution и format assertion | Закрыто на уровне документации: определены GraphFunction/GraphEvent/GraphParameter/ExposedParameter; Serialization и Testing требуют Draft 2020-12, offline local refs, format assertion and semantic fixtures. Полная проверка validator ещё не запускалась |
 | AUD-022 | До этого не было набора положительных/отрицательных fixtures для структурной и semantic validation | Закрыто на уровне тестовых данных: создан fixture set из 19 кейсов (7 positive, 7 structural-negative, 5 semantic-negative); запуск специализированного validator остаётся открытым
 
+| AUD-023 | Module Registry schema допускала неканонические module IDs и слишком свободные version strings; безопасная проверка specification paths была неявной | Закрыто на уровне контракта: ужесточены module ID и SemVer patterns; semantic validator обязан проверять repo-relative path, отсутствие traversal и существование specification file |
+| AUD-024 | AI tool permissions не отделяли запись изменений от запуска build/test code; риск смешения Apply и process execution | Закрыто на уровне документации: создан AI Tool Catalog; добавлен Execute tier для build.run/test.run; host-side Tool Broker выводит tier из регистрации, а Build Worker принимает только ProcessGrantId для verified toolchain или hash-bound artifact текущего job |
+| AUD-025 | ProcessGrantId имел lifecycle/scope, но не был назначен единственный доверенный issuer; worker/model could otherwise appear able to mint grants | Закрыто на уровне контракта: issuer назначен Editor-side Build Supervisor; выдача только через authenticated IPC; Build Worker, AI Worker и project scripts не могут mint/broaden grants |
+| AUD-026 | Build Worker выполняет asset cook, но dependency на Asset Pipeline отсутствовала; build graph размещал cook до Engine Host/Resource Manager startup | Закрыто на уровне документации: Build Worker → Asset Worker добавлен как IPC dependency; Asset Worker → Resource Manager остаётся IPC; asset cook перенесён после запуска Engine Host в headless build-service mode
+
 ## 3. Дополнения к спецификациям
 
 - Добавлены Native ABI и IPC Protocol specifications.
