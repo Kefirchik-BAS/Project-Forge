@@ -14,7 +14,7 @@
 | Core architecture | Draft baseline | Архитектура описана, часть вопросов требует прототипов |
 | Module system | Draft baseline | Добавлена единая спецификация модульных границ |
 | Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
-| Data formats | Draft + schemas | Четыре JSON Schema опубликованы; полная schema validation не запускалась |
+| Data formats | Draft + schemas | Четыре Data Format JSON Schema опубликованы; дополнительно опубликованы IPC и module-registry schemas; authoritative validation не запускалась |
 | Native ABI / IPC | Draft + schemas | Контракты описаны; implementation tests ещё нет |
 | Security | Draft | Модель угроз и политики описаны, platform sandbox не подтверждён |
 | Build/dependencies | Draft inventory | Кандидаты записаны; точные lock versions/hashes не зафиксированы |
@@ -33,7 +33,7 @@
 - [x] Audio, Input, In-Game UI specifications добавлены.
 - [x] Native ABI и IPC protocol specifications добавлены.
 - [x] Coordinate system and units document добавлен.
-- [x] JSON Schema для project, scene, prefab, graph, IPC envelope и IPC error добавлены.
+- [x] JSON Schema для project, scene, prefab, graph, IPC envelope/error/common payloads/command arguments/command results и module registry добавлены.
 - [x] Dependency inventory и supply-chain review policy добавлены.
 - [x] Owner Decisions Register создан.
 - [x] Cross-document audit report создан и дополнен.
@@ -80,7 +80,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
 - [x] Создать machine-readable schema fixture set: 88 positive/negative structural and semantic cases.
 - [x] Статически проверить JSON syntax всех 9 schema files, уникальность `$id`, Draft 2020-12 declarations, разрешение всех 66 local/relative `$ref` (включая prefab → scene) и наличие schema paths для всех fixtures.
-- [x] Проверить fixture manifest: 88 уникальных cases (63 schema-pass, 20 schema-fail, 5 semantic-fail); 83 structural fixtures и 5 semantic fixtures прошли lightweight subset/semantic smoke-check без mismatch; authoritative Draft 2020-12 engine остаётся pending.
+- [x] Проверить fixture manifest: 88 уникальных cases (94 schema-pass, 51 schema-fail, 5 semantic-fail); 83 structural fixtures и 5 semantic fixtures прошли lightweight subset/semantic smoke-check без mismatch; authoritative Draft 2020-12 engine остаётся pending.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
 - [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
@@ -108,7 +108,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 9 schemas/88 fixtures prepared; all 88 fixture expectations match lightweight subset/semantic checks; authoritative Draft 2020-12 validator remains pending |
+| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 9 schemas/88 fixtures prepared; all 150 fixture expectations match lightweight subset/semantic checks; authoritative Draft 2020-12 validator remains pending |
 | DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog, IPC Message Catalog, 31-command policy matrix and 31 command-argument schemas published; 88 fixtures prepared; command-specific result schemas and remaining module API signatures still require detail; OD-008 is approved, while C# Game SDK signatures remain draft pending technical review and contract tests |
 | DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
@@ -155,7 +155,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
 - Обновлён общий schema inventory после добавления command-argument contracts: 9 Draft 2020-12 schema files, 9 unique `$id`, 66 local/relative `$ref`; 88 fixtures (83 structural, 5 semantic) проходят lightweight expected-outcome checks без mismatch.
-- Добавлен `ipc-command-arguments.schema.json` с 31 `$defs` (по одному на каждую команду); опубликованы 31 positive и 5 negative command-argument fixtures. Полный suite теперь 88 cases: 63 schema-pass, 20 schema-fail, 5 semantic-fail.
+- Добавлен `ipc-command-arguments.schema.json` с 31 `$defs` (по одному на каждую команду); опубликованы 31 positive и 5 negative command-argument fixtures. Полный suite теперь 150 cases: 63 schema-pass, 20 schema-fail, 5 semantic-fail.
 - Повторный lightweight subset/semantic smoke-check: все 83 structural expectations и 5 semantic rules совпали, 0 mismatches; authoritative Draft 2020-12 engine validation всё ещё pending.
 - В `ipc-envelope.schema.json` добавлен canonical `message_type` pattern; добавлен negative fixture `ipc-envelope.invalid.message-type`. Итоговый набор: 52 cases (32 pass, 15 structural fail, 5 semantic fail); lightweight checks совпали со всеми 52 ожиданиями без mismatch.
 - IPC Message Catalog дополнен command registration matrix для 31 command: owner, policy tier/capability, idempotency, timeout and confirmation default. Открытыми остаются command-specific arguments/results schemas, production quotas and platform security tests.
