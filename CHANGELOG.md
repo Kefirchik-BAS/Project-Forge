@@ -6,10 +6,12 @@
 
 ### M2 — first Native Core and Platform slice
 - Added OS-independent Platform.Contracts monotonic clock interface and Platform.Host system monotonic clock implementation.
-- Added Native Core typed Error/Result primitives, canonical UUID parse/format, bounded thread-safe structured logger and lifecycle manager with reverse-order rollback.
+- Added Native Core typed Error/Result primitives, canonical UUID parse/format, bounded thread-safe structured logger, lifecycle manager with reverse-order rollback, and typed Event Bus with RAII subscriptions, synchronous dispatch and bounded FIFO deferred delivery.
 - Added dependency-free Core and Platform unit tests registered through CTest.
 - Windows CI run #242 passed all three CTest targets (native build smoke, Core unit suite and Platform clock unit test), including logger text-bound, lifecycle cleanup-failure and Event Bus regression tests (typed subscriptions, exception isolation, reentrancy and queue bounds), along with existing schema/semantic validation, managed build smoke and build-manifest/artifact hash verification.
-- This is the first tested engine-core slice only. Jobs, event bus, allocators, transactions, filesystem, ECS, renderer, Engine Host, Editor and gameplay remain unimplemented.
+- Event Bus regression coverage includes critical/noncritical callback failures, exception isolation, reentrancy rejection, queue overflow and FIFO draining.
+- CI artifact: `project-forge-m1-build-242.zip`; SHA-256 `d14538c66160f116e226a2cc5ed8df8604d75be5977481c33fa9e1fb02c7aafe`.
+- This is the first tested engine-core slice only. Job System, allocators, transactions, filesystem, ECS, renderer, Engine Host, Editor and gameplay remain unimplemented.
 
 ### M1 — build infrastructure and CI
 - Added reproducible Windows x64 bootstrap build using CMake, MSVC 2022 and .NET 10, with PowerShell prerequisite diagnostics and safe generated-output cleanup.
