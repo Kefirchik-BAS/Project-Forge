@@ -38,7 +38,7 @@
 Запускает один плагин либо небольшую группу плагинов с одинаковым уровнем доверия. В первом релизе предпочтителен отдельный процесс на плагин для уменьшения blast radius.
 
 ### 2.4 Forge Build Worker
-Выполняет импорт/компиляцию/упаковку. Может запускаться как дочерний процесс с отдельными логами и cancellation. Использует Platform.Host IProcessService: toolchain binaries запускаются по verified manifest grants, test/sample artifacts — по job-scoped hash-bound grants; shell и произвольный запуск процессов запрещены. Сборка не должна зависеть от открытого окна редактора.
+Выполняет импорт/компиляцию/упаковку. Может запускаться как дочерний процесс с отдельными логами и cancellation. Получает ProcessGrantId от Editor-side Build Supervisor по authenticated IPC. Использует Platform.Host IProcessService: toolchain binaries запускаются по verified manifest grants, test/sample artifacts — по job-scoped hash-bound grants; shell и произвольный запуск процессов запрещены. Сборка не должна зависеть от открытого окна редактора.
 
 ### 2.5 Forge AI Worker
 Содержит agent orchestration и provider adapters для локальных/облачных моделей. Получает минимальный разрешённый контекст и отправляет typed tool requests в Editor-side Project Intelligence/Tool Broker по IPC. Не имеет прямого доступа к проектной файловой системе и не владеет permission/transaction authority.
