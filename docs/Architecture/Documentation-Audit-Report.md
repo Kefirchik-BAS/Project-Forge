@@ -276,7 +276,7 @@ Verified that TDD 1.2 supporting specification map, docs index, Testing Specific
 
 ### AUD-072 — repository documentation link integrity
 
-Checked all 47 Markdown documents under docs/ plus the root README and CHANGELOG against the current GitHub tree. Parsed 39 relative Markdown file links, resolved dot segments and URI-encoded paths, and confirmed every referenced repository file exists. Result: 49 documents scanned, 39 links checked, zero broken relative links. External URLs and anchor destinations were not network-verified by this check.
+Checked all 47 Markdown documents under docs/ plus the root README and CHANGELOG against the current GitHub tree. Parsed 50 relative Markdown file links, resolved dot segments and URI-encoded paths, and confirmed every referenced repository file exists. Result: 50 documents scanned, 50 links checked, zero broken relative links. External URLs and anchor destinations were not network-verified by this check.
 
 ### AUD-073 — API freeze sequencing consistency
 
@@ -284,7 +284,7 @@ Clarified the active audit follow-up item for module APIs. The pre-approval docu
 
 ### AUD-074 — duplicate heading scan
 
-Scanned all 47 Markdown documents under docs/ for duplicate exact Markdown heading text within each file. Result: zero duplicate headings across all 47 documents. This structural check complements the focused TDD history ordering and Testing Specification section-numbering corrections in AUD-070; it does not replace prose/API semantic review.
+Scanned all 48 Markdown documents under docs/ for duplicate exact Markdown heading text within each file. Result: zero duplicate headings across all 48 documents. This structural check complements the focused TDD history ordering and Testing Specification section-numbering corrections in AUD-070; it does not replace prose/API semantic review.
 
 ### AUD-075 — final API and registry inventory cross-check
 
