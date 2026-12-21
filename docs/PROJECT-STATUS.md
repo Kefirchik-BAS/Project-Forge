@@ -108,7 +108,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Baseline review pass completed: 21 unique module specifications reviewed; 22/22 registry/matrix rows match; Native ABI 24/24 functions represented; IPC 31/31 argument + 31/31 result schemas mapped; SDK/ECS/Physics scheduler and process/security boundaries aligned. Remaining exact API signature freeze is tracked in DOC-05. |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative Draft 2020-12 schema-stage validation complete: 10/10 schemas valid, 101/101 refs resolve, 152/152 fixture schema-stage outcomes match (95 pass, 52 fail, 5 semantic fixtures pass schema gate). Separate semantic validator and migration execution remain pending. |
+| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Draft 2020-12 schema-stage validation complete: 10/10 schemas valid, 101/101 refs resolve, 152/152 expected schema-stage outcomes match. Five semantic-negative fixtures also pass an independent invariant smoke-check; actual registry has 22 unique IDs, no missing dependencies and no in-process cycles. A maintained semantic validator and migration test suite remain pending. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
 | DOC-06 | Final TDD 1.2 approval package | P0 | Documentation baseline and authoritative schema-stage validation complete; awaiting explicit owner review/approval. Implementation remains blocked until approval. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
@@ -330,3 +330,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Validated all 10 Draft 2020-12 schemas with jsonschema 4.26.0; all 101 references resolve.
 - Executed all 152 fixture schema-stage expectations: 95 positive accepted, 52 negative rejected, 5 semantic-negative fixtures accepted at schema layer; zero mismatches.
 - Actual module registry validates. Semantic-rule execution, migration tests and runtime behavior remain unverified. Audit AUD-064 recorded.
+
+
+### 2026-12-21 — DOC-22 (semantic fixture invariant smoke-check)
+- Independently checked all five semantic-negative fixture invariants: uint64 overflow, dangling graph entry, duplicate module ID, missing dependency and dependency cycle; all five invalid cases were detected.
+- Checked actual module registry: 22 unique IDs, zero missing dependencies, zero in-process cycles.
+- This was a temporary audit script, not a maintained semantic validator or migration test suite. Audit AUD-065 recorded.
