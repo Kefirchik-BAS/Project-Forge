@@ -18,13 +18,13 @@
 | Stable ID | Module | Responsibility | Contract specification | Baseline dependencies |
 |---|---|---|---|---|
 | forge.core | Core | Lifecycle, diagnostics, memory services, jobs, events, commands and transactions | Native Core Specification | Platform |
-| forge.platform | Platform | OS abstraction, files, window/input primitives, timers and system services | Native Core / Architecture | OS APIs |
+| forge.platform | Platform | OS abstraction, filesystem, paths, clock, window/surface and file watching | Platform Specification | OS APIs |
 | forge.ecs | ECS | Entity identity, component storage, queries, systems and scheduling | ECS Specification | Core |
 | forge.resources | Resource System | Asset identity, resource handles, cache, versioning and dependency graph | Asset Pipeline / Scene Format | Core, Platform |
 | forge.scene | Scene | Scene graph, entity persistence, prefab instances and references | Scene Format Specification | Core, ECS, Resources |
 | forge.renderer | Renderer | Forge render API, render graph, 2D/2.5D/3D backend abstraction | Renderer Specification | Core, Platform, Resources |
 | forge.physics | Physics | 2D and 3D worlds, queries, collision events and backend adapters | Physics Specification | Core, ECS, Platform |
-| forge.animation | Animation | Sprite/skeletal animation, state machines, blending and animation events | TDD animation module section | Core, ECS, Resources |
+| forge.animation | Animation | Sprite/skeletal clips, state machines, blending, layers and events | Animation Specification | Core, ECS, Resources |
 | forge.audio | Audio | Mixer, sources, listeners, streaming and device recovery | Audio Specification | Core, Platform, Resources |
 | forge.input | Input | Action maps, device abstraction, contexts, focus and remapping | Input Specification | Core, Platform |
 | forge.ui.runtime | In-Game UI | Runtime UI tree, layout, text, navigation and accessibility | In-Game UI Specification | Core, Renderer, Input, Resources |
@@ -36,7 +36,7 @@
 | forge.ai | AI Studio | Providers, routing, agents, context and permission-controlled tools | AI Agent Protocol | Project Intelligence, Tools, IPC, SDK |
 | forge.plugin.host | Plugin Host | Isolated plugin lifecycle, permissions, package validation and IPC | Plugin SDK Specification | IPC, Security, SDK |
 | forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Resources, Scripting |
-| forge.serialization | Serialization | Versioned schemas, serializers, validation and migrations | Scene Format Specification | Core |
+| forge.serialization | Serialization | Versioned encodings, schema validation, migration, atomic persistence and recovery | Serialization and Migration Specification | Core, Platform |
 
 ## 3. Dependency direction
 
@@ -84,8 +84,8 @@ A module split is justified only when it creates a real independent responsibili
 
 ## 6. Open validation items
 
-- Animation currently has a TDD module section but no dedicated standalone specification file.
-- Serialization is currently represented by the data format specification and shared contracts; whether it becomes a separate assembly is not decided.
+- Physical assembly boundary for Serialization remains undecided; the logical module contract is documented separately.
+- Resource Management and Asset Pipeline have distinct responsibilities: runtime lifetime/loading versus import/processing.
 - Editor sub-tools may remain assemblies within one Editor process; they are not automatically plugins.
 - AI provider workers and plugin hosts are process boundaries, not ordinary in-process modules.
 - Final dependency edges and assembly boundaries require review against the complete API matrix before implementation approval.
