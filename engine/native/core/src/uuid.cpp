@@ -76,34 +76,17 @@ Uuid Uuid::nil() noexcept {
 
 std::string Uuid::to_string() const {
     constexpr char digits[] = "0123456789abcdef";
-    constexpr std::array<std::size_t, 4> hyphen_positions{8, 13, 18, 23};
     std::string text;
     text.reserve(36);
 
-    std::size_t byte_index = 0;
-    for (std::size_t character_index = 0; character_index < 36; ++character_index) {
-        bool is_hyphen = false;
-        for (const std::size_t position : hyphen_positions) {
-            if (character_index == position) {
-                is_hyphen = true;
-                break;
-            }
-        }
-
-        if (is_hyphen) {
+    for (std::size_t byte_index = 0; byte_index < bytes_.size(); ++byte_index) {
+        if (byte_index == 4 || byte_index == 6 || byte_index == 8 || byte_index == 10) {
             text.push_back('-');
-            continue;
         }
 
         const std::uint8_t value = bytes_[byte_index];
-        const std::size_t byte_offset = text.size();
-        const bool high = (byte_offset == 0 || text.back() == '-'
-                           || byte_offset == 9 || byte_offset == 14
-                           || byte_offset == 19 || byte_offset == 24);
-        text.push_back(digits[high ? (value >> 4) : (value & 0x0F)]);
-        if (!high) {
-            ++byte_index;
-        }
+        text.push_back(digits[value >> 4]);
+        text.push_back(digits[value & 0x0F]);
     }
 
     return text;
