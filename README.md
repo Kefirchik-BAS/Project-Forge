@@ -23,6 +23,7 @@
 - [История изменений](CHANGELOG.md)
 
 - [Технический дизайн TDD 1.2](docs/TDD/TDD-1.2.md)
+- [Пакет согласования TDD 1.2](docs/TDD/TDD-1.2-Approval-Package.md)
 - [Реестр архитектурных решений](docs/ADR/README.md)
 - [Текущий статус проекта](docs/PROJECT-STATUS.md)
 - [Статус и каталог документации](docs/README.md)
