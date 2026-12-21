@@ -130,3 +130,9 @@
 ### DOC-11 — ECS/Physics fixed-step order
 - Clarified the shared fixed-tick order: ECS FixedUpdate → Physics pre-sync → backend step → post-step state/contact publication → ECS PhysicsSync.
 - Added a cross-module acceptance assertion; runtime adapter conformance remains pending. Audit AUD-055 recorded.
+
+
+### DOC-13 — module error/security contract coverage
+- Reviewed all 21 unique registry specification documents for contract-section coverage.
+- Added missing explicit error/recovery sections for ECS, Renderer and Audio; added security-boundary sections for Visual Logic, Project Intelligence, Build Worker, Serialization and AI Agent Protocol.
+- Audit AUD-056 recorded. No implementation or runtime enforcement is claimed.
