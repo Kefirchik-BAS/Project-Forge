@@ -102,3 +102,13 @@ Audit record contains task ID, provider/model, tool calls, permission decisions,
 - Apply produces transaction and rollback.
 - Cancellation stops supported long-running tasks.
 - Final report matches actual project state.
+
+## 12. Dependencies and data ownership
+
+AI agents depend on AI Core, provider adapters, project context services, permission broker and the public Tools/Commands surface. Agents do not own authoritative project, scene, asset or source-code state. They own only ephemeral plans, conversation/task context and generated drafts. Committed changes are owned by the target module and recorded through the transaction journal. Provider credentials remain in OS secure storage and are never included in prompts, logs or project files.
+
+## 13. Performance and resource constraints
+
+Model routing must account for CPU, RAM, VRAM, context length, concurrency, latency and provider cost limits. Tasks have queue limits, deadlines, cancellation and progress reporting. Context gathering is incremental and scoped to the task. The system must not silently upload project data to a cloud provider; provider/data-sharing scope is shown before the first applicable operation.
+
+Acceptance extension: cancellation, provider loss, quota exhaustion, context budget, local-only mode and permission-revocation tests.
