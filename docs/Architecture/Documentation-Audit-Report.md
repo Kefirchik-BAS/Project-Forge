@@ -148,6 +148,10 @@
 
 The Native ABI overview used shorthand signatures that no longer reflected the exact Function Catalog for diagnostic UUID output, world update result, asynchronous scene operation IDs, nullable entity UUID input and component buffer sizing. Updated the overview to match the ABI 1.0 catalog and explicitly designated the catalog as the proposed exact-signature inventory. No native header or implementation was generated; ABI layout and runtime tests remain pending.
 
+### AUD-048 — module/API inventory cross-check
+
+A fresh static comparison found exact agreement between the machine-readable module registry and Module API Contract Matrix (22/22 IDs, no missing/extra rows), between the 24 exported Native ABI Function Catalog entries and the ABI overview, and between the 31 IPC command namespace entries, policy rows and argument schema mappings. All 19 common IPC payload definitions are present. This does not constitute C/C++ header compilation, managed interop tests, IPC runtime tests or schema-engine validation.
+
 ### AUD-047 — schema graph and fixture manifest integrity recheck
 
 A fresh read-only pass over all 9 published schema files confirmed valid JSON parsing, 9 unique $id values and 66 resolvable local/relative $ref targets. The fixture manifest contains 88 unique fixture IDs (63 schema-pass, 20 schema-fail, 5 semantic-fail expectations); every referenced schema path and schema_ref fragment resolves. This is a structural/reference integrity check only. Authoritative Draft 2020-12 validation, format assertion behavior and execution of all fixtures remain Not Run.
