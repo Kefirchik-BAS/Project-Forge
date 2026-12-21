@@ -4,6 +4,17 @@
 
 ## [Unreleased] — 2026-12-21
 
+### M1 — build infrastructure and CI
+- Added reproducible Windows x64 bootstrap build using CMake, MSVC 2022 and .NET 10, with PowerShell prerequisite diagnostics and safe generated-output cleanup.
+- Added maintained offline Draft 2020-12 schema, semantic, module-registry and third-party dependency validation; Python CI packages are exact-version and SHA-256 locked.
+- Expanded validation to 12 schemas, 102 offline references and 163 fixtures (97 schema-pass, 54 schema-fail, 12 semantic-negative); all ten semantic rules are enforced and ten validator unit tests pass.
+- Replaced recursive dependency-cycle detection with deterministic iterative traversal; added tests for deep graphs, duplicate JSON keys, non-standard constants, unsafe paths and dependency cycles.
+- Added a build-manifest schema plus PowerShell/Python checks for source commit, expected artifact paths, file sizes and SHA-256 before artifact upload.
+- Hardened cleanup against repository escapes, symlinks and junctions.
+- Windows CI run #165 passed: native configure/build/CTest (1/1), managed build (0 warnings/0 errors), managed smoke test, manifest verification and artifact upload. This is build-infrastructure evidence only; no engine runtime feature is claimed.
+- CI artifact ZIP: `project-forge-m1-build-165.zip`; SHA-256 `3574f38d74c1c74fb61797521264bae6a441f3dff0ed81512bcec310bfd1e7f9`.
+- Local Windows 11 owner-machine build, real engine dependency admission, migration execution, installer packaging and code signing remain open.
+
 ### Documentation and architecture
 - Cross-checked module registry/matrix (22/22), Native ABI function inventory (24/24) and IPC command namespace/policy/schema mapping (31/31); this is static consistency evidence, not implementation testing (AUD-048).
 
