@@ -866,7 +866,8 @@ Pull request или release candidate не проходит, если:
 - JSON Schema Draft 2020-12 validation, offline `$ref` resolution, format assertion or semantic validators fail;
 - повреждаются ресурсы или ссылки;
 - критические security checks провалены;
-- smoke test не может создать и запустить sample game.
+- smoke test не может создать и запустить sample game;
+- any schema fixture has an unexpected structural or semantic validation result.
 
 ### 23.3 Референсные проекты
 
@@ -1116,6 +1117,10 @@ A milestone is complete only when all apply:
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
+
+### 1.2.13 — schema validation fixture baseline
+- Добавлен machine-readable fixture set из 19 случаев: 7 positive, 7 schema-negative и 5 semantic-negative.
+- Зафиксирован порядок проверки: Draft 2020-12 schema first, then semantic validators; local `$ref` only and format assertion enabled.
 
 ### 1.2.12 — schema and visual graph contract hardening
 - Visual Logic graph schema теперь явно определяет GraphFunction, GraphEvent, GraphParameter and ExposedParameter; cross-reference checks оставлены semantic validation.
