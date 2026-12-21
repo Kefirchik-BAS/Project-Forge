@@ -1,14 +1,14 @@
 # Managed Game SDK Specification
 
-**Версия:** Draft 0.1  
-**Статус:** Proposed API shape — owner review required before API freeze.  
+**Версия:** Draft 0.2  
+**Статус:** Product direction approved; technical contract remains draft pending cross-document review and implementation tests.  
 **Связанные документы:** Managed Runtime Specification, Module API Contract Matrix, Native ABI Specification, ECS Specification.
 
 ## 1. Цель и UX-рекомендация
 
 Game SDK — единственный основной пользовательский язык разработки игр: C#. Внутренний Native Core остаётся C++, но его типы и backend details не раскрываются игровым скриптам.
 
-**Рекомендация:** использовать удобный Entity/Behaviour facade поверх внутренней ECS. Новичок работает с сущностями, компонентами и событиями; опытный разработчик может использовать расширенные typed queries и системные API. Archetype/chunk storage остаётся скрытой деталью реализации.
+**Утверждённое продуктовое решение:** Entity/Behaviour facade — основной пользовательский C# API. Расширенный ECS API доступен как отдельный профессиональный уровень. Оба уровня работают поверх одной ECS; отдельной объектной runtime-системы не создаётся. Новичок работает с сущностями, компонентами и событиями; опытный разработчик получает typed queries, системы и управление фазами. Archetype/chunk storage остаётся скрытой деталью реализации.
 
 Это не означает, что ECS заменяется объектной архитектурой: facade отображает стабильные entity handles на внутренний ECS и не владеет native component memory.
 
@@ -24,7 +24,7 @@ Game SDK — единственный основной пользователь�
 - GameBehaviour — базовый класс пользовательского поведения, привязанного к Entity.
 - ISceneService, IAssetService, IInput, IPhysicsWorld2D, IPhysicsWorld3D, IAnimationService/IAnimationController, IAudioService — typed runtime services.
 
-Все имена и сигнатуры ниже — Draft 0.1 proposal. До первого SDK release они проходят API review, contract tests and generated XML documentation checks.
+Все имена и сигнатуры ниже — Draft proposal, а не замороженный публичный API. До первого SDK release они проходят API review, contract tests, compatibility review и generated XML documentation checks.
 
 ## 3. Entity and component access
 
@@ -180,11 +180,45 @@ Expected failures return typed result/status values or documented exceptions at 
 - Editor Preview and standalone GamePlayer must execute the same script lifecycle contract.
 - API analyzer and sample projects compile against the published SDK package.
 
-## 9. Owner review
+## 9. Advanced ECS API
 
-Two product-facing API styles are possible:
+The professional API exposes system registration and typed query access without exposing archetype/chunk storage or native pointers. A system declares its read/write component access so the scheduler can detect conflicts and parallelize only safe work.
 
-1. **Entity/Behaviour facade (recommended):** simple component access and lifecycle for beginners, with advanced ECS queries available separately.
-2. **Direct ECS-first API:** expose World/Entity/Component/System concepts directly; more explicit and powerful, but requires users to understand ECS earlier.
+~~~csharp
+public interface ISystem
+{
+    /// <summary>Declares component access and scheduling constraints before the system is activated.</summary>
+    void Configure(ISystemBuilder builder);
 
-The engine internals remain ECS in either option. The owner decision concerns the primary C# user experience, naming and how much complexity is visible by default.
+    /// <summary>Runs the system for the current world phase using the supplied bounded context.</summary>
+    void Update(in SystemContext context);
+}
+
+public interface ISystemBuilder
+{
+    /// <summary>Declares read-only access to a component type for scheduler conflict analysis.</summary>
+    void Read<T>() where T : struct, IComponent;
+
+    /// <summary>Declares write access to a component type for scheduler conflict analysis.</summary>
+    void Write<T>() where T : struct, IComponent;
+}
+~~~
+
+The exact system registration, query iteration and command-buffer signatures remain subject to the ECS/SDK contract matrix. System code may only mutate structural state through a command buffer or a documented safe-point API. The scheduler rejects undeclared access in diagnostic builds.
+
+## 10. API contract clarifications
+
+- Entity is a readonly, generation-checked runtime value. Its default value is invalid; IsValid checks world identity, generation and entity liveness.
+- EntityId is persistent identity. It is not accepted where a live runtime handle is required; resolving it always goes through the owning world.
+- Get<T> reports a documented component-not-found result/exception at the C# boundary. TryGet<T> is the expected probe when absence is normal.
+- Add<T> and Set<T> have distinct semantics and never silently replace or create the other operation's target.
+- Query objects own a bounded snapshot/scope. Enumerators and component views cannot outlive that scope, cross an await, or survive a structural-change barrier. Query results must not expose native memory.
+- Entity destruction and component structural changes are queued when called during iteration and become visible at the next documented structural barrier. The SDK must expose completion/diagnostics for deferred commands where callers need confirmation.
+- GameBehaviour is managed behavior attached to an entity through a serialized script binding. It is not a data component and does not own entity lifetime.
+- Lifecycle callback ordering is shared by Editor Preview and standalone runtime. Disable/enable does not repeat OnCreate or OnStart; destruction calls OnDisable first if currently enabled, then OnDestroy exactly once.
+- Synchronous world/entity/component access is simulation-thread-only by default. Async service methods are cancellable and must not synchronously block the simulation or editor UI thread.
+- Runtime services are capability-scoped. A game script cannot obtain arbitrary filesystem, process, network or editor authority through IEngine.
+
+## 11. Owner decision
+
+**Approved:** Entity/Behaviour is the primary C# experience; advanced ECS is a professional-level API. This decision fixes the product direction, not every public signature. Exact signatures, exception/result conventions, query lifetime, system scheduling and generated documentation remain subject to technical review and contract tests.
