@@ -14,8 +14,10 @@
 - Windows GitHub Actions workflow for native configure/build/test and managed build/smoke test.
 - Repository ignore rules and `.editorconfig` for generated build products, local IDE state and consistent source formatting.
 - Shared `Directory.Build.props` for nullable analysis, warnings-as-errors and deterministic managed builds.
-- Build manifest generation with source commit, toolchain versions, configuration, target, artifact sizes and SHA-256 hashes; CI uploads the manifest and smoke artifacts.
+- Build manifest generation with source commit, toolchain versions, configuration, target, artifact sizes and SHA-256 hashes; PowerShell and Python verification both validate the manifest and artifact bytes before CI upload.
+- Machine-readable build manifest schema and positive/negative fixtures.
 - Empty third-party dependency manifest and strict JSON Schema, with SEM-DEP-001 checks for canonical unique IDs, resolved dependencies, cycles, HTTPS origin and safe license/patch paths.
+- Hardened cleanup refuses repository escapes, symlinks and junctions; JSON loading rejects duplicate keys and non-standard numeric constants.
 
 ## 2. Deliberate scope limits
 
@@ -23,7 +25,7 @@
 - No dependency lock or archive hash is fabricated. Dependency provenance review remains required before importing external source.
 - The smoke probes are infrastructure checks, not Forge Core, Engine Host or Editor implementations.
 - CI currently targets Windows Server 2022 runners with the Visual Studio 2022 toolchain. This validates the first Windows x64 build path, not Windows 11 desktop UX or runtime behavior.
-- The maintained offline schema/semantic validator and its hash-locked CI toolchain are implemented and enforced. Third-party manifest structure and semantic dependency checks are also enforced; actual engine dependency admission, packaging and artifact signing remain follow-up M1 tasks.
+- The maintained offline schema/semantic/dependency validator and its hash-locked CI toolchain are implemented and enforced. Build manifest schema, expected source commit, artifact paths, sizes and SHA-256 are verified in both local PowerShell and CI. Actual engine dependency admission and release signing remain future tasks; no runtime library is silently accepted.
 
 ## 3. Local commands
 
@@ -40,26 +42,25 @@ The build script passes executable arguments as arrays, checks each exit code an
 
 ## 4. Verification record
 
-**GitHub Actions — PASS (latest: run #82)**
+**GitHub Actions — PASS (run #165, 21 December 2026)**
 
-- Workflow: Windows CI, run #47, completed successfully on 21 December 2026.
-- Tested source commit: `a09801c55695b6163cb95ae0d6ca7f14f69ed495`.
-- Runner: `windows-2022`, Visual Studio 2022 x64 toolchain; Python 3.13.17.
-- Tool versions: CMake 3.31.6; .NET SDK 10.0.405; jsonschema 4.26.0 and the hash-locked transitive validation packages.
-- Schema/semantic/dependency validator: 11 schemas; 102 offline `$refs`; 161 fixtures (96 schema-pass, 53 schema-fail, 12 semantic-negative); 22 authoritative modules; 0 third-party packages in the current manifest — all passed.
-- Semantic/dependency validator unit tests: 6/6 passed.
-- Native configure/build and CTest smoke test: passed (1/1).
-- Managed .NET build and self-test: passed.
+- Workflow run ID: `50874237909`; source commit: `d16305b1d94bb61fff3e61f5958af251ee07dc23`.
+- Runner: `windows-2022`, Visual Studio 2022 x64; Python 3.13.17.
+- Tool versions: CMake 3.31.6; .NET SDK 10.0.405.
+- Schema/semantic/dependency validation: 12 Draft 2020-12 schemas; 102 offline `$ref` references; 163 fixtures (97 schema-pass, 54 schema-fail, 12 semantic-negative); 22 authoritative modules; 0 third-party engine packages — all passed.
+- Semantic/dependency validator unit tests: 10/10 passed, including deep graph traversal, duplicate JSON key rejection, non-standard JSON constants, unsafe paths and dependency-cycle cases.
+- Native CMake configure/build and CTest smoke test: passed (1/1).
+- Managed .NET build: passed with 0 warnings and 0 errors; managed self-test passed.
+- PowerShell build-manifest verification: passed; both expected artifacts matched declared sizes and SHA-256 hashes.
+- Python build-manifest verification: schema valid, source commit matched the CI checkout, and both artifact hashes matched.
 - Build manifest and both smoke artifacts uploaded successfully.
-- Artifact ZIP SHA-256: `aad33b2227d861fa1b64fa5157aa6e98c3cfb81595d1670af6a6d044490b853c`.
-- Manifest artifact hashes independently rechecked after download: native EXE `63f9dd309177e386556c9b0815de3ce08f5928eec5a0a06dde863b8ec04983cb`; managed DLL `f67ba376500d630c66a14899c90853276615726911eccb540748c1e04c8cf6ba`.
-- Separate Linux smoke check: CMake 3.31.6 + GCC 14.2.0 + Ninja; configure/build/CTest passed. This is supplementary and does not replace the Windows run.
+- Artifact: [project-forge-m1-build-165.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50874237909/artifacts/17469991140); artifact ID `17469991140`; ZIP SHA-256: `3574f38d74c1c74fb61797521264bae6a441f3dff0ed81512bcec310bfd1e7f9`.
 
-**Not verified:** a clean local Windows 11 build on the owner's machine, engine runtime behavior, integration of third-party engine libraries, migration execution or release packaging.
+**Not verified:** a clean local Windows 11 build on the owner's machine, engine runtime behavior, integration of third-party engine libraries, migration execution, installer/release packaging or code signing.
 
 ## 5. Next M1 tasks
 
-1. Add actual engine packages only after source, license, archive contents, hash and clean integration build review.
-2. Add packaging/signing conventions and extend manifest verification to real build artifacts.
-3. Add native/managed test project conventions and coverage reporting.
-4. Confirm a clean local Windows 11 build before marking M1 complete.
+1. Confirm a clean local Windows 11 build using the documented doctor/build commands; this requires the owner's Windows machine.
+2. Admit actual engine packages only after source, license, archive contents, hash and clean integration build review.
+3. Add installer/release packaging and signing only when there is a real distributable runtime; signing requires an owner-controlled certificate.
+4. Expand native/managed unit and integration test projects as the first engine modules are implemented; coverage tools must pass dependency provenance review.
