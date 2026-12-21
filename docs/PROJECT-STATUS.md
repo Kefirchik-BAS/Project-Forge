@@ -97,7 +97,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Текущая фаза |
+| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 8 schemas/51 fixtures prepared; 46 structural cases pass lightweight subset smoke-check; authoritative Draft 2020-12 validator and 5 semantic cases remain pending |
 | DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog and IPC Message Catalog drafts created; common IPC payload schemas published; command-specific payload schemas and remaining module API signatures still require detail; C# Game SDK freeze awaits OD-008 |
 | DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
