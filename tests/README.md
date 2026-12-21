@@ -75,4 +75,4 @@ Milestone acceptance additionally requires manual QA for user-visible workflows 
 
 ## 7. Current implementation evidence
 
-The first M2 native Core/Platform unit suites are present in `Unit/Core` and `Unit/Platform`. Windows CI run #210 passed all three CTest targets (native build smoke, Core unit suite and Platform clock unit test). This is an initial vertical slice, not full coverage of the Core or Platform specifications.
+The first M2 native Core/Platform unit suites are present in `Unit/Core` and `Unit/Platform`. Windows CI run #232 passed all three CTest targets (native build smoke, Core unit suite and Platform clock unit test). This is an initial vertical slice, not full coverage of the Core or Platform specifications.
