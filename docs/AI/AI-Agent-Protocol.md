@@ -1,0 +1,104 @@
+# AI Agent Protocol
+
+**Статус:** Draft 1.0
+
+## 1. Назначение
+
+Протокол определяет, как локальные и облачные модели получают контекст проекта, предлагают действия и применяют изменения через безопасные инструменты Project Forge.
+
+## 2. Components
+
+- Provider Adapter: Local, Cloud, Custom.
+- Model Router: выбор модели по задаче и policy.
+- Context Builder: собирает разрешённые данные.
+- Agent Coordinator: распределяет задачу между ролями.
+- Tool Registry: список схем и разрешений.
+- Policy Engine: проверяет право действия.
+- Transaction Manager: применяет изменения.
+- Audit Log: фиксирует действия и результаты.
+
+## 3. Agent roles
+
+Coordinator, Designer, Programmer, Artist, Animator, Level Designer, Audio Designer, QA, Project Organizer. Роли не являются отдельными уровнями доверия: permissions определяются policy пользователя.
+
+## 4. Tool contract
+
+Каждый tool имеет:
+- toolId и schemaVersion;
+- input JSON Schema;
+- output schema;
+- required permissions;
+- timeout;
+- cancellation behavior;
+- resource limits;
+- side-effect classification;
+- idempotency policy.
+
+Базовые инструменты:
+project.inspect, project.validate, project.organize.preview, project.organize.apply, scene.create, scene.modify, scene.validate, asset.generate, asset.import, asset.inspect, animation.create, graph.create, graph.validate, script.create, script.refactor, script.validate, build.run, test.run, diagnostics.get.
+
+## 5. Permission levels
+
+- Read: анализ.
+- Draft: создать предложение/diff без записи.
+- Apply: применить подтверждённые или заранее разрешённые изменения.
+- Destructive: удаление, замена массовых файлов, установка пакетов и системные действия — отдельное подтверждение.
+
+Policy применяется host-side до вызова инструмента. Prompt text не является источником разрешений.
+
+## 6. Workflow
+
+1. Получить задачу.
+2. Определить scope и требуемые tools.
+3. Собрать минимальный разрешённый контекст.
+4. Сформировать план.
+5. Показать план, если есть side effects.
+6. Выполнить validation.
+7. Получить подтверждение, если требуется.
+8. Применить через transaction.
+9. Проверить состояние проекта.
+10. Вернуть отчёт с файлами, diagnostics и rollback ID.
+
+## 7. Context and privacy
+
+- Пользователь выбирает provider.
+- Перед cloud request показывается состав отправляемых данных.
+- Secret files и excluded paths не попадают в context.
+- Provider credentials хранятся в OS secure storage.
+- Логи редактируют ключи и секреты.
+- Локальная модель должна работать без сетевого доступа, если её runtime это поддерживает.
+
+## 8. Resource policy
+
+Задаются limits:
+- max tokens/context;
+- max wall-clock time;
+- max concurrent jobs;
+- max tool calls;
+- max files read/write;
+- max generated asset size;
+- max estimated cost for cloud provider.
+
+Каждая задача поддерживает cancellation и progress events.
+
+## 9. Failure handling
+
+- Provider unavailable: retry/fallback only under configured policy.
+- Invalid tool arguments: schema error, no side effects.
+- Tool timeout: cancel and inspect transaction state.
+- Validation failure: rollback.
+- Partial failure: return per-operation status and rollback where possible.
+- Ambiguous result: do not claim success until project state is verified.
+
+## 10. Audit
+
+Audit record contains task ID, provider/model, tool calls, permission decisions, files affected, hashes, transaction ID, diagnostics and timestamps. Sensitive prompt/context payloads are not stored by default.
+
+## 11. Acceptance
+
+- Read-only agent cannot write.
+- Cloud request excludes secret paths.
+- Invalid schema causes no mutation.
+- Apply produces transaction and rollback.
+- Cancellation stops supported long-running tasks.
+- Final report matches actual project state.
