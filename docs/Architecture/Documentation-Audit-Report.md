@@ -195,3 +195,8 @@ The generic accepted-response branch previously allowed an arbitrary result obje
 ### AUD-054 — ECS scheduler and Managed Game SDK execution contract
 
 Cross-review found that the Managed Game SDK described a non-baseline exception for partitioned concurrent execution without exposing an opt-in API, while the ECS module specification listed phases but did not define their order or callback-scoped context rules. Aligned both documents: the first release never invokes one system instance concurrently; partitioned execution is deferred. Added the ordered ECS phases and clarified that PhysicsSync is the ECS/Physics integration boundary, not a second physics step. Defined callback-scoped SystemContext/query/view lifetime and shared structural command-buffer barrier rules. This is a documentation contract alignment; scheduler behavior and concurrency guarantees still require implementation contract tests.
+
+
+### AUD-055 — explicit ECS/Physics fixed-step ordering
+
+The new ECS phase sequence described PhysicsSync as both synchronization and result collection, while the Physics module only required a deterministic relative phase. Clarified the shared fixed-tick contract: ECS FixedUpdate systems → Physics pre-step sync → one backend fixed step → post-step state/contact publication → ECS PhysicsSync systems. Added a matching acceptance assertion. This removes ambiguity at the module boundary; deterministic runtime behavior still requires adapter conformance tests.
