@@ -143,6 +143,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- Полный текущий `module-registry.json` (22 modules) прошёл lightweight schema-subset validation по `module-registry.schema.json`: 0 mismatches; это дополняет graph/process-role checks, но не заменяет официальный Draft 2020-12 validator.
 - Добавлен `ipc-message-payloads.schema.json` с 19 общими `$defs` для handshake, request/response, events, operations and transfers; fixture manifest расширен до 51 cases (32 positive, 14 structural-negative, 5 semantic-negative).
 - Lightweight subset smoke-check прогнал 46 structural fixtures: 32 expected-pass и 14 expected-fail совпали, 0 mismatches. Это не полноценный Draft 2020-12 engine; 5 semantic cases и официальный validator остаются открытыми.
 - Обновлена schema inventory: 8 Draft 2020-12 schemas, 8 unique `$id`, 14 local/relative `$ref` targets.
