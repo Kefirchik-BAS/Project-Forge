@@ -71,6 +71,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Назначить Editor-side Build Supervisor единственным issuer для ProcessGrantId; worker/AI/model не могут выпускать или расширять grants.
 - [x] Уточнить Native ABI UUID representation, component input byte length, SaveScene path restrictions and world update/step semantics.
 - [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
+- [x] Создать логическую Module API Contract Matrix для всех 21 модулей с публичными поверхностями, операциями и ownership; exact signatures остаются открытыми.
 - [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
 - [x] Создать machine-readable schema fixture set: 19 positive/negative structural and semantic cases.
@@ -91,7 +92,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
 | DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Текущая фаза |
-| DOC-05 | Module passports and API contract matrix | P0 | Текущая фаза |
+| DOC-05 | Module passports and API contract matrix | P0 | Logical API matrix создана; exact signatures, parameter/result schemas and per-module API freeze ещё требуют детализации |
 | DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
@@ -135,6 +136,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03
+- Создана `Module-API-Contract-Matrix.md`: 21 модуль, logical public surface, primary operations and ownership; exact signatures намеренно не объявлены frozen.
 - Cross-check обнаружил дублирующую ссылку на module registry и ошибочную классификацию `module-registry.schema.json` как DataFormats schema; docs index исправлен.
 - Повторно просмотрены module registry, contract matrix, Plugin SDK, AI Agent Protocol, Project Intelligence, Build, IPC и Native ABI: process boundaries и внешние контракты сопоставлены; на тот момент в проверенных участках несогласованности не обнаружены.
 - Полная JSON Schema Draft 2020-12 validation не запускалась; задача остаётся открытой.
