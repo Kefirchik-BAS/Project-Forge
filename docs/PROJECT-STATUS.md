@@ -373,3 +373,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-27 (documentation history and section structure)
 - Removed duplicate TDD history version labels and restored descending chronology; corrected Testing Specification section numbering.
 - No technical behavior or approval state changed. Audit AUD-070 recorded.
+
+### 2026-12-21 — DOC-28 (validation contract index synchronization)
+- Added TDD 1.2.42 history entry and verified supporting-document references and section/history numbering.
+- Audit AUD-071 recorded; semantic validator, migration execution and CI remain pending.
