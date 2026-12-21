@@ -46,6 +46,20 @@
 ### 2.6 Forge Asset Worker
 Выполняет импорт и обработку исходных assets в отдельном ограниченном процессе. Engine Host диспетчеризует jobs, полученные от Editor; Worker читает данные через scoped Platform.Host filesystem capability или session-scoped transfer IDs; готовые outputs регистрирует в Resource Manager через IPC. Не принимает произвольные пути от удалённого peer.
 
+### 2.7 Logical process roles
+
+Registry uses `process_role` in addition to the broad `execution_boundary`, because several independent workers share the broad `worker_process` category.
+
+- `engine_host`: runtime services (Resources, Scene, Renderer, Physics, Animation, Audio, Input, In-Game UI, Scripting, Visual Logic).
+- `editor`: Editor and Project Intelligence.
+- `build_worker`: build/test/package orchestration.
+- `asset_worker`: import/convert/validate/cook.
+- `ai_worker`: model routing and agent orchestration.
+- `plugin_host`: isolated plugin process instances.
+- `null`: reusable libraries without a fixed process owner (Platform.Contracts, Core, Platform.Host, Serialization, ECS).
+
+A module dependency is `in_process` only when the provider is a reusable library or both modules share the same non-null process role. Different non-null roles require IPC. Build Worker and Asset Worker are separate processes; the shared broad `worker_process` label must never be treated as proof that they share memory.
+
 ## 3. Модульная карта
 
 - Core: lifecycle, memory, jobs, events, time, diagnostics, commands, transactions.
