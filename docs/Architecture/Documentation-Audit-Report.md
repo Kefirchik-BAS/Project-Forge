@@ -106,6 +106,9 @@
 - Machine-readable registry проверен одноразовым статическим анализом: 21 уникальный module ID, все внутренние зависимости разрешаются, execution modes заданы, отсутствуют недопустимые in-process cross-boundary edges и dependency cycles. Все 20 уникальных specification paths существуют. Постоянный validator в CI ещё не создан.
 
 
+
+| AUD-032 | UX Specification использовалась как единственный паспорт Editor, а Animation/Plugin/Build не имели достаточно явных стабильных error/recovery categories | Исправлено на уровне документации: создан Editor Module Specification; добавлены explicit error/recovery contracts для Animation, Plugin Host and Build Worker. Runtime behavior remains untested |
+
 ## 5. Дополнительные находки DOC-03 — schema patterns and process roles
 
 | ID | Проблема | Исправление / статус |
