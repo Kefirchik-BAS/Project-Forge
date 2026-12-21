@@ -62,6 +62,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Установить Definition of Done и требования к work log.
 - [x] Проверить наличие явных контрактов purpose, dependencies, ownership, lifecycle, errors, performance, tests and acceptance в module specifications; cross-cutting UX/Security documents проверяются по их собственным критериям.
 - [x] Исправить дублирующую ссылку в docs index и распределение JSON Schema по фактическим каталогам.
+- [x] Удалить повторно вставленные идентичные contract sections в Serialization, Animation, Input и Visual Logic.
+- [x] Добавить в TDD явный approval gate: согласование документации плюс отдельное разрешение на реализацию.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
 - [ ] Проверить согласованность терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
@@ -117,6 +119,11 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Перед передачей работы пользователю указывать готовое, текущее, следующее и блокеры.
 
 ## 8. Work Log
+
+### 2026-12-21 — DOC-03 (continued)
+- Обнаружены повторно вставленные дублирующие секции в Serialization, Animation, Input и Visual Logic; повторные копии удалены, оригинальные контракты сохранены.
+- В TDD добавлен раздел 29 с обязательными критериями завершения документации и отдельным approval gate перед реализацией.
+- Проверка дублирования выполнена для четырёх затронутых документов; полный repository-wide duplicate-content scan ещё не проводился.
 
 ### 2026-12-21 — DOC-03 (continued)
 - Cross-check обнаружил дублирующую ссылку на module registry и ошибочную классификацию `module-registry.schema.json` как DataFormats schema; docs index исправлен.
