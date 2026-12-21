@@ -203,7 +203,7 @@
               "format": "uuid"
             },
             "result": {
-              "type": "object"
+              "$ref": "#/$defs/accepted_operation_metadata"
             }
           }
         },
@@ -649,6 +649,32 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512
+        }
+      }
+    },
+    "accepted_operation_metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "cancellable"
+      ],
+      "properties": {
+        "phase": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "cancellable": {
+          "type": "boolean"
+        },
+        "queue_position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accepted_at_utc": {
+          "type": "string",
+          "format": "date-time"
         }
       }
     }
