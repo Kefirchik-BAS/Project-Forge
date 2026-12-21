@@ -101,7 +101,7 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 ### Version and diagnostics
 - Forge_GetApiVersion(out_version)
 - Forge_GetLastError(buffer, capacity, out_required_bytes)
-- Forge_GetDiagnosticId(out_id)
+- Forge_GetDiagnosticId(ForgeUuid* out_diagnostic_id)
 
 `Forge_GetLastError` and `Forge_GetDiagnosticId` read the calling thread's last-error context for its current/most recent Forge ABI session. The context is thread-local, is not owned by an Engine handle, and remains queryable after shutdown; it is replaced by the next ABI error on that thread. `Forge_GetApiVersion` is process-independent. These three read-only functions and repeated `Forge_Shutdown` for the same session are the only ABI calls permitted after Engine shutdown.
 
@@ -113,21 +113,21 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 ### World lifecycle
 - Forge_CreateWorld(engine, config, out_world)
 - Forge_DestroyWorld(engine, world)
-- Forge_UpdateWorld(engine, world, frame_delta_seconds) — accumulates elapsed time and performs bounded fixed simulation steps.
+- Forge_UpdateWorld(engine, world, double frame_delta_seconds, ForgeUpdateResult* out_result) — accumulates elapsed time, performs bounded fixed simulation steps and reports executed steps/backlog clamping/interpolation alpha.
 - Forge_StepWorld(engine, world) — advances exactly one fixed simulation step for controlled stepping and deterministic tests.
 
 ### Scene
-- Forge_LoadScene(engine, world, const ForgeUuid* scene_asset_id, flags)
-- Forge_SaveScene(engine, world, destination_utf8, destination_length)
+- Forge_LoadScene(engine, world, const ForgeUuid* scene_asset_id, flags, ForgeOperationId* out_operation_id) — asynchronous; returns an operation ID.
+- Forge_SaveScene(engine, world, destination_utf8, destination_length, ForgeOperationId* out_operation_id) — asynchronous; destination is a normalized project-relative virtual path.
 
 `scene_asset_id` is a stable asset UUID. `destination_utf8` is a normalized project-relative virtual path; absolute paths, device paths, UNC paths and traversal outside authorized project roots are rejected by Platform.Host.
 
 ### Entity and component data
-- Forge_CreateEntity(engine, world, const ForgeUuid* entity_uuid, out_entity)
+- Forge_CreateEntity(engine, world, const ForgeUuid* entity_uuid_or_null, out_entity) — null requests host-generated persistent UUID; duplicate supplied UUID returns CONFLICT.
 - Forge_DestroyEntity(engine, world, entity)
 - Forge_GetEntityUuid(engine, world, entity, ForgeUuid* out_uuid)
-- Forge_GetComponentData(engine, world, entity, component_type_id, output_buffer, inout_size)
-- Forge_SetComponentData(engine, world, entity, component_type_id, const uint8_t* input_data, uint64_t input_size)
+- Forge_GetComponentData(engine, world, entity, component_type_id, uint8_t* output_data, uint64_t capacity_bytes, uint64_t* out_required_bytes)
+- Forge_SetComponentData(engine, world, entity, component_type_id, const uint8_t* input_data, uint64_t input_size_bytes)
 
 Component data crosses ABI as versioned serialized payload, not a pointer to native component memory. High-frequency runtime operations use dedicated typed functions only after profiling.
 
@@ -142,7 +142,7 @@ Component data crosses ABI as versioned serialized payload, not a pointer to nat
 - Forge_CancelOperation(engine, ForgeOperationId operation_id)
 - Forge_GetDiagnosticReport(engine, diagnostic_id, out_utf8_json_buffer)
 
-Exact proposed declarations, numeric values, struct layouts and lifetime semantics are listed in [Native ABI Function Catalog](Native-ABI-Function-Catalog.md). The catalog remains Draft until cross-document review and TDD approval.
+The [Native ABI Function Catalog](Native-ABI-Function-Catalog.md) is the authoritative proposed signature inventory for ABI 1.0, including exact C declarations, numeric result codes, struct layouts, thread affinity and operation/buffer lifetime. This overview must remain semantically aligned with that catalog; neither document is frozen until cross-document review, contract tests and TDD approval.
 
 ## 7. Buffer ownership
 
