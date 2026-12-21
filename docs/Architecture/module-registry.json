@@ -15,7 +15,8 @@
       "specification": "docs/Modules/Platform-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": null
     },
     {
       "module_id": "forge.core",
@@ -35,7 +36,8 @@
       "specification": "docs/Modules/Native-Core-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": null
     },
     {
       "module_id": "forge.platform.host",
@@ -62,7 +64,8 @@
       "specification": "docs/Modules/Platform-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": null
     },
     {
       "module_id": "forge.serialization",
@@ -87,7 +90,8 @@
       "specification": "docs/DataFormats/Serialization-and-Migration-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": null
     },
     {
       "module_id": "forge.ecs",
@@ -112,7 +116,8 @@
       "specification": "docs/Modules/ECS-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": null
     },
     {
       "module_id": "forge.resources",
@@ -142,7 +147,8 @@
       "specification": "docs/Modules/Resource-Management-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.scene",
@@ -177,7 +183,8 @@
       "specification": "docs/Modules/Scene-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.renderer",
@@ -209,7 +216,8 @@
       "specification": "docs/Modules/Renderer-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.physics",
@@ -242,7 +250,8 @@
       "specification": "docs/Modules/Physics-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.animation",
@@ -272,7 +281,8 @@
       "specification": "docs/Modules/Animation-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.audio",
@@ -304,7 +314,8 @@
       "specification": "docs/Modules/Audio-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.input",
@@ -329,7 +340,8 @@
       "specification": "docs/Modules/Input-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.ui.runtime",
@@ -364,7 +376,8 @@
       "specification": "docs/Modules/In-Game-UI-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.scripting",
@@ -397,7 +410,8 @@
       "specification": "docs/Modules/Managed-Runtime-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.asset.pipeline",
@@ -434,7 +448,8 @@
       "specification": "docs/Modules/Asset-Pipeline-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "asset_worker"
     },
     {
       "module_id": "forge.visual.logic",
@@ -469,7 +484,8 @@
       "specification": "docs/Modules/Visual-Logic-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "engine_host"
     },
     {
       "module_id": "forge.editor",
@@ -487,7 +503,8 @@
       "specification": "docs/UX/UX-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "editor"
     },
     {
       "module_id": "forge.project.intelligence",
@@ -506,7 +523,8 @@
       "specification": "docs/Modules/Project-Intelligence-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "editor"
     },
     {
       "module_id": "forge.ai",
@@ -531,7 +549,8 @@
       "specification": "docs/AI/AI-Agent-Protocol.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "ai_worker"
     },
     {
       "module_id": "forge.plugin.host",
@@ -549,7 +568,8 @@
       "specification": "docs/Modules/Plugin-SDK-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "plugin_host"
     },
     {
       "module_id": "forge.build",
@@ -596,7 +616,8 @@
       "specification": "docs/Build/Build-Specification.md",
       "notes": [
         "Architecture metadata only; does not assert that the module is implemented."
-      ]
+      ],
+      "process_role": "build_worker"
     }
   ]
 }
