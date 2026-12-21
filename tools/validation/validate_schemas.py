@@ -384,13 +384,20 @@ def validate_all_schema_references(schema_documents: dict[str, dict], registry: 
     return checked
 
 
-def validate_instance(instance: object, schema: dict, registry: Registry) -> list:
-    """Return all Draft 2020-12 validation errors using the offline registry and format assertions."""
-    validator = Draft202012Validator(
-        schema,
-        registry=registry,
-        format_checker=FormatChecker(),
-    )
+def validate_instance(
+    instance: object,
+    schema: dict,
+    registry: Registry,
+    base_uri: str | None = None,
+) -> list:
+    """Return Draft 2020-12 errors with offline references and an optional containing-resource scope."""
+    validator_options = {
+        "registry": registry,
+        "format_checker": FormatChecker(),
+    }
+    if base_uri is not None:
+        validator_options["_resolver"] = registry.resolver(base_uri=base_uri)
+    validator = Draft202012Validator(schema, **validator_options)
     return sorted(
         validator.iter_errors(instance),
         key=lambda error: (tuple(str(part) for part in error.absolute_path), error.message),
@@ -447,17 +454,17 @@ def validate_repository(root: Path) -> dict:
                 registry.resolver(base_uri=schema["$id"]).lookup(schema_ref)
             except Exception as error:
                 raise ValidationFailure(f"{fixture_id}: unresolved schema_ref '{schema_ref}': {error}") from error
-            # Keep the original schema resource as the reference base. Validating the
-            # resolved fragment as a standalone schema would incorrectly rebase local
-            # references such as #/$defs/... to the fragment instead of the document root.
-            target_schema = {
-                "$schema": schema["$schema"],
-                "$id": schema["$id"],
-                "$ref": schema_ref,
-            }
+            # Keep the original schema resource as the resolver base. Validating a
+            # fragment as a standalone schema would incorrectly rebase local #/$defs refs.
+            target_schema = registry.resolver(base_uri=schema["$id"]).lookup(schema_ref).contents
 
         instance = fixture.get("instance")
-        schema_errors = validate_instance(instance, target_schema, registry)
+        schema_errors = validate_instance(
+            instance,
+            target_schema,
+            registry,
+            base_uri=schema["$id"] if schema_ref is not None else None,
+        )
         layer = fixture.get("layer")
         expected = fixture.get("expected")
 
