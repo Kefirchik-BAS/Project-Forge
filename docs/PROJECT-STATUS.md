@@ -143,6 +143,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- Headless Engine Host launch для build/test теперь явно привязан к verified runtime manifest и ProcessGrantId от Editor-side Build Supervisor; Build Worker не может подменить executable path или расширить grant.
 - Согласованы Native Core и Native ABI: thread affinity (`AnyThread`/`EngineThread`/`SimulationThread`/`RenderThread`) отделена от concurrency guarantees (`ThreadSafe`/`SerializedByEngine`/`WorldLocked`).
 - Project Intelligence получил явную in-process dependency на Core для Commands/Transactions; его паспорт дополнен ownership, analyzer isolation и stable error/recovery categories. Registry dependency matrix синхронизирована.
 - Добавлен `forge.engine.host` как самостоятельный process-host module; Editor и Build Worker получили явные IPC dependencies на Engine Host, Editor — на Project Intelligence (in-process), AI Worker, Build Worker и Plugin Host (IPC). Engine Host также координирует Asset Worker по IPC.
