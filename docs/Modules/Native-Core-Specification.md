@@ -145,3 +145,16 @@ Journal хранит:
 - Job tests проверяют cancellation, dependencies и shutdown.
 - Transaction tests проверяют crash-recovery simulation.
 - Benchmark фиксирует latency и throughput; пороги задаются после baseline build.
+## 13. Scope
+
+In scope: engine lifecycle, memory/allocator services, job scheduling, time/frame scheduler, event bus, logging/diagnostics, command/transaction coordination and the stable Native C ABI.
+
+Out of scope: OS-specific implementations (Platform.Host), rendering/physics/audio backends, Editor UI, asset decoding/import, project-domain scene semantics and user gameplay logic.
+
+## 14. Security boundary
+
+- Native Core validates all opaque handles, generation values, buffer lengths and ABI struct_size values before dereferencing data.
+- No arbitrary filesystem, network or process-launch authority is exposed by Core.
+- User/project data is treated as untrusted at serialization and command boundaries.
+- Diagnostics redact credentials and avoid dumping project file contents by default.
+- Memory exhaustion and invalid handles produce controlled diagnostics; no partial state is published.
