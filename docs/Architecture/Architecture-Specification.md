@@ -85,22 +85,22 @@ Windows Named Pipes; Unix Domain Sockets на Linux/macOS. Transport adapter п�
 - 4-byte unsigned length prefix (network byte order);
 - UTF-8 JSON envelope указанной длины.
 
-Максимальный размер control message в первой версии: 8 MiB. Большие данные передаются как resource handle/shared file, а не inline JSON. Лимит является конфигурационным, но не может быть снят без явного policy.
+Максимальный размер control message в первой версии: 8 MiB. Большие данные передаются через broker-managed staging transfer: одноразовый opaque transfer_id, declared size и SHA-256. Произвольные пути не передаются. Получатель забирает payload через transfer API; временный объект имеет TTL и удаляется после подтверждения или истечения срока. Shared memory не входит в первый протокол. Лимит является конфигурационным, но не может быть снят без явного policy.
 
 ### 5.3 Envelope
-Обязательные поля:
-- protocolVersion: string;
-- messageId: UUID;
-- correlationId: UUID или null;
-- senderId: string;
-- messageType: string;
+Обязательные поля (snake_case, согласовано с TDD):
+- protocol_version: string;
+- message_id: UUID;
+- correlation_id: UUID или null;
+- sender_id: string;
+- message_type: string;
 - payload: object;
 - sequence: uint64.
 
 Опционально:
-- deadlineUtc;
-- cancellationId;
-- traceId.
+- deadline_utc;
+- cancellation_id;
+- trace_id.
 
 ### 5.4 Ошибки
 Стабильные категории:
