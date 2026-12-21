@@ -18,6 +18,30 @@
 - Handles are opaque 64-bit values. Callers must not construct, inspect or persist them.
 - Thread affinity and concurrency safety are documented independently.
 
+### 1.1 Export and calling-convention macros
+
+```c
+#if defined(_WIN32)
+  #if defined(FORGE_BUILDING_ENGINE)
+    #define FORGE_API __declspec(dllexport)
+  #else
+    #define FORGE_API __declspec(dllimport)
+  #endif
+  #define FORGE_CALL __cdecl
+#else
+  #define FORGE_API __attribute__((visibility("default")))
+  #define FORGE_CALL
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* exported declarations */
+#ifdef __cplusplus
+}
+#endif
+```
+
 ## 2. Stable primitive types and constants
 
 ```c
@@ -124,76 +148,76 @@ UUID byte order is RFC 9562/network byte order. JSON form is the canonical hyphe
 ## 4. Exported function declarations
 
 ```c
-ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_version);
+FORGE_API ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_version);
 
-ForgeResult FORGE_CALL Forge_GetLastError(
+FORGE_API ForgeResult FORGE_CALL Forge_GetLastError(
     char* buffer_utf8,
     uint64_t capacity_bytes,
     uint64_t* out_required_bytes);
 
-ForgeResult FORGE_CALL Forge_GetDiagnosticId(ForgeUuid* out_diagnostic_id);
+FORGE_API ForgeResult FORGE_CALL Forge_GetDiagnosticId(ForgeUuid* out_diagnostic_id);
 
-ForgeResult FORGE_CALL Forge_Initialize(
+FORGE_API ForgeResult FORGE_CALL Forge_Initialize(
     const ForgeHostConfig* config,
     ForgeEngineHandle* out_engine);
 
-ForgeResult FORGE_CALL Forge_Shutdown(ForgeEngineHandle engine);
+FORGE_API ForgeResult FORGE_CALL Forge_Shutdown(ForgeEngineHandle engine);
 
-ForgeResult FORGE_CALL Forge_GetEngineState(
+FORGE_API ForgeResult FORGE_CALL Forge_GetEngineState(
     ForgeEngineHandle engine,
     uint32_t* out_state);
 
-ForgeResult FORGE_CALL Forge_CreateWorld(
+FORGE_API ForgeResult FORGE_CALL Forge_CreateWorld(
     ForgeEngineHandle engine,
     const ForgeWorldConfig* config,
     ForgeWorldHandle* out_world);
 
-ForgeResult FORGE_CALL Forge_DestroyWorld(
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyWorld(
     ForgeEngineHandle engine,
     ForgeWorldHandle world);
 
-ForgeResult FORGE_CALL Forge_UpdateWorld(
+FORGE_API ForgeResult FORGE_CALL Forge_UpdateWorld(
     ForgeEngineHandle engine,
     ForgeWorldHandle world,
     double frame_delta_seconds,
     ForgeUpdateResult* out_result);
 
-ForgeResult FORGE_CALL Forge_StepWorld(
+FORGE_API ForgeResult FORGE_CALL Forge_StepWorld(
     ForgeEngineHandle engine,
     ForgeWorldHandle world);
 
-ForgeResult FORGE_CALL Forge_LoadScene(
+FORGE_API ForgeResult FORGE_CALL Forge_LoadScene(
     ForgeEngineHandle engine,
     ForgeWorldHandle world,
     const ForgeUuid* scene_asset_id,
     uint32_t flags,
     ForgeOperationId* out_operation_id);
 
-ForgeResult FORGE_CALL Forge_SaveScene(
+FORGE_API ForgeResult FORGE_CALL Forge_SaveScene(
     ForgeEngineHandle engine,
     ForgeWorldHandle world,
     const char* destination_utf8,
     uint32_t destination_length,
     ForgeOperationId* out_operation_id);
 
-ForgeResult FORGE_CALL Forge_CreateEntity(
+FORGE_API ForgeResult FORGE_CALL Forge_CreateEntity(
     ForgeEngineHandle engine,
     ForgeWorldHandle world,
     const ForgeUuid* entity_uuid_or_null,
     ForgeEntityHandle* out_entity);
 
-ForgeResult FORGE_CALL Forge_DestroyEntity(
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyEntity(
     ForgeEngineHandle engine,
     ForgeWorldHandle world,
     ForgeEntityHandle entity);
 
-ForgeResult FORGE_CALL Forge_GetEntityUuid(
+FORGE_API ForgeResult FORGE_CALL Forge_GetEntityUuid(
     ForgeEngineHandle engine,
     ForgeWorldHandle world,
     ForgeEntityHandle entity,
     ForgeUuid* out_entity_uuid);
 
-ForgeResult FORGE_CALL Forge_GetComponentData(
+FORGE_API ForgeResult FORGE_CALL Forge_GetComponentData(
     ForgeEngineHandle engine,
     ForgeWorldHandle world,
     ForgeEntityHandle entity,
@@ -202,7 +226,7 @@ ForgeResult FORGE_CALL Forge_GetComponentData(
     uint64_t capacity_bytes,
     uint64_t* out_required_bytes);
 
-ForgeResult FORGE_CALL Forge_SetComponentData(
+FORGE_API ForgeResult FORGE_CALL Forge_SetComponentData(
     ForgeEngineHandle engine,
     ForgeWorldHandle world,
     ForgeEntityHandle entity,
@@ -210,29 +234,29 @@ ForgeResult FORGE_CALL Forge_SetComponentData(
     const uint8_t* input_data,
     uint64_t input_size_bytes);
 
-ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
+FORGE_API ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
 
-ForgeResult FORGE_CALL Forge_RenderFrame(
+FORGE_API ForgeResult FORGE_CALL Forge_RenderFrame(
     ForgeEngineHandle engine,
     ForgeWorldHandle world);
 
-ForgeResult FORGE_CALL Forge_EndFrame(ForgeEngineHandle engine);
+FORGE_API ForgeResult FORGE_CALL Forge_EndFrame(ForgeEngineHandle engine);
 
-ForgeResult FORGE_CALL Forge_GetOperationInfo(
+FORGE_API ForgeResult FORGE_CALL Forge_GetOperationInfo(
     ForgeEngineHandle engine,
     ForgeOperationId operation_id,
     ForgeOperationInfo* out_info);
 
-ForgeResult FORGE_CALL Forge_CancelOperation(
+FORGE_API ForgeResult FORGE_CALL Forge_CancelOperation(
     ForgeEngineHandle engine,
     ForgeOperationId operation_id);
 
-ForgeResult FORGE_CALL Forge_GetDiagnosticReport(
+FORGE_API ForgeResult FORGE_CALL Forge_GetDiagnosticReport(
     ForgeEngineHandle engine,
     const ForgeUuid* diagnostic_id,
     ForgeBuffer* out_report_utf8_json);
 
-ForgeResult FORGE_CALL Forge_ReleaseBuffer(
+FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
     ForgeEngineHandle engine,
     ForgeBufferToken buffer_token);
 ```
