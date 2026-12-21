@@ -128,3 +128,9 @@ Read-only. Создаёт diagnostics и project health summary.
 - failed validation triggers rollback;
 - incremental scan не переанализирует неизменённые файлы без причины;
 - suppressions сохраняются и версионируются.
+
+## 11. Analyzer lifecycle
+
+Analyzer discovery and rule registration happen before a scan. A scan captures an immutable project snapshot/version, runs incremental analyzers, stores diagnostics and releases snapshot resources. Apply plans are created separately and become stale if the project version changes. Apply always revalidates preconditions inside a transaction before modifying files. Analyzer crash or timeout is isolated and reported; it cannot leave a partial project mutation.
+
+Acceptance extension: stale-snapshot detection, cancellation, analyzer timeout, rule-set version changes and rollback after apply failure.
