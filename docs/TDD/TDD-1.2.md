@@ -347,6 +347,10 @@ Transform, Camera, SpriteRenderer, MeshRenderer, Rigidbody2D, Collider2D, Rigidb
 
 Список расширяемый; не каждый компонент обязан быть доступен в первом 2D milestone.
 
+### 7.4 System scheduler contract
+
+System phases: PreUpdate → FixedUpdate (zero or more fixed-timestep passes) → PhysicsSync → Update → Animation → PostUpdate → RenderPrep. Between FixedUpdate and PhysicsSync, the Physics module performs ECS-to-backend pre-step synchronization, exactly one backend step per fixed tick, and post-step state/contact publication. PhysicsSync systems consume those completed results; they do not execute the solver. Systems declare read/write component access before registration. SystemContext, query enumerators and component views are callback-scoped and cannot be retained across callbacks, frames or awaits. The first release never invokes one system instance concurrently; user-defined partitioned execution is deferred. Different systems may run in parallel only when access declarations and service capabilities prove the schedule safe.
+
 ---
 
 ## 8. Renderer
@@ -435,6 +439,7 @@ Forge Physics API скрывает backend, но не стирает разли�
 - Симуляция использует fixed timestep; render interpolation отделена.
 - Контакты передаются как события с безопасными идентификаторами.
 - Physics backend не изменяет ECS напрямую вне согласованной фазы синхронизации.
+- На каждом fixed tick порядок строго задан: ECS FixedUpdate → Physics pre-step sync → backend fixed step → post-step state/contact publication → ECS PhysicsSync. Editor Preview и standalone runtime используют один порядок.
 
 ---
 
@@ -784,6 +789,16 @@ Editor, Runtime, Importer, Exporter, Renderer, Physics, AI Provider, AI Agent, T
 - protocol negotiation;
 - bounded queues и backpressure.
 
+Accepted response не является финальным результатом команды. Его optional result ограничен `accepted_operation_metadata` (обязательные `phase` и `cancellable`; optional bounded queue position and acceptance timestamp). Successful final result валидируется по command-specific schema; failed response содержит только stable error object.
+
+### 19.4 Machine-readable command contracts
+
+- `ipc-message-payloads.schema.json` содержит 19 common message payload definitions и один helper `accepted_operation_metadata` (20 `$defs` total).
+- `ipc-command-arguments.schema.json` содержит отдельный argument definition для каждой из 31 baseline commands.
+- `ipc-command-results.schema.json` содержит отдельный successful final-result definition для каждой из 31 baseline commands.
+- IPC Message Catalog является authoritative command-to-schema mapping. Operation registry сохраняет исходный command ID до terminal completion, чтобы выбрать корректную result schema.
+- Fixture manifest содержит 152 уникальных cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail. Полная authoritative Draft 2020-12 validation остаётся обязательным gate.
+
 JSON используется для control plane, а не для кадров/больших бинарных данных. Большие ресурсы передаются через broker-managed staging transfer с одноразовым ID, ограничением размера, TTL, проверкой SHA-256 и удалением после подтверждения/истечения срока. Shared memory и backend-specific shared resources не входят в первый IPC contract.
 
 ---
@@ -1110,7 +1125,7 @@ A milestone is complete only when all apply:
 7. C# debugger и Hot Reload strategy.
 8. Visual Logic IR schema и deterministic execution rules.
 9. IPC envelope, 8 MiB control-message limit, handshake, cancellation, bounded queues and staged binary transfer описаны; numeric queue quotas требуют load tests.
-10. Plugin sandbox limitations per OS.
+10. Plugin sandbox OS enforcement remains unverified; platform-specific requirements and release gates are defined in `docs/Security/Platform-Sandbox-Matrix.md`.
 11. Asset importer licenses and supported format matrix.
 12. Web export support matrix and browser constraints.
 13. Networking/multiplayer scope — после desktop 2D vertical slice.
@@ -1147,7 +1162,7 @@ A milestone is complete only when all apply:
 - Runtime: Managed Runtime, Managed Game SDK, ECS, Scene Module, Scene/Data Formats, Resource Management, Animation, Renderer, Physics, Audio, Input and In-Game UI specifications.
 - Creation tools: Asset Pipeline, Serialization and Migration, Visual Logic and Plugin SDK specifications.
 - Intelligence: AI Agent Protocol, AI Tool Catalog and Project Intelligence specifications.
-- Product quality: UX, Testing, Security, Build and Development Workflow standards.
+- Product quality: UX, Testing, Security and Platform Sandbox Matrix, Build and Development Workflow standards.
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
@@ -1160,7 +1175,22 @@ A milestone is complete only when all apply:
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
 
-### 1.2.31 — IPC command argument schemas
+### 1.2.36 — ECS/Physics fixed-step and SDK scheduler alignment
+- Зафиксирован порядок ECS FixedUpdate → Physics pre-sync → backend step → post-step publication → ECS PhysicsSync.
+- Уточнено, что один system instance не вызывается конкурентно в первом baseline; partitioned execution deferred.
+
+### 1.2.35 — platform sandbox requirements
+- Added Platform Sandbox Matrix for Windows 11 first target and future Linux/macOS release gates; no OS sandbox implementation is claimed.
+
+### 1.2.34 — accepted IPC operation metadata
+- Accepted response metadata now has a strict schema; common payload schema contains 19 message payload definitions plus one shared helper (20 `$defs` total).
+- Added positive/negative accepted-response fixtures.
+
+### 1.2.33 — IPC command result schemas and fixtures
+- Added 31 command-specific final-result schema definitions and exhaustive catalog mapping.
+- Fixture manifest expanded to 152 unique IDs: 95 schema-pass, 52 schema-fail, 5 semantic-fail; authoritative Draft 2020-12 validation remains pending.
+
+### 1.2.32 — IPC command argument schemas
 - Добавлен `ipc-command-arguments.schema.json` с 31 command-specific `$defs`; catalog maps every command ID to its schema reference.
 - Добавлены 31 positive and 5 negative command argument fixtures; общий suite содержит 88 cases: 63 schema-pass, 20 schema-fail, 5 semantic-fail.
 - Все 83 structural expectations и 5 semantic checks совпали в lightweight subset/semantic validation без mismatch; official Draft 2020-12 validator remains pending.
