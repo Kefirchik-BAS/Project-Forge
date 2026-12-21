@@ -22,6 +22,7 @@
 - В TDD добавлен обязательный gate согласования документации и отдельного разрешения на начало реализации.
 - Build Worker получил явный Platform.Host dependency и ограниченный IProcessService contract для безопасного запуска toolchain binaries.
 - Native ABI ForgeBuffer дополнен release token и определён pointer lifetime; diagnostic functions and canonical names синхронизированы с Native Core и TDD.
+- Native ABI уточнён по ForgeUuid, component payload length, безопасному SaveScene path и различию frame update vs single fixed step.
 
 ### Validation performed
 - Все JSON файлы репозитория разобраны как корректный JSON.
@@ -34,6 +35,7 @@
 - В четырёх исправленных module specifications повторная проверка подтвердила отсутствие дублирующихся заголовков contract addenda.
 - Cross-document check подтвердил, что Build Worker dependency и process-launch policy отражены в TDD, Architecture, Module Registry/Matrix, Platform, Build и Security; это документационная проверка, не OS-level security test.
 - Native ABI contract review подтвердил наличие ForgeBuffer.buffer_token, описанный pointer lifetime и совпадение diagnostic-after-shutdown policy между Native ABI и Native Core; это review документации, не ABI layout/runtime test.
+- Проверены типы UUID, explicit payload length, path policy и world stepping semantics; enforcement и layout остаются задачами ABI prototype.
 - Проверки выше — одноразовые статические проверки; полноценная JSON Schema Draft 2020-12 validation, CI, сборка и runtime tests ещё не запускались.
 
 ### Not changed
