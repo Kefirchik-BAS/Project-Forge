@@ -38,17 +38,6 @@ jobs:
           cmake --version
           dotnet --info
 
-      - name: Configure native build
-        run: cmake --preset windows-msvc
-
-      - name: Build native smoke target
-        run: cmake --build --preset windows-msvc --config Release
-
-      - name: Run native tests
-        run: ctest --test-dir out/build/windows-msvc -C Release --output-on-failure
-
-      - name: Build managed probe
-        run: dotnet build tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release
-
-      - name: Run managed smoke test
-        run: dotnet run --project tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release --no-build -- --self-test
+      - name: Run M1 build, diagnostics and smoke tests
+        shell: pwsh
+        run: .\scripts\build.ps1 -Configuration Release -Clean
