@@ -732,6 +732,11 @@
           "module_id": "forge.plugin.host",
           "version_range": "^0.1.0",
           "mode": "ipc"
+        },
+        {
+          "module_id": "forge.asset.pipeline",
+          "version_range": "^0.1.0",
+          "mode": "ipc"
         }
       ],
       "external_contracts": [
