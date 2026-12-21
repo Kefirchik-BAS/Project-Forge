@@ -33,7 +33,7 @@ Required fields:
 - sender_id: string;
 - message_type: string;
 - payload: object;
-- sequence: uint64.
+- sequence: decimal string representing an unsigned 64-bit integer (0 through 18446744073709551615); this avoids JSON number precision loss.
 
 Optional:
 - deadline_utc: ISO 8601 UTC timestamp;
@@ -77,7 +77,8 @@ Categories:
 - cancelled;
 - resource_exhausted;
 - backend_failure;
-- internal_error.
+- internal_error;
+- connection_lost.
 
 Error payload:
 - code;
@@ -136,7 +137,14 @@ Initial default message size: 8 MiB. Transfer size limits are configured per ope
 - restart uses a new session ID and endpoint;
 - no IPC failure may corrupt project source files.
 
-## 12. Acceptance tests
+## 12. Machine-readable schemas
+
+- `schemas/ipc-envelope.schema.json`
+- `schemas/ipc-error.schema.json`
+
+These JSON Schema Draft 2020-12 files are normative for envelope and error payload shape.
+
+## 13. Acceptance tests
 
 - handshake succeeds with matching protocol;
 - incompatible major protocol is rejected;
