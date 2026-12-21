@@ -105,7 +105,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Запустить все 152 fixtures через Draft 2020-12 validator: 10/10 schemas, 101/101 refs, format assertions и 152/152 schema-stage outcomes прошли без mismatch (AUD-064).
 - [x] Выполнить одноразовый semantic smoke-check пяти негативных fixtures и текущего registry: все пять нарушений обнаружены; 22 уникальных ID, все dependencies существуют, in-process cycles отсутствуют (AUD-065). Постоянный поддерживаемый validator и CI integration остаются открытыми.
 - [x] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами (раздел 4.1).
-- [ ] Подготовить единый пакет TDD 1.2 для owner review.
+- [x] Подготовить единый пакет TDD 1.2 для owner review: docs/TDD/TDD-1.2-Approval-Package.md.
 
 ## 4. Следующие workstreams
 
@@ -114,7 +114,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 24/24 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
 | DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative schema-stage validation and one-off semantic smoke-check complete (AUD-064/065). Remaining: maintained semantic validator/CI integration and executable migration compatibility/upgrade/recovery tests; semantic and migration contracts are documented in Semantic-Validation-Catalog.md and Migration-Test-Matrix.md. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
-| DOC-06 | Final TDD 1.2 approval package | P0 | Cross-document review and blocker register are complete. Consolidated approval package is being prepared for owner review; implementation remains blocked until explicit approval and a separate implementation authorization. |
+| DOC-06 | Final TDD 1.2 approval package | Ready for owner review | Cross-document review and blocker register are complete. Consolidated package is published at docs/TDD/TDD-1.2-Approval-Package.md; implementation remains blocked until explicit documentation approval and separate implementation authorization. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
 | SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | Только после согласования документации |
@@ -395,3 +395,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Closed DOC-03 after final inventory checks: 22/22 registry/matrix IDs, 24/24 Native ABI functions and 31/31 IPC command policy/argument/result mappings match.
 - Scanned 47 docs Markdown files: no duplicate headings; checked 39 relative links across 49 repository documents: zero broken links. Active schema/owner/API-freeze statements reconciled; historical snapshots preserved.
 - Audit AUD-075 recorded. Current workstream moves to DOC-06 approval-package preparation; no implementation started.
+
+### 2026-12-21 — DOC-33 (TDD 1.2 owner review package)
+- Published docs/TDD/TDD-1.2-Approval-Package.md with architecture summary, validation evidence, deferred implementation/release gates, owner decisions and separate documentation/implementation approval steps.
+- DOC-03 is complete; DOC-06 is ready for owner review. No implementation code has been started.
