@@ -1,0 +1,107 @@
+# Build Specification
+
+**Статус:** Draft 1.0
+
+## 1. Цель
+
+Единая build orchestration система собирает Native Core, Managed Runtime, Editor, Engine Host и standalone games, выполняет проверки и создаёт воспроизводимые release packages.
+
+## 2. Toolchain
+
+- CMake for Native C++;
+- MSVC toolchain via Visual Studio 2022 or newer for Windows;
+- .NET 10 SDK for managed projects;
+- Ninja or Visual Studio generator;
+- pinned dependency manifest/lock;
+- PowerShell scripts for Windows automation initially.
+
+Exact patch versions are recorded by build manifest. Toolchain upgrades are reviewed separately.
+
+## 3. Build profiles
+
+- Debug;
+- Development;
+- Release;
+- Editor;
+- Runtime;
+- Headless;
+- CI.
+
+Debug enables assertions/symbols. Release enables optimization and strips nonessential diagnostics but retains crash context.
+
+## 4. Build graph
+
+Dependency order:
+1. third-party dependencies;
+2. Native Core;
+3. Native backend modules;
+4. Managed bridge/runtime;
+5. Engine Host;
+6. Editor;
+7. tools and samples;
+8. package assembly.
+
+Parallelization is allowed only when dependency graph permits.
+
+## 5. Commands
+
+Single entrypoint should support:
+- configure;
+- build;
+- test;
+- package;
+- clean;
+- doctor/diagnostics.
+
+CLI commands must be documented and return stable exit codes. Build logs are saved per run.
+
+## 6. Dependency management
+
+- exact versions/commit SHAs;
+- license inventory;
+- source origin and integrity hash;
+- reproducible fetch where possible;
+- no unverified prebuilt binaries;
+- patches documented;
+- offline cache support.
+
+## 7. Game packaging
+
+Standalone game package contains:
+- runtime executable/libraries;
+- required managed runtime or deployment metadata;
+- optimized resources;
+- game manifest;
+- licenses/notices;
+- optional crash diagnostics symbols stored separately.
+
+Editor is not a dependency of the shipped game.
+
+## 8. Installer and updates
+
+Desktop installer supports install, repair, update and uninstall. User projects are never removed by engine uninstall. Update rollback is supported for the editor/runtime installation. Project migrations are separate, backed up and user-visible.
+
+## 9. CI
+
+- clean checkout;
+- restore dependencies;
+- build Native/Managed;
+- run tests;
+- validate licenses;
+- run sample smoke;
+- produce artifacts;
+- attach build manifest and test report.
+
+## 10. Reproducibility
+
+Build manifest includes source commit, toolchain versions, dependency hashes, build profile, target architecture and relevant environment. Reproducibility target is bit-identical where feasible; otherwise outputs must be traceable to inputs.
+
+## 11. Acceptance
+
+- clean Windows build succeeds from documented steps;
+- editor and runtime packages launch on target profile;
+- standalone sample runs without Editor installed;
+- failed build returns actionable diagnostics;
+- package includes third-party notices;
+- installer update/repair/uninstall preserves user projects;
+- CI can build and test from clean checkout.
