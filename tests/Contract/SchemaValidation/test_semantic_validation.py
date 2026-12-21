@@ -157,6 +157,7 @@ class SemanticValidationTests(unittest.TestCase):
                     make_package("thirdparty.alpha", ["thirdparty.beta"]),
                     make_package("thirdparty.beta", ["thirdparty.alpha"]),
                     make_package("thirdparty.gamma", ["thirdparty.missing"]),
+                    make_package("thirdparty.gamma"),
                 ],
             }
             diagnostics = validate_dependency_manifest(manifest, root)
