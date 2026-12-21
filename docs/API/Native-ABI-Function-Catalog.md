@@ -11,6 +11,7 @@
 - All exported functions use `FORGE_API` and `FORGE_CALL`; declarations are inside an `extern "C"` guard when compiled as C++.
 - Every function returns `ForgeResult`; no exception crosses the boundary.
 - Every pointer parameter is either required or explicitly nullable; borrowed input memory remains valid only for the duration of the call unless a function states otherwise.
+- `FORGE_API` exports/imports the symbol according to `FORGE_BUILDING_ENGINE`; `FORGE_CALL` is `__cdecl` on Windows and the platform C convention elsewhere.
 - Every output parameter is written only on success, except documented size-query/error outputs.
 - Structs begin with `struct_size`; unknown trailing fields are ignored only when the negotiated ABI minor permits it.
 - UTF-8 strings use explicit byte lengths. Input paths reject embedded NUL, absolute/device/UNC paths and traversal outside the authorized project root.
@@ -29,6 +30,16 @@ typedef uint64_t ForgeComponentTypeId;
 typedef uint64_t ForgeBufferToken;
 
 #define FORGE_OK                    ((ForgeResult)0)
+#define FORGE_ENGINE_STATE_INITIALIZING ((uint32_t)1)
+#define FORGE_ENGINE_STATE_READY        ((uint32_t)2)
+#define FORGE_ENGINE_STATE_SHUTTING_DOWN ((uint32_t)3)
+#define FORGE_ENGINE_STATE_SHUTDOWN     ((uint32_t)4)
+#define FORGE_ENGINE_STATE_FAILED       ((uint32_t)5)
+#define FORGE_OPERATION_QUEUED          ((uint32_t)1)
+#define FORGE_OPERATION_RUNNING         ((uint32_t)2)
+#define FORGE_OPERATION_SUCCEEDED       ((uint32_t)3)
+#define FORGE_OPERATION_FAILED          ((uint32_t)4)
+#define FORGE_OPERATION_CANCELLED       ((uint32_t)5)
 #define FORGE_INVALID_ARGUMENT      ((ForgeResult)1)
 #define FORGE_INVALID_STATE         ((ForgeResult)2)
 #define FORGE_UNSUPPORTED_VERSION  ((ForgeResult)3)
@@ -231,7 +242,7 @@ ForgeResult FORGE_CALL Forge_ReleaseBuffer(
 | Function group | Contract |
 |---|---|
 | Version/diagnostics | `Forge_GetApiVersion` is process-independent. Last error and diagnostic ID are thread-local to the calling thread. `Forge_GetLastError` reports required bytes including the trailing NUL; null buffer is allowed only with zero capacity for a size query. |
-| Engine lifecycle | `Forge_Initialize` creates one active Engine session per process. `Forge_Shutdown` is idempotent for that session; after shutdown, only API version, last error and diagnostic ID queries remain available. |
+| Engine lifecycle | `Forge_Initialize` creates one active Engine session per process. `Forge_Shutdown` is idempotent for that session. After shutdown, only API version, last error, diagnostic ID queries and repeated `Forge_Shutdown` are permitted; all other engine-bound calls return INVALID_STATE. |
 | World lifecycle | World configuration is validated before publication. Update rejects negative/non-finite delta; fixed-step work is bounded by max_substeps and reports whether backlog was clamped. Step advances exactly one fixed tick. |
 | Scene | Load/save are asynchronous and return an operation ID. The caller polls with `Forge_GetOperationInfo`; cancellation is cooperative. Scene save destination is a normalized project-relative virtual path. |
 | Entity | A null UUID asks the host to generate a stable UUID. A supplied duplicate UUID returns CONFLICT. Destroy invalidates the entity handle and all subsequent stale uses return INVALID_HANDLE. |
