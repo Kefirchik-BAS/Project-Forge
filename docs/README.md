@@ -85,10 +85,12 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 - `docs/DataFormats/schemas/`: `forgeproj.schema.json`, `forgeScene.schema.json`, `forgePrefab.schema.json`, `forgeGraph.schema.json`.
 - `docs/API/schemas/`: `ipc-envelope.schema.json`, `ipc-error.schema.json`, `ipc-message-payloads.schema.json`, `ipc-command-arguments.schema.json`, `ipc-command-results.schema.json`.
 - `docs/Architecture/schemas/`: `module-registry.schema.json`.
+- `docs/Build/schemas/`: `build-manifest.schema.json`.
+- `third_party/`: `manifest.schema.json`.
 
-Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Все 10 схем прошли Draft 2020-12 metaschema validation; все 101 `$ref` разрешаются. Windows CI run #47 подтвердил 156 fixtures (95 schema-pass, 52 schema-fail, 9 semantic-negative), 22-module registry и четыре validator unit tests. Migration execution tests остаются отдельным будущим gate.
+Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Windows CI run #165 подтвердил 12/12 Draft 2020-12 schemas, 102/102 offline `$ref`, 163 fixture outcomes (97 schema-pass, 54 schema-fail, 12 semantic-negative), 22-module registry and ten validator unit tests. После сборки тот же CI проверил build manifest, source commit и SHA-256 обоих артефактов. Migration execution tests остаются отдельным будущим gate.
 
-Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (161 cases: 96 schema-pass, 53 schema-fail, 12 semantic-fail; schema and named semantic expectations pass in Windows CI run #82).
+Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (163 cases: 97 schema-pass, 54 schema-fail, 12 semantic-fail; schema and named semantic expectations pass in Windows CI run #165).
 
 ## Правила документации
 
@@ -123,3 +125,4 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 - [CI validation toolchain provenance](Build/Validation-Toolchain-Provenance.md)
 - [Third-party dependency manifest](../third_party/manifest.json)
 - [Maintained offline schema and semantic validator](../tools/validation/validate_schemas.py)
+- [PowerShell build-manifest and artifact verifier](../scripts/verify-build-manifest.ps1)
