@@ -273,3 +273,7 @@ The TDD change history contained two misplaced duplicate version labels (1.2.21 
 ### AUD-071 — final supporting-document index synchronization
 
 Verified that TDD 1.2 supporting specification map, docs index, Testing Specification and Project Status all reference the new Semantic Validation Catalog and Migration Test Matrix. Confirmed the Testing Specification heading sequence is unique and the TDD history is descending from 1.2.42 through 1.2.1 without duplicate version labels. No code, migration execution or semantic validator implementation is claimed.
+
+### AUD-072 — repository documentation link integrity
+
+Checked all 47 Markdown documents under docs/ plus the root README and CHANGELOG against the current GitHub tree. Parsed relative Markdown links, resolved dot segments and URI-encoded paths, and confirmed every referenced repository file exists. Result: 49 documents scanned, zero broken relative links. External URLs and anchor destinations were not network-verified by this check.
