@@ -14,7 +14,7 @@
 | Core architecture | Draft baseline | Архитектура описана, часть вопросов требует прототипов |
 | Module system | Draft baseline | Добавлена единая спецификация модульных границ |
 | Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
-| Data formats | Draft + schemas | Четыре Data Format JSON Schema опубликованы; дополнительно опубликованы IPC и module-registry schemas; authoritative validation не запускалась |
+| Data formats | Draft + schemas | 10 Draft 2020-12 JSON Schemas validated; all 101 refs resolve; 152/152 fixture schema-stage expectations pass; semantic-rule execution remains pending |
 | Native ABI / IPC | Draft + schemas | Контракты описаны; implementation tests ещё нет |
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
 | Build/dependencies | Draft inventory | Кандидаты записаны; точные lock versions/hashes не зафиксированы |
@@ -80,7 +80,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
 - [x] Создать machine-readable schema fixture set: 152 structural/semantic cases, including 62 IPC command-result fixtures and 2 accepted-operation metadata fixtures.
 - [x] Статически проверить все 10 JSON Schema files: valid JSON, 10 unique `$id`, Draft 2020-12 declarations, 101 resolvable local/relative `$ref` and fixture schema paths.
-- [x] Проверить fixture manifest: 152 unique IDs (95 schema-pass, 52 schema-fail, 5 semantic-fail); Lightweight subset checks matched expected outcomes for all 147 structural fixtures and 5 semantic-negative checks. The full suite has not been executed by an authoritative Draft 2020-12 validator.
+- [x] Выполнить authoritative Draft 2020-12 validation: 10/10 schemas pass metaschema checks; 101/101 refs resolve; 95 positive fixtures accepted, 52 negative fixtures rejected, 5 semantic fixtures accepted at schema layer; 152/152 expected schema-stage outcomes, zero mismatches. Separate semantic-rule execution remains pending.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
 - [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
@@ -107,10 +107,10 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
-| DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Baseline review pass completed: 21 unique module specifications reviewed; 22/22 registry/matrix rows match; Native ABI 24/24 functions represented; IPC 31/31 argument + 31/31 result schemas mapped; SDK/ECS/Physics scheduler and process/security boundaries aligned. Remaining exact API signature freeze and authoritative schema validation are tracked separately in DOC-04/05. |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 10 schemas/152 fixture manifest entries; 147 structural fixtures and 5 semantic-negative checks match lightweight subset expectations; authoritative Draft 2020-12 validation of all 152 cases remains pending |
+| DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Baseline review pass completed: 21 unique module specifications reviewed; 22/22 registry/matrix rows match; Native ABI 24/24 functions represented; IPC 31/31 argument + 31/31 result schemas mapped; SDK/ECS/Physics scheduler and process/security boundaries aligned. Remaining exact API signature freeze is tracked in DOC-05. |
+| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative Draft 2020-12 schema-stage validation complete: 10/10 schemas valid, 101/101 refs resolve, 152/152 fixture schema-stage outcomes match (95 pass, 52 fail, 5 semantic fixtures pass schema gate). Separate semantic validator and migration execution remain pending. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
-| DOC-06 | Final TDD 1.2 approval package | P0 | Waiting only for DOC-04 authoritative schema validation and explicit owner approval; implementation remains blocked until approval |
+| DOC-06 | Final TDD 1.2 approval package | P0 | Documentation baseline and authoritative schema-stage validation complete; awaiting explicit owner review/approval. Implementation remains blocked until approval. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
 | SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | Только после согласования документации |
@@ -324,3 +324,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Removed the circular requirement that code-based contract tests and clean integration builds must pass before any code may begin.
 - Clarified pre-approval documentation requirements versus post-approval implementation validation and per-module API freeze.
 - DOC-05 logical API documentation baseline is complete; DOC-04 authoritative schema validation and DOC-06 owner approval remain open. Audit AUD-063 recorded.
+
+
+### 2026-12-21 — DOC-21 (authoritative JSON Schema validation)
+- Validated all 10 Draft 2020-12 schemas with jsonschema 4.26.0; all 101 references resolve.
+- Executed all 152 fixture schema-stage expectations: 95 positive accepted, 52 negative rejected, 5 semantic-negative fixtures accepted at schema layer; zero mismatches.
+- Actual module registry validates. Semantic-rule execution, migration tests and runtime behavior remain unverified. Audit AUD-064 recorded.
