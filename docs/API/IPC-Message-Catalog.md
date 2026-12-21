@@ -1,7 +1,7 @@
 # IPC Message Catalog
 
 **Версия:** Draft 0.1.0  
-**Статус:** Common payload and command-argument schemas plus command policy matrix published; command-specific result schemas pending  
+**Статус:** Common payload, command-argument and command-result schemas plus command policy matrix published; authoritative validator execution and fixtures pending  
 **Связанные документы:** IPC Protocol Specification, IPC envelope/error JSON Schemas, Architecture Specification, Module Registry, Native ABI Function Catalog, Security Specification.
 
 ## 1. Purpose
@@ -214,7 +214,49 @@ The command argument schema is `schemas/ipc-command-arguments.schema.json`. For 
 
 The schema deliberately accepts opaque UUID grants/session IDs rather than raw filesystem paths or executable paths. Tool/plugin-specific argument objects are validated again by the registered tool or plugin method schema; transport-level object validation does not grant authority.
 
-## 10. Security and validation
+## 10. Command result schema mapping
+
+Successful final results are validated against `schemas/ipc-command-results.schema.json`. The selector is the request command identifier with dots replaced by underscores. The mapping below is exhaustive for the 31-command baseline; an unknown command has no result schema and must be rejected rather than accepted as an untyped object.
+
+| Command | Result schema reference |
+|---|---|
+| `engine.open_project` | `#/$defs/engine_open_project` |
+| `engine.close_project` | `#/$defs/engine_close_project` |
+| `engine.start_preview` | `#/$defs/engine_start_preview` |
+| `engine.pause` | `#/$defs/engine_pause` |
+| `engine.resume` | `#/$defs/engine_resume` |
+| `engine.stop` | `#/$defs/engine_stop` |
+| `scene.load` | `#/$defs/scene_load` |
+| `scene.save` | `#/$defs/scene_save` |
+| `viewport.resize` | `#/$defs/viewport_resize` |
+| `diagnostics.query` | `#/$defs/diagnostics_query` |
+| `build.configure` | `#/$defs/build_configure` |
+| `build.compile` | `#/$defs/build_compile` |
+| `build.test` | `#/$defs/build_test` |
+| `build.package` | `#/$defs/build_package` |
+| `build.cancel` | `#/$defs/build_cancel` |
+| `build.query` | `#/$defs/build_query` |
+| `asset.import` | `#/$defs/asset_import` |
+| `asset.reimport` | `#/$defs/asset_reimport` |
+| `asset.cook` | `#/$defs/asset_cook` |
+| `asset.query` | `#/$defs/asset_query` |
+| `ai.task.start` | `#/$defs/ai_task_start` |
+| `ai.task.cancel` | `#/$defs/ai_task_cancel` |
+| `ai.task.query` | `#/$defs/ai_task_query` |
+| `project.inspect` | `#/$defs/project_inspect` |
+| `project.validate` | `#/$defs/project_validate` |
+| `tool.propose` | `#/$defs/tool_propose` |
+| `tool.apply` | `#/$defs/tool_apply` |
+| `plugin.start` | `#/$defs/plugin_start` |
+| `plugin.stop` | `#/$defs/plugin_stop` |
+| `plugin.invoke` | `#/$defs/plugin_invoke` |
+| `plugin.query` | `#/$defs/plugin_query` |
+
+The command result schema applies to the final result object in a successful synchronous response or terminal `operation.completed` event. An `accepted` response is not a final result: its top-level `operation_id` identifies the operation, and its optional result is limited to accepted-operation metadata. The operation registry MUST retain the originating command identifier so the terminal result is validated against the correct definition. Failed responses use `ipc-error.schema.json` and contain no result.
+
+The result definitions are Draft contracts for the first IPC baseline. They intentionally reject unknown fields; additive output fields require a schema/protocol-compatible change. Each command's implementation must populate only the fields defined by its selected result schema.
+
+## 11. Security and validation
 
 - Sender identity is bound to the authenticated session; `sender_id` cannot override OS peer identity.
 - Receiver resolves command registration before parsing privileged arguments.
@@ -226,7 +268,7 @@ The schema deliberately accepts opaque UUID grants/session IDs rather than raw f
 - Payload size, nesting depth, string length, array length, concurrent operations and event rate are bounded.
 - Errors return stable codes and diagnostic IDs; secrets and raw project contents are redacted.
 
-## 11. Versioning and compatibility
+## 12. Versioning and compatibility
 
 - Message type identifiers are stable and lowercase dot-separated.
 - Each message payload has an explicit schema version or is versioned by the negotiated protocol major/minor.
@@ -235,7 +277,7 @@ The schema deliberately accepts opaque UUID grants/session IDs rather than raw f
 - Unknown message types are rejected with `unsupported_message`; unknown command identifiers are rejected with `not_found`.
 - Old protocol versions are supported only when explicitly declared in the server's compatibility range.
 
-## 12. Required contract tests
+## 13. Required contract tests
 
 - handshake and protocol negotiation success/failure;
 - envelope and payload schema validation;
@@ -248,9 +290,12 @@ The schema deliberately accepts opaque UUID grants/session IDs rather than raw f
 - permission tier cannot be elevated by payload fields;
 - per-command idempotency and authorization tests.
 
-## 13. Open items before IPC freeze
+## 14. Open items before IPC freeze
 
-- Publish command-specific result schemas for every command in section 7 and link each registration to its schema.
+- Define negotiated limits and default per-message quotas for production profiles.
+- Add fixtures for each command-specific result schema and run the complete suite with the authoritative Draft 2020-12 validator.
+- Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
+- Execute the current 88-case schema suite with the authoritative Draft 2020-12 validator; the lightweight subset smoke-check is not a substitute.
 - Define negotiated limits and default per-message quotas for production profiles.
 - Add fixtures for each command-specific result schema and run the complete suite with the authoritative Draft 2020-12 validator.
 - Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
