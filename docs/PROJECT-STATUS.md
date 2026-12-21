@@ -134,27 +134,23 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 ## 8. Work Log
 
-### 2026-12-21 — DOC-03 (continued)
-- Статическая проверка подтвердила: все 7 schema JSON parse, все `$id` уникальны, все `$ref` разрешаются через локальные schema files; fixture set содержит 19 корректно разобранных cases и все schema paths существуют. Полная Draft 2020-12 validation не запускалась.
-- Добавлен AI Tool Catalog с permission tier, side effects and execution boundaries; build.run/test.run выделены в Execute и требуют host authorization, Build Worker grants ограничены toolchain manifest или hash-bound artifact текущего job.
-- Выполнен repository-wide duplicate heading/long-paragraph scan по 30 основным документам (module specs, architecture, API, TDD, security, testing, docs index): повторных заголовков и длинных дублирующихся параграфов не обнаружено.
-- Module Registry schema patterns tightened for canonical dot-separated IDs and SemVer; safe relative specification paths defined as semantic validation.
-- Создан `tests/Contract/SchemaFixtures/fixtures.json`: 19 тест-кейсов (7 positive, 7 structural-negative, 5 semantic-negative); выполнение validator ещё не запускалось.
-- Visual Logic schema contract расширен GraphFunction/GraphEvent/GraphParameter/ExposedParameter; добавлены offline `$ref` resolution, format assertion and semantic validation requirements в Serialization/Testing.
-- Process topology audit выявил отсутствующий Asset Worker в process list и недоопределённую host-side AI tool authority; добавлены Asset Worker, AI Worker → Project Intelligence/Tool Broker и Engine Host ↔ Plugin Host IPC paths, синхронизированы TDD/Architecture/IPC/Security/module specs.
-- Native ABI contract дополнен 16-byte ForgeUuid (RFC 9562/network order), explicit component payload length, project-relative SaveScene path validation и раздельной семантикой frame update/single fixed step.
-- Native ABI audit обнаружил отсутствие buffer_token в ForgeBuffer при наличии Forge_ReleaseBuffer; добавлен токен и описан lifetime pointer до release/shutdown.
-- Согласованы thread-local diagnostics functions после shutdown и canonical ABI names между Native ABI, Native Core и TDD.
-- После добавления Build → Platform.Host выполнена повторная статическая проверка registry: 21 уникальный module ID, отсутствуют unresolved dependencies и dependency cycles.
-- Обнаружено, что Build Worker использует компиляторы и инструменты, но не имел явной зависимости от Platform.Host; добавлен IProcessService contract и синхронизированы TDD, Architecture, Module Registry/Matrix, Platform, Build и Security.
+### 2026-12-21 — DOC-03
+- Cross-check обнаружил дублирующую ссылку на module registry и ошибочную классификацию `module-registry.schema.json` как DataFormats schema; docs index исправлен.
+- Повторно просмотрены module registry, contract matrix, Plugin SDK, AI Agent Protocol, Project Intelligence, Build, IPC и Native ABI: process boundaries и внешние контракты сопоставлены; на тот момент в проверенных участках несогласованности не обнаружены.
+- Полная JSON Schema Draft 2020-12 validation не запускалась; задача остаётся открытой.
 - Обнаружены повторно вставленные дублирующие секции в Serialization, Animation, Input и Visual Logic; повторные копии удалены, оригинальные контракты сохранены.
 - В TDD добавлен раздел 29 с обязательными критериями завершения документации и отдельным approval gate перед реализацией.
-- Проверка дублирования выполнена для четырёх затронутых документов; полный repository-wide duplicate-content scan ещё не проводился.
-
-### 2026-12-21 — DOC-03 (continued)
-- Cross-check обнаружил дублирующую ссылку на module registry и ошибочную классификацию `module-registry.schema.json` как DataFormats schema; docs index исправлен.
-- Повторно просмотрены module registry, contract matrix, Plugin SDK, AI Agent Protocol, Project Intelligence, Build, IPC и Native ABI: process boundaries и внешние контракты сопоставлены; несогласованности по этим проверенным участкам не обнаружены.
-- Полная JSON Schema Draft 2020-12 validation не запускалась; задача остаётся открытой.
+- Build Worker получил Platform.Host IProcessService contract и явную зависимость на Platform.Host.
+- Native ABI ForgeBuffer получил buffer_token; согласованы thread-local diagnostics and canonical ABI names; добавлены ForgeUuid, payload length, SaveScene path rules and world stepping semantics.
+- Добавлены Asset Worker, AI Worker → Project Intelligence/Tool Broker и Engine Host ↔ Plugin Host IPC paths; Build Worker → Asset Worker dependency and asset-cook ordering согласованы.
+- Visual Logic schema contract расширен GraphFunction/GraphEvent/GraphParameter/ExposedParameter; добавлены offline `$ref` resolution, format assertion and semantic validation requirements.
+- Создан `tests/Contract/SchemaFixtures/fixtures.json`: 19 тест-кейсов (7 positive, 7 structural-negative, 5 semantic-negative); выполнение validator ещё не запускалось.
+- Module Registry schema patterns tightened for canonical dot-separated IDs and SemVer; safe relative specification paths defined as semantic validation.
+- Добавлен AI Tool Catalog с permission tier, side effects and execution boundaries; build.run/test.run выделены в Execute и требуют host authorization.
+- ProcessGrantId lifecycle, grant issuer (Editor-side Build Supervisor), expiry/revocation and descendant containment описаны в Platform/Build/Security.
+- Статическая проверка подтвердила: все 7 schema JSON parse, все `$id` уникальны, все `$ref` разрешаются через локальные schema files; fixture set содержит 19 корректно разобранных cases и все schema paths существуют. Полная Draft 2020-12 validation не запускалась.
+- Module Registry после всех dependency updates: 21 уникальный module ID, отсутствуют unresolved dependencies и dependency cycles.
+- Выполнен repository-wide duplicate heading/long-paragraph scan по 30 основным документам: повторных заголовков и длинных дублирующихся параграфов не обнаружено. Ранее отмеченная незавершённость полного scan закрыта.
 
 ### 2026-12-21 — DOC-02 (continued)
 - Cross-audit выявил потенциальные циклы Core ↔ Platform и Resource Management ↔ Asset Pipeline; dependency inversion и ownership direction исправлены в документации.
