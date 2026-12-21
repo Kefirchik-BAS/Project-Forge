@@ -279,10 +279,10 @@ The exact system registration signatures remain subject to the ECS/SDK contract 
 System contract rules:
 - A system instance is registered with one World and has an explicit lifecycle: Created → Configured → Registered → Active/Paused → Disposed.
 - Configure runs once before registration becomes visible to the scheduler. Read/Write declarations are immutable while the system is active; changing them requires a safe-point reconfiguration.
-- SystemContext and EntityCommandBuffer are stack-only callback-scoped values. SystemContext exposes WorldId, phase, frame/fixed-step metadata, DeltaSeconds and CancellationToken. The command buffer queues structural changes for the next documented barrier and cannot be retained after Update returns.
+- SystemContext and EntityCommandBuffer are stack-only callback-scoped values. SystemContext exposes WorldId, phase, monotonic FrameIndex, zero-based FixedStepIndex for fixed phases, phase-appropriate DeltaSeconds and CancellationToken. The command buffer queues structural changes for the end-of-phase barrier; queued changes are not visible to other systems in the same phase. A reserved entity handle returned by CreateEntity becomes live only after successful commit; failed batches invalidate reserved handles and emit diagnostics. SystemContext and the command buffer cannot be retained after Update returns.
 - Update executes in the phase selected by the scheduler. In the first SDK baseline, one system instance is never invoked concurrently with itself. Partitioned execution is deferred until a separate API and deterministic-access contract is approved.
 - Parallel execution is allowed only when declared read/write sets do not conflict and all accessed services support that execution mode.
-- Structural changes use a world-owned command buffer. The buffer is applied at a documented barrier; failure is atomic per command batch and produces stable diagnostics.
+- Structural changes use a world-owned command buffer. The buffer is applied at the end-of-phase barrier before the next phase; queued changes are not visible within the same phase. Failure is atomic per command batch, invalidates reserved handles and produces stable diagnostics.
 - Exceptions are caught at the managed system boundary. The failing system is disabled or quarantined according to policy; unrelated systems and the Engine Host continue where safe.
 - A system must not retain EntityQuery enumerators, component views or SystemContext across callbacks, frames or awaits.
 
