@@ -263,3 +263,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Added Platform Sandbox Matrix with Windows 11 first-target requirements, Linux/macOS future evaluation, effective security profile, failure behavior and release gates.
 - Linked the matrix from Security and Plugin SDK specifications.
 - Audit AUD-051 recorded. This is a design/requirements deliverable only; no sandbox implementation or OS-level verification is claimed.
+
+
+### 2026-12-21 — DOC-10 (ECS scheduler contract alignment)
+- Aligned Managed Game SDK and ECS system concurrency: no concurrent invocation of one system instance in the first baseline; partitioned execution deferred.
+- Defined ordered ECS phases and callback-scoped SystemContext/query/component-view lifetime; clarified PhysicsSync ownership boundary.
+- Audit AUD-054 recorded. No scheduler implementation or runtime concurrency test is claimed.
