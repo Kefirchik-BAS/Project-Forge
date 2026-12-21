@@ -65,6 +65,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Удалить повторно вставленные идентичные contract sections в Serialization, Animation, Input и Visual Logic.
 - [x] Добавить в TDD явный approval gate: согласование документации плюс отдельное разрешение на реализацию.
 - [x] Добавить Platform.Host IProcessService в Build Worker dependency graph и описать ограниченный запуск toolchain binaries.
+- [x] Согласовать Native ABI buffer token, buffer pointer lifetime, diagnostics-after-shutdown semantics и canonical function names между ABI, Native Core и TDD.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
@@ -123,6 +124,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued)
+- Native ABI audit обнаружил отсутствие buffer_token в ForgeBuffer при наличии Forge_ReleaseBuffer; добавлен токен и описан lifetime pointer до release/shutdown.
+- Согласованы thread-local diagnostics functions после shutdown и canonical ABI names между Native ABI, Native Core и TDD.
 - После добавления Build → Platform.Host выполнена повторная статическая проверка registry: 21 уникальный module ID, отсутствуют unresolved dependencies и dependency cycles.
 - Обнаружено, что Build Worker использует компиляторы и инструменты, но не имел явной зависимости от Platform.Host; добавлен IProcessService contract и синхронизированы TDD, Architecture, Module Registry/Matrix, Platform, Build и Security.
 - Обнаружены повторно вставленные дублирующие секции в Serialization, Animation, Input и Visual Logic; повторные копии удалены, оригинальные контракты сохранены.
