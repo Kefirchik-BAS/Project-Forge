@@ -1162,7 +1162,7 @@ A milestone is complete only when all apply:
 
 ### 1.2.28 — IPC common payload schemas and fixture expansion
 - Добавлен `ipc-message-payloads.schema.json` с 19 common `$defs` для handshake, request/response, event, operation and transfer payloads.
-- Fixture suite расширен до 51 cases: 32 schema-pass, 14 schema-fail, 5 semantic-fail. Lightweight subset smoke-check совпал со всеми 46 structural expectations без mismatch; полный 22-module registry instance также прошёл subset validation без ошибок. Authoritative Draft 2020-12 validator and semantic execution remain pending.
+- Fixture suite расширен до 51 cases: 32 schema-pass, 14 schema-fail, 5 semantic-fail. Lightweight subset smoke-check совпал со всеми 46 structural expectations без mismatch; полный 22-module registry instance также прошёл subset validation без ошибок. All five semantic cases were schema-valid and rejected by their named semantic checks; authoritative Draft 2020-12 validator remains pending.
 - Schema inventory now contains 8 unique Draft 2020-12 schemas and 14 local/relative `$ref` references.
 
 ### 1.2.27 — IPC error fixture extension
