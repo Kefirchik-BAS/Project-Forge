@@ -354,3 +354,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-23 (validation status reconciliation)
 - Corrected active Testing Specification and documentation-index statements that still described authoritative schema validation as pending.
 - Remaining DOC-04 work is maintained semantic-validation tooling/CI plus migration compatibility, upgrade and recovery tests. Historical audit records were preserved. Audit AUD-066 recorded.
+
+### 2026-12-21 — DOC-24 (migration test matrix)
+- Added a Draft 0.1 matrix with 17 migration scenario classes and fixture/release acceptance requirements.
+- No legacy version chain or migration implementation is claimed; executable migration tests remain pending. Audit AUD-067 recorded.
