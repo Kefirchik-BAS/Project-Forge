@@ -144,6 +144,10 @@
 **Граница доказательств:** pattern smoke checks и custom registry graph checks не являются полной проверкой JSON Schema Draft 2020-12. Специализированный validator и authoritative execution of 88 fixtures remains Not Run.
 
 
+### AUD-045 — IPC schema inventory documentation lag
+
+The IPC Protocol Specification still described common per-message payload schemas as future work even though ipc-message-payloads.schema.json had already been published. Corrected section 12 to enumerate the 19 common payload definitions, 31 command-specific argument definitions and 9 shared primitive definitions. Explicitly retained command-specific result schemas as an open item: the generic response schema validates status/shape but does not yet constrain each command's result object. This is a documentation reconciliation; authoritative Draft 2020-12 validation remains Not Run.
+
 ### 5.2 Current registry count reconciliation — 2026-12-21
 
 An earlier audit snapshot recorded 21 modules before Engine Host was added. The current repository registry and Module API Contract Matrix each contain 22 module entries. The current registry has 22 unique IDs and 21 unique specification paths because Platform Contracts and Platform Host share the Platform specification document. A fresh read-only graph check found no duplicate IDs, missing dependencies, invalid process-role/dependency-mode edges or cycles. This supersedes older summary counts; historical entries remain as dated snapshots. This check is not a full JSON Schema validator and is not continuously enforced by CI.
