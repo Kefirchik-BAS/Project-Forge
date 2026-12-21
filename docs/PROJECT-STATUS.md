@@ -77,7 +77,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
 - [x] Создать machine-readable schema fixture set: 19 positive/negative structural and semantic cases.
-- [x] Статически проверить JSON syntax всех 7 schema files, уникальность `$id`, Draft 2020-12 declarations, разрешение локальных `$ref` (включая prefab → scene) и наличие schema paths для всех fixtures.
+- [x] Статически проверить JSON syntax всех 7 schema files, уникальность `$id`, Draft 2020-12 declarations, разрешение всех 11 local/relative `$ref` (включая prefab → scene) и наличие schema paths для всех fixtures.
+- [x] Проверить fixture manifest: 19 уникальных cases (7 schema-pass, 7 schema-fail, 5 semantic-fail); сами fixtures ещё не исполнялись JSON Schema engine.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
 - [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
@@ -140,6 +141,10 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Перед передачей работы пользователю указывать готовое, текущее, следующее и блокеры.
 
 ## 8. Work Log
+
+### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- Повторная одноразовая semantic validation после добавления process_role: 21 modules, 21 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; 20 unique module specification paths.
+- Все 7 JSON Schema файлов корректно разбираются как JSON и декларируют Draft 2020-12; `$id` уникальны; 11 локальных/относительных `$ref` разрешаются; fixture manifest содержит 19 уникальных cases: 7 schema-pass, 7 schema-fail, 5 semantic-fail. Полный JSON Schema engine execution остаётся Not Run.
 
 ### 2026-12-21 — DOC-03 (continued: module passport completion)
 - UX Specification отделена от поведения Editor process: создана `docs/Modules/Editor-Specification.md` с lifecycle, ownership, logical API, commands/transactions, Build Supervisor, security, diagnostics, performance, tests and acceptance.
