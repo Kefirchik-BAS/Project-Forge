@@ -1,0 +1,89 @@
+# Animation Specification
+
+**Версия:** Draft 1.0  
+**Статус:** Module contract draft
+
+## 1. Назначение и границы
+
+Animation отвечает за воспроизведение, смешивание и управление анимационными данными в runtime. Импорт исходных animation assets выполняет Asset Pipeline; хранение и lifetime runtime assets выполняет Resource Manager.
+
+## 2. Supported animation models
+
+Первый функциональный набор:
+- sprite/frame animation;
+- skeletal animation clips;
+- animation state machines;
+- blend trees and blend spaces;
+- layered animation;
+- animation events;
+- root motion as an optional capability;
+- 2D and 3D skeleton representations.
+
+IK, motion matching, advanced retargeting and procedural animation остаются отдельными расширениями/последующими milestones, пока не пройдены отдельные acceptance tests.
+
+## 3. Runtime data model
+
+Основные сущности:
+- AnimationClip: duration, tracks, sample rate/time base, events, bounds;
+- Skeleton: stable bone IDs, parent hierarchy, bind pose;
+- AnimatorController: states, transitions, parameters and layers;
+- BlendTree: typed inputs and child motion references;
+- AnimationInstance: runtime state, playback time, weights and parameters;
+- AnimationEvent: stable event ID, payload schema and dispatch policy.
+
+Bone references используют stable IDs, а не только имена или индексы массива. Импортёр обязан валидировать parent graph и track targets.
+
+## 4. Time and evaluation
+
+- Simulation-driven animation uses fixed timestep by default.
+- Visual interpolation may use render delta without mutating authoritative simulation state.
+- Playback supports speed, pause, loop, normalized time and cross-fade.
+- Large delta steps are bounded and event dispatch is deterministic within the documented update policy.
+- Animation evaluation may run in parallel only for independent instances with immutable input snapshots.
+- Structural ECS changes are deferred to a safe point.
+
+## 5. Events and gameplay integration
+
+- Events are queued during evaluation and dispatched at a defined safe point.
+- Event callbacks cannot mutate the animator's internal collections during iteration.
+- Event payloads are schema-versioned and validated.
+- Gameplay event handlers use Commands/Events, not direct writes into animation internals.
+- Event overflow is bounded and diagnosed.
+
+## 6. Layers and blending
+
+- Blend modes and layer masks are explicit.
+- Blend weights are clamped/validated.
+- Missing tracks or skeleton mismatches produce diagnostics and documented fallback behavior.
+- 2D sprite animation and 3D skeletal animation share lifecycle/diagnostic contracts, not necessarily the same storage implementation.
+
+## 7. C# and Visual Logic integration
+
+Public SDK exposes typed animator handles, parameter access, state queries and safe event subscriptions. Visual Logic nodes call the same public commands/API as C#; there is no separate hidden animation behavior.
+
+## 8. Persistence and import
+
+- Editable source metadata is versioned.
+- Runtime-ready animation data may use optimized binary representation.
+- Import records source hash, importer version, coordinate/unit conversion and skeleton mapping.
+- Migration preserves stable bone/track IDs where possible.
+- Retargeting mappings are explicit assets, not implicit name guessing.
+
+## 9. Performance and diagnostics
+
+Track active animator count, evaluated bones/tracks, blend cost, event queue size, skipped/invalid tracks and memory use. Animation evaluation must not allocate unbounded temporary objects per frame.
+
+## 10. Testing and acceptance
+
+- clip timing, looping and speed;
+- deterministic fixed-step playback;
+- state transition conditions;
+- cross-fade and layer masks;
+- blend tree boundary inputs;
+- skeleton hierarchy validation;
+- event ordering and overflow;
+- safe ECS integration;
+- serialization and import migration;
+- performance at reference animator/bone counts.
+
+Acceptance: animation state is reproducible under fixed-step tests, events are delivered at safe points, and invalid skeleton/track references fail with useful diagnostics.
