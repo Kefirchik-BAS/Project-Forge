@@ -101,7 +101,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [x] Запустить все 152 fixtures через Draft 2020-12 validator: 10/10 schemas, 101/101 refs, format assertions и 152/152 schema-stage outcomes прошли без mismatch (AUD-064).
 - [x] Выполнить одноразовый semantic smoke-check пяти негативных fixtures и текущего registry: все пять нарушений обнаружены; 22 уникальных ID, все dependencies существуют, in-process cycles отсутствуют (AUD-065). Постоянный поддерживаемый validator и CI integration остаются открытыми.
-- [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
+- [x] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами (раздел 4.1).
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
 
 ## 4. Следующие workstreams
@@ -150,12 +150,13 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 ## 6. Продуктовые решения владельца
 
-Открыты в Owner Decisions Register:
-- OD-001: лицензия исходного кода.
-- OD-002: коммерческая модель.
-- OD-008: основной UX/API стиль C# Game SDK (Entity/Behaviour facade или direct ECS-first); рекомендация — facade с advanced ECS API.
+Открытые решения, не блокирующие текущую документационную работу:
+- OD-001: лицензия исходного кода — требуется до первого публичного релиза или внешнего вклада.
+- OD-002: коммерческая модель — требуется до публичного объявления продукта или коммерческих условий.
 
-Остальные вопросы пока зафиксированы как baseline или рекомендация и не требуют прерывать текущую документационную работу.
+Принятые и отложенные решения:
+- OD-008: Entity/Behaviour утверждён как основной C# Game SDK API, advanced ECS — профессиональный уровень. Технические сигнатуры остаются Draft до API freeze перед первым стабильным SDK.
+- OD-003–OD-007 зафиксированы как текущие baseline/recommendations; пересмотр — в указанные в Owner Decisions Register продуктовые этапы.
 
 ## 7. Правила обновления этого файла
 
