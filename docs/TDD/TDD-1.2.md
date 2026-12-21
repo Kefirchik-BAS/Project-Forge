@@ -1175,6 +1175,11 @@ A milestone is complete only when all apply:
 - Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
 - Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
 
+### 1.2.39 — authoritative JSON Schema validation
+- All 10 Draft 2020-12 schemas pass metaschema checks; all 101 references resolve.
+- All 152 fixture schema-stage expectations match (95 positive, 52 negative, 5 semantic fixtures pass schema gate); zero mismatches.
+- Separate semantic-rule execution and migration tests remain pending.
+
 ### 1.2.38 — Managed Game SDK stack-only query/context types
 - Added Draft ref-struct shapes for EntityQuery snapshots/enumerators, SystemPhase, SystemContext and EntityCommandBuffer.
 - Query scopes cannot cross await or structural barriers; queries return Entity handles rather than native pointers.
