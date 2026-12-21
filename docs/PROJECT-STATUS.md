@@ -78,9 +78,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Создать отдельную Scene Module Specification; Scene Data Formats больше не используются как единственный паспорт Scene module.
 - [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
-- [x] Создать machine-readable schema fixture set: 150 structural/semantic cases, including 62 new IPC command-result fixtures.
-- [x] Статически проверить все 10 JSON Schema files: valid JSON, 10 unique `$id`, Draft 2020-12 declarations, 100 resolvable local/relative `$ref` and fixture schema paths.
-- [x] Проверить fixture manifest: 150 unique IDs (94 schema-pass, 51 schema-fail, 5 semantic-fail); 62 new IPC result fixtures matched expected outcomes in a lightweight structural smoke-check. The full 150-case suite has not been executed by an authoritative Draft 2020-12 validator.
+- [x] Создать machine-readable schema fixture set: 152 structural/semantic cases, including 62 IPC command-result fixtures and 2 accepted-operation metadata fixtures.
+- [x] Статически проверить все 10 JSON Schema files: valid JSON, 10 unique `$id`, Draft 2020-12 declarations, 101 resolvable local/relative `$ref` and fixture schema paths.
+- [x] Проверить fixture manifest: 152 unique IDs (95 schema-pass, 52 schema-fail, 5 semantic-fail); 64 new IPC result/response fixtures matched expected outcomes in lightweight structural smoke-checks. The full 152-case suite has not been executed by an authoritative Draft 2020-12 validator.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
 - [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
@@ -92,7 +92,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Зафиксировать устранение DOC-03 finding AUD-044: primary SDK direction, advanced ECS system lifecycle/access declarations and Behaviour teardown semantics aligned across documents.
 - [x] Согласовать IPC Protocol schema inventory с фактически опубликованными common payload и command argument schemas; убрать устаревшее утверждение, что common message payload schemas ещё предстоит создать.
 - [x] Согласовать Native ABI overview с точными сигнатурами Function Catalog: diagnostic UUID, update result, async scene operations, nullable entity UUID и component buffer sizing.
-- [x] Повторно проверить все 10 schema files: 10 unique $id and 100 resolvable local/relative $ref; fixture manifest contains 150 unique IDs, all schema paths and schema_ref fragments resolve.
+- [x] Повторно проверить все 10 schema files: 10 unique $id and 101 resolvable local/relative $ref; fixture manifest contains 152 unique IDs, all schema paths and schema_ref fragments resolve.
 - [x] Сверить Module API Contract Matrix с машинно-читаемым registry: все 22 module IDs совпадают, отсутствуют пропуски/лишние строки.
 - [x] Сверить Native ABI Function Catalog с ABI overview: все 24 экспортируемые функции перечислены в обоих документах.
 - [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
@@ -108,7 +108,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 10 schemas/150 fixture manifest entries; 62 new IPC result fixtures pass lightweight structural smoke-check; authoritative Draft 2020-12 validation of all 150 cases remains pending |
+| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 10 schemas/152 fixture manifest entries; 64 new IPC result/response fixtures pass lightweight structural smoke-checks; authoritative Draft 2020-12 validation of all 152 cases remains pending |
 | DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog, IPC Message Catalog, 31-command policy matrix, 31 argument schemas and 31 result schemas published; all 21 unique module specification paths exist; remaining public API signatures still require technical review and contract tests; OD-008 is approved |
 | DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
@@ -154,8 +154,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
-- Обновлён общий schema inventory после добавления command-argument contracts: 10 Draft 2020-12 schema files, 10 unique `$id`, 100 resolvable local/relative `$ref`; 150 fixture IDs (145 structural, 5 semantic). Only the 62 new IPC result fixtures received a lightweight structural smoke-check in this iteration; authoritative validation of all fixtures remains pending.
-- Добавлены `ipc-command-arguments.schema.json` и `ipc-command-results.schema.json`, каждый содержит 31 command-specific definition. Fixture manifest now contains 150 cases: 94 schema-pass, 51 schema-fail, 5 semantic-fail.
+- Обновлён общий schema inventory после добавления command-argument contracts: 10 Draft 2020-12 schema files, 10 unique `$id`, 100 resolvable local/relative `$ref`; 152 fixture IDs (147 structural, 5 semantic). The 62 IPC result and 2 accepted-response fixtures received lightweight structural smoke-checks in this iteration; authoritative validation of all fixtures remains pending.
+- Добавлены `ipc-command-arguments.schema.json` и `ipc-command-results.schema.json`, каждый содержит 31 command-specific definition. Fixture manifest now contains 152 cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail.
 - Повторный lightweight subset/semantic smoke-check: все 83 structural expectations и 5 semantic rules совпали, 0 mismatches; authoritative Draft 2020-12 engine validation всё ещё pending.
 - В `ipc-envelope.schema.json` добавлен canonical `message_type` pattern; добавлен negative fixture `ipc-envelope.invalid.message-type`. Итоговый набор: 52 cases (32 pass, 15 structural fail, 5 semantic fail); lightweight checks совпали со всеми 52 ожиданиями без mismatch.
 - IPC Message Catalog дополнен command registration matrix для 31 command: owner, policy tier/capability, idempotency, timeout and confirmation default. Открытыми остаются command-specific arguments/results schemas, production quotas and platform security tests.
