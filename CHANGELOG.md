@@ -136,3 +136,8 @@
 - Reviewed all 21 unique registry specification documents for contract-section coverage.
 - Added missing explicit error/recovery sections for ECS, Renderer and Audio; added security-boundary sections for Visual Logic, Project Intelligence, Build Worker, Serialization and AI Agent Protocol.
 - Audit AUD-056 recorded. No implementation or runtime enforcement is claimed.
+
+
+### DOC-14 — Managed Game SDK lifetime contracts
+- Added Draft stack-only type shapes for query snapshots/enumerators, system phases, callback context and structural command buffer.
+- Clarified query results and lifetime/await restrictions; audit AUD-057 recorded. No SDK code or compiler validation is claimed.
