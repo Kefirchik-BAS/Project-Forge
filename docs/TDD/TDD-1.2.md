@@ -863,6 +863,7 @@ Pull request или release candidate не проходит, если:
 - критические unit/integration тесты падают;
 - ABI/IPC contract несовместим без изменения версии;
 - сериализация теряет неизвестные поля в обязательных сценариях;
+- JSON Schema Draft 2020-12 validation, offline `$ref` resolution, format assertion or semantic validators fail;
 - повреждаются ресурсы или ссылки;
 - критические security checks провалены;
 - smoke test не может создать и запустить sample game.
@@ -1115,6 +1116,11 @@ A milestone is complete only when all apply:
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
+
+### 1.2.12 — schema and visual graph contract hardening
+- Visual Logic graph schema теперь явно определяет GraphFunction, GraphEvent, GraphParameter and ExposedParameter; cross-reference checks оставлены semantic validation.
+- Зафиксированы offline-only `$ref` resolution, format assertion and semantic validation для module registry, IPC uint64 sequence and graph references.
+- Testing Specification получила отдельные CI gates для schema fixtures и semantic invariants.
 
 ### 1.2.11 — process topology and host-side AI tool authority
 - В process topology добавлен Forge Asset Worker; AI Worker отделён от AI Studio UI и использует Editor-side Tool Broker.
