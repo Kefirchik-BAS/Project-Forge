@@ -385,3 +385,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-30 (module API freeze sequencing)
 - Clarified pre-approval logical API documentation versus post-authorization exact signature freeze and implementation contract tests.
 - Audit AUD-073 recorded; implementation remains blocked by explicit owner approval.
+
+### 2026-12-21 — DOC-31 (duplicate heading scan)
+- Scanned all 47 docs Markdown files; no duplicate exact headings found within any file.
+- Audit AUD-074 recorded.
