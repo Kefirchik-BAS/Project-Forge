@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from tools.validation.validate_schemas import (
+    validate_dependency_manifest,
     validate_graph,
     validate_ipc_sequence,
     validate_module_registry,
@@ -34,6 +35,28 @@ def make_module(
         "process_role": process_role,
     }
 
+
+
+
+def make_package(package_id: str, dependencies: list[str] | None = None) -> dict:
+    """Create a valid third-party manifest record for dependency-graph unit tests."""
+    return {
+        "package_id": package_id,
+        "name": package_id,
+        "version_or_commit": "1.0.0",
+        "source_kind": "release_archive",
+        "source_url": "https://example.invalid/archive.zip",
+        "retrieval_date_utc": "2026-12-21T00:00:00Z",
+        "archive_sha256": "a" * 64,
+        "license_expression": "MIT",
+        "license_file_path": "LICENSES.md",
+        "transitive_dependencies": dependencies or [],
+        "local_patches": [],
+        "supported_platforms": ["windows-x64"],
+        "build_options": {},
+        "validation_status": "candidate",
+        "review_reference": "unit-test-only",
+    }
 
 class SemanticValidationTests(unittest.TestCase):
     """Exercise semantic invariants independently of JSON Schema fixture validation."""
@@ -113,6 +136,33 @@ class SemanticValidationTests(unittest.TestCase):
                 }.issubset(rule_ids),
                 rule_ids,
             )
+
+
+    def test_empty_dependency_manifest_passes(self) -> None:
+        """Accept an empty manifest before any engine dependency has passed admission review."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            manifest = {"format": "forge.third-party-manifest", "schema_version": 1, "packages": []}
+            self.assertEqual([], validate_dependency_manifest(manifest, root))
+
+    def test_dependency_manifest_rejects_missing_targets_and_cycles(self) -> None:
+        """Reject unresolved dependency IDs and cyclic third-party dependency graphs."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            (root / "LICENSES.md").write_text("fixture license reference", encoding="utf-8")
+            manifest = {
+                "format": "forge.third-party-manifest",
+                "schema_version": 1,
+                "packages": [
+                    make_package("thirdparty.alpha", ["thirdparty.beta"]),
+                    make_package("thirdparty.beta", ["thirdparty.alpha"]),
+                    make_package("thirdparty.gamma", ["thirdparty.missing"]),
+                ],
+            }
+            diagnostics = validate_dependency_manifest(manifest, root)
+            self.assertIn("SEM-DEP-001", {item["rule_id"] for item in diagnostics})
+            self.assertTrue(any("cycle" in item["message"] for item in diagnostics))
+            self.assertTrue(any("does not resolve" in item["message"] for item in diagnostics))
 
     def test_valid_module_registry(self) -> None:
         """Accept a valid reusable-library registry with an existing repository-relative specification."""
