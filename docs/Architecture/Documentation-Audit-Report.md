@@ -98,7 +98,7 @@
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
 - Детализировать exact signatures, parameter/result schemas and error contracts для каждого модуля; текущая Module API Matrix намеренно фиксирует только logical surface.
 - Проверить OS-level enforcement и child-process containment для Execute/test.run; текущие ProcessGrantId and Build Supervisor policy — contract, not proof of sandbox.
-- Выполнить полноценную Draft 2020-12 schema validation со всеми 51 fixtures; JSON syntax, Draft declarations, unique `$id` and local `$ref` target resolution уже проверены статически, но schema engine ещё не запускалась.
+- Выполнить полноценную Draft 2020-12 schema validation со всеми 52 fixtures; JSON syntax, Draft declarations, unique `$id` and local `$ref` target resolution уже проверены статически, но schema engine ещё не запускалась.
 - Запустить semantic module-registry checks на canonical IDs, safe specification paths, unique IDs, dependency existence and DAG.
 - На этапе ABI prototype подтвердить buffer token generation/release, thread-local error context, UUID layout, path enforcement and shutdown cleanup tests; документ не заменяет ABI layout/runtime tests.
 - На этапе process integration проверить реальные IPC ACL/peer authentication, Asset Worker crash isolation и host-side AI Tool Broker enforcement; документационная карта не доказывает runtime isolation.
@@ -107,9 +107,10 @@
 
 
 
+| AUD-042 | IPC envelope accepted arbitrary non-empty message_type strings despite the canonical lowercase dot-separated taxonomy | Исправлено: added message_type pattern to envelope schema and negative fixture `ipc-envelope.invalid.message-type`; all 52 fixture expectations match lightweight checks |
 | AUD-041 | IPC command namespace не имел единой таблицы владельцев, policy tiers/capabilities, idempotency и timeout defaults | Исправлено: добавлена registration matrix для 31 command; schema-level arguments/results and platform enforcement tests remain pending |
-| AUD-040 | IPC message taxonomy had no machine-readable common payload definitions or fixtures for operation/transfer variants | Исправлено: added `ipc-message-payloads.schema.json` with 19 `$defs` and 31 new fixtures; lightweight subset/semantic checks matched all 51 fixture expectations (46 structural, 5 semantic) and the full 22-module registry instance with 0 mismatches. Full Draft 2020-12 engine validation remains pending |
-| AUD-039 | Новая ошибка `unsupported_message` была добавлена в IPC error schema, но не имела положительного fixture | Исправлено: добавлен `ipc-error.valid.unsupported-message`; fixture set расширен до 51 cases (32 positive, 14 structural-negative, 5 semantic-negative) |
+| AUD-040 | IPC message taxonomy had no machine-readable common payload definitions or fixtures for operation/transfer variants | Исправлено: added `ipc-message-payloads.schema.json` with 19 `$defs` and 31 new fixtures; lightweight subset/semantic checks matched all 52 fixture expectations (46 structural, 5 semantic) and the full 22-module registry instance with 0 mismatches. Full Draft 2020-12 engine validation remains pending |
+| AUD-039 | Новая ошибка `unsupported_message` была добавлена в IPC error schema, но не имела положительного fixture | Исправлено: добавлен `ipc-error.valid.unsupported-message`; fixture set расширен до 52 cases (32 positive, 15 structural-negative, 5 semantic-negative) |
 | AUD-038 | IPC Protocol Specification перечисляла прежние generic message names, а sender_id не имел однозначной связи с process role/instance | Исправлено: создан IPC Message Catalog, canonical session/operation names согласованы; sender principal задан как `process_role:process_instance_uuid` и сверяется с trusted launch descriptor |
 | AUD-037 | Native ABI exposed function groups but lacked a consolidated exact-signature draft, numeric result values and operation/buffer lifetime details | Исправлено на уровне proposed contract: создан Native ABI Function Catalog с C declarations, result values, struct layouts, operation query/cancel, diagnostic buffers and per-function affinity/concurrency. ABI freeze and compile/layout tests remain pending |
 | AUD-036 | Headless Engine Host is used by Build Worker, but launch authorization and runtime-manifest binding were not explicit in the Build/Engine Host contract | Исправлено: Build Worker requests a headless session through authenticated IPC; Editor-side Build Supervisor issues a ProcessGrantId bound to the verified Engine Host executable and current job/session |
@@ -134,6 +135,6 @@
 - Registry now declares 22 modules and 21 unique specification paths after adding `forge.engine.host`. Repeat static semantic validation: unique IDs, all dependencies resolved, no dependency cycles, no invalid dependency modes. Full Draft 2020-12 validator remains Not Run.
 
 - Повторная одноразовая semantic validation после добавления `process_role`: 21 modules, 21 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; registry содержит 20 unique specification paths.
-- Все 8 schema JSON parse, все `$id` уникальны, 14 локальных/относительных `$ref` разрешены. Fixture manifest: 51 unique cases (32 schema-pass, 14 schema-fail, 5 semantic-fail); fixtures не запускались JSON Schema engine.
+- Все 8 schema JSON parse, все `$id` уникальны, 14 локальных/относительных `$ref` разрешены. Fixture manifest: 52 unique cases (32 schema-pass, 15 schema-fail, 5 semantic-fail); fixtures не запускались JSON Schema engine.
 
 **Граница доказательств:** pattern smoke checks и custom registry graph checks не являются полной проверкой JSON Schema Draft 2020-12. Специализированный validator и authoritative execution of 51 fixtures remains Not Run.
