@@ -321,6 +321,126 @@ def validate_module_registry(registry_document: dict, root: Path) -> list[dict]:
     return diagnostics
 
 
+def validate_dependency_manifest(manifest: dict, root: Path) -> list[dict]:
+    """Validate dependency IDs, origin policy, license paths and an acyclic dependency graph."""
+    diagnostics: list[dict] = []
+    packages = manifest.get("packages", [])
+    package_index: dict[str, list[dict]] = {}
+    dependency_graph: dict[str, list[str]] = {}
+
+    for index, package in enumerate(packages):
+        if not isinstance(package, dict):
+            continue
+        package_id = package.get("package_id")
+        if not isinstance(package_id, str) or not re.fullmatch(
+            r"^thirdparty(?:\.[a-z0-9]+)+$", package_id
+        ):
+            add_diagnostic(
+                diagnostics,
+                "SEM-DEP-001",
+                f"/packages/{index}/package_id",
+                "package_id is not a canonical thirdparty.* identifier",
+            )
+        else:
+            package_index.setdefault(package_id, []).append(package)
+            dependency_graph.setdefault(package_id, [])
+
+        source_url = package.get("source_url")
+        if not isinstance(source_url, str) or not source_url.startswith("https://"):
+            add_diagnostic(
+                diagnostics,
+                "SEM-DEP-001",
+                f"/packages/{index}/source_url",
+                "third-party source URL must use HTTPS",
+            )
+
+        for field in ("license_file_path",):
+            valid_path, path_error = safe_repository_path(package.get(field), root)
+            if not valid_path:
+                add_diagnostic(
+                    diagnostics,
+                    "SEM-DEP-001",
+                    f"/packages/{index}/{field}",
+                    path_error,
+                )
+
+        for patch_index, patch_path in enumerate(package.get("local_patches", [])):
+            valid_path, path_error = safe_repository_path(patch_path, root)
+            if not valid_path:
+                add_diagnostic(
+                    diagnostics,
+                    "SEM-DEP-001",
+                    f"/packages/{index}/local_patches/{patch_index}",
+                    path_error,
+                )
+
+    for package_id, entries in sorted(package_index.items()):
+        if len(entries) > 1:
+            for index, package in enumerate(packages):
+                if isinstance(package, dict) and package.get("package_id") == package_id:
+                    add_diagnostic(
+                        diagnostics,
+                        "SEM-DEP-001",
+                        f"/packages/{index}/package_id",
+                        f"duplicate package_id '{package_id}' appears {len(entries)} times",
+                    )
+
+    for consumer_index, package in enumerate(packages):
+        if not isinstance(package, dict):
+            continue
+        consumer_id = package.get("package_id")
+        for dependency_index, dependency_id in enumerate(package.get("transitive_dependencies", [])):
+            providers = package_index.get(dependency_id, [])
+            if len(providers) != 1:
+                add_diagnostic(
+                    diagnostics,
+                    "SEM-DEP-001",
+                    f"/packages/{consumer_index}/transitive_dependencies/{dependency_index}",
+                    f"dependency '{dependency_id}' does not resolve to exactly one package",
+                )
+                continue
+            if dependency_id == consumer_id:
+                add_diagnostic(
+                    diagnostics,
+                    "SEM-DEP-001",
+                    f"/packages/{consumer_index}/transitive_dependencies/{dependency_index}",
+                    "a package may not depend on itself",
+                )
+                continue
+            if consumer_id in dependency_graph and dependency_id in dependency_graph:
+                dependency_graph[consumer_id].append(dependency_id)
+
+    visit_state: dict[str, int] = {}
+    stack: list[str] = []
+
+    def visit(package_id: str) -> None:
+        """Depth-first visit one package and report dependency cycles."""
+        visit_state[package_id] = 1
+        stack.append(package_id)
+        for dependency_id in sorted(dependency_graph.get(package_id, [])):
+            state = visit_state.get(dependency_id, 0)
+            if state == 0:
+                visit(dependency_id)
+            elif state == 1:
+                start = stack.index(dependency_id)
+                cycle = stack[start:] + [dependency_id]
+                add_diagnostic(
+                    diagnostics,
+                    "SEM-DEP-001",
+                    "/packages",
+                    "dependency cycle: " + " -> ".join(cycle),
+                )
+        stack.pop()
+        visit_state[package_id] = 2
+
+    for package_id in sorted(dependency_graph):
+        if visit_state.get(package_id, 0) == 0:
+            visit(package_id)
+
+    diagnostics.sort(key=lambda item: (item["rule_id"], item["path"], item["message"]))
+    return diagnostics
+
+
 def validate_semantics(instance: dict, schema_path: str, root: Path) -> list[dict]:
     """Dispatch an already schema-valid document to its format-specific semantic validator."""
     if schema_path.endswith("ipc-envelope.schema.json"):
@@ -329,6 +449,8 @@ def validate_semantics(instance: dict, schema_path: str, root: Path) -> list[dic
         return validate_graph(instance)
     if schema_path.endswith("module-registry.schema.json"):
         return validate_module_registry(instance, root)
+    if schema_path.endswith("third-party-manifest.schema.json"):
+        return validate_dependency_manifest(instance, root)
     return []
 
 
@@ -521,6 +643,22 @@ def validate_repository(root: Path) -> dict:
             f"Authoritative module registry fails {first['rule_id']} at {first['path']}: {first['message']}"
         )
 
+    dependency_manifest_path = root / "third_party/manifest.json"
+    dependency_manifest = load_json_file(dependency_manifest_path, root)
+    dependency_schema_path = "third_party/manifest.schema.json"
+    dependency_schema = schema_documents[dependency_schema_path]
+    dependency_schema_errors = validate_instance(dependency_manifest, dependency_schema, registry)
+    if dependency_schema_errors:
+        raise ValidationFailure(
+            f"Third-party manifest fails schema validation: {dependency_schema_errors[0].message}"
+        )
+    dependency_semantic_errors = validate_dependency_manifest(dependency_manifest, root)
+    if dependency_semantic_errors:
+        first = dependency_semantic_errors[0]
+        raise ValidationFailure(
+            f"Third-party manifest fails {first['rule_id']} at {first['path']}: {first['message']}"
+        )
+
     return {
         "schema_count": len(schema_documents),
         "reference_count": reference_count,
@@ -529,6 +667,7 @@ def validate_repository(root: Path) -> dict:
         "schema_fail": schema_fail,
         "semantic_fail": semantic_fail,
         "module_count": len(module_document.get("modules", [])),
+        "dependency_count": len(dependency_manifest.get("packages", [])),
     }
 
 
@@ -556,7 +695,8 @@ def main() -> int:
         f"({result['schema_pass']} schema-pass, "
         f"{result['schema_fail']} schema-fail, "
         f"{result['semantic_fail']} semantic-negative); "
-        f"{result['module_count']} authoritative modules."
+        f"{result['module_count']} authoritative modules; "
+        f"{result['dependency_count']} third-party packages in manifest."
     )
     return 0
 
