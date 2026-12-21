@@ -48,6 +48,8 @@
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
 - [x] Добавить отдельные Platform, Resource Management, Animation и Serialization specifications.
+- [x] Добавить явные lifecycle/ownership/performance/error/test addenda для модулей.
+- [x] Найти и устранить две потенциальные dependency cycles в архитектурных документах.
 - [x] Определить направление зависимостей и запрет циклов.
 - [x] Описать module lifecycle, ownership, failure isolation и versioning.
 - [x] Установить обязательное документирование каждой функции.
@@ -55,6 +57,7 @@
 - [ ] Проверить соответствие каждой module specification общему паспорту модуля.
 - [ ] Добавить module passport metadata для каждого модуля и зафиксировать обязательные/опциональные зависимости.
 - [ ] Проверить согласованность терминов, API names, ошибок, versioning и lifecycle между документами.
+- [ ] Создать machine-readable module manifest и автоматический dependency-cycle check после согласования TDD.
 - [ ] Проверить все JSON Schema специализированным Draft 2020-12 validator с positive/negative fixtures.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
@@ -107,6 +110,10 @@
 - Перед передачей работы пользователю указывать готовое, текущее, следующее и блокеры.
 
 ## 8. Work Log
+
+### 2026-12-21 — DOC-02 (continued)
+- Cross-audit выявил потенциальные циклы Core ↔ Platform и Resource Management ↔ Asset Pipeline; dependency inversion и ownership direction исправлены в документации.
+- Добавлены явные lifecycle/performance/ownership/error/test addenda для модулей.
 
 ### 2026-12-21 — DOC-02
 - Добавлена спецификация модульной системы.
