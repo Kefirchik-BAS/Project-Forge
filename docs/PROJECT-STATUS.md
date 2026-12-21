@@ -90,6 +90,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Согласовать основной C# SDK direction в Managed Game SDK, Managed Runtime, TDD, docs index, Changelog и Owner Decisions Register.
 - [x] Синхронизировать точный Behaviour callback order между Managed Game SDK и Managed Runtime.
 - [x] Зафиксировать устранение DOC-03 finding AUD-044: primary SDK direction, advanced ECS system lifecycle/access declarations and Behaviour teardown semantics aligned across documents.
+- [x] Согласовать IPC Protocol schema inventory с фактически опубликованными common payload и command argument schemas; убрать устаревшее утверждение, что common message payload schemas ещё предстоит создать.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Запустить 88 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
@@ -224,3 +225,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Повторный graph check: 0 duplicate IDs, 0 unresolved dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles.
 - Matrix table содержит 22 module rows. Старые записи о 21 module ID сохранены только как исторические snapshots до добавления Engine Host.
 - Проверка выполнена как одноразовый анализ актуального JSON; постоянный validator/CI и full Draft 2020-12 execution остаются pending.
+
+### 2026-12-21 — DOC-03 (IPC schema inventory reconciliation)
+- IPC protocol section 12 now lists the 19 common payload definitions, 31 command argument definitions and 9 shared primitive definitions (40 total definitions in the argument schema).
+- Explicitly distinguished common response-envelope validation from command-specific result validation; result schemas remain an open protocol-freeze blocker.
+- Updated audit as AUD-045. Full Draft 2020-12 validator and all-fixture execution remain pending.
