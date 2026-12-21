@@ -132,7 +132,49 @@ The following command names define the initial routing taxonomy. They are identi
 - `plugin.invoke`
 - `plugin.query`
 
-## 8. Security and validation
+## 8. Initial command registration policy matrix
+
+Timeouts below are initial hard limits for one request/operation phase; a command may expose progress and a longer overall job deadline. Cancellation has its own short acknowledgement deadline. The host enforces these values independently of caller-provided metadata.
+
+| Command | Owner | Policy tier / capability | Idempotency | Default timeout | Confirmation |
+|---|---|---|---|---:|---|
+| `engine.open_project` | Engine Host | SessionControl | IdempotentMutation | 30 s | User-initiated; validate project before switching |
+| `engine.close_project` | Engine Host | SessionControl | IdempotentMutation | 15 s | User-initiated; resolve unsaved changes first |
+| `engine.start_preview` | Engine Host | Execute | IdempotentMutation | 60 s | Confirm run profile unless pre-authorized |
+| `engine.pause` | Engine Host | SessionControl | IdempotentMutation | 5 s | No extra confirmation during active user session |
+| `engine.resume` | Engine Host | SessionControl | IdempotentMutation | 5 s | No extra confirmation during active user session |
+| `engine.stop` | Engine Host | SessionControl | IdempotentMutation | 10 s | No extra confirmation; report unsaved runtime state |
+| `scene.load` | Scene / Engine Host | Apply | IdempotentMutation | 60 s | User-initiated; preserve current scene until load validates |
+| `scene.save` | Scene / Engine Host | Apply | IdempotentMutation | 60 s | Confirm overwrite if target differs or is newer |
+| `viewport.resize` | Engine Host | SessionControl | IdempotentMutation | 2 s | No |
+| `diagnostics.query` | Engine Host | Read | ReadOnly | 5 s | No |
+| `build.configure` | Build Worker | Apply | IdempotentMutation | 60 s | Preview configuration diff; confirm project-file changes |
+| `build.compile` | Build Worker | Execute | NonIdempotent | 30 min | Confirm each run or use narrow build-profile pre-authorization |
+| `build.test` | Build Worker | Execute | NonIdempotent | 30 min | Confirm each run; test code is untrusted |
+| `build.package` | Build Worker | Execute | NonIdempotent | 30 min | Confirm target/output profile |
+| `build.cancel` | Build Worker | SessionControl | IdempotentMutation | 5 s | No |
+| `build.query` | Build Worker | Read | ReadOnly | 5 s | No |
+| `asset.import` | Asset Worker | Apply | IdempotentMutation (source hash + importer settings) | 30 min | Preview import plan; commit through transaction |
+| `asset.reimport` | Asset Worker | Apply | IdempotentMutation (source hash + importer settings) | 30 min | Preview changed outputs; confirm destructive replacement |
+| `asset.cook` | Asset Worker | Apply | IdempotentMutation (cook profile + source hash) | 30 min | Build pipeline policy; no arbitrary destination path |
+| `asset.query` | Asset Worker / Resource Manager | Read | ReadOnly | 5 s | No |
+| `ai.task.start` | AI Worker | Draft | NonIdempotent (provider invocation/cost) | 10 min | Cloud data-sharing consent is separate; no project Apply implied |
+| `ai.task.cancel` | AI Worker | SessionControl | IdempotentMutation | 5 s | No |
+| `ai.task.query` | AI Worker | Read | ReadOnly | 5 s | No |
+| `project.inspect` | Project Intelligence | Read | ReadOnly | 5 min | No |
+| `project.validate` | Project Intelligence | Read | ReadOnly | 10 min | No |
+| `tool.propose` | Editor Tool Broker | Draft | IdempotentMutation (request/message ID) | 5 min | No project mutation; proposal remains uncommitted |
+| `tool.apply` | Editor Tool Broker | Apply | NonIdempotent (transaction ID) | 5 min | Preview and explicit confirmation by default |
+| `plugin.start` | Plugin Host | PluginCapability: plugin.manage | IdempotentMutation | 30 s | First launch/permission change requires user consent |
+| `plugin.stop` | Plugin Host | PluginCapability: plugin.manage | IdempotentMutation | 10 s | No |
+| `plugin.invoke` | Plugin Host | PluginCapability: method-declared | Depends on plugin method declaration | 30 s | Host checks granted capability and method idempotency |
+| `plugin.query` | Plugin Host | Read | ReadOnly | 5 s | No |
+
+Policy tiers are not inferred from message names. The receiving host resolves a command registration and applies the declared tier, capabilities, schema, idempotency and timeout. `SessionControl` is an interactive process/session control class, not an AI permission tier. Plugin capabilities are granted per plugin and never inherited from the caller.
+
+For `NonIdempotent` commands, a duplicate message ID returns the original accepted/final result or a conflict; it never starts a second operation. `IdempotentMutation` commands require a stable operation key and compare the normalized command arguments. Plugin methods must declare their own idempotency and timeout ceiling; the host applies the stricter of plugin declaration and host policy.
+
+## 9. Security and validation
 
 - Sender identity is bound to the authenticated session; `sender_id` cannot override OS peer identity.
 - Receiver resolves command registration before parsing privileged arguments.
@@ -144,7 +186,7 @@ The following command names define the initial routing taxonomy. They are identi
 - Payload size, nesting depth, string length, array length, concurrent operations and event rate are bounded.
 - Errors return stable codes and diagnostic IDs; secrets and raw project contents are redacted.
 
-## 9. Versioning and compatibility
+## 10. Versioning and compatibility
 
 - Message type identifiers are stable and lowercase dot-separated.
 - Each message payload has an explicit schema version or is versioned by the negotiated protocol major/minor.
@@ -153,7 +195,7 @@ The following command names define the initial routing taxonomy. They are identi
 - Unknown message types are rejected with `unsupported_message`; unknown command identifiers are rejected with `not_found`.
 - Old protocol versions are supported only when explicitly declared in the server's compatibility range.
 
-## 10. Required contract tests
+## 11. Required contract tests
 
 - handshake and protocol negotiation success/failure;
 - envelope and payload schema validation;
@@ -166,9 +208,9 @@ The following command names define the initial routing taxonomy. They are identi
 - permission tier cannot be elevated by payload fields;
 - per-command idempotency and authorization tests.
 
-## 11. Open items before IPC freeze
+## 12. Open items before IPC freeze
 
-- Assign exact command owner, permission tier, idempotency class, timeout and command-specific `arguments` schema for every command in section 7.
+- Publish command-specific `arguments` and `result` schemas for every command in section 7 and link each registration to its schema.
 - Define negotiated limits and default per-message quotas for production profiles.
 - Generate fixtures for every command-specific argument/result schema and run them with the authoritative Draft 2020-12 validator.
 - Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
