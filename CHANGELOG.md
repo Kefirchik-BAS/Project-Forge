@@ -237,5 +237,13 @@
 ## 2026-12-21 — TDD 1.2 documentation baseline approved
 
 - Recorded owner approval of the TDD 1.2 documentation baseline as OD-009.
-- Kept the implementation gate separate: no implementation authorization has been granted, and no engine code has been started.
-- Next owner decision required: explicit authorization to begin M1 build infrastructure.
+- Recorded the separate implementation authorization as OD-010; M1 is authorized to begin.
+
+
+## 2026-12-21 — M1 build infrastructure started
+
+- Added CMake C++20 bootstrap and Visual Studio 2022 x64 configure/build/test presets.
+- Added .NET 10 SDK selection and a dependency-free managed build probe.
+- Added native/managed smoke probes, PowerShell prerequisite diagnostics and a guarded build script.
+- Added Windows GitHub Actions CI for native configure/build/test and managed build/smoke test.
+- Added the M1 implementation log. Smoke probes are not engine functionality; CI and local clean-build results remain pending.
