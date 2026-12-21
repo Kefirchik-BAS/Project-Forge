@@ -143,6 +143,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- Project Intelligence получил явную in-process dependency на Core для Commands/Transactions; его паспорт дополнен ownership, analyzer isolation и stable error/recovery categories. Registry dependency matrix синхронизирована.
 - Добавлен `forge.engine.host` как самостоятельный process-host module; Editor и Build Worker получили явные IPC dependencies на Engine Host, Editor — на Project Intelligence (in-process), AI Worker, Build Worker и Plugin Host (IPC). Engine Host также координирует Asset Worker по IPC.
 - Module registry/API matrix теперь содержат 22 модуля и 21 уникальный module specification path; process-role semantic validation повторно выполнена после добавления Engine Host.
 - Повторная одноразовая semantic validation после добавления process_role: 22 modules, 22 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; 21 unique module specification paths.
