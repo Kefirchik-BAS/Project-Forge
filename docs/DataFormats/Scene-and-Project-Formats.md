@@ -32,7 +32,7 @@
 - description;
 - author;
 - tags;
-- editorWorkspace;
+- editor_workspace (optional);
 - custom metadata.
 
 Machine-specific absolute paths запрещены в portable project manifest. Локальные настройки хранятся отдельно в .forge/local/.
@@ -41,10 +41,9 @@ Machine-specific absolute paths запрещены в portable project manifest.
 
 Обязательные поля:
 - format: "forge-scene";
-- schemaVersion;
+- schema_version;
 - scene_id;
 - name;
-- settings;
 - entities.
 
 Entity:
@@ -56,17 +55,17 @@ Entity:
 
 Component:
 - type_id;
-- schemaVersion;
+- schema_version;
 - data.
 
 Resource reference:
-- assetId (UUID);
+- asset_id (UUID);
 - optional subresource_id;
 - optional fallback metadata.
 
 ## 4. Prefab (.forgePrefab)
 
-Prefab имеет prefab_id, schemaVersion, root entity graph и overrides. Instance хранит prefabId и override set. Обновление prefab не должно молча уничтожать локальные overrides. Conflict показывается в editor.
+Prefab имеет prefab_id, schema_version, root entity graph и overrides. Instance хранит prefab_id и override set. Обновление prefab не должно молча уничтожать локальные overrides. Conflict показывается в editor.
 
 ## 5. Ссылки
 
@@ -96,17 +95,17 @@ Prefab имеет prefab_id, schemaVersion, root entity graph и overrides. Inst
 ```json
 {
   "format": "forge-project",
-  "schemaVersion": 1,
-  "projectId": "00000000-0000-4000-8000-000000000001",
+  "schema_version": 1,
+  "project_id": "00000000-0000-4000-8000-000000000001",
   "name": "Sample Game",
-  "engineVersionRange": ">=0.1.0 <0.2.0",
-  "defaultScene": "00000000-0000-4000-8000-000000000010",
-  "assetRoots": ["Assets"],
+  "engine_version_range": ">=0.1.0 <0.2.0",
+  "default_scene": "00000000-0000-4000-8000-000000000010",
+  "asset_roots": ["Assets"],
   "scripting": {
     "language": "CSharp",
     "sdk_version": "0.1"
   },
-  "buildProfiles": ["Development", "Release"]
+  "build_profiles": ["Development", "Release"]
 }
 ```
 
