@@ -31,7 +31,7 @@ Core имеет состояния Uninitialized, Initializing, Initialized, Shu
 - Каждый этап регистрирует завершение/cleanup action.
 - Ошибка инициализации откатывает уже созданные ресурсы в обратном порядке.
 - Shutdown идемпотентен.
-- После Shutdown любые API-вызовы кроме GetVersion/GetLastError возвращают InvalidState.
+- После Shutdown любые API-вызовы кроме Forge_GetApiVersion, Forge_GetLastError и Forge_GetDiagnosticId возвращают InvalidState. Diagnostics context is thread-local and remains readable after shutdown.
 
 ## 4. Memory
 
