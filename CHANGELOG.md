@@ -5,6 +5,7 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- The complete 22-module registry instance passed the lightweight schema-subset check with zero mismatches; authoritative Draft 2020-12 validation remains pending.
 - Added `ipc-message-payloads.schema.json` with 19 common payload definitions; fixture suite expanded to 51 cases (32 positive, 14 structural-negative, 5 semantic-negative). A lightweight subset smoke-check matched all 46 structural expectations with zero mismatches; authoritative Draft 2020-12 validation remains pending.
 - Extended schema fixture set to 20 unique cases with a positive `unsupported_message` IPC error case (8 positive, 7 structural-negative, 5 semantic-negative); execution remains pending.
 - Added a proposed IPC Message Catalog with canonical session, request/response, operation and transfer messages; sender identity is bound to an authenticated process-role/instance principal.
