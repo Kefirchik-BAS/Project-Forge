@@ -9,7 +9,7 @@ Visual Logic позволяет создавать игровое поведен
 ## 2. Graph model
 
 Graph содержит:
-- graphId и schemaVersion;
+- graph_id и schema_version;
 - variables;
 - functions;
 - events;
@@ -19,7 +19,7 @@ Graph содержит:
 - exposed parameters;
 - debug metadata.
 
-Node имеет nodeTypeId, nodeVersion, position, properties и ports. Port имеет direction, dataType, cardinality и default value. Connection ссылается на стабильные node/port IDs, не на экранные координаты.
+Node имеет node_type_id, node_version, position, properties и ports. Port имеет direction, data_type, cardinality и default_value. Connection ссылается на стабильные node/port IDs, не на экранные координаты.
 
 ## 3. Типовая система
 
@@ -79,7 +79,7 @@ IR должен быть versioned, backend-neutral и сериализуемы�
 
 ## 9. Persistence and migration
 
-Graph хранится в JSON. Node definitions имеют version. Миграция неизвестного node type не удаляет его: узел сохраняется как MissingNode с исходными данными и диагностикой.
+Graph хранится в JSON с ключами snake_case и валидируется по `schemas/forgeGraph.schema.json`. Node definitions имеют version. Миграция неизвестного node type не удаляет его: узел сохраняется как MissingNode с исходными данными и диагностикой.
 
 ## 10. Acceptance
 
