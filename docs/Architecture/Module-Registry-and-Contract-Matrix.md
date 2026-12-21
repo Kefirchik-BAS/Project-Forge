@@ -20,6 +20,7 @@
 | Stable ID | Module | Responsibility | Contract specification | Baseline dependencies |
 |---|---|---|---|---|
 | forge.core | Core | Lifecycle, diagnostics, memory services, jobs, events, commands and transactions | Native Core Specification | Platform.Contracts |
+| forge.engine.host | Engine Host | Process lifecycle, module composition, IPC sessions, runtime modes and recovery | Engine Host Specification | Core, Platform.Host, Serialization, ECS, runtime services (in-process), Plugin Host (IPC) |
 | forge.platform.contracts | Platform Contracts | OS-independent contracts for filesystem, clock, windows, surfaces and capabilities | Platform Specification | None |
 | forge.platform.host | Platform Host | OS-specific implementations of Platform contracts | Platform Specification | Platform.Contracts, Core, OS APIs |
 | forge.ecs | ECS | Entity identity, component storage, queries, systems and scheduling | ECS Specification | Core, Serialization |
@@ -34,11 +35,11 @@
 | forge.scripting | Scripting Runtime | C# assembly loading, script lifecycle and managed/native bridge | Managed Runtime Specification | Core, ECS, Scene, Native ABI |
 | forge.asset.pipeline | Asset Pipeline | Importers, processors, metadata, validation and reimport | Asset Pipeline Specification | Core, Resources, Platform.Host, Serialization |
 | forge.visual.logic | Visual Logic | Graph model, type checking, IR execution and debugger | Visual Logic Specification | Core, ECS, Scripting, Serialization |
-| forge.editor | Editor | Workspaces, inspectors, scene/asset tools and editor interaction | Editor Module Specification + UX Specification | Editor SDK, IPC contracts |
+| forge.editor | Editor | Workspaces, inspectors, scene/asset tools and editor interaction | Editor Module Specification + UX Specification | Project Intelligence (in-process), Engine Host, AI Worker, Build Worker, Plugin Host (IPC) |
 | forge.project.intelligence | Project Intelligence | Code/graph/project analysis, diagnostics and transactional fixes | Project Intelligence Specification | Tools, Commands, Transactions, SDK |
 | forge.ai | AI Studio | Providers, routing, agents, context and permission-controlled tools | AI Agent Protocol | Project Intelligence, Tools, IPC, SDK |
 | forge.plugin.host | Plugin Host | Isolated plugin lifecycle, permissions, package validation and IPC | Plugin SDK Specification | IPC, Security, SDK |
-| forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Platform.Host, Asset Pipeline (IPC), Resources (IPC), Scripting (IPC), Serialization |
+| forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Platform.Host, Engine Host, Asset Pipeline (IPC), Resources (IPC), Scripting (IPC), Serialization |
 | forge.serialization | Serialization | Versioned encodings, schema validation, migration, atomic persistence and recovery | Serialization and Migration Specification | Core, Platform.Contracts |
 
 ## 3. Dependency direction
