@@ -1168,6 +1168,10 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.45 — TDD 1.2 owner review package
+- Published TDD-1.2-Approval-Package.md with product/architecture summary, validation evidence, remaining gates and deferred owner decisions.
+- Explicitly separates documentation approval from implementation authorization; neither is inferred. Audit AUD-076 recorded.
+
 ### 1.2.44 — cross-document consistency pass closure
 - Closed DOC-03 after exact inventory checks: 22/22 module IDs, 24/24 Native ABI functions and 31/31 IPC policy/argument/result mappings match.
 - All 47 docs Markdown files have no duplicate headings; 39 relative links across 49 repository documents resolve.
