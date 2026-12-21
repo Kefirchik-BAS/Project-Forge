@@ -211,14 +211,14 @@
 
 ### DOC-29 — repository documentation link integrity
 - Scanned all 47 docs Markdown files plus root README and CHANGELOG for relative Markdown links against the repository tree.
-- All 49 documents scanned; 39 relative file links checked; zero broken relative file links. External URLs and anchors were not network-verified. Audit AUD-072 recorded.
+- All 50 documents scanned; 50 relative file links checked; zero broken relative file links. External URLs and anchors were not network-verified. Audit AUD-072 recorded.
 
 ### DOC-30 — module API freeze sequencing
 - Clarified that exact source-level signatures, generated headers and contract tests are post-authorization implementation gates, not pre-code documentation prerequisites.
 - Aligned active audit follow-up with TDD section 29 and Module API Contract Matrix. Audit AUD-073 recorded.
 
 ### DOC-31 — duplicate heading scan
-- Scanned all 47 docs Markdown files for repeated exact headings within each file; zero duplicates found.
+- Scanned all 48 docs Markdown files for repeated exact headings within each file; zero duplicates found.
 - Audit AUD-074 recorded.
 
 ### DOC-32 — cross-document consistency pass closure
