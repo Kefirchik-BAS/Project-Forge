@@ -207,8 +207,8 @@ void test_lifecycle_cleanup_failure(TestContext& context) {
                    "Shutdown reports a cleanup failure left by initialization rollback.");
     context.expect(lifecycle.state() == forge::core::LifecycleState::Shutdown,
                    "Lifecycle reaches Shutdown even when cleanup reports an error.");
-    context.expect(lifecycle.shutdown().has_value(),
-                   "Repeated shutdown after cleanup failure is safe.");
+    context.expect(!lifecycle.shutdown().has_value(),
+                   "Repeated shutdown preserves the recorded cleanup failure.");
 }
 
 /// Verifies bounded log retention, dropped-record accounting and monotonic timestamps.
