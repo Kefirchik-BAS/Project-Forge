@@ -15,6 +15,7 @@
 | Native ABI Specification | Draft 1.0 | C ABI types, handles, errors, ownership and thread affinity |
 | IPC Protocol Specification | Draft 1.0 | Handshake, envelopes, errors, cancellation and binary transfer |
 | Native Core Specification | Draft 1.0 | Жизненный цикл, память, потоки, события, C ABI |
+| Engine Host Specification | Draft 0.1.0 | Process lifecycle, module composition, IPC sessions, runtime modes and recovery |
 | Platform Specification | Draft 1.0 | OS abstraction, filesystem, window/surface and capabilities |
 | Resource Management Specification | Draft 1.0 | Resource identity, handles, async loading, streaming and cache |
 | Animation Specification | Draft 1.0 | Sprite/skeletal animation, state machines, blending and events |
@@ -54,6 +55,7 @@
 - [Стандарт разработки и документирования функций](Development/Development-Workflow-and-Code-Documentation-Standard.md)
 - [Каталог AI-инструментов и уровней доступа](AI/AI-Tool-Catalog.md)
 - [Спецификация Editor Module](Modules/Editor-Specification.md)
+- [Спецификация Engine Host Module](Modules/Engine-Host-Specification.md)
 
 ## Что означает Draft
 
