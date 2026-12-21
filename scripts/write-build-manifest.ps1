@@ -77,7 +77,7 @@ try {
 
     $json = $manifest | ConvertTo-Json -Depth 6
     $manifestPath = Join-Path $outputDirectory "build-manifest.json"
-    $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
+    $utf8WithoutBom = [System.Text.UTF8Encoding]::new($false)
     [System.IO.File]::WriteAllText($manifestPath, $json, $utf8WithoutBom)
 
     Write-Host "Build manifest written: $manifestPath" -ForegroundColor Green
