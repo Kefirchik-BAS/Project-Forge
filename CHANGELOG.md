@@ -28,6 +28,7 @@
 - Добавлен machine-readable fixture set из 19 schema/semantic validation cases; выполнение validator остаётся открытым.
 - Module Registry schema tightened for canonical module IDs and SemVer; specification paths are constrained by semantic safe-path validation.
 - Added AI Tool Catalog and separate Execute tier for build/test; Build Worker process launches now require host-issued toolchain or hash-bound job-artifact grants.
+- Static schema integrity check: all 7 schema files parse as JSON, declare Draft 2020-12, have unique `$id`, and all local `$ref` targets resolve; all 19 fixtures parse and reference known schemas. Full schema engine validation remains pending.
 
 ### Validation performed
 - Все JSON файлы репозитория разобраны как корректный JSON.
