@@ -288,7 +288,8 @@
           "command": "ping"
         },
         "sequence": "18446744073709551616"
-      }
+      },
+      "semantic_rule_id": "SEM-IPC-001"
     },
     {
       "id": "graph.semantic.dangling-entry-node",
@@ -314,7 +315,8 @@
         "nodes": [],
         "connections": [],
         "exposed_parameters": []
-      }
+      },
+      "semantic_rule_id": "SEM-GRAPH-001"
     },
     {
       "id": "module-registry.semantic.duplicate-id",
@@ -351,7 +353,8 @@
             "process_role": null
           }
         ]
-      }
+      },
+      "semantic_rule_id": "SEM-MOD-001"
     },
     {
       "id": "module-registry.semantic.missing-dependency",
@@ -382,7 +385,8 @@
             "process_role": null
           }
         ]
-      }
+      },
+      "semantic_rule_id": "SEM-MOD-002"
     },
     {
       "id": "module-registry.semantic.cycle",
@@ -431,7 +435,8 @@
             "process_role": null
           }
         ]
-      }
+      },
+      "semantic_rule_id": "SEM-MOD-005"
     },
     {
       "id": "ipc-payload.hello.valid",
@@ -2013,6 +2018,146 @@
         "result": {
           "cancellable": true
         }
+      }
+    },
+    {
+      "id": "graph.semantic.dangling-exposed-variable",
+      "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "semantic_rule_id": "SEM-GRAPH-002",
+      "instance": {
+        "format": "forge-graph",
+        "schema_version": 1,
+        "graph_id": "11111111-1111-4111-8111-111111111111",
+        "name": "Exposed Variable Fixture",
+        "variables": [],
+        "functions": [],
+        "events": [],
+        "nodes": [],
+        "connections": [],
+        "exposed_parameters": [
+          {
+            "id": "44444444-4444-4444-8444-444444444444",
+            "name": "Missing Variable",
+            "data_type": "int",
+            "variable_id": "55555555-5555-4555-8555-555555555555"
+          }
+        ]
+      }
+    },
+    {
+      "id": "module-registry.semantic.process-role-mismatch",
+      "schema": "docs/Architecture/schemas/module-registry.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "semantic_rule_id": "SEM-MOD-003",
+      "instance": {
+        "format": "forge.module-registry",
+        "schema_version": 1,
+        "registry_version": "1.0.0",
+        "modules": [
+          {
+            "module_id": "forge.editor-service",
+            "display_name": "Editor Service",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "editor_process",
+            "dependencies": [
+              {
+                "module_id": "forge.engine-service",
+                "version_range": "^1.0.0",
+                "mode": "in_process"
+              }
+            ],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md",
+            "process_role": "editor"
+          },
+          {
+            "module_id": "forge.engine-service",
+            "display_name": "Engine Service",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "engine_host",
+            "dependencies": [],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md",
+            "process_role": "engine_host"
+          }
+        ]
+      }
+    },
+    {
+      "id": "module-registry.semantic.unsafe-specification-path",
+      "schema": "docs/Architecture/schemas/module-registry.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "semantic_rule_id": "SEM-MOD-004",
+      "instance": {
+        "format": "forge.module-registry",
+        "schema_version": 1,
+        "registry_version": "1.0.0",
+        "modules": [
+          {
+            "module_id": "forge.unsafe-path",
+            "display_name": "Unsafe Path",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "library",
+            "dependencies": [],
+            "external_contracts": [],
+            "specification": "../README.md",
+            "process_role": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "module-registry.semantic.display-name-used-as-identity",
+      "schema": "docs/Architecture/schemas/module-registry.schema.json",
+      "layer": "semantic",
+      "expected": "fail",
+      "semantic_rule_id": "SEM-MOD-006",
+      "instance": {
+        "format": "forge.module-registry",
+        "schema_version": 1,
+        "registry_version": "1.0.0",
+        "modules": [
+          {
+            "module_id": "forge.consumer",
+            "display_name": "Consumer",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "library",
+            "dependencies": [
+              {
+                "module_id": "forge.provider-alias",
+                "version_range": "^1.0.0",
+                "mode": "in_process"
+              }
+            ],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md",
+            "process_role": null
+          },
+          {
+            "module_id": "forge.provider",
+            "display_name": "forge.provider-alias",
+            "contract_version": "1.0.0",
+            "status": "draft",
+            "kind": "runtime_service",
+            "execution_boundary": "library",
+            "dependencies": [],
+            "external_contracts": [],
+            "specification": "docs/Architecture/Module-System-Specification.md",
+            "process_role": null
+          }
+        ]
       }
     }
   ]
