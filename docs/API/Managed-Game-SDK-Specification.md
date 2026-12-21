@@ -22,7 +22,7 @@ Game SDK — единственный основной пользователь�
 - Entity — лёгкий value-type runtime handle с world identity, EntityId и generation; он не является persistent identity.
 - IComponent — marker contract для сериализуемых component value types.
 - GameBehaviour — базовый класс пользовательского поведения, привязанного к Entity.
-- ISceneService, IAssetService, IInput, IPhysicsWorld2D, IPhysicsWorld3D, IAnimationController, IAudioService — typed runtime services.
+- ISceneService, IAssetService, IInput, IPhysicsWorld2D, IPhysicsWorld3D, IAnimationService/IAnimationController, IAudioService — typed runtime services.
 
 Все имена и сигнатуры ниже — Draft 0.1 proposal. До первого SDK release они проходят API review, contract tests and generated XML documentation checks.
 
