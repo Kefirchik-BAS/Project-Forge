@@ -81,3 +81,12 @@ Context activation/deactivation является явной операцией �
 - focus loss очищает stuck inputs;
 - Editor shortcuts не попадают в игру без разрешения;
 - input snapshot обновляется в документированной фазе.
+
+
+## 11. Dependencies and lifecycle
+
+Input depends on Platform device/window/focus events and Core event/command/time services. Gameplay Input does not depend on Avalonia Editor UI. Device states follow Discovered → Connected → Active → Suspended → Disconnected. Action maps are versioned project assets; runtime bindings are immutable snapshots during one input frame and remapping changes are committed at a safe boundary. Focus loss releases held actions according to an explicit policy and cannot leave stuck keys/buttons.
+
+## 12. Performance and acceptance extension
+
+Input sampling must have bounded per-frame cost and must not allocate per raw event in steady state. Track event queue depth, dropped/coalesced events, sampling latency and action evaluation time. Tests cover device hotplug, focus loss, remapping while active, duplicate events and event-queue overflow.
