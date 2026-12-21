@@ -1,3 +1,4 @@
+#include <forge/core/event_bus.hpp>
 #include <forge/core/lifecycle.hpp>
 #include <forge/core/logger.hpp>
 #include <forge/core/result.hpp>
@@ -12,6 +13,21 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+struct TestEvent {
+    int value;
+};
+
+namespace forge::core {
+
+/// Declares the stable name and version used by EventBus for the unit-test event.
+template <>
+struct EventTraits<TestEvent> {
+    static constexpr std::string_view type_name{"test.event"};
+    static constexpr std::uint32_t version{1};
+};
+
+} // namespace forge::core
 
 namespace {
 
@@ -211,6 +227,97 @@ void test_lifecycle_cleanup_failure(TestContext& context) {
                    "Repeated shutdown preserves the recorded cleanup failure.");
 }
 
+/// Verifies typed subscription, handler isolation, reentrancy protection and bounded async delivery.
+void test_event_bus(TestContext& context) {
+    FakeClock clock;
+    forge::core::Logger logger(clock);
+
+    forge::core::EventBus bus(logger, 2);
+    std::vector<int> delivered;
+    auto first = bus.subscribe<TestEvent>([&delivered](const TestEvent& event) {
+        delivered.push_back(event.value);
+    });
+    auto noncritical = bus.subscribe<TestEvent>([](const TestEvent&) {
+        throw std::runtime_error("noncritical handler failure");
+    });
+    auto second = bus.subscribe<TestEvent>([&delivered](const TestEvent& event) {
+        delivered.push_back(event.value * 10);
+    });
+
+    context.expect(first.has_value() && noncritical.has_value() && second.has_value(),
+                   "EventBus registers typed subscriptions.");
+    context.expect(first.value().active(), "EventBus subscription token reports active ownership.");
+
+    const auto published = bus.publish(TestEvent{3});
+    context.expect(published.has_value(), "Noncritical handler exceptions do not fail synchronous publish.");
+    context.expect(delivered == std::vector<int>{3, 30},
+                   "EventBus continues dispatch after a noncritical handler throws.");
+    const auto logged = logger.snapshot();
+    context.expect(!logged.empty() && logged.back().event_code == "event.handler_exception",
+                   "EventBus reports handler exceptions through the injected logger.");
+
+    first.value().reset();
+    delivered.clear();
+    context.expect(bus.publish(TestEvent{4}).has_value(), "EventBus publishes after subscription removal.");
+    context.expect(delivered == std::vector<int>{40},
+                   "Resetting a subscription token removes only its own handler.");
+
+    forge::core::EventBus critical_bus(logger, 2);
+    bool handler_after_critical_failure_ran = false;
+    auto critical = critical_bus.subscribe<TestEvent>(
+        [](const TestEvent&) {
+            throw std::runtime_error("critical handler failure");
+        },
+        true);
+    auto after_critical = critical_bus.subscribe<TestEvent>(
+        [&handler_after_critical_failure_ran](const TestEvent&) {
+            handler_after_critical_failure_ran = true;
+        });
+    const auto critical_result = critical_bus.publish(TestEvent{5});
+    context.expect(critical.has_value() && after_critical.has_value(),
+                   "EventBus registers critical and ordinary subscribers.");
+    context.expect(!critical_result.has_value(),
+                   "A critical handler exception is returned as a typed failure.");
+    context.expect(handler_after_critical_failure_ran,
+                   "A critical handler failure does not prevent remaining subscribers from running.");
+
+    forge::core::EventBus reentrant_bus(logger, 2);
+    bool nested_dispatch_rejected = false;
+    auto reentrant = reentrant_bus.subscribe<TestEvent>(
+        [&reentrant_bus, &nested_dispatch_rejected](const TestEvent& event) {
+            nested_dispatch_rejected = !reentrant_bus.publish(event).has_value();
+        });
+    context.expect(reentrant.has_value(), "EventBus registers a reentrancy test subscriber.");
+    context.expect(reentrant_bus.publish(TestEvent{6}).has_value(),
+                   "Outer event dispatch remains successful when nested dispatch is rejected.");
+    context.expect(nested_dispatch_rejected, "EventBus rejects reentrant synchronous dispatch.");
+
+    forge::core::EventBus async_bus(logger, 2);
+    std::vector<int> async_delivered;
+    auto async_subscription = async_bus.subscribe<TestEvent>(
+        [&async_delivered](const TestEvent& event) {
+            async_delivered.push_back(event.value);
+        });
+    context.expect(async_subscription.has_value(), "EventBus registers an async delivery subscriber.");
+    context.expect(async_bus.enqueue(TestEvent{7}).has_value(), "EventBus queues the first async event.");
+    context.expect(async_bus.enqueue(TestEvent{8}).has_value(), "EventBus queues the second async event.");
+    const auto overflow = async_bus.enqueue(TestEvent{9});
+    context.expect(!overflow.has_value() && overflow.error().code == forge::core::ErrorCode::QueueFull,
+                   "EventBus rejects async events when the bounded queue is full.");
+    context.expect(async_bus.pending_async_count() == 2, "EventBus reports its queued event count.");
+
+    const auto one_drained = async_bus.drain(1);
+    context.expect(one_drained.has_value() && one_drained.value() == 1,
+                   "EventBus drains no more than the requested event count.");
+    context.expect(async_delivered == std::vector<int>{7},
+                   "EventBus preserves FIFO order when draining one event.");
+    const auto rest_drained = async_bus.drain(10);
+    context.expect(rest_drained.has_value() && rest_drained.value() == 1,
+                   "EventBus drains the remaining queued event.");
+    context.expect(async_delivered == std::vector<int>{7, 8},
+                   "EventBus preserves FIFO order across multiple drain calls.");
+}
+
 /// Verifies bounded log retention, dropped-record accounting and monotonic timestamps.
 void test_logger(TestContext& context) {
     FakeClock clock;
@@ -257,6 +364,7 @@ int run_core_tests() {
     test_lifecycle_success(context);
     test_lifecycle_rollback(context);
     test_lifecycle_cleanup_failure(context);
+    test_event_bus(context);
     test_logger(context);
 
     if (context.failures() != 0) {
