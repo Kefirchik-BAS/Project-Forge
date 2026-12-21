@@ -1,7 +1,7 @@
 # IPC Message Catalog
 
 **Версия:** Draft 0.1.0  
-**Статус:** Common payload schemas and command policy matrix published; command-specific argument/result schemas pending  
+**Статус:** Common payload and command-argument schemas plus command policy matrix published; command-specific result schemas pending  
 **Связанные документы:** IPC Protocol Specification, IPC envelope/error JSON Schemas, Architecture Specification, Module Registry, Native ABI Function Catalog, Security Specification.
 
 ## 1. Purpose
@@ -174,7 +174,47 @@ Policy tiers are not inferred from message names. The receiving host resolves a 
 
 For `NonIdempotent` commands, a duplicate message ID returns the original accepted/final result or a conflict; it never starts a second operation. `IdempotentMutation` commands require a stable operation key and compare the normalized command arguments. Plugin methods must declare their own idempotency and timeout ceiling; the host applies the stricter of plugin declaration and host policy.
 
-## 9. Security and validation
+## 9. Command argument schema mapping
+
+The command argument schema is `schemas/ipc-command-arguments.schema.json`. For a command identifier, replace dots with underscores to select the matching `$defs` entry. The request payload's `arguments` object is validated against that definition before command dispatch.
+
+| Command | Schema reference |
+|---|---|
+| `engine.open_project` | `#/$defs/engine_open_project` |
+| `engine.close_project` | `#/$defs/engine_close_project` |
+| `engine.start_preview` | `#/$defs/engine_start_preview` |
+| `engine.pause` | `#/$defs/engine_pause` |
+| `engine.resume` | `#/$defs/engine_resume` |
+| `engine.stop` | `#/$defs/engine_stop` |
+| `scene.load` | `#/$defs/scene_load` |
+| `scene.save` | `#/$defs/scene_save` |
+| `viewport.resize` | `#/$defs/viewport_resize` |
+| `diagnostics.query` | `#/$defs/diagnostics_query` |
+| `build.configure` | `#/$defs/build_configure` |
+| `build.compile` | `#/$defs/build_compile` |
+| `build.test` | `#/$defs/build_test` |
+| `build.package` | `#/$defs/build_package` |
+| `build.cancel` | `#/$defs/build_cancel` |
+| `build.query` | `#/$defs/build_query` |
+| `asset.import` | `#/$defs/asset_import` |
+| `asset.reimport` | `#/$defs/asset_reimport` |
+| `asset.cook` | `#/$defs/asset_cook` |
+| `asset.query` | `#/$defs/asset_query` |
+| `ai.task.start` | `#/$defs/ai_task_start` |
+| `ai.task.cancel` | `#/$defs/ai_task_cancel` |
+| `ai.task.query` | `#/$defs/ai_task_query` |
+| `project.inspect` | `#/$defs/project_inspect` |
+| `project.validate` | `#/$defs/project_validate` |
+| `tool.propose` | `#/$defs/tool_propose` |
+| `tool.apply` | `#/$defs/tool_apply` |
+| `plugin.start` | `#/$defs/plugin_start` |
+| `plugin.stop` | `#/$defs/plugin_stop` |
+| `plugin.invoke` | `#/$defs/plugin_invoke` |
+| `plugin.query` | `#/$defs/plugin_query` |
+
+The schema deliberately accepts opaque UUID grants/session IDs rather than raw filesystem paths or executable paths. Tool/plugin-specific argument objects are validated again by the registered tool or plugin method schema; transport-level object validation does not grant authority.
+
+## 10. Security and validation
 
 - Sender identity is bound to the authenticated session; `sender_id` cannot override OS peer identity.
 - Receiver resolves command registration before parsing privileged arguments.
@@ -186,7 +226,7 @@ For `NonIdempotent` commands, a duplicate message ID returns the original accept
 - Payload size, nesting depth, string length, array length, concurrent operations and event rate are bounded.
 - Errors return stable codes and diagnostic IDs; secrets and raw project contents are redacted.
 
-## 10. Versioning and compatibility
+## 11. Versioning and compatibility
 
 - Message type identifiers are stable and lowercase dot-separated.
 - Each message payload has an explicit schema version or is versioned by the negotiated protocol major/minor.
@@ -195,7 +235,7 @@ For `NonIdempotent` commands, a duplicate message ID returns the original accept
 - Unknown message types are rejected with `unsupported_message`; unknown command identifiers are rejected with `not_found`.
 - Old protocol versions are supported only when explicitly declared in the server's compatibility range.
 
-## 11. Required contract tests
+## 12. Required contract tests
 
 - handshake and protocol negotiation success/failure;
 - envelope and payload schema validation;
@@ -208,10 +248,10 @@ For `NonIdempotent` commands, a duplicate message ID returns the original accept
 - permission tier cannot be elevated by payload fields;
 - per-command idempotency and authorization tests.
 
-## 12. Open items before IPC freeze
+## 13. Open items before IPC freeze
 
-- Publish command-specific `arguments` and `result` schemas for every command in section 7 and link each registration to its schema.
+- Publish command-specific result schemas for every command in section 7 and link each registration to its schema.
 - Define negotiated limits and default per-message quotas for production profiles.
-- Generate fixtures for every command-specific argument/result schema and run them with the authoritative Draft 2020-12 validator.
+- Add fixtures for each command-specific result schema and run the complete suite with the authoritative Draft 2020-12 validator.
 - Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
-- Execute the current 51-case schema suite with the authoritative Draft 2020-12 validator; the lightweight subset smoke-check is not a substitute.
+- Execute the current 88-case schema suite with the authoritative Draft 2020-12 validator; the lightweight subset smoke-check is not a substitute.
