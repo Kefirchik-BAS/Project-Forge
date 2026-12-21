@@ -1,0 +1,111 @@
+# Physics Specification
+
+**Статус:** Draft 1.0  
+**Основа:** TDD 1.2, ADR-0005.
+
+## 1. Область
+
+Forge Physics предоставляет два отдельных backend: Box2D для 2D и Jolt для 3D. Оба backend скрыты адаптерами. 2D и 3D не объединяются в искусственную универсальную физическую модель.
+
+## 2. Backend policy
+
+- Box2D 3.x, предпочтительно стабильная ветка 3.2.x на дату фиксации dependency lock.
+- Jolt Physics — стабильный релиз/commit, прошедший совместную сборку; upstream требует C++17 и поддерживает Windows/Linux/macOS/WebAssembly, но фактические цели Forge проверяются отдельно.
+- Версии и commit SHA записываются в dependency manifest.
+- Любые локальные patches хранятся в third_party/patches и документируются.
+
+## 3. Physics World
+
+Каждая сцена может иметь:
+- 2D Physics World;
+- 3D Physics World;
+- оба мира;
+- отсутствие физического мира.
+
+Миры имеют независимые settings, gravity, timestep и collision layers.
+
+## 4. 2D API
+
+Основные операции:
+- Create/Destroy Body;
+- Create/Destroy Shape;
+- Set/Get Transform and Velocity;
+- Apply Force/Impulse;
+- Create/Destroy Joint;
+- RayCast;
+- ShapeCast;
+- Overlap Query;
+- Contact Event subscription;
+- Debug Draw.
+
+Box2D 3.x использует C API; адаптер должен использовать официальный API напрямую и не зависеть от сторонних неподдерживаемых C# bindings.
+
+## 5. 3D API
+
+Основные операции:
+- Create/Destroy Body;
+- Shape creation;
+- Motion type;
+- Force/Impulse;
+- Constraints;
+- Character Controller;
+- RayCast/ShapeCast;
+- Collision/Contact events;
+- Debug Draw.
+
+Ragdoll, vehicle dynamics и advanced constraints доступны через capability-specific interfaces.
+
+## 6. Coordinate and unit conventions
+
+- Forge использует единицы измерения проекта.
+- Default convention: meters, kilograms, seconds.
+- 2D uses XY plane.
+- 3D uses right-handed coordinate convention only after renderer/importer convention is finalized in the coordinate-system ADR.
+- Importers explicitly convert source asset coordinate conventions.
+- Physics scale conversions are centralized and tested.
+
+## 7. Simulation
+
+- Fixed timestep, initial default 1/60 s.
+- Maximum catch-up steps configurable.
+- Interpolation is render-only and does not modify authoritative physics state.
+- Physics step occurs in deterministic phase relative to ECS.
+- Backend callbacks enqueue events; they do not mutate ECS structure during solver execution.
+
+## 8. Collision filtering
+
+Collision layers and masks are project-defined stable IDs. Editor provides readable names. Backend-specific bit layouts are private. Filtering configuration is validated for missing layer IDs.
+
+## 9. Contact events
+
+Contact events include:
+- world ID;
+- entity UUID/handle;
+- collider ID;
+- event type (begin/persist/end where backend supports);
+- contact point/normal/impulse when available;
+- simulation tick.
+
+Events are delivered after backend step through the ECS event phase.
+
+## 10. Determinism and networking
+
+Physics determinism across CPU architectures is not promised in the first release. Fixed timestep is not equivalent to deterministic lockstep. Networking/rollback requires separate design and tests.
+
+## 11. Error handling
+
+- invalid shape parameters → validation error;
+- missing body/collider → diagnostic;
+- unsupported backend capability → explicit UnsupportedCapability;
+- backend allocation failure → controlled error;
+- callback exceptions are prohibited across C boundary and converted to diagnostics.
+
+## 12. Acceptance
+
+- 2D bodies collide and generate events;
+- 3D bodies collide and generate events;
+- ray/shape queries return stable entity references;
+- fixed-step pause/single-step works;
+- editor collider preview matches runtime transform;
+- serialize/load restores supported physics configuration;
+- stress test measures body count, frame time and memory on named hardware.
