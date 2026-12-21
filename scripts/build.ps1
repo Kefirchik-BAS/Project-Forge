@@ -74,6 +74,27 @@ function Invoke-ForgeBuild {
         Invoke-CheckedCommand -Executable "ctest" -Arguments @("--test-dir", "out/build/windows-msvc", "-C", $Configuration, "--output-on-failure")
         Invoke-CheckedCommand -Executable "dotnet" -Arguments @("build", "tools/BuildProbe/Forge.BuildProbe.csproj", "--configuration", $Configuration)
         Invoke-CheckedCommand -Executable "dotnet" -Arguments @("run", "--project", "tools/BuildProbe/Forge.BuildProbe.csproj", "--configuration", $Configuration, "--no-build", "--", "--self-test")
+        Invoke-CheckedCommand -Executable "dotnet" -Arguments @("build", "tools/NativeAbiProbe/Forge.NativeAbiProbe.csproj", "--configuration", $Configuration)
+
+        $nativeLibraryPath = Join-Path $repositoryRoot "out/build/windows-msvc/bin/$Configuration/Forge.Native.dll"
+        if (-not (Test-Path -LiteralPath $nativeLibraryPath -PathType Leaf)) {
+            throw "Built Forge.Native library was not found: $nativeLibraryPath"
+        }
+
+        $previousNativeLibrary = $env:FORGE_NATIVE_LIBRARY
+        try {
+            $env:FORGE_NATIVE_LIBRARY = $nativeLibraryPath
+            Invoke-CheckedCommand -Executable "dotnet" -Arguments @("run", "--project", "tools/NativeAbiProbe/Forge.NativeAbiProbe.csproj", "--configuration", $Configuration, "--no-build")
+        }
+        finally {
+            if ($null -eq $previousNativeLibrary) {
+                Remove-Item Env:FORGE_NATIVE_LIBRARY -ErrorAction SilentlyContinue
+            }
+            else {
+                $env:FORGE_NATIVE_LIBRARY = $previousNativeLibrary
+            }
+        }
+
         & (Join-Path $PSScriptRoot "write-build-manifest.ps1") -Configuration $Configuration
 
         Write-Host "Project Forge M1 bootstrap build: PASS" -ForegroundColor Green
