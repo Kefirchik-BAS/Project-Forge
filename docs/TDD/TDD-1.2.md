@@ -57,16 +57,17 @@ Project Forge — универсальный игровой движок с ви
 
 | Приоритет | Платформа | Статус |
 |---|---|---|
-| 1 | Windows x64 | Первая платформа разработки, тестирования и desktop-релиза |
-| 2 | Linux x64 | После стабилизации Windows |
-| 3 | macOS ARM64/x64 | После стабилизации Windows |
-| 4 | WebAssembly export | Отдельный этап; не равен запуску редактора в браузере |
-| 5 | Mobile/консоли | Не входят в первый релиз |
+| 1 | Windows 11 x64 | Официальная платформа разработки, тестирования и desktop-релиза |
+| 2 | Windows 10 22H2 x64 (legacy) | Best-effort compatibility only; no OS security support from Microsoft |\n| 3 | Linux x64 | После стабилизации Windows |
+| 4 | macOS ARM64/x64 | После стабилизации Windows |
+| 5 | WebAssembly export | Отдельный этап; не равен запуску редактора в браузере |
+| 6 | Mobile/консоли | Не входят в первый релиз |
 
 ### 3.2 Предварительный профиль Windows
 
 **Минимальный профиль для разработки и тестирования:**
-- Windows 10 22H2 x64 или Windows 11 x64;
+- Windows 11 x64 на поддерживаемой Microsoft версии — официальный целевой профиль первой desktop-сборки;
+- Windows 10 22H2 x64 — legacy compatibility target для дополнительной проверки, но не рекомендуемая безопасная ОС: обычная поддержка Windows 10 Home/Pro завершилась 14 октября 2025 года. Совместимость Forge с Windows 10 не означает поддержку самой ОС.
 - CPU x64 с поддержкой SSE2;
 - 16 GB RAM;
 - GPU с поддерживаемым bgfx backend и актуальным драйвером;
@@ -95,8 +96,8 @@ Project Forge — универсальный игровой движок с ви
 | Managed | .NET 10 LTS / C# 14 | LTS-линия; обновления SDK и patch должны быть актуальными |
 | Editor UI | Avalonia 12 | Точная стабильная patch-версия фиксируется перед сборкой |
 | Renderer | bgfx | Используется только через Forge Renderer API |
-| 2D physics | Box2D 3.x | C API; адаптер Forge Physics |
-| 3D physics | Jolt Physics | C++; адаптер Forge Physics |
+| 2D physics | Box2D 3.2.0 candidate | C API; адаптер Forge Physics; exact source hash locked after integration build |
+| 3D physics | Jolt Physics 5.7.0 candidate | C++; адаптер Forge Physics; exact source hash locked after integration build |
 | Audio | miniaudio | Первый backend; Forge Audio API скрывает реализацию |
 | Build | CMake + MSBuild/dotnet | CMake для Native, .NET SDK для Managed |
 | IPC | Named Pipes (Windows), Unix Domain Sockets (Unix) | Версионируемый framed protocol |
@@ -703,15 +704,19 @@ Editor, Runtime, Importer, Exporter, Renderer, Physics, AI Provider, AI Agent, T
 
 ### 19.2 Envelope
 
-Каждое сообщение содержит:
+Каждое сообщение содержит поля в snake_case:
 - protocol_version;
 - message_id;
-- correlation_id;
-- sender;
+- correlation_id (nullable);
+- sender_id;
 - message_type;
 - payload;
-- timestamp/sequence;
-- optional deadline/cancellation token.
+- sequence (monotonic uint64 within channel);
+- optional deadline_utc;
+- optional cancellation_id;
+- optional trace_id.
+
+Сериализация control messages — UTF-8 JSON. Максимальный размер inline control message — 8 MiB. Большие payloads передаются через broker-managed staging transfer: отправитель создаёт временный transfer object, IPC передаёт одноразовый opaque transfer_id, размер и SHA-256; получатель забирает данные через разрешённый transfer API. Произвольные файловые пути и прямой доступ к shared memory не передаются в payload. Shared memory рассматривается только для будущих высокочастотных потоков после отдельного threat review.
 
 ### 19.3 Семантика
 
@@ -723,7 +728,7 @@ Editor, Runtime, Importer, Exporter, Renderer, Physics, AI Provider, AI Agent, T
 - protocol negotiation;
 - bounded queues и backpressure.
 
-JSON используется на начальном этапе для прозрачности и диагностики. Высокочастотные данные (кадры, большие массивы) не передаются как JSON: применяются shared memory, файлы/asset handles или backend-specific shared resources после проверки безопасности.
+JSON используется для control plane, а не для кадров/больших бинарных данных. Большие ресурсы передаются через broker-managed staging transfer с одноразовым ID, ограничением размера, TTL, проверкой SHA-256 и удалением после подтверждения/истечения срока. Shared memory и backend-specific shared resources не входят в первый IPC contract.
 
 ---
 
@@ -1059,6 +1064,11 @@ A milestone is complete only when all apply:
 ---
 
 ## 29. История изменений
+
+### 1.2.1 — documentation consistency pass
+- Уточнён официальный Windows target: Windows 11; Windows 10 22H2 переведён в legacy compatibility.
+- Зафиксированы candidate revisions Box2D 3.2.0 и Jolt 5.7.0 без заявления об интеграционной проверке.
+- Унифицирован IPC envelope и описан безопасный staging transfer для больших payloads.
 
 ### 1.2 — 2026-12-21
 - Переведены ранее согласованные решения в единую архитектурную baseline.
