@@ -58,16 +58,21 @@ Project Forge — универсальный игровой движок с ви
 | Приоритет | Платформа | Статус |
 |---|---|---|
 | 1 | Windows 11 x64 | Официальная платформа разработки, тестирования и desktop-релиза |
-| 2 | Windows 10 22H2 x64 (legacy) | Best-effort compatibility only; no OS security support from Microsoft |\n| 3 | Linux x64 | После стабилизации Windows |
+| 2 | Windows 10 22H2 x64 (legacy) | Best-effort compatibility only; no OS security support from Microsoft |
+| 3 | Linux x64 | После стабилизации Windows |
 | 4 | macOS ARM64/x64 | После стабилизации Windows |
 | 5 | WebAssembly export | Отдельный этап; не равен запуску редактора в браузере |
 | 6 | Mobile/консоли | Не входят в первый релиз |
 
 ### 3.2 Предварительный профиль Windows
 
-**Минимальный профиль для разработки и тестирования:**
-- Windows 11 x64 на поддерживаемой Microsoft версии — официальный целевой профиль первой desktop-сборки;
-- Windows 10 22H2 x64 — legacy compatibility target для дополнительной проверки, но не рекомендуемая безопасная ОС: обычная поддержка Windows 10 Home/Pro завершилась 14 октября 2025 года. Совместимость Forge с Windows 10 не означает поддержку самой ОС.
+**Официальный профиль первой desktop-сборки:**
+- Windows 11 x64 на поддерживаемой Microsoft версии.
+
+**Legacy compatibility profile:**
+- Windows 10 22H2 x64 может использоваться для дополнительной совместимости, но не является рекомендуемой безопасной ОС: обычная поддержка Windows 10 Home/Pro завершилась 14 октября 2025 года. Совместимость Forge с Windows 10 не означает поддержку самой ОС.
+
+**Аппаратные ориентиры:**
 - CPU x64 с поддержкой SSE2;
 - 16 GB RAM;
 - GPU с поддерживаемым bgfx backend и актуальным драйвером;
