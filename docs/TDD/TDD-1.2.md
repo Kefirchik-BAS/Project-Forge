@@ -1160,7 +1160,7 @@ A milestone is complete only when all apply:
 - Native/Platform: Native Core, Platform, Native ABI and IPC Protocol specifications.
 - C# Game SDK: Managed Runtime and Managed Game SDK specifications; Entity/Behaviour is the approved primary facade, with advanced ECS APIs as a professional layer.
 - Runtime: Managed Runtime, Managed Game SDK, ECS, Scene Module, Scene/Data Formats, Resource Management, Animation, Renderer, Physics, Audio, Input and In-Game UI specifications.
-- Creation tools: Asset Pipeline, Serialization and Migration, Visual Logic and Plugin SDK specifications.
+- Creation tools: Asset Pipeline, Serialization and Migration, Migration Test Matrix, Visual Logic and Plugin SDK specifications.
 - Intelligence: AI Agent Protocol, AI Tool Catalog and Project Intelligence specifications.
 - Product quality: UX, Testing, Security and Platform Sandbox Matrix, Build and Development Workflow standards.
 - Live project state: docs/PROJECT-STATUS.md.
