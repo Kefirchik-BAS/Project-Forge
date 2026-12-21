@@ -98,7 +98,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
 | DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Текущая фаза |
-| DOC-05 | Module passports and API contract matrix | P0 | Logical API matrix создана; exact signatures, parameter/result schemas and per-module API freeze ещё требуют детализации |
+| DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog and IPC Message Catalog drafts created; per-command IPC payload schemas and remaining module API signatures still require detail; C# Game SDK freeze awaits OD-008 |
 | DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
