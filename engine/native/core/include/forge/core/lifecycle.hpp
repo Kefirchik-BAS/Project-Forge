@@ -23,7 +23,9 @@ enum class LifecycleState {
 /// Defines one initialization action and its matching cleanup action.
 struct LifecycleStep {
     std::string name;
+    // An initializer that fails must release its own partial state before returning the error.
     std::function<Result<void>()> initialize;
+    // The manager calls cleanup only for steps whose initializer completed successfully.
     std::function<void()> shutdown;
 };
 
