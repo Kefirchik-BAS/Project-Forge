@@ -84,11 +84,11 @@ Acceptance: no OS-specific handle leaks into public gameplay SDK; project file a
 
 ## 9. Dependency contract
 
-Platform depends only on OS APIs and approved low-level support libraries. It may use Core diagnostics, cancellation and job abstractions, but Core must not depend on concrete OS-specific Platform implementations. Renderer receives only opaque surface capabilities. Input mapping, physics, audio mixing and Editor UI are outside this module's dependency graph.
+Platform is split into two physical dependency roles: Platform.Contracts contains OS-independent interfaces/types and has no dependency on Core; Platform.Host implements those contracts and may depend on Core diagnostics/jobs plus OS APIs. Core references Platform.Contracts only, never Platform.Host. This keeps the dependency graph acyclic. Platform.Host receives diagnostics/cancellation callbacks from Core rather than making Platform.Contracts depend on Core. Renderer receives only opaque surface capabilities. Input mapping, physics, audio mixing and Editor UI are outside this module's dependency graph.
 
 ## 10. Lifecycle contract
 
-PlatformContext: Uninitialized → Initializing → Ready → Quiescing → Stopped. Initialization failure releases partially created OS resources in reverse order. Window/surface objects have independent Created/Attached/Detached/Destroyed states. Repeated destruction is safe and stale tokens are rejected.
+Platform.Host context: Uninitialized → Initializing → Ready → Quiescing → Stopped. Initialization failure releases partially created OS resources in reverse order. Window/surface objects have independent Created/Attached/Detached/Destroyed states. Repeated destruction is safe and stale tokens are rejected.
 
 ## 11. Acceptance extension
 
