@@ -1,7 +1,7 @@
 # IPC Message Catalog
 
 **Версия:** Draft 0.1.0  
-**Статус:** Common payload, command-argument and command-result schemas plus command policy matrix and fixture coverage published; authoritative validator execution pending  
+**Статус:** Schema-stage validation complete (AUD-064); semantic validator, platform authentication proof and protocol freeze remain pending  
 **Связанные документы:** IPC Protocol Specification, IPC envelope/error/payload/command schemas, Architecture Specification, Module Registry, Native ABI Function Catalog, Security Specification.
 
 ## 1. Purpose
@@ -296,4 +296,4 @@ The result definitions are Draft contracts for the first IPC baseline. They inte
 
 - Define negotiated limits and default per-message quotas for production profiles.
 - Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
-- Execute all 150 schema/semantic fixtures with the authoritative Draft 2020-12 validator; the lightweight structural checks are not a substitute.
+- Implement and run the maintained semantic-validation suite for all five semantic-negative fixtures, including registry path/process-role invariants and IPC uint64 range checks; the temporary AUD-065 smoke-check is not a substitute.\n- Complete per-platform OS peer-authentication and transfer-broker isolation proof before protocol release.
