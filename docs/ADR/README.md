@@ -11,11 +11,11 @@ ADR фиксирует решение, его контекст, последст
 | ADR-0005 | Box2D для 2D и Jolt Physics для 3D | Accepted |
 | ADR-0006 | Изолированные процессы для плагинов | Accepted |
 | ADR-0007 | Локальная библиотека шаблонов и расширений | Accepted |
-| ADR-0008 | C ABI как граница Native/Managed | Proposed baseline |
+| ADR-0008 | C ABI как граница Native/Managed | Accepted baseline — implementation validation pending |
 | ADR-0009 | Отдельные процессы Editor и Engine Host | Accepted baseline |
-| ADR-0010 | C# runtime через официальное hosting API .NET | Proposed baseline |
-| ADR-0011 | Собственная ECS для контроля интеграции и сериализации | Proposed baseline |
-| ADR-0012 | JSON для редактируемых данных проекта, бинарные runtime-ресурсы | Proposed baseline |
+| ADR-0010 | C# runtime через официальное hosting API .NET | Accepted baseline — hosting spike pending |
+| ADR-0011 | Собственная ECS для контроля интеграции и сериализации | Accepted baseline — storage design fixed, performance validation pending |
+| ADR-0012 | JSON для редактируемых данных проекта, бинарные runtime-ресурсы | Accepted baseline — schema validation pending |
 | ADR-0013 | Командная и транзакционная модель изменений | Accepted baseline |
 | ADR-0014 | 2D-first vertical slice при сохранении 2.5D/3D архитектуры | Accepted baseline |
 
@@ -106,3 +106,14 @@ ADR фиксирует решение, его контекст, последст
 **Решение:** первый сквозной игровой конвейер — 2D. Архитектура не должна закрывать 2.5D/3D, но их полноценная реализация не блокирует первый рабочий релиз.
 
 **Последствия:** первая версия обязана создавать, сохранять, запускать и собирать простую 2D-игру. Релизные обещания 2.5D/3D привязываются к отдельным milestone и тестам.
+
+
+## ADR-0015 — Единая система координат и единицы измерения
+
+**Статус:** Accepted baseline
+
+**Контекст:** Renderer, Physics, Animation и Asset Import должны одинаково интерпретировать transforms и физические величины. Неявные конвертации приводят к несовпадению коллайдеров, моделей, камеры и анимаций.
+
+**Решение:** Forge использует правостороннюю систему координат: +X вправо, +Y вверх, +Z вперёд. 2D располагается в XY; экранная система координат преобразуется только на границе viewport/render adapter. Физические единицы по умолчанию — метр, килограмм, секунда; углы внутри runtime — радианы. Все backend/source conventions преобразуются в одном adapter/import boundary.
+
+**Последствия:** Scene data хранит только Forge convention. Box2D/Jolt adapters и glTF importer обязаны иметь conformance fixtures. Нельзя сериализовать backend-native matrices или silently guess ambiguous source units.
