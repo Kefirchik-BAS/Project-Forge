@@ -17,26 +17,27 @@
 
 | Stable ID | Module | Responsibility | Contract specification | Baseline dependencies |
 |---|---|---|---|---|
-| forge.core | Core | Lifecycle, diagnostics, memory services, jobs, events, commands and transactions | Native Core Specification | Platform |
-| forge.platform | Platform | OS abstraction, filesystem, paths, clock, window/surface and file watching | Platform Specification | OS APIs |
-| forge.ecs | ECS | Entity identity, component storage, queries, systems and scheduling | ECS Specification | Core |
-| forge.resources | Resource System | Asset identity, resource handles, cache, versioning and dependency graph | Asset Pipeline / Scene Format | Core, Platform |
-| forge.scene | Scene | Scene graph, entity persistence, prefab instances and references | Scene Format Specification | Core, ECS, Resources |
-| forge.renderer | Renderer | Forge render API, render graph, 2D/2.5D/3D backend abstraction | Renderer Specification | Core, Platform, Resources |
-| forge.physics | Physics | 2D and 3D worlds, queries, collision events and backend adapters | Physics Specification | Core, ECS, Platform |
+| forge.core | Core | Lifecycle, diagnostics, memory services, jobs, events, commands and transactions | Native Core Specification | Platform.Contracts |
+| forge.platform.contracts | Platform Contracts | OS-independent contracts for filesystem, clock, windows, surfaces and capabilities | Platform Specification | None |
+| forge.platform.host | Platform Host | OS-specific implementations of Platform contracts | Platform Specification | Platform.Contracts, Core, OS APIs |
+| forge.ecs | ECS | Entity identity, component storage, queries, systems and scheduling | ECS Specification | Core, Serialization |
+| forge.resources | Resource System | Asset identity, resource handles, cache, versioning and dependency graph | Resource Management Specification | Core, Platform.Contracts, Serialization |
+| forge.scene | Scene | Scene graph, entity persistence, prefab instances and references | Scene Format Specification | Core, ECS, Resources, Serialization |
+| forge.renderer | Renderer | Forge render API, render graph, 2D/2.5D/3D backend abstraction | Renderer Specification | Core, Platform.Contracts, Resources |
+| forge.physics | Physics | 2D and 3D worlds, queries, collision events and backend adapters | Physics Specification | Core, ECS, Platform.Contracts |
 | forge.animation | Animation | Sprite/skeletal clips, state machines, blending, layers and events | Animation Specification | Core, ECS, Resources |
-| forge.audio | Audio | Mixer, sources, listeners, streaming and device recovery | Audio Specification | Core, Platform, Resources |
-| forge.input | Input | Action maps, device abstraction, contexts, focus and remapping | Input Specification | Core, Platform |
+| forge.audio | Audio | Mixer, sources, listeners, streaming and device recovery | Audio Specification | Core, Platform.Contracts, Resources |
+| forge.input | Input | Action maps, device abstraction, contexts, focus and remapping | Input Specification | Core, Platform.Contracts |
 | forge.ui.runtime | In-Game UI | Runtime UI tree, layout, text, navigation and accessibility | In-Game UI Specification | Core, Renderer, Input, Resources |
 | forge.scripting | Scripting Runtime | C# assembly loading, script lifecycle and managed/native bridge | Managed Runtime Specification | Core, ECS, Scene, Native ABI |
-| forge.asset.pipeline | Asset Pipeline | Importers, processors, metadata, validation and reimport | Asset Pipeline Specification | Core, Resources, Platform |
-| forge.visual.logic | Visual Logic | Graph model, type checking, IR execution and debugger | Visual Logic Specification | Core, ECS, Scripting |
+| forge.asset.pipeline | Asset Pipeline | Importers, processors, metadata, validation and reimport | Asset Pipeline Specification | Core, Resources, Platform.Host, Serialization |
+| forge.visual.logic | Visual Logic | Graph model, type checking, IR execution and debugger | Visual Logic Specification | Core, ECS, Scripting, Serialization |
 | forge.editor | Editor | Workspaces, inspectors, scene/asset tools and editor interaction | UX Specification / Architecture | Editor SDK, IPC contracts |
 | forge.project.intelligence | Project Intelligence | Code/graph/project analysis, diagnostics and transactional fixes | Project Intelligence Specification | Tools, Commands, Transactions, SDK |
 | forge.ai | AI Studio | Providers, routing, agents, context and permission-controlled tools | AI Agent Protocol | Project Intelligence, Tools, IPC, SDK |
 | forge.plugin.host | Plugin Host | Isolated plugin lifecycle, permissions, package validation and IPC | Plugin SDK Specification | IPC, Security, SDK |
-| forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Resources, Scripting |
-| forge.serialization | Serialization | Versioned encodings, schema validation, migration, atomic persistence and recovery | Serialization and Migration Specification | Core, Platform |
+| forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Resources, Scripting, Serialization |
+| forge.serialization | Serialization | Versioned encodings, schema validation, migration, atomic persistence and recovery | Serialization and Migration Specification | Core, Platform.Contracts |
 
 ## 3. Dependency direction
 
