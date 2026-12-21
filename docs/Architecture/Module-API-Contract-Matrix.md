@@ -80,4 +80,4 @@ Before a module is marked Ready for implementation, its specification or linked 
 
 ## 6. Review status
 
-This matrix is a logical baseline for architecture review. It does not claim that exact signatures, generated headers, IPC payload schemas or implementation assemblies already exist. Those artifacts are created only after the documentation package is approved and implementation is separately authorized.
+This matrix is the reviewed logical API baseline for documentation approval. It does not claim that exact compiled signatures, generated headers or implementation assemblies already exist. Draft signatures and machine-readable IPC schemas are documented where available. Compiler/API analyzer validation, contract tests, generated headers and final signature freeze are implementation-stage gates after the documentation package is approved and implementation is separately authorized.
