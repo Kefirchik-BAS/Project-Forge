@@ -107,6 +107,7 @@
 
 
 
+| AUD-037 | Native ABI exposed function groups but lacked a consolidated exact-signature draft, numeric result values and operation/buffer lifetime details | Исправлено на уровне proposed contract: создан Native ABI Function Catalog с C declarations, result values, struct layouts, operation query/cancel, diagnostic buffers and per-function affinity/concurrency. ABI freeze and compile/layout tests remain pending |
 | AUD-036 | Headless Engine Host is used by Build Worker, but launch authorization and runtime-manifest binding were not explicit in the Build/Engine Host contract | Исправлено: Build Worker requests a headless session through authenticated IPC; Editor-side Build Supervisor issues a ProcessGrantId bound to the verified Engine Host executable and current job/session |
 | AUD-035 | Native Core называл thread affinity терминами thread-safety, тогда как Native ABI использовал отдельные affinity labels; это смешивало две независимые гарантии | Исправлено: единые affinity labels (`AnyThread`, `EngineThread`, `SimulationThread`, `RenderThread`) согласованы; concurrency guarantees (`ThreadSafe`, `SerializedByEngine`, `WorldLocked`) описываются отдельно |
 | AUD-034 | Project Intelligence использовал Core Commands/Transactions по тексту, но не декларировал dependency edge и не имел отдельного stable error/recovery catalog | Исправлено: добавлена dependency `forge.project.intelligence` → `forge.core` in-process, обновлена contract matrix, добавлены ownership and stable diagnostic categories |
