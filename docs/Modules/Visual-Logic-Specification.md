@@ -90,3 +90,22 @@ Graph хранится в JSON с ключами snake_case и валидиру�
 - breakpoint pauses correct graph instance;
 - missing custom node preserves source data;
 - execution budget prevents infinite graph from hanging runtime.
+
+
+## 11. Ownership and lifecycle
+
+The editor graph document is owned by the project/serialization layer. Compiled IR is an immutable build artifact owned by the Visual Logic compiler/cache. Runtime graph instances own execution state, variable storage and event subscriptions. The debugger observes runtime snapshots and must not mutate compiler-owned IR.
+
+Graph lifecycle: Draft → Validating → Valid → Compiling → Compiled → Instantiated → Running/Paused → Disposed. Any graph edit invalidates dependent compiled artifacts by content hash. Failed compilation preserves the last valid compiled artifact but marks it stale.
+
+## 12. Performance constraints
+
+- Incremental validation recompiles only affected graph regions where dependency analysis permits.
+- Runtime execution has instruction/time budgets and cancellation safeguards.
+- Graph loops have explicit cycle semantics; unbounded execution is prohibited without a budget.
+- Debug snapshots are bounded and sampled.
+- Track node count, edge count, validation time, compile time, execution time and memory.
+
+## 13. Testing and acceptance extension
+
+Add positive/negative fixtures for type checking, missing ports, invalid references, cycles, migration and deterministic IR. Runtime tests cover instruction budgets, cancellation, event ordering, debugger pause/resume and preservation of the last valid compiled artifact.
