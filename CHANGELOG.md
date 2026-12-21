@@ -113,3 +113,9 @@
 - Re-read all 10 JSON Schema files: 10 unique IDs and 100 resolvable local/relative references.
 - Reconciled the fixture manifest to 150 unique IDs (94 pass, 51 fail, 5 semantic-fail). Corrected stale project-status text that had accidentally mixed historical 88-case counts with the new 150-case manifest.
 - Clarified that only the 62 newly added IPC result fixtures received a lightweight structural smoke-check in this iteration; full authoritative Draft 2020-12 validation remains pending. Audit AUD-052 recorded.
+
+
+### DOC-09 — accepted IPC operation metadata
+- Restricted the accepted-response result object to a dedicated strict schema; added positive/negative fixtures.
+- Common IPC payload schema now contains 20 definitions. Fixture manifest now contains 152 unique cases (95 pass, 52 fail, 5 semantic-fail); the 64 newly added IPC result/response fixtures have lightweight structural smoke-check coverage.
+- Authoritative Draft 2020-12 validation of the complete fixture set remains pending; audit AUD-053 recorded.
