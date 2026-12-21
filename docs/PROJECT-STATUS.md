@@ -318,3 +318,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-19 (module API matrix synchronization)
 - Synchronized ECS and Scripting logical API rows with SystemPhase, SystemContext, stack-only query snapshots and EntityCommandBuffer/phase-barrier behavior.
 - Audit AUD-062 recorded. Public implementation signatures remain Draft.
+
+
+### 2026-12-21 — DOC-20 (approval gate sequencing)
+- Removed the circular requirement that code-based contract tests and clean integration builds must pass before any code may begin.
+- Clarified pre-approval documentation requirements versus post-approval implementation validation and per-module API freeze.
+- DOC-05 logical API documentation baseline is complete; DOC-04 authoritative schema validation and DOC-06 owner approval remain open. Audit AUD-063 recorded.
