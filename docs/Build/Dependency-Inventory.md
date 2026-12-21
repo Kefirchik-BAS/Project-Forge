@@ -62,3 +62,10 @@ No dependency is described as malware-free or safe solely because it is popular 
 ## 5. Current status
 
 The inventory is a planning document. No third-party source archives or binaries were downloaded or executed as part of this documentation pass. Exact versions and hashes are deliberately not fabricated. The first dependency lock is a deliverable of the build-infrastructure milestone after source review and clean-build validation.
+
+
+## 6. Machine-readable admission manifest
+
+The repository now has an empty machine-readable inventory at `third_party/manifest.json`, governed by `third_party/manifest.schema.json` and the SEM-DEP-001 semantic rule. The validator checks canonical unique package IDs, exact dependency resolution, acyclicity, HTTPS origin, existing repository-contained license/patch paths and required hash/provenance metadata. The manifest intentionally contains zero engine/runtime packages: no candidate has been promoted to an accepted dependency.
+
+CI-only Python packages used by the validator are a separate toolchain, locked by hashes in `requirements-ci.txt` and reviewed in `Validation-Toolchain-Provenance.md`; they are not Forge runtime dependencies.
