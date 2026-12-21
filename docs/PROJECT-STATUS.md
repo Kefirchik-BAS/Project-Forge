@@ -274,3 +274,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-11 (ECS/Physics fixed-step order)
 - Defined the exact fixed-tick sequence across ECS and Physics, including pre-step sync, backend step and post-step publication before ECS PhysicsSync callbacks.
 - Added a matching ECS acceptance assertion. Audit AUD-055 recorded; runtime conformance tests remain pending.
+
+
+### 2026-12-21 — DOC-12 (testing specification fixture inventory)
+- Updated Testing Specification to the current 152-case manifest: 95 positive structural, 52 negative structural and 5 semantic-negative fixtures.
+- Documented 10 Draft 2020-12 schema files, 101 resolvable local/relative references and the 19 message payload definitions plus accepted-operation helper.
+- Clarified that lightweight checks matched expected fixture outcomes but do not replace authoritative Draft 2020-12 validation. No implementation tests are claimed.
