@@ -716,7 +716,7 @@ Editor, Runtime, Importer, Exporter, Renderer, Physics, AI Provider, AI Agent, T
 - sender_id;
 - message_type;
 - payload;
-- sequence (monotonic uint64 within channel);
+- sequence (monotonic decimal string with uint64 range within channel);
 - optional deadline_utc;
 - optional cancellation_id;
 - optional trace_id.
