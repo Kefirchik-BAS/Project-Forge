@@ -292,3 +292,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Added concrete Draft type shapes for stack-only EntityQuery snapshots/enumerators, SystemPhase, SystemContext and EntityCommandBuffer.
 - Clarified that queries yield Entity handles rather than native component pointers and that system context/command buffers cannot escape callbacks.
 - Audit AUD-057 recorded. C# compilation, API analyzer and runtime contract tests remain pending.
+
+
+### 2026-12-21 — DOC-15 (structural command visibility)
+- Defined end-of-phase command-buffer commit visibility, atomic batch failure behavior and reserved Entity handle activation/invalidation.
+- Clarified SystemContext frame/fixed-step metadata and phase-appropriate delta time. Audit AUD-058 recorded; runtime semantics remain unimplemented.
