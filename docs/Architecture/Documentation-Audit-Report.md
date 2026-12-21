@@ -170,3 +170,8 @@ An earlier audit snapshot recorded 21 modules before Engine Host was added. The 
 A fresh read-only comparison of the current module registry against the recursive repository tree confirmed 22 module entries, 21 unique specification paths, and zero missing specification files. The shared Platform specification path is intentional for Platform Contracts and Platform Host. This closes the previously pending path-existence check; it does not certify the completeness or implementation readiness of each specification.
 
 Published `docs/API/schemas/ipc-command-results.schema.json` with 31 command-specific final-result definitions and added an exhaustive command-to-result-schema mapping to the IPC Message Catalog. The mapping rule retains the originating command identifier through asynchronous operations so terminal results can be validated against the correct schema. This closes the missing-documentation/schema-inventory item only. All result schemas are Draft; fixtures, authoritative Draft 2020-12 validation, runtime validation, and protocol freeze remain pending.
+
+
+### AUD-050 — IPC command-result fixture coverage
+
+Added 62 fixtures for the 31 command-specific final-result schemas: one minimal positive and one missing-required-field negative case per command. The fixture manifest now contains 150 unique IDs (94 schema-pass, 51 schema-fail, 5 semantic-fail). A local lightweight structural smoke-check over the 62 new result fixtures matched all expected outcomes. This check is intentionally limited to the result schema subset and does not replace an authoritative JSON Schema Draft 2020-12 validator; format assertion, all 150 fixtures, and semantic validators remain pending.
