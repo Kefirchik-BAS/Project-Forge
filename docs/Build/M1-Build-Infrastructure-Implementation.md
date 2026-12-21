@@ -39,13 +39,25 @@ The build script passes executable arguments as arrays, checks each exit code an
 
 ## 4. Verification record
 
-Verification is recorded only after the GitHub Actions run executes against this branch. A successful file commit or a created workflow is not evidence that the toolchain built successfully.
+**GitHub Actions — PASS**
+
+- Workflow: Windows CI, run #21, completed successfully on 21 December 2026.
+- Tested source commit: `780118419a213656da676e0b3f6ce437a35d7129`.
+- Runner: `windows-2022`, Visual Studio 2022 x64 toolchain.
+- Tool versions recorded by the build manifest: CMake 3.31.6; .NET SDK 10.0.405.
+- Native configure/build and CTest smoke test: passed.
+- Managed .NET build and self-test: passed.
+- Build manifest and both smoke artifacts uploaded successfully.
+- Artifact ZIP SHA-256: `606afeb2804b4e12987b5c206281fe707d366c7c3293fb352e88f50d7af624e3`.
+- Manifest artifact hashes independently rechecked after download: native EXE `48f3da3ff0705fbce931831a1ab795f7df49db1ff7c813ae5ad6e41d8975e974`; managed DLL `9a767aae456f96e3e01ec48b8cb8100b1acafa7d23a8182e990e89fa572652d3`.
+- Separate Linux smoke check: CMake 3.31.6 + GCC 14.2.0 + Ninja; configure/build/CTest passed. This is supplementary and does not replace the Windows run.
+
+**Not verified:** a clean local Windows 11 build on the owner's machine, engine runtime behavior, dependency integration, schema/semantic CI or release packaging.
 
 ## 5. Next M1 tasks
 
-1. Execute CI and correct any actual runner failures.
-2. Add maintained schema and semantic validation commands with pinned, provenance-reviewed tooling.
-3. Add dependency manifest validation and license/provenance report generation.
-4. Extend manifest verification and provenance checks for actual engine packages.
-5. Add native/managed test project conventions and coverage reporting.
-6. Confirm a clean local Windows 11 build before marking M1 complete.
+1. Add maintained schema and semantic validation commands with pinned, provenance-reviewed tooling.
+2. Add dependency manifest validation and license/provenance report generation.
+3. Extend manifest verification and provenance checks for actual engine packages.
+4. Add native/managed test project conventions and coverage reporting.
+5. Confirm a clean local Windows 11 build before marking M1 complete.
