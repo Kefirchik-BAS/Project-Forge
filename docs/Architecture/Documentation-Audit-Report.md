@@ -14,14 +14,21 @@
 |---|---|---|
 | AUD-001 | TDD описывает audio, input и in-game UI, но не было отдельных модульных спецификаций | Добавлены Audio, Input и In-Game UI specifications |
 | AUD-002 | Не была единообразно зафиксирована система координат между Renderer, Physics и Import Pipeline | Добавлена единая coordinate convention; требуется fixture test на этапе реализации |
-| AUD-003 | IPC envelope использовал разные имена полей и не везде совпадали с TDD | Требуется унифицировать на snake_case и определить out-of-band transfer contract |
-| AUD-004 | ECS storage strategy описана как открытая альтернатива, хотя решение о собственной ECS уже принято | Сохраняется собственная ECS; storage layout остаётся внутренним выбором, который фиксируется до оптимизации на основании прототипных benchmark |
+| AUD-003 | IPC envelope использовал разные имена полей и не везде совпадали с TDD | Закрыто: snake_case, handshake, limits и broker-managed staging transfer описаны в IPC Protocol Specification и синхронизированы с TDD |
+| AUD-004 | ECS storage strategy описана как открытая альтернатива, хотя решение о собственной ECS уже принято | Закрыто на уровне baseline: archetype/chunk storage с entity-location table; tuning остаётся измеряемой задачей |
 | AUD-005 | TDD roadmap размещал runtime/editor после нескольких engine subsystems, но спецификации подразумевали интеграцию viewport раньше | Roadmap остаётся последовательностью вертикальных зависимостей; отдельное preview window допустимо до полноценного embedding |
-| AUD-006 | ADR-0008/0010/0011/0012 имели статус Proposed baseline, тогда как TDD и module specs использовали их как baseline | Статусы нужно привести к “Accepted baseline — implementation validation pending”, не выдавая это за подтверждение интеграционной сборки |
-| AUD-007 | Windows 10 22H2 указан как минимальная конфигурация без оговорки о завершении поддержки ОС | Уточнить статус Windows 10 как legacy compatibility; официальный поддерживаемый профиль должен использовать поддерживаемую Microsoft версию Windows |
-| AUD-008 | В спецификации Physics не было согласованной общей системы координат | Закрыто документом Coordinate System; adapter conformance tests обязательны |
+| AUD-006 | ADR-0008/0010/0011/0012 имели статус Proposed baseline, тогда как TDD и module specs использовали их как baseline | Закрыто: статусы обновлены до Accepted baseline с явными условиями проверки реализации |
+| AUD-007 | Windows 10 22H2 указан как минимальная конфигурация без оговорки о завершении поддержки ОС | Закрыто: Windows 11 — официальный target; Windows 10 — legacy compatibility only |
+| AUD-008 | В спецификации Physics не было согласованной общей системы координат | Закрыто документом Coordinate System и ADR-0015; adapter conformance tests обязательны |
 
-## 3. Подтверждённые upstream сведения
+## 3. Дополнения к спецификациям
+
+- Добавлены Native ABI и IPC Protocol specifications.
+- Добавлены machine-readable JSON Schema Draft 2020-12 для project, scene, prefab и visual graph. Все четыре файла успешно разобраны как JSON при проверке репозитория; это пока не заменяет полную schema-validation suite.
+- Зафиксированы отдельные Audio, Input и In-Game UI specifications.
+- Сериализуемые поля нормализуются к snake_case.
+
+## 4. Подтверждённые upstream сведения
 
 На дату аудита:
 - .NET 10 — активная LTS-линия; .NET 11 — активная STS-линия. Для продукта выбрана LTS-линия .NET 10 как baseline, patch обновляется по поддерживаемому каналу.
@@ -40,7 +47,7 @@
 - https://github.com/jrouwe/JoltPhysics/releases
 - https://github.com/bkaradzic/bgfx
 
-## 4. Вопросы, которые нельзя честно закрыть только документацией
+## 5. Вопросы, которые нельзя честно закрыть только документацией
 
 1. Native/Managed hostfxr lifecycle, callback lifetime and memory ownership — minimal native/managed spike required.
 2. Avalonia native viewport embedding — Windows spike with resize, DPI, focus and input capture.
@@ -51,14 +58,14 @@
 7. Plugin OS sandbox guarantees — platform-specific security validation.
 8. Web export — separate proof of concept after desktop vertical slice.
 
-## 5. Правила закрытия
+## 6. Правила закрытия
 
 - A design question can be marked Closed only when its contract is explicit and consistent.
 - A prototype-dependent question is marked Validation Required until a test artifact exists.
 - A product decision is marked Owner Decision and is not silently inferred.
 - No code implementation begins until the complete documentation package is reviewed and approved by the project owner.
 
-## 6. Следующий аудитный проход
+## 7. Следующий аудитный проход
 
 - Verify all module specs have matching TDD scope and milestone ownership.
 - Add machine-readable schemas for project, scene, prefab and graph formats.
