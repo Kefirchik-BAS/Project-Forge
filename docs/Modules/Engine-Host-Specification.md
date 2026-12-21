@@ -1,7 +1,7 @@
 # Engine Host Module Specification
 
 **Версия:** Draft 0.1.0  
-**Статус:** Process-host passport baseline — lifecycle/API review pending  
+**Статус:** Process-host passport baseline reviewed; exact API freeze and platform prototype validation pending  
 **Модуль:** `forge.engine.host`  
 **Process role:** `engine_host`  
 **Связанные документы:** TDD 1.2, Architecture Specification, Module System Specification, Module Registry, Module API Contract Matrix, Native ABI, IPC Protocol, Security, Build, Native Core, ECS, Renderer, Physics, Resources.
