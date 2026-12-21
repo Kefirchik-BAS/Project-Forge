@@ -27,6 +27,7 @@
 ## 3. Default deny
 
 - Plugin network/file/process access off by default.
+- Internal Build Worker process execution is a separate host capability scoped to verified toolchain entries; it is not exposed as a general plugin permission.
 - AI destructive operations require confirmation.
 - Cloud context includes only approved files.
 - Project paths are canonicalized and constrained to project root unless explicit external access is granted.
@@ -60,6 +61,7 @@ Process separation is mandatory for third-party plugins. OS sandboxing is applie
 - Tool authorization occurs outside the model.
 - AI changes are previewed and transactional.
 - AI cannot execute arbitrary shell commands by default.
+- Build Worker may launch only declared toolchain executables through Platform.Host IProcessService; shell command strings, inherited ambient credentials and unrestricted working directories are denied.
 - Context excludes secret paths and configured exclusions.
 - Cloud transfer requires explicit provider configuration and transparent disclosure.
 
