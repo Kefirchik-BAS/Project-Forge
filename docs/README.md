@@ -81,7 +81,7 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 - `docs/API/schemas/`: `ipc-envelope.schema.json`, `ipc-error.schema.json`, `ipc-message-payloads.schema.json`, `ipc-command-arguments.schema.json`, `ipc-command-results.schema.json`.
 - `docs/Architecture/schemas/`: `module-registry.schema.json`.
 
-Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Positive/negative fixtures опубликованы; полная проверка совместимым Draft 2020-12 validator остаётся отдельной задачей.
+Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Все 10 схем прошли authoritative Draft 2020-12 metaschema validation; все 101 `$ref` разрешаются, а 152/152 ожидаемых schema-stage fixture outcomes подтверждены. Отдельная поддерживаемая semantic-validation suite и migration execution tests остаются незавершёнными.
 
 Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (152 cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail; authoritative Draft 2020-12 schema-stage validation: 152/152 expected outcomes, zero mismatches; separate semantic-rule execution pending).
 
