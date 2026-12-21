@@ -64,8 +64,10 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Исправить дублирующую ссылку в docs index и распределение JSON Schema по фактическим каталогам.
 - [x] Удалить повторно вставленные идентичные contract sections в Serialization, Animation, Input и Visual Logic.
 - [x] Добавить в TDD явный approval gate: согласование документации плюс отдельное разрешение на реализацию.
+- [x] Добавить Platform.Host IProcessService в Build Worker dependency graph и описать ограниченный запуск toolchain binaries.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
-- [ ] Проверить согласованность терминов, API names, ошибок, versioning и lifecycle между документами.
+- [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
+- [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Проверить все JSON Schema специализированным Draft 2020-12 validator с positive/negative fixtures.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
@@ -121,6 +123,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued)
+- Обнаружено, что Build Worker использует компиляторы и инструменты, но не имел явной зависимости от Platform.Host; добавлен IProcessService contract и синхронизированы TDD, Architecture, Module Registry/Matrix, Platform, Build и Security.
 - Обнаружены повторно вставленные дублирующие секции в Serialization, Animation, Input и Visual Logic; повторные копии удалены, оригинальные контракты сохранены.
 - В TDD добавлен раздел 29 с обязательными критериями завершения документации и отдельным approval gate перед реализацией.
 - Проверка дублирования выполнена для четырёх затронутых документов; полный repository-wide duplicate-content scan ещё не проводился.
