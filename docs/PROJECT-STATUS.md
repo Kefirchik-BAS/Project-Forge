@@ -68,11 +68,12 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Согласовать Native ABI buffer token, buffer pointer lifetime, diagnostics-after-shutdown semantics и canonical function names между ABI, Native Core и TDD.
 - [x] Уточнить Native ABI UUID representation, component input byte length, SaveScene path restrictions and world update/step semantics.
 - [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
+- [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
-- [ ] Проверить все JSON Schema специализированным Draft 2020-12 validator с positive/negative fixtures.
+- [ ] Проверить все JSON Schema специализированным Draft 2020-12 validator с positive/negative fixtures; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
 
@@ -126,6 +127,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued)
+- Visual Logic schema contract расширен GraphFunction/GraphEvent/GraphParameter/ExposedParameter; добавлены offline `$ref` resolution, format assertion and semantic validation requirements в Serialization/Testing.
 - Process topology audit выявил отсутствующий Asset Worker в process list и недоопределённую host-side AI tool authority; добавлены Asset Worker, AI Worker → Project Intelligence/Tool Broker и Engine Host ↔ Plugin Host IPC paths, синхронизированы TDD/Architecture/IPC/Security/module specs.
 - Native ABI contract дополнен 16-byte ForgeUuid (RFC 9562/network order), explicit component payload length, project-relative SaveScene path validation и раздельной семантикой frame update/single fixed step.
 - Native ABI audit обнаружил отсутствие buffer_token в ForgeBuffer при наличии Forge_ReleaseBuffer; добавлен токен и описан lifetime pointer до release/shutdown.
