@@ -12,4 +12,7 @@ target_compile_features(Forge.Native PUBLIC cxx_std_20)
 set_target_properties(Forge.Native PROPERTIES
     CXX_EXTENSIONS OFF
     OUTPUT_NAME "Forge.Native"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/$<CONFIG>"
 )
