@@ -7,7 +7,9 @@ import unittest
 from pathlib import Path
 
 from tools.validation.validate_schemas import (
+    ValidationFailure,
     find_dependency_cycles,
+    load_json_file,
     validate_dependency_manifest,
     validate_graph,
     validate_ipc_sequence,
@@ -61,6 +63,20 @@ def make_package(package_id: str, dependencies: list[str] | None = None) -> dict
 
 class SemanticValidationTests(unittest.TestCase):
     """Exercise semantic invariants independently of JSON Schema fixture validation."""
+
+    def test_json_loader_rejects_duplicate_keys_and_nonstandard_constants(self) -> None:
+        """Reject ambiguous duplicate object keys and non-JSON NaN/Infinity values."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            duplicate_path = root / "duplicate.json"
+            duplicate_path.write_text('{"value": 1, "value": 2}', encoding="utf-8")
+            with self.assertRaises(ValidationFailure):
+                load_json_file(duplicate_path, root)
+
+            constant_path = root / "constant.json"
+            constant_path.write_text('{"value": NaN}', encoding="utf-8")
+            with self.assertRaises(ValidationFailure):
+                load_json_file(constant_path, root)
 
     def test_ipc_uint64_boundaries(self) -> None:
         """Accept zero and uint64 max; reject overflow, signs, whitespace and Unicode digits."""
