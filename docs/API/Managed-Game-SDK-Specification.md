@@ -18,7 +18,8 @@ Game SDK — единственный основной пользователь�
 
 - IEngine — версия, текущий world, сцены, ресурсы, время, события и сервисы.
 - IWorld — создание/поиск/удаление entities и typed queries.
-- Entity — лёгкий value-type handle с world identity, entity ID и generation.
+- EntityId — стабильный UUID сущности, используемый в сохранённых данных и ссылках.
+- Entity — лёгкий value-type runtime handle с world identity, EntityId и generation; он не является persistent identity.
 - IComponent — marker contract для сериализуемых component value types.
 - GameBehaviour — базовый класс пользовательского поведения, привязанного к Entity.
 - ISceneService, IAssetService, IInput, IPhysicsWorld2D, IPhysicsWorld3D, IAnimationController, IAudioService — typed runtime services.
@@ -28,6 +29,8 @@ Game SDK — единственный основной пользователь�
 ## 3. Entity and component access
 
 ~~~csharp
+public readonly record struct EntityId(Guid Value);
+
 public interface IComponent
 {
 }
@@ -49,18 +52,33 @@ public interface IWorld
 {
     Entity CreateEntity(string name = "Entity");
     bool TryGetEntity(EntityId id, out Entity entity);
-    EntityQuery Query<T1>() where T1 : struct, IComponent;
-    EntityQuery Query<T1, T2>()
+    EntityQuery<T1> Query<T1>() where T1 : struct, IComponent;
+    EntityQuery<T1, T2> Query<T1, T2>()
         where T1 : struct, IComponent
         where T2 : struct, IComponent;
+}
+
+public interface IEngine
+{
+    EngineVersion Version { get; }
+    IWorld World { get; }
+    ISceneService Scenes { get; }
+    IAssetService Assets { get; }
+    IInput Input { get; }
+    IPhysicsWorld2D Physics2D { get; }
+    IPhysicsWorld3D Physics3D { get; }
+    IAudioService Audio { get; }
+    ITimeService Time { get; }
+    IEventService Events { get; }
 }
 ~~~
 
 Rules:
-- Entity is a handle, not a pointer; stale generations fail safely.
+- Entity is a runtime handle, not a pointer; stale generations fail safely. EntityId is the stable serialized identity.
 - Component structs are data-only by default. Behavior belongs in GameBehaviour or systems.
 - Component access is validated against world ownership and thread affinity.
-- Query enumerators have explicit lifetime and cannot escape their world snapshot.
+- Query enumerators are typed disposable snapshots with explicit lifetime and cannot escape their world snapshot.
+- Get<T> fails with a stable missing-component diagnostic when absent; TryGet<T> is the non-throwing probe. Add<T> fails if the component already exists; Set<T> requires an existing component; Remove<T> returns false if absent.
 - Structural changes during iteration are deferred through a command buffer or rejected with a diagnostic; they never invalidate an active native iterator silently.
 
 ## 4. Behaviour lifecycle
@@ -88,6 +106,7 @@ public abstract class GameBehaviour
 - OnEnable/OnDisable may repeat; OnDestroy occurs once.
 - Exceptions are caught at the managed/native boundary, correlated with entity UUID and script type, and cannot unwind into Native Core.
 - Script instances do not own Entity or component storage.
+- GameBehaviour is a managed script instance associated with an Entity; it is not itself a data component and is disposed when its binding is destroyed.
 
 ## 5. Runtime services
 
