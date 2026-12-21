@@ -26,6 +26,18 @@ Required controls:
 
 AppContainer compatibility, filesystem access patterns, plugin runtimes and IPC behavior must be validated in a real Windows 11 test harness before the product claims this profile is enforced. If AppContainer cannot support a plugin type, the fallback must be explicitly weaker, use a restricted token plus Job Object and broker-only resources, and require a separate user trust decision. The fallback must never be labelled equivalent to AppContainer.
 
+### 2.1 Separate Build/Test worker profile
+
+Build Worker is not a plugin and must not inherit plugin permissions. Its restricted profile may launch child processes only through a valid, job-scoped `ProcessGrantId` issued by the trusted Build Supervisor:
+- executable identity must match an approved toolchain entry or a verified artifact produced by the current job;
+- arguments are passed as an array; shell command strings are prohibited;
+- working directory, environment, input/output roots and artifact hashes are bound to the grant;
+- descendants remain inside the same Job Object and inherit the same limits; breakaway is denied;
+- network remains disabled by default; dependency acquisition is performed by a separate trusted package service;
+- process grants expire, are revocable and cannot be reused for another job, artifact or executable.
+
+A test worker executing user game code receives a narrower profile than a compiler worker. It may read only declared project inputs and write only its temporary output area. It receives no plugin capabilities, editor handles, user credentials or unrestricted filesystem access.
+
 ## 3. Linux future profile
 
 Before Linux becomes an official target, evaluate and test:
