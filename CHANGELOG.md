@@ -204,3 +204,7 @@
 ### DOC-27 — documentation history and section structure
 - Removed duplicate TDD history version labels and restored descending chronology; corrected Testing Specification section numbering.
 - No technical behavior or approval state changed. Audit AUD-070 recorded.
+
+### DOC-28 — validation contract index synchronization
+- Added TDD 1.2.42 history entry for the semantic and migration validation contracts.
+- Verified docs index, TDD supporting map, Testing Specification and Project Status references; audit AUD-071 recorded.
