@@ -62,7 +62,7 @@ The baseline scheduler phases are ordered as follows within a simulation frame:
 
 Between `FixedUpdate` and `PhysicsSync`, the Physics module performs its internal pre-step ECS-to-backend synchronization, executes the fixed physics step, and copies authoritative post-step state/contact results into the ECS-visible snapshot. `PhysicsSync` systems then consume those completed results; the phase is not a second physics simulation. Systems declare read/write component access before registration. A system callback receives a stack-only `SystemContext` containing WorldId, current phase, frame/fixed-step metadata, DeltaSeconds, CancellationToken and a stack-only EntityCommandBuffer. Typed EntityQuery snapshots return generation-checked Entity handles rather than native component pointers. The context, query enumerators and component views are callback-scoped and cannot be retained across callbacks, frames or awaits.
 
-The first release does not support concurrent invocation of one system instance or user-defined partitioned execution. Different systems may run in parallel only when declared read/write sets and service capabilities prove the schedule safe. Structural mutations are submitted through a world-owned command buffer and committed at a documented barrier.
+The first release does not support concurrent invocation of one system instance or user-defined partitioned execution. Different systems may run in parallel only when declared read/write sets and service capabilities prove the schedule safe. Structural mutations are submitted through a world-owned command buffer and committed atomically at the end-of-phase barrier before the next phase starts. Mutations are not visible to other systems in the same phase.
 
 ## 7. Structural changes
 
