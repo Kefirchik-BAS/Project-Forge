@@ -178,3 +178,9 @@
 - Validated all 10 Draft 2020-12 schemas; resolved all 101 references.
 - Executed all 152 fixture schema-stage expectations with zero mismatches (95 positive, 52 negative, 5 semantic fixtures pass schema gate).
 - Semantic-rule execution and migration/runtime tests remain pending. Audit AUD-064 recorded.
+
+
+### DOC-22 — semantic fixture invariant smoke-check
+- Independently smoke-checked all five semantic-negative fixture invariants; all invalid cases were detected.
+- Confirmed actual module registry has 22 unique IDs, no missing dependency targets and no in-process dependency cycles.
+- Reusable semantic validator and migration test suite remain pending. Audit AUD-065 recorded.
