@@ -5,6 +5,8 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Aligned Managed Game SDK and Managed Runtime lifecycle semantics; recorded audit finding AUD-044 as resolved at documentation level, with contract tests still pending.
+
 - Recorded owner approval for Entity/Behaviour as the primary C# Game SDK experience, with advanced ECS APIs as a professional layer over the same ECS implementation.
 - Updated Managed Game SDK specification to Draft 0.2 with advanced system contracts, clarified query scope/lifetime, deferred structural mutation and Behaviour lifecycle ordering.
 - Updated Project Status, documentation index and Owner Decisions Register to reflect OD-008 approval; public API signatures remain draft pending technical review and contract tests.
