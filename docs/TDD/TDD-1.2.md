@@ -1183,14 +1183,6 @@ A milestone is complete only when all apply:
 - All 152 fixture schema-stage expectations match (95 positive, 52 negative, 5 semantic fixtures pass schema gate); zero mismatches.
 - Separate semantic-rule execution and migration tests remain pending.
 
-### 1.2.22 — managed SDK identity and query semantics
-- Разделены persistent EntityId (UUID) и generation-checked runtime Entity handle.
-- Уточнены typed disposable EntityQuery semantics, component access behavior and IAnimationService/Controller separation.
-
-### 1.2.21 — managed game SDK proposal and owner decision
-- Добавлена Draft 0.1 спецификация пользовательского C# Game SDK с Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules.
-- Добавлено owner decision OD-008: primary C# API style требует выбора владельца до API freeze; рекомендован facade для новичков с advanced ECS queries.
-
 ### 1.2.38 — Managed Game SDK stack-only query/context types
 - Added Draft ref-struct shapes for EntityQuery snapshots/enumerators, SystemPhase, SystemContext and EntityCommandBuffer.
 - Query scopes cannot cross await or structural barriers; queries return Entity handles rather than native pointers.
@@ -1264,6 +1256,7 @@ A milestone is complete only when all apply:
 
 ### 1.2.21 — approved C# Game SDK direction
 - Owner decision OD-008 approved: Entity/Behaviour is the primary C# Game SDK facade; advanced ECS is a professional API layer over the same ECS.
+- The earlier Draft 0.1 proposal established the Entity/Behaviour facade, lifecycle, runtime services, threading and handle rules; Draft 0.2 subsequently refined identity/query semantics and advanced system contracts.
 - Managed Game SDK Draft 0.2 adds system lifecycle, read/write access declarations, callback-scoped SystemContext, query lifetime and deferred structural-change rules.
 - Managed Runtime callback ordering is aligned with the SDK; module API matrix and audit report updated.
 - Public signatures remain draft until technical review and contract tests; implementation remains blocked by the separate documentation approval gate.
