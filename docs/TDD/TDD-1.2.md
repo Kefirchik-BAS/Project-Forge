@@ -646,7 +646,7 @@ Model Router выбирает модель по задаче, доступнос
 
 - Read — анализ и контекст.
 - Draft — подготовка изменений без применения.
-- Modify — применение после подтверждения или в рамках заранее заданных безопасных правил.
+- Apply — применение после подтверждения или в рамках заранее заданных безопасных правил.
 - Destructive/System — удаление, установка зависимостей, системные команды и действия вне корня проекта требуют отдельного подтверждения.
 
 ИИ не обращается напрямую к памяти Native Core. Все изменения проходят через инструменты, API, валидацию и транзакции. Каждое действие журналируется.
@@ -970,8 +970,9 @@ Pull request или release candidate не проходит, если:
 - build standalone game;
 - test and package.
 
-### M9 — Editor Workflow and Visual Logic
+### M9 — Editor Workflow, In-Game UI and Visual Logic
 - command/undo;
+- in-game UI foundation (Canvas, Text, Image, Button, focus/navigation);
 - graph editor;
 - IR;
 - debugger.
@@ -1069,6 +1070,10 @@ A milestone is complete only when all apply:
 ---
 
 ## 29. История изменений
+
+### 1.2.3 — product workflow alignment
+- Унифицирован уровень применения AI изменений: Apply.
+- В roadmap добавлен отдельный milestone базового In-Game UI.
 
 ### 1.2.2 — documentation contracts expansion
 - Добавлены отдельные спецификации Audio, Input, In-Game UI, Native ABI и IPC.
