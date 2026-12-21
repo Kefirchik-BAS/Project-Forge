@@ -365,3 +365,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-25 (IPC validation status reconciliation)
 - Corrected active IPC catalog/protocol and ADR-0012 status statements that still described completed schema-stage validation as pending.
 - Reconciled Engine Host passport review and OD-008 status; OD-001/OD-002 remain deferred owner decisions. Audit AUD-068 recorded.
+
+### 2026-12-21 — DOC-26 (semantic validation contract)
+- Added Semantic Validation Catalog Draft 0.1 with nine rule IDs, five existing semantic fixture mappings and explicit missing-coverage/test requirements.
+- This is documentation only; maintained validator and CI execution remain pending. Audit AUD-069 recorded.
