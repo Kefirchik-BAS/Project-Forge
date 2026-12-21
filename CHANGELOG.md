@@ -220,3 +220,7 @@
 ### DOC-31 — duplicate heading scan
 - Scanned all 47 docs Markdown files for repeated exact headings within each file; zero duplicates found.
 - Audit AUD-074 recorded.
+
+### DOC-32 — cross-document consistency pass closure
+- Closed DOC-03 after final module/API/IPC inventory comparisons, duplicate-heading scan and relative-link validation.
+- Updated Project Status to DOC-06 approval-package preparation. No implementation started. Audit AUD-075 recorded.
