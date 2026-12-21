@@ -124,4 +124,7 @@
 - Cross-role `in_process`, same-role `ipc`, library → process-hosted dependency, missing dependencies, duplicate IDs and cycles — ошибки semantic validation.
 - Registry declares 21 modules. Повторный статический анализ после введения process_role: unique IDs, all dependencies resolved, no dependency cycles, no invalid dependency modes. Specification paths будут повторно проверены вместе с финальным schema validator.
 
+- Повторная одноразовая semantic validation после добавления `process_role`: 21 modules, 21 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; registry содержит 20 unique specification paths.
+- Все 7 schema JSON parse, все `$id` уникальны, 11 локальных/относительных `$ref` разрешены. Fixture manifest: 19 unique cases (7 schema-pass, 7 schema-fail, 5 semantic-fail); fixtures не запускались JSON Schema engine.
+
 **Граница доказательств:** pattern smoke checks и custom registry graph checks не являются полной проверкой JSON Schema Draft 2020-12. Специализированный validator и исполнение 19 fixtures остаются Not Run.
