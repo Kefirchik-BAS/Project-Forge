@@ -103,3 +103,11 @@ Semantic versioning. Plugin declares supported engine and SDK range. Breaking SD
 - reject path traversal archive;
 - verify package hash mismatch;
 - run compatibility test against SDK sample plugin.
+
+## 11. Dependency and performance contract
+
+A plugin declares all SDK and plugin dependencies in its manifest. Dependencies are resolved before process launch; undeclared runtime discovery is denied. The plugin process receives only capability-scoped IPC endpoints. It never links to private Engine Host implementation.
+
+Host limits CPU time, memory, message rate, payload size, concurrent operations and startup time. Quotas are configurable by trust policy and must be enforced by the host, not trusted to plugin self-reporting. Exceeding a quota produces a stable diagnostic and may terminate the plugin process.
+
+Acceptance extension: dependency-conflict, quota-exhaustion, hung-plugin, crash-restart and unauthorized-capability tests.
