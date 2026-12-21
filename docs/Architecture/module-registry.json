@@ -565,6 +565,11 @@
           "mode": "in_process"
         },
         {
+          "module_id": "forge.platform.host",
+          "version_range": "^0.1.0",
+          "mode": "in_process"
+        },
+        {
           "module_id": "forge.resources",
           "version_range": "^0.1.0",
           "mode": "ipc"
