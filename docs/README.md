@@ -49,7 +49,6 @@
 - [Реестр модулей и матрица контрактов](Architecture/Module-Registry-and-Contract-Matrix.md)
 - [Машиночитаемый реестр модулей](Architecture/module-registry.json)
 - [JSON Schema реестра модулей](Architecture/schemas/module-registry.schema.json)
-- [Машиночитаемый реестр модулей](Architecture/module-registry.json)
 - [Стандарт разработки и документирования функций](Development/Development-Workflow-and-Code-Documentation-Standard.md)
 
 ## Что означает Draft
@@ -60,12 +59,13 @@
 
 ## Machine-readable schemas
 
-JSON Schema Draft 2020-12 находятся в `docs/DataFormats/schemas/`, `docs/API/schemas/` и `docs/Architecture/schemas/`. В Architecture schemas опубликована проверочная схема module registry. В API schemas опубликованы IPC envelope и error payload. В DataFormats schemas опубликованы:
-- forgeproj.schema.json
-- forgeScene.schema.json
-- forgePrefab.schema.json
-- forgeGraph.schema.json
-- module-registry.schema.json
+JSON Schema Draft 2020-12 распределены по каталогам согласно владельцу контракта:
+
+- `docs/DataFormats/schemas/`: `forgeproj.schema.json`, `forgeScene.schema.json`, `forgePrefab.schema.json`, `forgeGraph.schema.json`.
+- `docs/API/schemas/`: `ipc-envelope.schema.json`, `ipc-error.schema.json`.
+- `docs/Architecture/schemas/`: `module-registry.schema.json`.
+
+Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Полная проверка Draft 2020-12 validator и positive/negative fixtures остаются отдельной задачей.
 
 Они являются нормативной проверкой структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы.
 
