@@ -19,7 +19,7 @@ Exact patch versions are recorded by build manifest. Toolchain upgrades are revi
 
 ### 2.1 Controlled process execution
 
-Build Worker launches CMake, MSBuild/dotnet, compiler/linker and approved packaging tools through Platform.Host `IProcessService`. Executables must be declared in the verified toolchain manifest. Arguments are passed as an array; shell invocation and command-string concatenation are forbidden. Working directory, environment variables, output capture, process count and runtime are bounded. Cancellation terminates the owned process tree and preserves the previous successful artifact. Plugin permissions do not grant access to this internal build capability.
+Build Worker launches CMake, MSBuild/dotnet, compiler/linker and approved packaging tools through Platform.Host `IProcessService`. Toolchain executables require a ProcessGrantId backed by the verified toolchain manifest. Test runners and sample executables require a separate job-artifact grant bound to an artifact hash, the current job and a restricted run profile. Arguments are passed as an array; shell invocation and command-string concatenation are forbidden. Working directory, environment variables, output capture, process count and runtime are bounded. Cancellation terminates the owned process tree and preserves the previous successful artifact. Plugin permissions do not grant access to this internal build capability.
 
 ## 3. Build profiles
 
@@ -109,7 +109,8 @@ Build manifest includes source commit, toolchain versions, dependency hashes, bu
 - package includes third-party notices;
 - installer update/repair/uninstall preserves user projects;
 - CI can build and test from clean checkout;
-- undeclared executable and shell invocation are rejected;
+- undeclared executable, arbitrary artifact path and shell invocation are rejected;
+- test.run launches only a verified artifact from the current job under the restricted test profile;
 - process timeout/cancellation terminates child processes and bounds output capture.
 
 ## 12. Artifact ownership and performance
