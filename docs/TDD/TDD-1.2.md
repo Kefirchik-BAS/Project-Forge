@@ -1121,7 +1121,7 @@ A milestone is complete only when all apply:
 - Architecture: Architecture Specification, Module System Specification, Module Registry and Contract Matrix, Module API Contract Matrix.
 - Native/Platform: Native Core, Platform, Native ABI and IPC Protocol specifications.
 - C# Game SDK: Managed Runtime and Managed Game SDK specifications.
-- Runtime: Managed Runtime, ECS, Scene/Data Formats, Resource Management, Animation, Renderer, Physics, Audio, Input and In-Game UI specifications.
+- Runtime: Managed Runtime, Managed Game SDK, ECS, Scene Module, Scene/Data Formats, Resource Management, Animation, Renderer, Physics, Audio, Input and In-Game UI specifications.
 - Creation tools: Asset Pipeline, Serialization and Migration, Visual Logic and Plugin SDK specifications.
 - Intelligence: AI Agent Protocol, AI Tool Catalog and Project Intelligence specifications.
 - Product quality: UX, Testing, Security, Build and Development Workflow standards.
