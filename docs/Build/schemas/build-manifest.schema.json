@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/build-manifest.schema.json",
+  "title": "Project Forge Build Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at_utc",
+    "source_commit",
+    "target",
+    "configuration",
+    "toolchain",
+    "artifacts"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "generated_at_utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "source_commit": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "target": { "const": "windows-x64" },
+    "configuration": { "enum": ["Debug", "Release"] },
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cmake", "dotnet_sdk"],
+      "properties": {
+        "cmake": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "dotnet_sdk": { "type": "string", "pattern": "^10\\.[0-9]+\\.[0-9]+$" }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "size_bytes", "sha256"],
+        "properties": {
+          "path": {
+            "enum": [
+              "out/artifacts/forge_native_build_smoke.exe",
+              "out/artifacts/Forge.BuildProbe.dll"
+            ]
+          },
+          "size_bytes": { "type": "integer", "minimum": 1 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}
