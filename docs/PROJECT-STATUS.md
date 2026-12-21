@@ -369,3 +369,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-26 (semantic validation contract)
 - Added Semantic Validation Catalog Draft 0.1 with nine rule IDs, five existing semantic fixture mappings and explicit missing-coverage/test requirements.
 - This is documentation only; maintained validator and CI execution remain pending. Audit AUD-069 recorded.
+
+### 2026-12-21 — DOC-27 (documentation history and section structure)
+- Removed duplicate TDD history version labels and restored descending chronology; corrected Testing Specification section numbering.
+- No technical behavior or approval state changed. Audit AUD-070 recorded.
