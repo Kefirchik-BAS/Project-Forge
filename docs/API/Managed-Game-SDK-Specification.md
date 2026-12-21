@@ -98,7 +98,10 @@ public ref struct EntityQuery<T1, T2>
 
 public ref struct EntityQueryEnumerator
 {
+    /// <summary>Advances to the next entity in the bounded query snapshot.</summary>
     public bool MoveNext();
+
+    /// <summary>Gets the current generation-checked entity handle.</summary>
     public Entity Current { get; }
 }
 
@@ -254,10 +257,19 @@ public readonly ref struct SystemContext
 /// <summary>Stack-only command sink owned by the active World callback.</summary>
 public readonly ref struct EntityCommandBuffer
 {
-    public void CreateEntity(string name);
+    /// <summary>Queues entity creation for the next structural barrier and returns its reserved handle.</summary>
+    public Entity CreateEntity(string name = "Entity");
+
+    /// <summary>Queues entity destruction for the next structural barrier.</summary>
     public void Destroy(Entity entity);
+
+    /// <summary>Queues adding a component; duplicate component types produce a diagnostic.</summary>
     public void Add<T>(Entity entity, in T component) where T : struct, IComponent;
+
+    /// <summary>Queues replacing an existing component value; missing components produce a diagnostic.</summary>
     public void Set<T>(Entity entity, in T component) where T : struct, IComponent;
+
+    /// <summary>Queues component removal; removing an absent component is a no-op with a diagnostic result.</summary>
     public void Remove<T>(Entity entity) where T : struct, IComponent;
 }
 ~~~
