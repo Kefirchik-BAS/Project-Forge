@@ -95,7 +95,7 @@ Windows Named Pipes; Unix Domain Sockets на Linux/macOS. Transport adapter п�
 - sender_id: string;
 - message_type: string;
 - payload: object;
-- sequence: uint64.
+- sequence: decimal string with uint64 range (JSON numeric precision is insufficient for the full unsigned range).
 
 Опционально:
 - deadline_utc;
