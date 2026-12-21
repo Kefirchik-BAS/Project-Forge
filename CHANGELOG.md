@@ -192,3 +192,7 @@
 ### DOC-24 — migration test matrix
 - Added a 17-scenario migration validation matrix covering version chains, determinism, preservation, rollback, crash recovery, conflicts, cancellation and hostile input.
 - The matrix defines fixture evidence without inventing legacy versions or claiming migration implementation. Executable migration tests remain pending. Audit AUD-067 recorded.
+
+### DOC-25 — IPC validation status reconciliation
+- Updated IPC Message Catalog, IPC Protocol Specification and ADR-0012 to reflect completed authoritative schema-stage validation while preserving semantic/runtime/protocol release gates.
+- Reconciled Engine Host passport review and current owner-decision status. Audit AUD-068 recorded.
