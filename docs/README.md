@@ -17,6 +17,7 @@
 | IPC Protocol Specification | Draft 1.0 | Handshake, envelopes, errors, cancellation and binary transfer |
 | IPC Message Catalog | Draft 0.1.0 | Canonical session/request/operation/transfer messages and command namespace |
 | IPC Message Payload Schemas | Draft 0.1.0 | Draft 2020-12 `$defs` for session, request/response, events, operations and transfer messages |
+| IPC Command Argument Schemas | Draft 0.1.0 | Draft 2020-12 `$defs` for all 31 initial IPC commands |
 | Native Core Specification | Draft 1.0 | Жизненный цикл, память, потоки, события, C ABI |
 | Engine Host Specification | Draft 0.1.0 | Process lifecycle, module composition, IPC sessions, runtime modes and recovery |
 | Platform Specification | Draft 1.0 | OS abstraction, filesystem, window/surface and capabilities |
