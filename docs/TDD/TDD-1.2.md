@@ -1,0 +1,1070 @@
+# Project Forge — Technical Design Document 1.2
+
+**Статус:** Draft / Architecture Baseline  
+**Версия:** 1.2  
+**Дата:** 21 декабря 2026  
+**Репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
+**Предыдущая версия:** TDD 1.1
+
+> Этот документ фиксирует базовую архитектуру и решения для подготовки реализации. Он не означает, что код уже существует или что перечисленные технологии прошли интеграционную сборку именно в Project Forge. Точные версии пакетов и commit SHA сторонних библиотек будут зафиксированы в dependency lock после проверки сборки на целевой платформе. До отдельного согласования документации программная реализация не начинается.
+
+---
+
+## 1. Назначение продукта
+
+Project Forge — универсальный игровой движок с визуальным редактором, ориентированный на создание 2D-, 2.5D- и 3D-игр. Продукт должен быть доступен начинающим пользователям, но не ограничивать разработчиков, которым нужны код, профилирование и расширение системы.
+
+### 1.1 Продуктовые цели
+
+1. Создание игрового проекта без ручной настройки сложной инфраструктуры.
+2. Редактирование сцен, объектов, компонентов, ресурсов и анимаций.
+3. Визуальное программирование наряду с C#.
+4. Запуск игры из редактора и отдельная сборка игры без редактора.
+5. Инструменты анализа проекта, автоматической проверки и безопасного исправления.
+6. AI Studio для создания и изменения сцен, ассетов, графов, кода и игровых систем по текстовым и голосовым заданиям.
+7. Поддержка локальных и облачных AI-провайдеров на равных правах.
+8. Расширение через плагины, шаблоны и локальные пакеты.
+9. Предсказуемые обновления, миграции, резервные копии и восстановление.
+
+### 1.2 Не является целью первого релиза
+
+- Одновременная реализация всех платформ и всех типов игр.
+- Полный набор профессиональных инструментов для каждой отрасли 3D-производства.
+- Обязательная облачная инфраструктура.
+- Запуск стороннего кода с неограниченными правами.
+- Автоматическое применение ИИ любых изменений без проверки и отката.
+
+---
+
+## 2. Принципы проектирования
+
+- **Vertical slice first:** сначала полностью работающий путь от создания проекта до запуска игры.
+- **2D-first, not 2D-only:** первый полноценный игровой конвейер — 2D; архитектура учитывает 2.5D/3D.
+- **Один публичный игровой язык:** C#.
+- **Backend abstraction:** игровые системы не зависят напрямую от bgfx, Box2D или Jolt.
+- **Process isolation:** редактор, Engine Host и сторонние плагины не обязаны находиться в одном процессе.
+- **Local-first:** проект и базовые функции доступны без облака.
+- **Undoable operations:** действия редактора и ИИ должны быть отменяемыми, где это технически возможно.
+- **Explicit permissions:** операции с файлами, зависимостями, командами и внешними сервисами ограничены разрешениями.
+- **Observable quality:** функции имеют тесты, метрики, диагностические сообщения и критерии приёмки.
+- **No false readiness:** неподтверждённая функция не маркируется как готовая.
+
+---
+
+## 3. Целевые платформы и системные требования
+
+### 3.1 Приоритет платформ
+
+| Приоритет | Платформа | Статус |
+|---|---|---|
+| 1 | Windows x64 | Первая платформа разработки, тестирования и desktop-релиза |
+| 2 | Linux x64 | После стабилизации Windows |
+| 3 | macOS ARM64/x64 | После стабилизации Windows |
+| 4 | WebAssembly export | Отдельный этап; не равен запуску редактора в браузере |
+| 5 | Mobile/консоли | Не входят в первый релиз |
+
+### 3.2 Предварительный профиль Windows
+
+**Минимальный профиль для разработки и тестирования:**
+- Windows 10 22H2 x64 или Windows 11 x64;
+- CPU x64 с поддержкой SSE2;
+- 16 GB RAM;
+- GPU с поддерживаемым bgfx backend и актуальным драйвером;
+- 10 GB свободного места для редактора и базовых инструментов; проекты и кэш требуют дополнительного места.
+
+**Рекомендуемый профиль:**
+- Windows 11 x64;
+- 8 физических CPU-ядер или эквивалентная производительность;
+- 32 GB RAM;
+- GPU с 8 GB VRAM или больше;
+- SSD/NVMe.
+
+Это стартовые продуктовые ориентиры, а не результаты нагрузочного тестирования. Окончательные минимальные требования должны быть подтверждены тестами первого релизного кандидата. Система с 10 GB VRAM, как и RTX 3080, должна входить в тестовую матрицу, но не является единственной целевой конфигурацией.
+
+### 3.3 Ограничение первого релиза
+
+Первая официальная сборка оптимизируется и сертифицируется прежде всего для Windows x64. Поддержка других ОС не должна заявляться только на основании того, что отдельная библиотека их поддерживает.
+
+---
+
+## 4. Технологическая база
+
+| Область | Базовое решение | Комментарий |
+|---|---|---|
+| Native core | C++20 | C++ для ядра, платформенного слоя и низкоуровневых backend |
+| Managed | .NET 10 LTS / C# 14 | LTS-линия; обновления SDK и patch должны быть актуальными |
+| Editor UI | Avalonia 12 | Точная стабильная patch-версия фиксируется перед сборкой |
+| Renderer | bgfx | Используется только через Forge Renderer API |
+| 2D physics | Box2D 3.x | C API; адаптер Forge Physics |
+| 3D physics | Jolt Physics | C++; адаптер Forge Physics |
+| Audio | miniaudio | Первый backend; Forge Audio API скрывает реализацию |
+| Build | CMake + MSBuild/dotnet | CMake для Native, .NET SDK для Managed |
+| IPC | Named Pipes (Windows), Unix Domain Sockets (Unix) | Версионируемый framed protocol |
+| Project metadata | JSON | Человекочитаемые данные и manifests |
+| Asset index | SQLite | Локальный индекс, не источник истины для содержимого проекта |
+| Tests | Native unit/integration + .NET test projects + E2E | Автоматизация в CI |
+
+### 4.1 Политика фиксации версий
+
+- Для библиотек с релизами используется стабильный релиз, а не плавающая ветка.
+- Для библиотек, где стабильный релиз не даёт достаточной гарантии, фиксируется проверенный commit SHA.
+- Зависимости и лицензии регистрируются в `third_party/manifest`.
+- Обновление зависимости выполняется отдельно, с changelog, тестами и возможностью отката.
+- Не использовать nightly/pre-release в релизном runtime без отдельного ADR.
+- Не включать бинарные файлы неизвестного происхождения.
+
+### 4.2 Проверенные исходные сведения на дату документа
+
+- .NET 10 обозначен Microsoft как LTS и поддерживается до ноября 2028 года: https://dotnet.microsoft.com/en-us/platform/support/policy
+- Документация Avalonia 12 рекомендует .NET 10: https://docs.avaloniaui.net/docs/avalonia12-breaking-changes
+- bgfx заявляет несколько графических backend, включая Direct3D 11/12, Vulkan, Metal, OpenGL и WebGL 2: https://github.com/bkaradzic/bgfx
+- Box2D 3.2.0 опубликован как стабильный релиз; библиотека использует C API: https://github.com/erincatto/box2d/releases
+- Jolt — многопоточная C++ библиотека физики с MIT-лицензией: https://github.com/jrouwe/JoltPhysics
+- miniaudio — кроссплатформенная библиотека аудио без внешних зависимостей, public domain/MIT: https://miniaud.io/
+
+Ссылки подтверждают заявленные upstream-возможности и не заменяют интеграционные тесты Project Forge.
+
+---
+
+## 5. Высокоуровневая архитектура
+
+Проект использует гибридную архитектуру Native C++ + Managed .NET.
+
+### 5.1 Процессы
+
+1. **Forge Editor** — UI, рабочие пространства, инспекторы, Asset Browser, визуальные редакторы, Project Intelligence и AI Studio.
+2. **Forge Engine Host** — игровой runtime, Native Core, ECS, renderer, physics, audio и managed game runtime.
+3. **Forge Plugin Host** — отдельный процесс для каждого стороннего плагина или изолированной группы плагинов.
+4. **Forge Build Worker** — отдельная задача/процесс сборки, чтобы длительная компиляция не блокировала UI.
+5. **AI Provider Worker** — изолированный адаптер к локальному или облачному провайдеру; сетевые ключи не передаются игровому runtime.
+
+### 5.2 Границы ответственности
+
+**Editor**
+- отображает состояние проекта;
+- формирует команды и транзакции;
+- показывает диагностику;
+- не владеет памятью игровых объектов runtime;
+- не загружает сторонние плагины в свой процесс.
+
+**Engine Host**
+- владеет игровым миром и ресурсами runtime;
+- выполняет симуляцию и рендеринг;
+- загружает игровые C# сборки;
+- отправляет редактору события, статистику и диагностические данные.
+
+**Native Core**
+- жизненный цикл;
+- потоки и задачи;
+- время;
+- события;
+- память;
+- ECS;
+- ресурсы;
+- платформенные адаптеры;
+- C ABI.
+
+**Managed Runtime**
+- публичный C# SDK;
+- игровые скрипты;
+- managed-инструменты runtime;
+- сериализация и интеграция с редактором там, где это оправдано.
+
+### 5.3 Схема взаимодействия
+
+```text
++----------------------+       IPC       +-------------------------+
+|     Forge Editor     | <-------------> |     Forge Engine Host   |
+| Avalonia / C#        |                 | Native C++ Core          |
+| Scene/Asset/AI/Logic |                 | ECS / Renderer / Physics |
++----------+-----------+                 | Audio / .NET Game Runtime|
+           |                             +------------+------------+
+           |                                          |
+           | IPC                                      | C ABI / hostfxr
+           v                                          v
++----------------------+                 +-------------------------+
+| Project Intelligence |                 |   Managed Game SDK      |
+| AI Provider Workers  |                 |   User C# Assemblies    |
++----------------------+                 +-------------------------+
+
+       Forge Editor <---- IPC ----> Forge Plugin Host(s)
+```
+
+### 5.4 Отказоустойчивость
+
+- Падение плагина не должно завершать редактор.
+- Падение Engine Host не должно уничтожать файлы проекта.
+- Перед массовыми изменениями выполняется транзакционный журнал и/или резервная копия.
+- Редактор должен уметь предложить перезапуск Engine Host и восстановить последнее сохранённое состояние сцены.
+- Ошибка AI Provider не должна блокировать ручное редактирование.
+
+---
+
+## 6. Native Core
+
+### 6.1 Модули
+
+- Core Lifecycle
+- Memory/Allocator
+- Job System
+- Time/Frame Scheduler
+- Event Bus
+- Logging/Diagnostics
+- Command System
+- Transaction System
+- Platform Abstraction
+- ECS
+- Resource Handles
+- Serialization Bridge
+- Native API
+
+### 6.2 Жизненный цикл Engine Host
+
+1. Проверка конфигурации и версии проекта.
+2. Инициализация логирования и диагностик.
+3. Инициализация платформенного слоя.
+4. Создание job system и memory services.
+5. Загрузка renderer backend.
+6. Инициализация physics/audio по конфигурации проекта.
+7. Создание World и загрузка сцены.
+8. Запуск managed runtime и игровых сборок.
+9. Выполнение фиксированного simulation tick и render loop.
+10. Корректное завершение: остановка задач, выгрузка сцен, освобождение ресурсов, запись диагностик.
+
+Каждый этап должен быть обратимым при ошибке. Частично созданный Engine Host не считается успешно запущенным.
+
+### 6.3 Память и владение
+
+- Native heap и GPU resources принадлежат Native Core/соответствующим backend.
+- Managed heap принадлежит CLR.
+- Между границами передаются handles, значения и явно описанные буферы.
+- Нельзя освобождать память не тем компонентом, который её выделил.
+- Любой opaque handle имеет тип, поколение и проверку актуальности.
+- В debug builds включаются проверки use-after-free, stale handles и двойного освобождения там, где это возможно.
+
+### 6.4 C ABI
+
+- C ABI — единственная публичная граница Native/Managed.
+- Используются fixed-width integer, float, POD structs и opaque handles.
+- Каждая структура содержит `struct_size` и/или версию, если она может расширяться.
+- Исключения C++ не пересекают ABI.
+- Ошибка возвращается через стабильный enum и диагностический текст/ID.
+- Память, возвращаемая API, освобождается только специальной функцией Forge.
+- В ABI запрещены STL, C++ классы, шаблонные типы и неявное владение указателями.
+
+Предварительные группы API:
+- `Forge_Initialize`, `Forge_Shutdown`
+- `Forge_CreateWorld`, `Forge_DestroyWorld`
+- `Forge_LoadScene`, `Forge_SaveScene`
+- `Forge_CreateEntity`, `Forge_DestroyEntity`
+- `Forge_GetComponent`, `Forge_SetComponent`
+- `Forge_Update`, `Forge_Render`
+- `Forge_GetDiagnostics`, `Forge_GetVersion`
+
+Это перечень направлений, не окончательная сигнатура ABI. Сигнатуры фиксируются в Native Core Specification.
+
+---
+
+## 7. ECS
+
+### 7.1 Базовая модель
+
+Собственная ECS на первом этапе. Основные понятия:
+- Entity — стабильный ID сущности;
+- Component — данные;
+- System — обработка компонентов;
+- World — контейнер сущностей, компонентов и систем;
+- Query — выборка сущностей по составу компонентов;
+- Command Buffer — отложенные изменения структуры мира во время итерации.
+
+### 7.2 Требования
+
+- поколение ID защищает от повторного использования устаревших handles;
+- данные компонентов хранятся компактно и по возможности последовательно;
+- сериализация не зависит от внутреннего layout памяти;
+- редактор обращается к миру через команды и безопасные snapshots;
+- системные зависимости задаются явно;
+- структурные изменения во время обхода query выполняются через command buffer;
+- multi-threading разрешён только при явных правилах доступа к компонентам.
+
+### 7.3 Первоначальные компоненты
+
+Transform, Camera, SpriteRenderer, MeshRenderer, Rigidbody2D, Collider2D, Rigidbody3D, Collider3D, Animator, AudioSource, AudioListener, Light, Script, UIElement, NavigationAgent.
+
+Список расширяемый; не каждый компонент обязан быть доступен в первом 2D milestone.
+
+---
+
+## 8. Renderer
+
+### 8.1 Архитектура
+
+Forge Renderer API → Render Graph → bgfx backend.
+
+Игровые системы не вызывают bgfx напрямую. Backend можно заменить без изменения публичного игрового API.
+
+### 8.2 Функции
+
+- Graphics Device и capability query;
+- render targets и resource lifetime;
+- Render Graph с явными зависимостями проходов;
+- texture, buffer, shader и material resources;
+- camera/view management;
+- 2D batching и sprite rendering;
+- 3D mesh rendering;
+- lighting/shadows поэтапно;
+- post-processing;
+- debug drawing;
+- GPU profiling и memory accounting.
+
+### 8.3 Первый renderer milestone
+
+- окно и swap chain;
+- очистка кадра;
+- камера 2D;
+- текстура и sprite;
+- alpha blending;
+- сортировка слоёв;
+- базовый batching;
+- resize и DPI handling;
+- корректное освобождение GPU ресурсов;
+- диагностический overlay FPS/frame time.
+
+### 8.4 Шейдеры
+
+- исходники шейдеров хранятся в текстовом виде;
+- сборка выполняется инструментами, закреплёнными для конкретной ревизии bgfx;
+- бинарные shader artifacts кэшируются по hash исходника, defines, backend и версии compiler;
+- несовместимый shader artifact должен приводить к диагностике и повторной компиляции, а не к аварийному завершению;
+- runtime не компилирует пользовательские шейдеры без явного build/import этапа.
+
+### 8.5 Backend и Web
+
+Desktop: выбирать backend по платформе и поддерживаемым возможностям; на Windows первоначально приоритет Direct3D 11 для совместимости, Direct3D 12/Vulkan — после проверки.
+
+Web export не считается гарантированным только потому, что upstream bgfx перечисляет WebGL 2. Для web требуется отдельный тестовый прототип с Emscripten, asset packaging, shader pipeline и ограничениями браузера.
+
+---
+
+## 9. Physics
+
+### 9.1 Общий API
+
+Forge Physics API скрывает backend, но не стирает различия 2D и 3D. В API предусмотрены capability flags и отдельные типизированные интерфейсы.
+
+### 9.2 2D
+
+- Backend: Box2D 3.x.
+- Миры 2D независимы от 3D миров.
+- Фиксированный шаг симуляции.
+- Body, Shape/Collider, Material, Joint.
+- Raycast, shape cast, overlap queries.
+- Contact events.
+- Collision layers/masks.
+- Physics debug draw.
+
+### 9.3 3D
+
+- Backend: Jolt Physics.
+- Rigid bodies, shapes, constraints.
+- Character controller.
+- Raycast/shape queries.
+- Broadphase/object layers.
+- Contact events.
+- Debug visualization.
+- Ragdoll/vehicle capabilities — поэтапно.
+
+### 9.4 Правила
+
+- Сериализуются параметры Forge, а не внутренние структуры Box2D/Jolt.
+- Единицы измерения и преобразование координат документированы.
+- Симуляция использует fixed timestep; render interpolation отделена.
+- Контакты передаются как события с безопасными идентификаторами.
+- Physics backend не изменяет ECS напрямую вне согласованной фазы синхронизации.
+
+---
+
+## 10. Animation
+
+Подсистемы:
+- Sprite animation;
+- skeletal animation;
+- state machines;
+- blend trees;
+- animation layers;
+- IK;
+- animation events;
+- retargeting;
+- procedural animation.
+
+Первый релизный путь: sprite sheets, frame metadata, animation clips, playback, events и preview. Скелетная анимация и retargeting — последующие milestones.
+
+Asset metadata должна поддерживать pivots, frame duration, directions, layers, attachment points, hitboxes и event markers.
+
+---
+
+## 11. Audio
+
+### 11.1 Backend
+
+miniaudio — базовый backend. Forge Audio API отделяет игровые объекты от реализации аудиоустройств.
+
+### 11.2 Функции
+
+- Audio Device/Engine;
+- Audio Source и Listener;
+- mixer buses;
+- volume/pitch/pan;
+- spatial audio;
+- streaming;
+- basic effects;
+- audio events;
+- device hot-plug/error recovery.
+
+### 11.3 Требования
+
+Audio callback не выполняет блокирующие операции, файловый ввод-вывод или выделение больших объёмов памяти. Загрузка и декодирование выполняются асинхронно. При отсутствии устройства игра должна корректно работать в silent mode с диагностикой.
+
+---
+
+## 12. Resource и Asset Pipeline
+
+### 12.1 Pipeline
+
+Discover → Validate → Import → Convert → Optimize → Generate Metadata → Cache → Register → Reimport.
+
+### 12.2 Поддерживаемые типы
+
+- Изображения: PNG, JPEG, TIFF, EXR; дополнительные форматы после проверки decoder и лицензий.
+- 2D: sprite sheets, atlases, nine-slice, tile sets.
+- 3D: glTF/GLB как предпочтительный interchange; FBX — через проверенный importer с явным учётом лицензии и ограничений.
+- Аудио: WAV, OGG, FLAC; MP3 — только при наличии корректного decoder и проверки лицензирования.
+- Видео: отдельный optional importer, не блокирующий базовый релиз.
+- Шрифты: TTF/OTF.
+- Материалы, шейдеры, анимации, сцены и prefab.
+
+### 12.3 Идентичность и зависимости
+
+- UUID — идентификатор ресурса; путь не является идентичностью.
+- Asset database — индекс, который можно пересоздать из файлов.
+- Import settings хранятся рядом с проектным описанием ресурса.
+- Reimport детерминирован для одинакового источника, настроек и версии importer.
+- Hash используется для кэша и обнаружения изменений.
+- Broken reference отображается как диагностика и не удаляется автоматически.
+
+### 12.4 AI asset workflow
+
+ИИ может создавать draft assets и metadata, но перед применением выполняются:
+- проверка формата;
+- проверка размера и целостности;
+- проверка ссылок;
+- просмотр пользователем;
+- запись операции в transaction journal.
+
+---
+
+## 13. Scene, Prefab и Project Formats
+
+### 13.1 Форматы
+
+- `.forgeproj` — проект;
+- `.forgeScene` — сцена;
+- `.forgePrefab` — prefab;
+- `.forgeAsset` — описание импортированного ресурса;
+- `.forgeGraph` — visual logic graph;
+- `.forgeAnim` — animation clip/state machine;
+- `.forgeMat` — материал;
+- `.forgeShader` — shader source/metadata;
+- `.forgeTemplate` — template manifest;
+- `.forgePlugin` — plugin package manifest;
+- `.forgePackage` — пакет ресурсов/расширений.
+
+### 13.2 Общие поля
+
+- `schema_version`;
+- `id` (UUID);
+- `type`;
+- `name`;
+- `dependencies`;
+- `content_hash` или checksum, если применимо;
+- `metadata`.
+
+### 13.3 Правила форматов
+
+- Редактируемые данные хранятся в JSON с UTF-8.
+- Большие/оптимизированные runtime данные могут быть бинарными.
+- Unknown fields сохраняются при чтении/записи, где возможно.
+- Миграция выполняется копированием/backup исходного файла до изменения.
+- Путь хранится относительно корня проекта, если это возможно.
+- Абсолютные пути и machine-specific settings не должны попадать в portable project без явного согласия.
+
+Полные JSON Schema и правила миграций должны быть в Scene Format Specification и Data Format Specification.
+
+---
+
+## 14. Managed Runtime и C# SDK
+
+### 14.1 Роль
+
+C# — основной язык игровых скриптов. Игровые сборки загружаются Engine Host в CLR, который поднимается через официальный native hosting API .NET.
+
+### 14.2 API
+
+Публичные интерфейсы и классы должны покрывать:
+- Engine;
+- World;
+- Entity;
+- Component;
+- Scene;
+- Asset;
+- Input;
+- Physics;
+- Animation;
+- Audio;
+- UI;
+- Events;
+- Debug/Diagnostics.
+
+Публичный SDK не раскрывает Native pointers и backend-типы.
+
+### 14.3 Сборки и отладка
+
+- Каждая игра компилируется в отдельную managed assembly.
+- Версия SDK фиксируется в проекте.
+- Ошибки компиляции и runtime exceptions отображаются в редакторе с привязкой к скрипту.
+- Hot Reload рассматривается как возможность, но не обещается до проверки ограничений CLR и ссылок на объекты.
+- Безопасная перезагрузка игрового scripting context должна иметь стратегию сохранения/восстановления состояния.
+- Пользовательские сборки не получают автоматически доступ к редактору, файловой системе хоста или сетевым секретам.
+
+### 14.4 Ошибки
+
+Исключение пользовательского скрипта не должно разрушать Native Core. Исключения перехватываются на managed boundary, преобразуются в диагностику и привязываются к entity/script/stack trace.
+
+---
+
+## 15. Visual Logic
+
+### 15.1 Модель
+
+Graph → Node → Port → Connection → Variable → Function → Event.
+
+Узлы имеют строгие типы. Соединения проверяются до запуска.
+
+### 15.2 Компиляция и исполнение
+
+Graph Validator → Type Checker → Intermediate Representation (IR) → Runtime Module.
+
+На первом этапе используется IR runtime, а не генерация C# исходника для каждого графа. Это позволяет обеспечить одинаковую семантику в editor preview и game runtime. C# code generation может быть добавлен позже как дополнительная возможность.
+
+### 15.3 Требования
+
+- строгая типизация;
+- проверка незаполненных обязательных входов;
+- обнаружение несовместимых типов;
+- поиск недостижимых узлов;
+- контроль циклов и лимитов исполнения;
+- debugger: breakpoints, step, variable inspection;
+- custom nodes через SDK;
+- версионирование графов и миграции.
+
+---
+
+## 16. Project Intelligence
+
+Подсистема автоматически проверяет код, визуальные графы, структуру проекта и зависимости.
+
+### 16.1 Анализаторы
+
+- Code Analysis: compiler errors, warnings, unused symbols, complexity, duplication, API misuse.
+- Graph Analysis: invalid ports, missing references, unreachable nodes, unsafe cycles.
+- Architecture Analysis: dependency direction, cycles, module boundaries.
+- Asset Analysis: broken references, duplicate imports, unsupported formats, missing metadata.
+- Project Organization: naming, folder structure, orphaned files, large modules.
+- Performance Hints: expensive operations and suspicious allocations.
+- Documentation Hints: missing descriptions and stale docs.
+
+### 16.2 Режимы
+
+1. Analyze — только отчёт.
+2. Preview — план изменений с перечнем файлов и diff.
+3. Apply — применение через транзакцию с backup и rollback.
+
+Удаление файлов, изменение публичного API, массовое перемещение и добавление зависимостей требуют отдельного подтверждения.
+
+### 16.3 Архитектура
+
+Analysis Coordinator → Specialized Analyzers → Diagnostics Store → Suggestion Engine → Change Planner → Transaction Manager → Apply/Rollback.
+
+Анализ выполняется в фоне и инкрементально. UI не блокируется.
+
+---
+
+## 17. AI Studio и агенты
+
+### 17.1 Равноправные провайдеры
+
+- Local Provider;
+- Cloud Provider;
+- Custom Provider.
+
+Model Router выбирает модель по задаче, доступности, качеству, скорости, стоимости и пользовательским настройкам. Локальная работа не должна требовать входа в облачный аккаунт.
+
+### 17.2 Агенты
+
+- Coordinator;
+- Game Designer;
+- Programmer;
+- Artist;
+- Animator;
+- Level Designer;
+- Audio Designer;
+- QA/Tester;
+- Project Organizer.
+
+Агенты — роли и наборы инструментов, а не произвольные процессы с безграничными правами.
+
+### 17.3 Инструменты
+
+- project.inspect / validate;
+- project.organize.preview / apply;
+- scene.create / modify / validate;
+- asset.generate / import / inspect;
+- animation.create;
+- graph.create / validate;
+- script.create / refactor / validate;
+- build.run;
+- test.run;
+- diagnostics.get.
+
+### 17.4 Политика доступа
+
+- Read — анализ и контекст.
+- Draft — подготовка изменений без применения.
+- Modify — применение после подтверждения или в рамках заранее заданных безопасных правил.
+- Destructive/System — удаление, установка зависимостей, системные команды и действия вне корня проекта требуют отдельного подтверждения.
+
+ИИ не обращается напрямую к памяти Native Core. Все изменения проходят через инструменты, API, валидацию и транзакции. Каждое действие журналируется.
+
+### 17.5 Контекст и приватность
+
+- Пользователь явно выбирает локальные и облачные модели.
+- Для облачного запроса показывается, какие данные проекта отправляются.
+- API keys хранятся в системном secure storage.
+- Секреты и файлы, исключённые пользователем, не передаются в контекст.
+- Должны быть лимиты времени, токенов, стоимости и параллельных задач.
+
+---
+
+## 18. Plugin System
+
+### 18.1 Типы плагинов
+
+Editor, Runtime, Importer, Exporter, Renderer, Physics, AI Provider, AI Agent, Template Pack, Asset Tool.
+
+### 18.2 Manifest
+
+Минимальные поля:
+- plugin UUID;
+- name, version, author;
+- plugin type;
+- engine compatibility range;
+- SDK version;
+- entry point;
+- dependencies;
+- permissions;
+- license;
+- package hash;
+- signature metadata, если подпись предоставляется.
+
+### 18.3 Изоляция
+
+- Сторонние плагины запускаются вне процесса Editor.
+- IPC protocol versioned.
+- У каждого плагина ограниченные права, timeout, memory/CPU budget (где поддерживается) и cancellation.
+- Editor может отключить зависший плагин.
+- Плагин не получает произвольный доступ к файлам проекта; доступ выдаётся через разрешённые API.
+- Пакеты проверяются на целостность, происхождение, лицензии и зависимости.
+- Установка/обновление поддерживает rollback.
+
+### 18.4 Local-first Library
+
+Пользователь может устанавливать плагины и шаблоны из локального файла. Онлайн-каталог — необязательное расширение.
+
+---
+
+## 19. IPC и протокол
+
+### 19.1 Транспорт
+
+- Windows: Named Pipes.
+- Linux/macOS: Unix Domain Sockets.
+- Транспорт скрыт за интерфейсом.
+- Сообщения имеют length prefix, чтобы границы пакетов не зависели от сетевых чтений.
+
+### 19.2 Envelope
+
+Каждое сообщение содержит:
+- protocol_version;
+- message_id;
+- correlation_id;
+- sender;
+- message_type;
+- payload;
+- timestamp/sequence;
+- optional deadline/cancellation token.
+
+### 19.3 Семантика
+
+- request/response;
+- event stream;
+- cancellation;
+- timeout;
+- error code + diagnostics;
+- protocol negotiation;
+- bounded queues и backpressure.
+
+JSON используется на начальном этапе для прозрачности и диагностики. Высокочастотные данные (кадры, большие массивы) не передаются как JSON: применяются shared memory, файлы/asset handles или backend-specific shared resources после проверки безопасности.
+
+---
+
+## 20. Command, Transaction и Undo/Redo
+
+Все изменяющие операции редактора должны быть выражены командами.
+
+Транзакция включает:
+1. Validate — проверить входы и права.
+2. Prepare — рассчитать изменения и проверить конфликты.
+3. Journal — сохранить исходное состояние/операции.
+4. Apply — применить пакет изменений.
+5. Verify — проверить инварианты.
+6. Commit — подтвердить операцию.
+7. Rollback — восстановить исходное состояние при ошибке.
+
+Undo/Redo строится на командах и транзакциях, а не на независимых ad hoc обработчиках.
+
+---
+
+## 21. Editor UX
+
+### 21.1 Принципы
+
+- Начинающий пользователь не должен видеть всю сложность движка сразу.
+- Профессиональные инструменты доступны без искусственных ограничений.
+- Панели можно переставлять, скрывать и сохранять в workspace.
+- Важные действия доступны через Command Palette и поиск.
+- Подсказки объясняют не только «что нажать», но и «что произойдёт».
+- Длительные задачи показывают прогресс, отмену и диагностический результат.
+
+### 21.2 Режимы
+
+Beginner, General, 2D, 2.5D, 3D, Animation, Programming, Visual Logic, AI Studio, Technical Artist, Debugging.
+
+### 21.3 Основные области
+
+Project, Create, Scene, Assets, Animation, Logic, AI Studio, Tools, Build, Help.
+
+### 21.4 Обязательные удобства
+
+- Undo/Redo;
+- Command Palette;
+- поиск по проекту;
+- автосохранение и восстановление;
+- диагностика;
+- контекстные подсказки;
+- project health;
+- горячие клавиши;
+- доступность и масштабирование UI;
+- понятные ошибки с кнопкой перехода к проблеме.
+
+---
+
+## 22. Build System и упаковка
+
+### 22.1 Разделение
+
+- Editor Build;
+- Engine Runtime Build;
+- Game Development Build;
+- Game Release Build;
+- Headless/CI Build.
+
+### 22.2 Инструменты
+
+- CMake для Native;
+- .NET SDK/MSBuild для Managed;
+- единая orchestration команда для сборки всего репозитория;
+- lock-файлы для зависимостей;
+- reproducible build metadata;
+- build manifest с версиями компилятора, SDK, библиотек и параметрами.
+
+### 22.3 Результаты сборки игры
+
+Игра должна запускаться без установленного редактора. Release package включает только runtime и используемые ресурсы, необходимые для запуска игры.
+
+### 22.4 Web export
+
+Отдельный build target. Он должен иметь таблицу поддерживаемых функций, потому что браузер ограничивает файловую систему, потоки, память, аудио и графические API. Нельзя обещать, что любой desktop проект экспортируется в web без изменений.
+
+---
+
+## 23. Testing и Quality Gates
+
+### 23.1 Типы тестов
+
+- Unit;
+- Integration;
+- Contract;
+- ABI compatibility;
+- Renderer;
+- Physics;
+- Audio;
+- Serialization/Migration;
+- Asset Import;
+- Plugin isolation/security;
+- AI tool behavior;
+- Project Intelligence;
+- Performance/Stress;
+- End-to-End;
+- Visual regression.
+
+### 23.2 Обязательные gates
+
+Pull request или release candidate не проходит, если:
+- проект не собирается;
+- критические unit/integration тесты падают;
+- ABI/IPC contract несовместим без изменения версии;
+- сериализация теряет неизвестные поля в обязательных сценариях;
+- повреждаются ресурсы или ссылки;
+- критические security checks провалены;
+- smoke test не может создать и запустить sample game.
+
+### 23.3 Референсные проекты
+
+- 2D Platformer;
+- 2D Top-Down Shooter;
+- 2.5D Adventure;
+- 3D Test Scene.
+
+### 23.4 Визуальная регрессия
+
+Снимки сцен сравниваются с эталонами с допуском на небольшие графические различия. Тест должен сообщать diff image и метрики, а не только pass/fail.
+
+---
+
+## 24. Безопасность и восстановление
+
+- сторонние плагины недоверенные по умолчанию;
+- AI tool permissions — deny by default для опасных операций;
+- пользовательские проекты открываются с предупреждением при наличии исполняемых сторонних компонентов;
+- секреты хранятся в системном secure storage;
+- операции массового изменения имеют journal/backup;
+- импортируемые архивы проверяются на traversal, чрезмерный размер и подозрительные структуры;
+- пакеты имеют hash и источник;
+- логи не должны содержать API keys и чувствительные данные;
+- crash reports отправляются только с явным согласием;
+- телеметрия по умолчанию выключена;
+- пользователь может отключить AI/cloud функции и продолжить ручную работу.
+
+---
+
+## 25. Performance targets — стартовые цели
+
+Цели ниже являются проектными ориентирами, которые необходимо измерить и уточнить на вертикальном срезе. Они не являются обещанием производительности до тестирования.
+
+| Метрика | Начальная цель |
+|---|---|
+| Editor UI responsiveness | 95% обычных UI действий < 100 ms |
+| IPC command round-trip (локальная команда без тяжёлой операции) | p95 < 10 ms |
+| Runtime frame pacing | стабильные 60 FPS в базовом sample на рекомендуемом профиле |
+| Frame time budget at 60 FPS | 16.67 ms |
+| Editor idle CPU | минимизировать; целевой уровень определяется профилированием |
+| Asset import | асинхронно, с отменой и прогрессом |
+| Project analysis | incremental; не блокирует ввод |
+| Memory | отдельные budgets для Editor, Engine Host, AI Provider и Plugin Host |
+| GPU | отслеживать VRAM allocations и корректно обрабатывать allocation failure |
+
+Нагрузочные тесты должны публиковать конфигурацию машины, сцену, размер данных и методику измерения.
+
+---
+
+## 26. Roadmap
+
+### M0 — Documentation Baseline
+- TDD 1.2;
+- ADR;
+- module specifications;
+- data formats;
+- threat model;
+- acceptance criteria.
+
+### M1 — Build Infrastructure
+- repository layout;
+- CMake/.NET solution;
+- dependency management;
+- CI;
+- test harness;
+- packaging skeleton.
+
+### M2 — Native Core + Platform
+- lifecycle;
+- logging;
+- memory;
+- job system;
+- platform window/input;
+- C ABI smoke test.
+
+### M3 — ECS + Resources + Serialization
+- world/entity/components;
+- handles;
+- scene loading;
+- resource registry;
+- format migration.
+
+### M4 — 2D Renderer
+- bgfx initialization;
+- 2D camera;
+- sprite;
+- texture import;
+- batching;
+- debug overlay.
+
+### M5 — 2D Physics + Animation + Audio
+- Box2D adapter;
+- fixed timestep;
+- sprite animation;
+- audio playback and mixer.
+
+### M6 — Runtime + C# Scripting
+- Engine Host;
+- CLR hosting;
+- game assembly loading;
+- C# SDK;
+- game launch.
+
+### M7 — First Editor
+- Avalonia shell;
+- project creation;
+- scene hierarchy;
+- inspector;
+- asset browser;
+- embedded/adjacent game viewport;
+- save/load;
+- run/stop.
+
+### M8 — 2D Vertical Slice Release
+- create project;
+- create scene;
+- add sprite;
+- add behavior;
+- run game;
+- build standalone game;
+- test and package.
+
+### M9 — Editor Workflow and Visual Logic
+- command/undo;
+- graph editor;
+- IR;
+- debugger.
+
+### M10 — Asset Studio and Animation
+- import pipeline;
+- sprite sheet tooling;
+- skeletal foundation;
+- animation editor.
+
+### M11 — Project Intelligence
+- code/graph/asset analysis;
+- project health;
+- preview/apply transaction.
+
+### M12 — AI Studio
+- providers;
+- context;
+- agents;
+- tool protocol;
+- permissions;
+- audit and rollback.
+
+### M13 — Plugins and Local Library
+- Plugin Host;
+- SDK;
+- package format;
+- install/disable/update.
+
+### M14 — 2.5D and 3D
+- 3D renderer;
+- Jolt adapter;
+- materials;
+- lighting;
+- 3D scene tools.
+
+### M15 — Hardening and Desktop Release
+- performance;
+- security;
+- compatibility;
+- recovery;
+- installer;
+- docs;
+- release candidate.
+
+### M16 — Web Export
+- Emscripten pipeline;
+- renderer compatibility;
+- browser runtime;
+- web package and hosting instructions.
+
+---
+
+## 27. Release definition
+
+A milestone is complete only when all apply:
+- features implemented;
+- acceptance criteria pass;
+- automated tests pass;
+- manual QA checklist completed;
+- sample projects updated;
+- documentation updated;
+- known limitations recorded;
+- dependency licenses verified;
+- recovery/rollback path tested where applicable.
+
+**First public milestone:** a stable Windows desktop editor capable of creating, saving, running and packaging a simple 2D game. It is not marketed as a complete universal engine until the 2.5D/3D and advanced workflows have passed their own release gates.
+
+---
+
+## 28. Открытые вопросы, которые требуют прототипа или отдельной спецификации
+
+Следующие пункты намеренно не маскируются общими формулировками. Они должны быть закрыты до соответствующего milestone:
+
+1. Native/Managed memory ownership and CLR unload behavior.
+2. Надёжное встраивание renderer window в Avalonia на каждой ОС.
+3. Совместимость и точная ревизия bgfx/shaderc/toolchain.
+4. Конкретные Box2D/Jolt commits и capability matrix.
+5. Полная ECS data layout и thread safety.
+6. Scene/prefab JSON Schema и migration policy.
+7. C# debugger и Hot Reload strategy.
+8. Visual Logic IR schema и deterministic execution rules.
+9. IPC schema, maximum message size, queue limits and backpressure.
+10. Plugin sandbox limitations per OS.
+11. Asset importer licenses and supported format matrix.
+12. Web export support matrix and browser constraints.
+13. Networking/multiplayer scope — после desktop 2D vertical slice.
+14. Navigation, terrain, particles, UI, shader graph and advanced rendering milestones.
+15. Localization, accessibility and documentation language policy.
+16. Backup retention and crash recovery policy.
+17. Product license, distribution model and third-party contribution policy.
+
+Решения по пунктам 1–10 должны быть представлены в соответствующих спецификациях до реализации зависимых модулей. Для остальных допускается поэтапное закрытие до соответствующего milestone.
+
+---
+
+## 29. История изменений
+
+### 1.2 — 2026-12-21
+- Переведены ранее согласованные решения в единую архитектурную baseline.
+- Зафиксирована стратегия 2D-first vertical slice.
+- Уточнены процессы Editor/Engine Host/Plugin Host.
+- Зафиксированы C ABI, IPC, команды и транзакции.
+- Уточнены базовые решения по renderer, physics, audio, formats, AI, Project Intelligence и testing.
+- Добавлены performance targets как проверяемые ориентиры.
+- Разделены подтверждённые upstream сведения, проектные решения и вопросы, требующие прототипа.
