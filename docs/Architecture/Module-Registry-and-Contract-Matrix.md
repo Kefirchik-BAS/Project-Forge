@@ -36,7 +36,7 @@
 | forge.project.intelligence | Project Intelligence | Code/graph/project analysis, diagnostics and transactional fixes | Project Intelligence Specification | Tools, Commands, Transactions, SDK |
 | forge.ai | AI Studio | Providers, routing, agents, context and permission-controlled tools | AI Agent Protocol | Project Intelligence, Tools, IPC, SDK |
 | forge.plugin.host | Plugin Host | Isolated plugin lifecycle, permissions, package validation and IPC | Plugin SDK Specification | IPC, Security, SDK |
-| forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Resources, Scripting, Serialization |
+| forge.build | Build System | Build graph, profiles, packaging, reproducibility and artifacts | Build Specification | Core, Platform.Host, Resources, Scripting, Serialization |
 | forge.serialization | Serialization | Versioned encodings, schema validation, migration, atomic persistence and recovery | Serialization and Migration Specification | Core, Platform.Contracts |
 
 ## 3. Dependency direction
@@ -67,6 +67,7 @@ Baseline cross-process dependencies:
 - AI Studio → Project Intelligence: IPC.
 - Asset Pipeline worker → Resource Manager: IPC.
 - Build Worker → Resource Manager and Scripting Build API: IPC.
+- Build Worker → Platform.Host process/filesystem services: in-process, with a restricted host capability; it may execute only declared toolchain binaries.
 
 Platform.Host is a reusable platform-provider library that may be loaded by Engine Host or an approved worker process; Platform.Contracts remains dependency-free.
 
