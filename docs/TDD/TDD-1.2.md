@@ -1168,6 +1168,12 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.42 — semantic and migration validation contracts
+- Added Semantic Validation Catalog with nine stable rule IDs, five existing semantic fixture mappings and explicit missing-coverage requirements (AUD-069).
+- Added Migration Test Matrix with 17 migration scenario classes; no historical schema versions or executable migrations are invented (AUD-067).
+- Corrected IPC schema validation status, documentation history ordering and Testing Specification section numbering (AUD-068/AUD-070).
+- These additions are documentation contracts; maintained semantic validator, migration execution and CI remain pending.
+
 ### 1.2.41 — IPC schema and owner-decision status reconciliation
 - IPC Message Catalog and Protocol Specification now reflect authoritative schema-stage validation (AUD-064); semantic validation, protocol freeze, OS peer-authentication proof and runtime tests remain open.
 - Reconciled ADR-0012 and Engine Host passport status; OD-008 is approved and OD-001/OD-002 remain deferred owner decisions.
