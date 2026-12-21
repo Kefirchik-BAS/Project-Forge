@@ -16,7 +16,7 @@
 | Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
 | Data formats | Draft + schemas | Четыре Data Format JSON Schema опубликованы; дополнительно опубликованы IPC и module-registry schemas; authoritative validation не запускалась |
 | Native ABI / IPC | Draft + schemas | Контракты описаны; implementation tests ещё нет |
-| Security | Draft | Модель угроз и политики описаны, platform sandbox не подтверждён |
+| Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
 | Build/dependencies | Draft inventory | Кандидаты записаны; точные lock versions/hashes не зафиксированы |
 | UX | Draft | Режимы и рабочие процессы описаны |
 | Testing strategy | Draft | Тестовые уровни и gates описаны; CI ещё не создан, latest GitHub push has no workflow runs/status checks |
@@ -257,3 +257,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Added `ipc-command-results.schema.json` with 31 command-specific final-result definitions and mapped every baseline IPC command in the catalog.
 - Defined how asynchronous operations retain the originating command ID for terminal-result validation; accepted responses remain distinct from final results.
 - Audit AUD-049 recorded. This is static documentation/schema inventory work only; authoritative JSON Schema validation, new result fixtures, IPC runtime checks and protocol freeze remain pending.
+
+
+### 2026-12-21 — DOC-07 (platform sandbox requirements)
+- Added Platform Sandbox Matrix with Windows 11 first-target requirements, Linux/macOS future evaluation, effective security profile, failure behavior and release gates.
+- Linked the matrix from Security and Plugin SDK specifications.
+- Audit AUD-051 recorded. This is a design/requirements deliverable only; no sandbox implementation or OS-level verification is claimed.
