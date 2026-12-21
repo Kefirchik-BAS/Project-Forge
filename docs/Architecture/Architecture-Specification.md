@@ -38,7 +38,7 @@
 Запускает один плагин либо небольшую группу плагинов с одинаковым уровнем доверия. В первом релизе предпочтителен отдельный процесс на плагин для уменьшения blast radius.
 
 ### 2.4 Forge Build Worker
-Выполняет импорт/компиляцию/упаковку. Может запускаться как дочерний процесс с отдельными логами и cancellation. Сборка не должна зависеть от открытого окна редактора.
+Выполняет импорт/компиляцию/упаковку. Может запускаться как дочерний процесс с отдельными логами и cancellation. Использует Platform.Host IProcessService для запуска только объявленных toolchain executables; shell и произвольный запуск процессов запрещены. Сборка не должна зависеть от открытого окна редактора.
 
 ### 2.5 AI Provider Worker
 Изолирует внешние API, локальные model servers и обработку секретов. Editor передаёт ему только разрешённый контекст.
@@ -59,7 +59,7 @@
 - Intelligence: analyzers, diagnostics, planners, quick fixes.
 - AI: providers, router, context, agents, tools, policy.
 - Plugins: manifests, host, SDK, package manager.
-- Build: toolchain, profiles, packaging, export.
+- Build: toolchain, profiles, packaging, export; Build Worker depends on Platform.Host for scoped process execution and filesystem operations.
 
 ## 4. Зависимости модулей
 
