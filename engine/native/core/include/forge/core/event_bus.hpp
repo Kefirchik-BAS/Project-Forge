@@ -145,11 +145,11 @@ public:
     /// Prevents accidental copy assignment of a bus with mutable dispatch state.
     EventBus& operator=(const EventBus&) = delete;
 
-    /// Allows moving the unique event bus handle while keeping existing subscription tokens valid.
-    EventBus(EventBus&&) noexcept = default;
+    /// Prevents a moved-from bus from exposing an invalid dispatch state.
+    EventBus(EventBus&&) = delete;
 
-    /// Allows moving the unique event bus handle while keeping existing subscription tokens valid.
-    EventBus& operator=(EventBus&&) noexcept = default;
+    /// Prevents move assignment from invalidating the destination's active subscriptions.
+    EventBus& operator=(EventBus&&) = delete;
 
     /// Registers a typed callback and returns a move-only token that controls its lifetime.
     template <typename TEvent>
@@ -161,7 +161,8 @@ public:
             EventTraits<TEvent>::version;
         }, "Every event type must specialize EventTraits with type_name and version.");
 
-        if (!callback || EventTraits<TEvent>::type_name.empty() || EventTraits<TEvent>::version == 0) {
+        const std::string_view event_name = EventTraits<TEvent>::type_name;
+        if (!callback || event_name.empty() || EventTraits<TEvent>::version == 0) {
             return Result<Subscription>::failure(
                 Error{ErrorCode::InvalidArgument, "core.events",
                       "Event subscription requires a callback, stable type name and non-zero version."});
@@ -172,7 +173,7 @@ public:
         const std::uint64_t id = state_->next_subscription_id++;
         state_->subscribers[event_type].push_back(Subscriber{
             id,
-            std::string(EventTraits<TEvent>::type_name),
+            std::string(event_name),
             EventTraits<TEvent>::version,
             critical,
             [handler = std::move(callback)](const void* event) {
