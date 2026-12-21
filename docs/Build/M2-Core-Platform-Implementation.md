@@ -52,4 +52,14 @@ The first M2 slice implements and tests:
 
 ## 6. Verification record
 
-Verification is recorded after the first M2 CI run. A compile or file commit alone is not evidence that a module works.
+**Windows CI — PASS (run #210, 21 December 2026)**
+
+- Source commit: `37621a309e4936e049e8135c6e780d9d88bf7f0c`.
+- Native configure/build: passed with MSVC 2022 x64 and C++20 warnings-as-errors.
+- CTest: 3/3 passed — existing native build smoke, Core unit suite, Platform clock unit test.
+- Core tests cover Result success/failure, UUID canonical parse/format and malformed input, lifecycle startup/shutdown ordering, rollback after failed initialization, bounded logger retention and dropped-record accounting.
+- Platform test verifies non-decreasing monotonic clock readings.
+- Existing schema/semantic validation and managed .NET build/self-test also passed; build manifest and artifact hashes were verified.
+- CI artifact: [project-forge-m1-build-210.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50875759568/artifacts/17470412956); ZIP SHA-256: `f18d69c04a758b0885831d00f9c69ca518ef66aadad35ee11bb6a1310252eb40`.
+
+**Not verified:** local Windows 11 build on the owner's machine, non-Windows platform builds, production Engine Host integration, C ABI exports, GPU/runtime behavior, and unimplemented Core services (jobs, event bus, memory allocator suite and transactions).
