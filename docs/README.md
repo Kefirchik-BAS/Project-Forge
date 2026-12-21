@@ -24,7 +24,7 @@
 | Platform Specification | Draft 1.0 | OS abstraction, filesystem, window/surface and capabilities |
 | Resource Management Specification | Draft 1.0 | Resource identity, handles, async loading, streaming and cache |
 | Animation Specification | Draft 1.0 | Sprite/skeletal animation, state machines, blending and events |
-| Serialization and Migration Specification | Draft 1.0 | Schema validation, migration, atomic save and recovery |
+| Serialization and Migration Specification | Draft 1.0 | Schema validation, migration, atomic save and recovery |\n| Migration Test Matrix | Draft 0.1 | Migration fixture scenarios, rollback, recovery and release acceptance |
 | Managed Runtime Specification | Draft 1.0 | .NET hosting, C# SDK, загрузка сборок, отладка |
 | Managed Game SDK Specification | Draft 0.2 | Entity/Behaviour primary API, advanced ECS API and lifecycle contracts |
 | Renderer Specification | Draft 1.0 | bgfx backend, render graph, ресурсы, шейдеры |
