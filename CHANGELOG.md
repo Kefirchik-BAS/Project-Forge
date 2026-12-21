@@ -27,6 +27,7 @@
 - Visual Logic Graph schema уточнена для функций, событий и exposed parameters; JSON Schema validation policy теперь требует offline refs, format assertion and semantic fixtures.
 - Добавлен machine-readable fixture set из 19 schema/semantic validation cases; выполнение validator остаётся открытым.
 - Module Registry schema tightened for canonical module IDs and SemVer; specification paths are constrained by semantic safe-path validation.
+- Added AI Tool Catalog and separate Execute tier for build/test; Build Worker process launches now require host-issued toolchain or hash-bound job-artifact grants.
 
 ### Validation performed
 - Все JSON файлы репозитория разобраны как корректный JSON.
