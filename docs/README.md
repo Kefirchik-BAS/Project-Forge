@@ -53,7 +53,7 @@
 | Platform Sandbox Matrix | Draft | Platform-specific sandbox requirements and release gates; not yet implemented |
 | Build Specification | Draft 1.0 | Компиляторы, профили сборки, упаковка и релизы |
 | M1 Build Infrastructure Log | CI verified / owner-machine check pending | Windows x64 native/managed bootstrap, validation tooling, artifact manifests and build checks |
-| M2 Core and Platform Log | In progress / first slice CI verified | Initial native Core services, Platform.Contracts and Platform.Host clock service |
+| M2 Core and Platform Log | In progress / first slice CI verified | Native Core primitives, bounded logger, lifecycle manager, typed Event Bus, Platform.Contracts and Platform.Host clock service |
 | Build Manifest Schema | Draft 1.0 / CI-enforced | Machine-readable build manifest with artifact identity, sizes and hashes |
 | Dependency Inventory | Initial | Кандидаты зависимостей, лицензии, происхождение и lock policy |
 | Owner Decisions Register | Open | Только продуктовые решения, требующие владельца проекта |
