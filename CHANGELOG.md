@@ -156,3 +156,9 @@
 ### DOC-17 — OD-008 status reconciliation
 - Synchronized owner decision register with the latest Managed Game SDK/ECS contracts; the product direction remains approved, while exact signatures and validation remain Draft.
 - Audit AUD-059 recorded; no new owner decision was made.
+
+
+### DOC-18 — final schema and IPC mapping recheck
+- Confirmed 10 schemas, 10 unique IDs, 101 resolvable references, 152 unique fixture IDs and no missing fixture/schema references.
+- Confirmed all 22 module IDs and all 21 unique specification paths are present.
+- Confirmed 31 IPC commands each have an argument and final-result schema mapping (62 mappings total); audit AUD-060/AUD-061 recorded. Authoritative validator and runtime checks remain pending.
