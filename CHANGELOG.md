@@ -216,3 +216,7 @@
 ### DOC-30 — module API freeze sequencing
 - Clarified that exact source-level signatures, generated headers and contract tests are post-authorization implementation gates, not pre-code documentation prerequisites.
 - Aligned active audit follow-up with TDD section 29 and Module API Contract Matrix. Audit AUD-073 recorded.
+
+### DOC-31 — duplicate heading scan
+- Scanned all 47 docs Markdown files for repeated exact headings within each file; zero duplicates found.
+- Audit AUD-074 recorded.
