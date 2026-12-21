@@ -121,6 +121,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 Открыты в Owner Decisions Register:
 - OD-001: лицензия исходного кода.
 - OD-002: коммерческая модель.
+- OD-008: основной UX/API стиль C# Game SDK (Entity/Behaviour facade или direct ECS-first); рекомендация — facade с advanced ECS API.
 
 Остальные вопросы пока зафиксированы как baseline или рекомендация и не требуют прерывать текущую документационную работу.
 
@@ -136,6 +137,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03
+- Добавлена Draft 0.1 Managed Game SDK Specification; выявлен owner-facing выбор основного C# API style, OD-008 создан с рекомендацией Entity/Behaviour facade + advanced ECS API.
 - Создана `Module-API-Contract-Matrix.md`: 21 модуль, logical public surface, primary operations and ownership; exact signatures намеренно не объявлены frozen.
 - Cross-check обнаружил дублирующую ссылку на module registry и ошибочную классификацию `module-registry.schema.json` как DataFormats schema; docs index исправлен.
 - Повторно просмотрены module registry, contract matrix, Plugin SDK, AI Agent Protocol, Project Intelligence, Build, IPC и Native ABI: process boundaries и внешние контракты сопоставлены; на тот момент в проверенных участках несогласованности не обнаружены.
