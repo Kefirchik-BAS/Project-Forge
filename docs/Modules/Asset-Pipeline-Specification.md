@@ -155,3 +155,10 @@ Importer lifecycle: Discovered → Validated → Initialized → Processing → 
 Import work is asynchronous and bounded by CPU, RAM, disk and GPU budgets. Large textures/audio/meshes use streaming or chunked processing. Parallel import concurrency is configurable and memory-aware. Track import throughput, peak memory, cache hits, conversion time and failed assets.
 
 Acceptance extension: cancellation, interrupted import recovery, duplicate import suppression and memory pressure tests.
+
+
+## 13. Worker process boundary and IPC
+
+Asset Pipeline executes in Forge Asset Worker, outside Editor and Engine Host. Worker inputs are either scoped project-root reads through Platform.Host or session-scoped transfer IDs issued by the transfer broker. A peer-supplied filesystem path is never accepted as authority. Import outputs are staged through the broker and registered with Resource Manager through the versioned IPC contract. Worker crashes, timeouts and cancellation are isolated from Editor/Engine Host; incomplete outputs are discarded and the previous valid imported asset remains available.
+
+Acceptance extension: reject traversal and unauthorized paths, reject cross-session transfer IDs, verify output hash/size, terminate a hung importer, clean staging after TTL and preserve the previous valid asset after worker failure.
