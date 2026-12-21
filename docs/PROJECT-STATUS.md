@@ -128,7 +128,6 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 | Priority | Blocker | Current state / release condition |
 |---|---|---|
-
 | P0 | DOC-04 maintained semantic and migration validation | Schema-stage validation is complete. A maintained semantic validator/CI integration and executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release. Semantic-Validation-Catalog.md defines nine semantic rule IDs; Migration-Test-Matrix.md defines 17 migration scenario classes without inventing legacy versions. |
 | P0 | DOC-05 exact API contract freeze | Logical public surfaces are documented; exact per-module signatures, generated headers and contract tests are frozen/validated after implementation authorization and before stable packages. |
 | P0 | DOC-06 owner approval | The complete documentation package must be reviewed and explicitly approved; implementation is prohibited before separate authorization. |
