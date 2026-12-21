@@ -50,6 +50,8 @@
 
 Process separation is mandatory for third-party plugins. OS sandboxing is applied where available. If sandboxing is unavailable, product must disclose the reduced isolation level and ask for trust confirmation. Do not claim process isolation alone is a complete sandbox.
 
+Platform-specific enforcement requirements and release gates are defined in [Platform Sandbox Matrix](Platform-Sandbox-Matrix.md). Windows 11 is the first implementation target. The matrix is a Draft requirements document, not evidence that any OS sandbox is currently implemented or verified.
+
 ## 6. Archive/import safety
 
 - block path traversal and absolute paths;
