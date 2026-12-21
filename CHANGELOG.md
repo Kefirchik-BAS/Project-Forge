@@ -261,3 +261,10 @@
 - Hash-locked CI validation packages and recorded PyPI provenance/license/hash review.
 - Windows CI passed: 10 schemas, 101 offline references, 156 fixtures (95 schema-pass, 52 schema-fail, 9 semantic-negative), 22 modules, 4 unit tests, native C++20 build/CTest and managed .NET 10 build/self-test.
 - Independently verified the uploaded artifact ZIP and both per-file SHA-256 hashes. The build remains infrastructure-only; engine runtime implementation is not claimed.
+
+
+### M1 verification — Windows CI run #82
+- Added a machine-readable third-party dependency manifest and strict schema; SEM-DEP-001 validates canonical IDs, duplicate IDs, resolved dependencies, cycles, HTTPS origins and safe license/patch paths. The current engine/runtime manifest remains intentionally empty.
+- Expanded the maintained validator to 11 Draft 2020-12 schemas, 102 offline references and 161 fixtures (96 schema-pass, 53 schema-fail, 12 semantic-negative) across ten semantic rule IDs.
+- Six dependency-free semantic/dependency validator unit tests passed; the 22-module registry and empty dependency manifest passed.
+- Windows CI run #82 passed native C++20 build/CTest and managed .NET 10 build/self-test. Artifact ZIP and both per-file SHA-256 hashes were independently verified.
