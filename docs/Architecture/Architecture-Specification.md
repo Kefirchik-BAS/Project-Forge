@@ -64,10 +64,12 @@
 ## 4. Зависимости модулей
 
 Правило направленности:
-- Core не зависит от Renderer, Physics, Editor, AI или Plugins.
-- ECS зависит от Core и Serialization abstractions.
-- Renderer/Physics/Audio зависят от Core и Platform, но не друг от друга.
-- Scene/Resources используют Core/ECS abstractions.
+- Core зависит только от Core abstractions и Platform.Contracts; он не зависит от Platform.Host, Renderer, Physics, Editor, AI или Plugins.
+- Platform.Host реализует Platform.Contracts и зависит от Core diagnostics/jobs plus OS APIs; Platform.Contracts не зависит от Core.
+- ECS зависит от Core и Serialization contracts.
+- Renderer/Physics/Audio зависят от Core и Platform.Contracts, но не друг от друга.
+- Scene/Resources используют Core/ECS/Serialization contracts.
+- Asset Pipeline использует Resource Management для регистрации импортированных outputs; Resource Management не зависит от Asset Pipeline.
 - Managed SDK обращается к Native API bridge, но не к backend library.
 - Editor общается с Engine Host через IPC и project services.
 - AI и Project Intelligence вызывают операции только через command/tool interfaces.
