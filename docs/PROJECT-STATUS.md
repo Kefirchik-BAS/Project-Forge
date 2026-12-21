@@ -67,6 +67,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Добавить Platform.Host IProcessService в Build Worker dependency graph и описать ограниченный запуск toolchain binaries.
 - [x] Согласовать Native ABI buffer token, buffer pointer lifetime, diagnostics-after-shutdown semantics и canonical function names между ABI, Native Core и TDD.
 - [x] Уточнить Native ABI UUID representation, component input byte length, SaveScene path restrictions and world update/step semantics.
+- [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
@@ -125,6 +126,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued)
+- Process topology audit выявил отсутствующий Asset Worker в process list и недоопределённую host-side AI tool authority; добавлены Asset Worker, AI Worker → Project Intelligence/Tool Broker и Engine Host ↔ Plugin Host IPC paths, синхронизированы TDD/Architecture/IPC/Security/module specs.
 - Native ABI contract дополнен 16-byte ForgeUuid (RFC 9562/network order), explicit component payload length, project-relative SaveScene path validation и раздельной семантикой frame update/single fixed step.
 - Native ABI audit обнаружил отсутствие buffer_token в ForgeBuffer при наличии Forge_ReleaseBuffer; добавлен токен и описан lifetime pointer до release/shutdown.
 - Согласованы thread-local diagnostics functions после shutdown и canonical ABI names между Native ABI, Native Core и TDD.
