@@ -45,6 +45,18 @@
 
 **Рекомендация:** не вводить обязательный аккаунт или удалённый каталог для установки локальных пакетов.
 
+## OD-008 — Primary C# Game SDK interaction style
+
+**Вопрос:** какой стиль должен быть основным пользовательским API для игровых C# скриптов?
+
+**Варианты:**
+- Entity/Behaviour facade: простые Entity handles, GameBehaviour lifecycle и typed component access; advanced ECS queries доступны отдельно.
+- Direct ECS-first: пользователи напрямую работают с World/Entity/Component/System и должны понимать ECS с самого начала.
+
+**Рекомендация:** Entity/Behaviour facade как основной beginner-friendly путь, при этом ECS остаётся внутренней архитектурой и доступен через advanced typed API. Это не меняет Native Core/ECS storage.
+
+**Статус:** Pending owner decision. Не замораживать публичные C# signatures до выбора.
+
 ## OD-007 — Asset and template licensing
 
 **Текущий baseline:** каждый bundled asset/template/plugin имеет явную license/provenance record; отсутствие подтверждённых прав блокирует включение в официальный пакет.
@@ -56,5 +68,6 @@
 - OD-001 — до первого публичного релиза или внешнего вклада.
 - OD-002 — до объявления продукта/публикации коммерческих условий.
 - OD-003 — перед release candidate каждой платформы.
+- OD-008 — до заморозки публичного C# Game SDK API и первых стабильных script examples.
 - OD-004 — перед публикацией пользовательского руководства.
 - OD-005–OD-007 — проверять при подготовке installer, plugin library и bundled content.
