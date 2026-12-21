@@ -107,6 +107,7 @@
 
 
 
+| AUD-041 | IPC command namespace не имел единой таблицы владельцев, policy tiers/capabilities, idempotency и timeout defaults | Исправлено: добавлена registration matrix для 31 command; schema-level arguments/results and platform enforcement tests remain pending |
 | AUD-040 | IPC message taxonomy had no machine-readable common payload definitions or fixtures for operation/transfer variants | Исправлено: added `ipc-message-payloads.schema.json` with 19 `$defs` and 31 new fixtures; lightweight subset/semantic checks matched all 51 fixture expectations (46 structural, 5 semantic) and the full 22-module registry instance with 0 mismatches. Full Draft 2020-12 engine validation remains pending |
 | AUD-039 | Новая ошибка `unsupported_message` была добавлена в IPC error schema, но не имела положительного fixture | Исправлено: добавлен `ipc-error.valid.unsupported-message`; fixture set расширен до 51 cases (32 positive, 14 structural-negative, 5 semantic-negative) |
 | AUD-038 | IPC Protocol Specification перечисляла прежние generic message names, а sender_id не имел однозначной связи с process role/instance | Исправлено: создан IPC Message Catalog, canonical session/operation names согласованы; sender principal задан как `process_role:process_instance_uuid` и сверяется с trusted launch descriptor |
