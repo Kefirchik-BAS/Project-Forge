@@ -1,0 +1,132 @@
+# Managed Runtime Specification
+
+**Статус:** Draft 1.0  
+**Основа:** TDD 1.2, ADR-0003, ADR-0008, ADR-0010.
+
+## 1. Назначение
+
+Managed Runtime обеспечивает C# SDK, загрузку игровых сборок, вызовы Native API, обработку исключений и lifecycle игровых скриптов. Редактор и игровой runtime используют .NET, но игровые сборки не получают доступ к внутренним объектам Native Core.
+
+## 2. Технологическая линия
+
+- .NET 10 LTS;
+- C# 14;
+- официальный native hosting API .NET (hostfxr/nethost);
+- Avalonia 12 для Editor UI;
+- точные SDK/runtime patch версии фиксируются в global.json и runtime manifest перед реализацией.
+
+Сборка должна проверять наличие ожидаемого runtime либо включать self-contained runtime для релизного приложения согласно размеру и лицензированию.
+
+## 3. Hosting
+
+Engine Host — native executable. При запуске:
+1. Проверяет runtime manifest проекта.
+2. Находит совместимый .NET runtime.
+3. Инициализирует hostfxr.
+4. Загружает Forge.ManagedRuntime bootstrap assembly.
+5. Передаёт только versioned ABI bridge и opaque engine handles.
+6. Получает handshake с версиями SDK и runtime.
+
+Если runtime отсутствует или несовместим, Engine Host возвращает понятную диагностику с инструкцией восстановления.
+
+## 4. Native/Managed boundary
+
+- Только C ABI.
+- Не передавать C++ object pointers в C#.
+- Не передавать GC object references в Native Core.
+- Managed objects представлены безопасными handles.
+- Callback registration имеет token и явное unregister.
+- Native callbacks не удерживают managed delegates без GCHandle/lifetime contract.
+- Все буферы имеют длину и encoding.
+- Исключения перехватываются до возврата в Native.
+
+## 5. Game assemblies
+
+Каждый игровой проект содержит:
+- project manifest;
+- C# source;
+- SDK reference;
+- build configuration;
+- generated assembly metadata.
+
+Assembly имеет manifest с:
+- target framework;
+- SDK version;
+- assembly version;
+- content hash;
+- dependencies;
+- capability declarations.
+
+Загрузка выполняется только после проверки совместимости и успешной сборки.
+
+## 6. Script lifecycle
+
+Базовые callbacks:
+- OnCreate;
+- OnEnable;
+- OnStart;
+- OnUpdate;
+- OnFixedUpdate;
+- OnDisable;
+- OnDestroy.
+
+Точный порядок, поведение при disable/enable и ошибки callback должны быть одинаковы в Editor Preview и standalone runtime.
+
+Скрипты не должны создавать скрытые глобальные зависимости от порядка загрузки. Entity references проверяются на validity перед использованием.
+
+## 7. Exceptions and diagnostics
+
+- Исключения перехватываются на границе callback.
+- Диагностика содержит assembly, type, method, entity UUID, stack trace и correlation ID.
+- Повторяющиеся исключения могут приводить к отключению конкретного script instance, но не всего Engine Host.
+- Native access violation не может быть безопасно перехвачена managed runtime; такие ошибки считаются критическими и требуют crash diagnostics.
+
+## 8. Hot Reload strategy
+
+Hot Reload не является обязательным условием первого vertical slice.
+
+Порядок исследования:
+1. Проверить возможности .NET Hot Reload для используемого hosting scenario.
+2. Проверить обновление методов без изменения layout/types.
+3. Определить поведение при изменении полей, базовых классов и ссылок.
+4. Разработать safe reload с сохранением сериализуемого script state.
+5. Если безопасный reload невозможен, использовать controlled assembly reload/restart с сохранением сцены.
+
+Нельзя обещать бесшовную перезагрузку до тестов на реальном Engine Host.
+
+## 9. Debugging
+
+Цель: интеграция с .NET debugger через поддерживаемый debug adapter. Минимальный набор:
+- breakpoints;
+- step in/over/out;
+- locals/watch;
+- call stack;
+- exception break;
+- attach/detach к Editor Preview и standalone game.
+
+Это отдельный milestone после базового C# runtime.
+
+## 10. Public SDK principles
+
+- Простые API для новичка.
+- Стабильные и типизированные контракты.
+- Backend-neutral types.
+- XML documentation и примеры.
+- Сохранение binary/source compatibility в рамках SDK major.
+- API analyzer предупреждает об устаревших и опасных вызовах.
+
+Начальные интерфейсы: IEngine, IWorld, IEntity, IComponent, IScene, IAsset, IInput, IPhysicsWorld, IAnimationController, IAudioService.
+
+## 11. Security
+
+Игровой C# код является пользовательским исполняемым кодом. Он не должен запускаться с повышенными правами. Права на файловую систему, сеть и процессы должны быть явными возможностями проекта/runtime policy. Для стороннего непроверенного кода требуется предупреждение и режим ограничений.
+
+## 12. Acceptance tests
+
+- Engine Host поднимает .NET runtime и проходит handshake.
+- Managed assembly загружается и вызывает lifecycle callbacks.
+- Ошибка скрипта отображается в Editor с entity и stack trace.
+- Невалидный handle не приводит к crash.
+- Несовместимая версия SDK отклоняется с понятной ошибкой.
+- Shutdown корректно выгружает runtime.
+- Hot Reload остаётся отдельной проверкой и не блокирует первый релиз.
