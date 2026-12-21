@@ -4,7 +4,7 @@
 
 Главная цель проекта — предоставить единое, понятное рабочее пространство, в котором начинающий пользователь сможет создавать игры визуальными инструментами и с помощью ИИ, а опытный разработчик получит доступ к C# и расширяемой архитектуре.
 
-> **Текущий статус:** документационная база TDD 1.2 утверждена; реализация M1 начата. Созданы и проверены инфраструктура сборки, Windows CI, offline schema/semantic/dependency validator, third-party manifest and smoke probes. Игровые функции и runtime ещё не реализованы.
+> **Текущий статус:** документационная база TDD 1.2 утверждена; реализация M1 начата. Созданы и проверены инфраструктура сборки, Windows CI run #165, offline schema/semantic/dependency validator, проверка build manifest и SHA-256 артефактов, third-party manifest and smoke probes. Игровые функции и runtime ещё не реализованы.
 
 ## Принципы проекта
 
@@ -21,7 +21,9 @@
 ## Разработка и сборка
 
 - [Журнал M1 — инфраструктура сборки](docs/Build/M1-Build-Infrastructure-Implementation.md)
-- [Автоматический schema/semantic validator](tools/validation/validate_schemas.py)
+- [Схема build manifest](docs/Build/schemas/build-manifest.schema.json)
+- [Проверка build manifest и SHA-256 артефактов](scripts/verify-build-manifest.ps1)
+- [Автоматический schema/semantic/dependency validator](tools/validation/validate_schemas.py)
 - [Проверка происхождения и hash lock CI-инструментов](docs/Build/Validation-Toolchain-Provenance.md)
 - [Реестр сторонних зависимостей](third_party/manifest.json)
 - [Правила допуска сторонних компонентов](third_party/README.md)
