@@ -265,3 +265,7 @@ The active IPC Message Catalog and IPC Protocol Specification still described au
 ### AUD-069 — semantic validation contract coverage
 
 Added `docs/Testing/Semantic-Validation-Catalog.md` with nine stable semantic rule IDs covering IPC uint64 range, graph entry/variable references, module ID uniqueness, dependency existence, process-role/mode compatibility, safe specification paths, dependency DAG and stable identity/reference behavior. Mapped all five existing semantic-negative fixtures to their schema-pass/semantic-fail expectations, and explicitly identified uncovered rules requiring additional fixtures. Defined deterministic execution order, read-only failure behavior, bounded parsing, diagnostics and required boundary tests. This is a documentation contract only; no maintained validator or semantic test execution is claimed.
+
+### AUD-070 — TDD history and testing section structure
+
+The TDD change history contained two misplaced duplicate version labels (1.2.21 and 1.2.22) ahead of later 1.2.38–1.2.40 entries. Removed the duplicate summary blocks, merged the original SDK proposal context into the approved SDK-direction entry, and restored descending history order. Also corrected duplicate section numbering in the Testing Specification after adding the semantic validation contract. No technical behavior or approval state changed.
