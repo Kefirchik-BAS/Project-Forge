@@ -20,6 +20,8 @@
 
 - Зависимости направлены от верхнего уровня к нижнему через явные контракты.
 - Core не зависит от Renderer, Physics, Editor, AI или игровых жанров.
+- Core зависит только от Platform.Contracts; он не зависит от OS-specific Platform.Host implementation.
+- Platform.Host реализует Platform.Contracts и может зависеть от Core diagnostics/jobs; contracts package остаётся dependency-free.
 - Runtime не зависит от Editor UI.
 - Editor использует Engine Host только через опубликованный IPC/API contract.
 - AI и Project Intelligence используют разрешённые Tools/Commands, а не изменяют внутренние структуры модулей напрямую.
