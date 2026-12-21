@@ -377,3 +377,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-28 (validation contract index synchronization)
 - Added TDD 1.2.42 history entry and verified supporting-document references and section/history numbering.
 - Audit AUD-071 recorded; semantic validator, migration execution and CI remain pending.
+
+### 2026-12-21 — DOC-29 (repository documentation link integrity)
+- Scanned all 47 docs Markdown files plus root README and CHANGELOG; all relative Markdown file links resolve in the current repository tree.
+- Result: 49 documents scanned, zero broken relative links. External URLs and anchors were not network-verified. Audit AUD-072 recorded.
