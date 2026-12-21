@@ -1,0 +1,295 @@
+# Native ABI Function Catalog
+
+**Версия:** Draft 0.1.0  
+**Статус:** Proposed contract — requires cross-document review before ABI freeze  
+**Связанные документы:** Native ABI Specification, Native Core Specification, Engine Host Specification, Managed Runtime Specification, TDD 1.2.
+
+## 1. ABI conventions
+
+- ABI major/minor baseline: 1.0.
+- Calling convention: C ABI, `cdecl` on Windows and platform C calling convention elsewhere.
+- All exported functions use `FORGE_API` and `FORGE_CALL`; declarations are inside an `extern "C"` guard when compiled as C++.
+- Every function returns `ForgeResult`; no exception crosses the boundary.
+- Every pointer parameter is either required or explicitly nullable; borrowed input memory remains valid only for the duration of the call unless a function states otherwise.
+- Every output parameter is written only on success, except documented size-query/error outputs.
+- Structs begin with `struct_size`; unknown trailing fields are ignored only when the negotiated ABI minor permits it.
+- UTF-8 strings use explicit byte lengths. Input paths reject embedded NUL, absolute/device/UNC paths and traversal outside the authorized project root.
+- Handles are opaque 64-bit values. Callers must not construct, inspect or persist them.
+- Thread affinity and concurrency safety are documented independently.
+
+## 2. Stable primitive types and constants
+
+```c
+typedef uint32_t ForgeResult;
+typedef uint64_t ForgeEngineHandle;
+typedef uint64_t ForgeWorldHandle;
+typedef uint64_t ForgeEntityHandle;
+typedef uint64_t ForgeOperationId;
+typedef uint64_t ForgeComponentTypeId;
+typedef uint64_t ForgeBufferToken;
+
+#define FORGE_OK                    ((ForgeResult)0)
+#define FORGE_INVALID_ARGUMENT      ((ForgeResult)1)
+#define FORGE_INVALID_STATE         ((ForgeResult)2)
+#define FORGE_UNSUPPORTED_VERSION  ((ForgeResult)3)
+#define FORGE_INVALID_HANDLE        ((ForgeResult)4)
+#define FORGE_NOT_FOUND             ((ForgeResult)5)
+#define FORGE_BUFFER_TOO_SMALL      ((ForgeResult)6)
+#define FORGE_PERMISSION_DENIED     ((ForgeResult)7)
+#define FORGE_TIMEOUT               ((ForgeResult)8)
+#define FORGE_CANCELLED             ((ForgeResult)9)
+#define FORGE_OUT_OF_MEMORY         ((ForgeResult)10)
+#define FORGE_IO_ERROR              ((ForgeResult)11)
+#define FORGE_BACKEND_ERROR         ((ForgeResult)12)
+#define FORGE_RESOURCE_EXHAUSTED    ((ForgeResult)13)
+#define FORGE_CONFLICT              ((ForgeResult)14)
+#define FORGE_INTERNAL_ERROR        ((ForgeResult)15)
+```
+
+Numeric values are permanent and never reused. Additional codes are appended; meanings are never changed. Human-readable messages are diagnostic text, not machine contracts.
+
+## 3. Struct layouts
+
+```c
+typedef struct ForgeUuid {
+    uint8_t bytes[16];
+} ForgeUuid;
+
+typedef struct ForgeApiVersion {
+    uint32_t struct_size;
+    uint32_t abi_major;
+    uint32_t abi_minor;
+    uint32_t engine_major;
+    uint32_t engine_minor;
+    uint32_t engine_patch;
+} ForgeApiVersion;
+
+typedef struct ForgeHostConfig {
+    uint32_t struct_size;
+    uint32_t flags;
+    const char* project_root_utf8;
+    uint32_t project_root_length;
+    const char* diagnostics_path_utf8;
+    uint32_t diagnostics_path_length;
+} ForgeHostConfig;
+
+typedef struct ForgeWorldConfig {
+    uint32_t struct_size;
+    uint32_t world_kind;          /* 1 = 2D, 2 = 3D */
+    double fixed_delta_seconds;   /* finite, > 0 */
+    uint32_t max_substeps;        /* bounded, > 0 */
+    double time_scale;            /* finite, >= 0 */
+    uint32_t flags;               /* must be 0 in ABI 1.0 */
+} ForgeWorldConfig;
+
+typedef struct ForgeUpdateResult {
+    uint32_t struct_size;
+    uint32_t steps_executed;
+    uint8_t backlog_clamped;
+    uint8_t reserved[3];
+    double interpolation_alpha;   /* [0, 1] */
+} ForgeUpdateResult;
+
+typedef struct ForgeOperationInfo {
+    uint32_t struct_size;
+    uint32_t state;               /* 1 queued, 2 running, 3 succeeded, 4 failed, 5 cancelled */
+    ForgeResult result;
+    uint8_t cancellable;
+    uint8_t reserved[3];
+    float progress;               /* [0, 1], advisory */
+    ForgeUuid diagnostic_id;
+} ForgeOperationInfo;
+
+typedef struct ForgeBuffer {
+    uint32_t struct_size;
+    const uint8_t* data;
+    uint64_t size;
+    ForgeBufferToken buffer_token;
+} ForgeBuffer;
+```
+
+UUID byte order is RFC 9562/network byte order. JSON form is the canonical hyphenated UUID string. `ForgeWorldConfig.world_kind` is 1 for 2D and 2 for 3D; 2.5D projects use a 3D world with the project's declared camera/plane convention. Unknown nonzero flags are rejected in ABI 1.0.
+
+## 4. Exported function declarations
+
+```c
+ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_version);
+
+ForgeResult FORGE_CALL Forge_GetLastError(
+    char* buffer_utf8,
+    uint64_t capacity_bytes,
+    uint64_t* out_required_bytes);
+
+ForgeResult FORGE_CALL Forge_GetDiagnosticId(ForgeUuid* out_diagnostic_id);
+
+ForgeResult FORGE_CALL Forge_Initialize(
+    const ForgeHostConfig* config,
+    ForgeEngineHandle* out_engine);
+
+ForgeResult FORGE_CALL Forge_Shutdown(ForgeEngineHandle engine);
+
+ForgeResult FORGE_CALL Forge_GetEngineState(
+    ForgeEngineHandle engine,
+    uint32_t* out_state);
+
+ForgeResult FORGE_CALL Forge_CreateWorld(
+    ForgeEngineHandle engine,
+    const ForgeWorldConfig* config,
+    ForgeWorldHandle* out_world);
+
+ForgeResult FORGE_CALL Forge_DestroyWorld(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world);
+
+ForgeResult FORGE_CALL Forge_UpdateWorld(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    double frame_delta_seconds,
+    ForgeUpdateResult* out_result);
+
+ForgeResult FORGE_CALL Forge_StepWorld(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world);
+
+ForgeResult FORGE_CALL Forge_LoadScene(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    const ForgeUuid* scene_asset_id,
+    uint32_t flags,
+    ForgeOperationId* out_operation_id);
+
+ForgeResult FORGE_CALL Forge_SaveScene(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    const char* destination_utf8,
+    uint32_t destination_length,
+    ForgeOperationId* out_operation_id);
+
+ForgeResult FORGE_CALL Forge_CreateEntity(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    const ForgeUuid* entity_uuid_or_null,
+    ForgeEntityHandle* out_entity);
+
+ForgeResult FORGE_CALL Forge_DestroyEntity(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    ForgeEntityHandle entity);
+
+ForgeResult FORGE_CALL Forge_GetEntityUuid(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    ForgeEntityHandle entity,
+    ForgeUuid* out_entity_uuid);
+
+ForgeResult FORGE_CALL Forge_GetComponentData(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    ForgeEntityHandle entity,
+    ForgeComponentTypeId component_type_id,
+    uint8_t* output_data,
+    uint64_t capacity_bytes,
+    uint64_t* out_required_bytes);
+
+ForgeResult FORGE_CALL Forge_SetComponentData(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    ForgeEntityHandle entity,
+    ForgeComponentTypeId component_type_id,
+    const uint8_t* input_data,
+    uint64_t input_size_bytes);
+
+ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
+
+ForgeResult FORGE_CALL Forge_RenderFrame(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world);
+
+ForgeResult FORGE_CALL Forge_EndFrame(ForgeEngineHandle engine);
+
+ForgeResult FORGE_CALL Forge_GetOperationInfo(
+    ForgeEngineHandle engine,
+    ForgeOperationId operation_id,
+    ForgeOperationInfo* out_info);
+
+ForgeResult FORGE_CALL Forge_CancelOperation(
+    ForgeEngineHandle engine,
+    ForgeOperationId operation_id);
+
+ForgeResult FORGE_CALL Forge_GetDiagnosticReport(
+    ForgeEngineHandle engine,
+    const ForgeUuid* diagnostic_id,
+    ForgeBuffer* out_report_utf8_json);
+
+ForgeResult FORGE_CALL Forge_ReleaseBuffer(
+    ForgeEngineHandle engine,
+    ForgeBufferToken buffer_token);
+```
+
+## 5. Function semantics
+
+| Function group | Contract |
+|---|---|
+| Version/diagnostics | `Forge_GetApiVersion` is process-independent. Last error and diagnostic ID are thread-local to the calling thread. `Forge_GetLastError` reports required bytes including the trailing NUL; null buffer is allowed only with zero capacity for a size query. |
+| Engine lifecycle | `Forge_Initialize` creates one active Engine session per process. `Forge_Shutdown` is idempotent for that session; after shutdown, only API version, last error and diagnostic ID queries remain available. |
+| World lifecycle | World configuration is validated before publication. Update rejects negative/non-finite delta; fixed-step work is bounded by max_substeps and reports whether backlog was clamped. Step advances exactly one fixed tick. |
+| Scene | Load/save are asynchronous and return an operation ID. The caller polls with `Forge_GetOperationInfo`; cancellation is cooperative. Scene save destination is a normalized project-relative virtual path. |
+| Entity | A null UUID asks the host to generate a stable UUID. A supplied duplicate UUID returns CONFLICT. Destroy invalidates the entity handle and all subsequent stale uses return INVALID_HANDLE. |
+| Component data | Payload is versioned serialized data, never native component memory. Size query uses null output and zero capacity. BUFFER_TOO_SMALL reports required bytes and writes no partial payload. Set validates component schema and payload size before mutation. |
+| Frame | BeginFrame/RenderFrame/EndFrame must be called in that order for an explicit frame. Rendering uses the active renderer; headless mode returns a stable unsupported/capability result instead of attempting a GPU call. |
+| Diagnostics buffer | Diagnostic report is UTF-8 JSON owned by Forge. Its pointer remains valid until ReleaseBuffer or Shutdown. Caller must not free it with CRT/free/delete. |
+
+`Forge_LoadScene.flags` must be zero in ABI 1.0. Future behavior is added through negotiated flags or a new function; unknown flags are rejected.
+
+## 6. Thread affinity and concurrency baseline
+
+| Function(s) | Affinity | Concurrency |
+|---|---|---|
+| GetApiVersion, GetLastError, GetDiagnosticId | AnyThread | ThreadSafe |
+| Initialize, Shutdown, GetEngineState | EngineThread | SerializedByEngine |
+| Create/DestroyWorld, UpdateWorld, BeginFrame, EndFrame | EngineThread | SerializedByEngine |
+| StepWorld, Create/DestroyEntity, Get/SetComponentData | SimulationThread | WorldLocked |
+| LoadScene, SaveScene, GetOperationInfo, CancelOperation, GetDiagnosticReport, ReleaseBuffer | EngineThread | SerializedByEngine |
+| RenderFrame | RenderThread | SerializedByEngine |
+
+The Engine Host is responsible for dispatching work to the declared thread. Wrong-thread calls return INVALID_STATE and create a diagnostic. The ABI does not silently marshal calls or block an unrelated caller thread.
+
+## 7. Buffer and operation lifetime
+
+- Input pointers are borrowed until the function returns; the host never retains them.
+- Caller-provided output buffers remain caller-owned.
+- Forge-owned buffers are released only through `Forge_ReleaseBuffer`; token 0 is invalid.
+- Shutdown invalidates all outstanding buffer tokens and operation IDs.
+- Operation IDs are unique within one Engine session; they are not persistent project identifiers.
+- A completed operation remains queryable until session shutdown or documented retention expiry.
+- Cancellation request acceptance does not mean the operation has already stopped; callers query final state.
+
+## 8. Error output rules
+
+- On success, output structs are fully initialized, including reserved fields.
+- On failure, output handles/IDs are set to zero when the output pointer itself is valid.
+- `Forge_GetLastError` is replaced by the next ABI error on the same thread.
+- Diagnostic IDs are stable UUIDs within the diagnostic store lifetime.
+- No error message contains API keys, secret values or unredacted project file contents.
+
+## 9. Required ABI contract tests
+
+- Compile the header as C and C++ on every target compiler.
+- Assert sizeof/alignof/offsetof for every public struct.
+- Verify result-code numeric values and enum ranges.
+- Test null/short/oversized buffers and UTF-8 boundaries.
+- Test stale/wrong-type handles and duplicate entity UUID.
+- Test wrong-thread calls and declared concurrency behavior.
+- Test shutdown idempotency, post-shutdown API allowlist and buffer invalidation.
+- Test scene operation query/cancel/disconnect semantics.
+- Test no partial component mutation on invalid payload or BUFFER_TOO_SMALL.
+- Run a managed P/Invoke source-generated interop smoke test.
+
+## 10. Review status and unresolved details
+
+This catalog is a proposed Draft 0.1.0 contract, not a released ABI. Before approval:
+- validate every function against Engine Host and Managed Runtime lifecycle;
+- confirm the fixed-step and frame ownership model;
+- define the exact maximum string/payload sizes and operation retention policy;
+- confirm whether all functions need to be exported in the first vertical slice or may be split into feature-negotiated groups;
+- generate and compile a C header only after TDD approval and separate implementation authorization.
