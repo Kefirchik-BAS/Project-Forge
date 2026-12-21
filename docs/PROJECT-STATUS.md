@@ -79,12 +79,15 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Создать machine-readable schema fixture set: 19 positive/negative structural and semantic cases.
 - [x] Статически проверить JSON syntax всех 7 schema files, уникальность `$id`, Draft 2020-12 declarations, разрешение локальных `$ref` (включая prefab → scene) и наличие schema paths для всех fixtures.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
-- [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
+- [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
+- [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
+- [x] Развести Build Worker и Asset Worker по явным process_role, поскольку одинаковый `worker_process` не определял, что это разные процессы.
+- [x] Обновить Module System, Registry and API Contract Matrix: `in_process` допустим только для reusable library или одинакового process_role; между разными process_role обязателен IPC.
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Запустить 19 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
-- [ ] Запустить module registry semantic validator для canonical IDs, safe paths, uniqueness, dependency existence and DAG.
+- [ ] Запустить module registry semantic validator для canonical IDs, safe paths, uniqueness, dependency existence, process_role/mode consistency and DAG.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
 
@@ -137,6 +140,11 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Перед передачей работы пользователю указывать готовое, текущее, следующее и блокеры.
 
 ## 8. Work Log
+
+### 2026-12-21 — DOC-03 (continued: schema/process-role audit)
+- Найдена ошибка в `module-registry.schema.json`: patterns для module ID и SemVer содержали лишний уровень escaping. Исправлено; JS RegExp smoke checks подтвердили принятие `forge.core`, `0.1.0`, `1.2.3` и отклонение неканонических примеров. Это не заменяет JSON Schema engine validation.
+- Статический анализ обнаружил, что `execution_boundary: worker_process` не различает Build Worker, Asset Worker, AI Worker и Plugin Host. Добавлен обязательный `process_role` в registry и schema; Build Worker и Asset Worker теперь явно разные процессы.
+- Уточнены dependency-mode invariants в Module System, Registry Contract Matrix и Module API Contract Matrix. Повторный graph validation выполнен после обновления реестра; результаты записаны в audit report.
 
 ### 2026-12-21 — DOC-03
 - Добавлена отдельная Scene Module Specification; registry path для forge.scene переключён с data-format document на module behavior contract, Data Formats сохранены как отдельная спецификация.
