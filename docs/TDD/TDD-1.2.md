@@ -1098,6 +1098,11 @@ A milestone is complete only when all apply:
 
 ## 31. История изменений
 
+### 1.2.10 — Native ABI identity, path and simulation semantics
+- Добавлен стабильный 16-byte ForgeUuid с RFC 9562/network byte order.
+- Уточнены типы UUID в Scene/Entity ABI, размер входного component payload и project-relative path policy для Forge_SaveScene.
+- Разведены семантики Forge_UpdateWorld (frame delta с bounded fixed steps) и Forge_StepWorld (ровно один fixed step).
+
 ### 1.2.9 — Native ABI buffer and diagnostic lifetime contract
 - ForgeBuffer получил явный buffer_token; определены pointer lifetime, release and shutdown invalidation semantics.
 - Зафиксирована thread-local diagnostics context, доступная после shutdown; Native Core and Managed bootstrap согласованы с Native ABI.
