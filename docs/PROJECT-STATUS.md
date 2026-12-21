@@ -313,3 +313,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Rechecked all 10 JSON Schema files: 10 unique IDs, 101 resolvable local/relative references; all 152 fixture IDs and schema pointers resolve.
 - Rechecked module registry: 22 unique module IDs, 21 unique specification paths, zero missing specification files.
 - Rechecked IPC command mapping: 31/31 argument schemas and 31/31 result schemas mapped (62 catalog rows), zero mismatches. Audits AUD-060 and AUD-061 recorded. Full Draft 2020-12 validation and runtime tests remain pending.
+
+
+### 2026-12-21 — DOC-19 (module API matrix synchronization)
+- Synchronized ECS and Scripting logical API rows with SystemPhase, SystemContext, stack-only query snapshots and EntityCommandBuffer/phase-barrier behavior.
+- Audit AUD-062 recorded. Public implementation signatures remain Draft.
