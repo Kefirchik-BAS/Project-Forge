@@ -409,17 +409,17 @@ DOC-03 cross-document consistency pass is complete at the documentation level. D
 
 - **21 декабря 2026:** владелец согласовал TDD 1.2 и supporting specifications как документационную основу Project Forge (OD-009).
 - **21 декабря 2026:** владелец отдельно разрешил начать реализацию с M1 (OD-010).
-- **Текущий результат:** создана отдельная implementation-ветка с CMake/.NET build bootstrap, native/managed smoke probes, PowerShell scripts и Windows CI workflow.
-- **Ограничение:** smoke probes проверяют только toolchain; это не реализация игрового движка. Windows CI run #21 подтверждён как Passed; локальная чистая сборка на Windows 11 владельца ещё не выполнена.
-- **Следующий шаг:** дождаться и устранить реальные ошибки первого CI run, затем расширить M1 автоматической валидацией схем, зависимостей и build manifests.
+- **Текущий результат:** implementation-ветка содержит CMake/.NET build bootstrap, native/managed smoke probes, PowerShell diagnostics/build/manifest verification, maintained offline schema/semantic/dependency validator, 12 schemas, 163 fixtures and Windows CI integration.
+- **Ограничение:** smoke probes проверяют только toolchain; это не реализация игрового движка. Windows CI run #165 подтверждён как Passed; локальная чистая сборка на Windows 11 владельца ещё не выполнена.
+- **Следующий шаг:** завершить оставшиеся M1 gates, прежде всего локальную чистую сборку на Windows 11; после неё переходить к M2 — Core/Platform foundation.
 
 
 ## 5. M1 implementation record
 
 - **Branch:** `implementation/m1-build-infrastructure`.
-- **Added:** root CMake project and Visual Studio 2022 x64 presets; .NET 10 SDK selection; native and managed dependency-free build probes; PowerShell prerequisite/build scripts; Windows GitHub Actions workflow; hash-locked Python validator toolchain; offline JSON Schema/semantic validator; third-party dependency manifest/schema; 12 semantic-negative fixtures across 10 rules; 6 unit tests; generated-output ignore rules.
-- **Verified:** Windows CI run #82 passed build, schema, semantic, dependency-manifest and unit-test gates; CI artifact manifest and SHA-256 values were independently checked.
-- **Not yet verified:** no local Windows 11 clean build was run from this environment.
+- **Added:** root CMake project and Visual Studio 2022 x64 presets; .NET 10 SDK selection; native and managed dependency-free build probes; PowerShell prerequisite/build/manifest verification scripts; Windows GitHub Actions workflow; hash-locked Python validator toolchain; offline JSON Schema/semantic/dependency validator; third-party and build-manifest schemas; 163 fixtures; 12 semantic-negative fixtures across 10 rules; 10 validator unit tests; generated-output ignore rules and symlink/junction-safe cleanup.
+- **Verified:** Windows CI run #165 passed 12 schemas, 102 offline refs, 163 fixture outcomes, 10 unit tests, native CTest 1/1, managed build/self-test and both PowerShell/Python build-manifest/artifact hash verification. Artifact ZIP was uploaded successfully.
+- **Not yet verified:** no local Windows 11 clean build was run from this environment; engine runtime and real third-party engine dependencies are not implemented.
 - **Not included:** Engine Core, ECS, Editor, Engine Host, third-party dependency binaries or a fabricated dependency lock.
 - **Work log:** [M1 Build Infrastructure Implementation](Build/M1-Build-Infrastructure-Implementation.md).
 
