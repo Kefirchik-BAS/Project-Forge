@@ -12,7 +12,9 @@
 - Dependency-free native and managed build probes used only to prove toolchain execution.
 - PowerShell prerequisite diagnostics and a safe build script that cleans only its own generated outputs.
 - Windows GitHub Actions workflow for native configure/build/test and managed build/smoke test.
-- Repository ignore rules for generated build products and local IDE state.
+- Repository ignore rules and `.editorconfig` for generated build products, local IDE state and consistent source formatting.
+- Shared `Directory.Build.props` for nullable analysis, warnings-as-errors and deterministic managed builds.
+- Build manifest generation with source commit, toolchain versions, configuration, target, artifact sizes and SHA-256 hashes; CI uploads the manifest and smoke artifacts.
 
 ## 2. Deliberate scope limits
 
@@ -44,6 +46,6 @@ Verification is recorded only after the GitHub Actions run executes against this
 1. Execute CI and correct any actual runner failures.
 2. Add maintained schema and semantic validation commands with pinned, provenance-reviewed tooling.
 3. Add dependency manifest validation and license/provenance report generation.
-4. Add build manifest generation and artifact hashing.
+4. Extend manifest verification and provenance checks for actual engine packages.
 5. Add native/managed test project conventions and coverage reporting.
 6. Confirm a clean local Windows 11 build before marking M1 complete.
