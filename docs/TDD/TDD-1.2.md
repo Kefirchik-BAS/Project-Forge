@@ -258,16 +258,16 @@ Project Forge — универсальный игровой движок с ви
 - Память, возвращаемая API, освобождается только специальной функцией Forge.
 - В ABI запрещены STL, C++ классы, шаблонные типы и неявное владение указателями.
 
-Предварительные группы API:
-- `Forge_Initialize`, `Forge_Shutdown`
-- `Forge_CreateWorld`, `Forge_DestroyWorld`
-- `Forge_LoadScene`, `Forge_SaveScene`
-- `Forge_CreateEntity`, `Forge_DestroyEntity`
-- `Forge_GetComponent`, `Forge_SetComponent`
-- `Forge_Update`, `Forge_Render`
-- `Forge_GetDiagnostics`, `Forge_GetVersion`
+Начальные группы и canonical function names определены в Native ABI Specification:
+- Version/diagnostics: `Forge_GetApiVersion`, `Forge_GetLastError`, `Forge_GetDiagnosticId`;
+- Engine lifecycle: `Forge_Initialize`, `Forge_Shutdown`, `Forge_GetEngineState`;
+- World lifecycle: `Forge_CreateWorld`, `Forge_DestroyWorld`, `Forge_UpdateWorld`, `Forge_StepWorld`;
+- Scene: `Forge_LoadScene`, `Forge_SaveScene`;
+- Entity/component data: `Forge_CreateEntity`, `Forge_DestroyEntity`, `Forge_GetEntityUuid`, `Forge_GetComponentData`, `Forge_SetComponentData`;
+- Frame: `Forge_BeginFrame`, `Forge_RenderFrame`, `Forge_EndFrame`;
+- Resource/operations: `Forge_ReleaseBuffer`, `Forge_CancelOperation`.
 
-Это перечень направлений, не окончательная сигнатура ABI. Группы и ownership/threading contracts фиксируются в Native ABI Specification; точные C declarations публикуются в generated public header и проходят ABI layout tests.
+The Native ABI Specification is authoritative for names and ownership/threading contracts; exact C declarations are published in the generated public header and pass ABI layout tests.
 
 ---
 
@@ -1097,6 +1097,11 @@ A milestone is complete only when all apply:
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
+
+### 1.2.9 — Native ABI buffer and diagnostic lifetime contract
+- ForgeBuffer получил явный buffer_token; определены pointer lifetime, release and shutdown invalidation semantics.
+- Зафиксирована thread-local diagnostics context, доступная после shutdown; Native Core and Managed bootstrap согласованы с Native ABI.
+- TDD API summary синхронизирован с canonical function names из Native ABI Specification.
 
 ### 1.2.8 — build process execution contract
 - Build Worker получил явную зависимость от Platform.Host для безопасного запуска toolchain executables и файловых операций.
