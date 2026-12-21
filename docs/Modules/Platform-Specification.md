@@ -1,0 +1,82 @@
+# Platform Specification
+
+**Версия:** Draft 1.0  
+**Статус:** Module contract draft
+
+## 1. Назначение и границы
+
+Platform — единственный слой, предоставляющий Engine и Runtime контролируемый доступ к возможностям ОС. Он скрывает Win32 и будущие platform-specific APIs за Forge contracts.
+
+Входит: monotonic clock, filesystem abstraction, path normalization, file watching, process metadata, environment capabilities, clipboard/dialog abstractions where permitted, native window/surface lifecycle and OS diagnostics.
+
+Не входит: Avalonia Editor UI, gameplay input mapping, rendering backend, arbitrary shell execution, plugin sandbox policy implementation.
+
+## 2. Public contract
+
+Публичные интерфейсы предоставляют:
+- PlatformContext lifecycle and capabilities;
+- IFileSystem with explicit roots and async operations;
+- IPathService for normalized virtual/project paths;
+- IClock using monotonic time for durations;
+- IWindowService for window/surface creation and lifecycle;
+- IFileWatcher with bounded event delivery;
+- ISystemInfo for supported capability queries.
+
+Native OS handles остаются opaque и не пересекают Native ABI напрямую. Renderer получает opaque SurfaceToken и запрашивает platform-specific presentation bridge через Renderer API.
+
+## 3. Filesystem and path security
+
+- Все project-relative paths нормализуются и проверяются на traversal.
+- Доступ ограничивается разрешёнными project roots и явно выданными capabilities.
+- Symlink/reparse point handling задаётся policy и проверяется при открытии, а не только при нормализации строки.
+- Запись конфигурации и project metadata выполняется через temp + flush + atomic replace, где это поддерживается.
+- File watcher может объединять повторные события; consumers должны уметь перечитывать актуальное состояние.
+- Нельзя трактовать пользовательский путь как shell command.
+- Внешние диски/пути доступны только по явному разрешению проекта/пользователя.
+
+## 4. Window and surface lifecycle
+
+Window lifecycle: Create → Configure → Show/Attach → Resize/Focus events → Detach → Destroy.
+
+- DPI, scaling, resize, focus, occlusion and device surface changes сообщаются событиями.
+- Window service не владеет Renderer device.
+- Surface token инвалидируется после detach/destroy.
+- Renderer должен корректно обработать resize и surface loss.
+- Game window и Editor window имеют разные владельцы и политики фокуса.
+- Native viewport embedding — отдельный prototype gate, а не утверждённая реализация.
+
+## 5. Threading and async
+
+- OS event callbacks не выполняют тяжёлую работу.
+- File I/O предоставляет async API с cancellation.
+- Window operations выполняются на требуемом UI/platform thread.
+- Callback lifetime и unsubscribe определены явно.
+- File watcher использует bounded queues и сообщает overflow, после которого требуется rescan.
+- Monotonic clock применяется для timeout, performance и simulation timing; wall clock — только для timestamps.
+
+## 6. Errors and recovery
+
+Stable categories: invalid_path, access_denied, not_found, already_exists, sharing_violation, device_unavailable, operation_cancelled, timeout, io_error, unsupported_capability.
+
+Ошибки включают diagnostic_id и безопасный context без секретов и приватного содержимого файлов. OS-specific codes сохраняются как диагностические детали, но не становятся публичным cross-platform contract.
+
+## 7. Performance and limits
+
+- File I/O и directory scans не блокируют Editor UI thread.
+- Watcher events coalesce and have explicit overflow handling.
+- Platform capability queries cached for process lifetime unless OS reports change.
+- Large file transfer uses streaming; no unbounded whole-file allocation.
+- Window event processing is bounded and non-blocking for simulation/render loops.
+
+## 8. Testing and acceptance
+
+- path traversal and symlink/reparse point tests;
+- permission boundary tests;
+- atomic-write/recovery tests;
+- watcher event coalescing and overflow tests;
+- cancellation and timeout tests;
+- window resize/DPI/focus/surface-loss tests;
+- repeated create/destroy lifecycle tests;
+- platform capability fallback tests.
+
+Acceptance: no OS-specific handle leaks into public gameplay SDK; project file access is scoped; failures are diagnosable; UI and runtime remain responsive under slow I/O.
