@@ -1050,16 +1050,16 @@ A milestone is complete only when all apply:
 2. Надёжное встраивание renderer window в Avalonia на каждой ОС.
 3. Совместимость и точная ревизия bgfx/shaderc/toolchain.
 4. Конкретные Box2D/Jolt commits и capability matrix.
-5. Полная ECS data layout и thread safety.
-6. Scene/prefab JSON Schema и migration policy.
+5. ECS archetype/chunk storage contract зафиксирован; tuning, chunk sizing и scheduler race validation остаются benchmark/test tasks.
+6. Project/scene/prefab/graph JSON Schema опубликованы; миграционные transforms и compatibility fixtures требуют implementation tests.
 7. C# debugger и Hot Reload strategy.
 8. Visual Logic IR schema и deterministic execution rules.
-9. IPC schema, maximum message size, queue limits and backpressure.
+9. IPC envelope, 8 MiB control-message limit, handshake, cancellation, bounded queues and staged binary transfer описаны; numeric queue quotas требуют load tests.
 10. Plugin sandbox limitations per OS.
 11. Asset importer licenses and supported format matrix.
 12. Web export support matrix and browser constraints.
 13. Networking/multiplayer scope — после desktop 2D vertical slice.
-14. Navigation, terrain, particles, UI, shader graph and advanced rendering milestones.
+14. Navigation, terrain, particles, advanced UI controls, shader graph and advanced rendering milestones; базовый In-Game UI contract вынесен в отдельную спецификацию.
 15. Localization, accessibility and documentation language policy.
 16. Backup retention and crash recovery policy.
 17. Product license, distribution model and third-party contribution policy.
@@ -1069,6 +1069,12 @@ A milestone is complete only when all apply:
 ---
 
 ## 29. История изменений
+
+### 1.2.2 — documentation contracts expansion
+- Добавлены отдельные спецификации Audio, Input, In-Game UI, Native ABI и IPC.
+- Добавлены JSON Schema Draft 2020-12 для project, scene, prefab и visual graph.
+- Зафиксированы archetype/chunk ECS baseline и единая система координат.
+- Обновлён аудит и список оставшихся прототипных проверок.
 
 ### 1.2.1 — documentation consistency pass
 - Уточнён официальный Windows target: Windows 11; Windows 10 22H2 переведён в legacy compatibility.
