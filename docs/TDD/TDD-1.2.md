@@ -797,7 +797,7 @@ Accepted response не является финальным результато�
 - `ipc-command-arguments.schema.json` содержит отдельный argument definition для каждой из 31 baseline commands.
 - `ipc-command-results.schema.json` содержит отдельный successful final-result definition для каждой из 31 baseline commands.
 - IPC Message Catalog является authoritative command-to-schema mapping. Operation registry сохраняет исходный command ID до terminal completion, чтобы выбрать корректную result schema.
-- Fixture manifest содержит 156 cases: 95 schema-pass, 52 schema-fail, 9 semantic-fail. Maintained CI validator подтверждает все 156 schema-stage outcomes, 101 offline `$ref`, все девять named semantic rejections и актуальный 22-module registry (Windows CI run #47). Migration execution and runtime integration remain future release gates.
+- Fixture manifest содержит 161 cases: 96 schema-pass, 53 schema-fail, 12 semantic-fail. Maintained CI validator подтверждает все 161 schema-stage outcomes, 102 offline `$ref`, все десять semantic rule IDs, актуальный 22-module registry и пустой third-party manifest (Windows CI run #82). Migration execution and runtime integration remain future release gates.
 
 JSON используется для control plane, а не для кадров/больших бинарных данных. Большие ресурсы передаются через broker-managed staging transfer с одноразовым ID, ограничением размера, TTL, проверкой SHA-256 и удалением после подтверждения/истечения срока. Shared memory и backend-specific shared resources не входят в первый IPC contract.
 
@@ -1171,7 +1171,7 @@ A milestone is complete only when all apply:
 ### 1.2.46 — M1 build and validation infrastructure baseline
 - Started implementation after separate owner authorization OD-010; work is isolated on `implementation/m1-build-infrastructure`.
 - Added CMake C++20/Visual Studio 2022 x64 and .NET 10 build probes, PowerShell diagnostics/build scripts, hashed artifact manifest and Windows CI.
-- Added an offline Draft 2020-12 validator with all nine semantic rules, 156 fixtures, 4 unit tests and hash-locked PyPI toolchain; Windows CI run #47 passed.
+- Added an offline Draft 2020-12 validator with ten semantic rules, 161 fixtures, 6 unit tests and hash-locked PyPI toolchain; added third-party manifest schema/semantic admission checks; Windows CI run #82 passed.
 - CI artifacts and manifest SHA-256 values were independently verified. Engine Core, Editor, Engine Host and runtime functionality remain unimplemented.
 
 ### 1.2.45 — TDD 1.2 owner review package
