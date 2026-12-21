@@ -109,8 +109,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Baseline review pass completed: 21 unique module specifications reviewed; 22/22 registry/matrix rows match; Native ABI 24/24 functions represented; IPC 31/31 argument + 31/31 result schemas mapped; SDK/ECS/Physics scheduler and process/security boundaries aligned. Remaining exact API signature freeze and authoritative schema validation are tracked separately in DOC-04/05. |
 | DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | 10 schemas/152 fixture manifest entries; 147 structural fixtures and 5 semantic-negative checks match lightweight subset expectations; authoritative Draft 2020-12 validation of all 152 cases remains pending |
-| DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog, IPC Message Catalog, 31-command policy matrix, 31 argument schemas and 31 result schemas published; all 21 unique module specification paths exist; remaining public API signatures still require technical review and contract tests; OD-008 is approved |
-| DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
+| DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
+| DOC-06 | Final TDD 1.2 approval package | P0 | Waiting only for DOC-04 authoritative schema validation and explicit owner approval; implementation remains blocked until approval |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
 | SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | Только после согласования документации |
