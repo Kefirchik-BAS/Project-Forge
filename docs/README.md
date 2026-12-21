@@ -5,6 +5,7 @@
 | Документ | Статус | Назначение |
 |---|---|---|
 | TDD 1.2 | Draft / baseline | Общая архитектура, системные границы, технические решения и план |
+| TDD 1.2 Owner Review Package | Ready for owner review | Краткое резюме baseline, доказательства, открытые gates и отдельное approval-разрешение на реализацию |
 | ADR register | Initial | Реестр принятых архитектурных решений |
 | Architecture Specification | Draft 1.0 | Процессы, границы модулей, IPC, запуск и отказоустойчивость |
 | Module System Specification | Draft 1.0 | Границы модулей, зависимости, lifecycle, ownership и совместимость |
