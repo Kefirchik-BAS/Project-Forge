@@ -7,7 +7,7 @@
 ## 1. Правила реестра
 
 - Stable module IDs не меняются при переименовании каталога или сборочной единицы.
-- Module IDs уникальны во всём registry; semantic validator проверяет уникальность, наличие зависимостей, process modes and cycle-free graph.
+- Module IDs уникальны во всём registry and use canonical lowercase dot-separated IDs; semantic validator проверяет уникальность, наличие зависимостей, process modes, safe/existing specification paths and cycle-free graph.
 - Каждая строка описывает архитектурную ответственность, а не обещание реализованной функции.
 - Physical assembly boundaries (CMake targets, .NET assemblies, processes) фиксируются отдельно после build graph review.
 - Все модули обязаны иметь паспорт по Module System Specification.
