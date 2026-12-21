@@ -1,0 +1,544 @@
+{
+  "format": "forge.module-registry",
+  "schema_version": 1,
+  "registry_version": "1.0.0",
+  "modules": [
+    {
+      "module_id": "forge.platform.contracts",
+      "display_name": "Platform Contracts",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "platform_contract",
+      "execution_boundary": "library",
+      "dependencies": [],
+      "external_contracts": [],
+      "specification": "docs/Modules/Platform-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.core",
+      "display_name": "Core",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "core",
+      "execution_boundary": "library",
+      "dependencies": [
+        {
+          "module_id": "forge.platform.contracts",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [],
+      "specification": "docs/Modules/Native-Core-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.platform.host",
+      "display_name": "Platform Host",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "platform_host",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.platform.contracts",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [
+        "OS APIs"
+      ],
+      "specification": "docs/Modules/Platform-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.serialization",
+      "display_name": "Serialization",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "library",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.platform.contracts",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [],
+      "specification": "docs/DataFormats/Serialization-and-Migration-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.ecs",
+      "display_name": "ECS",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "library",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.serialization",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [],
+      "specification": "docs/Modules/ECS-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.resources",
+      "display_name": "Resource Management",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.platform.contracts",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.serialization",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [],
+      "specification": "docs/Modules/Resource-Management-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.scene",
+      "display_name": "Scene",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.ecs",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.resources",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.serialization",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [],
+      "specification": "docs/DataFormats/Scene-and-Project-Formats.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.renderer",
+      "display_name": "Renderer",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.platform.contracts",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.resources",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [
+        "bgfx backend adapter"
+      ],
+      "specification": "docs/Modules/Renderer-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.physics",
+      "display_name": "Physics",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.ecs",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.platform.contracts",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [
+        "Box2D adapter",
+        "Jolt adapter"
+      ],
+      "specification": "docs/Modules/Physics-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.animation",
+      "display_name": "Animation",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.ecs",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.resources",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [],
+      "specification": "docs/Modules/Animation-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.audio",
+      "display_name": "Audio",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.platform.contracts",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.resources",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [
+        "miniaudio backend candidate"
+      ],
+      "specification": "docs/Modules/Audio-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.input",
+      "display_name": "Input",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.platform.contracts",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [],
+      "specification": "docs/Modules/Input-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.ui.runtime",
+      "display_name": "In-Game UI",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.renderer",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.input",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.resources",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [],
+      "specification": "docs/Modules/In-Game-UI-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.scripting",
+      "display_name": "Scripting Runtime",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.ecs",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.scene",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [
+        "Native ABI",
+        "hostfxr"
+      ],
+      "specification": "docs/Modules/Managed-Runtime-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.asset.pipeline",
+      "display_name": "Asset Pipeline",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "worker_process",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.resources",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.platform.host",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.serialization",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [
+        "Importer SDK"
+      ],
+      "specification": "docs/Modules/Asset-Pipeline-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.visual.logic",
+      "display_name": "Visual Logic",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "engine_host",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.ecs",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.scripting",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.serialization",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [],
+      "specification": "docs/Modules/Visual-Logic-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.editor",
+      "display_name": "Editor",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "editor_service",
+      "execution_boundary": "editor_process",
+      "dependencies": [],
+      "external_contracts": [
+        "Editor SDK",
+        "IPC Protocol",
+        "Project Services"
+      ],
+      "specification": "docs/UX/UX-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.project.intelligence",
+      "display_name": "Project Intelligence",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "intelligence_service",
+      "execution_boundary": "editor_process",
+      "dependencies": [],
+      "external_contracts": [
+        "Tools API",
+        "Commands",
+        "Transactions",
+        "Roslyn"
+      ],
+      "specification": "docs/Modules/Project-Intelligence-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.ai",
+      "display_name": "AI Studio",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "intelligence_service",
+      "execution_boundary": "worker_process",
+      "dependencies": [
+        {
+          "module_id": "forge.project.intelligence",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [
+        "AI Provider API",
+        "Tools API",
+        "IPC Protocol",
+        "AI Agent SDK"
+      ],
+      "specification": "docs/AI/AI-Agent-Protocol.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.plugin.host",
+      "display_name": "Plugin Host",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "process_host",
+      "execution_boundary": "worker_process",
+      "dependencies": [],
+      "external_contracts": [
+        "Plugin SDK",
+        "IPC Protocol",
+        "Security Policy"
+      ],
+      "specification": "docs/Modules/Plugin-SDK-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    },
+    {
+      "module_id": "forge.build",
+      "display_name": "Build System",
+      "contract_version": "0.1.0",
+      "status": "draft",
+      "kind": "runtime_service",
+      "execution_boundary": "worker_process",
+      "dependencies": [
+        {
+          "module_id": "forge.core",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.resources",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.scripting",
+          "version_range": "^0.1.0"
+        },
+        {
+          "module_id": "forge.serialization",
+          "version_range": "^0.1.0"
+        }
+      ],
+      "external_contracts": [
+        "Build Toolchain"
+      ],
+      "specification": "docs/Build/Build-Specification.md",
+      "notes": [
+        "Architecture metadata only; does not assert that the module is implemented."
+      ]
+    }
+  ]
+}
