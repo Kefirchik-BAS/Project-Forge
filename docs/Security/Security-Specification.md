@@ -99,3 +99,7 @@ Process separation is mandatory for third-party plugins. OS sandboxing is applie
 - IPC session rejects unauthenticated client;
 - interrupted transaction recovers without data loss;
 - crash report is not uploaded without consent.
+
+## 12. Security performance and operational limits
+
+Security controls must be enforced at trust boundaries, not only in UI. Archive scanning, signature/hash verification, permission checks and audit logging have explicit time/memory limits. Expensive validation runs asynchronously with progress and cancellation, but cancellation cannot bypass required checks. Security logging is bounded, redacts secrets and records stable diagnostic IDs. Performance optimizations must not weaken default-deny behavior or skip validation.
