@@ -102,3 +102,16 @@ World states: Created → Configured → Running → Paused → Stopping → Dis
 - Track entity count, archetype count, chunk occupancy, query time, structural-change cost and scheduler wait time.
 
 Acceptance extension: benchmark spawn/despawn bursts, query iteration, component mutation and parallel read/write scheduling.
+## 14. Scope
+
+In scope: entity identity, component registration/storage, archetype/chunk transitions, queries, system scheduling, structural command buffers, world snapshots and ECS serialization hooks.
+
+Out of scope: scene document ownership, asset import/loading, renderer/physics backend implementation, audio/input device access, Editor UI and direct filesystem/network access.
+
+## 15. Security boundary
+
+- Entity handles are type/generation/world checked; stale or cross-world handles fail safely.
+- Component type registration and serialized component payloads are validated before storage mutation.
+- Query and command-buffer limits prevent unbounded allocations or unbounded structural work.
+- ECS does not execute component data as code and does not expose raw native pointers through Managed SDK.
+- User scripts interact through validated SDK operations; direct memory access is prohibited.
