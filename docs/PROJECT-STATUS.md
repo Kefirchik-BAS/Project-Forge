@@ -286,3 +286,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Reviewed the 21 unique module specification documents referenced by the registry for responsibility, API/ownership, lifecycle, errors/recovery, performance and acceptance coverage.
 - Added explicit ECS, Renderer and Audio error/recovery models; added explicit security boundaries for Visual Logic, Project Intelligence, Build Worker, Serialization and AI Agent Protocol.
 - Audit AUD-056 recorded. This is documentation coverage only; implementation, measurable budgets and runtime enforcement remain unverified.
+
+
+### 2026-12-21 — DOC-14 (Managed Game SDK lifetime contracts)
+- Added concrete Draft type shapes for stack-only EntityQuery snapshots/enumerators, SystemPhase, SystemContext and EntityCommandBuffer.
+- Clarified that queries yield Entity handles rather than native component pointers and that system context/command buffers cannot escape callbacks.
+- Audit AUD-057 recorded. C# compilation, API analyzer and runtime contract tests remain pending.
