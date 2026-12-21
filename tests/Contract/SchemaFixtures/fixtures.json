@@ -426,6 +426,416 @@
           }
         ]
       }
+    },
+    {
+      "id": "ipc-payload.hello.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/session_hello",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "client_id": "editor",
+        "client_instance_id": "10000000-0000-4000-8000-000000000001",
+        "client_version": "1.0.0",
+        "supported_protocols": [
+          "1.0"
+        ],
+        "capabilities": [
+          "engine.preview"
+        ]
+      }
+    },
+    {
+      "id": "ipc-payload.hello-ack.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/session_hello_ack",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "server_id": "engine_host",
+        "server_instance_id": "20000000-0000-4000-8000-000000000001",
+        "server_version": "1.0.0",
+        "selected_protocol": "1.0",
+        "session_id": "30000000-0000-4000-8000-000000000001",
+        "capabilities": [
+          "scene.load"
+        ],
+        "limits": {
+          "max_inline_message_bytes": 8388608,
+          "max_concurrent_requests": 64,
+          "max_concurrent_operations": 64,
+          "max_event_rate_per_second": 1000,
+          "max_message_depth": 32,
+          "max_string_bytes": 65536,
+          "max_array_items": 10000,
+          "max_transfer_bytes": "1073741824"
+        }
+      }
+    },
+    {
+      "id": "ipc-payload.request.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/request",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "command": "scene.load",
+        "arguments": {
+          "scene_asset_id": "40000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "id": "ipc-payload.response.accepted",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/response",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "status": "accepted",
+        "operation_id": "50000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "ipc-payload.response.succeeded",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/response",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "status": "succeeded",
+        "result": {
+          "loaded": true
+        }
+      }
+    },
+    {
+      "id": "ipc-payload.response.failed",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/response",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "status": "failed",
+        "error": {
+          "code": "unsupported_message",
+          "message": "Unsupported message type",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "id": "ipc-payload.event.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/event",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "event": "engine.ready",
+        "event_version": 1,
+        "data": {
+          "runtime_mode": "preview"
+        }
+      }
+    },
+    {
+      "id": "ipc-payload.operation-started.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_started",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "phase": "asset.import",
+        "cancellable": true
+      }
+    },
+    {
+      "id": "ipc-payload.operation-progress.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_progress",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "phase": "asset.import",
+        "completed": 5,
+        "total": 10,
+        "progress": 0.5,
+        "cancellable": true
+      }
+    },
+    {
+      "id": "ipc-payload.operation-completed.succeeded",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_completed",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "state": "succeeded",
+        "result": {
+          "asset_id": "70000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "id": "ipc-payload.operation-completed.failed",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_completed",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "state": "failed",
+        "error": {
+          "code": "backend_failure",
+          "message": "Import failed",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "id": "ipc-payload.operation-completed.cancelled",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_completed",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "state": "cancelled"
+      }
+    },
+    {
+      "id": "ipc-payload.operation-completed.rollback-required",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_completed",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "state": "rollback_required",
+        "error": {
+          "code": "internal_error",
+          "message": "Rollback required",
+          "retryable": false
+        }
+      }
+    },
+    {
+      "id": "ipc-payload.operation-cancel.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_cancel",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "reason": "User cancelled"
+      }
+    },
+    {
+      "id": "ipc-payload.operation-cancel-ack.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_cancel_ack",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "accepted": true,
+        "state": "running"
+      }
+    },
+    {
+      "id": "ipc-payload.session-ping.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/session_ping",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "nonce": "80000000-0000-4000-8000-000000000001",
+        "sent_at_utc": "2026-12-21T12:00:00Z"
+      }
+    },
+    {
+      "id": "ipc-payload.session-pong.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/session_pong",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "nonce": "80000000-0000-4000-8000-000000000001",
+        "received_at_utc": "2026-12-21T12:00:00Z"
+      }
+    },
+    {
+      "id": "ipc-payload.session-shutdown.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/session_shutdown",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "reason": "Parent shutdown",
+        "deadline_utc": "2026-12-21T12:00:00Z",
+        "graceful": true
+      }
+    },
+    {
+      "id": "ipc-payload.session-shutdown-ack.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/session_shutdown_ack",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "accepted": true,
+        "final_state": "quiescing"
+      }
+    },
+    {
+      "id": "ipc-payload.transfer-stage.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/transfer_stage",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "content_kind": "asset",
+        "byte_size": "1024",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "purpose": "asset.import"
+      }
+    },
+    {
+      "id": "ipc-payload.transfer-ready.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/transfer_ready",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "transfer_id": "90000000-0000-4000-8000-000000000001",
+        "byte_size": "1024",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expires_at_utc": "2026-12-21T12:00:00Z"
+      }
+    },
+    {
+      "id": "ipc-payload.transfer-fetch.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/transfer_fetch",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "transfer_id": "90000000-0000-4000-8000-000000000001",
+        "expected_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "ipc-payload.transfer-ack.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/transfer_ack",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "transfer_id": "90000000-0000-4000-8000-000000000001",
+        "accepted": true
+      }
+    },
+    {
+      "id": "ipc-payload.transfer-cancel.valid",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/transfer_cancel",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "transfer_id": "90000000-0000-4000-8000-000000000001",
+        "reason": "Cancelled"
+      }
+    },
+    {
+      "id": "ipc-payload.hello.invalid-role",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/session_hello",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "client_id": "root",
+        "client_instance_id": "10000000-0000-4000-8000-000000000001",
+        "client_version": "1.0.0",
+        "supported_protocols": [
+          "1.0"
+        ],
+        "capabilities": []
+      }
+    },
+    {
+      "id": "ipc-payload.request.invalid-command",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/request",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "command": "Scene.Load",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "ipc-payload.response.failed-missing-error",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/response",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "status": "failed"
+      }
+    },
+    {
+      "id": "ipc-payload.operation-progress.out-of-range",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_progress",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "phase": "asset.import",
+        "completed": 5,
+        "progress": 1.5,
+        "cancellable": true
+      }
+    },
+    {
+      "id": "ipc-payload.transfer-stage.invalid-sha",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/transfer_stage",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "content_kind": "asset",
+        "byte_size": "1024",
+        "sha256": "xyz",
+        "purpose": "asset.import"
+      }
+    },
+    {
+      "id": "ipc-payload.transfer-ready.numeric-byte-size",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/transfer_ready",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "transfer_id": "90000000-0000-4000-8000-000000000001",
+        "byte_size": 1024,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expires_at_utc": "2026-12-21T12:00:00Z"
+      }
+    },
+    {
+      "id": "ipc-payload.operation-completed.failed-missing-error",
+      "schema": "docs/API/schemas/ipc-message-payloads.schema.json",
+      "schema_ref": "#/$defs/operation_completed",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "operation_id": "60000000-0000-4000-8000-000000000001",
+        "state": "failed"
+      }
     }
   ]
 }
