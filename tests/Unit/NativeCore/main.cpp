@@ -29,7 +29,12 @@ bool TestMemoryTracker()
 {
     forge::core::MemoryTracker tracker;
     void* allocation = tracker.Allocate(128, 64, "UnitTest");
-    if (allocation == nullptr)
+    if (allocation == nullptr || tracker.Allocate(64, 24, "InvalidAlignment") != nullptr)
+    {
+        return false;
+    }
+    int foreign_value = 0;
+    if (tracker.Deallocate(&foreign_value))
     {
         return false;
     }
@@ -80,6 +85,14 @@ bool TestJobSystem()
 /// @brief Verifies EngineCore initialization, state publication and idempotent shutdown.
 bool TestEngineLifecycle()
 {
+    forge::core::EngineCore invalid_engine;
+    const forge::core::EngineConfig invalid_config{"", "", 2};
+    if (invalid_engine.Initialize(invalid_config) != forge::core::Result::InvalidArgument
+        || invalid_engine.State() != forge::core::EngineState::Uninitialized)
+    {
+        return false;
+    }
+
     forge::core::EngineCore engine;
     const forge::core::EngineConfig config{"project-root", "", 2};
     if (engine.Initialize(config) != forge::core::Result::Ok)
