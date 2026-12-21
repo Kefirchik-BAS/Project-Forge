@@ -302,3 +302,8 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-16 (TDD synchronization for SDK lifetime contracts)
 - Updated TDD ECS section with stack-only query/context rules, end-of-phase atomic command-buffer visibility and reserved entity handle commit semantics.
 - Added TDD history entries 1.2.37–1.2.38. Implementation remains blocked by documentation approval gate.
+
+
+### 2026-12-21 — DOC-17 (OD-008 status reconciliation)
+- Updated Owner Decisions Register to distinguish the approved Entity/Behaviour product direction from Draft technical contracts now documented for query lifetime, SystemContext, scheduling and command barriers.
+- Exact public signatures, error/result conventions and compiler/API analyzer validation remain open. Audit AUD-059 recorded.
