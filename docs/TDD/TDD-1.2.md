@@ -797,7 +797,7 @@ Accepted response не является финальным результато�
 - `ipc-command-arguments.schema.json` содержит отдельный argument definition для каждой из 31 baseline commands.
 - `ipc-command-results.schema.json` содержит отдельный successful final-result definition для каждой из 31 baseline commands.
 - IPC Message Catalog является authoritative command-to-schema mapping. Operation registry сохраняет исходный command ID до terminal completion, чтобы выбрать корректную result schema.
-- Fixture manifest содержит 152 уникальных cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail. Полная authoritative Draft 2020-12 validation остаётся обязательным gate.
+- Fixture manifest содержит 152 уникальных cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail. Authoritative Draft 2020-12 validation завершена: все 152 schema-stage expectations совпали (AUD-064). Пять semantic-negative fixtures дополнительно обнаружены временным invariant smoke-check (AUD-065); поддерживаемая semantic-validation suite и migration tests остаются release/implementation gates.
 
 JSON используется для control plane, а не для кадров/больших бинарных данных. Большие ресурсы передаются через broker-managed staging transfer с одноразовым ID, ограничением размера, TTL, проверкой SHA-256 и удалением после подтверждения/истечения срока. Shared memory и backend-specific shared resources не входят в первый IPC contract.
 
