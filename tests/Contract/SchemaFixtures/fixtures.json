@@ -2058,7 +2058,7 @@
         "registry_version": "1.0.0",
         "modules": [
           {
-            "module_id": "forge.editor-service",
+            "module_id": "forge.editorservice",
             "display_name": "Editor Service",
             "contract_version": "1.0.0",
             "status": "draft",
@@ -2066,7 +2066,7 @@
             "execution_boundary": "editor_process",
             "dependencies": [
               {
-                "module_id": "forge.engine-service",
+                "module_id": "forge.engineservice",
                 "version_range": "^1.0.0",
                 "mode": "in_process"
               }
@@ -2076,7 +2076,7 @@
             "process_role": "editor"
           },
           {
-            "module_id": "forge.engine-service",
+            "module_id": "forge.engineservice",
             "display_name": "Engine Service",
             "contract_version": "1.0.0",
             "status": "draft",
@@ -2136,7 +2136,7 @@
             "execution_boundary": "library",
             "dependencies": [
               {
-                "module_id": "forge.provider-alias",
+                "module_id": "forge.provideralias",
                 "version_range": "^1.0.0",
                 "mode": "in_process"
               }
@@ -2147,7 +2147,7 @@
           },
           {
             "module_id": "forge.provider",
-            "display_name": "forge.provider-alias",
+            "display_name": "forge.provideralias",
             "contract_version": "1.0.0",
             "status": "draft",
             "kind": "runtime_service",
