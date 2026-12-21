@@ -151,3 +151,8 @@ Acceptance extension: stress voice counts, stream underrun recovery, device unpl
 - Sample rate, channel count, duration, decoded size, concurrent voices and streaming buffers are bounded.
 - Audio events cannot execute arbitrary code or launch external processes.
 - Device errors and malformed assets produce diagnostics and safe silence/fallback behavior.
+
+
+## 15. Error and recovery model
+
+Stable audio diagnostic categories include device unavailable, device lost, unsupported format, decode failed, stream underrun, voice limit reached, buffer allocation failed, callback overrun and shutdown timeout. Device loss transitions to Silent/Recovering and must not block simulation; reconnect attempts are bounded and observable. Malformed or oversized assets are rejected before playback. Callback failures never unwind into the game loop; the affected voice/stream is stopped safely and a diagnostic is emitted.
