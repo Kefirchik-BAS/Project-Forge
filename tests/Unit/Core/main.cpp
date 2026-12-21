@@ -198,6 +198,20 @@ void test_logger(TestContext& context) {
     logger.clear();
     context.expect(logger.snapshot().empty(), "Logger clear removes retained records.");
     context.expect(logger.dropped_count() == 0, "Logger clear resets dropped-record accounting.");
+
+    forge::core::Logger bounded_logger(clock, 1);
+    bounded_logger.write(
+        forge::core::LogLevel::Info,
+        "core",
+        "event.large",
+        std::string(20 * 1024, 'x'));
+    const auto bounded_records = bounded_logger.snapshot();
+    context.expect(bounded_records.size() == 1, "Logger retains the bounded large-message record.");
+    if (!bounded_records.empty()) {
+        context.expect(bounded_records[0].truncated, "Logger marks oversized text as truncated.");
+        context.expect(bounded_records[0].message.size() == 16 * 1024,
+                       "Logger caps retained message text at the configured maximum.");
+    }
 }
 
 /// Runs the dependency-free Core unit suite and returns a non-zero code when any assertion fails.
