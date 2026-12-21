@@ -45,13 +45,14 @@ function Clear-GeneratedBuildOutput {
 
     foreach ($path in $generatedPaths) {
         $fullPath = [System.IO.Path]::GetFullPath($path)
-        $relativePath = [System.IO.Path]::GetRelativePath($repositoryRoot, $fullPath)
-        if ([System.IO.Path]::IsPathRooted($relativePath) -or
-            $relativePath -eq "." -or
-            $relativePath -eq ".." -or
-            $relativePath.StartsWith(".." + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $rootPrefix = $repositoryRoot.TrimEnd(
+            [System.IO.Path]::DirectorySeparatorChar,
+            [System.IO.Path]::AltDirectorySeparatorChar
+        ) + [System.IO.Path]::DirectorySeparatorChar
+        if (-not $fullPath.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
             throw "Refusing to clean a path outside the repository: $fullPath"
         }
+        $relativePath = $fullPath.Substring($rootPrefix.Length)
 
         $currentPath = $repositoryRoot
         foreach ($segment in $relativePath.Split([System.IO.Path]::DirectorySeparatorChar)) {
@@ -66,10 +67,7 @@ function Clear-GeneratedBuildOutput {
 
         if (Test-Path -LiteralPath $fullPath) {
             $resolvedPath = (Resolve-Path -LiteralPath $fullPath).Path
-            if (-not $resolvedPath.StartsWith(
-                $repositoryRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar,
-                [System.StringComparison]::OrdinalIgnoreCase
-            )) {
+            if (-not $resolvedPath.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 throw "Refusing to clean a resolved path outside the repository: $resolvedPath"
             }
 
