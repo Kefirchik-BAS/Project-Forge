@@ -1110,7 +1110,7 @@ A milestone is complete only when all apply:
 4. Все опубликованные JSON Schema проходят проверку совместимым Draft 2020-12 validator; проверены внутренние и внешние `$ref`, а positive/negative fixtures подтверждают ожидаемое поведение. Semantic invariants проверяются отдельными tests.
 5. Dependency inventory содержит upstream source, license review, selected version/revision and integrity information. Exact lock is finalized only after a clean integration build.
 6. Для prototype-dependent risks определены отдельные цели, scope, acceptance criteria и rollback/decision path.
-7. Все решения владельца, влияющие на ближайший milestone, явно приняты или вынесены за его scope с объяснением последствий.
+7. Все решения владельца, влияющие на ближайший milestone, явно приняты или вынесены за его scope с объяснением последствий. OD-008 (primary C# Game SDK interaction style) должен быть принят до заморозки Managed Game SDK signatures.
 8. Владелец проекта явно согласовал документационный пакет и отдельно разрешил начало реализации.
 
 До выполнения пунктов 1–7 документация остаётся Draft. Пункт 8 — обязательный внешний approval gate; молчание или продолжение обсуждения не считается согласием. Разрешение на реализацию не означает автоматического разрешения на публикацию, коммерческое распространение или включение сторонних материалов.
