@@ -73,6 +73,7 @@ A module dependency is `in_process` only when the provider is a reusable library
 - Asset Pipeline: importers, validation, conversion, optimization, metadata and reimport.
 - Scene: hierarchy, prefab, serialization, references.
 - Scripting: CLR host, C# SDK, assembly lifecycle.
+- Engine Host: process composition root, module activation, runtime modes, IPC sessions and crash recovery.
 - Editor: workspaces, inspectors, scene view, asset browser, tools.
 - Intelligence: analyzers, diagnostics, planners, quick fixes.
 - AI: providers, router, context, agents, tools, policy.
@@ -91,7 +92,8 @@ A module dependency is `in_process` only when the provider is a reusable library
 - Build Worker вызывает Asset Worker для asset cooking по IPC; он не линкуется с importer internals.
 - AI Worker вызывает Editor-side Project Intelligence/Tool Broker через IPC; permission checks and transaction authority остаются на host side.
 - Managed SDK обращается к Native API bridge, но не к backend library.
-- Editor общается с Engine Host через IPC и project services.
+- Editor общается с Engine Host через IPC и project services; Project Intelligence размещается in-process в Editor role, а AI/Build/Plugin Host доступны по отдельным IPC contracts.
+- Build Worker запускает/контролирует headless Engine Host build-service session по IPC; Engine Host диспетчеризует Asset Worker jobs по IPC.
 - AI и Project Intelligence вызывают операции только через command/tool interfaces.
 - Plugins интегрируются через SDK и IPC.
 
