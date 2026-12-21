@@ -76,6 +76,32 @@ public interface IWorld
         where T2 : struct, IComponent;
 }
 
+public ref struct EntityQuery<T1> where T1 : struct, IComponent
+{
+    /// <summary>Returns a stack-bound enumerator over the query's entity snapshot.</summary>
+    public EntityQueryEnumerator GetEnumerator();
+
+    /// <summary>Releases the query snapshot and invalidates its enumerator.</summary>
+    public void Dispose();
+}
+
+public ref struct EntityQuery<T1, T2>
+    where T1 : struct, IComponent
+    where T2 : struct, IComponent
+{
+    /// <summary>Returns a stack-bound enumerator over the query's entity snapshot.</summary>
+    public EntityQueryEnumerator GetEnumerator();
+
+    /// <summary>Releases the query snapshot and invalidates its enumerator.</summary>
+    public void Dispose();
+}
+
+public ref struct EntityQueryEnumerator
+{
+    public bool MoveNext();
+    public Entity Current { get; }
+}
+
 public interface IEngine
 {
     EngineVersion Version { get; }
@@ -202,14 +228,46 @@ public interface ISystemBuilder
     /// <summary>Declares write access to a component type for scheduler conflict analysis.</summary>
     void Write<T>() where T : struct, IComponent;
 }
+public enum SystemPhase
+{
+    PreUpdate,
+    FixedUpdate,
+    PhysicsSync,
+    Update,
+    Animation,
+    PostUpdate,
+    RenderPrep
+}
+
+/// <summary>Stack-only context valid only during one system callback.</summary>
+public readonly ref struct SystemContext
+{
+    public Guid WorldId { get; }
+    public SystemPhase Phase { get; }
+    public ulong FrameIndex { get; }
+    public uint FixedStepIndex { get; }
+    public float DeltaSeconds { get; }
+    public CancellationToken CancellationToken { get; }
+    public EntityCommandBuffer Commands { get; }
+}
+
+/// <summary>Stack-only command sink owned by the active World callback.</summary>
+public readonly ref struct EntityCommandBuffer
+{
+    public void CreateEntity(string name);
+    public void Destroy(Entity entity);
+    public void Add<T>(Entity entity, in T component) where T : struct, IComponent;
+    public void Set<T>(Entity entity, in T component) where T : struct, IComponent;
+    public void Remove<T>(Entity entity) where T : struct, IComponent;
+}
 ~~~
 
-The exact system registration, query iteration and command-buffer signatures remain subject to the ECS/SDK contract matrix. System code may only mutate structural state through a command buffer or a documented safe-point API. The scheduler rejects undeclared access in diagnostic builds.
+The exact system registration signatures remain subject to the ECS/SDK contract matrix. System code may only mutate structural state through a command buffer or a documented safe-point API. The scheduler rejects undeclared access in diagnostic builds.
 
 System contract rules:
 - A system instance is registered with one World and has an explicit lifecycle: Created → Configured → Registered → Active/Paused → Disposed.
 - Configure runs once before registration becomes visible to the scheduler. Read/Write declarations are immutable while the system is active; changing them requires a safe-point reconfiguration.
-- SystemContext is a callback-scoped value. It exposes the current World identity, phase, frame/fixed-step metadata, cancellation state and declared query/command-buffer access; it cannot be retained after Update returns.
+- SystemContext and EntityCommandBuffer are stack-only callback-scoped values. SystemContext exposes WorldId, phase, frame/fixed-step metadata, DeltaSeconds and CancellationToken. The command buffer queues structural changes for the next documented barrier and cannot be retained after Update returns.
 - Update executes in the phase selected by the scheduler. In the first SDK baseline, one system instance is never invoked concurrently with itself. Partitioned execution is deferred until a separate API and deterministic-access contract is approved.
 - Parallel execution is allowed only when declared read/write sets do not conflict and all accessed services support that execution mode.
 - Structural changes use a world-owned command buffer. The buffer is applied at a documented barrier; failure is atomic per command batch and produces stable diagnostics.
@@ -222,7 +280,7 @@ System contract rules:
 - EntityId is persistent identity. It is not accepted where a live runtime handle is required; resolving it always goes through the owning world.
 - Get<T> reports a documented component-not-found result/exception at the C# boundary. TryGet<T> is the expected probe when absence is normal.
 - Add<T> and Set<T> have distinct semantics and never silently replace or create the other operation's target.
-- Query objects own a bounded snapshot/scope. Enumerators and component views cannot outlive that scope, cross an await, or survive a structural-change barrier. Query results must not expose native memory.
+- Query objects are stack-only disposable snapshots. Enumerators cannot outlive the query scope, cross an await, or survive a structural-change barrier. Queries return Entity handles, not native component pointers; component values are copied through Get/TryGet.
 - Entity destruction and component structural changes are queued when called during iteration and become visible at the next documented structural barrier. The SDK must expose completion/diagnostics for deferred commands where callers need confirmation.
 - GameBehaviour is managed behavior attached to an entity through a serialized script binding. It is not a data component and does not own entity lifetime.
 - Lifecycle callback ordering is shared by Editor Preview and standalone runtime. Disable/enable does not repeat OnCreate or OnStart; destruction calls OnDisable first if currently enabled, then OnDestroy exactly once.
