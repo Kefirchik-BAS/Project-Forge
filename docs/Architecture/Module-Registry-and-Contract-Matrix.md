@@ -23,7 +23,7 @@
 | forge.platform.host | Platform Host | OS-specific implementations of Platform contracts | Platform Specification | Platform.Contracts, Core, OS APIs |
 | forge.ecs | ECS | Entity identity, component storage, queries, systems and scheduling | ECS Specification | Core, Serialization |
 | forge.resources | Resource System | Asset identity, resource handles, cache, versioning and dependency graph | Resource Management Specification | Core, Platform.Contracts, Serialization |
-| forge.scene | Scene | Scene graph, entity persistence, prefab instances and references | Scene Format Specification | Core, ECS, Resources, Serialization |
+| forge.scene | Scene | Scene graph, entity persistence, prefab instances and references | Scene Module Specification + Scene Data Formats | Core, ECS, Resources, Serialization |
 | forge.renderer | Renderer | Forge render API, render graph, 2D/2.5D/3D backend abstraction | Renderer Specification | Core, Platform.Contracts, Resources |
 | forge.physics | Physics | 2D and 3D worlds, queries, collision events and backend adapters | Physics Specification | Core, ECS, Platform.Contracts |
 | forge.animation | Animation | Sprite/skeletal clips, state machines, blending, layers and events | Animation Specification | Core, ECS, Resources |
