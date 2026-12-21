@@ -210,3 +210,8 @@ Reviewed the 21 unique specification documents referenced by the 22-module regis
 ### AUD-057 — Managed Game SDK query and system context surface
 
 The SDK described disposable query scopes and callback-scoped SystemContext but did not show their public type shapes. Added stack-only ref struct query/snapshot and enumerator declarations, a fixed SystemPhase enum, stack-only SystemContext and EntityCommandBuffer proposals, and clarified that queries yield Entity handles rather than native component pointers. This reduces ambiguity around lifetime/await safety and structural mutation. The declarations remain Draft pending C# compiler/API analyzer and contract tests; no generated SDK assembly exists.
+
+
+### AUD-058 — structural command-buffer visibility and reserved entity handles
+
+Clarified the Managed SDK/ECS barrier semantics: command buffers commit atomically at the end of the current system phase before the next phase starts; queued changes are invisible to other systems in the same phase. EntityCommandBuffer.CreateEntity returns a reserved handle that becomes live only after successful commit; failed batches invalidate reserved handles and emit diagnostics. SystemContext now specifies monotonic frame index, zero-based fixed-step index and phase-appropriate delta time. This is a Draft behavior contract; scheduler/command-buffer tests remain pending.
