@@ -1118,7 +1118,7 @@ A milestone is complete only when all apply:
 ## 30. Supporting specification map
 
 Детальные контракты модулей и правила работы находятся в отдельных документах:
-- Architecture: Architecture Specification, Module System Specification, Module Registry and Contract Matrix.
+- Architecture: Architecture Specification, Module System Specification, Module Registry and Contract Matrix, Module API Contract Matrix.
 - Native/Platform: Native Core, Platform, Native ABI and IPC Protocol specifications.
 - Runtime: Managed Runtime, ECS, Scene/Data Formats, Resource Management, Animation, Renderer, Physics, Audio, Input and In-Game UI specifications.
 - Creation tools: Asset Pipeline, Serialization and Migration, Visual Logic and Plugin SDK specifications.
