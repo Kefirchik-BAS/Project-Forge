@@ -66,6 +66,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Добавить в TDD явный approval gate: согласование документации плюс отдельное разрешение на реализацию.
 - [x] Добавить Platform.Host IProcessService в Build Worker dependency graph и описать ограниченный запуск toolchain binaries.
 - [x] Согласовать Native ABI buffer token, buffer pointer lifetime, diagnostics-after-shutdown semantics и canonical function names между ABI, Native Core и TDD.
+- [x] Уточнить Native ABI UUID representation, component input byte length, SaveScene path restrictions and world update/step semantics.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, dependencies, external contracts and specification path.
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
@@ -124,6 +125,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued)
+- Native ABI contract дополнен 16-byte ForgeUuid (RFC 9562/network order), explicit component payload length, project-relative SaveScene path validation и раздельной семантикой frame update/single fixed step.
 - Native ABI audit обнаружил отсутствие buffer_token в ForgeBuffer при наличии Forge_ReleaseBuffer; добавлен токен и описан lifetime pointer до release/shutdown.
 - Согласованы thread-local diagnostics functions после shutdown и canonical ABI names между Native ABI, Native Core и TDD.
 - После добавления Build → Platform.Host выполнена повторная статическая проверка registry: 21 уникальный module ID, отсутствуют unresolved dependencies и dependency cycles.
