@@ -46,6 +46,7 @@ Runtime Plugin Host is a separate process role and is reached through IPC. No pl
 Registry dependencies:
 - `forge.core`, `forge.platform.host`, `forge.serialization`, `forge.ecs` — `in_process`;
 - `forge.resources`, `forge.scene`, `forge.renderer`, `forge.physics`, `forge.animation`, `forge.audio`, `forge.input`, `forge.ui.runtime`, `forge.scripting`, `forge.visual.logic` — `in_process`;
+- `forge.asset.pipeline` — `ipc` for import dispatch and asset publication coordination;
 - `forge.plugin.host` — `ipc`.
 
 External contracts:
