@@ -19,7 +19,7 @@ The envelope fields are defined by `ipc-envelope.schema.json`:
 - `payload`: object validated by the message-specific schema;
 - `sequence`: decimal string representing uint64, monotonic per sender/channel.
 
-Optional `deadline_utc`, `cancellation_id` and `trace_id` are metadata, not capabilities. Authentication and permissions come from the established IPC session and host-side policy, never from payload claims.
+Optional `deadline_utc`, `cancellation_id` and `trace_id` are metadata, not capabilities. Authentication and permissions come from the established IPC session and host-side policy, never from payload claims. The receiver verifies that `sender_id` matches the process role and instance UUID authorized by the parent supervisor/launch descriptor; a peer cannot gain a role by self-asserting it in JSON. Plugin ID and plugin permissions are separate session metadata.
 
 ## 3. Common message types
 
