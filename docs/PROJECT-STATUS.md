@@ -141,6 +141,11 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 ## 8. Work Log
 
+### 2026-12-21 — DOC-03 (continued: module passport completion)
+- UX Specification отделена от поведения Editor process: создана `docs/Modules/Editor-Specification.md` с lifecycle, ownership, logical API, commands/transactions, Build Supervisor, security, diagnostics, performance, tests and acceptance.
+- Module registry `forge.editor` теперь указывает на Editor Module Specification; docs index and contract matrix обновлены.
+- Добавлены явные стабильные error/recovery models для Animation, Plugin Host и Build Worker; UX already defines diagnostics presentation, Editor module defines editor-specific error categories.
+
 ### 2026-12-21 — DOC-03 (continued: schema/process-role audit)
 - Найдена ошибка в `module-registry.schema.json`: patterns для module ID и SemVer содержали лишний уровень escaping. Исправлено; JS RegExp smoke checks подтвердили принятие `forge.core`, `0.1.0`, `1.2.3` и отклонение неканонических примеров. Это не заменяет JSON Schema engine validation.
 - Статический анализ обнаружил, что `execution_boundary: worker_process` не различает Build Worker, Asset Worker, AI Worker и Plugin Host. Добавлен обязательный `process_role` в registry и schema; Build Worker и Asset Worker теперь явно разные процессы.
