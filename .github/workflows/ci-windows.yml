@@ -1,0 +1,54 @@
+name: Windows CI
+
+on:
+  push:
+    branches:
+      - main
+      - "implementation/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-build:
+    name: Windows 2022 / x64
+    runs-on: windows-2022
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Show toolchain versions
+        shell: pwsh
+        run: |
+          cmake --version
+          dotnet --info
+
+      - name: Configure native build
+        run: cmake --preset windows-msvc
+
+      - name: Build native smoke target
+        run: cmake --build --preset windows-msvc --config Release
+
+      - name: Run native tests
+        run: ctest --test-dir out/build/windows-msvc -C Release --output-on-failure
+
+      - name: Build managed probe
+        run: dotnet build tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release
+
+      - name: Run managed smoke test
+        run: dotnet run --project tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release --no-build -- --self-test
