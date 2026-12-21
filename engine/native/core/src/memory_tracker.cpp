@@ -2,30 +2,20 @@
 
 #include <bit>
 #include <new>
-#include <utility>
-#include <vector>
+
 
 namespace forge::core
 {
 /// @brief Releases any allocations still owned by this tracker.
 MemoryTracker::~MemoryTracker()
 {
-    std::vector<std::pair<void*, std::size_t>> remaining;
+    std::scoped_lock lock{mutex_};
+    for (const auto& [pointer, info] : allocations_)
     {
-        std::scoped_lock lock{mutex_};
-        remaining.reserve(allocations_.size());
-        for (const auto& [pointer, info] : allocations_)
-        {
-            remaining.emplace_back(pointer, info.alignment);
-        }
-        allocations_.clear();
-        active_bytes_ = 0;
+        ::operator delete(pointer, std::align_val_t{info.alignment});
     }
-
-    for (const auto& [pointer, alignment] : remaining)
-    {
-        ::operator delete(pointer, std::align_val_t{alignment});
-    }
+    allocations_.clear();
+    active_bytes_ = 0;
 }
 
 /// @brief Allocates aligned memory and records its size, alignment and subsystem tag.
