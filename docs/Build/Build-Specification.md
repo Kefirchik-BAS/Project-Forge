@@ -17,6 +17,10 @@
 
 Exact patch versions are recorded by build manifest. Toolchain upgrades are reviewed separately.
 
+### 2.1 Controlled process execution
+
+Build Worker launches CMake, MSBuild/dotnet, compiler/linker and approved packaging tools through Platform.Host `IProcessService`. Executables must be declared in the verified toolchain manifest. Arguments are passed as an array; shell invocation and command-string concatenation are forbidden. Working directory, environment variables, output capture, process count and runtime are bounded. Cancellation terminates the owned process tree and preserves the previous successful artifact. Plugin permissions do not grant access to this internal build capability.
+
 ## 3. Build profiles
 
 - Debug;
@@ -104,7 +108,9 @@ Build manifest includes source commit, toolchain versions, dependency hashes, bu
 - failed build returns actionable diagnostics;
 - package includes third-party notices;
 - installer update/repair/uninstall preserves user projects;
-- CI can build and test from clean checkout.
+- CI can build and test from clean checkout;
+- undeclared executable and shell invocation are rejected;
+- process timeout/cancellation terminates child processes and bounds output capture.
 
 ## 12. Artifact ownership and performance
 
