@@ -802,6 +802,7 @@ Project, Create, Scene, Assets, Animation, Logic, AI Studio, Tools, Build, Help.
 
 - CMake для Native;
 - .NET SDK/MSBuild для Managed;
+- Build Worker запускает инструменты только через Platform.Host IProcessService: executable allowlist/toolchain manifest, argv array, scoped working directory/environment, bounded output, timeout and process-tree cancellation; shell execution is запрещён.
 - единая orchestration команда для сборки всего репозитория;
 - lock-файлы для зависимостей;
 - reproducible build metadata;
@@ -1096,6 +1097,10 @@ A milestone is complete only when all apply:
 - Live project state: docs/PROJECT-STATUS.md.
 
 ## 31. История изменений
+
+### 1.2.8 — build process execution contract
+- Build Worker получил явную зависимость от Platform.Host для безопасного запуска toolchain executables и файловых операций.
+- Зафиксированы argv-only запуск, allowlist, scoped environment/working directory, output/resource bounds, timeout и process-tree cancellation; shell execution запрещён.
 
 ### 1.2.7 — documentation integrity and approval gate
 - Устранены повторно вставленные дублирующие contract sections в Serialization, Animation, Input и Visual Logic specifications.
