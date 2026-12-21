@@ -125,3 +125,8 @@
 - Defined first-release system phase order, callback-scoped context/query lifetimes and structural command-buffer barrier rules.
 - Removed the unsupported partitioned-concurrency exception from the baseline; one system instance is never concurrently invoked in the first release.
 - Synchronized Managed Game SDK and ECS specification; audit AUD-054 recorded. Runtime behavior remains unimplemented and untested.
+
+
+### DOC-11 — ECS/Physics fixed-step order
+- Clarified the shared fixed-tick order: ECS FixedUpdate → Physics pre-sync → backend step → post-step state/contact publication → ECS PhysicsSync.
+- Added a cross-module acceptance assertion; runtime adapter conformance remains pending. Audit AUD-055 recorded.
