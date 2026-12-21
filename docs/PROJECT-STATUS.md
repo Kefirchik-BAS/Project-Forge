@@ -73,6 +73,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Уточнить Native ABI UUID representation, component input byte length, SaveScene path restrictions and world update/step semantics.
 - [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
 - [x] Создать логическую Module API Contract Matrix для всех 21 модулей с публичными поверхностями, операциями и ownership; exact signatures остаются открытыми.
+- [x] Создать отдельную Scene Module Specification; Scene Data Formats больше не используются как единственный паспорт Scene module.
 - [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
 - [x] Создать machine-readable schema fixture set: 19 positive/negative structural and semantic cases.
@@ -138,6 +139,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03
+- Добавлена отдельная Scene Module Specification; registry path для forge.scene переключён с data-format document на module behavior contract, Data Formats сохранены как отдельная спецификация.
 - Managed Game SDK Draft уточнён по persistent EntityId/runtime Entity, typed disposable query, component operation semantics and IAnimationService/Controller boundary.
 - Добавлена Draft 0.1 Managed Game SDK Specification; выявлен owner-facing выбор основного C# API style, OD-008 создан с рекомендацией Entity/Behaviour facade + advanced ECS API.
 - Создана `Module-API-Contract-Matrix.md`: 21 модуль, logical public surface, primary operations and ownership; exact signatures намеренно не объявлены frozen.
