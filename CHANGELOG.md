@@ -5,6 +5,8 @@
 ## [Unreleased] — 2026-12-21
 
 ### Documentation and architecture
+- Cross-checked module registry/matrix (22/22), Native ABI function inventory (24/24) and IPC command namespace/policy/schema mapping (31/31); this is static consistency evidence, not implementation testing (AUD-048).
+
 - Rechecked all 9 schemas and 88 fixtures: 9 unique schema IDs, 66 resolvable refs, 88 unique fixture IDs and all schema/schema_ref paths resolve; authoritative Draft 2020-12 execution remains pending (AUD-047).
 
 - Aligned Native ABI overview signatures with the proposed ABI 1.0 Function Catalog (AUD-046); implementation and ABI layout tests remain pending.
