@@ -218,6 +218,8 @@ Project Forge — универсальный игровой движок с ви
 Forge Editor / Engine Host <---- IPC ----> Forge Plugin Host(s)
 ```
 
+Build Worker также вызывает Asset Worker по IPC для asset cooking; Asset Worker использует Resource Manager Engine Host по отдельному IPC contract.
+
 ### 5.4 Отказоустойчивость
 
 - Падение плагина не должно завершать редактор.
