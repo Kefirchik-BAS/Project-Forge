@@ -89,6 +89,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [x] Согласовать основной C# SDK direction в Managed Game SDK, Managed Runtime, TDD, docs index, Changelog и Owner Decisions Register.
 - [x] Синхронизировать точный Behaviour callback order между Managed Game SDK и Managed Runtime.
+- [x] Зафиксировать устранение DOC-03 finding AUD-044: primary SDK direction, advanced ECS system lifecycle/access declarations and Behaviour teardown semantics aligned across documents.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
 - [ ] Запустить 88 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
