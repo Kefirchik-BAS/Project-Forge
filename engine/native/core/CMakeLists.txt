@@ -1,0 +1,17 @@
+add_library(forge_core STATIC
+    src/lifecycle.cpp
+    src/logger.cpp
+    src/uuid.cpp
+)
+
+target_include_directories(forge_core
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(forge_core
+    PUBLIC
+        forge_platform_contracts
+)
+
+target_compile_features(forge_core PUBLIC cxx_std_20)
