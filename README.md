@@ -21,6 +21,7 @@
 ## Разработка и сборка
 
 - [Журнал M1 — инфраструктура сборки](docs/Build/M1-Build-Infrastructure-Implementation.md)
+- [Правила и структура тестирования](tests/README.md)
 - [Схема build manifest](docs/Build/schemas/build-manifest.schema.json)
 - [Проверка build manifest и SHA-256 артефактов](scripts/verify-build-manifest.ps1)
 - [Автоматический schema/semantic/dependency validator](tools/validation/validate_schemas.py)
