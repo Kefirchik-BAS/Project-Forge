@@ -399,3 +399,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ### 2026-12-21 — DOC-33 (TDD 1.2 owner review package)
 - Published docs/TDD/TDD-1.2-Approval-Package.md with architecture summary, validation evidence, deferred implementation/release gates, owner decisions and separate documentation/implementation approval steps.
 - DOC-03 is complete; DOC-06 is ready for owner review. No implementation code has been started.
+
+### 2026-12-21 — DOC-34 (owner package evidence refresh)
+- Updated the owner review package with final repository scan counts: 50 documents, 50 relative links, zero broken links; 48 docs Markdown files, zero duplicate headings.
+- Audit AUD-077 recorded.
