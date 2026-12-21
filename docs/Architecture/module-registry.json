@@ -27,7 +27,8 @@
       "dependencies": [
         {
           "module_id": "forge.platform.contracts",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [],
@@ -42,15 +43,17 @@
       "contract_version": "0.1.0",
       "status": "draft",
       "kind": "platform_host",
-      "execution_boundary": "engine_host",
+      "execution_boundary": "library",
       "dependencies": [
         {
           "module_id": "forge.platform.contracts",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [
@@ -71,11 +74,13 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.platform.contracts",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [],
@@ -94,11 +99,13 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.serialization",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [],
@@ -117,15 +124,18 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.platform.contracts",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.serialization",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [],
@@ -144,19 +154,23 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.ecs",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.resources",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.serialization",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [],
@@ -175,15 +189,18 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.platform.contracts",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.resources",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [
@@ -204,15 +221,18 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.ecs",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.platform.contracts",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [
@@ -234,15 +254,18 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.ecs",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.resources",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [],
@@ -261,15 +284,18 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.platform.contracts",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.resources",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [
@@ -290,11 +316,13 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.platform.contracts",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [],
@@ -313,19 +341,23 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.renderer",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.input",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.resources",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [],
@@ -344,15 +376,18 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.ecs",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.scene",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [
@@ -374,19 +409,23 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.resources",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "ipc"
         },
         {
           "module_id": "forge.platform.host",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.serialization",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [
@@ -407,19 +446,23 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.ecs",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.scripting",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.serialization",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [],
@@ -475,7 +518,8 @@
       "dependencies": [
         {
           "module_id": "forge.project.intelligence",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "ipc"
         }
       ],
       "external_contracts": [
@@ -517,19 +561,23 @@
       "dependencies": [
         {
           "module_id": "forge.core",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         },
         {
           "module_id": "forge.resources",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "ipc"
         },
         {
           "module_id": "forge.scripting",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "ipc"
         },
         {
           "module_id": "forge.serialization",
-          "version_range": "^0.1.0"
+          "version_range": "^0.1.0",
+          "mode": "in_process"
         }
       ],
       "external_contracts": [
