@@ -229,3 +229,8 @@ After the accepted-response metadata and documentation updates, re-read the curr
 ### AUD-061 — complete IPC command argument/result mapping
 
 Compared the IPC Message Catalog with the command argument and command result schemas. All 31 baseline command IDs have exactly one argument definition and one final-result definition; the catalog contains 62 mapping rows (31 argument + 31 result), 31 unique command IDs and zero mapping mismatches. The argument schema has 9 shared definitions and the result schema has 6 shared definitions in addition to the 31 command-specific definitions. This is a static inventory check; command behavior and payload compatibility remain untested.
+
+
+### AUD-062 — module API matrix synchronization with Managed Game SDK/ECS
+
+Updated the ECS and Scripting rows of the Module API Contract Matrix to include the newly specified ordered system phases, stack-only SystemContext, typed query snapshots and structural command-buffer surface. This keeps the 22-row matrix aligned with the detailed Managed Game SDK and ECS specifications. Exact implementation signatures remain Draft and require compiler/API analyzer plus contract tests.
