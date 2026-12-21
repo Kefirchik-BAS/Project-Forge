@@ -5,7 +5,7 @@
 | Документ | Статус | Назначение |
 |---|---|---|
 | TDD 1.2 | Draft / baseline | Общая архитектура, системные границы, технические решения и план |
-| TDD 1.2 Owner Review Package | Ready for owner review | Краткое резюме baseline, доказательства, открытые gates и отдельное approval-разрешение на реализацию |
+| TDD 1.2 Owner Review Package | Approved; implementation separately authorized | Зафиксированы OD-009/OD-010 и последующий M1 progress |
 | ADR register | Initial | Реестр принятых архитектурных решений |
 | Architecture Specification | Draft 1.0 | Процессы, границы модулей, IPC, запуск и отказоустойчивость |
 | Module System Specification | Draft 1.0 | Границы модулей, зависимости, lifecycle, ownership и совместимость |
@@ -27,7 +27,7 @@
 | Animation Specification | Draft 1.0 | Sprite/skeletal animation, state machines, blending and events |
 | Serialization and Migration Specification | Draft 1.0 | Schema validation, migration, atomic save and recovery |
 | Migration Test Matrix | Draft 0.1 | Migration fixture scenarios, rollback, recovery and release acceptance |
-| Semantic Validation Catalog | Draft 0.1 | Deterministic semantic invariants, fixture mapping and release gates |
+| Semantic Validation Catalog | Implemented / CI-enforced | Nine deterministic semantic rules, fixtures and maintained offline validator |
 | Managed Runtime Specification | Draft 1.0 | .NET hosting, C# SDK, загрузка сборок, отладка |
 | Managed Game SDK Specification | Draft 0.2 | Entity/Behaviour primary API, advanced ECS API and lifecycle contracts |
 | Renderer Specification | Draft 1.0 | bgfx backend, render graph, ресурсы, шейдеры |
@@ -84,7 +84,7 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 - `docs/API/schemas/`: `ipc-envelope.schema.json`, `ipc-error.schema.json`, `ipc-message-payloads.schema.json`, `ipc-command-arguments.schema.json`, `ipc-command-results.schema.json`.
 - `docs/Architecture/schemas/`: `module-registry.schema.json`.
 
-Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Все 10 схем прошли authoritative Draft 2020-12 metaschema validation; все 101 `$ref` разрешаются, а 152/152 ожидаемых schema-stage fixture outcomes подтверждены. Отдельная поддерживаемая semantic-validation suite и migration execution tests остаются незавершёнными.
+Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Все 10 схем прошли Draft 2020-12 metaschema validation; все 101 `$ref` разрешаются. Windows CI run #47 подтвердил 156 fixtures (95 schema-pass, 52 schema-fail, 9 semantic-negative), 22-module registry и четыре validator unit tests. Migration execution tests остаются отдельным будущим gate.
 
 Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (152 cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail; authoritative Draft 2020-12 schema-stage validation: 152/152 expected outcomes, zero mismatches; separate semantic-rule execution pending).
 
@@ -97,6 +97,12 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 5. Архитектурные изменения оформляются ADR.
 6. Неизвестные параметры обозначаются явно. Предположения нельзя выдавать за проверенные факты.
 7. Изменения файлов проекта выполняются с историей Git и возможностью возврата к предыдущему состоянию.
+
+## Maintained validation tools
+
+- [Schema and semantic validator](../tools/validation/validate_schemas.py)
+- [Hash-locked CI validation dependencies and provenance](Build/Validation-Toolchain-Provenance.md)
+- [Semantic validator unit tests](../tests/Contract/SchemaValidation/test_semantic_validation.py)
 
 ## Принцип версионирования
 
