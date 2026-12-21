@@ -6,7 +6,7 @@
 
 ## 1. Purpose
 
-This catalog defines the common message taxonomy shared by Editor, Engine Host, Build Worker, Asset Worker, AI Worker and Plugin Host. It does not replace module-specific contracts. Every command uses the versioned IPC envelope; every payload is validated against the schema registered for its message type and negotiated protocol version.
+This catalog defines the common message taxonomy shared by Editor, Engine Host, Build Worker, Asset Worker, AI Worker and Plugin Host. It does not replace module-specific contracts. Every command uses the versioned IPC envelope; common payloads are validated against `schemas/ipc-message-payloads.schema.json` using the `$defs` entry selected by `message_type`; command-specific `arguments` use the owning module's command schema.
 
 ## 2. Envelope invariants
 
@@ -168,8 +168,8 @@ The following command names define the initial routing taxonomy. They are identi
 
 ## 11. Open items before IPC freeze
 
-- Publish JSON Schemas for hello/hello_ack, request/response, event, operation and transfer payloads.
-- Assign exact command owner, permission tier, idempotency class, timeout and payload schema for every command in section 7.
-- Define negotiated limits and default per-message quotas.
-- Process identity is `process_role:process_instance_uuid`; the OS-authenticated session binds this principal to the peer process. Plugin identity and granted capabilities remain separate session metadata.
+- Assign exact command owner, permission tier, idempotency class, timeout and command-specific `arguments` schema for every command in section 7.
+- Define negotiated limits and default per-message quotas for production profiles.
+- Generate fixtures for every command-specific argument/result schema and run them with the authoritative Draft 2020-12 validator.
+- Confirm per-platform OS peer authentication and transfer broker isolation guarantees.
 - Generate contract fixtures for every payload schema and run them with a Draft 2020-12 validator.
