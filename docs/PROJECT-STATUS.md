@@ -411,9 +411,9 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 
 - **21 декабря 2026:** владелец согласовал TDD 1.2 и supporting specifications как документационную основу Project Forge (OD-009).
 - **21 декабря 2026:** владелец отдельно разрешил начать реализацию с M1 (OD-010).
-- **Текущий результат:** implementation-ветка содержит CMake/.NET build bootstrap, native/managed smoke probes, PowerShell diagnostics/build/manifest verification, maintained offline schema/semantic/dependency validator, 12 schemas, 163 fixtures and Windows CI integration.
-- **Ограничение:** smoke probes проверяют только toolchain; это не реализация игрового движка. Windows CI run #165 подтверждён как Passed; локальная чистая сборка на Windows 11 владельца ещё не выполнена.
-- **Следующий шаг:** завершить оставшиеся M1 gates, прежде всего локальную чистую сборку на Windows 11; после неё переходить к M2 — Core/Platform foundation.
+- **Текущий результат:** M1 build/validation infrastructure прошла Windows CI run #165. M2 первый native Core/Platform slice реализован в отдельной ветке и прошёл Windows CI run #210 (3/3 CTest targets).
+- **Ограничение:** это начальные сервисы ядра, а не готовый игровой движок. ECS, renderer, Engine Host, Editor и gameplay не реализованы. Локальная чистая сборка на Windows 11 владельца остаётся отдельным gate.
+- **Следующий шаг:** продолжать M2 по вертикальным срезам, расширяя Core services и Platform contracts; запросить Windows 11 проверку у владельца, когда она станет необходима для закрытия M1.
 
 
 ## 5. M1 implementation record
