@@ -89,6 +89,7 @@
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
 - Закрыть продуктовые owner decisions OD-001/OD-002 до публичного релиза.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
+- Проверить OS-level enforcement и child-process containment для Execute/test.run; текущие ProcessGrantId и worker policy — контракт, не доказательство sandbox.
 - Выполнить полноценную Draft 2020-12 schema validation со всеми 19 fixtures и проверить все локальные `$ref`; текущая работа подготовила данные, но validator не запускала.
 - Запустить semantic module-registry checks на canonical IDs, safe specification paths, unique IDs, dependency existence and DAG.
 - На этапе ABI prototype подтвердить buffer token generation/release, thread-local error context, UUID layout, path enforcement and shutdown cleanup tests; документ не заменяет ABI layout/runtime tests.
