@@ -1,0 +1,153 @@
+# Renderer Specification
+
+**Статус:** Draft 1.0  
+**Основа:** TDD 1.2, ADR-0004.
+
+## 1. Цель
+
+Forge Renderer предоставляет backend-neutral графический API для runtime и editor viewport. bgfx — реализация backend, а не публичная зависимость игровых проектов.
+
+## 2. Архитектура
+
+- Renderer Frontend: public API, resource handles, validation.
+- Render Graph: pass dependencies, resource lifetimes, transient resources.
+- Renderer2D: sprites, shapes, text batches, layers.
+- Renderer3D: meshes, cameras, materials, lights.
+- Shader System: source, defines, compilation, cache.
+- Backend: bgfx.
+- Diagnostics: GPU timings, resource counts, memory estimates.
+
+## 3. Public abstractions
+
+- GraphicsDevice;
+- RenderContext;
+- RenderTarget;
+- Texture;
+- Buffer;
+- Shader;
+- Material;
+- Camera;
+- Mesh;
+- SpriteBatch;
+- RenderPass;
+- RendererCapabilities.
+
+Каждый resource имеет typed handle, generation и explicit release/lifetime policy.
+
+## 4. Backend initialization
+
+1. Получить native window handle от Platform layer.
+2. Запросить доступные renderer backends.
+3. Выбрать backend по платформенной политике и пользовательским настройкам.
+4. Создать bgfx instance и swap chain.
+5. Проверить обязательные capabilities.
+6. Создать базовые render targets.
+7. Отправить Ready event.
+
+При отсутствии поддерживаемого backend Engine Host возвращает диагностический отчёт с доступными GPU/driver данными.
+
+## 5. Backend policy
+
+- Windows initial compatibility backend: Direct3D 11.
+- Direct3D 12/Vulkan — дополнительные варианты после тестов и capability checks.
+- Linux/macOS — выбираются после platform validation.
+- WebGL2 — отдельный experimental target, пока не пройдены web integration tests.
+
+Renderer API не обещает одинаковую производительность или одинаковый набор возможностей всех backend. Capabilities доступны через query API.
+
+## 6. Frame model
+
+Frame:
+1. Collect render commands.
+2. Build/validate graph.
+3. Resolve resource dependencies.
+4. Submit passes.
+5. Present.
+6. Collect GPU timing and diagnostics.
+
+Render thread affinity документируется. Editor UI thread не вызывает bgfx API напрямую.
+
+## 7. 2D pipeline — first release
+
+- orthographic camera;
+- sprite texture;
+- tint/alpha;
+- pivot;
+- sorting layer/order;
+- source rect/atlas region;
+- batching;
+- resize/DPI;
+- texture filtering;
+- debug overlay.
+
+Базовая корректность важнее сложных post effects. Сначала обеспечить правильную прозрачность, порядок слоёв и стабильное позиционирование.
+
+## 8. 3D pipeline — later milestone
+
+- mesh buffers;
+- vertex layouts;
+- material instances;
+- camera projections;
+- depth testing;
+- basic lighting;
+- shadow mapping;
+- environment;
+- LOD and instancing.
+
+Не добавлять 3D функции в публичный API до проверки реальных сценариев.
+
+## 9. Shader pipeline
+
+- shader source хранится в проекте;
+- compiler/toolchain revision закрепляется;
+- output включает backend profile, defines, source hash и compiler version;
+- shader cache invalidates при изменении любого из этих параметров;
+- ошибки компиляции содержат файл, строку и backend;
+- runtime fallback material используется только если он безопасен и явно зарегистрирован.
+
+## 10. Resource lifecycle
+
+- GPU resources создаются и уничтожаются через renderer service.
+- Деструкторы игровых объектов не вызывают GPU API из произвольного потока.
+- Уничтожение откладывается до безопасной точки кадра.
+- Device loss приводит к recovery attempt или controlled shutdown.
+- Texture streaming и async upload не блокируют UI.
+
+## 11. Editor viewport
+
+Renderer живёт в Engine Host. Editor viewport передаёт native host handle и viewport dimensions. Windows embedding реализуется отдельным adapter. Fallback — отдельное окно preview. Сцена должна оставаться редактируемой при отдельном окне.
+
+## 12. Performance
+
+- batching для 2D;
+- instancing для 3D;
+- resource cache;
+- shader cache;
+- asynchronous asset upload;
+- GPU memory counters;
+- frame timing CPU/GPU;
+- render graph transient resource reuse.
+
+Числовые бюджеты фиксируются после baseline benchmark, чтобы не выдумывать цифры без измерений.
+
+## 13. Testing
+
+- backend init/shutdown smoke;
+- render-to-texture tests;
+- sprite pixel/golden image tests;
+- alpha/sorting/pivot tests;
+- resize/DPI tests;
+- resource lifetime tests;
+- shader compilation/cache invalidation tests;
+- GPU loss/error handling;
+- performance scenes with published hardware/software configuration.
+
+## 14. Acceptance criteria for first 2D renderer
+
+- Editor/Engine Host создаёт render surface.
+- 2D camera отображает texture-backed sprite.
+- Pivot, scale, rotation, alpha и sorting работают.
+- Несколько тысяч sprites могут быть отрисованы в benchmark сцене; целевые значения фиксируются после профилирования.
+- Renderer корректно реагирует на resize.
+- Ошибка GPU resource creation отображается как diagnostic, а не crash.
+- Renderer API не раскрывает bgfx handles в public SDK.
