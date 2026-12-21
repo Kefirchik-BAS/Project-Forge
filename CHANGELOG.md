@@ -146,3 +146,8 @@
 ### DOC-15 — structural command visibility
 - Clarified end-of-phase atomic command-buffer commits, same-phase visibility, reserved entity handle activation and failure invalidation.
 - Specified SystemContext frame/fixed-step metadata; audit AUD-058 recorded. Runtime behavior remains untested.
+
+
+### DOC-16 — TDD SDK contract synchronization
+- Synchronized TDD ECS baseline with Managed Game SDK/ECS query lifetime and structural command-buffer contracts.
+- Added TDD history entries for stack-only query/context types and end-of-phase command semantics.
