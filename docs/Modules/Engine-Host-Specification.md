@@ -96,6 +96,7 @@ Any required module startup failure triggers reverse-order rollback; Engine Host
 ## 8. IPC and security
 
 - Editor ↔ Engine Host and Build Worker ↔ Engine Host use authenticated, versioned IPC.
+- A headless Engine Host started for a build/test job is launched only with a ProcessGrantId issued by the Editor-side Build Supervisor after verification of the installed runtime manifest; Build Worker cannot mint or broaden this grant.
 - Asset Worker accesses Resource Manager only through the authorized broker/IPC publication contract.
 - Plugin Host is separately authenticated and receives only the runtime plugin capabilities approved by Engine Host policy.
 - Peer-supplied paths, arbitrary commands and native pointers are never accepted as authority.
