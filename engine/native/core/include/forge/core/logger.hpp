@@ -31,6 +31,7 @@ struct LogRecord {
     std::string event_code;
     std::string message;
     std::optional<Uuid> correlation_id;
+    bool truncated{false};
 };
 
 /// Provides a thread-safe bounded log buffer without owning the injected platform clock.
@@ -39,7 +40,7 @@ public:
     /// Creates a logger whose clock reference must outlive the logger; zero capacity is clamped to one.
     explicit Logger(const platform::IMonotonicClock& clock, std::size_t capacity = 4096);
 
-    /// Appends a structured record and drops the oldest record when the configured capacity is full.
+    /// Appends a bounded structured record; oversized text fields are truncated and counted as such.
     void write(LogLevel level,
                std::string subsystem,
                std::string event_code,
