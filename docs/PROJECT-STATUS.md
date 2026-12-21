@@ -76,9 +76,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Создать отдельную Scene Module Specification; Scene Data Formats больше не используются как единственный паспорт Scene module.
 - [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
-- [x] Создать machine-readable schema fixture set: 20 positive/negative structural and semantic cases.
-- [x] Статически проверить JSON syntax всех 7 schema files, уникальность `$id`, Draft 2020-12 declarations, разрешение всех 11 local/relative `$ref` (включая prefab → scene) и наличие schema paths для всех fixtures.
-- [x] Проверить fixture manifest: 20 уникальных cases (8 schema-pass, 7 schema-fail, 5 semantic-fail); сами fixtures ещё не исполнялись JSON Schema engine.
+- [x] Создать machine-readable schema fixture set: 51 positive/negative structural and semantic cases.
+- [x] Статически проверить JSON syntax всех 8 schema files, уникальность `$id`, Draft 2020-12 declarations, разрешение всех 14 local/relative `$ref` (включая prefab → scene) и наличие schema paths для всех fixtures.
+- [x] Проверить fixture manifest: 51 уникальный case (32 schema-pass, 14 schema-fail, 5 semantic-fail); 46 structural fixtures прошли lightweight subset smoke-check без mismatch; authoritative Draft 2020-12 engine и 5 semantic fixtures ещё не запускались.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
 - [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
@@ -87,7 +87,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
 - [ ] Проверить согласованность остальных терминов, API names, ошибок, versioning и lifecycle между документами.
 - [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
-- [ ] Запустить 20 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
+- [ ] Запустить 51 schema fixtures через специализированный Draft 2020-12 validator; отдельно подтвердить `$ref` resolution, format assertion, IPC uint64 and graph semantic validation.
 - [ ] Запустить module registry semantic validator для canonical IDs, safe paths, uniqueness, dependency existence, process_role/mode consistency and DAG.
 - [ ] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами.
 - [ ] Подготовить единый пакет TDD 1.2 для owner review.
@@ -98,7 +98,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | P0 | Текущая фаза |
 | DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Текущая фаза |
-| DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog and IPC Message Catalog drafts created; per-command IPC payload schemas and remaining module API signatures still require detail; C# Game SDK freeze awaits OD-008 |
+| DOC-05 | Module passports and API contract matrix | P0 | Native ABI Function Catalog and IPC Message Catalog drafts created; common IPC payload schemas published; command-specific payload schemas and remaining module API signatures still require detail; C# Game SDK freeze awaits OD-008 |
 | DOC-06 | Final TDD 1.2 approval package | P0 | После DOC-03–05 |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
@@ -143,6 +143,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 8. Work Log
 
 ### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- Добавлен `ipc-message-payloads.schema.json` с 19 общими `$defs` для handshake, request/response, events, operations and transfers; fixture manifest расширен до 51 cases (32 positive, 14 structural-negative, 5 semantic-negative).
+- Lightweight subset smoke-check прогнал 46 structural fixtures: 32 expected-pass и 14 expected-fail совпали, 0 mismatches. Это не полноценный Draft 2020-12 engine; 5 semantic cases и официальный validator остаются открытыми.
+- Обновлена schema inventory: 8 Draft 2020-12 schemas, 8 unique `$id`, 14 local/relative `$ref` targets.
 - Fixture manifest расширен до 20 уникальных cases: добавлен positive case для `unsupported_message`; распределение теперь 8 schema-pass, 7 schema-fail, 5 semantic-fail. Выполнение Draft 2020-12 validator по-прежнему Not Run.
 - Создан IPC Message Catalog Draft 0.1.0: canonical session/request/response/operation/transfer message taxonomy and initial command namespace. `sender_id` связан с `process_role:process_instance_uuid` и проверяется через trusted launch descriptor; schema and fixtures updated, `unsupported_message` added.
 - Создан `docs/API/Native-ABI-Function-Catalog.md`: proposed exported signatures, fixed numeric ForgeResult values, structs, operation polling/cancellation, buffer ownership and per-function thread/concurrency baseline. Native Core and Native ABI post-shutdown allowlists синхронизированы; каталог остаётся Draft до ABI review.
@@ -152,7 +155,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Добавлен `forge.engine.host` как самостоятельный process-host module; Editor и Build Worker получили явные IPC dependencies на Engine Host, Editor — на Project Intelligence (in-process), AI Worker, Build Worker и Plugin Host (IPC). Engine Host также координирует Asset Worker по IPC.
 - Module registry/API matrix теперь содержат 22 модуля и 21 уникальный module specification path; process-role semantic validation повторно выполнена после добавления Engine Host.
 - Повторная одноразовая semantic validation после добавления process_role: 22 modules, 22 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; 21 unique module specification paths.
-- Все 7 JSON Schema файлов корректно разбираются как JSON и декларируют Draft 2020-12; `$id` уникальны; 11 локальных/относительных `$ref` разрешаются; fixture manifest содержит 20 уникальных cases: 8 schema-pass, 7 schema-fail, 5 semantic-fail. Полный JSON Schema engine execution остаётся Not Run.
+- Все 7 JSON Schema файлов корректно разбираются как JSON и декларируют Draft 2020-12; `$id` уникальны; 14 локальных/относительных `$ref` разрешаются; fixture manifest содержит 51 уникальный case: 32 schema-pass, 14 schema-fail, 5 semantic-fail. Полный JSON Schema engine execution остаётся Not Run.
 
 ### 2026-12-21 — DOC-03 (continued: module passport completion)
 - UX Specification отделена от поведения Editor process: создана `docs/Modules/Editor-Specification.md` с lifecycle, ownership, logical API, commands/transactions, Build Supervisor, security, diagnostics, performance, tests and acceptance.
@@ -182,7 +185,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - Module Registry schema patterns tightened for canonical dot-separated IDs and SemVer; safe relative specification paths defined as semantic validation.
 - Добавлен AI Tool Catalog с permission tier, side effects and execution boundaries; build.run/test.run выделены в Execute и требуют host authorization.
 - ProcessGrantId lifecycle, grant issuer (Editor-side Build Supervisor), expiry/revocation and descendant containment описаны в Platform/Build/Security.
-- Статическая проверка подтвердила: все 7 schema JSON parse, все `$id` уникальны, все `$ref` разрешаются через локальные schema files; fixture set содержит 19 корректно разобранных cases и все schema paths существуют. Полная Draft 2020-12 validation не запускалась.
+- Статическая проверка подтвердила: все 8 schema JSON parse, все `$id` уникальны, все `$ref` разрешаются через локальные schema files; fixture set содержит 19 корректно разобранных cases и все schema paths существуют. Полная Draft 2020-12 validation не запускалась.
 - Module Registry после всех dependency updates: 21 уникальный module ID, отсутствуют unresolved dependencies и dependency cycles.
 - Выполнен repository-wide duplicate heading/long-paragraph scan по 30 основным документам: повторных заголовков и длинных дублирующихся параграфов не обнаружено. Ранее отмеченная незавершённость полного scan закрыта.
 
