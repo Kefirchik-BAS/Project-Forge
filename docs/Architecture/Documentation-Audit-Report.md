@@ -104,3 +104,21 @@
 - На этапе process integration проверить реальные IPC ACL/peer authentication, Asset Worker crash isolation и host-side AI Tool Broker enforcement; документационная карта не доказывает runtime isolation.
 - Проверить реализацию и enforceability IProcessService/Build Worker restrictions в prototype; документационный контракт сам по себе не доказывает OS-level enforcement.
 - Machine-readable registry проверен одноразовым статическим анализом: 21 уникальный module ID, все внутренние зависимости разрешаются, execution modes заданы, отсутствуют недопустимые in-process cross-boundary edges и dependency cycles. Все 20 уникальных specification paths существуют. Постоянный validator в CI ещё не создан.
+
+
+## 5. Дополнительные находки DOC-03 — schema patterns and process roles
+
+| ID | Проблема | Исправление / статус |
+|---|---|---|
+| AUD-030 | Module Registry JSON Schema содержала лишнее экранирование в regex для module IDs и SemVer; корректные значения могли не проходить pattern validation | Исправлено: escaping приведён к JSON Schema pattern для точек-разделителей. JavaScript RegExp smoke checks приняли `forge.core`, `0.1.0`, `1.2.3` и отклонили тестовые неканонические значения. Полный Draft 2020-12 validator всё ещё не запускался |
+| AUD-031 | Поле `execution_boundary: worker_process` не различало Build Worker, Asset Worker, AI Worker и Plugin Host, из-за чего нельзя было проверить, что IPC edge действительно пересекает границу процессов | Исправлено на уровне архитектурного контракта: добавлено обязательное `process_role` в каждый module passport и JSON Schema; Build Worker и Asset Worker имеют разные роли. Dependency mode теперь проверяется по роли, а не только по broad boundary |
+
+### 5.1 Process-role semantic validation
+
+- `process_role: null` означает reusable library, которую разрешено загружать в одобренные процессы.
+- `in_process` допустим, если provider — reusable library либо consumer/provider имеют одинаковый non-null process role.
+- `ipc` обязателен между разными non-null process roles.
+- Cross-role `in_process`, same-role `ipc`, library → process-hosted dependency, missing dependencies, duplicate IDs and cycles — ошибки semantic validation.
+- Registry declares 21 modules. Повторный статический анализ после введения process_role: unique IDs, all dependencies resolved, no dependency cycles, no invalid dependency modes. Specification paths будут повторно проверены вместе с финальным schema validator.
+
+**Граница доказательств:** pattern smoke checks и custom registry graph checks не являются полной проверкой JSON Schema Draft 2020-12. Специализированный validator и исполнение 19 fixtures остаются Not Run.
