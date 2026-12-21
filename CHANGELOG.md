@@ -184,3 +184,7 @@
 - Independently smoke-checked all five semantic-negative fixture invariants; all invalid cases were detected.
 - Confirmed actual module registry has 22 unique IDs, no missing dependency targets and no in-process dependency cycles.
 - Reusable semantic validator and migration test suite remain pending. Audit AUD-065 recorded.
+
+### DOC-23 — validation status reconciliation
+- Synchronized active Testing/TDD/docs-index statements with AUD-064 authoritative schema-stage results and AUD-065 temporary semantic smoke-check.
+- Clarified remaining maintained semantic-validation, CI and migration compatibility/recovery tests; historical audit snapshots remain intact. AUD-066 recorded.
