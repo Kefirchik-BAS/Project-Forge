@@ -109,3 +109,19 @@ Physics determinism across CPU architectures is not promised in the first releas
 - editor collider preview matches runtime transform;
 - serialize/load restores supported physics configuration;
 - stress test measures body count, frame time and memory on named hardware.
+
+
+## 13. Physics world lifecycle
+
+PhysicsWorld states: Created → Configured → Running → Paused → Stepping → Stopping → Disposed. World configuration (units, gravity, backend, solver settings) is immutable during a step. Runtime changes are queued for a safe boundary. Destroy waits for/joins backend tasks and invalidates body/shape handles. Backend initialization failure rolls back partially created resources.
+
+## 14. Performance constraints
+
+- Fixed-step simulation is decoupled from render frequency.
+- Broadphase, contact generation, solver and query costs are measured independently.
+- Collision filters and query masks avoid unnecessary pair processing.
+- Physics jobs use bounded scheduling and never block the Editor UI thread.
+- Track body/shape/contact counts, step duration, query duration, task wait and memory.
+- 2D and 3D budgets are measured separately; no unverified universal object-count promise is made.
+
+Acceptance extension: stress tests include high object counts, contact bursts, repeated create/destroy and backend shutdown during pending work.
