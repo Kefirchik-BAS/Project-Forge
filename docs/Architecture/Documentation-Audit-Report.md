@@ -40,6 +40,7 @@
 | AUD-025 | ProcessGrantId имел lifecycle/scope, но не был назначен единственный доверенный issuer; worker/model could otherwise appear able to mint grants | Закрыто на уровне контракта: issuer назначен Editor-side Build Supervisor; выдача только через authenticated IPC; Build Worker, AI Worker и project scripts не могут mint/broaden grants |
 | AUD-026 | Build Worker выполняет asset cook, но dependency на Asset Pipeline отсутствовала; build graph размещал cook до Engine Host/Resource Manager startup | Закрыто на уровне документации: Build Worker → Asset Worker добавлен как IPC dependency; Asset Worker → Resource Manager остаётся IPC; asset cook перенесён после запуска Engine Host в headless build-service mode |
 | AUD-027 | Публичные поверхности ряда модулей были распределены по спецификациям без единой сводной API/ownership картины | Закрыто на уровне логической архитектурной карты: создана Module API Contract Matrix для всех 21 модулей. Exact signatures, parameter/result schemas and per-module API freeze остаются открытыми до API review |
+| AUD-028 | Managed Runtime перечислял начальные интерфейсы без пользовательского API flow, entity/component lifetime и beginner/advanced separation | Закрыто на уровне draft proposal: добавлена Managed Game SDK Specification с Entity/Behaviour facade и typed runtime services; основной UX стиль вынесен в OD-008 и требует owner approval до API freeze |
 
 ## 3. Дополнения к спецификациям
 
@@ -92,7 +93,7 @@
 - Прототипировать hostfxr lifecycle, native viewport embedding, bgfx/shader toolchain и physics task scheduling после согласования документации.
 - Зафиксировать точные upstream commit hashes и dependency lock после clean-build проверки; сейчас опубликованы candidate versions и review policy.
 - Уточнить platform-specific sandbox guarantees для Plugin Host.
-- Закрыть продуктовые owner decisions OD-001/OD-002 до публичного релиза.
+- Закрыть OD-008 до заморозки публичного C# SDK; OD-001/OD-002 — до публичного релиза/коммерческого объявления.
 - Выполнить финальную терминологическую проверку и review всех документов как единого пакета.
 - Детализировать exact signatures, parameter/result schemas and error contracts для каждого модуля; текущая Module API Matrix намеренно фиксирует только logical surface.
 - Проверить OS-level enforcement и child-process containment для Execute/test.run; текущие ProcessGrantId and Build Supervisor policy — contract, not proof of sandbox.
