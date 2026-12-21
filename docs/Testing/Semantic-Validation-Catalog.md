@@ -32,13 +32,13 @@ Semantic validation must be deterministic, side-effect-free, cancellable at safe
 | SEM-MOD-004 | Module registry / Module System | Specification path is repository-relative, canonical, contained under the repository root and resolves to an existing expected specification file. Absolute paths, traversal and missing files are rejected. | Reject registry load; do not open or follow a path outside the trusted repository root. |
 | SEM-MOD-005 | Module registry / Module System | Dependency graph is acyclic. Report a concrete cycle path; do not silently drop an edge. | Reject registry activation/build graph creation. |
 | SEM-MOD-006 | Module registry / Module System | Registry module IDs and dependency references remain stable identities; display names and file paths are not used as substitutes for IDs. | Reject invalid identity/reference mapping. |
-| SEM-DEP-001 | Third-party dependency manifest / Build and Supply Chain | Package IDs are canonical and unique; every dependency resolves exactly once; the package graph is acyclic; origins use HTTPS; license and patch paths are safe and exist. | Reject the manifest; no unresolved, cyclic or unreviewed package may enter a build.
+| SEM-DEP-001 | Third-party dependency manifest / Build and Supply Chain | Package IDs are canonical and unique; every dependency resolves exactly once; the package graph is acyclic; origins use HTTPS; license and patch paths are safe and exist. | Reject the manifest; no unresolved, cyclic or unreviewed package may enter a build. |
 
 Rule IDs are stable contract identifiers. Diagnostic codes may be more specific but must retain a machine-readable rule ID so tests and editor UI can group failures consistently.
 
 ## 3. Fixture mapping
 
-The current tests/Contract/SchemaFixtures/fixtures.json contains eleven semantic-negative fixtures covering all ten stable rule IDs:
+The current tests/Contract/SchemaFixtures/fixtures.json contains twelve semantic-negative fixtures covering all ten stable rule IDs:
 
 | Fixture ID | Required rule | Schema-stage expectation | Semantic-stage expectation |
 |---|---|---|---|
@@ -53,8 +53,9 @@ The current tests/Contract/SchemaFixtures/fixtures.json contains eleven semantic
 | module-registry.semantic.display-name-used-as-identity | SEM-MOD-006 | Accept | Reject |
 | third-party-manifest.semantic.missing-dependency | SEM-DEP-001 | Accept | Reject |
 | third-party-manifest.semantic.dependency-cycle | SEM-DEP-001 | Accept | Reject |
+| third-party-manifest.semantic.duplicate-package-id | SEM-DEP-001 | Accept | Reject |
 
-All ten rule IDs have at least one named semantic-negative fixture. SEM-DEP-001 has separate missing-target and dependency-cycle cases. Positive boundary tests are also required; the current authoritative module registry and empty third-party manifest are validated as passing documents.
+All ten rule IDs have at least one named semantic-negative fixture. SEM-DEP-001 has separate missing-target, duplicate-ID and dependency-cycle cases. Positive boundary tests are also required; the current authoritative module registry and empty third-party manifest are validated as passing documents.
 
 ## 4. Registry validation algorithm contract
 
@@ -88,7 +89,7 @@ The manifest is currently empty. Candidate engine libraries remain in Dependency
 - Validation must not execute graph nodes, scripts, plugin code or imported content.
 - IPC sender identity and permissions are authenticated/authorized by the host session. Semantic payload validation does not make payload claims authoritative.
 
-## 6. Failure, cancellation and transaction boundaries
+## 7. Failure, cancellation and transaction boundaries
 
 - Semantic validation is read-only. It does not repair, rename, delete or rewrite the input.
 - A cancelled or timed-out validation is not a pass. It returns an explicit incomplete/cancelled result and cannot authorize activation or commit.
@@ -109,4 +110,4 @@ The manifest is currently empty. Candidate engine libraries remain in Dependency
 - Cancellation, timeout, malformed input, size limits and no-partial-activation behavior.
 - Deterministic diagnostic codes and stable rule IDs.
 
-**Current evidence boundary:** the maintained validator at tools/validation/validate_schemas.py runs in Windows CI with network reference resolution disabled. The latest passing CI evidence is recorded in M1-Build-Infrastructure-Implementation.md. The validator now covers 11 schemas, 160 fixtures, all ten semantic rule IDs, the 22-module registry and the empty third-party manifest. Engine Host/runtime enforcement, IPC dispatch validation, migration execution, cross-version identity continuity and complete release security proof remain future gates. SEM-MOD-006 currently detects dependency references that substitute a provider display name or specification path for a stable module_id.
+**Current evidence boundary:** the maintained validator at tools/validation/validate_schemas.py runs in Windows CI with network reference resolution disabled. The latest passing CI evidence is recorded in M1-Build-Infrastructure-Implementation.md. The validator now covers 11 schemas, 160 fixtures, all ten semantic rule IDs, the 22-module registry and the empty third-party manifest. The dependency manifest rule also has negative fixtures for missing targets, duplicate IDs and cycles. Engine Host/runtime enforcement, IPC dispatch validation, migration execution, cross-version identity continuity and complete release security proof remain future gates. SEM-MOD-006 currently detects dependency references that substitute a provider display name or specification path for a stable module_id.
