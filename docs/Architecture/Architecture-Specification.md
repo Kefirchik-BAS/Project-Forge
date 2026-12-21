@@ -17,7 +17,7 @@
 ## 2. Процессы и обязанности
 
 ### 2.1 Forge Editor
-Содержит Avalonia UI, workspace manager, project model, scene/asset/animation/logic editors, Project Intelligence UI, AI Studio UI и IPC client.
+Содержит Avalonia UI, workspace manager, project model, scene/asset/animation/logic editors, Project Intelligence UI, AI Studio UI, IPC client and the trusted Build Supervisor that issues job-scoped ProcessGrantId.
 
 Не содержит:
 - игровых world objects;
@@ -38,7 +38,7 @@
 Запускает один плагин либо небольшую группу плагинов с одинаковым уровнем доверия. В первом релизе предпочтителен отдельный процесс на плагин для уменьшения blast radius.
 
 ### 2.4 Forge Build Worker
-Выполняет импорт/компиляцию/упаковку. Может запускаться как дочерний процесс с отдельными логами и cancellation. Получает ProcessGrantId от Editor-side Build Supervisor по authenticated IPC. Использует Platform.Host IProcessService: toolchain binaries запускаются по verified manifest grants, test/sample artifacts — по job-scoped hash-bound grants; shell и произвольный запуск процессов запрещены. Сборка не должна зависеть от открытого окна редактора.
+Выполняет configure/build/test/package orchestration. Asset import/cook выполняет отдельный Asset Worker по IPC. Может запускаться как дочерний процесс с отдельными логами и cancellation. Получает ProcessGrantId от Editor-side Build Supervisor по authenticated IPC. Использует Platform.Host IProcessService: toolchain binaries запускаются по verified manifest grants, test/sample artifacts — по job-scoped hash-bound grants; shell и произвольный запуск процессов запрещены. Сборка не должна зависеть от открытого окна редактора.
 
 ### 2.5 Forge AI Worker
 Содержит agent orchestration и provider adapters для локальных/облачных моделей. Получает минимальный разрешённый контекст и отправляет typed tool requests в Editor-side Project Intelligence/Tool Broker по IPC. Не имеет прямого доступа к проектной файловой системе и не владеет permission/transaction authority.
@@ -63,7 +63,7 @@
 - Intelligence: analyzers, diagnostics, planners, quick fixes.
 - AI: providers, router, context, agents, tools, policy.
 - Plugins: manifests, host, SDK, package manager.
-- Build: toolchain, profiles, packaging, export; Build Worker depends on Platform.Host for scoped process execution and filesystem operations.
+- Build: toolchain, profiles, packaging, export; Build Worker depends on Platform.Host for scoped process execution/filesystem and on Asset Pipeline via IPC for asset cooking.
 
 ## 4. Зависимости модулей
 
@@ -74,6 +74,7 @@
 - Renderer/Physics/Audio зависят от Core и Platform.Contracts, но не друг от друга.
 - Scene/Resources используют Core/ECS/Serialization contracts.
 - Asset Worker использует scoped Platform.Host filesystem and transfer services, а Resource Manager — только через IPC; Resource Management не зависит от Asset Pipeline.
+- Build Worker вызывает Asset Worker для asset cooking по IPC; он не линкуется с importer internals.
 - AI Worker вызывает Editor-side Project Intelligence/Tool Broker через IPC; permission checks and transaction authority остаются на host side.
 - Managed SDK обращается к Native API bridge, но не к backend library.
 - Editor общается с Engine Host через IPC и project services.
