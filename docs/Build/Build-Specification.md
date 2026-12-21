@@ -111,3 +111,9 @@ Build manifest includes source commit, toolchain versions, dependency hashes, bu
 Build Worker owns temporary build directories and intermediate artifacts; the user project and source assets remain unchanged unless an explicit import/migration command is invoked. Final artifacts are written to a selected output directory through staging and atomic publish where supported. Failed builds preserve the previous successful artifact.
 
 Build performance is measured by configure, compile, link, asset cook and package phases. Incremental build cache keys include toolchain, target, configuration, source and dependency fingerprints. Cache corruption causes a safe cache miss/rebuild, not reuse of unverified output. Track clean/incremental build time, peak RAM, artifact size and cache hit rate.
+
+## 13. Build lifecycle
+
+Build states: Created → Validating → ResolvingDependencies → CookingAssets → Compiling → Linking → Packaging → Verifying → Published. Failure/cancellation stops downstream stages, terminates owned worker tasks and preserves the previous published artifact. Intermediate directories are cleaned according to retention policy. A build can be resumed only from verified cache entries; partial outputs are never treated as release artifacts.
+
+Acceptance extension: cancellation in every stage, compiler crash, disk-full condition, stale cache, reproducibility check and preservation of previous successful package.
