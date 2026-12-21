@@ -200,3 +200,7 @@
 ### DOC-26 — semantic validation contract
 - Added a nine-rule semantic validation catalog for IPC, Visual Logic graphs and module registry invariants.
 - Mapped existing semantic fixtures, identified missing coverage, and specified deterministic validation, diagnostics, safety and release tests. Validator implementation remains pending. Audit AUD-069 recorded.
+
+### DOC-27 — documentation history and section structure
+- Removed duplicate TDD history version labels and restored descending chronology; corrected Testing Specification section numbering.
+- No technical behavior or approval state changed. Audit AUD-070 recorded.
