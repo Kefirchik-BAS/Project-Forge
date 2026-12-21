@@ -144,6 +144,7 @@ Initial default message size: 8 MiB. Transfer size limits are configured per ope
 
 - `schemas/ipc-envelope.schema.json`
 - `schemas/ipc-error.schema.json`
+- `schemas/ipc-message-payloads.schema.json` (common message payload `$defs`)
 - [IPC Message Catalog](IPC-Message-Catalog.md) defines the common message taxonomy; per-message payload schemas are a required follow-up before protocol freeze.
 
 These JSON Schema Draft 2020-12 files are normative for envelope and error payload shape.
