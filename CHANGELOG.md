@@ -232,3 +232,10 @@
 ### DOC-34 — owner package evidence refresh
 - Updated the TDD 1.2 Owner Review Package with final repository scan counts: 50 documents, 50 relative links, zero broken links; 48 docs Markdown files, zero duplicate headings.
 - Audit AUD-077 recorded.
+
+
+## 2026-12-21 — TDD 1.2 documentation baseline approved
+
+- Recorded owner approval of the TDD 1.2 documentation baseline as OD-009.
+- Kept the implementation gate separate: no implementation authorization has been granted, and no engine code has been started.
+- Next owner decision required: explicit authorization to begin M1 build infrastructure.
