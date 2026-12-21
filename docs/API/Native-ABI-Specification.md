@@ -64,9 +64,10 @@ C ABI booleans use uint8_t with values 0 or 1.
         uint32_t struct_size;
         const uint8_t* data;
         uint64_t size;
+        uint64_t buffer_token;
     } ForgeBuffer;
 
-Этот фрагмент фиксирует типы и ownership semantics; окончательный header должен проверяться ABI layout tests на всех target compilers.
+Этот фрагмент фиксирует типы и ownership semantics; окончательный header должен проверяться ABI layout tests на всех target compilers. `ForgeBuffer` зарезервирован для функций, возвращающих Forge-owned bytes; `buffer_token` равен 0 для caller-owned storage. Для Forge-owned storage указатель `data` действителен только до `Forge_ReleaseBuffer(engine, buffer_token)` или `Forge_Shutdown(engine)`.
 
 ## 5. Result codes
 
@@ -94,6 +95,8 @@ C ABI booleans use uint8_t with values 0 or 1.
 - Forge_GetApiVersion(out_version)
 - Forge_GetLastError(buffer, capacity, out_required_bytes)
 - Forge_GetDiagnosticId(out_id)
+
+`Forge_GetLastError` and `Forge_GetDiagnosticId` read the calling thread's last-error context for its current/most recent Forge ABI session. The context is thread-local, is not owned by an Engine handle, and remains queryable after shutdown; it is replaced by the next ABI error on that thread. `Forge_GetApiVersion` is process-independent. These three read-only functions are the only ABI calls permitted after Engine shutdown.
 
 ### Engine lifecycle
 - Forge_Initialize(config, out_engine)
@@ -134,8 +137,10 @@ Exact signatures and numeric enums are frozen in the public header before the fi
 
 - Input buffers are borrowed for the duration of the call and are never retained unless the API explicitly states otherwise.
 - Output buffers are caller-owned when caller provides storage.
-- If Forge allocates output, it returns an opaque buffer token and requires Forge_ReleaseBuffer.
+- If Forge allocates output, it returns a ForgeBuffer with a non-zero opaque buffer_token and requires Forge_ReleaseBuffer(engine, buffer_token).
+- Forge_Shutdown releases and invalidates any remaining Forge-owned buffer tokens; callers must not use their data pointers afterward.
 - A pointer returned by a function must never be freed by the caller using CRT/free/delete.
+- ForgeBuffer.data is borrowed read-only memory; its lifetime is bounded by the associated token and Engine session.
 - Buffer size is always explicit; UTF-8 is used for text.
 - BUFFER_TOO_SMALL returns required size without partial mutation.
 
