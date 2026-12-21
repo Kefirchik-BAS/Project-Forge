@@ -175,3 +175,8 @@ Published `docs/API/schemas/ipc-command-results.schema.json` with 31 command-spe
 ### AUD-050 — IPC command-result fixture coverage
 
 Added 62 fixtures for the 31 command-specific final-result schemas: one minimal positive and one missing-required-field negative case per command. The fixture manifest now contains 150 unique IDs (94 schema-pass, 51 schema-fail, 5 semantic-fail). A local lightweight structural smoke-check over the 62 new result fixtures matched all expected outcomes. This check is intentionally limited to the result schema subset and does not replace an authoritative JSON Schema Draft 2020-12 validator; format assertion, all 150 fixtures, and semantic validators remain pending.
+
+
+### AUD-051 — platform-specific plugin sandbox enforcement requirements
+
+The Security and Plugin SDK specifications required process isolation and acknowledged OS sandboxing, but did not define platform-specific minimum controls or verification gates. Added `docs/Security/Platform-Sandbox-Matrix.md`: Windows 11 first-target requirements (restricted worker identity, AppContainer where compatible, Job Object limits, explicit handle inheritance, brokered filesystem/IPC, default-deny network), future Linux/macOS evaluation requirements, effective-profile reporting, failure behavior and release gates. This is a requirements/verification plan only. No OS sandbox was implemented or tested; plugin execution remains blocked from being described as safely sandboxed until real platform tests pass.
