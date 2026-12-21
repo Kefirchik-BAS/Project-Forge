@@ -92,7 +92,3 @@ Acceptance: animation state is reproducible under fixed-step tests, events are d
 ## 11. Dependencies and ownership
 
 Animation depends on Core time/jobs/diagnostics, ECS entity/component contracts and Resource Management handles. It does not depend on Renderer backend internals or Editor UI. Animation owns controller instance state, playback clocks and evaluated pose buffers; Skeleton/Clip source assets are owned by Resource Management. Renderer consumes immutable pose snapshots or sprite frame selections. Physics consumes root-motion output only through an explicit integration contract.
-
-## 11. Dependencies and ownership
-
-Animation depends on Core time/jobs/diagnostics, ECS entity/component contracts and Resource Management handles. It does not depend on Renderer backend internals or Editor UI. Animation owns controller instance state, playback clocks and evaluated pose buffers; Skeleton/Clip source assets are owned by Resource Management. Renderer consumes immutable pose snapshots or sprite frame selections. Physics consumes root-motion output only through an explicit integration contract.
