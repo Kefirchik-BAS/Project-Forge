@@ -120,8 +120,8 @@ Journal хранит:
 ### 10.2 Ошибки
 Каждый API возвращает ForgeResult. Last-error context доступен для текущего thread/session. Код ошибки не зависит от локализованного текста.
 
-### 10.3 Thread safety
-Каждая функция документирует: ThreadSafe, MainThreadOnly, RenderThreadOnly или WorldLocked. Неопределённая thread safety запрещена.
+### 10.3 Thread affinity and concurrency
+Thread affinity and concurrency safety are separate contract dimensions. ABI functions declare affinity as `AnyThread`, `EngineThread`, `SimulationThread` or `RenderThread`, matching Native ABI Specification. Independently, each function declares its concurrency guarantee: `ThreadSafe`, `SerializedByEngine`, or `WorldLocked`. `MainThreadOnly` and `RenderThreadOnly` are not concurrency guarantees and must not be used as substitutes for affinity. No function may leave either dimension unspecified.
 
 ### 10.4 Версионирование
 - ABI имеет major/minor.
