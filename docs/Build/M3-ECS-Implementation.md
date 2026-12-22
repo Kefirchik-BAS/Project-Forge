@@ -1,0 +1,59 @@
+# M3 ECS Implementation Plan
+
+**Status:** Draft implementation plan  
+**Base:** implementation/m2-core-platform  
+**Architecture source:** docs/Modules/ECS-Specification.md and ADR-0011
+
+## Goal
+
+Implement the first independent World/ECS runtime layer on top of the verified M2 Core, Platform and EngineHost foundation. ECS must remain independent of renderer, physics, Editor and platform backends.
+
+## Delivery slices
+
+### ECS-01 — Identity and component registration
+
+- Add WorldId and generation-checked Entity handles.
+- Keep stable Entity UUIDs separate from runtime handles.
+- Add stable ComponentTypeId and schema-version registration.
+- Reject duplicate type IDs, conflicting registrations, stale handles and cross-world handles.
+
+### ECS-02 — Archetype/chunk storage
+
+- Implement archetype signatures and fixed-capacity chunks.
+- Keep component columns type-erased internally with explicit construct/copy/move/destroy operations.
+- Keep public API independent of archetype and chunk layout.
+- Make structural migration failure-atomic.
+
+### ECS-03 — Queries and structural barriers
+
+- Add required/optional/excluded component query descriptions.
+- Return generation-checked Entity handles; component views remain callback/scope bounded.
+- Add a world-owned structural command buffer and safe-point commit.
+- Reject unbounded query/command work.
+
+### ECS-04 — Lifecycle, serialization hooks and scheduler baseline
+
+- Add Created/Configured/Running/Paused/Stopping/Disposed/Failed world lifecycle.
+- Add serialization descriptors for stable UUID/type/schema data without pointers or backend objects.
+- Add system phase and declared read/write access metadata.
+- Detect conflicting schedules; parallel execution remains disabled until safe access proof exists.
+
+## Invariants
+
+- Entity identity is never a pointer.
+- Destroy increments generation before index reuse.
+- Component registration validates stable IDs and schema versions.
+- Component views never outlive their structural epoch.
+- Failed structural batches leave the previous valid world state intact.
+- Unknown serialized component types are preserved or rejected by explicit policy, never silently reinterpreted.
+- No third-party ECS dependency without a benchmark and separate ADR.
+
+## Verification
+
+- C++20 unit tests for stale/cross-world handles, duplicate/missing components, UUID stability, archetype transitions, chunk growth, structural failure atomicity and query filters.
+- Windows 2022 and Ubuntu 24.04 CI remain required.
+- No ECS feature is considered complete from compile success alone; behavior and invariant tests are required.
+
+## Out of scope for this first M3 slice
+
+Renderer/physics backends, scene document ownership, asset/resource manager, scripting runtime, Editor UI, audio/input device access and gameplay systems.
