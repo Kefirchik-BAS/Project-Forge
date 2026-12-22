@@ -213,6 +213,44 @@ void test_sequence_gap_requires_inspection(TestContext& context) {
     }
 }
 
+
+/// Verifies command-applied records cannot reorder the prepared command batch.
+void test_applied_command_order(TestContext& context) {
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto first_id = forge::core::Uuid::generate_v7();
+    const auto second_id = forge::core::Uuid::generate_v7();
+    std::vector<forge::core::JournalEntry> entries{
+        transaction_record(transaction_id, 1, forge::core::JournalEvent::TransactionStarted),
+        command_record(transaction_id, first_id, 2, forge::core::JournalEvent::CommandPrepared),
+        command_record(transaction_id, second_id, 3, forge::core::JournalEvent::CommandPrepared),
+        transaction_record(transaction_id, 4, forge::core::JournalEvent::TransactionPrepared),
+        command_record(transaction_id, second_id, 5, forge::core::JournalEvent::CommandApplied)
+    };
+    const auto plan = forge::core::build_recovery_plan(entries);
+    context.expect(!plan.has_value() && plan.error().code == forge::core::ErrorCode::IoError,
+                   "An applied marker for a later command cannot precede earlier command application.");
+}
+
+/// Verifies command rollback records must unwind the prepared batch in reverse order.
+void test_rollback_command_order(TestContext& context) {
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto first_id = forge::core::Uuid::generate_v7();
+    const auto second_id = forge::core::Uuid::generate_v7();
+    std::vector<forge::core::JournalEntry> entries{
+        transaction_record(transaction_id, 1, forge::core::JournalEvent::TransactionStarted),
+        command_record(transaction_id, first_id, 2, forge::core::JournalEvent::CommandPrepared),
+        command_record(transaction_id, second_id, 3, forge::core::JournalEvent::CommandPrepared),
+        transaction_record(transaction_id, 4, forge::core::JournalEvent::TransactionPrepared),
+        command_record(transaction_id, first_id, 5, forge::core::JournalEvent::CommandApplied),
+        command_record(transaction_id, second_id, 6, forge::core::JournalEvent::CommandApplied),
+        transaction_record(transaction_id, 7, forge::core::JournalEvent::TransactionRollingBack),
+        command_record(transaction_id, first_id, 8, forge::core::JournalEvent::CommandRolledBack)
+    };
+    const auto plan = forge::core::build_recovery_plan(entries);
+    context.expect(!plan.has_value() && plan.error().code == forge::core::ErrorCode::IoError,
+                   "A rollback marker for an earlier command cannot precede later commands.");
+}
+
 } // namespace
 
 /// Runs the isolated recovery-plan suite and returns non-zero when an assertion fails.
@@ -224,6 +262,8 @@ int main() {
     test_rollback_failed(context);
     test_orphan_rollback_record(context);
     test_sequence_gap_requires_inspection(context);
+    test_applied_command_order(context);
+    test_rollback_command_order(context);
 
     if (context.failures() != 0) {
         std::cerr << "Project Forge recovery-plan tests failed: " << context.failures() << '\n';
