@@ -546,3 +546,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Ancestor handles are pinned without delete sharing during operations; atomic replacement uses a canonical extended-length path derived from the pinned parent; durable append flushes file contents.
 - CTest 12/12 passed, including symlink and hard-link boundary checks. Artifact SHA-256: `cd74393c120bc009b9e82aa37a0d8bb3374bff59f6d8afb3892fe01038e660e0`.
 - POSIX adapter, async facade, file watcher and file-backed transaction journal remain future work.
+
+### 2026-12-22 — M2 journal and filesystem contract hardening
+
+- FJNL v1 sequence numbers are now validated per transaction, consistent with TransactionManager. Independent transactions can share one append-only journal and each begin at sequence one.
+- Sequence gaps are retained but force `RequiresInspection`; incomplete histories are not eligible for automatic rollback. Duplicate/decreasing per-transaction sequences and nonzero reserved bytes are rejected.
+- Platform filesystem write contracts now expose and enforce size bounds for both atomic replacement and durable append; Windows Host and contract tests use matching signatures.
+- Windows CI run #582 passed CTest 12/12, schema/semantic validation (12 schemas, 102 offline refs, 163 fixtures, 11 validator tests), managed .NET 10 smoke test, manifest size/hash verification and artifact upload. Artifact SHA-256: `df3dedaa29f409e1a489245a6b419ce7cef6d7bf2383420412764a451ea6ca63`.
+- Remaining work: durable file-backed transaction journal adapter and startup recovery execution; POSIX filesystem Host; local Windows 11 owner-machine build.
