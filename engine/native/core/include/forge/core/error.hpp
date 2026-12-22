@@ -18,7 +18,8 @@ enum class ErrorCode : std::uint32_t {
     Unsupported = 9,
     InternalError = 10,
     QueueFull = 11,
-    ResourceExhausted = 12
+    ResourceExhausted = 12,
+    DependencyFailed = 13
 };
 
 /// Carries a stable error category and safe diagnostic context without throwing across APIs.
