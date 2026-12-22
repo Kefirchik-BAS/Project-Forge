@@ -279,3 +279,13 @@
 - Expanded the maintained validator to 11 Draft 2020-12 schemas, 102 offline references and 161 fixtures (96 schema-pass, 53 schema-fail, 12 semantic-negative) across ten semantic rule IDs.
 - Six dependency-free semantic/dependency validator unit tests passed; the 22-module registry and empty dependency manifest passed.
 - Windows CI run #82 passed native C++20 build/CTest and managed .NET 10 build/self-test. Artifact ZIP and both per-file SHA-256 hashes were independently verified.
+
+
+### M1 CI run #269 — path hardening verified
+- Windows PR CI passed at commit `a6a35f2b65586f73b7f766635c27fdc6d18d415f`.
+- 12 schemas and 102 offline references validated; all 163 fixture outcomes matched (97 schema-pass, 54 schema-fail, 12 semantic-negative).
+- All 11 validator unit tests passed, including an executed symbolic-link rejection test on the Windows runner.
+- Native CMake configure/build/CTest and managed .NET build/self-test passed.
+- Build manifest schema, expected source commit, artifact sizes and SHA-256 hashes passed verification.
+- Artifact `project-forge-m1-build-269.zip`, ID `17504820486`, size 8,715 bytes; ZIP SHA-256 `c1b78abca3a170e605883b39c2686b42c310aba7435023e11ef591aaea3689d7`.
+- Local Windows 11 owner-machine build remains the outstanding M1 acceptance check.
