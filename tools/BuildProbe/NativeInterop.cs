@@ -66,17 +66,28 @@ internal static class NativeInteropSmoke
                     throw new InvalidOperationException($"Engine did not reach READY state: result={stateResult}, state={state}.");
                 }
 
-                var shutdownResult = ForgeNative.Shutdown(engine);
+                var staleEngine = engine;
+                var shutdownResult = ForgeNative.Shutdown(staleEngine);
                 if (shutdownResult != 0)
                 {
                     throw new InvalidOperationException($"Forge_Shutdown failed ({shutdownResult}): {ReadLastError()}");
                 }
                 engine = 0;
 
-                var staleStateResult = ForgeNative.GetEngineState(1, out _);
+                var repeatedShutdownResult = ForgeNative.Shutdown(staleEngine);
+                if (repeatedShutdownResult != 0)
+                {
+                    throw new InvalidOperationException($"Repeated Forge_Shutdown was not idempotent: {repeatedShutdownResult}.");
+                }
+
+                var staleStateResult = ForgeNative.GetEngineState(staleEngine, out _);
                 if (staleStateResult != 4)
                 {
                     throw new InvalidOperationException($"A stale Engine handle was not rejected: {staleStateResult}.");
+                }
+                if (!ReadLastError().Contains("Forge_GetEngineState", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("The ABI did not preserve the thread-local diagnostic for the stale-handle failure.");
                 }
 
                 Console.WriteLine($"Project Forge managed/native ABI smoke test: PASS (ABI {version.AbiMajor}.{version.AbiMinor}, Engine {version.EngineMajor}.{version.EngineMinor}.{version.EnginePatch}).");

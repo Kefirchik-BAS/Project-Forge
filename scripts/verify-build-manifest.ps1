@@ -60,9 +60,10 @@ function Test-BuildManifest {
     $expectedArtifacts = @{
         "out/artifacts/forge_native_build_smoke.exe" = $true
         "out/artifacts/Forge.BuildProbe.dll" = $true
+        "out/artifacts/forge_abi.dll" = $true
     }
     if ($manifest.artifacts.Count -ne $expectedArtifacts.Count) {
-        throw "Build manifest must contain exactly two smoke artifacts."
+        throw "Build manifest must contain exactly three build artifacts."
     }
 
     $rootPrefix = $repositoryRoot.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) +
@@ -114,7 +115,7 @@ function Test-BuildManifest {
         throw "Build manifest is missing one or more required artifact records."
     }
 
-    Write-Host "Build manifest verification: PASS (2 artifacts, size and SHA-256 checked)." -ForegroundColor Green
+    Write-Host "Build manifest verification: PASS (3 artifacts, size and SHA-256 checked)." -ForegroundColor Green
 }
 
 Test-BuildManifest
