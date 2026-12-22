@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <new>
 #include <utility>
 #include <vector>
 
