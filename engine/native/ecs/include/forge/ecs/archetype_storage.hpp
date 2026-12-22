@@ -43,6 +43,9 @@ public:
     /// Removes an entity and repairs the location of any row compacted into its place.
     [[nodiscard]] forge::core::Result<void> erase(Entity entity);
 
+    /// Releases every entity row and internal archetype without invalidating the component registry.
+    void clear() noexcept;
+
     /// Returns whether an entity currently has a row in this storage.
     [[nodiscard]] bool contains(Entity entity) const noexcept;
 
