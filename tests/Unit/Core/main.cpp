@@ -557,7 +557,7 @@ void test_arena_allocator(TestContext& context) {
 void test_pool_allocator(TestContext& context) {
     auto invalid_block_size = forge::core::PoolAllocator::create(0, 3, 64);
     auto invalid_block_count = forge::core::PoolAllocator::create(16, 0, 64);
-    auto invalid_alignment = forge::core::PoolAllocator::create(16, 3, 64);
+    auto invalid_alignment = forge::core::PoolAllocator::create(16, 3, 3);
     context.expect(!invalid_block_size.has_value() &&
                    invalid_block_size.error().code == forge::core::ErrorCode::InvalidArgument,
                    "PoolAllocator rejects a zero-sized block.");
