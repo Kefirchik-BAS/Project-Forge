@@ -31,6 +31,11 @@ add_subdirectory(engine/native/platform/host)
 add_subdirectory(engine/native/engine_host)
 add_subdirectory(engine/native/abi)
 
+option(FORGE_BUILD_BENCHMARKS "Build standalone Project Forge performance benchmarks" OFF)
+if(FORGE_BUILD_BENCHMARKS)
+    add_subdirectory(benchmarks/native/ecs)
+endif()
+
 if(BUILD_TESTING)
     add_subdirectory(tests/BuildSmoke/native)
     add_subdirectory(tests/Unit/Core)
