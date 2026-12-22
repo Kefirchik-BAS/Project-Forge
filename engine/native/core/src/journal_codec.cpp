@@ -146,6 +146,12 @@ Result<JournalDecodeResult> decode_journal_stream(const std::span<const std::uin
             return Result<JournalDecodeResult>::failure(
                 codec_error(ErrorCode::Unsupported, "Journal format version or flags are unsupported."));
         }
+        // Reject reserved header fields before checksum validation so unsupported v1 extensions
+        // are reported distinctly from accidental payload corruption.
+        if (record[57] != 0 || record[58] != 0 || record[59] != 0) {
+            return Result<JournalDecodeResult>::failure(
+                codec_error(ErrorCode::Unsupported, "Journal reserved bytes must be zero."));
+        }
         if (record_size < kFixedHeaderBytes + kChecksumBytes || record_size > kMaximumRecordBytes) {
             return Result<JournalDecodeResult>::failure(
                 codec_error(ErrorCode::IoError, "Journal record length is outside the permitted range."));
@@ -179,11 +185,6 @@ Result<JournalDecodeResult> decode_journal_stream(const std::span<const std::uin
         const std::uint8_t event_value = complete_record[56];
         const std::uint32_t error_value = read_little_endian<std::uint32_t>(complete_record, 60);
         const std::uint64_t sequence = read_little_endian<std::uint64_t>(complete_record, 12);
-        // Reserved bytes are part of the v1 contract and must remain zero for forward compatibility.
-        if (complete_record[57] != 0 || complete_record[58] != 0 || complete_record[59] != 0) {
-            return Result<JournalDecodeResult>::failure(
-                codec_error(ErrorCode::Unsupported, "Journal reserved bytes must be zero."));
-        }
         if (sequence == 0 || !valid_event(event_value) || !valid_error_code(error_value)) {
             return Result<JournalDecodeResult>::failure(
                 codec_error(ErrorCode::IoError, "Journal record contains an invalid sequence, event or error code."));
