@@ -595,6 +595,65 @@ void test_world_command_buffer(TestContext& context) {
     context.expect(world.commit_commands().has_value() && !world.is_alive(second.value()),
                    "A committed destroy command invalidates the entity and removes its components.");
 
+    const forge::core::Uuid deferred_uuid = forge::core::Uuid::generate_v7();
+    Position deferred_position{11.0F, 12.0F};
+    ThrowingComponent deferred_throwing{123};
+    const auto deferred = world.queue_create_entity(
+        deferred_uuid, {position.value(), throwing.value()},
+        {{position.value()->id, &deferred_position},
+         {throwing.value()->id, &deferred_throwing}});
+    const auto duplicate_reservation = world.queue_create_entity(
+        deferred_uuid, {}, {});
+    context.expect(deferred && !world.is_alive(deferred.value()) &&
+                       !world.get_uuid(deferred.value()) &&
+                       world.entity_count() == 1 &&
+                       duplicate_reservation.error().code == forge::core::ErrorCode::AlreadyExists,
+                   "Deferred creation reserves a unique identity without exposing a live entity before commit.");
+
+    ThrowingComponent::fail_copy = true;
+    const auto failed_create_commit = world.commit_commands();
+    ThrowingComponent::fail_copy = false;
+    context.expect(!failed_create_commit && deferred && !world.is_alive(deferred.value()) &&
+                       world.pending_command_count() == 1 && world.entity_count() == 1,
+                   "A failed deferred creation commit preserves its reservation and the previous World state.");
+
+    const auto created_commit = world.commit_commands();
+    const auto deferred_position_value = deferred
+        ? world.get_component<Position>(deferred.value())
+        : forge::core::Result<const Position*>::failure(
+              {forge::core::ErrorCode::InternalError, "test.ecs", "Deferred entity reservation failed."});
+    const auto deferred_throwing_value = deferred
+        ? world.get_component<ThrowingComponent>(deferred.value())
+        : forge::core::Result<const ThrowingComponent*>::failure(
+              {forge::core::ErrorCode::InternalError, "test.ecs", "Deferred entity reservation failed."});
+    const auto deferred_uuid_value = deferred
+        ? world.get_uuid(deferred.value())
+        : forge::core::Result<forge::core::Uuid>::failure(
+              {forge::core::ErrorCode::InternalError, "test.ecs", "Deferred entity reservation failed."});
+    context.expect(created_commit && deferred && world.is_alive(deferred.value()) &&
+                       world.entity_count() == 2 &&
+                       deferred_position_value && deferred_position_value.value()->x == 11.0F &&
+                       deferred_throwing_value && deferred_throwing_value.value()->value == 123 &&
+                       deferred_uuid_value && deferred_uuid_value.value() == deferred_uuid,
+                   "A successful retry activates the reserved handle with its copied initial components and stable UUID.");
+
+    const forge::core::Uuid cancelled_uuid = forge::core::Uuid::generate_v7();
+    const auto cancelled_reservation = world.queue_create_entity(cancelled_uuid, {}, {});
+    context.expect(cancelled_reservation && !world.is_alive(cancelled_reservation.value()),
+                   "A componentless deferred entity can be reserved.");
+    world.clear_commands();
+    context.expect(cancelled_reservation && !world.is_alive(cancelled_reservation.value()) &&
+                       world.pending_command_count() == 0 && world.entity_count() == 2,
+                   "Clearing commands cancels pending entity reservations and invalidates their handles.");
+    const auto reused_reservation = world.queue_create_entity(cancelled_uuid, {}, {});
+    context.expect(reused_reservation &&
+                       reused_reservation.value().index == cancelled_reservation.value().index &&
+                       reused_reservation.value().generation != cancelled_reservation.value().generation,
+                   "A cancelled reservation can reuse its slot only with an advanced generation.");
+    context.expect(world.commit_commands().has_value() && reused_reservation &&
+                       world.is_alive(reused_reservation.value()),
+                   "A componentless deferred entity becomes live after its successful commit.");
+
     const auto conflict_destroy = world.queue_destroy_entity(first.value());
     const auto conflict_set = world.queue_set_components(
         first.value(), {position.value(), velocity.value()});
@@ -608,9 +667,11 @@ void test_world_command_buffer(TestContext& context) {
                    "Clearing a rejected command batch preserves World state.");
 
     context.expect(world.queue_destroy_entity(first.value()).has_value() &&
+                       world.queue_destroy_entity(deferred.value()).has_value() &&
+                       world.queue_destroy_entity(reused_reservation.value()).has_value() &&
                        world.commit_commands().has_value() &&
                        world.entity_count() == 0 && world.component_entity_count() == 0,
-                   "A final safe-point destroy removes the entity and all component rows.");
+                   "A final safe-point destroy removes all live entities and their component rows.");
 }
 
 
