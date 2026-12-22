@@ -11,6 +11,7 @@ target_link_libraries(forge_abi
     PUBLIC
         forge_engine_host
         forge_platform_host
+        forge_ecs
         forge_core
 )
 
@@ -27,7 +28,7 @@ target_compile_definitions(forge_abi
 
 # Build the same C ABI surface as a shared library for native/managed interop.
 # Static dependencies are position-independent so they can be linked into the shared host.
-set_target_properties(forge_core forge_platform_host forge_engine_host PROPERTIES
+set_target_properties(forge_core forge_ecs forge_platform_host forge_engine_host PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
@@ -44,6 +45,7 @@ target_link_libraries(forge_abi_shared
     PRIVATE
         forge_engine_host
         forge_platform_host
+        forge_ecs
         forge_core
 )
 

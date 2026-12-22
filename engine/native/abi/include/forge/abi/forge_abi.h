@@ -53,6 +53,9 @@ typedef uint64_t ForgeBufferToken;
 #define FORGE_ENGINE_STATE_SHUTDOWN     ((uint32_t)4)
 #define FORGE_ENGINE_STATE_FAILED       ((uint32_t)5)
 
+#define FORGE_WORLD_KIND_2D              ((uint32_t)1)
+#define FORGE_WORLD_KIND_3D              ((uint32_t)2)
+
 #define FORGE_OPERATION_QUEUED          ((uint32_t)1)
 #define FORGE_OPERATION_RUNNING         ((uint32_t)2)
 #define FORGE_OPERATION_SUCCEEDED       ((uint32_t)3)
@@ -171,6 +174,12 @@ FORGE_API ForgeResult FORGE_CALL Forge_UpdateWorld(
     ForgeWorldHandle world,
     double frame_delta_seconds,
     ForgeUpdateResult* out_result);
+
+/// @brief Pauses or resumes a World without discarding its simulation state.
+FORGE_API ForgeResult FORGE_CALL Forge_SetWorldPaused(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    uint8_t paused);
 
 /// @brief Advances exactly one fixed simulation step for controlled stepping and tests.
 FORGE_API ForgeResult FORGE_CALL Forge_StepWorld(

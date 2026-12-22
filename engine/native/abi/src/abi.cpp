@@ -1,12 +1,16 @@
 #include <forge/abi/forge_abi.h>
 #include <forge/abi/abi_mapping.hpp>
 #include <forge/core/uuid.hpp>
+#include <forge/core/time.hpp>
+#include <forge/ecs/frame_runner.hpp>
 #include <forge/engine_host/engine_host.hpp>
 #include <forge/platform/host/sandboxed_file_system.hpp>
 #include <forge/platform/project_path.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -17,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -29,17 +34,59 @@ struct ThreadDiagnosticState {
 
 thread_local ThreadDiagnosticState thread_diagnostic_state;
 
-/// Owns the root-scoped filesystem and recovered EngineHost for one public ABI session.
+/// Owns the ECS world, scheduler and fixed-step runner for one public ABI world handle.
+struct WorldSession {
+    std::unique_ptr<forge::ecs::World> world;
+    forge::ecs::SystemScheduler scheduler;
+    std::unique_ptr<forge::ecs::WorldFrameRunner> runner;
+    std::unordered_map<ForgeEntityHandle, forge::ecs::Entity> entities;
+    std::mutex mutex;
+    std::uint32_t world_kind{FORGE_WORLD_KIND_2D};
+};
+
+/// Owns the root-scoped filesystem, EngineHost and runtime worlds for one public ABI session.
 struct EngineSession {
     std::unique_ptr<forge::platform::host::SandboxedFileSystem> filesystem;
     std::unique_ptr<forge::engine_host::EngineHost> host;
     std::atomic<std::uint32_t> state{FORGE_ENGINE_STATE_INITIALIZING};
+    std::mutex worlds_mutex;
+    std::unordered_map<ForgeWorldHandle, std::shared_ptr<WorldSession>> worlds;
+    std::atomic<std::uint64_t> next_world_handle{1};
+    std::atomic<std::uint64_t> next_entity_handle{1};
 };
 
 std::mutex session_mutex;
 std::unordered_map<ForgeEngineHandle, std::shared_ptr<EngineSession>> sessions;
 std::atomic<std::uint64_t> next_engine_handle{1};
 bool initialization_in_progress{false};
+
+/// Finds one world while retaining shared ownership across concurrent ABI calls.
+[[nodiscard]] std::shared_ptr<WorldSession> find_world(
+    const std::shared_ptr<EngineSession>& session,
+    const ForgeWorldHandle handle) {
+    if (!session || handle == 0) return {};
+    std::lock_guard lock(session->worlds_mutex);
+    const auto found = session->worlds.find(handle);
+    return found == session->worlds.end() ? std::shared_ptr<WorldSession>{} : found->second;
+}
+
+/// Converts a caller-owned UUID byte array into the canonical Core UUID representation.
+[[nodiscard]] forge::core::Uuid uuid_from_abi(const ForgeUuid& identifier) noexcept {
+    std::array<std::uint8_t, 16> bytes{};
+    std::copy(std::begin(identifier.bytes), std::end(identifier.bytes), bytes.begin());
+    return forge::core::Uuid::from_bytes(bytes);
+}
+
+/// Copies a canonical Core UUID into the public ABI byte representation.
+void uuid_to_abi(const forge::core::Uuid& source, ForgeUuid& destination) noexcept {
+    std::copy(source.bytes().begin(), source.bytes().end(), destination.bytes);
+}
+
+/// Converts a native ECS error into a thread-local diagnostic and stable ABI result.
+[[nodiscard]] ForgeResult return_ecs_error(const forge::core::Error& error) noexcept {
+    set_thread_error(error.message);
+    return forge::core::to_abi_result(error.code);
+}
 
 /// Converts a Core UUIDv7 value into the fixed-width public ABI representation.
 [[nodiscard]] ForgeUuid make_diagnostic_id() noexcept {
@@ -329,8 +376,33 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
 
     forge::core::Result<void> stopped = forge::core::Result<void>::success();
     try {
+        std::vector<std::shared_ptr<WorldSession>> worlds;
+        {
+            std::lock_guard lock(session->worlds_mutex);
+            worlds.reserve(session->worlds.size());
+            for (const auto& entry : session->worlds) {
+                worlds.push_back(entry.second);
+            }
+            session->worlds.clear();
+        }
+        for (const auto& world_session : worlds) {
+            std::lock_guard world_lock(world_session->mutex);
+            if (world_session->world) {
+                const auto world_stopped = world_session->world->stop();
+                if (!world_stopped && stopped) {
+                    stopped = world_stopped;
+                }
+            }
+            world_session->entities.clear();
+            world_session->runner.reset();
+            world_session->world.reset();
+        }
+
         if (session->host) {
-            stopped = session->host->modules().stop_all();
+            const auto modules_stopped = session->host->modules().stop_all();
+            if (!modules_stopped && stopped) {
+                stopped = modules_stopped;
+            }
         }
     } catch (const std::bad_alloc&) {
         stopped = forge::core::Result<void>::failure(forge::core::Error{
@@ -381,5 +453,361 @@ extern "C" ForgeResult FORGE_CALL Forge_GetEngineState(
         return FORGE_INVALID_HANDLE;
     }
     *out_state = state;
+    return FORGE_OK;
+}
+
+/// Creates a configured 2D or 3D simulation World and its bounded fixed-step runner.
+extern "C" ForgeResult FORGE_CALL Forge_CreateWorld(
+    const ForgeEngineHandle engine,
+    const ForgeWorldConfig* config,
+    ForgeWorldHandle* out_world) {
+    if (out_world == nullptr || config == nullptr) {
+        set_thread_error("Forge_CreateWorld: config and out_world are required.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_world = 0;
+    if (config->struct_size < static_cast<std::uint32_t>(sizeof(ForgeWorldConfig))) {
+        set_thread_error("Forge_CreateWorld: ForgeWorldConfig is smaller than the ABI structure.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    if ((config->world_kind != FORGE_WORLD_KIND_2D && config->world_kind != FORGE_WORLD_KIND_3D) ||
+        config->flags != 0 ||
+        !std::isfinite(config->fixed_delta_seconds) ||
+        config->fixed_delta_seconds <= 0.0 ||
+        config->fixed_delta_seconds > 1.0 ||
+        config->max_substeps == 0 ||
+        config->max_substeps > 64 ||
+        !std::isfinite(config->time_scale) ||
+        config->time_scale < 0.0 ||
+        config->time_scale > 10.0) {
+        set_thread_error("Forge_CreateWorld: world kind, fixed step, substep limit, time scale or flags are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateWorld: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    try {
+        auto world_session = std::make_shared<WorldSession>();
+        world_session->world_kind = config->world_kind;
+        world_session->world = std::make_unique<forge::ecs::World>();
+
+        const forge::core::FixedStepConfig fixed_config{
+            config->fixed_delta_seconds,
+            0.25,
+            config->max_substeps,
+            config->time_scale
+        };
+        auto runner = forge::ecs::WorldFrameRunner::create(
+            world_session->scheduler, fixed_config);
+        if (!runner) {
+            set_thread_error(runner.error().message);
+            return forge::core::to_abi_result(runner.error().code);
+        }
+        world_session->runner = std::make_unique<forge::ecs::WorldFrameRunner>(
+            std::move(runner).value());
+
+        const auto configured = world_session->world->configure();
+        if (!configured) return return_ecs_error(configured.error());
+        const auto started = world_session->world->start();
+        if (!started) return return_ecs_error(started.error());
+
+        const ForgeWorldHandle handle = session->next_world_handle.fetch_add(1);
+        if (handle == 0 || handle == UINT64_MAX) {
+            _ = world_session->world->stop();
+            set_thread_error("Forge_CreateWorld: world handle space is exhausted.");
+            return FORGE_RESOURCE_EXHAUSTED;
+        }
+
+        {
+            std::lock_guard lock(session->worlds_mutex);
+            if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+                _ = world_session->world->stop();
+                set_thread_error("Forge_CreateWorld: Engine began shutting down during World creation.");
+                return FORGE_INVALID_STATE;
+            }
+            session->worlds.emplace(handle, std::move(world_session));
+        }
+
+        *out_world = handle;
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_CreateWorld: insufficient memory while creating a World.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_CreateWorld: unexpected exception while creating a World.");
+        return FORGE_INTERNAL_ERROR;
+    }
+}
+
+/// Stops a World and invalidates every entity handle owned by it.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyWorld(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY || world == 0) {
+        set_thread_error("Forge_DestroyWorld: Engine or World handle is invalid.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::shared_ptr<WorldSession> world_session;
+    {
+        std::lock_guard lock(session->worlds_mutex);
+        const auto found = session->worlds.find(world);
+        if (found == session->worlds.end()) {
+            set_thread_error("Forge_DestroyWorld: World handle was not found.");
+            return FORGE_INVALID_HANDLE;
+        }
+        world_session = found->second;
+        session->worlds.erase(found);
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (world_session->world) {
+        const auto stopped = world_session->world->stop();
+        if (!stopped) return return_ecs_error(stopped.error());
+    }
+    world_session->entities.clear();
+    world_session->runner.reset();
+    world_session->world.reset();
+    return FORGE_OK;
+}
+
+/// Advances a World by bounded fixed steps and returns the frame interpolation state.
+extern "C" ForgeResult FORGE_CALL Forge_UpdateWorld(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const double frame_delta_seconds,
+    ForgeUpdateResult* out_result) {
+    if (out_result == nullptr) {
+        set_thread_error("Forge_UpdateWorld: out_result is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (out_result->struct_size < static_cast<std::uint32_t>(sizeof(ForgeUpdateResult))) {
+        set_thread_error("Forge_UpdateWorld: output structure is smaller than ForgeUpdateResult.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    *out_result = ForgeUpdateResult{static_cast<std::uint32_t>(sizeof(ForgeUpdateResult)), 0, 0, {0, 0, 0}, 0.0};
+    if (!std::isfinite(frame_delta_seconds) || frame_delta_seconds < 0.0 || frame_delta_seconds > 60.0) {
+        set_thread_error("Forge_UpdateWorld: frame delta must be finite and between 0 and 60 seconds.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_UpdateWorld: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_UpdateWorld: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (!world_session->world || !world_session->runner) {
+        set_thread_error("Forge_UpdateWorld: World runtime has already been disposed.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const auto report = world_session->runner->run_frame(
+        *world_session->world, frame_delta_seconds);
+    if (!report) return return_ecs_error(report.error());
+
+    out_result->steps_executed = report.value().fixed_steps_executed;
+    out_result->backlog_clamped = report.value().dropped_time_seconds > 0.0 ? 1U : 0U;
+    out_result->interpolation_alpha = report.value().interpolation_alpha;
+    return FORGE_OK;
+}
+
+/// Pauses or resumes a World without destroying its simulation state.
+extern "C" ForgeResult FORGE_CALL Forge_SetWorldPaused(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const std::uint8_t paused) {
+    if (paused > 1U) {
+        set_thread_error("Forge_SetWorldPaused: paused must be 0 or 1.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_SetWorldPaused: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_SetWorldPaused: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (!world_session->world || !world_session->runner) {
+        set_thread_error("Forge_SetWorldPaused: World runtime has already been disposed.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const auto state = world_session->world->state();
+    if (paused != 0U && state == forge::ecs::WorldState::Paused) return FORGE_OK;
+    if (paused == 0U && state == forge::ecs::WorldState::Running) return FORGE_OK;
+
+    const auto result = paused != 0U
+        ? world_session->runner->pause(*world_session->world)
+        : world_session->runner->resume(*world_session->world);
+    if (!result) return return_ecs_error(result.error());
+    return FORGE_OK;
+}
+
+/// Executes exactly one fixed simulation step and leaves the World paused.
+extern "C" ForgeResult FORGE_CALL Forge_StepWorld(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_StepWorld: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_StepWorld: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (!world_session->world || !world_session->runner) {
+        set_thread_error("Forge_StepWorld: World runtime has already been disposed.");
+        return FORGE_INVALID_HANDLE;
+    }
+    if (world_session->world->state() == forge::ecs::WorldState::Running) {
+        const auto paused = world_session->runner->pause(*world_session->world);
+        if (!paused) return return_ecs_error(paused.error());
+    }
+    const auto stepped = world_session->runner->step_once(*world_session->world);
+    if (!stepped) return return_ecs_error(stepped.error());
+    return FORGE_OK;
+}
+
+/// Creates a World entity with a supplied UUID or a generated UUID when the pointer is null.
+extern "C" ForgeResult FORGE_CALL Forge_CreateEntity(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const ForgeUuid* entity_uuid_or_null,
+    ForgeEntityHandle* out_entity) {
+    if (out_entity == nullptr) {
+        set_thread_error("Forge_CreateEntity: out_entity is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_entity = 0;
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateEntity: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_CreateEntity: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const ForgeEntityHandle public_handle = session->next_entity_handle.fetch_add(1);
+    if (public_handle == 0 || public_handle == UINT64_MAX) {
+        set_thread_error("Forge_CreateEntity: entity handle space is exhausted.");
+        return FORGE_RESOURCE_EXHAUSTED;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (!world_session->world ||
+        (world_session->world->state() != forge::ecs::WorldState::Running &&
+         world_session->world->state() != forge::ecs::WorldState::Paused)) {
+        set_thread_error("Forge_CreateEntity: World is not accepting structural changes.");
+        return FORGE_INVALID_STATE;
+    }
+
+    const forge::core::Uuid uuid = entity_uuid_or_null == nullptr
+        ? forge::core::Uuid::generate_v7()
+        : uuid_from_abi(*entity_uuid_or_null);
+    const auto queued = world_session->world->queue_create_entity(uuid, {}, {});
+    if (!queued) return return_ecs_error(queued.error());
+
+    const auto committed = world_session->world->commit_commands();
+    if (!committed) {
+        world_session->world->clear_commands();
+        return return_ecs_error(committed.error());
+    }
+
+    world_session->entities.emplace(public_handle, queued.value());
+    *out_entity = public_handle;
+    return FORGE_OK;
+}
+
+/// Destroys one entity and invalidates its public ABI handle.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyEntity(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const ForgeEntityHandle entity) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_DestroyEntity: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_DestroyEntity: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_DestroyEntity: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const auto queued = world_session->world->queue_destroy_entity(found->second);
+    if (!queued) return return_ecs_error(queued.error());
+    const auto committed = world_session->world->commit_commands();
+    if (!committed) {
+        world_session->world->clear_commands();
+        return return_ecs_error(committed.error());
+    }
+
+    world_session->entities.erase(found);
+    return FORGE_OK;
+}
+
+/// Returns the stable UUID associated with one public entity handle.
+extern "C" ForgeResult FORGE_CALL Forge_GetEntityUuid(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const ForgeEntityHandle entity,
+    ForgeUuid* out_entity_uuid) {
+    if (out_entity_uuid == nullptr) {
+        set_thread_error("Forge_GetEntityUuid: out_entity_uuid is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_entity_uuid = ForgeUuid{};
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetEntityUuid: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_GetEntityUuid: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_GetEntityUuid: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const auto uuid = world_session->world->get_uuid(found->second);
+    if (!uuid) return return_ecs_error(uuid.error());
+    uuid_to_abi(uuid.value(), *out_entity_uuid);
     return FORGE_OK;
 }
