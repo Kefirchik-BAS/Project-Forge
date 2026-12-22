@@ -70,6 +70,13 @@ void append_u64(std::vector<std::byte>& output, const std::uint64_t value) {
     std::unordered_set<std::string> entity_uuids;
     std::size_t total_components = 0;
     std::size_t total_payload_bytes = 0;
+    std::size_t encoded_size = 16U;
+    if (entities.size() > (WorldSnapshot::kMaximumEncodedBytes - encoded_size) / 20U) {
+        return forge::core::Result<void>::failure(
+            snapshot_error(forge::core::ErrorCode::ResourceExhausted,
+                           "The snapshot entity headers exceed the encoded byte limit."));
+    }
+    encoded_size += entities.size() * 20U;
     try {
         entity_uuids.reserve(entities.size());
         for (const SerializedEntity& entity : entities) {
@@ -115,6 +122,14 @@ void append_u64(std::vector<std::byte>& output, const std::uint64_t value) {
                                        "The snapshot exceeds its total payload byte limit."));
                 }
                 total_payload_bytes += component.payload.size();
+                if (encoded_size > WorldSnapshot::kMaximumEncodedBytes - 16U ||
+                    component.payload.size() >
+                        WorldSnapshot::kMaximumEncodedBytes - encoded_size - 16U) {
+                    return forge::core::Result<void>::failure(
+                        snapshot_error(forge::core::ErrorCode::ResourceExhausted,
+                                       "The snapshot metadata and payload exceed the encoded byte limit."));
+                }
+                encoded_size += 16U + component.payload.size();
                 for (std::size_t other = index + 1; other < entity.components.size(); ++other) {
                     if (component.type_id == entity.components[other].type_id) {
                         return forge::core::Result<void>::failure(
