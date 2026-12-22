@@ -399,3 +399,10 @@
 - Added a final-commit-flush failure regression test.
 
 - Windows CI run #475 passed all 7 CTest targets, including the new transaction and indeterminate-commit regression suite. Artifact SHA-256: `bb6fc25a4d1126b6a704cbe5c8da5389c1d2070a7d7ebb3a78efb2b99a7e7611`.
+
+
+### M2 — FJNL v1 binary journal codec
+- Added a portable little-endian framed record format with fixed UUID fields and CRC-32.
+- Added strict format, size, event, error and UUID validation; incomplete final records are reported separately from complete-record corruption.
+- Added codec round-trip, multi-record, torn-tail, CRC and payload-bound tests.
+- Windows CI run #489 passed CTest 8/8; artifact SHA-256: `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
