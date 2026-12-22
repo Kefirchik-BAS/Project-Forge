@@ -172,7 +172,8 @@ The first M2 code slice currently implements:
 - lifecycle manager with ordered initialization, reverse rollback, cleanup-failure reporting and stable repeated-shutdown results;
 - bounded priority-aware JobSystem with task dependencies, cooperative cancellation, typed task errors, timeout-aware shutdown and completed-history pruning;
 - typed Event Bus with RAII subscriptions, synchronous dispatch, critical/noncritical handler failure isolation, reentrancy rejection, bounded FIFO deferred queue and serialized concurrent drains;\n- EventBus allocation failures return typed OutOfMemory results, event names are bounded, and subscription IDs are never reused after exhaustion;\n- aligned HeapAllocator with ownership validation, fixed-capacity thread-safe ArenaAllocator with reset semantics, and fixed-size PoolAllocator with ownership-checked slot reuse; all maintain per-tag accounting;
-- monotonic time injection through Platform.Contracts.
+- monotonic time injection through Platform.Contracts;
+- C11-compatible public Native ABI header with compile-time C/C++ layout tests (header contract only; exported ABI function implementations remain future work).
 
 Windows CI run #314 passed Core and Platform CTest suites on the merged M1/M2 branch, including JobSystem and HeapAllocator tests. Run #291 verified EventBus concurrency hardening; runs #280 and #258 verified earlier merged and baseline slices. Frame-lifetime allocator, transaction journal, crash recovery and C ABI remain unimplemented. Windows CI run #351 passed ArenaAllocator and PoolAllocator tests with the complete current bootstrap suite.
 
@@ -229,3 +230,11 @@ Windows CI run #314 passed Core and Platform CTest suites on the merged M1/M2 br
 - Individual deallocation is unsupported; frame memory is reclaimed as a whole at the next begin_frame.
 - Metadata operations are synchronized. Callers must still ensure frame-boundary synchronization before using pointers that may be invalidated by the next begin_frame.
 - The initial implementation is single-arena; multi-buffered GPU frames-in-flight allocation is a later optimization, not claimed here.
+
+
+### Native ABI Header — layout verification
+
+- The public ABI header is valid C11 and C++20; fixed-width integer types, C linkage and platform calling/export macros are declared in one header.
+- Windows x64 tests assert pointer width, struct size/alignment, every field offset for ABI data structs, and fixed result/state constants.
+- This is a compile-time layout and language-compatibility gate only. No exported function implementation, Engine session, handle validation or managed interop runtime is claimed.
+- Windows CI run #390 passed both the C11 header test and C++ ABI layout test.
