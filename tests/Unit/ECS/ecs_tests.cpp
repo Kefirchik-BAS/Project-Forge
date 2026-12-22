@@ -646,8 +646,9 @@ void test_world_lifecycle(TestContext& context) {
     context.expect(world.pause().has_value() &&
                        world.state() == forge::ecs::WorldState::Paused,
                    "A Running World can pause.");
-    context.expect(!world.commit_commands() &&
-                       world.commit_commands().error().code == forge::core::ErrorCode::InvalidState,
+    const auto paused_commit = world.commit_commands();
+    context.expect(!paused_commit &&
+                       paused_commit.error().code == forge::core::ErrorCode::InvalidState,
                    "Structural commits are deferred while Paused.");
     context.expect(world.resume().has_value() &&
                        world.state() == forge::ecs::WorldState::Running,
