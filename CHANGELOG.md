@@ -335,3 +335,9 @@
 - Implemented fixed-capacity aligned ArenaAllocator with thread-safe cursor/accounting, per-tag stats, explicit reset semantics and typed failures.
 - Added regression coverage for invalid parameters, alignment, exhaustion, reset and capacity reuse.
 - Windows CI run #325 passed native CTest 3/3 and the full schema/semantic/managed/build-manifest pipeline.
+
+
+### M2 — PoolAllocator
+- Implemented fixed-size aligned PoolAllocator with preallocated slot metadata, typed exhaustion/validation failures, ownership-checked release, exact slot reuse and per-tag statistics.
+- Added regression coverage for invalid configuration, alignment, exhaustion, double-free/foreign pointer rejection, reuse and accounting.
+- Windows CI run #351 passed native CTest 3/3 and the full schema/semantic/managed/build-manifest pipeline.
