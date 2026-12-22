@@ -52,13 +52,12 @@ int main()
     static_assert(offsetof(ForgeBuffer, size) == 16);
     static_assert(offsetof(ForgeBuffer, buffer_token) == 24);
 
-    if (FORGE_OK != 0 || FORGE_INVALID_ARGUMENT != 1 || FORGE_INVALID_STATE != 2 ||
-        FORGE_INTERNAL_ERROR != 15 || FORGE_ENGINE_STATE_READY != 2 ||
-        FORGE_OPERATION_CANCELLED != 5)
-    {
-        std::cerr << "Native ABI constants do not match the proposed catalog.\n";
-        return 1;
-    }
+    static_assert(FORGE_OK == 0);
+    static_assert(FORGE_INVALID_ARGUMENT == 1);
+    static_assert(FORGE_INVALID_STATE == 2);
+    static_assert(FORGE_INTERNAL_ERROR == 15);
+    static_assert(FORGE_ENGINE_STATE_READY == 2);
+    static_assert(FORGE_OPERATION_CANCELLED == 5);
 
     std::cout << "Project Forge Native ABI C++ layout tests: PASS\n";
     return 0;
