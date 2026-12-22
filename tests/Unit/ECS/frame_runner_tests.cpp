@@ -171,6 +171,58 @@ void test_pause_single_step_and_system_failure(TestContext& test) {
                 "The runner continues after resume with the failed system still quarantined.");
 }
 
+/// Verifies cooperative system cancellation is reported without aborting healthy later phases.
+void test_frame_runner_cancellation_report(TestContext& test) {
+    forge::ecs::World world;
+    test.expect(world.configure().has_value() && world.start().has_value(),
+                "Cancellation-report fixture starts its World.");
+
+    forge::ecs::CancellationSource cancellation;
+    cancellation.cancel();
+    forge::ecs::SystemScheduler scheduler;
+    bool cancelled_callback_ran = false;
+    bool healthy_update_ran = false;
+
+    forge::ecs::SystemDescriptor cancelled;
+    cancelled.name = "CancelledPreUpdate";
+    cancelled.phase = forge::ecs::SystemPhase::PreUpdate;
+    cancelled.cancellation = cancellation.token();
+    cancelled.execute = [&cancelled_callback_ran](forge::ecs::SystemContext&) {
+        cancelled_callback_ran = true;
+        return forge::core::Result<void>::success();
+    };
+    test.expect(scheduler.add_system(std::move(cancelled)).has_value(),
+                "A cancellation-aware PreUpdate system registers.");
+
+    forge::ecs::SystemDescriptor healthy;
+    healthy.name = "HealthyAfterCancellation";
+    healthy.phase = forge::ecs::SystemPhase::Update;
+    healthy.execute = [&healthy_update_ran](forge::ecs::SystemContext&) {
+        healthy_update_ran = true;
+        return forge::core::Result<void>::success();
+    };
+    test.expect(scheduler.add_system(std::move(healthy)).has_value(),
+                "A healthy Update system registers after the cancellable system.");
+
+    auto created = forge::ecs::WorldFrameRunner::create(scheduler);
+    test.expect(created.has_value(), "Cancellation-report frame runner is created.");
+    if (!created) return;
+    auto runner = std::move(created).value();
+
+    const auto cancelled_frame = runner.run_frame(world, 1.0 / 60.0);
+    test.expect(cancelled_frame && cancelled_frame.value().had_system_cancellation &&
+                    cancelled_frame.value().first_system_cancellation.has_value() &&
+                    !cancelled_frame.value().had_system_failure &&
+                    !cancelled_callback_ran && healthy_update_ran,
+                "The frame report records cooperative cancellation and continues healthy later phases.");
+
+    cancellation.reset();
+    const auto resumed_frame = runner.run_frame(world, 1.0 / 60.0);
+    test.expect(resumed_frame && !resumed_frame.value().had_system_cancellation &&
+                    cancelled_callback_ran,
+                "Resetting the token allows the cancelled system to run in a later frame.");
+}
+
 /// Verifies invalid timing configurations and invalid World lifecycle usage are rejected.
 void test_invalid_frame_inputs(TestContext& test) {
     forge::ecs::SystemScheduler scheduler;
@@ -199,6 +251,7 @@ int main() {
     TestContext test;
     test_frame_order_and_fixed_steps(test);
     test_pause_single_step_and_system_failure(test);
+    test_frame_runner_cancellation_report(test);
     test_invalid_frame_inputs(test);
     if (test.failures() != 0) {
         std::cerr << "Project Forge ECS frame runner tests: FAIL ("
