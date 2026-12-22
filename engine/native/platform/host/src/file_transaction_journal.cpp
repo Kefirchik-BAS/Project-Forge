@@ -236,7 +236,7 @@ Result<std::vector<forge::core::JournalEntry>> FileTransactionJournal::read_all(
             ErrorCode::InvalidState,
             "The journal cannot be read while writes are staged or storage state is uncertain."));
     }
-
+    try {
     const auto present = filesystem_.exists(path_);
     if (!present) {
         return Result<std::vector<forge::core::JournalEntry>>::failure(map_platform_error(present.error()));
@@ -272,6 +272,13 @@ Result<std::vector<forge::core::JournalEntry>> FileTransactionJournal::read_all(
         return Result<std::vector<forge::core::JournalEntry>>::failure(recovery.error());
     }
     return Result<std::vector<forge::core::JournalEntry>>::success(std::move(decoded.value().entries));
+    } catch (const std::bad_alloc&) {
+        return Result<std::vector<forge::core::JournalEntry>>::failure(
+            journal_error(ErrorCode::OutOfMemory, "Unable to allocate while reading the transaction journal."));
+    } catch (...) {
+        return Result<std::vector<forge::core::JournalEntry>>::failure(
+            journal_error(ErrorCode::IoError, "The filesystem threw while reading the transaction journal."));
+    }
 }
 
 } // namespace forge::platform::host
