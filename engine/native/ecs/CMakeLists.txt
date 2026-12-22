@@ -7,6 +7,7 @@ add_library(forge_ecs STATIC
     src/entity_command_buffer.cpp
     src/system_scheduler.cpp
     src/frame_runner.cpp
+    src/serialization.cpp
 )
 
 target_include_directories(forge_ecs
