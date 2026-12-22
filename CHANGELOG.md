@@ -366,3 +366,9 @@
 - Implemented process-independent Forge_GetApiVersion with caller-size validation and forward-compatible prefix writes.
 - Added C11 and C++ tests for version values, null/undersized outputs, preservation of trailing caller data and Core error mapping.
 - Windows CI run #411 passed CTest 6/6, schema/semantic validation, managed smoke and build-manifest SHA-256 verification.
+
+
+### M2 — first Native ABI function
+- Implemented Forge_GetApiVersion with caller-sized structure validation, null/undersized handling and extension-byte preservation.
+- Added runtime tests and compile-time checks for Core ErrorCode-to-ForgeResult mappings.
+- Windows CI run #411 passed CTest 6/6 plus schema/semantic validation, managed smoke and artifact hash verification.
