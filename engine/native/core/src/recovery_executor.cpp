@@ -130,9 +130,19 @@ Result<void> RecoveryExecutor::recover(
                 ErrorCode::InvalidState, "The recovery planner returned an unsupported transaction disposition."));
         }
 
-        if (transaction.last_sequence == std::numeric_limits<std::uint64_t>::max()) {
+        std::uint64_t records_needed = 1U; // Terminal transaction outcome.
+        if (!transaction.rollback_started) {
+            ++records_needed;
+        }
+        for (const RecoveryCommand& command : transaction.commands) {
+            if (!command.rollback_recorded) {
+                ++records_needed;
+            }
+        }
+        if (transaction.last_sequence >
+            std::numeric_limits<std::uint64_t>::max() - records_needed) {
             return Result<void>::failure(recovery_execution_error(
-                ErrorCode::ResourceExhausted, "The transaction journal sequence is exhausted."));
+                ErrorCode::ResourceExhausted, "The transaction journal has insufficient sequence space for recovery."));
         }
         std::uint64_t sequence = transaction.last_sequence + 1U;
 
@@ -143,10 +153,6 @@ Result<void> RecoveryExecutor::recover(
                     transaction.transaction_id, sequence, JournalEvent::TransactionRollingBack));
             if (!marker) {
                 return marker;
-            }
-            if (sequence == std::numeric_limits<std::uint64_t>::max()) {
-                return Result<void>::failure(recovery_execution_error(
-                    ErrorCode::ResourceExhausted, "The transaction journal sequence is exhausted."));
             }
             ++sequence;
         }
@@ -222,10 +228,6 @@ Result<void> RecoveryExecutor::recover(
                 // A rollback may have completed before its result became durable. The command's
                 // recovery rollback contract therefore requires idempotence across retries.
                 return persisted;
-            }
-            if (sequence == std::numeric_limits<std::uint64_t>::max()) {
-                return Result<void>::failure(recovery_execution_error(
-                    ErrorCode::ResourceExhausted, "The transaction journal sequence is exhausted."));
             }
             ++sequence;
 
