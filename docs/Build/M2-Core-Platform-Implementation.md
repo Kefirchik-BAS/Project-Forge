@@ -334,3 +334,12 @@ The first M2 slice implements and tests:
 - Native C++20/MSVC build, Core/Platform, ABI, transaction, journal codec and recovery tests passed.
 - Schema/semantic validation, managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-554.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51093064133/artifacts/17562250825), artifact ID `17562250825`, ZIP SHA-256 `cd74393c120bc009b9e82aa37a0d8bb3374bff59f6d8afb3892fe01038e660e0`.
+
+### FJNL stream and Platform filesystem contract hardening — Windows CI #582
+
+- Corrected FJNL v1 sequence validation to scope monotonic sequence numbers to each transaction, matching the TransactionManager's per-transaction sequence model and allowing multiple transactions in one append-only journal.
+- Sequence gaps are retained as evidence of uncertain durability; the recovery planner marks the affected transaction `RequiresInspection` instead of scheduling automatic rollback from incomplete history. Duplicate/decreasing sequence values within one transaction remain invalid.
+- Reserved FJNL v1 bytes are rejected as `Unsupported` before checksum validation, keeping unsupported format extensions distinct from accidental record corruption.
+- Aligned the Platform filesystem contract, Windows Host implementation and contract probe around bounded atomic replacement and bounded durable append. Both operations now enforce their configured maximum resulting file size.
+- Windows CI run #582 passed native C++20/MSVC build, CTest 12/12, 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed .NET 10 smoke test, build-manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-582.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51098921823/artifacts/17565150243), artifact ID `17565150243`, ZIP SHA-256 `df3dedaa29f409e1a489245a6b419ce7cef6d7bf2383420412764a451ea6ca63`.
