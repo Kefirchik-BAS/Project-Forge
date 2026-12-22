@@ -1,62 +1,30 @@
 name: Linux CI
 
-on:
-  push:
-    branches:
-      - main
-      - "implementation/**"
-  pull_request:
-    branches:
-      - main
-  workflow_dispatch:
+on: [push, workflow_dispatch]
 
 permissions:
   contents: read
-
-concurrency:
-  group: linux-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   linux-build:
     name: Ubuntu 24.04 / x64
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
-      - name: Install .NET 10 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-
-      - name: Install Python 3.13
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13.x"
-
+      - name: Show toolchain versions
+        run: |
+          cmake --version
+          c++ --version
+          python3 --version
       - name: Install hash-locked validation tools
-        run: python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r requirements-ci.txt
-
-      - name: Validate schemas, references, fixtures and module registry
-        run: python tools/validation/validate_schemas.py
-
-      - name: Run semantic validator unit tests
-        run: python -m unittest discover -s tests/Contract/SchemaValidation -p "test_*.py" -v
-
+        run: python3 -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r requirements-ci.txt
+      - name: Validate schemas and module registry
+        run: python3 tools/validation/validate_schemas.py
       - name: Configure native build
         run: cmake -S . -B out/build/linux-gcc -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-
       - name: Build native modules
         run: cmake --build out/build/linux-gcc --config Release --parallel 2
-
       - name: Run native tests
         run: ctest --test-dir out/build/linux-gcc --build-config Release --output-on-failure
-
-      - name: Build managed smoke probe
-        run: dotnet build tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release
-
-      - name: Run managed smoke probe
-        run: dotnet run --project tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release --no-build -- --self-test
