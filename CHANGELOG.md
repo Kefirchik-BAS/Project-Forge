@@ -15,6 +15,7 @@
 - Added an Enabled inspector toggle with a distinct disabled-object viewport state.
 - Added PNG/JPEG import into project Assets/Sprites and real sprite display in the 2D viewport through a versioned sprite component.
 - Connected the native ABI to ECS World lifecycle, fixed-step updates, pause/resume/step and entity UUID operations; wired Run/Pause/Stop preview controls in the desktop editor.
+- Registered native Transform2D and Sprite2D ECS components with stable IDs and versioned serializers. Run Preview now transfers scene positions, rotations, scales and validated sprite asset paths into the native World.
 - Added scene document validation and staged new-project creation.
 - Added a self-contained Windows x64 editor publish artifact to the CI workflow.
 - Pinned Avalonia UI packages to 12.2.2 as an integration candidate; release archive hashes and transitive dependency review remain pending.

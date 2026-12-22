@@ -131,7 +131,7 @@ internal static class NativeInteropSmoke
             CheckResult(
                 ForgeNative.GetEntitySprite2D(engine, world, entity, spritePathOutputPointer, 512, out var spritePathRequired),
                 "Forge_GetEntitySprite2D");
-            var spritePathOutput = new byte[spritePathRequired];
+            var spritePathOutput = new byte[checked((int)spritePathRequired)];
             Marshal.Copy(spritePathOutputPointer, spritePathOutput, 0, spritePathOutput.Length);
             if (Encoding.UTF8.GetString(spritePathOutput) != "Assets/Sprites/interop-smoke.png")
             {

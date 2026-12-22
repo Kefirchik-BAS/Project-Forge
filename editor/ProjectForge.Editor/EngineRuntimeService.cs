@@ -29,7 +29,7 @@ internal sealed class EngineRuntimeService : IDisposable
     /// <summary>
     /// Starts the native EngineHost, creates a 2D World and mirrors the supplied scene entity UUIDs.
     /// </summary>
-    public EngineRuntimeService(string projectDirectory, IEnumerable<Guid> entityIds)
+    public EngineRuntimeService(string projectDirectory, IEnumerable<ForgeSceneEntity> sceneEntities)
     {
         try
         {
@@ -73,20 +73,53 @@ internal sealed class EngineRuntimeService : IDisposable
             };
             ThrowIfFailed(ForgeNative.CreateWorld(_engine, ref worldConfig, out _world), "Forge_CreateWorld");
 
-            foreach (var entityId in entityIds.Distinct())
+            foreach (var sceneEntity in sceneEntities)
             {
-                var uuidBytes = Convert.FromHexString(entityId.ToString("N"));
+                var uuidBytes = Convert.FromHexString(sceneEntity.Id.ToString("N"));
                 var uuidPointer = Marshal.AllocHGlobal(16);
+                ulong entityHandle;
                 try
                 {
                     Marshal.Copy(uuidBytes, 0, uuidPointer, 16);
                     ThrowIfFailed(
-                        ForgeNative.CreateEntity(_engine, _world, uuidPointer, out _),
-                        $"Forge_CreateEntity({entityId})");
+                        ForgeNative.CreateEntity(_engine, _world, uuidPointer, out entityHandle),
+                        $"Forge_CreateEntity({sceneEntity.Id})");
                 }
                 finally
                 {
                     Marshal.FreeHGlobal(uuidPointer);
+                }
+
+                var sceneTransform = ForgeSceneTransform2D.Read(sceneEntity);
+                var nativeTransform = new ForgeAbiTransform2D
+                {
+                    StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>(),
+                    PositionX = sceneTransform.PositionX,
+                    PositionY = sceneTransform.PositionY,
+                    RotationDegrees = sceneTransform.RotationDegrees,
+                    ScaleX = sceneTransform.ScaleX,
+                    ScaleY = sceneTransform.ScaleY
+                };
+                ThrowIfFailed(
+                    ForgeNative.SetEntityTransform2D(_engine, _world, entityHandle, ref nativeTransform),
+                    $"Forge_SetEntityTransform2D({sceneEntity.Id})");
+
+                var spriteAssetPath = ForgeSceneSprite2D.ReadAssetPath(sceneEntity);
+                if (!string.IsNullOrWhiteSpace(spriteAssetPath))
+                {
+                    var pathBytes = Encoding.UTF8.GetBytes(spriteAssetPath);
+                    var pathPointer = Marshal.AllocHGlobal(pathBytes.Length);
+                    try
+                    {
+                        Marshal.Copy(pathBytes, 0, pathPointer, pathBytes.Length);
+                        ThrowIfFailed(
+                            ForgeNative.SetEntitySprite2D(_engine, _world, entityHandle, pathPointer, (uint)pathBytes.Length),
+                            $"Forge_SetEntitySprite2D({sceneEntity.Id})");
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(pathPointer);
+                    }
                 }
             }
         }
@@ -278,6 +311,20 @@ internal sealed class EngineRuntimeService : IDisposable
 }
 
 /// <summary>
+/// Mirrors the fixed-width native forge.transform2d component structure.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiTransform2D
+{
+    internal uint StructSize;
+    internal double PositionX;
+    internal double PositionY;
+    internal double RotationDegrees;
+    internal double ScaleX;
+    internal double ScaleY;
+}
+
+/// <summary>
 /// Mirrors the fixed-width public ABI version structure.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -363,6 +410,16 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi", EntryPoint = "Forge_UpdateWorld")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint UpdateWorld(ulong engine, ulong world, double frameDeltaSeconds, ref ForgeUpdateResult result);
+
+    /// <summary>Replaces an entity's native Transform2D component.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_SetEntityTransform2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint SetEntityTransform2D(ulong engine, ulong world, ulong entity, ref ForgeAbiTransform2D transform);
+
+    /// <summary>Adds or replaces an entity's project-relative Sprite2D asset path.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_SetEntitySprite2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint SetEntitySprite2D(ulong engine, ulong world, ulong entity, IntPtr assetPathUtf8, uint assetPathLength);
 
     /// <summary>Pauses or resumes a World.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_SetWorldPaused")]

@@ -50,3 +50,11 @@
 - The editor Run Preview action now starts EngineHost, creates an ECS World, mirrors the scene's stable entity UUIDs, and drives fixed-step updates from an Avalonia timer. Pause/resume and Stop are wired to native lifecycle calls.
 - Runtime preview intentionally reports that rendering and Transform/Sprite component transfer are not connected yet; the editor viewport remains the visible scene view.
 - The editor project copies the native ABI library into build/publish output when available; the source launch script builds only the native ABI target when missing.
+
+### 2026-12-23 — Native scene component transfer
+
+- Added safe-point, non-structural ECS component value replacement so runtime systems can update existing component data without changing archetype signatures.
+- Registered stable native forge.transform2d and forge.sprite2d component types in every runtime World, each with explicit versioned serializers.
+- Native entity creation now includes Transform2D; the ABI can read/write Transform2D and attach/read validated project-relative PNG/JPEG Sprite2D references.
+- Run Preview now transfers scene UUIDs, position, rotation, scale and sprite asset paths into the native ECS World. The renderer is still not connected.
+- Managed/native smoke coverage verifies Transform2D round-trip, Sprite2D path round-trip and path traversal rejection.

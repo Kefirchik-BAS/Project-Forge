@@ -198,7 +198,7 @@ public partial class MainWindow : Window
                 ?? throw new InvalidDataException("The project directory could not be resolved.");
             _runtimeService = new EngineRuntimeService(
                 projectDirectory,
-                _currentScene.Entities.Select(entity => entity.Id));
+                _currentScene.Entities);
 
             _runtimeClock.Restart();
             _lastRuntimeTimestamp = 0;
@@ -217,7 +217,7 @@ public partial class MainWindow : Window
             PauseRuntimeButton.IsEnabled = true;
             PauseRuntimeButton.Content = "Pause";
             StopRuntimeButton.IsEnabled = true;
-            SetStatus($"ECS simulation running with {_currentScene.Entities.Length} scene object(s). Rendering is not connected yet.");
+            SetStatus($"ECS simulation running with {_currentScene.Entities.Length} scene object(s), including Transform2D and Sprite2D data. Rendering is not connected yet.");
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
         catch (Exception exception)
