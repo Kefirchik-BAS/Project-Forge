@@ -26,6 +26,9 @@ internal static class NativeInteropSmoke
         IntPtr rootPointer = IntPtr.Zero;
         IntPtr entityUuidPointer = IntPtr.Zero;
         IntPtr outputUuidPointer = IntPtr.Zero;
+        IntPtr spritePathPointer = IntPtr.Zero;
+        IntPtr spritePathOutputPointer = IntPtr.Zero;
+        IntPtr invalidSpritePathPointer = IntPtr.Zero;
         ulong engine = 0;
         ulong world = 0;
         ulong entity = 0;
@@ -92,6 +95,58 @@ internal static class NativeInteropSmoke
             entityUuidPointer = Marshal.AllocHGlobal(16);
             Marshal.Copy(entityUuidBytes, 0, entityUuidPointer, 16);
             CheckResult(ForgeNative.CreateEntity(engine, world, entityUuidPointer, out entity), "Forge_CreateEntity");
+
+            var transform = new ForgeAbiTransform2D
+            {
+                StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>(),
+                PositionX = 12.5,
+                PositionY = -4.25,
+                RotationDegrees = 90.0,
+                ScaleX = 1.5,
+                ScaleY = 0.75
+            };
+            CheckResult(ForgeNative.SetEntityTransform2D(engine, world, entity, ref transform), "Forge_SetEntityTransform2D");
+            var readTransform = new ForgeAbiTransform2D
+            {
+                StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>()
+            };
+            CheckResult(ForgeNative.GetEntityTransform2D(engine, world, entity, ref readTransform), "Forge_GetEntityTransform2D");
+            if (Math.Abs(readTransform.PositionX - transform.PositionX) > 0.000001 ||
+                Math.Abs(readTransform.PositionY - transform.PositionY) > 0.000001 ||
+                Math.Abs(readTransform.RotationDegrees - transform.RotationDegrees) > 0.000001 ||
+                Math.Abs(readTransform.ScaleX - transform.ScaleX) > 0.000001 ||
+                Math.Abs(readTransform.ScaleY - transform.ScaleY) > 0.000001)
+            {
+                throw new InvalidOperationException("Transform2D component round-trip did not preserve its values.");
+            }
+
+            var spritePathBytes = Encoding.UTF8.GetBytes("Assets/Sprites/interop-smoke.png");
+            spritePathPointer = Marshal.AllocHGlobal(spritePathBytes.Length);
+            Marshal.Copy(spritePathBytes, 0, spritePathPointer, spritePathBytes.Length);
+            CheckResult(
+                ForgeNative.SetEntitySprite2D(engine, world, entity, spritePathPointer, (uint)spritePathBytes.Length),
+                "Forge_SetEntitySprite2D");
+
+            spritePathOutputPointer = Marshal.AllocHGlobal(512);
+            CheckResult(
+                ForgeNative.GetEntitySprite2D(engine, world, entity, spritePathOutputPointer, 512, out var spritePathRequired),
+                "Forge_GetEntitySprite2D");
+            var spritePathOutput = new byte[spritePathRequired];
+            Marshal.Copy(spritePathOutputPointer, spritePathOutput, 0, spritePathOutput.Length);
+            if (Encoding.UTF8.GetString(spritePathOutput) != "Assets/Sprites/interop-smoke.png")
+            {
+                throw new InvalidOperationException("Sprite2D asset path round-trip did not preserve its value.");
+            }
+
+            var invalidSpritePathBytes = Encoding.UTF8.GetBytes("Assets/Sprites/../outside.png");
+            invalidSpritePathPointer = Marshal.AllocHGlobal(invalidSpritePathBytes.Length);
+            Marshal.Copy(invalidSpritePathBytes, 0, invalidSpritePathPointer, invalidSpritePathBytes.Length);
+            var invalidSpriteResult = ForgeNative.SetEntitySprite2D(
+                engine, world, entity, invalidSpritePathPointer, (uint)invalidSpritePathBytes.Length);
+            if (invalidSpriteResult != 1)
+            {
+                throw new InvalidOperationException($"Sprite path traversal was not rejected: {invalidSpriteResult}.");
+            }
 
             outputUuidPointer = Marshal.AllocHGlobal(16);
             CheckResult(ForgeNative.GetEntityUuid(engine, world, entity, outputUuidPointer), "Forge_GetEntityUuid");
@@ -177,6 +232,9 @@ internal static class NativeInteropSmoke
             {
                 _ = ForgeNative.Shutdown(engine);
             }
+            if (invalidSpritePathPointer != IntPtr.Zero) Marshal.FreeHGlobal(invalidSpritePathPointer);
+            if (spritePathOutputPointer != IntPtr.Zero) Marshal.FreeHGlobal(spritePathOutputPointer);
+            if (spritePathPointer != IntPtr.Zero) Marshal.FreeHGlobal(spritePathPointer);
             if (outputUuidPointer != IntPtr.Zero) Marshal.FreeHGlobal(outputUuidPointer);
             if (entityUuidPointer != IntPtr.Zero) Marshal.FreeHGlobal(entityUuidPointer);
             if (rootPointer != IntPtr.Zero) Marshal.FreeHGlobal(rootPointer);
@@ -274,6 +332,20 @@ internal struct ForgeHostConfig
 /// <summary>
 /// Mirrors the fixed-width native World creation configuration.
 /// </summary>
+/// <summary>
+/// Mirrors the fixed-width native forge.transform2d component structure.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiTransform2D
+{
+    internal uint StructSize;
+    internal double PositionX;
+    internal double PositionY;
+    internal double RotationDegrees;
+    internal double ScaleX;
+    internal double ScaleY;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal struct ForgeWorldConfig
 {
@@ -344,6 +416,26 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi", EntryPoint = "Forge_UpdateWorld")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint UpdateWorld(ulong engine, ulong world, double frameDeltaSeconds, ref ForgeUpdateResult result);
+
+    /// <summary>Replaces an entity's Transform2D component.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_SetEntityTransform2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint SetEntityTransform2D(ulong engine, ulong world, ulong entity, ref ForgeAbiTransform2D transform);
+
+    /// <summary>Reads an entity's Transform2D component.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetEntityTransform2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetEntityTransform2D(ulong engine, ulong world, ulong entity, ref ForgeAbiTransform2D transform);
+
+    /// <summary>Adds or replaces an entity's project-relative Sprite2D asset path.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_SetEntitySprite2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint SetEntitySprite2D(ulong engine, ulong world, ulong entity, IntPtr assetPathUtf8, uint assetPathLength);
+
+    /// <summary>Copies an entity's Sprite2D asset path into a caller-provided buffer.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetEntitySprite2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetEntitySprite2D(ulong engine, ulong world, ulong entity, IntPtr buffer, uint capacity, out uint requiredBytes);
 
     /// <summary>Pauses or resumes a World.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_SetWorldPaused")]
