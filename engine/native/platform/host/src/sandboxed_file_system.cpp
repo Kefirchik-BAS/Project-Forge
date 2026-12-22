@@ -375,7 +375,7 @@ struct SandboxedFileSystem::Impl {
             auto next = open_child(
                 current.get(),
                 wide_segment.value(),
-                FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | SYNCHRONIZE,
+                FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD | SYNCHRONIZE,
                 kFileOpen,
                 kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
             if (!next) {
