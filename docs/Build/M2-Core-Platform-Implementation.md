@@ -386,3 +386,12 @@ The first M2 slice implements and tests:
 - Updated `FileTransactionJournal` so reopening an interrupted transaction allows only rollback-recovery records; normal command execution and new transactions remain blocked until recovery is complete.
 - Windows CI run #633 passed native C++20/MSVC build, CTest 14/14, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-633.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51108646092/artifacts/17568981860), artifact ID `17568981860`, ZIP SHA-256 `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.
+
+### Recovery preflight hardening — Windows CI #642
+
+- Recovery now resolves every required command factory and restores all command rollback contexts before the first external rollback side effect.
+- Recovery command restoration is explicitly side-effect-free. A missing factory, factory construction failure or payload restoration failure returns without writing journal markers, so the transaction can be retried after the required module or backup becomes available.
+- Actual rollback failures still receive durable `CommandRollbackFailed` and `TransactionRollbackFailed` records and require manual inspection.
+- Sequence capacity is checked for the complete recovery record batch before any append; sequence advancement no longer overflows after the final record.
+- Windows CI run #642 passed native C++20/MSVC build, CTest 14/14, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-642.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51110441582/artifacts/17568033812), artifact ID `17568033812`, ZIP SHA-256 `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.

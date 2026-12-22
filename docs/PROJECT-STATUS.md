@@ -588,3 +588,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Missing factories or failed rollback operations are durably classified as inspection-required.
 - FileTransactionJournal now allows only recovery rollback records for reopened unresolved transactions; new transaction starts and normal command execution stay blocked until recovery completes.
 - Windows CI run #633 passed CTest 14/14 and the complete schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.
+
+### 2026-12-22 — Recovery preflight hardening
+
+- Recovery now preflights every required factory and restores command rollback context before performing any external side effect.
+- Missing factories or restore failures leave the journal untouched and recoverable for a later retry after the required module/backup becomes available.
+- Actual rollback failures are durably marked and transition the transaction to inspection-required.
+- Recovery record sequence capacity is checked before writes, preventing sequence overflow during terminal-record emission.
+- Windows CI run #642 passed CTest 14/14 and the complete schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.

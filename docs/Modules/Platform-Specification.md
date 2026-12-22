@@ -160,11 +160,11 @@ This adapter supplies durable storage and validated journal reads. The Core reco
 Core now provides `RecoveryCommandRegistry`, `IRecoveryCommandFactory`, `IRecoveryCommand` and `RecoveryExecutor`.
 
 - Engine modules register factories by stable command type and exact schema version. Duplicate registrations are rejected.
-- A recovery command restores its operation state from the durable command payload and rollback data, then performs an idempotent rollback. Idempotence is required because a process may stop after the side effect but before its completion record becomes durable.
-- The executor reads and validates the complete journal first. If any transaction requires inspection, it refuses the entire recovery pass before performing any rollback side effects.
+- A recovery command restores its operation state from the durable command payload and rollback data without mutating external state, then performs an idempotent rollback. Idempotence is required because a process may stop after the side effect but before its completion record becomes durable.
+- The executor reads and validates the complete journal first, then resolves every required factory and restores every command before performing any rollback side effects. If any transaction requires inspection or a factory/payload cannot be resolved, it refuses the entire recovery pass without writing recovery markers.
 - Recoverable transactions are rolled back in reverse preparation order. Already journaled rollback results are skipped; each new result is appended and flushed before moving to the preceding command.
-- Missing factories or failed restoration/rollback are recorded as `CommandRollbackFailed`, followed by a terminal `TransactionRollbackFailed`; the transaction then remains inspection-required.
+- Missing factories and factory/restore errors are returned before side effects, leaving the transaction eligible for a later retry after the required module or backup becomes available. A rollback operation that actually fails is recorded as `CommandRollbackFailed`, followed by a terminal `TransactionRollbackFailed`; the transaction then remains inspection-required.
 - The file-backed adapter reconstructs unresolved transaction ownership on open, allows only rollback-recovery events for `RequiresRollback` histories, and keeps normal command execution/new transaction creation blocked until recovery reaches a terminal state.
-- Windows CI run #633 passed CTest 14/14, including recovery ordering, repeated recovery pass, inspection preflight and missing-factory failure behavior. Artifact SHA-256: `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.
+- Windows CI run #642 passed CTest 14/14, including recovery ordering, partial-recovery continuation, whole-journal preflight and retry after a missing factory is registered. Artifact SHA-256: `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.
 
 Engine startup orchestration, application-specific recovery factories and backup resolution remain pending.

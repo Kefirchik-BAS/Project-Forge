@@ -464,3 +464,10 @@
 - Added a versioned recovery-command registry and journal-driven recovery executor with whole-journal inspection preflight, reverse-order rollback, durable per-command results and restart continuation.
 - FileTransactionJournal now permits rollback-only writes for recoverable interrupted transactions while blocking normal execution and new transactions.
 - Windows CI run #633 passed CTest 14/14 and the full validation/build/manifest pipeline. Artifact SHA-256: `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.
+
+### M2 — Recovery preflight hardening
+
+- Recovery preflights all factories and restores rollback context before side effects; missing modules or invalid restore data leave the journal unchanged for retry.
+- Actual rollback failures remain durably marked as inspection-required.
+- Added safe sequence-capacity preflight for recovery batches.
+- Windows CI run #642 passed CTest 14/14 and the full validation/build/manifest pipeline. Artifact SHA-256: `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.
