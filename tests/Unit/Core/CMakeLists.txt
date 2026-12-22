@@ -1,3 +1,5 @@
+find_package(Threads REQUIRED)
+
 add_executable(forge_core_unit_tests
     main.cpp
 )
@@ -5,6 +7,7 @@ add_executable(forge_core_unit_tests
 target_link_libraries(forge_core_unit_tests
     PRIVATE
         forge_core
+        Threads::Threads
 )
 
 target_compile_features(forge_core_unit_tests PRIVATE cxx_std_20)
