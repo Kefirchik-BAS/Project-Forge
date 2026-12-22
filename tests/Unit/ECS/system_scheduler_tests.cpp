@@ -38,6 +38,7 @@ void test_scheduler_barrier_and_quarantine(TestContext& test) {
     test.expect(world.set_components(entity.value(), {position.value()},
                                      {{position.value()->id, &initial}}).has_value(),
                 "Scheduler fixture stores its initial Position.");
+    test.expect(world.start().has_value(), "Scheduler fixture starts its World before phase execution.");
 
     forge::ecs::SystemScheduler scheduler;
     bool observer_saw_old_state = false;
@@ -150,6 +151,19 @@ void test_scheduler_access_validation(TestContext& test) {
                                      {{position.value()->id, &initial}}).has_value(),
                 "Access validation fixture stores Position.");
 
+    const auto componentless_entity = world.create_entity();
+    const auto destroy_target = world.create_entity();
+    Position destroy_value{4.0F, 5.0F};
+    const auto destroy_setup = destroy_target
+        ? world.set_components(destroy_target.value(), {position.value()},
+                               {{position.value()->id, &destroy_value}})
+        : forge::core::Result<void>::failure(
+              {forge::core::ErrorCode::InternalError, "test.system", "Entity creation failed."});
+    test.expect(componentless_entity && destroy_target && destroy_setup,
+                "Access validation fixtures include a componentless entity and a populated destroy target.");
+    test.expect(world.start().has_value(),
+                "Access validation fixture starts its World before scheduler phases.");
+
     forge::ecs::SystemScheduler scheduler;
     bool callback_rejected = false;
     forge::ecs::SystemDescriptor undeclared;
@@ -204,11 +218,7 @@ void test_scheduler_access_validation(TestContext& test) {
                     remaining_types && remaining_types.value().empty(),
                 "Removing a component requires its explicit write declaration and succeeds when declared.");
 
-    const auto componentless_entity = world.create_entity();
-    const auto empty_signature = componentless_entity
-        ? world.component_type_ids(componentless_entity.value())
-        : forge::core::Result<std::vector<forge::ecs::ComponentTypeId>>::failure(
-              {forge::core::ErrorCode::InternalError, "test.system", "Entity creation failed."});
+    const auto empty_signature = world.component_type_ids(componentless_entity.value());
     test.expect(componentless_entity && empty_signature && empty_signature.value().empty(),
                 "A live componentless entity exposes an empty component signature.");
 
@@ -227,23 +237,10 @@ void test_scheduler_access_validation(TestContext& test) {
                 "A system can add the first component to a componentless entity.");
     const auto add_phase = add_scheduler.run_phase(
         world, forge::ecs::SystemPhase::PostUpdate, 0.016);
-    const auto added_position = componentless_entity
-        ? world.get_component<Position>(componentless_entity.value())
-        : forge::core::Result<const Position*>::failure(
-              {forge::core::ErrorCode::InternalError, "test.system", "Entity creation failed."});
+    const auto added_position = world.get_component<Position>(componentless_entity.value());
     test.expect(add_phase.has_value() && added_position &&
                     added_position.value()->x == 8.0F && added_position.value()->y == 9.0F,
                 "The scheduler commits a first component assignment for a componentless entity.");
-
-    const auto destroy_target = world.create_entity();
-    Position destroy_value{4.0F, 5.0F};
-    const auto destroy_setup = destroy_target
-        ? world.set_components(destroy_target.value(), {position.value()},
-                               {{position.value()->id, &destroy_value}})
-        : forge::core::Result<void>::failure(
-              {forge::core::ErrorCode::InternalError, "test.system", "Entity creation failed."});
-    test.expect(destroy_target && destroy_setup,
-                "The entity-destruction access fixture is initialized.");
 
     forge::ecs::SystemScheduler destroy_scheduler;
     bool undeclared_destroy_rejected = false;
