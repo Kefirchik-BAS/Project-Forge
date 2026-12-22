@@ -1,6 +1,7 @@
 add_library(forge_platform_host STATIC
     src/system_monotonic_clock.cpp
     src/sandboxed_file_system.cpp
+    src/file_transaction_journal.cpp
 )
 
 target_include_directories(forge_platform_host
