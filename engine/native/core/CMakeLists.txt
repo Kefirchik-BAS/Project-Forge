@@ -8,6 +8,7 @@ add_library(forge_core STATIC
     src/memory.cpp
     src/logger.cpp
     src/uuid.cpp
+    src/transaction.cpp
 )
 
 target_include_directories(forge_core
