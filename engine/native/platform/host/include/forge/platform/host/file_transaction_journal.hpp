@@ -52,6 +52,7 @@ private:
     std::unordered_map<std::string, std::uint64_t> last_sequences_;
     std::unordered_set<std::string> terminal_transactions_;
     bool poisoned_{false};
+    bool recovery_required_{false};
 };
 
 } // namespace forge::platform::host
