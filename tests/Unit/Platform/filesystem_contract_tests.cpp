@@ -53,7 +53,8 @@ public:
     /// Atomically replaces one in-memory file for contract testing.
     [[nodiscard]] forge::platform::PlatformResult<void> write_file_atomic(
         const forge::platform::ProjectPath& path,
-        std::span<const std::uint8_t> bytes) override {
+        std::span<const std::uint8_t> bytes,
+        std::uint64_t max_file_bytes = UINT64_MAX) override {
         files_[path.value()] = std::vector<std::uint8_t>(bytes.begin(), bytes.end());
         return forge::platform::PlatformResult<void>::success();
     }
@@ -63,6 +64,10 @@ public:
         const forge::platform::ProjectPath& path,
         std::span<const std::uint8_t> bytes) override {
         auto& file = files_[path.value()];
+        if (file.size() > max_file_bytes || bytes.size() > max_file_bytes - file.size()) {
+            return forge::platform::PlatformResult<void>::failure(
+                {forge::platform::PlatformErrorCode::ResourceExhausted, 0, {}, "Append limit exceeded."});
+        }
         file.insert(file.end(), bytes.begin(), bytes.end());
         return forge::platform::PlatformResult<void>::success();
     }
