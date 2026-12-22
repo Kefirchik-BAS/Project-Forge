@@ -20,7 +20,7 @@
 | IPC Message Payload Schemas | Draft 0.1.0 | Draft 2020-12 `$defs` for session, request/response, events, operations and transfer messages |
 | IPC Command Argument Schemas | Draft 0.1.0 | Draft 2020-12 `$defs` for all 31 initial IPC commands |
 | IPC Command Result Schemas | Draft 0.1.0 | Draft 2020-12 final-result `$defs` for all 31 initial IPC commands |
-| Native Core Specification | Draft 1.0 / first slice implemented | Lifecycle, Result/Error, UUID, bounded logging; jobs/events/allocators/transactions remain future increments |
+| Native Core Specification | Draft 1.0 / first slice implemented | Lifecycle, Result/Error, UUID, bounded logging, Event Bus, initial HeapAllocator and bounded priority-aware JobSystem; full allocator suite and transactions remain future increments |
 | Engine Host Specification | Draft 0.1.0 | Process lifecycle, module composition, IPC sessions, runtime modes and recovery |
 | Platform Specification | Draft 1.0 / clock contract implemented | Platform.Contracts monotonic clock interface and Platform.Host system clock implementation |
 | Resource Management Specification | Draft 1.0 | Resource identity, handles, async loading, streaming and cache |
