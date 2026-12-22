@@ -125,3 +125,12 @@ Platform.Contracts now provides `ProjectPath`, a normalized UTF-8 project-relati
 The first `IFileSystem` contract is root-scoped and exposes bounded reads, same-directory atomic replacement, durable append, existence checks, directory creation, file removal and bounded direct-child enumeration. `PlatformResult<T>` and stable `PlatformErrorCode` keep OS-specific errors out of the contract assembly. No raw host path or native handle crosses this boundary.
 
 These are contracts and path validation only. The Host adapter must still enforce root containment and reject symlink/reparse-point traversal using opened-handle checks; lexical validation alone is not a security boundary. Production filesystem implementation, async facade, file watcher and file-backed transaction journal remain future work.
+
+
+### 12.2 Windows Host filesystem adapter
+
+`Platform.Host::SandboxedFileSystem` now implements the root-scoped contract on Windows. It retains an authorized root directory handle and traverses each project path component relative to already-opened directory handles with `NtCreateFile` and `FILE_OPEN_REPARSE_POINT`. Reparse points are rejected; every ancestor handle is kept open without `FILE_SHARE_DELETE` for the duration of an operation so directories cannot be swapped or moved during path resolution. Regular-file operations reject files with multiple hard links.
+
+Atomic replacement writes and flushes a same-directory temporary file, then renames it to a canonical extended-length destination path derived from the pinned parent handle. Durable append flushes the file handle before returning. Directory enumeration is bounded, non-recursive and omits reparse-point entries. Windows CI integration tests cover create/read/replace/append/remove/enumerate, bounded limits, symlink escape rejection and hard-link rejection.
+
+The current Host implementation is Windows-only; other hosts return UnsupportedCapability. POSIX handle-relative implementation, async facade, file watcher and file-backed transaction journal adapter remain future work.
