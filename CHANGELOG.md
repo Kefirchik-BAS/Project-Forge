@@ -10,6 +10,7 @@
 - Added open/save/close project workflows using platform file and folder pickers.
 - Added explicit runtime-preview status so the UI does not claim that a game has launched before EngineHost runtime integration exists.
 - Added scene hierarchy object creation, selection, rename and deletion with persistent scene save/load and stable entity identifiers.
+- Added the versioned 2D transform component, inspector editing for position/rotation/scale and a viewport that visualizes transformed scene objects.
 - Added scene document validation and staged new-project creation.
 - Added a self-contained Windows x64 editor publish artifact to the CI workflow.
 - Pinned Avalonia UI packages to 12.2.2 as an integration candidate; release archive hashes and transitive dependency review remain pending.

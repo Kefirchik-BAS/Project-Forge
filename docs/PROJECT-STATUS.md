@@ -19,3 +19,11 @@
 - The next vertical slice is basic transform components and a visible 2D scene representation, followed by connecting the runtime preview to EngineHost.
 
 - The Windows CI workflow now publishes a self-contained x64 editor package as a downloadable build artifact, so the first editor prototype can be tried without installing the .NET runtime separately.
+
+### 2026-12-23 — Basic 2D scene viewport and transforms
+
+- Added the versioned `forge.transform2d` scene component for position, rotation and scale.
+- Added inspector editing with invariant numeric parsing and bounded values; invalid/non-finite values and non-positive or excessive scales are rejected.
+- The viewport now draws scene objects as selectable 2D markers around a centered origin, reflecting position, rotation, scale and selection state.
+- Transform values are stored in the scene component payload and persist through the existing scene save/load path.
+- Next: replace placeholder markers with real sprite/texture rendering and connect viewport input for mouse selection and move/rotate/scale gizmos.

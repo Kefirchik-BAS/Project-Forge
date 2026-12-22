@@ -1,14 +1,17 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 
 namespace ProjectForge.Editor;
 
 /// <summary>
-/// Coordinates the first usable editor shell, scene hierarchy and project file workflows.
+/// Coordinates the editor shell, editable scene hierarchy and basic 2D scene presentation.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -172,7 +175,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Adds a new empty object to the active scene and selects it in the hierarchy.
+    /// Adds a new empty object with a default 2D transform to the active scene.
     /// </summary>
     private void OnAddObjectClick(object? sender, RoutedEventArgs e)
     {
@@ -182,11 +185,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        var entity = new ForgeSceneEntity
+        var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity
         {
             Id = Guid.NewGuid(),
             Name = $"Object {_currentScene.Entities.Length + 1}"
-        };
+        }, ForgeTransform2D.Default);
+
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities.Append(entity).ToArray()
@@ -256,6 +260,38 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Parses and applies the inspector's position, rotation and scale values to the selected object.
+    /// </summary>
+    private void OnApplyTransformClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || !_selectedEntityId.HasValue)
+        {
+            SetStatus("Select an object before editing its transform.");
+            return;
+        }
+
+        if (!TryReadTransformInputs(out var transform))
+        {
+            SetStatus("Enter valid numeric transform values. Scale must be greater than zero and at most 10.");
+            return;
+        }
+
+        var selectedId = _selectedEntityId.Value;
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Select(entity => entity.Id == selectedId
+                    ? ForgeSceneTransform2D.Write(entity, transform)
+                    : entity)
+                .ToArray()
+        };
+
+        RefreshHierarchy(selectedId);
+        Log($"Updated 2D transform for object {selectedId}.");
+        SetStatus("Transform updated. Save the project to persist the change.");
+    }
+
+    /// <summary>
     /// Updates the inspector whenever the selected hierarchy object changes.
     /// </summary>
     private void OnHierarchySelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -267,6 +303,8 @@ public partial class MainWindow : Window
             SelectedObjectNameInput.IsEnabled = false;
             ApplyObjectNameButton.IsEnabled = false;
             SelectedObjectIdText.Text = "Nothing selected";
+            SetTransformInspectorEnabled(false);
+            RenderScene();
             return;
         }
 
@@ -275,6 +313,16 @@ public partial class MainWindow : Window
         SelectedObjectNameInput.IsEnabled = true;
         ApplyObjectNameButton.IsEnabled = true;
         SelectedObjectIdText.Text = entity.Id.ToString();
+        UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
+        RenderScene();
+    }
+
+    /// <summary>
+    /// Re-renders scene markers after the viewport receives a new size.
+    /// </summary>
+    private void OnSceneCanvasSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        RenderScene();
     }
 
     /// <summary>
@@ -320,6 +368,108 @@ public partial class MainWindow : Window
         if (_currentScene is not null)
         {
             SceneTitleText.Text = $"Scene: {_currentScene.Name} ({objectCount} objects)";
+        }
+
+        RenderScene();
+    }
+
+    /// <summary>
+    /// Parses the inspector values using invariant decimal notation and enforces safe transform bounds.
+    /// </summary>
+    private bool TryReadTransformInputs(out ForgeTransform2D transform)
+    {
+        transform = ForgeTransform2D.Default;
+        if (!double.TryParse(TransformXInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ||
+            !double.TryParse(TransformYInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) ||
+            !double.TryParse(TransformRotationInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var rotation) ||
+            !double.TryParse(TransformScaleXInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var scaleX) ||
+            !double.TryParse(TransformScaleYInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var scaleY))
+        {
+            return false;
+        }
+
+        if (!double.IsFinite(x) || !double.IsFinite(y) || Math.Abs(x) > 10000 || Math.Abs(y) > 10000 ||
+            !double.IsFinite(rotation) || !double.IsFinite(scaleX) || !double.IsFinite(scaleY) ||
+            scaleX <= 0 || scaleY <= 0 || scaleX > 10 || scaleY > 10)
+        {
+            return false;
+        }
+
+        transform = new ForgeTransform2D(x, y, rotation, scaleX, scaleY);
+        return true;
+    }
+
+    /// <summary>
+    /// Updates the inspector transform fields and their enabled state for the current selection.
+    /// </summary>
+    private void UpdateTransformInspector(ForgeTransform2D transform)
+    {
+        TransformXInput.Text = transform.PositionX.ToString("0.##", CultureInfo.InvariantCulture);
+        TransformYInput.Text = transform.PositionY.ToString("0.##", CultureInfo.InvariantCulture);
+        TransformRotationInput.Text = transform.RotationDegrees.ToString("0.##", CultureInfo.InvariantCulture);
+        TransformScaleXInput.Text = transform.ScaleX.ToString("0.##", CultureInfo.InvariantCulture);
+        TransformScaleYInput.Text = transform.ScaleY.ToString("0.##", CultureInfo.InvariantCulture);
+        SetTransformInspectorEnabled(true);
+    }
+
+    /// <summary>
+    /// Enables or disables all transform inputs as one inspector group.
+    /// </summary>
+    private void SetTransformInspectorEnabled(bool enabled)
+    {
+        TransformXInput.IsEnabled = enabled;
+        TransformYInput.IsEnabled = enabled;
+        TransformRotationInput.IsEnabled = enabled;
+        TransformScaleXInput.IsEnabled = enabled;
+        TransformScaleYInput.IsEnabled = enabled;
+        ApplyTransformButton.IsEnabled = enabled;
+    }
+
+    /// <summary>
+    /// Draws scene objects as transformable markers around the viewport origin.
+    /// </summary>
+    private void RenderScene()
+    {
+        SceneCanvas.Children.Clear();
+        var entities = _currentScene?.Entities ?? [];
+        SceneEmptyText.IsVisible = entities.Length == 0;
+        if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0)
+        {
+            return;
+        }
+
+        foreach (var entity in entities)
+        {
+            var transform = ForgeSceneTransform2D.Read(entity);
+            var markerWidth = Math.Clamp(64 * transform.ScaleX, 16, 320);
+            var markerHeight = Math.Clamp(36 * transform.ScaleY, 16, 320);
+            var selected = entity.Id == _selectedEntityId;
+            var marker = new Border
+            {
+                Width = markerWidth,
+                Height = markerHeight,
+                Background = new SolidColorBrush(Color.Parse(selected ? "#B56B2C" : "#28617E")),
+                BorderBrush = new SolidColorBrush(Color.Parse(selected ? "#FFD18A" : "#72B7E8")),
+                BorderThickness = new Thickness(2),
+                CornerRadius = new CornerRadius(5),
+                RenderTransform = new RotateTransform(transform.RotationDegrees),
+                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                Child = new TextBlock
+                {
+                    Text = entity.Name,
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    Margin = new Thickness(3)
+                }
+            };
+
+            Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + transform.PositionX - markerWidth / 2);
+            Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + transform.PositionY - markerHeight / 2);
+            SceneCanvas.Children.Add(marker);
         }
     }
 

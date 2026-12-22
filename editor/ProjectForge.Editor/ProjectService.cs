@@ -227,6 +227,11 @@ public sealed class ProjectService
                 entity.Id == Guid.Empty ||
                 string.IsNullOrWhiteSpace(entity.Name) ||
                 entity.Components is null ||
+                entity.Components.Any(component =>
+                    component is null ||
+                    string.IsNullOrWhiteSpace(component.TypeId) ||
+                    component.SchemaVersion < 1 ||
+                    component.Data is null) ||
                 !ids.Add(entity.Id))
             {
                 throw new InvalidDataException("The scene contains an invalid or duplicate entity.");

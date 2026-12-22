@@ -97,7 +97,7 @@
             </DockPanel>
             <Border Grid.Row="1" Background="#151E28" BorderBrush="#2B3947" BorderThickness="1" CornerRadius="4">
               <Grid>
-                <Canvas>
+                <Canvas IsHitTestVisible="False">
                   <Line StartPoint="0,120" EndPoint="900,120" Stroke="#263544" StrokeThickness="1" />
                   <Line StartPoint="0,240" EndPoint="900,240" Stroke="#263544" StrokeThickness="1" />
                   <Line StartPoint="0,360" EndPoint="900,360" Stroke="#263544" StrokeThickness="1" />
@@ -107,10 +107,8 @@
                   <Line StartPoint="600,0" EndPoint="600,700" Stroke="#263544" StrokeThickness="1" />
                   <Line StartPoint="750,0" EndPoint="750,700" Stroke="#263544" StrokeThickness="1" />
                 </Canvas>
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                  <TextBlock Text="Scene viewport" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                  <TextBlock Text="Objects can now be created, renamed and saved. Visual rendering is the next step." FontSize="12" Foreground="#8295A9" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" />
-                </StackPanel>
+                <Canvas x:Name="SceneCanvas" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" />
+                <TextBlock x:Name="SceneEmptyText" Text="Add an object to the scene" FontSize="15" Foreground="#8295A9" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Grid>
             </Border>
           </Grid>
@@ -125,6 +123,31 @@
           <TextBox x:Name="SelectedObjectNameInput" IsEnabled="False" />
           <Button x:Name="ApplyObjectNameButton" Content="Apply name" IsEnabled="False" Click="OnApplyObjectNameClick" />
           <TextBlock x:Name="SelectedObjectIdText" Text="Nothing selected" FontSize="10" Foreground="#8295A9" TextWrapping="Wrap" />
+          <Border Height="1" Background="#2B3744" Margin="0,5" />
+          <TextBlock Text="TRANSFORM 2D" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
+            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
+              <TextBlock Text="Position X" FontSize="11" Foreground="#AAB9C8" />
+              <TextBox x:Name="TransformXInput" Text="0" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Grid.Row="0" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
+              <TextBlock Text="Position Y" FontSize="11" Foreground="#AAB9C8" />
+              <TextBox x:Name="TransformYInput" Text="0" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
+              <TextBlock Text="Rotation °" FontSize="11" Foreground="#AAB9C8" />
+              <TextBox x:Name="TransformRotationInput" Text="0" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
+              <TextBlock Text="Scale X" FontSize="11" Foreground="#AAB9C8" />
+              <TextBox x:Name="TransformScaleXInput" Text="1" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
+              <TextBlock Text="Scale Y" FontSize="11" Foreground="#AAB9C8" />
+              <TextBox x:Name="TransformScaleYInput" Text="1" IsEnabled="False" />
+            </StackPanel>
+          </Grid>
+          <Button x:Name="ApplyTransformButton" Content="Apply transform" IsEnabled="False" Click="OnApplyTransformClick" />
           <Border Height="1" Background="#2B3744" Margin="0,5" />
           <TextBlock Text="PROJECT SETTINGS" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
           <TextBlock Text="Format: forge-project" FontSize="12" />
