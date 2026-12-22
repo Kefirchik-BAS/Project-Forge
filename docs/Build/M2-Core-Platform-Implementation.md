@@ -48,7 +48,7 @@ The first M2 slice implements and tests:
 
 - Extend JobSystem with task groups, fairness policies and optional work-stealing only after profiling baselines.
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
-- Implement the Platform.Host file-backed journal adapter over the scoped filesystem, then add command factory registration and explicit startup recovery execution.
+- Implement the Platform.Host root-scoped filesystem with handle-level symlink/reparse checks, then bind the file-backed journal adapter and add startup recovery execution.
 - Extend allocator diagnostics with allocation-site metadata only after measuring the cost.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy, then bind the journal storage adapter to that sandboxed filesystem.
 - Implement the remaining Native C ABI functions and managed interop only after their internal Core contracts and handle/session lifetime rules are tested.
@@ -300,3 +300,12 @@ The first M2 slice implements and tests:
 - Native C++20/MSVC build, Core/Platform, C11 ABI checks, journal codec and transaction tests passed.
 - Schema/semantic validation, managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-507.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51084353565/artifacts/17557297560), artifact ID `17557297560`, ZIP SHA-256 `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
+
+
+### Platform project paths and filesystem contracts — implementation awaiting CI
+
+- Added `ProjectPath` parsing/normalization with UTF-8 validation, traversal/absolute/device-path rejection, Windows reserved-name checks and bounded path/segment lengths.
+- Added Platform.Contracts `PlatformResult<T>` and stable `PlatformErrorCode`, independent of Native Core.
+- Added root-scoped `IFileSystem` contract for bounded reads, atomic replacement, durable append, exists, directory creation, file removal and bounded direct-child enumeration.
+- Added contract tests for path attacks/normalization, typed platform results and bounded filesystem operations using an in-memory probe.
+- This is not yet a production filesystem: Host-side root containment and symlink/reparse-point checks at open time remain mandatory before the journal adapter can use it.
