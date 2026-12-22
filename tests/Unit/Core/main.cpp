@@ -322,7 +322,7 @@ void test_event_bus(TestContext& context) {
                    "EventBus preserves FIFO order across multiple drain calls.");
 }
 
-/// Verifies that concurrent drain callers cannot dispatch later FIFO events ahead of an active callback.
+/// Verifies that a competing drain cannot remove a later FIFO item while an earlier callback is active.
 void test_event_bus_concurrent_drain(TestContext& context) {
     FakeClock clock;
     forge::core::Logger logger(clock);
@@ -331,7 +331,7 @@ void test_event_bus_concurrent_drain(TestContext& context) {
     std::mutex gate_mutex;
     std::condition_variable gate_changed;
     bool first_callback_entered = false;
-    bool second_callback_entered = false;
+    bool second_drain_started = false;
     bool release_first_callback = false;
 
     std::mutex delivered_mutex;
@@ -345,10 +345,6 @@ void test_event_bus_concurrent_drain(TestContext& context) {
                 gate_changed.wait(lock, [&release_first_callback]() {
                     return release_first_callback;
                 });
-            } else if (event.value == 2) {
-                std::lock_guard<std::mutex> lock(gate_mutex);
-                second_callback_entered = true;
-                gate_changed.notify_all();
             }
 
             std::lock_guard<std::mutex> lock(delivered_mutex);
@@ -373,20 +369,35 @@ void test_event_bus_concurrent_drain(TestContext& context) {
     }
 
     std::thread second_drain([&]() {
+        {
+            std::lock_guard<std::mutex> lock(gate_mutex);
+            second_drain_started = true;
+        }
+        gate_changed.notify_all();
         const auto result = bus.drain(1);
         second_drain_succeeded = result.has_value() && result.value() == 1;
     });
 
-    bool later_event_overtook = false;
     {
         std::unique_lock<std::mutex> lock(gate_mutex);
-        // Give the competing consumer a bounded opportunity to expose an ordering regression.
-        later_event_overtook = gate_changed.wait_for(
-            lock,
-            std::chrono::milliseconds(100),
-            [&second_callback_entered]() {
-                return second_callback_entered;
-            });
+        gate_changed.wait(lock, [&second_drain_started]() {
+            return second_drain_started;
+        });
+    }
+
+    // Without drain serialization, the competing consumer removes event 2 while event 1 is active.
+    bool later_event_popped_early = false;
+    const auto observation_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+    while (std::chrono::steady_clock::now() < observation_deadline) {
+        if (bus.pending_async_count() == 0) {
+            later_event_popped_early = true;
+            break;
+        }
+        std::this_thread::yield();
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(gate_mutex);
         release_first_callback = true;
     }
     gate_changed.notify_all();
@@ -394,8 +405,8 @@ void test_event_bus_concurrent_drain(TestContext& context) {
     first_drain.join();
     second_drain.join();
 
-    context.expect(!later_event_overtook,
-                   "A second drain cannot dispatch a later event while the first callback is active.");
+    context.expect(!later_event_popped_early,
+                   "A competing drain cannot pop a later event while the first callback is active.");
     context.expect(first_drain_succeeded && second_drain_succeeded,
                    "Both serialized drain callers process exactly one queued event.");
     context.expect(delivered == std::vector<int>{1, 2},
