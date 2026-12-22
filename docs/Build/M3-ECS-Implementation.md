@@ -24,11 +24,11 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Add aligned fixed-capacity component columns, bounded dense rows, copy-safe append and noexcept swap-remove compaction.
 - [x] Implement canonical sorted archetype signatures and automatically growing fixed-capacity chunk collections.
 - [x] Report row compaction relocations so an owning storage layer can keep entity locations synchronized.
-- Keep component columns type-erased internally with explicit construct/copy/move/destroy operations.
-- Keep component descriptor storage alive longer than all archetypes and their chunks.
+- [x] Keep component columns type-erased internally with explicit construct/copy/move/destroy operations.
+- [x] Keep component descriptor storage alive longer than all archetypes and their chunks.
 - [x] Make World own its ComponentRegistry and ArchetypeStorage; remove component rows on entity destruction and World disposal.
-- Keep public API independent of archetype and chunk layout.
-- Make structural migration failure-atomic.
+- [x] Keep public API independent of archetype and chunk layout.
+- [x] Make structural migration failure-atomic.
 
 ### ECS-03 — Queries and structural barriers
 
@@ -38,7 +38,7 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Add a World-owned structural command buffer with owned copies of newly supplied component values.
 - [x] Commit component changes and entity destruction at an explicit safe point.
 - [x] Stage batches in a deep storage snapshot; a failed command leaves live storage and entity identity unchanged.
-- [x] Bound command count and per-command component count.
+- [x] Bound command count (4,096), per-command component types (256), query scans (10,000,000 slots), query results (1,000,000) and atomic component snapshots (250,000 stored entities).
 - [ ] Add entity creation to the command buffer.
 - [ ] Replace the initial World-slot query scan with archetype-indexed query traversal and benchmark it.
 
