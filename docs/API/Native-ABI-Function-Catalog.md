@@ -274,7 +274,7 @@ FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
 
 | Function group | Contract |
 |---|---|
-| Version/diagnostics | `Forge_GetApiVersion` is process-independent. Last error and diagnostic ID are thread-local to the calling thread. `Forge_GetLastError` reports required bytes including the trailing NUL; null buffer is allowed only with zero capacity for a size query. |
+| Version/diagnostics | `Forge_GetApiVersion` is process-independent and does not require Engine initialization. The caller sets `out_version->struct_size`; undersized output returns BUFFER_TOO_SMALL without modifying the structure, and a larger caller structure receives only the known prefix. ABI version is 1.0; initial engine version is 0.1.0. Last error and diagnostic ID are thread-local. `Forge_GetLastError` reports required bytes including the trailing NUL; null buffer is allowed only with zero capacity for a size query. |
 | Engine lifecycle | `Forge_Initialize` creates one active Engine session per process. `Forge_Shutdown` is idempotent for that session. After shutdown, only API version, last error, diagnostic ID queries and repeated `Forge_Shutdown` are permitted; all other engine-bound calls return INVALID_STATE. |
 | World lifecycle | World configuration is validated before publication. Update rejects negative/non-finite delta; fixed-step work is bounded by max_substeps and reports whether backlog was clamped. Step advances exactly one fixed tick. |
 | Scene | Load/save are asynchronous and return an operation ID. The caller polls with `Forge_GetOperationInfo`; cancellation is cooperative. Scene save destination is a normalized project-relative virtual path. |
