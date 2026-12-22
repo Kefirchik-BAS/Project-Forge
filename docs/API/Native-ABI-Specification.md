@@ -95,7 +95,7 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - FORGE_INTERNAL_ERROR;
 - FORGE_UNSUPPORTED.
 
-Числовые значения назначаются один раз в source-controlled C header `engine/native/core/include/forge/abi/forge_abi.h` и никогда не переиспользуются; новые коды добавляются только в конец списка. Текст ошибки не является машинным контрактом.
+Числовые значения назначаются один раз в source-controlled C header `engine/native/abi/include/forge/abi/forge_abi.h` и никогда не переиспользуются; новые коды добавляются только в конец списка. Текст ошибки не является машинным контрактом.
 
 ## 6. Initial function groups
 
@@ -190,3 +190,9 @@ Concurrency safety is documented separately as ThreadSafe, SerializedByEngine or
 - repeated initialize/shutdown is deterministic;
 - incompatible major ABI is rejected;
 - thread-affinity violations produce diagnostics.
+
+## 11. Implemented ABI surface
+
+The public header and standalone forge_abi bridge are implemented as a draft ABI 1.0 slice. The following functions currently have exported definitions and runtime tests: Forge_GetApiVersion, Forge_GetLastError, Forge_GetDiagnosticId, Forge_Initialize, Forge_Shutdown and Forge_GetEngineState. Forge_Initialize creates one active Engine session per process, opens the root-scoped Platform.Host filesystem and completes EngineHost journal recovery before returning a ready handle. Forge_Shutdown is idempotent and stops EngineHost modules before releasing the session.
+
+World, scene, entity, component, frame, operation and Forge-owned diagnostic-buffer functions are declared in the public header but do not yet have exported definitions. The standalone ABI bridge is currently built as a static library; a shared native DLL, managed source-generated P/Invoke bridge and end-to-end managed host lifecycle remain pending. Windows and Linux C/C++ ABI layout tests pass; macOS/BSD host support remains pending.

@@ -337,3 +337,11 @@ This catalog is a proposed Draft 0.1.0 contract, not a released ABI. Before appr
 - define the exact maximum string/payload sizes and operation retention policy;
 - confirm whether all functions need to be exported in the first vertical slice or may be split into feature-negotiated groups;
 - generate and compile a C header only after TDD approval and separate implementation authorization.
+
+## 11. Current implementation boundary
+
+The source-controlled C header is implemented at engine/native/abi/include/forge/abi/forge_abi.h and is compiled by both C11 and C++20 layout tests. The standalone forge_abi static bridge currently defines Forge_GetApiVersion, Forge_GetLastError, Forge_GetDiagnosticId, Forge_Initialize, Forge_Shutdown and Forge_GetEngineState. Engine initialization is backed by Platform.Host and EngineHost startup recovery.
+
+All other functions in this catalog remain proposed declarations without exported definitions. In particular, world/entity/component access, scene operations, frame rendering, async operation tracking and Forge-owned output buffers are not yet implemented. The catalog remains a draft contract, not a released stable SDK. Shared-library packaging and managed P/Invoke are also pending.
+
+Windows 2022 and Ubuntu 24.04 CI run #703 passed the native C/C++ ABI layout tests and all 16 native CTest targets on both platforms.

@@ -238,18 +238,17 @@ Windows CI run #431 passed 6/6 CTest targets on the M2 branch: native smoke, Cor
 
 - The public ABI header is valid C11 and C++20; fixed-width integer types, C linkage and platform calling/export macros are declared in one header.
 - Windows x64 tests assert pointer width, struct size/alignment, every field offset for ABI data structs, and fixed result/state constants.
-- This is a compile-time layout and language-compatibility gate. The first three process-independent diagnostic/version functions are implemented separately; Engine session, handle validation and managed interop runtime are not claimed.
-- Windows CI run #390 passed both the C11 header test and C++ ABI layout test.
+- This is a compile-time layout and language-compatibility gate. The public C header now belongs to the standalone forge_abi module rather than Core; C11 and C++20 layout tests cover the ABI structs and constants.
+- Windows CI run #701 passed CTest 16/16, including the ABI layout suite.
 
 
-### Native ABI — first process-independent query
+### Native ABI boundary — implemented subset
 
-- Implemented `Forge_GetApiVersion` in the Native Core static library. It does not require an Engine session.
+- Implemented the standalone forge_abi bridge over EngineHost. Forge_GetApiVersion remains process-independent; thread-local error/diagnostic queries are implemented.
 - The caller initializes `struct_size`; undersized structures return `FORGE_BUFFER_TOO_SMALL` without mutation. Larger caller structures receive only the known ABI prefix, preserving extension bytes.
-- ABI version is 1.0; initial engine version is derived from the root CMake project version (0.1.0 at this stage).
-- A C++ runtime test covers null output, undersized output, exact version values and trailing extension preservation. Compile-time checks verify every Core ErrorCode to ForgeResult mapping.
-- Windows CI run #411 passed the version query test and C11/C++ ABI conformance tests.
-- `Forge_GetApiVersion`, `Forge_GetLastError` and `Forge_GetDiagnosticId` are the only implemented ABI functions at this stage; all Engine/World/session declarations remain without exported definitions.
+- ABI version is 1.0; the engine version is derived from the root CMake project version.
+- Forge_Initialize, Forge_Shutdown and Forge_GetEngineState are implemented. Initialize creates a single root-scoped filesystem capability and starts EngineHost only after journal recovery succeeds; Shutdown stops modules and releases the host. World, scene, entity, component, frame and async-operation functions remain declarations without exported definitions.
+- Windows CI run #701 passed C11/C++ ABI conformance and the EngineHost suite. No shared native DLL or managed P/Invoke bridge is claimed complete.
 
 
 ### Fixed-step simulation scheduler — initial implementation contract
@@ -278,7 +277,7 @@ The first implementation provides `ICommand`, `ITransactionJournal` and `Transac
 
 Execution phases are Started → CommandPrepared* → TransactionPrepared → CommandApplied* → Committed. Any prepare, apply or journal durability failure triggers reverse-order rollback of every successfully prepared command, including commands not yet applied. Command implementations must make failed prepare self-cleaning and failed execute failure-atomic. Rollback must be safe after prepare whether or not execute ran. Rollback failures are not hidden: the journal records TransactionRollbackFailed and the manager returns InternalError.
 
-The initial journal is an injected storage interface. Durable file-backed storage, checksum/framing, torn-tail handling, startup recovery execution and command factory registration are separate follow-up work; the current Core layer does not claim crash recovery is complete.
+The Core transaction manager remains storage-agnostic through ITransactionJournal. Platform.Host provides FileTransactionJournal with bounded durable append and reopen/replay validation. FJNL v1 framing, CRC-32, torn-tail detection and strict per-transaction sequence validation are implemented in the Core codec. Recovery writes are staged and flushed through the journal adapter; uncertain storage failures poison the adapter and require reopen/inspection.
 
 
 ### 9.2 FJNL v1 binary record format
@@ -292,4 +291,4 @@ Command type is limited to 128 bytes and command/rollback payloads to 1 MiB each
 
 Core can analyze decoded journal entries into a side-effect-free `RecoveryTransaction` plan. It validates per-transaction sequence continuity, command identity/version matching, legal phase ordering and terminal markers. It classifies transactions as Committed, RolledBack, RequiresRollback or RequiresInspection and preserves command payloads, rollback data and applied/rollback state. An indeterminate commit is resolved from the durable journal: a valid commit marker is Committed; its absence leaves an unfinished transaction requiring rollback.
 
-The planner does not instantiate commands or execute rollback. Rollback records without a durable prepare record are retained as incomplete command identities and force RequiresInspection; the planner never invents missing payload bytes. A registered command factory, sandboxed file journal, backup resolver and explicit startup recovery executor are still required before crash recovery can be claimed complete.
+RecoveryCommandRegistry and RecoveryExecutor now resolve versioned factories, restore every required rollback context before side effects, then unwind eligible commands in reverse preparation order. The executor preflights the whole journal, resumes partial rollback phases, skips already durable rollback records and writes each recovery transition durably. Missing factories or restore failures leave the journal untouched for retry; actual rollback failures are recorded and force RequiresInspection. Rollback records without durable prepare data are retained as incomplete identities and are never auto-replayed. Application-specific recovery factories and backup resolution remain pending.

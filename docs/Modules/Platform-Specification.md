@@ -124,7 +124,7 @@ Platform.Contracts now provides `ProjectPath`, a normalized UTF-8 project-relati
 
 The first `IFileSystem` contract is root-scoped and exposes bounded reads, same-directory atomic replacement, durable append, existence checks, directory creation, file removal and bounded direct-child enumeration. `PlatformResult<T>` and stable `PlatformErrorCode` keep OS-specific errors out of the contract assembly. No raw host path or native handle crosses this boundary.
 
-These are contracts and path validation only. The Host adapter must still enforce root containment and reject symlink/reparse-point traversal using opened-handle checks; lexical validation alone is not a security boundary. Production filesystem implementation, async facade, file watcher and file-backed transaction journal remain future work.
+These are contracts and path validation only; lexical validation alone is not a security boundary. Windows and Linux Host adapters now enforce root containment with retained directory capabilities and no-follow traversal. File-backed transaction journaling and startup recovery are implemented. The async filesystem facade, file watcher, macOS/BSD Host adapters and additional window/process services remain future work.
 
 
 ### 12.2 Windows and Linux Host filesystem adapters
