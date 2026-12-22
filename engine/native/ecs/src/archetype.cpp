@@ -4,7 +4,7 @@
 #include <new>
 #include <utility>
 
-namespace forge::ecs {
+namespace forge::ecs::detail {
 namespace {
 
 /// Creates a stable typed error for archetype validation and storage operations.
@@ -185,4 +185,4 @@ std::size_t Archetype::size() const noexcept {
     return size_;
 }
 
-} // namespace forge::ecs
+} // namespace forge::ecs::detail
