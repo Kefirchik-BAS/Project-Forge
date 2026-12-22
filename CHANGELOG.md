@@ -434,3 +434,10 @@
 - Reserved FJNL v1 bytes are reported as unsupported format data before CRC validation.
 - Aligned bounded atomic-write and durable-append signatures across Platform.Contracts, Windows Host and the contract probe; both operations enforce file-size limits.
 - Windows CI run #582 passed CTest 12/12 and the complete schema, semantic, managed-build, manifest and artifact pipeline. Artifact SHA-256: `df3dedaa29f409e1a489245a6b419ce7cef6d7bf2383420412764a451ea6ca63`.
+
+### M2 — File-backed transaction journal adapter
+
+- Added `Platform.Host::FileTransactionJournal` over the root-scoped filesystem contract, with staged append/flush semantics, bounded storage, FJNL v1 validation and recovery-planner checks on open.
+- Uncertain durable append failures poison the adapter; torn tails, invalid histories, duplicate/decreasing sequences and writes after terminal markers fail closed.
+- Added adapter tests for multiple transactions, per-transaction sequence spaces, reopen/replay, size limits, partial-write failures and a real TransactionManager commit.
+- Windows CI run #596 passed CTest 13/13 and the full schema, semantic, managed-build, manifest and artifact pipeline. Artifact SHA-256: `17b04fd8aa62ad13acc5ff3fb9111753c4842b446c746d1d3cb8dc086fa3c70e`.
