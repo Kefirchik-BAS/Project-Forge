@@ -15,12 +15,12 @@
 | Module system | Draft baseline | Добавлена единая спецификация модульных границ |
 | Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
 | Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
-| Native ABI / IPC | Draft + schemas + layout tests | C11 header compatibility and Windows x64 C++ ABI layout assertions pass; exported ABI functions/runtime bridge tests are not implemented; IPC remains contract-only |
+| Native ABI / IPC | Draft + schemas + layout tests | C11 header compatibility and Windows x64 C++ ABI layout assertions pass; Forge_GetApiVersion is the first implemented/exported query and passes runtime tests; remaining ABI exports/managed bridge are not implemented; IPC remains contract-only |
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
 | Build/dependencies | M1 CI verified | Windows x64 build, validation, artifact manifest/hash checks and CI are passing; owner Windows 11 clean-build check and runtime dependency admission remain pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | M1 + M2 CI | Windows CI run #274 passed M1: 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, native/managed smoke and build-manifest hash verification. M2 Windows CI run #390 passed 5/5 CTest targets (native smoke, Core unit including Heap/Arena/Pool/Frame allocators, EventBus and JobSystem, C11 ABI header, C++ ABI layout, Platform clock), with 12 schemas, 102 refs, 163 fixtures, 11 validator unit tests, managed smoke and artifact hash verification; broader engine tests remain future tasks |
-| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, aligned HeapAllocator, fixed-capacity ArenaAllocator and fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, typed sync/async EventBus with concurrent-drain ordering and typed allocation failures, bounded priority-aware JobSystem, and Platform monotonic clock are implemented and tested; C11 ABI header and C++ x64 layout checks pass but exported ABI functions are not implemented; no ECS, renderer, Engine Host, Editor or game features are claimed |
+| Testing strategy | M1 + M2 CI | Windows CI run #274 passed M1: 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, native/managed smoke and build-manifest hash verification. M2 Windows CI run #411 passed 6/6 CTest targets (native smoke, Core unit including all four allocators/EventBus/JobSystem, C11 ABI header, C++ ABI layout, Forge_GetApiVersion runtime test, Platform clock), with 12 schemas, 102 refs, 163 fixtures, 11 validator unit tests, managed smoke and artifact hash verification; broader engine tests remain future tasks |
+| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, aligned HeapAllocator, fixed-capacity ArenaAllocator and fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, typed sync/async EventBus with concurrent-drain ordering and typed allocation failures, bounded priority-aware JobSystem, and Platform monotonic clock are implemented and tested; C11 ABI header and C++ x64 layout checks pass; Forge_GetApiVersion is implemented and tested, while remaining ABI exports and managed interop are not implemented; no ECS, renderer, Engine Host, Editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -484,3 +484,10 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Windows CI run #390 passed CTest 5/5, including FrameAllocator lifecycle/reuse, C11 ABI header compatibility and C++ x64 ABI layout assertions.
 - The C ABI is still a header/layout contract only; exported function implementations and managed runtime interop are not claimed.
 - Artifact SHA-256: `910e1b0f7d503c58f04849236555e35cbaf9fad190c6c156779c7b15df2a6c81`.
+
+
+### 2026-12-22 — M2 first Native ABI function
+- Implemented and tested Forge_GetApiVersion, the first process-independent C ABI query. Its caller-sized output contract and extension-byte preservation are covered by runtime tests.
+- Added compile-time checks for every Core ErrorCode to ForgeResult mapping.
+- Windows CI run #411 passed CTest 6/6, including ABI version query, C11 header and x64 layout tests; the complete validation/managed/artifact pipeline passed.
+- Artifact SHA-256: `2d44ed2e2ec198e7997bee91514d1e0bee8f5889c5c02bf6788384f4b0c3f799`.
