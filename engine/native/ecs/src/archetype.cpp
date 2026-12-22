@@ -37,7 +37,9 @@ forge::core::Result<std::unique_ptr<Archetype>> Archetype::create(
     }
     for (const ComponentDescriptor* descriptor : descriptors) {
         if (descriptor == nullptr || !descriptor->id.is_valid() || descriptor->size == 0 ||
-            descriptor->alignment == 0 || descriptor->copy_construct == nullptr ||
+            descriptor->alignment == 0 ||
+            (descriptor->alignment & (descriptor->alignment - 1U)) != 0 ||
+            descriptor->copy_construct == nullptr ||
             descriptor->move_construct == nullptr || descriptor->destroy == nullptr) {
             return forge::core::Result<std::unique_ptr<Archetype>>::failure(
                 archetype_error(forge::core::ErrorCode::InvalidArgument,
