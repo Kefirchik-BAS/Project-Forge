@@ -79,7 +79,7 @@ forge::core::Result<std::vector<Entity>> SystemContext::query(
     return world_->query(description);
 }
 
-/// Queues a component signature change when every newly supplied value is declared writable.
+/// Queues a component signature change only when every added or removed type is declared writable.
 forge::core::Result<void> SystemContext::queue_set_components(
     const Entity entity,
     std::vector<const ComponentDescriptor*> target_descriptors,
@@ -89,6 +89,7 @@ forge::core::Result<void> SystemContext::queue_set_components(
             system_error(forge::core::ErrorCode::InvalidState,
                          "The system did not declare permission to change World structure."));
     }
+
     for (const ComponentInput& input : added_components) {
         if (!can_write(input.id)) {
             return forge::core::Result<void>::failure(
@@ -96,6 +97,24 @@ forge::core::Result<void> SystemContext::queue_set_components(
                              "A system can only add component values declared writable."));
         }
     }
+
+    const auto current_types = world_->component_type_ids(entity);
+    if (!current_types) {
+        return forge::core::Result<void>::failure(current_types.error());
+    }
+    for (const ComponentTypeId current_type : current_types.value()) {
+        const bool retained = std::any_of(
+            target_descriptors.begin(), target_descriptors.end(),
+            [current_type](const ComponentDescriptor* descriptor) {
+                return descriptor != nullptr && descriptor->id == current_type;
+            });
+        if (!retained && !can_write(current_type)) {
+            return forge::core::Result<void>::failure(
+                system_error(forge::core::ErrorCode::InvalidState,
+                             "A system can only remove component types declared writable."));
+        }
+    }
+
     return world_->queue_set_components(
         entity, std::move(target_descriptors), added_components);
 }
