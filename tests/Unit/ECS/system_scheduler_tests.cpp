@@ -171,6 +171,8 @@ void test_scheduler_access_validation(TestContext& test) {
                 "SystemContext rejects typed component reads missing from the access declaration.");
 }
 
+} // namespace
+
 /// Runs the standalone ECS system scheduler test suite.
 int main() {
     TestContext test;
