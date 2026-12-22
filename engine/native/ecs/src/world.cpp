@@ -150,6 +150,13 @@ forge::core::Result<void> World::destroy_entity(const Entity entity) {
         }
     }
 
+    if (command_buffer_.contains_entity(entity)) {
+        if (reusable_index_reserved) free_indices_.pop_back();
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "An entity with pending structural commands cannot be destroyed immediately."});
+    }
+
     if (component_storage_.contains(entity)) {
         const auto removed_components = component_storage_.erase(entity);
         if (!removed_components) {
@@ -294,6 +301,7 @@ forge::core::Result<void> World::dispose() {
     if (disposed_) {
         return forge::core::Result<void>::success();
     }
+    command_buffer_.clear();
     component_storage_.clear();
     uuid_to_index_.clear();
     free_indices_.clear();
