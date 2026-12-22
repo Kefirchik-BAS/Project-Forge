@@ -197,12 +197,12 @@ forge::core::Result<void> SystemScheduler::add_system(SystemDescriptor descripto
 forge::core::Result<void> SystemScheduler::run_phase(
     World& world, const SystemPhase phase, const double delta_seconds,
     const std::uint64_t fixed_step_index) {
-    if (executing_ || !valid_phase(phase) || !std::isfinite(delta_seconds) ||
-        delta_seconds < 0.0 ||
+    if (executing_ || world.state() != WorldState::Running || !valid_phase(phase) ||
+        !std::isfinite(delta_seconds) || delta_seconds < 0.0 ||
         (phase != SystemPhase::FixedUpdate && fixed_step_index != 0)) {
         return forge::core::Result<void>::failure(
             system_error(forge::core::ErrorCode::InvalidArgument,
-                         "The phase execution metadata is invalid or the scheduler is already executing."));
+                         "The World must be Running and phase metadata valid before systems can execute."));
     }
 
     executing_ = true;
