@@ -69,6 +69,9 @@ public:
     /// Returns the number of allocated chunks, including empty chunks.
     [[nodiscard]] std::size_t chunk_count() const noexcept;
 
+    /// Returns the live row count for one chunk, or zero when the chunk index is invalid.
+    [[nodiscard]] std::size_t chunk_size(std::size_t chunk_index) const noexcept;
+
     /// Returns the total number of live entities across all chunks.
     [[nodiscard]] std::size_t size() const noexcept;
 
