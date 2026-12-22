@@ -17,6 +17,7 @@ struct JobSystem::JobRecord {
     std::shared_ptr<std::atomic_bool> cancellation;
     JobStatus status{JobStatus::Queued};
     std::optional<Error> error;
+    std::size_t active_waiters{0};
 };
 
 struct JobSystem::State {
@@ -310,6 +311,15 @@ Result<JobSnapshot> JobSystem::wait(JobId id, std::chrono::milliseconds timeout)
             Error{ErrorCode::NotFound, "core.jobs", "The requested JobId does not exist."});
     }
 
+    ++found->second.active_waiters;
+    const auto release_waiter = [this, id]() {
+        const auto current = state_->jobs.find(id);
+        if (current != state_->jobs.end() && current->second.active_waiters > 0) {
+            --current->second.active_waiters;
+        }
+        prune_completed_locked(*state_);
+    };
+
     const auto completed = [this, id]() {
         const auto job = state_->jobs.find(id);
         return job == state_->jobs.end() || is_terminal(job->second.status);
@@ -324,6 +334,7 @@ Result<JobSnapshot> JobSystem::wait(JobId id, std::chrono::milliseconds timeout)
     }
 
     if (!finished) {
+        release_waiter();
         return Result<JobSnapshot>::failure(
             Error{ErrorCode::Timeout, "core.jobs",
                   "The job did not reach a terminal state before the wait timeout."});
@@ -335,8 +346,11 @@ Result<JobSnapshot> JobSystem::wait(JobId id, std::chrono::milliseconds timeout)
             Error{ErrorCode::NotFound, "core.jobs",
                   "The completed job has expired from the bounded history window."});
     }
-    const JobRecord& job = completed_job->second;
-    return Result<JobSnapshot>::success(JobSnapshot{job.id, job.status, job.error});
+    const JobSnapshot snapshot{completed_job->second.id,
+                               completed_job->second.status,
+                               completed_job->second.error};
+    release_waiter();
+    return Result<JobSnapshot>::success(snapshot);
 }
 
 Result<void> JobSystem::shutdown(std::chrono::milliseconds timeout) {
@@ -609,7 +623,7 @@ void JobSystem::prune_completed_locked(State& state) {
     while (completed_count > state.config.max_completed_jobs) {
         auto removable = state.jobs.end();
         for (auto candidate = state.jobs.begin(); candidate != state.jobs.end(); ++candidate) {
-            if (!is_terminal(candidate->second.status)) {
+            if (!is_terminal(candidate->second.status) || candidate->second.active_waiters > 0) {
                 continue;
             }
 
