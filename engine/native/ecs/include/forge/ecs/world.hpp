@@ -81,6 +81,18 @@ public:
     /// Creates an entity using a caller-supplied stable UUID, rejecting nil or duplicate identities.
     [[nodiscard]] forge::core::Result<Entity> create_entity(forge::core::Uuid entity_uuid);
 
+    /// Reserves an entity handle and queues its creation for the next structural commit.
+    /// The returned handle is not alive or query-visible until commit succeeds.
+    [[nodiscard]] forge::core::Result<Entity> queue_create_entity(
+        std::vector<const ComponentDescriptor*> initial_descriptors,
+        const std::vector<ComponentInput>& initial_components = {});
+
+    /// Reserves a caller-supplied stable UUID and queues creation with initial components.
+    [[nodiscard]] forge::core::Result<Entity> queue_create_entity(
+        forge::core::Uuid entity_uuid,
+        std::vector<const ComponentDescriptor*> initial_descriptors,
+        const std::vector<ComponentInput>& initial_components = {});
+
     /// Assigns the complete target component signature immediately; intended for setup/bootstrap.
     [[nodiscard]] forge::core::Result<void> set_components(
         Entity entity,
@@ -179,6 +191,7 @@ private:
     struct Slot {
         std::uint32_t generation{1};
         bool alive{false};
+        bool reserved{false};
         bool retired{false};
         forge::core::Uuid uuid{forge::core::Uuid::nil()};
         std::string uuid_key;
@@ -189,6 +202,16 @@ private:
 
     /// Returns a const slot only when the entity belongs to this World and matches a live generation.
     [[nodiscard]] const Slot* find_slot(Entity entity) const noexcept;
+
+    /// Allocates a UUID-indexed slot as either a live entity or a deferred reservation.
+    [[nodiscard]] forge::core::Result<Entity> allocate_entity_slot(
+        forge::core::Uuid entity_uuid, bool activate);
+
+    /// Returns a mutable slot only when the entity matches an outstanding reservation.
+    [[nodiscard]] Slot* find_reserved_slot(Entity entity) noexcept;
+
+    /// Cancels a pending identity reservation and advances its generation before reuse.
+    void cancel_reserved_entity(Entity entity) noexcept;
 
     // Declaration order ensures command payloads and storage are destroyed before descriptors.
     ComponentRegistry component_registry_;
