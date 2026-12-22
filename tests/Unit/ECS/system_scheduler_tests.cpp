@@ -169,6 +169,39 @@ void test_scheduler_access_validation(TestContext& test) {
     const auto phase = scheduler.run_phase(world, forge::ecs::SystemPhase::PreUpdate, 0.0);
     test.expect(phase.has_value() && callback_rejected,
                 "SystemContext rejects typed component reads missing from the access declaration.");
+
+    forge::ecs::SystemScheduler removal_scheduler;
+    bool undeclared_removal_rejected = false;
+    forge::ecs::SystemDescriptor undeclared_removal;
+    undeclared_removal.name = "UndeclaredRemoval";
+    undeclared_removal.phase = forge::ecs::SystemPhase::Update;
+    undeclared_removal.may_change_structure = true;
+    undeclared_removal.execute = [&](forge::ecs::SystemContext& context) {
+        const auto result = context.queue_set_components(entity.value(), {});
+        undeclared_removal_rejected = !result &&
+            result.error().code == forge::core::ErrorCode::InvalidState;
+        return forge::core::Result<void>::success();
+    };
+    test.expect(removal_scheduler.add_system(std::move(undeclared_removal)).has_value(),
+                "A structural system can register without declaring component writes.");
+
+    forge::ecs::SystemDescriptor declared_removal;
+    declared_removal.name = "DeclaredRemoval";
+    declared_removal.phase = forge::ecs::SystemPhase::Update;
+    declared_removal.access = {{position.value()->id, forge::ecs::ComponentAccessMode::Write}};
+    declared_removal.may_change_structure = true;
+    declared_removal.execute = [&](forge::ecs::SystemContext& context) {
+        return context.queue_set_components(entity.value(), {});
+    };
+    test.expect(removal_scheduler.add_system(std::move(declared_removal)).has_value(),
+                "A system can explicitly declare the component type it intends to remove.");
+
+    const auto removal_phase = removal_scheduler.run_phase(
+        world, forge::ecs::SystemPhase::Update, 0.016);
+    const auto remaining_types = world.component_type_ids(entity.value());
+    test.expect(removal_phase.has_value() && undeclared_removal_rejected &&
+                    remaining_types && remaining_types.value().empty(),
+                "Removing a component requires its explicit write declaration and succeeds when declared.");
 }
 
 } // namespace
