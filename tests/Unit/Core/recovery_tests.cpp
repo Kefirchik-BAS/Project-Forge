@@ -196,9 +196,11 @@ void test_orphan_rollback_record(TestContext& context) {
 /// Verifies sequence gaps remain visible but disable automatic recovery.
 void test_sequence_gap_requires_inspection(TestContext& context) {
     const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto command_id = forge::core::Uuid::generate_v7();
     std::vector<forge::core::JournalEntry> entries{
         transaction_record(transaction_id, 1, forge::core::JournalEvent::TransactionStarted),
-        transaction_record(transaction_id, 3, forge::core::JournalEvent::TransactionPrepared)
+        command_record(transaction_id, command_id, 2, forge::core::JournalEvent::CommandPrepared),
+        transaction_record(transaction_id, 4, forge::core::JournalEvent::TransactionPrepared)
     };
     const auto plan = forge::core::build_recovery_plan(entries);
     context.expect(plan.has_value() && plan.value().size() == 1,
