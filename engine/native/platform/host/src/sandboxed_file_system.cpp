@@ -636,7 +636,7 @@ PlatformResult<void> SandboxedFileSystem::append_file_durable(
     if (!file) {
         return PlatformResult<void>::failure(file.error());
     }
-    const auto verified = implementation_->verify_handle(file.value().get(), false);
+    const auto verified = implementation_->verify_regular_file(file.value().get());
     if (!verified) {
         return verified;
     }
@@ -732,7 +732,7 @@ PlatformResult<void> SandboxedFileSystem::remove_file(const ProjectPath& path) {
     if (!file) {
         return PlatformResult<void>::failure(file.error());
     }
-    const auto verified = implementation_->verify_handle(file.value().get(), false);
+    const auto verified = implementation_->verify_regular_file(file.value().get());
     if (!verified) {
         return verified;
     }
