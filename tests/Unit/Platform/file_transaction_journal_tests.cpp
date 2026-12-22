@@ -381,6 +381,57 @@ void test_unresolved_history_blocks_new_writes(TestContext& context) {
                    "New transactions are blocked until the unresolved history is recovered.");
 }
 
+
+/// Verifies one active transaction is allowed and sequence gaps force inspection-only mode.
+void test_active_transaction_and_gap_gating(TestContext& context) {
+    MemoryFileSystem filesystem;
+    auto opened = forge::platform::host::FileTransactionJournal::open(filesystem, journal_path(context));
+    context.expect(opened.has_value(), "A fresh journal opens for active-transaction validation.");
+    if (!opened) {
+        return;
+    }
+
+    const auto first_id = forge::core::Uuid::generate_v7();
+    const auto other_id = forge::core::Uuid::generate_v7();
+    const auto command_id = forge::core::Uuid::generate_v7();
+    auto& journal = *opened.value();
+
+    context.expect(journal.append(transaction_record(
+        first_id, 1, forge::core::JournalEvent::TransactionStarted)).has_value(),
+        "The first transaction becomes active.");
+    context.expect(journal.flush().has_value(), "The active transaction start is durable.");
+
+    const auto interleaved = journal.append(transaction_record(
+        other_id, 1, forge::core::JournalEvent::TransactionStarted));
+    context.expect(!interleaved.has_value() && interleaved.error().code == forge::core::ErrorCode::InvalidState,
+                   "A second transaction cannot interleave with an unfinished transaction.");
+
+    context.expect(journal.append(command_record(
+        first_id, command_id, 2, forge::core::JournalEvent::CommandPrepared)).has_value(),
+        "The active transaction may continue with its next sequence.");
+    context.expect(journal.flush().has_value(), "The command preparation record is durable.");
+
+    context.expect(journal.append(transaction_record(
+        first_id, 4, forge::core::JournalEvent::TransactionPrepared)).has_value(),
+        "A sequence gap is retained for diagnosis rather than silently rewritten.");
+    context.expect(journal.flush().has_value(), "The gapped record is durably appended.");
+
+    const auto blocked = journal.append(transaction_record(
+        other_id, 1, forge::core::JournalEvent::TransactionStarted));
+    context.expect(!blocked.has_value() && blocked.error().code == forge::core::ErrorCode::InvalidState,
+                   "A sequence gap blocks all subsequent writes in this adapter.");
+
+    const auto records = journal.read_all();
+    context.expect(records.has_value() && records.value().size() == 3,
+                   "The gapped history remains readable for recovery planning.");
+    if (records) {
+        const auto plan = forge::core::build_recovery_plan(records.value());
+        context.expect(plan.has_value() && plan.value().size() == 1 &&
+                           plan.value()[0].disposition == forge::core::RecoveryDisposition::RequiresInspection,
+                       "The recovery planner marks the gapped transaction inspection-required.");
+    }
+}
+
 /// Verifies the configured maximum journal size is enforced before bytes are staged.
 void test_size_limit_and_sequence_validation(TestContext& context) {
     MemoryFileSystem filesystem;
@@ -417,6 +468,7 @@ int main() {
     test_transaction_manager_integration(context);
     test_partial_append_failure(context);
     test_unresolved_history_blocks_new_writes(context);
+    test_active_transaction_and_gap_gating(context);
     test_size_limit_and_sequence_validation(context);
 
     if (context.failures() != 0) {
