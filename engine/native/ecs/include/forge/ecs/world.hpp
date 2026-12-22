@@ -2,17 +2,21 @@
 
 #include <forge/core/result.hpp>
 #include <forge/core/uuid.hpp>
+#include <forge/ecs/archetype_storage.hpp>
+#include <forge/ecs/component_registry.hpp>
 #include <forge/ecs/entity.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace forge::ecs {
 
-/// Owns generation-checked entity identities and stable UUIDs for one isolated world.
+/// Owns entity identity, component registration and component storage for one isolated World.
 class World {
 public:
     World();
@@ -26,13 +30,53 @@ public:
     /// Returns the immutable UUID-backed identity of this World.
     [[nodiscard]] WorldId id() const noexcept;
 
+    /// Registers a component type before it is used by this World.
+    template <typename TComponent>
+    [[nodiscard]] forge::core::Result<const ComponentDescriptor*> register_component(
+        ComponentTypeId id, std::uint32_t schema_version) {
+        if (disposed_) {
+            return forge::core::Result<const ComponentDescriptor*>::failure(
+                {forge::core::ErrorCode::InvalidState, "ecs.world",
+                 "Components cannot be registered after the World is disposed."});
+        }
+        return component_registry_.register_component<TComponent>(id, schema_version);
+    }
+
     /// Creates an entity with a newly generated UUIDv7 identity.
     [[nodiscard]] forge::core::Result<Entity> create_entity();
 
     /// Creates an entity using a caller-supplied stable UUID, rejecting nil or duplicate identities.
     [[nodiscard]] forge::core::Result<Entity> create_entity(forge::core::Uuid entity_uuid);
 
-    /// Destroys one live entity and advances its generation before its slot can be reused.
+    /// Assigns the complete target component signature, copying values already present on the entity.
+    [[nodiscard]] forge::core::Result<void> set_components(
+        Entity entity,
+        std::vector<const ComponentDescriptor*> target_descriptors,
+        const std::vector<ComponentInput>& added_components = {});
+
+    /// Returns a typed read-only component pointer valid until the next structural change.
+    template <typename TComponent>
+    [[nodiscard]] forge::core::Result<const TComponent*> get_component(Entity entity) const {
+        if (!is_alive(entity)) {
+            return forge::core::Result<const TComponent*>::failure(
+                {forge::core::ErrorCode::NotFound, "ecs.world",
+                 "The entity handle is stale, cross-world or no longer alive."});
+        }
+        const auto descriptor = component_registry_.find<TComponent>();
+        if (!descriptor) {
+            return forge::core::Result<const TComponent*>::failure(descriptor.error());
+        }
+        const void* value = component_storage_.component_data(entity, descriptor.value()->id);
+        if (value == nullptr) {
+            return forge::core::Result<const TComponent*>::failure(
+                {forge::core::ErrorCode::NotFound, "ecs.world",
+                 "The entity does not contain the requested component type."});
+        }
+        return forge::core::Result<const TComponent*>::success(
+            static_cast<const TComponent*>(value));
+    }
+
+    /// Destroys one live entity, removes its components and advances its generation before reuse.
     [[nodiscard]] forge::core::Result<void> destroy_entity(Entity entity);
 
     /// Reports whether the handle belongs to this live World and matches an active generation.
@@ -41,7 +85,7 @@ public:
     /// Returns the stable UUID for one live entity handle.
     [[nodiscard]] forge::core::Result<forge::core::Uuid> get_uuid(Entity entity) const;
 
-    /// Invalidates all current entity handles and prevents further entity creation.
+    /// Invalidates all current entity handles and component rows and prevents further creation.
     [[nodiscard]] forge::core::Result<void> dispose();
 
     /// Reports whether the World has entered its terminal Disposed state.
@@ -49,6 +93,12 @@ public:
 
     /// Returns the number of currently live entities.
     [[nodiscard]] std::size_t entity_count() const noexcept;
+
+    /// Returns the number of component types registered by this World.
+    [[nodiscard]] std::size_t component_type_count() const noexcept;
+
+    /// Returns the number of entities that currently have component storage rows.
+    [[nodiscard]] std::size_t component_entity_count() const noexcept;
 
 private:
     struct Slot {
@@ -65,6 +115,9 @@ private:
     /// Returns a const slot only when the entity belongs to this World and matches a live generation.
     [[nodiscard]] const Slot* find_slot(Entity entity) const noexcept;
 
+    // Declaration order ensures component storage is destroyed before its descriptor registry.
+    ComponentRegistry component_registry_;
+    ArchetypeStorage component_storage_;
     WorldId id_;
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> free_indices_;
