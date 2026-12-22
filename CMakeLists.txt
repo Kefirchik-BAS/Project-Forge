@@ -23,10 +23,11 @@ else()
     add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 endif()
 
-# Dependency direction is explicit: Contracts -> Core -> Platform.Host.
+# Dependency direction is explicit: Contracts -> Core -> Platform.Host -> Engine.Host.
 add_subdirectory(engine/native/platform/contracts)
 add_subdirectory(engine/native/core)
 add_subdirectory(engine/native/platform/host)
+add_subdirectory(engine/native/engine_host)
 
 if(BUILD_TESTING)
     add_subdirectory(tests/BuildSmoke/native)
