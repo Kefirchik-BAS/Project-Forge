@@ -7,7 +7,7 @@
 #include <memory>
 #include <vector>
 
-namespace forge::ecs {
+namespace forge::ecs::detail {
 
 /// Identifies one dense row inside an archetype-owned chunk.
 struct EntityLocation {
@@ -83,4 +83,4 @@ private:
     std::size_t size_{0};
 };
 
-} // namespace forge::ecs
+} // namespace forge::ecs::detail
