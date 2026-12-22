@@ -563,3 +563,9 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Windows CI run #596 passed CTest 13/13, including TransactionManager integration, multiple transactions, reopen/replay, torn-tail rejection, partial-write poisoning, sequence and size-bound tests. Schema/semantic validation (12 schemas, 102 refs, 163 fixtures, 11 validator tests), managed .NET 10 smoke and artifact hash verification also passed.
 - Artifact SHA-256: `17b04fd8aa62ad13acc5ff3fb9111753c4842b446c746d1d3cb8dc086fa3c70e`.
 - Remaining work: recovery command factories and execution/startup orchestration; POSIX filesystem Host; local Windows 11 owner-machine build.
+
+### 2026-12-22 — Journal recovery write gate
+
+- FileTransactionJournal now allows read-only inspection of existing unresolved transaction histories but blocks new writes when the recovery planner reports `RequiresRollback` or `RequiresInspection`. A `TransactionRollbackFailed` marker also blocks further writes.
+- This fail-closed gate prevents new transactions from being layered over unresolved state before recovery execution/startup orchestration exists.
+- Windows CI run #604 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `16775537762c72cd58a40a1179e5a2856452b6e1fcfa37666bc77948ed767f0a`.
