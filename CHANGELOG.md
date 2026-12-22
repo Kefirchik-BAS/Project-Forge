@@ -289,3 +289,9 @@
 - Build manifest schema, expected source commit, artifact sizes and SHA-256 hashes passed verification.
 - Artifact `project-forge-m1-build-269.zip`, ID `17504820486`, size 8,715 bytes; ZIP SHA-256 `c1b78abca3a170e605883b39c2686b42c310aba7435023e11ef591aaea3689d7`.
 - Local Windows 11 owner-machine build remains the outstanding M1 acceptance check.
+
+### M2 — Native Core foundation
+- Added the first dependency-free C++20 `forge_core` library target and provisional lifecycle controller.
+- Added ordered initialization, reverse-order cleanup, rollback after failed initialization, idempotent shutdown and explicit cleanup-failure reporting.
+- Added native contract tests for successful lifecycle, rollback, repeated shutdown, reinitialization rejection and cleanup exception handling.
+- Recorded the implementation boundary: no stable C ABI, allocator, job system, renderer, physics, Engine Host or Editor functionality is claimed yet; CI verification is pending.
