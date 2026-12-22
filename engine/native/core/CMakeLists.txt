@@ -2,6 +2,7 @@ find_package(Threads REQUIRED)
 
 add_library(forge_core STATIC
     src/abi.cpp
+    src/time.cpp
     src/lifecycle.cpp
     src/job_system.cpp
     src/memory.cpp
