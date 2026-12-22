@@ -207,18 +207,26 @@ Result<void> FileTransactionJournal::flush() {
         return Result<void>::success();
     }
 
-    const auto persisted = filesystem_.append_file_durable(path_, pending_bytes_, max_file_bytes_);
-    if (!persisted) {
-        // Durable append may have written some or all bytes before reporting a flush failure.
-        // Never retry or append behind a potentially torn tail in this process.
+    try {
+        const auto persisted = filesystem_.append_file_durable(path_, pending_bytes_, max_file_bytes_);
+        if (!persisted) {
+            // Durable append may have written some or all bytes before reporting a flush failure.
+            // Never retry or append behind a potentially torn tail in this process.
+            poisoned_ = true;
+            pending_bytes_.clear();
+            return Result<void>::failure(map_platform_error(persisted.error()));
+        }
+
+        persisted_bytes_ += static_cast<std::uint64_t>(pending_bytes_.size());
+        pending_bytes_.clear();
+        return Result<void>::success();
+    } catch (...) {
+        // An exception has the same uncertain-write semantics as a failed durable append.
         poisoned_ = true;
         pending_bytes_.clear();
-        return Result<void>::failure(map_platform_error(persisted.error()));
+        return Result<void>::failure(journal_error(
+            ErrorCode::IoError, "The filesystem threw while durably appending the journal."));
     }
-
-    persisted_bytes_ += static_cast<std::uint64_t>(pending_bytes_.size());
-    pending_bytes_.clear();
-    return Result<void>::success();
 }
 
 Result<std::vector<forge::core::JournalEntry>> FileTransactionJournal::read_all() const {
