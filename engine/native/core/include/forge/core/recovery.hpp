@@ -33,6 +33,7 @@ struct RecoveryTransaction {
     Uuid transaction_id{Uuid::nil()};
     RecoveryDisposition disposition{RecoveryDisposition::RequiresRollback};
     std::uint64_t last_sequence{0};
+    bool rollback_started{false};
     ErrorCode failure_code{ErrorCode::InternalError};
     std::vector<RecoveryCommand> commands;
 };
