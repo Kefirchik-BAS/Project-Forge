@@ -757,6 +757,193 @@ std::size_t World::component_entity_count() const noexcept {
     return component_storage_.size();
 }
 
+/// Creates a pointer-free snapshot using each component's explicit serializer.
+forge::core::Result<WorldSnapshot> World::snapshot() const {
+    if (state_ == WorldState::Stopping || state_ == WorldState::Disposed ||
+        state_ == WorldState::Failed) {
+        return forge::core::Result<WorldSnapshot>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.serialization",
+             "A stopping, disposed or failed World cannot be snapshotted."});
+    }
+    if (entity_count_ > WorldSnapshot::kMaximumEntities) {
+        return forge::core::Result<WorldSnapshot>::failure(
+            {forge::core::ErrorCode::ResourceExhausted, "ecs.serialization",
+             "The World exceeds the maximum snapshot entity count."});
+    }
+
+    WorldSnapshot result;
+    std::size_t total_components = 0;
+    std::size_t total_payload_bytes = 0;
+    try {
+        result.entities.reserve(entity_count_);
+        for (std::size_t index = 0; index < slots_.size(); ++index) {
+            const Slot& slot = slots_[index];
+            if (!slot.alive) continue;
+            const Entity entity{id_, static_cast<std::uint32_t>(index), slot.generation};
+            SerializedEntity serialized_entity;
+            serialized_entity.uuid = slot.uuid;
+
+            auto component_ids = component_type_ids(entity);
+            if (!component_ids) {
+                return forge::core::Result<WorldSnapshot>::failure(component_ids.error());
+            }
+            if (component_ids.value().size() > WorldSnapshot::kMaximumComponentsPerEntity ||
+                component_ids.value().size() >
+                    WorldSnapshot::kMaximumTotalComponents - total_components) {
+                return forge::core::Result<WorldSnapshot>::failure(
+                    {forge::core::ErrorCode::ResourceExhausted, "ecs.serialization",
+                     "The World exceeds a snapshot component count limit."});
+            }
+            total_components += component_ids.value().size();
+            serialized_entity.components.reserve(component_ids.value().size());
+
+            for (const ComponentTypeId component_id : component_ids.value()) {
+                const auto descriptor_result = component_registry_.find(component_id);
+                if (!descriptor_result) {
+                    return forge::core::Result<WorldSnapshot>::failure(descriptor_result.error());
+                }
+                const ComponentDescriptor& descriptor = *descriptor_result.value();
+                if (descriptor.serialize == nullptr || descriptor.deserialize == nullptr) {
+                    return forge::core::Result<WorldSnapshot>::failure(
+                        {forge::core::ErrorCode::Unsupported, "ecs.serialization",
+                         "Component type " + std::to_string(component_id.value) +
+                             " has no explicit serializer/deserializer pair."});
+                }
+                const void* value = component_storage_.component_data(entity, component_id);
+                if (value == nullptr) {
+                    return forge::core::Result<WorldSnapshot>::failure(
+                        {forge::core::ErrorCode::InternalError, "ecs.serialization",
+                         "A live entity signature references missing component storage."});
+                }
+
+                forge::core::Result<std::vector<std::byte>> payload =
+                    forge::core::Result<std::vector<std::byte>>::failure(
+                        {forge::core::ErrorCode::InternalError, "ecs.serialization",
+                         "The component serializer did not return a result."});
+                try {
+                    payload = descriptor.serialize(value);
+                } catch (const std::bad_alloc&) {
+                    return forge::core::Result<WorldSnapshot>::failure(
+                        {forge::core::ErrorCode::OutOfMemory, "ecs.serialization",
+                         "A component serializer exhausted memory."});
+                } catch (...) {
+                    return forge::core::Result<WorldSnapshot>::failure(
+                        {forge::core::ErrorCode::InternalError, "ecs.serialization",
+                         "A component serializer raised an unexpected exception."});
+                }
+                if (!payload) {
+                    return forge::core::Result<WorldSnapshot>::failure(payload.error());
+                }
+                if (payload.value().size() > WorldSnapshot::kMaximumComponentPayloadBytes ||
+                    payload.value().size() >
+                        WorldSnapshot::kMaximumTotalPayloadBytes - total_payload_bytes) {
+                    return forge::core::Result<WorldSnapshot>::failure(
+                        {forge::core::ErrorCode::ResourceExhausted, "ecs.serialization",
+                         "A component or the World snapshot exceeds the payload byte limit."});
+                }
+                total_payload_bytes += payload.value().size();
+                serialized_entity.components.push_back(
+                    SerializedComponent{component_id, descriptor.schema_version,
+                                        std::move(payload).value()});
+            }
+            result.entities.push_back(std::move(serialized_entity));
+        }
+    } catch (const std::bad_alloc&) {
+        return forge::core::Result<WorldSnapshot>::failure(
+            {forge::core::ErrorCode::OutOfMemory, "ecs.serialization",
+             "Building the World snapshot exhausted memory."});
+    }
+
+    const auto valid = result.validate();
+    if (!valid) return forge::core::Result<WorldSnapshot>::failure(valid.error());
+    return forge::core::Result<WorldSnapshot>::success(std::move(result));
+}
+
+/// Atomically restores a snapshot into an empty Running World using registered component serializers.
+forge::core::Result<void> World::restore_snapshot(
+    const WorldSnapshot& snapshot,
+    const UnknownComponentPolicy unknown_components) {
+    if (unknown_components != UnknownComponentPolicy::Reject) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "ecs.serialization",
+             "The requested unknown-component policy is not supported."});
+    }
+    if (state_ != WorldState::Running || entity_count_ != 0 ||
+        component_storage_.size() != 0 || pending_command_count() != 0 ||
+        !uuid_to_index_.empty()) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.serialization",
+             "Snapshot restore requires an empty Running World with no pending commands."});
+    }
+    const auto valid = snapshot.validate();
+    if (!valid) return valid;
+
+    try {
+        for (const SerializedEntity& serialized_entity : snapshot.entities) {
+            std::vector<const ComponentDescriptor*> descriptors;
+            std::vector<detail::OwnedComponent> owned_components;
+            descriptors.reserve(serialized_entity.components.size());
+            owned_components.reserve(serialized_entity.components.size());
+
+            for (const SerializedComponent& serialized_component : serialized_entity.components) {
+                const auto descriptor_result = component_registry_.find(serialized_component.type_id);
+                if (!descriptor_result) {
+                    clear_commands();
+                    return forge::core::Result<void>::failure(
+                        {forge::core::ErrorCode::NotFound, "ecs.serialization",
+                         "The snapshot references a component type that is not registered by this World."});
+                }
+                const ComponentDescriptor& descriptor = *descriptor_result.value();
+                if (descriptor.schema_version != serialized_component.schema_version) {
+                    clear_commands();
+                    return forge::core::Result<void>::failure(
+                        {forge::core::ErrorCode::Unsupported, "ecs.serialization",
+                         "A snapshot component schema version does not match the registered component schema."});
+                }
+                if (descriptor.serialize == nullptr || descriptor.deserialize == nullptr) {
+                    clear_commands();
+                    return forge::core::Result<void>::failure(
+                        {forge::core::ErrorCode::Unsupported, "ecs.serialization",
+                         "The registered component type has no explicit serializer/deserializer pair."});
+                }
+
+                auto restored = detail::OwnedComponent::deserialize(
+                    descriptor, serialized_component.payload);
+                if (!restored) {
+                    clear_commands();
+                    return forge::core::Result<void>::failure(restored.error());
+                }
+                descriptors.push_back(&descriptor);
+                owned_components.push_back(std::move(restored).value());
+            }
+
+            std::vector<ComponentInput> inputs;
+            inputs.reserve(owned_components.size());
+            for (const detail::OwnedComponent& component : owned_components) {
+                inputs.push_back({component.id(), component.data()});
+            }
+            const auto queued = queue_create_entity(
+                serialized_entity.uuid, std::move(descriptors), inputs);
+            if (!queued) {
+                clear_commands();
+                return forge::core::Result<void>::failure(queued.error());
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        clear_commands();
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::OutOfMemory, "ecs.serialization",
+             "Preparing the atomic World restore exhausted memory."});
+    }
+
+    const auto committed = commit_commands();
+    if (!committed) {
+        clear_commands();
+        return committed;
+    }
+    return forge::core::Result<void>::success();
+}
+
 /// Returns a mutable slot only when the entity belongs to this World and matches a live generation.
 World::Slot* World::find_slot(const Entity entity) noexcept {
     if (state_ == WorldState::Stopping || state_ == WorldState::Disposed ||
