@@ -88,6 +88,7 @@ void test_scheduler_barrier_and_quarantine(TestContext& test) {
     forge::ecs::SystemDescriptor failing;
     failing.name = "FaultingSystem";
     failing.phase = forge::ecs::SystemPhase::Update;
+    failing.access = {{position.value()->id, forge::ecs::ComponentAccessMode::Write}};
     failing.may_change_structure = true;
     failing.execute = [&](forge::ecs::SystemContext& context) {
         const auto queued = context.queue_destroy_entity(entity.value());
@@ -233,6 +234,48 @@ void test_scheduler_access_validation(TestContext& test) {
     test.expect(add_phase.has_value() && added_position &&
                     added_position.value()->x == 8.0F && added_position.value()->y == 9.0F,
                 "The scheduler commits a first component assignment for a componentless entity.");
+
+    const auto destroy_target = world.create_entity();
+    Position destroy_value{4.0F, 5.0F};
+    const auto destroy_setup = destroy_target
+        ? world.set_components(destroy_target.value(), {position.value()},
+                               {{position.value()->id, &destroy_value}})
+        : forge::core::Result<void>::failure(
+              {forge::core::ErrorCode::InternalError, "test.system", "Entity creation failed."});
+    test.expect(destroy_target && destroy_setup,
+                "The entity-destruction access fixture is initialized.");
+
+    forge::ecs::SystemScheduler destroy_scheduler;
+    bool undeclared_destroy_rejected = false;
+    forge::ecs::SystemDescriptor undeclared_destroy;
+    undeclared_destroy.name = "UndeclaredDestroy";
+    undeclared_destroy.phase = forge::ecs::SystemPhase::PreUpdate;
+    undeclared_destroy.may_change_structure = true;
+    undeclared_destroy.execute = [&](forge::ecs::SystemContext& context) {
+        const auto result = context.queue_destroy_entity(destroy_target.value());
+        undeclared_destroy_rejected = !result &&
+            result.error().code == forge::core::ErrorCode::InvalidState;
+        return forge::core::Result<void>::success();
+    };
+    test.expect(destroy_scheduler.add_system(std::move(undeclared_destroy)).has_value(),
+                "A structural system without component writes cannot destroy a populated entity.");
+
+    forge::ecs::SystemDescriptor declared_destroy;
+    declared_destroy.name = "DeclaredDestroy";
+    declared_destroy.phase = forge::ecs::SystemPhase::PreUpdate;
+    declared_destroy.access = {{position.value()->id, forge::ecs::ComponentAccessMode::Write}};
+    declared_destroy.may_change_structure = true;
+    declared_destroy.execute = [&](forge::ecs::SystemContext& context) {
+        return context.queue_destroy_entity(destroy_target.value());
+    };
+    test.expect(destroy_scheduler.add_system(std::move(declared_destroy)).has_value(),
+                "A system can declare write access before destroying an entity's components.");
+
+    const auto destroy_phase = destroy_scheduler.run_phase(
+        world, forge::ecs::SystemPhase::PreUpdate, 0.0);
+    test.expect(destroy_phase.has_value() && undeclared_destroy_rejected &&
+                    !world.is_alive(destroy_target.value()),
+                "Entity destruction requires write access to every component and commits when declared.");
 }
 
 } // namespace
