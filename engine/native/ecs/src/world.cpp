@@ -255,6 +255,12 @@ forge::core::Result<void> World::commit_commands() {
         }
     }
 
+    if (component_storage_.size() > 250'000) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::ResourceExhausted, "ecs.world",
+             "The atomic structural snapshot exceeds the configured entity limit."});
+    }
+
     if (reusable_destroy_count > free_indices_.max_size() - free_indices_.size()) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::ResourceExhausted, "ecs.world",
@@ -335,6 +341,11 @@ forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& descrip
         return forge::core::Result<std::vector<Entity>>::failure(
             {forge::core::ErrorCode::InvalidState, "ecs.query",
              "Queries cannot run after the World is disposed."});
+    }
+    if (slots_.size() > EntityQuery::kMaximumScannedEntities) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            {forge::core::ErrorCode::ResourceExhausted, "ecs.query",
+             "The World exceeds the configured maximum entity scan count."});
     }
     const std::size_t term_count =
         description.required.size() + description.optional.size() + description.excluded.size();
