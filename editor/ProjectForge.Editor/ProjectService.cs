@@ -105,8 +105,9 @@ public sealed class ProjectService
             throw new InvalidDataException("The project manifest is empty or invalid.");
         }
 
-        ValidateManifest(project);
-        return project with { ProjectFilePath = fullPath };
+        var projectWithPath = project with { ProjectFilePath = fullPath };
+        ValidateManifest(projectWithPath);
+        return projectWithPath;
     }
 
     /// <summary>

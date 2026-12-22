@@ -17,3 +17,5 @@
 - Added scene validation for duplicate/empty IDs, missing parents and invalid component collections.
 - New project creation now stages the full directory and publishes it only after the project manifest and starter scene have been written.
 - The next vertical slice is basic transform components and a visible 2D scene representation, followed by connecting the runtime preview to EngineHost.
+
+- The Windows CI workflow now publishes a self-contained x64 editor package as a downloadable build artifact, so the first editor prototype can be tried without installing the .NET runtime separately.
