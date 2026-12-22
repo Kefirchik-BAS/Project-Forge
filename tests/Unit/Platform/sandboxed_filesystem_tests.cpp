@@ -95,6 +95,11 @@ void test_windows_filesystem(TestContext& context) {
     const std::vector<std::uint8_t> first{0x01, 0x02, 0x03};
     const auto first_write = filesystem.write_file_atomic(file, first);
     context.expect(first_write.has_value(), "Atomic file replacement creates a project file.");
+    if (!first_write) {
+        std::cerr << "Atomic write error: code=" << static_cast<int>(first_write.error().code)
+                  << " native=" << first_write.error().native_code
+                  << " message=" << first_write.error().message << '\n';
+    }
 
     const auto too_small = filesystem.read_file(file, 2);
     context.expect(!too_small.has_value() &&
@@ -104,6 +109,11 @@ void test_windows_filesystem(TestContext& context) {
     const std::vector<std::uint8_t> replacement{0x10, 0x20};
     const auto replacement_write = filesystem.write_file_atomic(file, replacement);
     context.expect(replacement_write.has_value(), "Atomic replacement overwrites an existing regular file.");
+    if (!replacement_write) {
+        std::cerr << "Atomic replacement error: code=" << static_cast<int>(replacement_write.error().code)
+                  << " native=" << replacement_write.error().native_code
+                  << " message=" << replacement_write.error().message << '\n';
+    }
 
     const std::vector<std::uint8_t> append_bytes{0x30, 0x40};
     const auto appended = filesystem.append_file_durable(file, append_bytes);
