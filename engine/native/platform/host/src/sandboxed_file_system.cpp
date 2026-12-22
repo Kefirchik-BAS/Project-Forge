@@ -411,7 +411,7 @@ struct SandboxedFileSystem::Impl {
         auto directory = open_child(
             parent.value().parent.get(),
             parent.value().name,
-            FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | SYNCHRONIZE,
+            FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD | SYNCHRONIZE,
             kFileOpen,
             kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
         if (!directory) {
@@ -446,7 +446,7 @@ PlatformResult<std::unique_ptr<SandboxedFileSystem>> SandboxedFileSystem::open(
 
     const HANDLE root = CreateFileW(
         canonical_root.c_str(),
-        FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | SYNCHRONIZE,
+        FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD | SYNCHRONIZE,
         kShareNoDelete,
         nullptr,
         OPEN_EXISTING,
