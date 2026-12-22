@@ -7,6 +7,7 @@
 #include <forge/ecs/entity.hpp>
 #include <forge/ecs/entity_command_buffer.hpp>
 #include <forge/ecs/query.hpp>
+#include <forge/ecs/serialization.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -186,6 +187,14 @@ public:
 
     /// Returns the number of entities that currently have component storage rows.
     [[nodiscard]] std::size_t component_entity_count() const noexcept;
+
+    /// Creates a pointer-free snapshot using each component's explicit serializer.
+    [[nodiscard]] forge::core::Result<WorldSnapshot> snapshot() const;
+
+    /// Atomically restores a snapshot into an empty Running World using registered component serializers.
+    [[nodiscard]] forge::core::Result<void> restore_snapshot(
+        const WorldSnapshot& snapshot,
+        UnknownComponentPolicy unknown_components = UnknownComponentPolicy::Reject);
 
 private:
     struct Slot {
