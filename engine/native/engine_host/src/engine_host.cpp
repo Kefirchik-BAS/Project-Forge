@@ -19,7 +19,8 @@ forge::core::Result<std::unique_ptr<EngineHost>> EngineHost::start(
     forge::platform::ProjectPath journal_path,
     const forge::core::RecoveryCommandRegistry& recovery_registry,
     const std::uint64_t maximum_journal_bytes,
-    const std::size_t maximum_commands) {
+    const std::size_t maximum_commands,
+    std::vector<std::unique_ptr<IEngineModule>> modules) {
     auto journal = forge::platform::host::FileTransactionJournal::open(
         filesystem, std::move(journal_path), maximum_journal_bytes);
     if (!journal) {
@@ -47,6 +48,16 @@ forge::core::Result<std::unique_ptr<EngineHost>> EngineHost::start(
     try {
         auto host = std::unique_ptr<EngineHost>(
             new EngineHost(std::move(journal).value(), maximum_commands));
+        for (auto& module : modules) {
+            const auto registered = host->module_manager_.register_module(std::move(module));
+            if (!registered) {
+                return forge::core::Result<std::unique_ptr<EngineHost>>::failure(registered.error());
+            }
+        }
+        const auto modules_started = host->module_manager_.start_all();
+        if (!modules_started) {
+            return forge::core::Result<std::unique_ptr<EngineHost>>::failure(modules_started.error());
+        }
         return forge::core::Result<std::unique_ptr<EngineHost>>::success(std::move(host));
     } catch (const std::bad_alloc&) {
         return forge::core::Result<std::unique_ptr<EngineHost>>::failure(forge::core::Error{
@@ -67,6 +78,10 @@ forge::core::TransactionManager& EngineHost::transactions() noexcept {
 
 forge::core::ITransactionJournal& EngineHost::journal() noexcept {
     return *journal_;
+}
+
+ModuleManager& EngineHost::modules() noexcept {
+    return module_manager_;
 }
 
 } // namespace forge::engine_host
