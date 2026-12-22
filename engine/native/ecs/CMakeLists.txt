@@ -3,6 +3,7 @@ add_library(forge_ecs STATIC
     src/component_registry.cpp
     src/component_chunk.cpp
     src/archetype.cpp
+    src/archetype_storage.cpp
 )
 
 target_include_directories(forge_ecs
