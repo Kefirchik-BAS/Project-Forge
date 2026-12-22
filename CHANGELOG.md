@@ -519,3 +519,11 @@
 - Registration now enforces the component lifetime guarantees required for failure-atomic structural migration: copy construction may fail before source mutation; final compaction can use noexcept moves and destruction.
 - Added regression coverage invoking all three registered operations against explicitly aligned storage.
 - Archetype/chunk allocation and entity migration are still pending; this increment is not yet CI-verified.
+
+
+### 2026-12-22 — M3 ECS-02 fixed-capacity component chunks (verification pending)
+
+- Added `ComponentChunk`, a bounded dense row store with one aligned type-erased column per registered component descriptor.
+- Row insertion copy-constructs all columns before publishing the entity; partial construction is destroyed on failure. Row removal uses the registered noexcept move operations to compact the final row without a throwing mutation phase.
+- Added tests for column lookup, capacity limits, entity-handle compaction, component-value preservation and invalid row rejection.
+- Archetype signature management, multi-chunk growth and cross-archetype entity migration remain pending. No CI verification is claimed for this increment yet.
