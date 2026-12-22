@@ -249,3 +249,14 @@ Windows CI run #431 passed 6/6 CTest targets on the M2 branch: native smoke, Cor
 - A C++ runtime test covers null output, undersized output, exact version values and trailing extension preservation. Compile-time checks verify every Core ErrorCode to ForgeResult mapping.
 - Windows CI run #411 passed the version query test and C11/C++ ABI conformance tests.
 - This is the only implemented ABI function at this stage; all other header declarations remain declarations without exported definitions.
+
+
+### Fixed-step simulation scheduler — initial implementation contract
+
+- `FixedStepScheduler` accepts frame deltas from a monotonic caller; it does not mix simulation time with wall clock.
+- Defaults: fixed tick 1/60 s, maximum accepted frame delta 0.25 s, maximum five catch-up steps and time scale 1.0.
+- `advance` returns the number of fixed steps the caller must execute, interpolation alpha in [0,1), scaled frame delta and dropped simulation time.
+- Frame delta is clamped before accumulation. If the substep cap is reached, excess whole ticks are discarded while the fractional remainder is preserved; this bounds catch-up work and avoids spiral-of-death behavior.
+- Pause ignores elapsed time; `single_step` emits one step only while paused. Time scale must be finite and non-negative; zero freezes accumulation.
+- Invalid negative/non-finite frame deltas and overflowing scaled deltas return typed errors. Reset clears accumulator and lifetime counters while preserving pause/time-scale settings.
+- Windows CI run #431 passed the fixed-step scheduler tests in the Core unit suite.
