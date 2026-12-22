@@ -10,3 +10,12 @@ target_link_libraries(forge_platform_unit_tests
 target_compile_features(forge_platform_unit_tests PRIVATE cxx_std_20)
 
 add_test(NAME platform.unit COMMAND forge_platform_unit_tests)
+
+add_executable(forge_platform_path_tests
+    path_tests.cpp
+)
+
+target_link_libraries(forge_platform_path_tests PRIVATE forge_platform_contracts)
+target_compile_features(forge_platform_path_tests PRIVATE cxx_std_20)
+
+add_test(NAME platform.project_paths COMMAND forge_platform_path_tests)
