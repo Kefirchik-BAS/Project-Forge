@@ -324,6 +324,7 @@ Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
 
     JournalEntry committed{};
     committed.transaction_id = transaction_id;
+    committed.sequence = sequence;
     committed.event = JournalEvent::TransactionCommitted;
     committed.diagnostic_id = Uuid::generate_v7();
 
