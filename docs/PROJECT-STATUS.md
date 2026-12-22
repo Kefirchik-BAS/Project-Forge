@@ -27,3 +27,6 @@
 - The viewport now draws scene objects as selectable 2D markers around a centered origin, reflecting position, rotation, scale and selection state.
 - Transform values are stored in the scene component payload and persist through the existing scene save/load path.
 - Next: replace placeholder markers with real sprite/texture rendering and connect viewport input for mouse selection and move/rotate/scale gizmos.
+
+- Added viewport mouse selection and click-empty-space deselection. New objects receive staggered default positions so they do not all overlap at the scene origin.
+- Scene loading now rejects duplicate component type IDs and non-finite/out-of-range transform values before rendering.

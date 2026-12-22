@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 
@@ -185,11 +186,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        var objectIndex = _currentScene.Entities.Length;
+        var defaultTransform = new ForgeTransform2D(
+            (objectIndex % 4) * 96 - 144,
+            (objectIndex / 4) * 72 - 72,
+            0,
+            1,
+            1);
         var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity
         {
             Id = Guid.NewGuid(),
-            Name = $"Object {_currentScene.Entities.Length + 1}"
-        }, ForgeTransform2D.Default);
+            Name = $"Object {objectIndex + 1}"
+        }, defaultTransform);
 
         _currentScene = _currentScene with
         {
@@ -315,6 +323,30 @@ public partial class MainWindow : Window
         SelectedObjectIdText.Text = entity.Id.ToString();
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
         RenderScene();
+    }
+
+    /// <summary>
+    /// Selects the scene object represented by a clicked viewport marker.
+    /// </summary>
+    private void OnSceneMarkerPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Border marker &&
+            marker.Tag is Guid entityId &&
+            _currentScene is not null)
+        {
+            SceneHierarchyList.SelectedItem = _currentScene.Entities
+                .FirstOrDefault(entity => entity.Id == entityId);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Clears the current object selection when the user clicks empty viewport space.
+    /// </summary>
+    private void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        SceneHierarchyList.SelectedItem = null;
+        e.Handled = true;
     }
 
     /// <summary>
@@ -454,6 +486,7 @@ public partial class MainWindow : Window
                 CornerRadius = new CornerRadius(5),
                 RenderTransform = new RotateTransform(transform.RotationDegrees),
                 RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                Tag = entity.Id,
                 Child = new TextBlock
                 {
                     Text = entity.Name,
@@ -467,6 +500,7 @@ public partial class MainWindow : Window
                 }
             };
 
+            marker.PointerPressed += OnSceneMarkerPointerPressed;
             Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + transform.PositionX - markerWidth / 2);
             Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + transform.PositionY - markerHeight / 2);
             SceneCanvas.Children.Add(marker);

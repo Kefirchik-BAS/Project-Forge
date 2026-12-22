@@ -227,14 +227,38 @@ public sealed class ProjectService
                 entity.Id == Guid.Empty ||
                 string.IsNullOrWhiteSpace(entity.Name) ||
                 entity.Components is null ||
-                entity.Components.Any(component =>
-                    component is null ||
-                    string.IsNullOrWhiteSpace(component.TypeId) ||
-                    component.SchemaVersion < 1 ||
-                    component.Data is null) ||
                 !ids.Add(entity.Id))
             {
                 throw new InvalidDataException("The scene contains an invalid or duplicate entity.");
+            }
+
+            var componentTypes = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var component in entity.Components)
+            {
+                if (component is null ||
+                    string.IsNullOrWhiteSpace(component.TypeId) ||
+                    component.SchemaVersion < 1 ||
+                    component.Data is null ||
+                    !componentTypes.Add(component.TypeId))
+                {
+                    throw new InvalidDataException($"Entity '{entity.Name}' contains an invalid or duplicate component.");
+                }
+            }
+
+            var transform = ForgeSceneTransform2D.Read(entity);
+            if (!double.IsFinite(transform.PositionX) ||
+                !double.IsFinite(transform.PositionY) ||
+                Math.Abs(transform.PositionX) > 10000 ||
+                Math.Abs(transform.PositionY) > 10000 ||
+                !double.IsFinite(transform.RotationDegrees) ||
+                !double.IsFinite(transform.ScaleX) ||
+                !double.IsFinite(transform.ScaleY) ||
+                transform.ScaleX <= 0 ||
+                transform.ScaleY <= 0 ||
+                transform.ScaleX > 10 ||
+                transform.ScaleY > 10)
+            {
+                throw new InvalidDataException($"Entity '{entity.Name}' contains an invalid 2D transform.");
             }
         }
 

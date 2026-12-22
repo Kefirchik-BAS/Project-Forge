@@ -107,7 +107,7 @@
                   <Line StartPoint="600,0" EndPoint="600,700" Stroke="#263544" StrokeThickness="1" />
                   <Line StartPoint="750,0" EndPoint="750,700" Stroke="#263544" StrokeThickness="1" />
                 </Canvas>
-                <Canvas x:Name="SceneCanvas" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" />
+                <Canvas x:Name="SceneCanvas" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" />
                 <TextBlock x:Name="SceneEmptyText" Text="Add an object to the scene" FontSize="15" Foreground="#8295A9" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Grid>
             </Border>
