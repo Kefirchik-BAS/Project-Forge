@@ -74,6 +74,19 @@ public:
     /// Returns the number of pending structural commands.
     [[nodiscard]] std::size_t pending_command_count() const noexcept;
 
+    /// Returns the registered stable component ID for a native component type.
+    template <typename TComponent>
+    [[nodiscard]] forge::core::Result<ComponentTypeId> component_type_id() const {
+        const auto descriptor = component_registry_.find<TComponent>();
+        if (!descriptor) {
+            return forge::core::Result<ComponentTypeId>::failure(descriptor.error());
+        }
+        return forge::core::Result<ComponentTypeId>::success(descriptor.value()->id);
+    }
+
+    /// Discards commands appended after a known checkpoint, preserving earlier systems' work.
+    [[nodiscard]] forge::core::Result<void> discard_commands_from(std::size_t checkpoint);
+
     /// Returns a typed read-only component pointer valid until the next structural change.
     template <typename TComponent>
     [[nodiscard]] forge::core::Result<const TComponent*> get_component(Entity entity) const {
