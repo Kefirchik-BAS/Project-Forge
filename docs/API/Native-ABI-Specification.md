@@ -95,7 +95,7 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - FORGE_INTERNAL_ERROR;
 - FORGE_UNSUPPORTED.
 
-Числовые значения назначаются один раз в отдельном generated header и никогда не переиспользуются. Текст ошибки не является машинным контрактом.
+Числовые значения назначаются один раз в source-controlled C header `engine/native/core/include/forge/abi/forge_abi.h` и никогда не переиспользуются; новые коды добавляются только в конец списка. Текст ошибки не является машинным контрактом.
 
 ## 6. Initial function groups
 
@@ -104,7 +104,7 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - Forge_GetLastError(buffer, capacity, out_required_bytes)
 - Forge_GetDiagnosticId(ForgeUuid* out_diagnostic_id)
 
-`Forge_GetLastError` and `Forge_GetDiagnosticId` read the calling thread's last-error context for its current/most recent Forge ABI session. The context is thread-local, is not owned by an Engine handle, and remains queryable after shutdown; it is replaced by the next ABI error on that thread. `Forge_GetApiVersion` is process-independent. These three read-only functions and repeated `Forge_Shutdown` for the same session are the only ABI calls permitted after Engine shutdown.
+`Forge_GetLastError` and `Forge_GetDiagnosticId` read the calling thread's last-error context for its current/most recent Forge ABI session. The context is thread-local, is not owned by an Engine handle, and remains queryable after shutdown; it is replaced by the next ABI failure on that thread. Successful calls do not clear it. `Forge_GetLastError` requires `out_required_bytes`, reports the required capacity including the trailing NUL, returns BUFFER_TOO_SMALL for a null/zero-capacity size query, and does not replace the stored error for expected size queries. `Forge_GetDiagnosticId` returns NOT_FOUND when no prior ABI error exists on the calling thread; identifiers use RFC 9562 UUIDv7 layout and are correlation identifiers, not security tokens. `Forge_GetApiVersion` is process-independent. These three read-only functions and repeated `Forge_Shutdown` for the same session are the only ABI calls permitted after Engine shutdown.
 
 ### Engine lifecycle
 - Forge_Initialize(config, out_engine)
