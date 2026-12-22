@@ -58,6 +58,9 @@ public:
     /// Returns the canonical component signature for one live entity.
     [[nodiscard]] forge::core::Result<std::vector<ComponentTypeId>> component_types(Entity entity) const;
 
+    /// Returns a mutable component address valid only until the next structural change in this storage.
+    [[nodiscard]] void* component_data(Entity entity, ComponentTypeId id) noexcept;
+
     /// Returns a component address valid only until the next structural change in this storage.
     [[nodiscard]] const void* component_data(Entity entity, ComponentTypeId id) const noexcept;
 

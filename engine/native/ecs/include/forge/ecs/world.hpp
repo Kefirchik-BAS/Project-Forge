@@ -165,6 +165,54 @@ public:
             static_cast<const TComponent*>(value));
     }
 
+    /// Replaces one existing component value at a World safe point without changing the entity signature.
+    template <typename TComponent>
+    [[nodiscard]] forge::core::Result<void> set_component(
+        Entity entity, const TComponent& value) {
+        if (!is_alive(entity)) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::NotFound, "ecs.world",
+                 "The entity handle is stale, cross-world or no longer alive."});
+        }
+        if (state_ == WorldState::Stopping || state_ == WorldState::Disposed ||
+            state_ == WorldState::Failed ||
+            ((state_ == WorldState::Running || state_ == WorldState::Paused) &&
+             (scheduler_phase_active_ || pending_command_count() != 0))) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::InvalidState, "ecs.world",
+                 "Component values can only be replaced at a World safe point."});
+        }
+
+        const auto descriptor = component_registry_.find<TComponent>();
+        if (!descriptor) {
+            return forge::core::Result<void>::failure(descriptor.error());
+        }
+        void* destination = component_storage_.component_data(entity, descriptor.value()->id);
+        if (destination == nullptr) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::NotFound, "ecs.world",
+                 "The entity does not contain the requested component type."});
+        }
+
+        alignas(TComponent) std::byte temporary[sizeof(TComponent)];
+        try {
+            descriptor.value()->copy_construct(temporary, &value);
+        } catch (const std::bad_alloc&) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::OutOfMemory, "ecs.world",
+                 "Copying the replacement component value exhausted memory."});
+        } catch (...) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::InternalError, "ecs.world",
+                 "Copying the replacement component value failed."});
+        }
+
+        descriptor.value()->destroy(destination);
+        descriptor.value()->move_construct(destination, temporary);
+        descriptor.value()->destroy(temporary);
+        return forge::core::Result<void>::success();
+    }
+
     /// Destroys one live entity, removes its components and advances its generation before reuse.
     [[nodiscard]] forge::core::Result<void> destroy_entity(Entity entity);
 
