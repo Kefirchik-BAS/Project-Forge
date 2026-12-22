@@ -459,6 +459,27 @@ forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& descrip
     return forge::core::Result<std::vector<Entity>>::success(std::move(matches));
 }
 
+/// Reports whether a live entity contains a registered component type.
+forge::core::Result<bool> World::has_component(
+    const Entity entity, const ComponentTypeId component) const {
+    if (!is_alive(entity)) {
+        return forge::core::Result<bool>::failure(
+            {forge::core::ErrorCode::NotFound, "ecs.world",
+             "Component membership requires a live entity from this World."});
+    }
+    if (!component.is_valid()) {
+        return forge::core::Result<bool>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+             "Component membership requires a valid stable component ID."});
+    }
+    const auto descriptor = component_registry_.find(component);
+    if (!descriptor) {
+        return forge::core::Result<bool>::failure(descriptor.error());
+    }
+    return forge::core::Result<bool>::success(
+        component_storage_.component_data(entity, component) != nullptr);
+}
+
 /// Returns the stable UUID for one live entity handle.
 forge::core::Result<forge::core::Uuid> World::get_uuid(const Entity entity) const {
     const Slot* slot = find_slot(entity);
