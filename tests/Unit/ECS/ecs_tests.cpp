@@ -27,6 +27,24 @@ private:
 struct Position { float x; float y; };
 struct Velocity { float x; float y; };
 
+/// Tracks component object lifetime across chunk append, erase and destruction.
+struct TrackedComponent {
+    static inline int live_count{0};
+    int value{0};
+
+    /// Creates one tracked source component.
+    explicit TrackedComponent(const int initial) : value(initial) { ++live_count; }
+
+    /// Copy-constructs one tracked component value.
+    TrackedComponent(const TrackedComponent& other) : value(other.value) { ++live_count; }
+
+    /// Moves one tracked component without throwing.
+    TrackedComponent(TrackedComponent&& other) noexcept : value(other.value) { ++live_count; }
+
+    /// Releases one tracked component object.
+    ~TrackedComponent() noexcept { --live_count; }
+};
+
 /// Verifies world identity, UUID identity, generation reuse and stale/cross-world rejection.
 void test_entity_identity(TestContext& context) {
     forge::ecs::World first_world;
@@ -184,6 +202,36 @@ void test_component_chunk(TestContext& context) {
     context.expect(!chunk.erase(1), "A row beyond the live range cannot be erased.");
     context.expect(chunk.component_data({9999}, 0) == nullptr,
                    "Unknown component IDs do not expose a column address.");
+    context.expect(chunk.erase(0).has_value() && chunk.size() == 0,
+                   "The final live row can be removed from a chunk.");
+}
+
+/// Verifies that removing a final row destroys its component objects exactly once.
+void test_component_chunk_lifetimes(TestContext& context) {
+    forge::ecs::ComponentRegistry registry;
+    const auto tracked = registry.register_component<TrackedComponent>({3001}, 1);
+    context.expect(tracked.has_value(), "A tracked component type can be registered.");
+    if (!tracked) return;
+
+    {
+        TrackedComponent source{77};
+        {
+            auto created = forge::ecs::ComponentChunk::create({tracked.value()}, 1);
+            context.expect(created.has_value(), "A tracked component chunk can be allocated.");
+            if (!created) return;
+            const forge::ecs::Entity entity{{forge::core::Uuid::generate_v7()}, 3, 1};
+            const auto inserted = created.value()->append(entity, {&source});
+            context.expect(inserted.has_value() && TrackedComponent::live_count == 2,
+                           "Appending creates one independently owned component instance.");
+            const auto erased = created.value()->erase(0);
+            context.expect(erased.has_value() && TrackedComponent::live_count == 1,
+                           "Erasing the final row destroys its component immediately.");
+        }
+        context.expect(TrackedComponent::live_count == 1,
+                       "Destroying an empty chunk does not destroy an already erased component twice.");
+    }
+    context.expect(TrackedComponent::live_count == 0,
+                   "All tracked component instances are released exactly once.");
 }
 
 } // namespace
@@ -195,6 +243,7 @@ int main() {
     test_world_uuid_and_disposal(context);
     test_component_registry(context);
     test_component_chunk(context);
+    test_component_chunk_lifetimes(context);
     if (context.failures() != 0) {
         std::cerr << "Project Forge ECS tests: FAIL (" << context.failures() << " failures)\n";
         return 1;
