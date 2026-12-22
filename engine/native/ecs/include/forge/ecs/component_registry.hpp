@@ -5,19 +5,26 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <typeindex>
+#include <typeindex>\n#include <new>\n#include <utility>
 #include <type_traits>
 #include <unordered_map>
 
 namespace forge::ecs {
 
-/// Describes the stable identity and native layout metadata of one registered component type.
+/// Describes the stable identity, native layout and lifetime operations of one component type.
 struct ComponentDescriptor {
+    using CopyConstruct = void (*)(void* destination, const void* source);
+    using MoveConstruct = void (*)(void* destination, void* source) noexcept;
+    using Destroy = void (*)(void* value) noexcept;
+
     ComponentTypeId id;
     std::uint32_t schema_version{0};
     std::size_t size{0};
     std::size_t alignment{0};
     std::type_index cpp_type{typeid(void)};
+    CopyConstruct copy_construct{nullptr};
+    MoveConstruct move_construct{nullptr};
+    Destroy destroy{nullptr};
 };
 
 /// Owns stable component IDs and schema metadata before a World begins storing component values.
@@ -34,9 +41,27 @@ public:
         static_assert(std::is_object_v<TComponent>, "ECS components must be object types.");
         static_assert(!std::is_const_v<TComponent> && !std::is_volatile_v<TComponent>,
                       "ECS component types cannot be cv-qualified.");
+        static_assert(std::is_copy_constructible_v<TComponent>,
+                      "ECS structural migration requires copy-constructible components.");
+        static_assert(std::is_nothrow_move_constructible_v<TComponent>,
+                      "ECS structural migration requires noexcept move construction.");
+        static_assert(std::is_nothrow_destructible_v<TComponent>,
+                      "ECS components must have noexcept destructors.");
         return register_descriptor(ComponentDescriptor{
-            id, schema_version, sizeof(TComponent), alignof(TComponent),
-            std::type_index(typeid(TComponent))});
+            id,
+            schema_version,
+            sizeof(TComponent),
+            alignof(TComponent),
+            std::type_index(typeid(TComponent)),
+            [](void* destination, const void* source) {
+                ::new (destination) TComponent(*static_cast<const TComponent*>(source));
+            },
+            [](void* destination, void* source) noexcept {
+                ::new (destination) TComponent(std::move(*static_cast<TComponent*>(source)));
+            },
+            [](void* value) noexcept {
+                static_cast<TComponent*>(value)->~TComponent();
+            }});
     }
 
     /// Finds a component descriptor by its stable serialized type ID.
