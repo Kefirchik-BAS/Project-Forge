@@ -205,6 +205,11 @@ void EntityCommandBuffer::clear() noexcept {
     commands_.clear();
 }
 
+/// Discards commands at and after a valid checkpoint without disturbing earlier work.
+void EntityCommandBuffer::truncate(const std::size_t checkpoint) noexcept {
+    if (checkpoint < commands_.size()) commands_.resize(checkpoint);
+}
+
 /// Returns the number of pending structural commands.
 std::size_t EntityCommandBuffer::size() const noexcept {
     return commands_.size();
