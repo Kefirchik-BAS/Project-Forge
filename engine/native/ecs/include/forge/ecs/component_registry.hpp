@@ -48,8 +48,8 @@ public:
     [[nodiscard]] forge::core::Result<const ComponentDescriptor*> register_component(
         const ComponentTypeId id,
         const std::uint32_t schema_version,
-        const typename ComponentDescriptor::Serialize serialize = nullptr,
-        const typename ComponentDescriptor::Deserialize deserialize = nullptr) {
+        const ComponentDescriptor::Serialize serialize = nullptr,
+        const ComponentDescriptor::Deserialize deserialize = nullptr) {
         static_assert(std::is_object_v<TComponent>, "ECS components must be object types.");
         static_assert(!std::is_const_v<TComponent> && !std::is_volatile_v<TComponent>,
                       "ECS component types cannot be cv-qualified.");
