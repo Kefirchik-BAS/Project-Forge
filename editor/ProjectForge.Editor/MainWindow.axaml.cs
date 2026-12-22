@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -38,6 +39,10 @@ public partial class MainWindow : Window
     private long _runtimeFrameCount;
     private long _runtimeFixedStepCount;
     private bool _runtimePaused;
+    private bool _refreshingHierarchy;
+    private bool _changingLanguage;
+    private readonly RecentProjectsService _recentProjects = new();
+    private readonly ObservableCollection<RecentProjectEntry> _recentProjectItems = new();
 
     /// <summary>
     /// Initializes the editor window and its initial project-less state.
@@ -45,6 +50,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        EditorLocalization.Apply(EditorPreferences.LoadLanguage());
+        _changingLanguage = true;
+        WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;
+        _changingLanguage = false;
+        RecentProjectsList.ItemsSource = _recentProjectItems;
+        RefreshRecentProjects();
+        SetProjectOpenState(false);
         Log("Project Forge editor started.");
     }
 
@@ -76,6 +88,8 @@ public partial class MainWindow : Window
 
             var project = await _projectService.CreateAsync(parent.Path.LocalPath, projectName);
             await ShowProjectAsync(project);
+            _recentProjects.Add(project.Name, project.ProjectFilePath);
+            RefreshRecentProjects();
             Log($"Created project: {project.Name}");
         }
         catch (Exception exception)
@@ -112,6 +126,8 @@ public partial class MainWindow : Window
 
             var project = await _projectService.OpenAsync(selected.Path.LocalPath);
             await ShowProjectAsync(project);
+            _recentProjects.Add(project.Name, project.ProjectFilePath);
+            RefreshRecentProjects();
             Log($"Opened project: {project.Name}");
         }
         catch (Exception exception)
@@ -156,8 +172,7 @@ public partial class MainWindow : Window
         _currentScene = null;
         _selectedEntityId = null;
         _dragEntityId = null;
-        WelcomePanel.IsVisible = true;
-        ProjectWorkspace.IsVisible = false;
+        SetProjectOpenState(false);
         ProjectNameText.Text = "No project open";
         ProjectPathText.Text = "Create a project or open an existing one.";
         RunPreviewButton.IsEnabled = false;
@@ -165,6 +180,50 @@ public partial class MainWindow : Window
         RefreshHierarchy();
         SetStatus("Project closed.");
         Log("Project closed.");
+    }
+
+    /// <summary>Handles language changes on the welcome screen.</summary>
+    private void OnLanguageSelectionChanged(object? sender, SelectionChangedEventArgs e) { if (_changingLanguage || WelcomeLanguageSelector.SelectedItem is not ComboBoxItem item || item.Tag is not string language) return; ApplyLanguage(language); }
+    /// <summary>Switches the interface to Russian from Settings.</summary>
+    private void OnRussianLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("ru");
+    /// <summary>Switches the interface to English from Settings.</summary>
+    private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
+    /// <summary>Applies and persists a language choice independently of the active project.</summary>
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); }
+    /// <summary>Shows only the project launcher until a project is opened.</summary>
+    private void SetProjectOpenState(bool open) { WelcomePanel.IsVisible = !open; ProjectWorkspace.IsVisible = open; MenuBarBorder.IsVisible = open; ToolbarBorder.IsVisible = open; ProjectHierarchyPanel.IsVisible = open; InspectorScrollViewer.IsVisible = open; OutputPanelBorder.IsVisible = open; StatusBarBorder.IsVisible = open; }
+    /// <summary>Reloads the persisted recent-project list.</summary>
+    private void RefreshRecentProjects() { _recentProjectItems.Clear(); foreach (var item in _recentProjects.Load()) _recentProjectItems.Add(item); }
+    /// <summary>Opens the currently selected recent project.</summary>
+    private async Task OpenRecentProjectAsync() { if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await _projectService.OpenAsync(recent.ProjectFilePath); await ShowProjectAsync(project); _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
+    /// <summary>Opens a recent project using the welcome screen button.</summary>
+    private async void OnOpenRecentProjectClick(object? sender, RoutedEventArgs e) => await OpenRecentProjectAsync();
+    /// <summary>Opens a recent project when its list item is double-clicked.</summary>
+    private async void OnRecentProjectDoubleClick(object? sender, Avalonia.Input.TappedEventArgs e) => await OpenRecentProjectAsync();
+    /// <summary>Removes a recent shortcut without deleting project files.</summary>
+    private void OnRemoveRecentProjectClick(object? sender, RoutedEventArgs e) { if (RecentProjectsList.SelectedItem is RecentProjectEntry item) { _recentProjects.Remove(item.ProjectFilePath); RefreshRecentProjects(); } }
+    /// <summary>Confirms and permanently deletes the selected project directory.</summary>
+    private async void OnDeleteRecentProjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (RecentProjectsList.SelectedItem is not RecentProjectEntry item) return;
+        var dialog = new Window { Title = EditorLocalization.Get("DeleteProjectTitle"), Width = 430, Height = 175, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = new SolidColorBrush(Color.Parse("#19212B")) };
+        var stack = new StackPanel { Margin = new Thickness(18), Spacing = 14 };
+        stack.Children.Add(new TextBlock { Text = EditorLocalization.Format("DeleteProjectMessage", item.Name), TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = Brushes.White });
+        var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Spacing = 8 };
+        var cancel = new Button { Content = EditorLocalization.Get("Cancel"), MinWidth = 90 };
+        var remove = new Button { Content = EditorLocalization.Get("DeletePermanently"), MinWidth = 130, Background = new SolidColorBrush(Color.Parse("#7B3030")) };
+        cancel.Click += (_, _) => dialog.Close(false); remove.Click += (_, _) => dialog.Close(true);
+        row.Children.Add(cancel); row.Children.Add(remove); stack.Children.Add(row); dialog.Content = stack;
+        if (await dialog.ShowDialog<bool>(this) != true) return;
+        try
+        {
+            var manifest = Path.GetFullPath(item.ProjectFilePath);
+            if (!string.Equals(Path.GetFileName(manifest), "Project.forgeproj", StringComparison.OrdinalIgnoreCase) || !File.Exists(manifest)) throw new InvalidDataException(EditorLocalization.Get("UnsafeProjectPath"));
+            var directory = Path.GetDirectoryName(manifest)!;
+            if (string.IsNullOrWhiteSpace(directory) || directory == Path.GetPathRoot(directory)) throw new InvalidDataException(EditorLocalization.Get("UnsafeProjectPath"));
+            Directory.Delete(directory, true); _recentProjects.Remove(manifest); RefreshRecentProjects();
+        }
+        catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotDeleteProject"), exception); }
     }
 
     /// <summary>
@@ -599,21 +658,21 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnHierarchySelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        if (_refreshingHierarchy) return;
         if (SceneHierarchyList.SelectedItem is not ForgeSceneEntity entity)
         {
-            _selectedEntityId = null;
-            SelectedObjectNameInput.Text = "";
-            SelectedObjectNameInput.IsEnabled = false;
-            ApplyObjectNameButton.IsEnabled = false;
-            ObjectEnabledInput.IsEnabled = false;
-            ObjectEnabledInput.IsChecked = true;
-            SelectedObjectIdText.Text = "Nothing selected";
-            SetTransformInspectorEnabled(false);
+            ClearSelectedEntityInspector();
             RenderScene();
             return;
         }
-
         _selectedEntityId = entity.Id;
+        UpdateSelectedEntityInspector(entity);
+        RenderScene();
+    }
+
+    /// <summary>Synchronizes every inspector control with one selected scene entity.</summary>
+    private void UpdateSelectedEntityInspector(ForgeSceneEntity entity)
+    {
         SelectedObjectNameInput.Text = entity.Name;
         SelectedObjectNameInput.IsEnabled = true;
         ApplyObjectNameButton.IsEnabled = true;
@@ -621,7 +680,19 @@ public partial class MainWindow : Window
         ObjectEnabledInput.IsChecked = entity.Enabled;
         SelectedObjectIdText.Text = entity.Id.ToString();
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
-        RenderScene();
+    }
+
+    /// <summary>Clears inspector fields and disables editing when no object is selected.</summary>
+    private void ClearSelectedEntityInspector()
+    {
+        _selectedEntityId = null;
+        SelectedObjectNameInput.Text = "";
+        SelectedObjectNameInput.IsEnabled = false;
+        ApplyObjectNameButton.IsEnabled = false;
+        ObjectEnabledInput.IsEnabled = false;
+        ObjectEnabledInput.IsChecked = true;
+        SelectedObjectIdText.Text = EditorLocalization.Get("NothingSelected");
+        SetTransformInspectorEnabled(false);
     }
 
     /// <summary>
@@ -656,8 +727,39 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        SceneHierarchyList.SelectedItem = null;
+        if (_currentScene is null || !e.GetCurrentPoint(SceneCanvas).Properties.IsLeftButtonPressed) return;
+        var point = e.GetPosition(SceneCanvas);
+        var entity = _currentScene.Entities.Reverse().FirstOrDefault(item => IsPointInsideEntityMarker(item, point));
+        if (entity is null)
+        {
+            SceneHierarchyList.SelectedItem = null;
+            e.Handled = true;
+            return;
+        }
+        SceneHierarchyList.SelectedItem = entity;
+        _selectedEntityId = entity.Id;
+        UpdateSelectedEntityInspector(entity);
+        _dragEntityId = entity.Id;
+        _dragStartPointer = point;
+        _dragStartTransform = ForgeSceneTransform2D.Read(entity);
+        e.Pointer.Capture(SceneCanvas);
         e.Handled = true;
+    }
+
+    /// <summary>Hit-tests scene markers in reverse render order, including imported sprites.</summary>
+    private bool IsPointInsideEntityMarker(ForgeSceneEntity entity, Point point)
+    {
+        var transform = ForgeSceneTransform2D.Read(entity);
+        var path = ForgeSceneSprite2D.ReadAssetPath(entity);
+        var bitmap = path is null ? null : GetSpriteBitmap(path);
+        var ratio = bitmap is null ? 64.0 / 36.0 : bitmap.PixelSize.Width / (double)bitmap.PixelSize.Height;
+        var width = Math.Clamp((bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio))) * transform.ScaleX, 16, 320);
+        var height = Math.Clamp((bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio))) * transform.ScaleY, 16, 320);
+        var centerX = SceneCanvas.Bounds.Width / 2 + transform.PositionX;
+        var centerY = SceneCanvas.Bounds.Height / 2 + transform.PositionY;
+        const double padding = 5;
+        return point.X >= centerX - width / 2 - padding && point.X <= centerX + width / 2 + padding &&
+               point.Y >= centerY - height / 2 - padding && point.Y <= centerY + height / 2 + padding;
     }
 
     /// <summary>
@@ -729,8 +831,7 @@ public partial class MainWindow : Window
         _currentProject = project;
         _currentScene = scene;
         _selectedEntityId = null;
-        WelcomePanel.IsVisible = false;
-        ProjectWorkspace.IsVisible = true;
+        SetProjectOpenState(true);
         ProjectNameText.Text = project.Name;
         ProjectPathText.Text = project.ProjectFilePath;
         SceneTitleText.Text = $"Scene: {scene.Name}";
@@ -746,11 +847,17 @@ public partial class MainWindow : Window
     /// </summary>
     private void RefreshHierarchy(Guid? selectedEntityId = null)
     {
-        SceneHierarchyList.ItemsSource = _currentScene?.Entities ?? [];
-        SceneHierarchyList.SelectedItem = selectedEntityId.HasValue
-            ? _currentScene?.Entities.FirstOrDefault(entity => entity.Id == selectedEntityId.Value)
-            : null;
-
+        _refreshingHierarchy = true;
+        try
+        {
+            SceneHierarchyList.ItemsSource = _currentScene?.Entities ?? [];
+            SceneHierarchyList.SelectedItem = selectedEntityId.HasValue
+                ? _currentScene?.Entities.FirstOrDefault(entity => entity.Id == selectedEntityId.Value) : null;
+        }
+        finally { _refreshingHierarchy = false; }
+        var selected = selectedEntityId.HasValue ? _currentScene?.Entities.FirstOrDefault(entity => entity.Id == selectedEntityId.Value) : null;
+        if (selected is null) ClearSelectedEntityInspector();
+        else { _selectedEntityId = selected.Id; UpdateSelectedEntityInspector(selected); }
         var objectCount = _currentScene?.Entities.Length ?? 0;
         SceneObjectCountText.Text = $"{objectCount} object(s)";
         if (_currentScene is not null)
@@ -1052,7 +1159,6 @@ public partial class MainWindow : Window
                 Child = CreateSceneMarkerContent(entity)
             };
 
-            marker.PointerPressed += OnSceneMarkerPointerPressed;
             Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + transform.PositionX - markerWidth / 2);
             Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + transform.PositionY - markerHeight / 2);
             SceneCanvas.Children.Add(marker);
