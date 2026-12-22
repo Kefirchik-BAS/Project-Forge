@@ -137,6 +137,11 @@ forge::core::Result<void> World::destroy_entity(const Entity entity) {
             {forge::core::ErrorCode::NotFound, "ecs.world",
              "The entity handle is stale or no longer alive."});
     }
+    if (command_buffer_.contains_entity(entity)) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "An entity with pending structural commands cannot be destroyed immediately."});
+    }
 
     bool reusable_index_reserved = false;
     if (slot->generation != UINT32_MAX) {
@@ -148,13 +153,6 @@ forge::core::Result<void> World::destroy_entity(const Entity entity) {
                 {forge::core::ErrorCode::OutOfMemory, "ecs.world",
                  "Entity destruction could not reserve its reusable index."});
         }
-    }
-
-    if (command_buffer_.contains_entity(entity)) {
-        if (reusable_index_reserved) free_indices_.pop_back();
-        return forge::core::Result<void>::failure(
-            {forge::core::ErrorCode::InvalidState, "ecs.world",
-             "An entity with pending structural commands cannot be destroyed immediately."});
     }
 
     if (component_storage_.contains(entity)) {
