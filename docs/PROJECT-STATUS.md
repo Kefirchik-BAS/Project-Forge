@@ -1,7 +1,7 @@
 # Project Forge — Project Status
 
 **Версия статуса:** 1.0  
-**Последнее обновление:** 21 декабря 2026  
+**Последнее обновление:** 22 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M2 — Native Core and Platform implementation  
 **Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M1 build infrastructure and offline validation passed Windows CI run #274; in M2 the first Native Core/Platform slice is implemented (typed Result/Error, UUID, bounded logger, lifecycle, initial heap allocator, typed EventBus and monotonic clock). ECS, renderer, Editor и gameplay пока не реализованы.
@@ -19,8 +19,8 @@
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
 | Build/dependencies | M1 CI verified | Windows x64 build, validation, artifact manifest/hash checks and CI are passing; owner Windows 11 clean-build check and runtime dependency admission remain pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | M1 + M2 CI | Windows CI run #274 passed M1: 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, native/managed smoke and build-manifest hash verification. M2 merged-branch CI run #291 passed 3/3 CTest targets (native smoke, Core unit including HeapAllocator and concurrent EventBus FIFO regression, Platform clock), with 12 schemas, 102 refs, 163 fixtures, 11 validator unit tests, managed smoke and artifact hash verification; broader engine tests remain future tasks |
-| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, initial aligned HeapAllocator with tag accounting, typed sync/async EventBus with concurrent-drain ordering and typed allocation failures, and Platform monotonic clock are implemented and tested; no ECS, renderer, Engine Host, Editor or game features are claimed |
+| Testing strategy | M1 + M2 CI | Windows CI run #274 passed M1: 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, native/managed smoke and build-manifest hash verification. M2 merged-branch CI run #314 passed 3/3 CTest targets (native smoke, Core unit including HeapAllocator, EventBus FIFO regression and JobSystem, Platform clock), with 12 schemas, 102 refs, 163 fixtures, 11 validator unit tests, managed smoke and artifact hash verification; broader engine tests remain future tasks |
+| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, initial aligned HeapAllocator with tag accounting, typed sync/async EventBus with concurrent-drain ordering and typed allocation failures, bounded priority-aware JobSystem, and Platform monotonic clock are implemented and tested; no ECS, renderer, Engine Host, Editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -48,9 +48,9 @@
 
 **Текущий workstream: M2 — Native Core and Platform foundation.**
 
-TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both received on 21 December 2026. M1 build infrastructure and validation are CI-verified (PR run #269 and subsequent PR run #274); the local Windows 11 clean-build check remains an owner-machine gate. M2 first slice is implemented on branch `implementation/m2-core-platform`; Windows CI run #291 passed the merged M1/M2 build and all three CTest targets; runs #280 and #258 verified earlier integration stages. The current focus is expanding Core services and Platform contracts in small, testable increments.
+TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both received on 21 December 2026. M1 build infrastructure and validation are CI-verified (PR run #269 and subsequent PR run #274); the local Windows 11 clean-build check remains an owner-machine gate. M2 first slice is implemented on branch `implementation/m2-core-platform`; Windows CI run #314 passed the merged M1/M2 build and all three CTest targets; runs #313, #291 and #280 verified earlier integration stages. The current focus is expanding Core services and Platform contracts in small, testable increments.
 
-DOC-03 cross-document consistency and DOC-02 module governance baselines are complete. The project remains far from a playable engine: Job System, full allocator suite/pools/arenas, transaction journal, filesystem/window/process services, ECS, renderer, physics, Engine Host, Editor and gameplay systems are still future work.
+DOC-03 cross-document consistency and DOC-02 module governance baselines are complete. The project remains far from a playable engine: full allocator suite/pools/arenas, transaction journal, filesystem/window/process services, ECS, renderer, physics, Engine Host, Editor and gameplay systems are still future work.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
