@@ -79,6 +79,7 @@ public:
     struct Config {
         std::size_t worker_count{0};
         std::size_t max_pending_jobs{1024};
+        std::size_t max_completed_jobs{4096};
     };
 
     /// Represents one job body; cancellation should be checked at safe interruption points.
