@@ -70,3 +70,6 @@
 ## Репозиторий
 
 https://github.com/Kefirchik-BAS/Project-Forge
+
+
+**Current M2 work:** Native Core now has an initial journaled command/transaction manager with bounded serialized command and rollback payloads, flush-before-advance semantics and reverse-order rollback. This slice is awaiting Windows CI; durable file-backed journal/recovery remains the next step.
