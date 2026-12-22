@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <string>
 #include <iostream>
 #include <thread>
 #include <vector>
