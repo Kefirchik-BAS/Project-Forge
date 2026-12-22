@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <string_view>
 #include <typeindex>
@@ -163,26 +164,39 @@ public:
         }, "Every event type must specialize EventTraits with type_name and version.");
 
         const std::string_view event_name = EventTraits<TEvent>::type_name;
-        if (!callback || event_name.empty() || EventTraits<TEvent>::version == 0) {
+        if (!callback || event_name.empty() || event_name.size() > 128 || EventTraits<TEvent>::version == 0) {
             return Result<Subscription>::failure(
                 Error{ErrorCode::InvalidArgument, "core.events",
                       "Event subscription requires a callback, stable type name and non-zero version."});
         }
 
         const std::type_index event_type(typeid(TEvent));
-        std::lock_guard<std::mutex> lock(state_->mutex);
-        const std::uint64_t id = state_->next_subscription_id++;
-        state_->subscribers[event_type].push_back(Subscriber{
-            id,
-            std::string(event_name),
-            EventTraits<TEvent>::version,
-            critical,
-            [handler = std::move(callback)](const void* event) {
-                handler(*static_cast<const TEvent*>(event));
+        try {
+            std::lock_guard<std::mutex> lock(state_->mutex);
+            if (state_->next_subscription_id == 0) {
+                return Result<Subscription>::failure(
+                    Error{ErrorCode::ResourceExhausted, "core.events",
+                          "The EventBus subscription identifier space is exhausted."});
             }
-        });
 
-        return Result<Subscription>::success(Subscription(state_, event_type, id));
+            const std::uint64_t id = state_->next_subscription_id;
+            state_->subscribers[event_type].push_back(Subscriber{
+                id,
+                std::string(event_name),
+                EventTraits<TEvent>::version,
+                critical,
+                [handler = std::move(callback)](const void* event) {
+                    handler(*static_cast<const TEvent*>(event));
+                }
+            });
+            ++state_->next_subscription_id;
+
+            return Result<Subscription>::success(Subscription(state_, event_type, id));
+        } catch (const std::bad_alloc&) {
+            return Result<Subscription>::failure(
+                Error{ErrorCode::OutOfMemory, "core.events",
+                      "EventBus could not allocate subscription storage."});
+        }
     }
 
     /// Dispatches an event synchronously; handlers are serialized and reentrant dispatch is rejected.
@@ -205,16 +219,22 @@ public:
                       "The bounded asynchronous event queue is full."});
         }
 
-        state_->async_queue.emplace_back(
-            [weak_state, event = std::move(event)]() mutable -> Result<void> {
-                const auto state = weak_state.lock();
-                if (!state) {
-                    return Result<void>::failure(
-                        Error{ErrorCode::InvalidState, "core.events",
-                              "The EventBus was destroyed before the queued event was dispatched."});
-                }
-                return dispatch_event<TEvent>(state, event);
-            });
+        try {
+            state_->async_queue.emplace_back(
+                [weak_state, event = std::move(event)]() mutable -> Result<void> {
+                    const auto state = weak_state.lock();
+                    if (!state) {
+                        return Result<void>::failure(
+                            Error{ErrorCode::InvalidState, "core.events",
+                                  "The EventBus was destroyed before the queued event was dispatched."});
+                    }
+                    return dispatch_event<TEvent>(state, event);
+                });
+        } catch (const std::bad_alloc&) {
+            return Result<void>::failure(
+                Error{ErrorCode::OutOfMemory, "core.events",
+                      "EventBus could not allocate deferred event storage."});
+        }
         return Result<void>::success();
     }
 
@@ -327,13 +347,17 @@ private:
         DispatchScope dispatch_scope(state.get());
 
         std::vector<Subscriber> subscribers;
-        {
+        try {
             std::lock_guard<std::mutex> lock(state->mutex);
             const auto found = state->subscribers.find(std::type_index(typeid(TEvent)));
             if (found == state->subscribers.end()) {
                 return Result<void>::success();
             }
             subscribers = found->second;
+        } catch (const std::bad_alloc&) {
+            return Result<void>::failure(
+                Error{ErrorCode::OutOfMemory, "core.events",
+                      "EventBus could not allocate a subscriber dispatch snapshot."});
         }
 
         bool has_critical_failure = false;
