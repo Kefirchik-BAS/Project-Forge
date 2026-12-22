@@ -46,6 +46,12 @@ public:
     /// Releases every entity row and internal archetype without invalidating the component registry.
     void clear() noexcept;
 
+    /// Creates a deep copy of all live rows while preserving source storage if any copy fails.
+    [[nodiscard]] forge::core::Result<std::unique_ptr<ArchetypeStorage>> clone() const;
+
+    /// Swaps complete storage snapshots without throwing.
+    void swap(ArchetypeStorage& other) noexcept;
+
     /// Returns whether an entity currently has a row in this storage.
     [[nodiscard]] bool contains(Entity entity) const noexcept;
 
