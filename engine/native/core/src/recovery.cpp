@@ -176,14 +176,31 @@ Result<std::vector<RecoveryTransaction>> build_recovery_plan(
                 working.requires_inspection = true;
             }
             RecoveryCommand* command = find_command();
-            if (command == nullptr || command->rollback_recorded ||
-                command->command_type != entry.command_type ||
-                command->schema_version != entry.command_schema_version) {
-                return Result<std::vector<RecoveryTransaction>>::failure(
-                    invalid_history("Rollback record does not match one unique prepared command."));
+            if (command == nullptr) {
+                // A prepare record may be absent when its append failed atomically or rollback-data
+                // serialization failed after in-memory preparation. Such history is never auto-replayed.
+                RecoveryCommand unjournaled_command{};
+                unjournaled_command.command_id = entry.command_id;
+                unjournaled_command.command_type = entry.command_type;
+                unjournaled_command.schema_version = entry.command_schema_version;
+                unjournaled_command.rollback_recorded = true;
+                unjournaled_command.rollback_failed =
+                    entry.event == JournalEvent::CommandRollbackFailed;
+                working.command_indices.emplace(
+                    command_key(entry.command_id), working.result.commands.size());
+                working.result.commands.push_back(std::move(unjournaled_command));
+                working.requires_inspection = true;
+                command = &working.result.commands.back();
+            } else {
+                if (command->rollback_recorded ||
+                    command->command_type != entry.command_type ||
+                    command->schema_version != entry.command_schema_version) {
+                    return Result<std::vector<RecoveryTransaction>>::failure(
+                        invalid_history("Rollback record does not match one unique prepared command."));
+                }
+                command->rollback_recorded = true;
+                command->rollback_failed = entry.event == JournalEvent::CommandRollbackFailed;
             }
-            command->rollback_recorded = true;
-            command->rollback_failed = entry.event == JournalEvent::CommandRollbackFailed;
             if (command->rollback_failed) {
                 working.requires_inspection = true;
                 working.result.failure_code = entry.error_code;
