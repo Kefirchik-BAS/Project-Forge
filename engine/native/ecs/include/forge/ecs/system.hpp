@@ -64,6 +64,17 @@ public:
         std::vector<const ComponentDescriptor*> target_descriptors,
         const std::vector<ComponentInput>& added_components = {});
 
+    /// Queues creation of an entity with a generated UUID and declared writable initial components.
+    [[nodiscard]] forge::core::Result<Entity> queue_create_entity(
+        std::vector<const ComponentDescriptor*> initial_descriptors,
+        const std::vector<ComponentInput>& initial_components = {});
+
+    /// Queues creation with a caller-supplied stable UUID and declared writable initial components.
+    [[nodiscard]] forge::core::Result<Entity> queue_create_entity(
+        forge::core::Uuid entity_uuid,
+        std::vector<const ComponentDescriptor*> initial_descriptors,
+        const std::vector<ComponentInput>& initial_components = {});
+
     /// Queues entity destruction when this system declared structural mutation permission.
     [[nodiscard]] forge::core::Result<void> queue_destroy_entity(Entity entity);
 
