@@ -417,7 +417,7 @@ PlatformResult<std::unique_ptr<SandboxedFileSystem>> SandboxedFileSystem::open(
 
     const HANDLE root = CreateFileW(
         canonical_root.c_str(),
-        FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE,
+        FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | SYNCHRONIZE,
         kShareAll,
         nullptr,
         OPEN_EXISTING,
