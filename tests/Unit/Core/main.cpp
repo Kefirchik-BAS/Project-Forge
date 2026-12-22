@@ -553,6 +553,83 @@ void test_arena_allocator(TestContext& context) {
 }
 
 
+
+/// Verifies frame-boundary lifetime, state transitions and reuse of the backing arena.
+void test_frame_allocator(TestContext& context) {
+    auto created = forge::core::FrameAllocator::create(256, 64);
+    context.expect(created.has_value(), "FrameAllocator creates its fixed-capacity backing arena.");
+    if (!created) {
+        return;
+    }
+
+    auto& frames = *created.value();
+    context.expect(frames.capacity() == 256 && frames.frame_index() == 0 && !frames.is_frame_open(),
+                   "FrameAllocator starts closed with frame index zero and the configured capacity.");
+
+    const auto before_begin = frames.allocate(16, 16, forge::core::MemoryTag::Temporary);
+    context.expect(!before_begin.has_value() &&
+                   before_begin.error().code == forge::core::ErrorCode::InvalidState,
+                   "FrameAllocator rejects allocation before the first frame begins.");
+
+    context.expect(frames.end_frame().error().code == forge::core::ErrorCode::InvalidState,
+                   "FrameAllocator rejects ending a frame that was never opened.");
+    context.expect(frames.begin_frame().has_value(),
+                   "FrameAllocator opens its first frame.");
+    context.expect(frames.is_frame_open() && frames.frame_index() == 1,
+                   "FrameAllocator records the first open frame.");
+
+    auto first = frames.allocate(37, 32, forge::core::MemoryTag::Temporary);
+    context.expect(first.has_value(), "FrameAllocator accepts allocations during an open frame.");
+    if (first) {
+        context.expect(reinterpret_cast<std::uintptr_t>(first.value()) % 32 == 0,
+                       "FrameAllocator preserves the requested alignment.");
+    }
+    const auto first_used = frames.used();
+    context.expect(first_used >= 37, "FrameAllocator reports cursor usage including alignment padding.");
+
+    context.expect(!frames.begin_frame().has_value(),
+                   "FrameAllocator rejects nested begin_frame calls.");
+    context.expect(frames.end_frame().has_value(),
+                   "FrameAllocator closes the active frame.");
+    context.expect(!frames.is_frame_open(),
+                   "FrameAllocator reports the closed frame state.");
+
+    const auto after_end = frames.allocate(8, 8, forge::core::MemoryTag::Core);
+    context.expect(!after_end.has_value() &&
+                   after_end.error().code == forge::core::ErrorCode::InvalidState,
+                   "FrameAllocator rejects allocations after end_frame.");
+
+    if (first) {
+        const auto individual_release = frames.deallocate(first.value());
+        context.expect(!individual_release.has_value() &&
+                       individual_release.error().code == forge::core::ErrorCode::Unsupported,
+                       "FrameAllocator rejects individual deallocation.");
+    }
+
+    context.expect(frames.begin_frame().has_value(),
+                   "FrameAllocator opens the next frame after the previous frame closes.");
+    context.expect(frames.frame_index() == 2 && frames.used() == 0,
+                   "Beginning a new frame reclaims the previous frame's arena cursor.");
+    auto second = frames.allocate(37, 32, forge::core::MemoryTag::Core);
+    context.expect(second.has_value(),
+                   "FrameAllocator can allocate from the reset arena in the next frame.");
+    if (first && second) {
+        context.expect(first.value() == second.value(),
+                       "The next frame reuses the same arena address after invalidating the previous frame pointer.");
+    }
+
+    const auto second_frame_stats = frames.stats();
+    context.expect(second_frame_stats.active_bytes == 37 &&
+                   second_frame_stats.allocation_count == 2 &&
+                   second_frame_stats.peak_bytes == 37,
+                   "FrameAllocator preserves lifetime counters while reporting current-frame active bytes.");
+
+    context.expect(frames.end_frame().has_value(),
+                   "FrameAllocator closes the second frame.");
+    context.expect(!frames.end_frame().has_value(),
+                   "FrameAllocator rejects a second end_frame without a matching begin_frame.");
+}
+
 /// Verifies fixed-size pool ownership, slot reuse, alignment and bounded accounting.
 void test_pool_allocator(TestContext& context) {
     auto invalid_block_size = forge::core::PoolAllocator::create(0, 3, 64);
@@ -1028,6 +1105,7 @@ int run_core_tests() {
     test_memory_allocator(context);
     test_arena_allocator(context);
     test_pool_allocator(context);
+    test_frame_allocator(context);
     test_logger(context);
 
     if (context.failures() != 0) {
