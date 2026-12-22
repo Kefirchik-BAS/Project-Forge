@@ -1,0 +1,272 @@
+#include <forge/core/transaction.hpp>
+
+#include <exception>
+#include <utility>
+
+namespace forge::core {
+namespace {
+
+/// Builds a stable error for malformed command batches and journal metadata.
+[[nodiscard]] Error transaction_error(
+    const ErrorCode code,
+    const std::string_view message) {
+    return Error{code, "core.transaction", std::string(message)};
+}
+
+/// Converts an unexpected command exception into a typed transaction failure.
+[[nodiscard]] Error command_exception(const std::string_view phase) {
+    return Error{
+        ErrorCode::InternalError,
+        "core.transaction",
+        std::string("Command threw an exception during ") + std::string(phase) + "."};
+}
+
+} // namespace
+
+TransactionManager::TransactionManager(
+    ITransactionJournal& journal,
+    const std::size_t maximum_commands) noexcept
+    : journal_(journal),
+      maximum_commands_(maximum_commands == 0 ? 1 : maximum_commands) {}
+
+Result<void> TransactionManager::persist(JournalEntry entry, std::uint64_t& sequence) {
+    entry.sequence = sequence;
+    const auto appended = journal_.append(entry);
+    if (!appended) {
+        return Result<void>::failure(appended.error());
+    }
+
+    const auto flushed = journal_.flush();
+    if (!flushed) {
+        return Result<void>::failure(flushed.error());
+    }
+
+    ++sequence;
+    return Result<void>::success();
+}
+
+Result<void> TransactionManager::rollback(
+    const Uuid& transaction_id,
+    const std::vector<ICommand*>& commands,
+    const std::vector<Uuid>& command_ids,
+    const std::size_t prepared_count,
+    std::uint64_t& sequence,
+    const Error& cause) {
+    Error first_rollback_error{};
+    bool rollback_failed = false;
+
+    JournalEntry rolling_back{};
+    rolling_back.transaction_id = transaction_id;
+    rolling_back.event = JournalEvent::TransactionRollingBack;
+    rolling_back.diagnostic_id = Uuid::generate_v7();
+    rolling_back.error_code = cause.code;
+    const auto begin_record = persist(rolling_back, sequence);
+    if (!begin_record) {
+        first_rollback_error = begin_record.error();
+        rollback_failed = true;
+    }
+
+    for (std::size_t index = prepared_count; index > 0; --index) {
+        const std::size_t command_index = index - 1;
+        Result<void> rolled_back = Result<void>::success();
+        try {
+            rolled_back = commands[command_index]->rollback();
+        } catch (...) {
+            rolled_back = Result<void>::failure(command_exception("rollback"));
+        }
+
+        JournalEntry entry{};
+        entry.transaction_id = transaction_id;
+        entry.command_id = command_ids[command_index];
+        entry.command_type = std::string(commands[command_index]->command_type());
+        entry.command_schema_version = commands[command_index]->schema_version();
+        entry.event = rolled_back
+            ? JournalEvent::CommandRolledBack
+            : JournalEvent::CommandRollbackFailed;
+        entry.diagnostic_id = Uuid::generate_v7();
+        entry.error_code = rolled_back ? cause.code : rolled_back.error().code;
+        const auto persisted = persist(std::move(entry), sequence);
+
+        if (!rolled_back || !persisted) {
+            if (!rollback_failed) {
+                first_rollback_error = !rolled_back ? rolled_back.error() : persisted.error();
+            }
+            rollback_failed = true;
+        }
+    }
+
+    JournalEntry finished{};
+    finished.transaction_id = transaction_id;
+    finished.event = rollback_failed
+        ? JournalEvent::TransactionRollbackFailed
+        : JournalEvent::TransactionRolledBack;
+    finished.diagnostic_id = Uuid::generate_v7();
+    finished.error_code = rollback_failed ? first_rollback_error.code : cause.code;
+    const auto finish_record = persist(std::move(finished), sequence);
+    if (!finish_record && !rollback_failed) {
+        first_rollback_error = finish_record.error();
+        rollback_failed = true;
+    }
+
+    if (rollback_failed) {
+        return Result<void>::failure(Error{
+            ErrorCode::InternalError,
+            "core.transaction.rollback",
+            std::string("Transaction failed: ") + cause.message +
+                "; rollback or rollback journaling also failed: " + first_rollback_error.message});
+    }
+
+    return Result<void>::success();
+}
+
+Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
+    {
+        std::lock_guard lock(state_mutex_);
+        if (active_) {
+            return Result<Uuid>::failure(
+                transaction_error(ErrorCode::InvalidState, "A transaction is already active."));
+        }
+        active_ = true;
+    }
+
+    struct ActiveReset {
+        TransactionManager& owner;
+        ~ActiveReset() {
+            std::lock_guard lock(owner.state_mutex_);
+            owner.active_ = false;
+        }
+    } active_reset{*this};
+
+    if (commands.empty()) {
+        return Result<Uuid>::failure(
+            transaction_error(ErrorCode::InvalidArgument, "A transaction must contain at least one command."));
+    }
+    if (commands.size() > maximum_commands_) {
+        return Result<Uuid>::failure(
+            transaction_error(ErrorCode::ResourceExhausted, "The transaction exceeds its command limit."));
+    }
+
+    std::vector<Uuid> command_ids;
+    command_ids.reserve(commands.size());
+
+    for (const ICommand* command : commands) {
+        if (command == nullptr) {
+            return Result<Uuid>::failure(
+                transaction_error(ErrorCode::InvalidArgument, "A transaction contains a null command."));
+        }
+        const std::string_view type = command->command_type();
+        if (type.empty() || type.size() > 128 || command->schema_version() == 0) {
+            return Result<Uuid>::failure(
+                transaction_error(ErrorCode::InvalidArgument, "Command type or schema version is invalid."));
+        }
+        const auto validation = command->validate();
+        if (!validation) {
+            return Result<Uuid>::failure(validation.error());
+        }
+        command_ids.push_back(Uuid::generate_v7());
+    }
+
+    const Uuid transaction_id = Uuid::generate_v7();
+    std::uint64_t sequence = 1;
+
+    JournalEntry started{};
+    started.transaction_id = transaction_id;
+    started.event = JournalEvent::TransactionStarted;
+    started.diagnostic_id = Uuid::generate_v7();
+    const auto start_record = persist(std::move(started), sequence);
+    if (!start_record) {
+        return Result<Uuid>::failure(start_record.error());
+    }
+
+    std::size_t prepared_count = 0;
+    for (std::size_t index = 0; index < commands.size(); ++index) {
+        Result<void> prepared = Result<void>::success();
+        try {
+            prepared = commands[index]->prepare();
+        } catch (...) {
+            prepared = Result<void>::failure(command_exception("prepare"));
+        }
+
+        if (!prepared) {
+            const auto rollback_result = rollback(
+                transaction_id, commands, command_ids, prepared_count, sequence, prepared.error());
+            return Result<Uuid>::failure(
+                rollback_result ? prepared.error() : rollback_result.error());
+        }
+
+        ++prepared_count;
+        JournalEntry entry{};
+        entry.transaction_id = transaction_id;
+        entry.command_id = command_ids[index];
+        entry.command_type = std::string(commands[index]->command_type());
+        entry.command_schema_version = commands[index]->schema_version();
+        entry.event = JournalEvent::CommandPrepared;
+        entry.diagnostic_id = Uuid::generate_v7();
+        const auto prepared_record = persist(std::move(entry), sequence);
+        if (!prepared_record) {
+            const auto rollback_result = rollback(
+                transaction_id, commands, command_ids, prepared_count, sequence, prepared_record.error());
+            return Result<Uuid>::failure(rollback_result ? prepared_record.error() : rollback_result.error());
+        }
+    }
+
+    JournalEntry all_prepared{};
+    all_prepared.transaction_id = transaction_id;
+    all_prepared.event = JournalEvent::TransactionPrepared;
+    all_prepared.diagnostic_id = Uuid::generate_v7();
+    const auto prepared_record = persist(std::move(all_prepared), sequence);
+    if (!prepared_record) {
+        const auto rollback_result = rollback(
+            transaction_id, commands, command_ids, prepared_count, sequence, prepared_record.error());
+        return Result<Uuid>::failure(rollback_result ? prepared_record.error() : rollback_result.error());
+    }
+
+    for (std::size_t index = 0; index < commands.size(); ++index) {
+        Result<void> applied = Result<void>::success();
+        try {
+            applied = commands[index]->execute();
+        } catch (...) {
+            applied = Result<void>::failure(command_exception("execute"));
+        }
+
+        if (!applied) {
+            const auto rollback_result = rollback(
+                transaction_id, commands, command_ids, prepared_count, sequence, applied.error());
+            return Result<Uuid>::failure(rollback_result ? applied.error() : rollback_result.error());
+        }
+
+        JournalEntry entry{};
+        entry.transaction_id = transaction_id;
+        entry.command_id = command_ids[index];
+        entry.command_type = std::string(commands[index]->command_type());
+        entry.command_schema_version = commands[index]->schema_version();
+        entry.event = JournalEvent::CommandApplied;
+        entry.diagnostic_id = Uuid::generate_v7();
+        const auto applied_record = persist(std::move(entry), sequence);
+        if (!applied_record) {
+            const auto rollback_result = rollback(
+                transaction_id, commands, command_ids, prepared_count, sequence, applied_record.error());
+            return Result<Uuid>::failure(rollback_result ? applied_record.error() : rollback_result.error());
+        }
+    }
+
+    JournalEntry committed{};
+    committed.transaction_id = transaction_id;
+    committed.event = JournalEvent::TransactionCommitted;
+    committed.diagnostic_id = Uuid::generate_v7();
+    const auto commit_record = persist(std::move(committed), sequence);
+    if (!commit_record) {
+        const auto rollback_result = rollback(
+            transaction_id, commands, command_ids, prepared_count, sequence, commit_record.error());
+        return Result<Uuid>::failure(rollback_result ? commit_record.error() : rollback_result.error());
+    }
+
+    return Result<Uuid>::success(transaction_id);
+}
+
+bool TransactionManager::is_active() const {
+    std::lock_guard lock(state_mutex_);
+    return active_;
+}
+
+} // namespace forge::core
