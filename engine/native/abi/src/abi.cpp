@@ -622,7 +622,8 @@ extern "C" ForgeResult FORGE_CALL Forge_UpdateWorld(
     if (!report) return return_ecs_error(report.error());
 
     out_result->steps_executed = report.value().fixed_steps_executed;
-    out_result->backlog_clamped = report.value().dropped_time_seconds > 0.0 ? 1U : 0U;
+    out_result->backlog_clamped = static_cast<std::uint8_t>(
+        report.value().dropped_time_seconds > 0.0 ? 1U : 0U);
     out_result->interpolation_alpha = report.value().interpolation_alpha;
     return FORGE_OK;
 }

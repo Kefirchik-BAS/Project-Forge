@@ -160,6 +160,7 @@ public partial class MainWindow : Window
         ProjectWorkspace.IsVisible = false;
         ProjectNameText.Text = "No project open";
         ProjectPathText.Text = "Create a project or open an existing one.";
+        RunPreviewButton.IsEnabled = false;
         ProjectFilesList.ItemsSource = Array.Empty<string>();
         RefreshHierarchy();
         SetStatus("Project closed.");
