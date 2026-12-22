@@ -578,3 +578,14 @@
 - Added tests for duplicate UUID reservations, incomplete initial values, failed commit/retry, componentless creation, command clearing, slot-generation reuse, stop invalidation and system callback rollback.
 - Hardened staged structural application so allocation/copy exceptions are returned as errors without exposing partial live state.
 - Windows 2022 and Ubuntu 24.04 CI #879 passed CTest 19/19 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
+
+
+### 2026-12-22 — M3 ECS-04 cooperative cancellation and scheduler diagnostics
+
+- Added shared atomic cancellation sources/tokens that can be signaled by a host while a system callback is running.
+- Added callback-scoped cancellation polling through `SystemContext::is_cancelled()`, plus scheduler checks before and after each callback.
+- Cancelled callbacks roll back only their own structural commands and remain enabled; ordinary callback failures still quarantine the failing system.
+- Added bounded scheduler diagnostics for phases executed, callbacks invoked/failed/cancelled, systems quarantined, structural commands committed and last/total phase duration.
+- Added frame-level cancellation reporting; a cancelled system does not prevent healthy later phases from running.
+- Added tests for pre-callback cancellation, in-callback cancellation, rollback, reset/reuse, diagnostics counters and frame continuation.
+- Windows 2022 and Ubuntu 24.04 CI #890 passed CTest 19/19 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
