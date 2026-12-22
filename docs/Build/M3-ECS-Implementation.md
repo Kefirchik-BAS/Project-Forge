@@ -1,6 +1,6 @@
 # M3 ECS Implementation Plan
 
-**Status:** ECS-01 implemented; ECS-02 component operations, fixed-capacity chunks, canonical archetypes and chunk growth implemented; storage-level migration next  
+**Status:** ECS-01 implemented; ECS-02 component operations, fixed-capacity chunks, canonical archetypes and chunk growth implemented; entity-indexed storage and atomic migration implemented; ECS-03 next  
 **Base:** implementation/m2-core-platform  
 **Architecture source:** docs/Modules/ECS-Specification.md and ADR-0011
 
