@@ -161,6 +161,12 @@ void test_component_chunk(TestContext& context) {
                    "Chunk component types register before storage allocation.");
     if (!position || !velocity) return;
 
+    auto duplicate_signature = forge::ecs::ComponentChunk::create(
+        {position.value(), position.value()}, 2);
+    context.expect(!duplicate_signature &&
+                       duplicate_signature.error().code == forge::core::ErrorCode::AlreadyExists,
+                   "A chunk rejects duplicate component IDs in its signature.");
+
     auto created = forge::ecs::ComponentChunk::create(
         {position.value(), velocity.value()}, 2);
     context.expect(created.has_value(), "A chunk allocates aligned columns for its archetype signature.");
@@ -175,6 +181,10 @@ void test_component_chunk(TestContext& context) {
     const forge::ecs::Entity second_entity{{forge::core::Uuid::generate_v7()}, 1, 1};
 
     const auto first_row = chunk.append(first_entity, {&first_position, &first_velocity});
+    const auto duplicate_entity = chunk.append(first_entity, {&first_position, &first_velocity});
+    context.expect(!duplicate_entity &&
+                       duplicate_entity.error().code == forge::core::ErrorCode::AlreadyExists,
+                   "A chunk rejects duplicate entity handles.");
     const auto second_row = chunk.append(second_entity, {&second_position, &second_velocity});
     context.expect(first_row.has_value() && second_row.has_value() && chunk.size() == 2,
                    "Chunk appends dense entity rows up to its fixed capacity.");
