@@ -254,7 +254,7 @@ void test_inspection_preflight(TestContext& context) {
 }
 
 /// Verifies missing recovery factories produce durable failure markers and never claim successful rollback.
-void test_missing_factory_is_inspection_required(TestContext& context) {
+void test_missing_factory_can_be_registered_and_retried(TestContext& context) {
     const auto transaction_id = forge::core::Uuid::generate_v7();
     const auto command_id = forge::core::Uuid::generate_v7();
     MemoryJournal journal;
@@ -266,17 +266,26 @@ void test_missing_factory_is_inspection_required(TestContext& context) {
         transaction_id, 3, forge::core::JournalEvent::TransactionPrepared));
 
     forge::core::RecoveryCommandRegistry registry;
-    const auto result = forge::core::RecoveryExecutor::recover(journal, registry);
-    context.expect(!result.has_value() && result.error().code == forge::core::ErrorCode::Unsupported,
-                   "A missing command factory reports an unsupported recovery operation.");
+    auto order = std::make_shared<std::vector<std::uint8_t>>();
+    const auto unavailable = forge::core::RecoveryExecutor::recover(journal, registry);
+    context.expect(!unavailable.has_value() && unavailable.error().code == forge::core::ErrorCode::Unsupported,
+                   "A missing recovery factory is reported before any rollback side effect.");
+    context.expect(journal.entries().size() == 3 && order->empty(),
+                   "A missing factory leaves the journal untouched and the command unexecuted.");
+
+    const auto plan_before_retry = forge::core::build_recovery_plan(journal.entries());
+    context.expect(plan_before_retry.has_value() &&
+                       plan_before_retry.value()[0].disposition == forge::core::RecoveryDisposition::RequiresRollback,
+                   "A missing factory leaves the transaction eligible for a later recovery attempt.");
+
+    const auto registered = registry.register_factory(std::make_shared<TestRecoveryFactory>(order));
+    context.expect(registered.has_value(), "The missing factory can be registered before retrying recovery.");
+    const auto retried = forge::core::RecoveryExecutor::recover(journal, registry);
+    context.expect(retried.has_value() && *order == std::vector<std::uint8_t>{10},
+                   "Recovery succeeds after the required factory becomes available.");
     context.expect(journal.entries().size() == 6 &&
-                       journal.entries()[4].event == forge::core::JournalEvent::CommandRollbackFailed &&
-                       journal.entries()[5].event == forge::core::JournalEvent::TransactionRollbackFailed,
-                   "A missing factory is recorded as failed rollback, never as success.");
-    const auto plan = forge::core::build_recovery_plan(journal.entries());
-    context.expect(plan.has_value() && plan.value().size() == 1 &&
-                       plan.value()[0].disposition == forge::core::RecoveryDisposition::RequiresInspection,
-                   "A failed recovery becomes inspection-required in the durable journal.");
+                       journal.entries().back().event == forge::core::JournalEvent::TransactionRolledBack,
+                   "The retried recovery writes a successful terminal rollback marker.");
 }
 
 } // namespace
@@ -287,7 +296,7 @@ int main() {
     test_recover_interrupted_transaction(context);
     test_resume_partial_rollback(context);
     test_inspection_preflight(context);
-    test_missing_factory_is_inspection_required(context);
+    test_missing_factory_can_be_registered_and_retried(context);
 
     if (context.failures() != 0) {
         std::cerr << "Project Forge recovery-executor tests failed: " << context.failures() << '\n';
