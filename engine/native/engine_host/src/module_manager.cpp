@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <functional>
+#include <new>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
