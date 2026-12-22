@@ -291,7 +291,6 @@ Result<void> JobSystem::cancel(JobId id) {
         job.task = {};
         --state_->pending_jobs;
         refresh_waiting_locked(*state_);
-        prune_completed_locked(*state_);
         state_->state_changed.notify_all();
     }
     return Result<void>::success();
@@ -498,7 +497,6 @@ void JobSystem::worker_loop(const std::shared_ptr<State>& state) {
                 job.task = {};
                 --state->pending_jobs;
                 refresh_waiting_locked(*state);
-                prune_completed_locked(*state);
                 state->state_changed.notify_all();
                 continue;
             }
@@ -547,7 +545,6 @@ void JobSystem::worker_loop(const std::shared_ptr<State>& state) {
                 }
                 --state->pending_jobs;
                 refresh_waiting_locked(*state);
-                prune_completed_locked(*state);
             }
             state->state_changed.notify_all();
         }
