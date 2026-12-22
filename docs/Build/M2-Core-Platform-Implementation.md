@@ -429,3 +429,9 @@ The first M2 slice implements and tests:
 - Integrated ModuleManager into EngineHost: journal recovery completes first, then supplied module instances are registered and started. EngineHost is returned only after module startup succeeds; its manager shuts modules down when the host is destroyed.
 - Windows CI run #669 passed native C++20/MSVC build, CTest 16/16, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-669.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51115446786/artifacts/17570547795), artifact ID `17570547795`, ZIP SHA-256 `d5baa0ce378fbc529f3745574ae1c73278e77e816264c485c9b04d98179e3ece`.
+
+### ABI layout test include correction — Windows CI #686
+
+- Corrected the ABI layout test to include `forge/abi/abi_mapping.hpp` from the ABI module's public include root. The test had referenced a stale Core-owned path.
+- Windows CI run #686 passed native C++20/MSVC build, CTest 16/16, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, build-manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-686.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51121207634/artifacts/17575205455), artifact ID `17575205455`, ZIP SHA-256 `01cc8ad05d3cfcf8bbb9b99d4349d240e2eb47ad2258c4f2c51addf1f2d6c380`.

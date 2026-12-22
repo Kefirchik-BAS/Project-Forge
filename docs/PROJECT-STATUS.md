@@ -625,3 +625,8 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - EngineHost now performs journal recovery before activating supplied modules and does not return ready until all module startup succeeds.
 - Windows CI run #669 passed CTest 16/16 and the full schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `d5baa0ce378fbc529f3745574ae1c73278e77e816264c485c9b04d98179e3ece`.
 - Dynamic module loading, JSON registry ingestion, IPC endpoints, process supervision and full process lifecycle remain pending.
+
+### 2026-12-22 — ABI layout test include correction
+
+- Corrected the ABI layout test's include to reference the ABI module's public header path.
+- Windows CI run #686 passed CTest 16/16 and the full schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `01cc8ad05d3cfcf8bbb9b99d4349d240e2eb47ad2258c4f2c51addf1f2d6c380`.
