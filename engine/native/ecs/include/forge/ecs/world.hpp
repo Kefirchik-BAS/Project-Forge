@@ -87,6 +87,10 @@ public:
     /// Discards commands appended after a known checkpoint, preserving earlier systems' work.
     [[nodiscard]] forge::core::Result<void> discard_commands_from(std::size_t checkpoint);
 
+    /// Reports whether a live entity contains a registered component type.
+    [[nodiscard]] forge::core::Result<bool> has_component(
+        Entity entity, ComponentTypeId component) const;
+
     /// Returns a typed read-only component pointer valid until the next structural change.
     template <typename TComponent>
     [[nodiscard]] forge::core::Result<const TComponent*> get_component(Entity entity) const {
