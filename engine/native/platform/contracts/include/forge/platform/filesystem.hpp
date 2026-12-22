@@ -44,7 +44,8 @@ public:
     /// Appends all bytes only if the resulting file stays within max_file_bytes, then flushes the durability boundary.
     [[nodiscard]] virtual PlatformResult<void> append_file_durable(
         const ProjectPath& path,
-        std::span<const std::uint8_t> bytes) = 0;
+        std::span<const std::uint8_t> bytes,
+        std::uint64_t max_file_bytes = UINT64_MAX) = 0;
 
     /// Reports whether a project-relative file or directory exists within the authorized root.
     [[nodiscard]] virtual PlatformResult<bool> exists(const ProjectPath& path) const = 0;
