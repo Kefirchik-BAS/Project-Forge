@@ -247,8 +247,12 @@ extern "C" ForgeResult FORGE_CALL Forge_Initialize(
     InitializationGuard initialization_guard;
 
     try {
-        const std::filesystem::path native_root = std::filesystem::u8path(
-            project_root.begin(), project_root.end());
+        std::u8string root_utf8;
+        root_utf8.reserve(project_root.size());
+        for (const unsigned char character : project_root) {
+            root_utf8.push_back(static_cast<char8_t>(character));
+        }
+        const std::filesystem::path native_root(root_utf8);
         auto filesystem = forge::platform::host::SandboxedFileSystem::open(native_root);
         if (!filesystem) {
             set_thread_error(filesystem.error().message);
