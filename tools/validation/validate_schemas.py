@@ -299,14 +299,22 @@ def validate_module_registry(registry_document: dict, root: Path) -> list[dict]:
         else:
             module_index.setdefault(module_id, []).append(module)
 
-        valid_path, path_error = safe_repository_path(specification, root)
-        if not valid_path:
+        if not isinstance(specification, str) or not specification.startswith("docs/") or not specification.endswith(".md"):
             add_diagnostic(
                 diagnostics,
                 "SEM-MOD-004",
                 f"/modules/{index}/specification",
-                path_error,
+                "module specification must reference a Markdown file under docs/",
             )
+        else:
+            valid_path, path_error = safe_repository_path(specification, root)
+            if not valid_path:
+                add_diagnostic(
+                    diagnostics,
+                    "SEM-MOD-004",
+                    f"/modules/{index}/specification",
+                    path_error,
+                )
 
     for module_id, entries in sorted(module_index.items()):
         if len(entries) > 1:
