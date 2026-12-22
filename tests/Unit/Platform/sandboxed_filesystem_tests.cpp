@@ -262,6 +262,8 @@ forge::platform::ProjectPath project_path(TestContext& context, const char* valu
     opened.value().reset();
     std::filesystem::remove_all(root, ec);
     std::filesystem::remove_all(outside, ec);
+#else
+    (void)context;
 #endif
 }
 
