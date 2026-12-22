@@ -234,7 +234,8 @@ forge::core::Result<void> SystemScheduler::add_system(SystemDescriptor descripto
 forge::core::Result<void> SystemScheduler::run_phase(
     World& world, const SystemPhase phase, const double delta_seconds,
     const std::uint64_t fixed_step_index) {
-    if (executing_ || world.state() != WorldState::Running) {
+    if (executing_ || world.scheduler_phase_active_ ||
+        world.state() != WorldState::Running) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::InvalidState, "ecs.scheduler",
              "The scheduler is already executing or the World is not Running."});
@@ -252,6 +253,7 @@ forge::core::Result<void> SystemScheduler::run_phase(
         bool& executing;
         SystemSchedulerDiagnostics& diagnostics;
         std::chrono::steady_clock::time_point started;
+        bool& world_phase_active;
 
         /// Restores the registration guard and records bounded phase timing on every exit.
         ~ExecutionGuard() {
@@ -262,13 +264,16 @@ forge::core::Result<void> SystemScheduler::run_phase(
             const double elapsed = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - started).count();
             diagnostics.last_phase_duration_ms = elapsed;
+        world_phase_active = false;
             if (std::isfinite(diagnostics.total_phase_duration_ms + elapsed)) {
                 diagnostics.total_phase_duration_ms += elapsed;
             } else {
                 diagnostics.total_phase_duration_ms = std::numeric_limits<double>::max();
             }
         }
-    } guard{executing_, diagnostics_, std::chrono::steady_clock::now()};
+    } guard{executing_, diagnostics_, std::chrono::steady_clock::now(),
+             world.scheduler_phase_active_};
+    world.scheduler_phase_active_ = true;
 
     const auto increment = [](std::uint64_t& counter) {
         if (counter != std::numeric_limits<std::uint64_t>::max()) ++counter;
