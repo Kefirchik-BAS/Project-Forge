@@ -130,10 +130,17 @@ Result<void> FileTransactionJournal::initialize() {
         return Result<void>::failure(recovery.error());
     }
     for (const auto& transaction : recovery.value()) {
-        if (transaction.disposition == forge::core::RecoveryDisposition::RequiresRollback ||
-            transaction.disposition == forge::core::RecoveryDisposition::RequiresInspection) {
+        const std::string key = transaction.transaction_id.to_string();
+        if (transaction.disposition == forge::core::RecoveryDisposition::RequiresRollback) {
             recovery_required_ = true;
-            break;
+            recovery_only_transactions_.insert(key);
+            active_transactions_.insert(key);
+        } else if (transaction.disposition == forge::core::RecoveryDisposition::RequiresInspection) {
+            recovery_required_ = true;
+            inspection_transactions_.insert(key);
+        } else if (transaction.disposition == forge::core::RecoveryDisposition::Committed ||
+                   transaction.disposition == forge::core::RecoveryDisposition::RolledBack) {
+            terminal_transactions_.insert(key);
         }
     }
 
@@ -155,12 +162,6 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
             ErrorCode::InvalidState,
             "The journal adapter is poisoned after an uncertain storage failure and must be reopened."));
     }
-    if (recovery_required_) {
-        return Result<void>::failure(journal_error(
-            ErrorCode::InvalidState,
-            "The journal contains an unresolved transaction; startup recovery must complete before new writes."));
-    }
-
     try {
         auto encoded = forge::core::encode_journal_entry(entry);
         if (!encoded) {
@@ -172,6 +173,11 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
         const bool is_new_transaction = previous == last_sequences_.end();
         bool sequence_gap = false;
         if (previous == last_sequences_.end()) {
+            if (recovery_required_) {
+                return Result<void>::failure(journal_error(
+                    ErrorCode::InvalidState,
+                    "New transactions are blocked until all unresolved journal histories are recovered."));
+            }
             if (entry.sequence != 1 || entry.event != JournalEvent::TransactionStarted) {
                 return Result<void>::failure(journal_error(
                     ErrorCode::InvalidState,
@@ -183,6 +189,21 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
                     "A new transaction cannot start while another transaction is unfinished."));
             }
         } else {
+            if (inspection_transactions_.contains(key)) {
+                return Result<void>::failure(journal_error(
+                    ErrorCode::InvalidState,
+                    "This transaction requires manual inspection and cannot be modified automatically."));
+            }
+            if (recovery_only_transactions_.contains(key) &&
+                entry.event != JournalEvent::TransactionRollingBack &&
+                entry.event != JournalEvent::CommandRolledBack &&
+                entry.event != JournalEvent::CommandRollbackFailed &&
+                entry.event != JournalEvent::TransactionRolledBack &&
+                entry.event != JournalEvent::TransactionRollbackFailed) {
+                return Result<void>::failure(journal_error(
+                    ErrorCode::InvalidState,
+                    "An interrupted transaction may only receive recovery rollback records."));
+            }
             if (terminal_transactions_.contains(key) || !active_transactions_.contains(key) ||
                 entry.sequence <= previous->second) {
                 return Result<void>::failure(journal_error(
@@ -211,9 +232,16 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
         if (is_terminal_event(entry.event)) {
             terminal_transactions_.insert(key);
             active_transactions_.erase(key);
+            recovery_only_transactions_.erase(key);
+            if (entry.event == JournalEvent::TransactionRollbackFailed) {
+                inspection_transactions_.insert(key);
+            }
+            recovery_required_ = !recovery_only_transactions_.empty() ||
+                                 !inspection_transactions_.empty();
         }
-        if (sequence_gap || entry.event == JournalEvent::TransactionRollbackFailed) {
+        if (sequence_gap) {
             recovery_required_ = true;
+            inspection_transactions_.insert(key);
         }
         return Result<void>::success();
     } catch (const std::bad_alloc&) {
