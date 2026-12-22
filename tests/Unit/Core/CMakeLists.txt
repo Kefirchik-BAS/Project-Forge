@@ -54,3 +54,12 @@ target_link_libraries(forge_transaction_tests PRIVATE forge_core)
 target_compile_features(forge_transaction_tests PRIVATE cxx_std_20)
 
 add_test(NAME core.transactions COMMAND forge_transaction_tests)
+
+add_executable(forge_journal_codec_tests
+    journal_codec_tests.cpp
+)
+
+target_link_libraries(forge_journal_codec_tests PRIVATE forge_core)
+target_compile_features(forge_journal_codec_tests PRIVATE cxx_std_20)
+
+add_test(NAME core.journal_codec COMMAND forge_journal_codec_tests)
