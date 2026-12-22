@@ -554,3 +554,12 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Platform filesystem write contracts now expose and enforce size bounds for both atomic replacement and durable append; Windows Host and contract tests use matching signatures.
 - Windows CI run #582 passed CTest 12/12, schema/semantic validation (12 schemas, 102 offline refs, 163 fixtures, 11 validator tests), managed .NET 10 smoke test, manifest size/hash verification and artifact upload. Artifact SHA-256: `df3dedaa29f409e1a489245a6b419ce7cef6d7bf2383420412764a451ea6ca63`.
 - Remaining work: durable file-backed transaction journal adapter and startup recovery execution; POSIX filesystem Host; local Windows 11 owner-machine build.
+
+### 2026-12-22 — File-backed transaction journal adapter
+
+- Added `Platform.Host::FileTransactionJournal` over the root-scoped `IFileSystem`; Core continues to depend only on the journal contract and codec.
+- The adapter stages encoded FJNL v1 records and persists them on `flush` using durable append, with a default 64 MiB cap. Existing journals are decoded and validated through the recovery planner; torn tails and invalid histories fail closed.
+- Uncertain append failures poison the adapter instance. Duplicate/decreasing per-transaction sequences and writes after terminal records are rejected. The adapter serializes one instance; exclusive path ownership across instances/processes remains a caller responsibility.
+- Windows CI run #596 passed CTest 13/13, including TransactionManager integration, multiple transactions, reopen/replay, torn-tail rejection, partial-write poisoning, sequence and size-bound tests. Schema/semantic validation (12 schemas, 102 refs, 163 fixtures, 11 validator tests), managed .NET 10 smoke and artifact hash verification also passed.
+- Artifact SHA-256: `17b04fd8aa62ad13acc5ff3fb9111753c4842b446c746d1d3cb8dc086fa3c70e`.
+- Remaining work: recovery command factories and execution/startup orchestration; POSIX filesystem Host; local Windows 11 owner-machine build.
