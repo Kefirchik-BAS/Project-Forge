@@ -1,6 +1,6 @@
 # M3 ECS Implementation Plan
 
-**Status:** ECS-01 implemented; ECS-02 component operations, fixed-capacity chunks, canonical archetypes and chunk growth implemented; entity-indexed storage, atomic migration and World integration implemented; ECS-03 query snapshots implemented; structural command buffer next  
+**Status:** ECS-01 implemented; ECS-02 component operations, fixed-capacity chunks, canonical archetypes and chunk growth implemented; entity-indexed storage, atomic migration and World integration implemented; ECS-03 bounded queries and atomic component/destroy command batches implemented; archetype-indexed queries and entity creation commands next  
 **Base:** implementation/m2-core-platform  
 **Architecture source:** docs/Modules/ECS-Specification.md and ADR-0011
 
@@ -35,8 +35,12 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Add required/optional/excluded component query descriptions with unique, registered term validation.
 - [x] Return bounded snapshots of generation-checked Entity handles; no component pointers are retained by a query.
 - [x] Enforce query term/result limits and reject truncation instead of returning partial snapshots.
-- [ ] Add a world-owned structural command buffer and safe-point commit.
-- [ ] Make structural command batches atomic and reject unbounded command work.
+- [x] Add a World-owned structural command buffer with owned copies of newly supplied component values.
+- [x] Commit component changes and entity destruction at an explicit safe point.
+- [x] Stage batches in a deep storage snapshot; a failed command leaves live storage and entity identity unchanged.
+- [x] Bound command count and per-command component count.
+- [ ] Add entity creation to the command buffer.
+- [ ] Replace the initial World-slot query scan with archetype-indexed query traversal and benchmark it.
 
 ### ECS-04 — Lifecycle, serialization hooks and scheduler baseline
 
