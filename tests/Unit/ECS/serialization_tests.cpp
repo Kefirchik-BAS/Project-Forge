@@ -285,6 +285,27 @@ void test_snapshot_safe_points(TestContext& test) {
     test.expect(!nonempty_restore &&
                     nonempty_restore.error().code == forge::core::ErrorCode::InvalidState,
                 "Snapshot restore rejects a non-empty destination World.");
+
+    bool callback_snapshot_rejected = false;
+    bool callback_restore_rejected = false;
+    forge::ecs::SystemScheduler scheduler;
+    forge::ecs::SystemDescriptor unsafe_serialization;
+    unsafe_serialization.name = "UnsafeSerialization";
+    unsafe_serialization.phase = forge::ecs::SystemPhase::Update;
+    unsafe_serialization.execute = [&](forge::ecs::SystemContext&) {
+        const auto inside_snapshot = world.snapshot();
+        const auto inside_restore = world.restore_snapshot(snapshot.value());
+        callback_snapshot_rejected = !inside_snapshot &&
+            inside_snapshot.error().code == forge::core::ErrorCode::InvalidState;
+        callback_restore_rejected = !inside_restore &&
+            inside_restore.error().code == forge::core::ErrorCode::InvalidState;
+        return forge::core::Result<void>::success();
+    };
+    test.expect(scheduler.add_system(std::move(unsafe_serialization)).has_value(),
+                "A system callback can register for serialization safe-point validation.");
+    const auto phase = scheduler.run_phase(world, forge::ecs::SystemPhase::Update, 0.016);
+    test.expect(phase && callback_snapshot_rejected && callback_restore_rejected,
+                "World snapshot and restore APIs reject calls from inside system callbacks.");
 }
 
 } // namespace
