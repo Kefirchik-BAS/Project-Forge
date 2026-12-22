@@ -15,12 +15,12 @@
 | Module system | Draft baseline | Добавлена единая спецификация модульных границ |
 | Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
 | Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
-| Native ABI / IPC | Draft + schemas + layout tests | C11 header compatibility and Windows x64 C++ ABI layout assertions pass; Forge_GetApiVersion is the first implemented/exported query and passes runtime tests; remaining ABI exports/managed bridge are not implemented; IPC remains contract-only |
+| Native ABI / IPC | Draft + schemas + layout tests | C11 header compatibility and Windows x64 C++ ABI layout assertions pass; Forge_GetApiVersion, Forge_GetLastError and Forge_GetDiagnosticId are implemented and tested; remaining Engine/World exports and managed bridge are not implemented; IPC remains contract-only |
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
 | Build/dependencies | M1 CI verified | Windows x64 build, validation, artifact manifest/hash checks and CI are passing; owner Windows 11 clean-build check and runtime dependency admission remain pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
 | Testing strategy | M1 + M2 CI | Windows CI run #274 passed M1: 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, native/managed smoke and build-manifest hash verification. M2 Windows CI run #411 passed 6/6 CTest targets (native smoke, Core unit including all four allocators/EventBus/JobSystem, C11 ABI header, C++ ABI layout, Forge_GetApiVersion runtime test, Platform clock), with 12 schemas, 102 refs, 163 fixtures, 11 validator unit tests, managed smoke and artifact hash verification; broader engine tests remain future tasks |
-| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, aligned HeapAllocator, fixed-capacity ArenaAllocator and fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, typed sync/async EventBus with concurrent-drain ordering and typed allocation failures, bounded priority-aware JobSystem, and Platform monotonic clock are implemented and tested; C11 ABI header and C++ x64 layout checks pass; Forge_GetApiVersion is implemented and tested, while remaining ABI exports and managed interop are not implemented; no ECS, renderer, Engine Host, Editor or game features are claimed |
+| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, aligned HeapAllocator, fixed-capacity ArenaAllocator and fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, typed sync/async EventBus with concurrent-drain ordering and typed allocation failures, bounded priority-aware JobSystem, and Platform monotonic clock are implemented and tested; FixedStepScheduler implements bounded fixed ticks, hitch clamping, pause/single-step and time scale; C11 ABI header and C++ x64 layout checks pass; Forge_GetApiVersion, Forge_GetLastError and Forge_GetDiagnosticId are implemented and tested, while remaining ABI exports and managed interop are not implemented; no ECS, renderer, Engine Host, Editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -491,3 +491,10 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Added compile-time checks for every Core ErrorCode to ForgeResult mapping.
 - Windows CI run #411 passed CTest 6/6, including ABI version query, C11 header and x64 layout tests; the complete validation/managed/artifact pipeline passed.
 - Artifact SHA-256: `2d44ed2e2ec198e7997bee91514d1e0bee8f5889c5c02bf6788384f4b0c3f799`.
+
+
+### 2026-12-22 — M2 FixedStepScheduler and thread-local ABI diagnostics
+- Implemented and tested FixedStepScheduler: bounded fixed-step accumulation, hitch clamp, catch-up limit, dropped backlog accounting, interpolation alpha, pause, single-step and time scale.
+- Implemented Forge_GetLastError and Forge_GetDiagnosticId with thread-local error context, required-buffer-size semantics and UUIDv7 diagnostic correlation IDs.
+- Windows CI run #431 passed CTest 6/6, including the expanded Core scheduler suite and C11/C++ ABI diagnostics tests; schema/semantic validation, managed smoke and artifact verification passed.
+- Artifact SHA-256: `94eede60c6aaf3748664304232351ccc62df00c0b446a52760de582593414c69`.
