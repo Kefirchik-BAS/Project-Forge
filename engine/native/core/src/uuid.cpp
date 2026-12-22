@@ -87,6 +87,10 @@ Result<Uuid> Uuid::parse(std::string_view text) {
     return Result<Uuid>::success(Uuid(bytes));
 }
 
+Uuid Uuid::from_bytes(std::array<std::uint8_t, 16> bytes) noexcept {
+    return Uuid(bytes);
+}
+
 Uuid Uuid::generate_v7() noexcept {
     std::array<std::uint8_t, 16> bytes{};
     const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
