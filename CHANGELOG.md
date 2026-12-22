@@ -346,3 +346,9 @@
 ### M2 — FrameAllocator (verification pending)
 - Added frame-scoped allocator facade with begin/end lifecycle, next-frame reset and typed state errors.
 - Added regression tests for frame lifecycle, alignment and reuse. Windows CI run #372 is pending; this change is not yet marked verified.
+
+
+### M2 — FrameAllocator and Native ABI layout checks
+- Windows CI run #390 passed the frame-lifetime allocator tests and added C11 header compatibility plus C++ x64 ABI layout tests.
+- CTest 5/5 passed; the complete schema/semantic/managed/build-manifest pipeline passed.
+- The ABI remains a public header/layout contract; exported function implementations are not claimed.
