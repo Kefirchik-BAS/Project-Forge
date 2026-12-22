@@ -102,6 +102,9 @@ public:
     /// Reports whether a transaction is currently executing.
     [[nodiscard]] bool is_active() const;
 
+    /// Reports whether a commit marker was appended but its durability flush failed.
+    [[nodiscard]] bool is_indeterminate() const;
+
 private:
     /// Appends and flushes one journal record before the transaction advances.
     [[nodiscard]] Result<void> persist(JournalEntry entry, std::uint64_t& sequence);
@@ -119,6 +122,7 @@ private:
     const std::size_t maximum_commands_;
     mutable std::mutex state_mutex_;
     bool active_{false};
+    bool indeterminate_{false};
 };
 
 } // namespace forge::core
