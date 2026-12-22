@@ -554,6 +554,8 @@ void test_world_command_buffer(TestContext& context) {
                        world.set_components(
                        second.value(), {position.value()}, {{position.value()->id, &p2}}),
                    "Command-buffer fixture assigns initial source components.");
+    context.expect(world.start().has_value(),
+                   "Command-buffer fixture starts the World before runtime structural commands.");
 
     const auto first_queued = world.queue_set_components(
         first.value(), {position.value(), velocity.value()},
@@ -611,6 +613,58 @@ void test_world_command_buffer(TestContext& context) {
                    "A final safe-point destroy removes the entity and all component rows.");
 }
 
+
+/// Verifies legal World lifecycle transitions and their structural-operation gates.
+void test_world_lifecycle(TestContext& context) {
+    forge::ecs::World world;
+    context.expect(world.state() == forge::ecs::WorldState::Created,
+                   "A new World begins in Created.");
+    context.expect(world.configure().has_value() &&
+                       world.state() == forge::ecs::WorldState::Configured,
+                   "A new World can be configured exactly once or idempotently.");
+    context.expect(world.configure().has_value(),
+                   "Configuring an already configured World is idempotent.");
+
+    const auto position = world.register_component<Position>({9901}, 1);
+    const auto entity = world.create_entity();
+    Position initial{6.0F, 7.0F};
+    const auto assigned = position && entity
+        ? world.set_components(entity.value(), {position.value()}, {{position.value()->id, &initial}})
+        : forge::core::Result<void>::failure(
+              {forge::core::ErrorCode::InternalError, "test.lifecycle", "Setup failed."});
+    context.expect(position && entity && assigned,
+                   "A Configured World accepts component registration, entity creation and setup assignment.");
+
+    context.expect(world.start().has_value() &&
+                       world.state() == forge::ecs::WorldState::Running,
+                   "A Configured World can transition to Running.");
+    const auto blocked_create = world.create_entity();
+    context.expect(!blocked_create &&
+                       blocked_create.error().code == forge::core::ErrorCode::InvalidState,
+                   "Direct entity creation is rejected while Running.");
+
+    context.expect(world.pause().has_value() &&
+                       world.state() == forge::ecs::WorldState::Paused,
+                   "A Running World can pause.");
+    context.expect(!world.commit_commands() &&
+                       world.commit_commands().error().code == forge::core::ErrorCode::InvalidState,
+                   "Structural commits are deferred while Paused.");
+    context.expect(world.resume().has_value() &&
+                       world.state() == forge::ecs::WorldState::Running,
+                   "A Paused World can resume.");
+
+    context.expect(world.stop().has_value() &&
+                       world.state() == forge::ecs::WorldState::Disposed &&
+                       !world.is_alive(entity.value()) &&
+                       world.entity_count() == 0 &&
+                       world.component_entity_count() == 0,
+                   "Stopping clears storage and invalidates every entity handle.");
+    context.expect(world.stop().has_value() && world.dispose().has_value(),
+                   "Stop and legacy dispose are idempotent after terminal disposal.");
+    context.expect(!world.start() && !world.create_entity(),
+                   "A Disposed World cannot restart or create new entities.");
+}
+
 } // namespace
 
 /// Runs the isolated ECS identity, component-registration and chunk-storage test suite.
@@ -620,6 +674,7 @@ int main() {
     test_world_component_storage(context);
     test_world_queries(context);
     test_world_command_buffer(context);
+    test_world_lifecycle(context);
     test_world_uuid_and_disposal(context);
     test_component_registry(context);
     test_component_chunk(context);
