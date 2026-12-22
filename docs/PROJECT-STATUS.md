@@ -19,7 +19,7 @@
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
 | Build/dependencies | M1 bootstrap in progress | CMake/.NET presets, PowerShell diagnostics/build script and Windows CI workflow added; dependency lock remains pending provenance review |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | M1 CI bootstrap | Windows CI run #165 passed: native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixture outcomes, 10 semantic rules, 10 validator unit tests and build-manifest/artifact hash verification; full engine tests remain future tasks |
+| Testing strategy | M1 CI bootstrap | Windows CI run #165 passed at commit d16305b1d94bb61fff3e61f5958af251ee07dc23: native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixture outcomes, 10 semantic rules, 10 validator unit tests and build-manifest/artifact hash verification. Later symlink/reparse hardening is pending a fresh CI run; full engine tests remain future tasks |
 | Code implementation | M1 infrastructure only | Build probes and automation exist; no engine runtime, editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
@@ -48,7 +48,7 @@
 
 **Текущий workstream: M1 — Windows x64 build infrastructure.**
 
-TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 now includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Windows CI run #165 passed; a clean local Windows 11 build remains pending.
+TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 now includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Windows CI run #165 passed at its recorded commit; subsequent path-hardening changes await a fresh PR CI run. A clean local Windows 11 build remains pending.
 
 DOC-03 cross-document consistency pass is complete at the documentation level. DOC-02 module governance baseline is also complete. Implementation is authorized and underway: the current focus is hardening M1 build/validation infrastructure, then moving to the first real native/managed engine foundation only after build, dependency and test gates are reliable.
 
