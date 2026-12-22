@@ -110,7 +110,16 @@ void test_stream_and_truncated_tail(TestContext& context) {
                              duplicate_sequence.value().end());
         const auto rejected_order = forge::core::decode_journal_stream(invalid_order);
         context.expect(!rejected_order,
-                       "A journal stream with duplicate or decreasing sequence numbers is rejected.");
+                       "A journal stream with duplicate sequence numbers for one transaction is rejected.");
+    }
+    const auto decreasing_sequence = forge::core::encode_journal_entry(make_entry(1, transaction_id));
+    if (decreasing_sequence) {
+        std::vector<std::uint8_t> invalid_order = stream;
+        invalid_order.insert(invalid_order.end(), decreasing_sequence.value().begin(),
+                             decreasing_sequence.value().end());
+        const auto rejected_order = forge::core::decode_journal_stream(invalid_order);
+        context.expect(!rejected_order,
+                       "A journal stream with decreasing sequence numbers for one transaction is rejected.");
     }
 
     const auto independent_transaction =
