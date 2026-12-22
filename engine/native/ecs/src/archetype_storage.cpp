@@ -292,7 +292,7 @@ forge::core::Result<std::vector<Entity>> ArchetypeStorage::query(
     const std::vector<ComponentTypeId>& excluded,
     const std::size_t max_results,
     const std::size_t max_scanned) const {
-    if (required.empty() || max_results == 0 || size_ > max_scanned) {
+    if (required.empty() || max_results == 0 || locations_.size() > max_scanned) {
         return forge::core::Result<std::vector<Entity>>::failure(
             storage_error(forge::core::ErrorCode::ResourceExhausted,
                           "The archetype query is empty or exceeds its scan/result bounds."));
@@ -300,7 +300,7 @@ forge::core::Result<std::vector<Entity>> ArchetypeStorage::query(
 
     std::vector<Entity> matches;
     try {
-        matches.reserve(std::min(size_, max_results));
+        matches.reserve(std::min(locations_.size(), max_results));
         for (const auto& archetype : archetypes_) {
             const auto& signature = archetype->signature();
             const bool has_required = std::all_of(
