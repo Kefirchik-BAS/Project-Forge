@@ -50,6 +50,17 @@ namespace {
     return entry;
 }
 
+struct PendingRecoveryCommand {
+    const RecoveryCommand* record{nullptr};
+    std::unique_ptr<IRecoveryCommand> command;
+};
+
+struct PendingRecoveryTransaction {
+    const RecoveryTransaction* transaction{nullptr};
+    std::vector<PendingRecoveryCommand> commands;
+    std::uint64_t records_needed{0};
+};
+
 } // namespace
 
 Result<void> RecoveryCommandRegistry::register_factory(
@@ -111,41 +122,99 @@ Result<void> RecoveryExecutor::recover(
         return Result<void>::failure(plan.error());
     }
 
-    // Preflight the complete journal before performing any external rollback side effects.
-    for (const RecoveryTransaction& transaction : plan.value()) {
-        if (transaction.disposition == RecoveryDisposition::RequiresInspection) {
-            return Result<void>::failure(recovery_execution_error(
-                ErrorCode::InvalidState,
-                "At least one transaction history requires manual inspection; automatic recovery was not started."));
-        }
-    }
-
+    // Preflight every transaction before performing any external rollback side effects.
+    std::vector<PendingRecoveryTransaction> pending_transactions;
     for (const RecoveryTransaction& transaction : plan.value()) {
         if (transaction.disposition == RecoveryDisposition::Committed ||
             transaction.disposition == RecoveryDisposition::RolledBack) {
             continue;
+        }
+        if (transaction.disposition == RecoveryDisposition::RequiresInspection) {
+            return Result<void>::failure(recovery_execution_error(
+                ErrorCode::InvalidState,
+                "At least one transaction history requires manual inspection; automatic recovery was not started."));
         }
         if (transaction.disposition != RecoveryDisposition::RequiresRollback) {
             return Result<void>::failure(recovery_execution_error(
                 ErrorCode::InvalidState, "The recovery planner returned an unsupported transaction disposition."));
         }
 
-        std::uint64_t records_needed = 1U; // Terminal transaction outcome.
+        PendingRecoveryTransaction pending{};
+        pending.transaction = &transaction;
+        pending.records_needed = 1U; // Terminal transaction outcome.
         if (!transaction.rollback_started) {
-            ++records_needed;
+            ++pending.records_needed;
         }
         for (const RecoveryCommand& command : transaction.commands) {
             if (!command.rollback_recorded) {
-                ++records_needed;
+                ++pending.records_needed;
             }
         }
         if (transaction.last_sequence >
-            std::numeric_limits<std::uint64_t>::max() - records_needed) {
+            std::numeric_limits<std::uint64_t>::max() - pending.records_needed) {
             return Result<void>::failure(recovery_execution_error(
                 ErrorCode::ResourceExhausted, "The transaction journal has insufficient sequence space for recovery."));
         }
+
+        // Resolve every factory and restore every command before the first rollback side effect.
+        // Restore implementations must only validate/read recovery state, never mutate live data.
+        for (auto command = transaction.commands.rbegin();
+             command != transaction.commands.rend(); ++command) {
+            if (command->rollback_recorded) {
+                continue;
+            }
+
+            const auto factory = registry.find(command->command_type, command->schema_version);
+            if (!factory) {
+                return Result<void>::failure(recovery_execution_error(
+                    ErrorCode::Unsupported,
+                    "No recovery factory is registered for command type '" +
+                        command->command_type + "' schema " +
+                        std::to_string(command->schema_version) + "."));
+            }
+
+            Result<std::unique_ptr<IRecoveryCommand>> instance =
+                Result<std::unique_ptr<IRecoveryCommand>>::failure(
+                    recovery_execution_error(ErrorCode::InternalError, "Recovery factory did not run."));
+            try {
+                instance = factory->create();
+            } catch (...) {
+                return Result<void>::failure(recovery_execution_error(
+                    ErrorCode::InternalError, "Recovery factory threw while creating a command instance."));
+            }
+            if (!instance) {
+                return Result<void>::failure(instance.error());
+            }
+            if (!instance.value()) {
+                return Result<void>::failure(recovery_execution_error(
+                    ErrorCode::InternalError, "Recovery factory returned a null command instance."));
+            }
+
+            Result<void> restored = Result<void>::success();
+            try {
+                restored = instance.value()->restore(
+                    command->command_payload, command->rollback_data);
+            } catch (...) {
+                return Result<void>::failure(recovery_execution_error(
+                    ErrorCode::InternalError, "Recovery command threw while restoring its payload."));
+            }
+            if (!restored) {
+                return Result<void>::failure(restored.error());
+            }
+
+            PendingRecoveryCommand prepared{};
+            prepared.record = &*command;
+            prepared.command = std::move(instance).value();
+            pending.commands.push_back(std::move(prepared));
+        }
+        pending_transactions.push_back(std::move(pending));
+    }
+
+    // No transaction is mutated until the entire journal and all required recovery factories are ready.
+    for (const PendingRecoveryTransaction& pending : pending_transactions) {
+        const RecoveryTransaction& transaction = *pending.transaction;
         std::uint64_t sequence = transaction.last_sequence + 1U;
-        std::uint64_t remaining_records = records_needed;
+        std::uint64_t remaining_records = pending.records_needed;
 
         if (!transaction.rollback_started) {
             const auto marker = persist_recovery_record(
@@ -163,58 +232,10 @@ Result<void> RecoveryExecutor::recover(
 
         bool rollback_failed = false;
         Error first_rollback_error{};
-        for (auto command = transaction.commands.rbegin();
-             command != transaction.commands.rend(); ++command) {
-            if (command->rollback_recorded) {
-                continue;
-            }
-
-            Error command_error{};
-            bool command_rolled_back = false;
-            const auto factory = registry.find(command->command_type, command->schema_version);
-            if (!factory) {
-                command_error = recovery_execution_error(
-                    ErrorCode::Unsupported,
-                    "No recovery factory is registered for command type '" +
-                        command->command_type + "' schema " +
-                        std::to_string(command->schema_version) + ".");
-            } else {
-                Result<std::unique_ptr<IRecoveryCommand>> instance =
-                    Result<std::unique_ptr<IRecoveryCommand>>::failure(
-                        recovery_execution_error(ErrorCode::InternalError, "Recovery factory did not run."));
-                try {
-                    instance = factory->create();
-                } catch (...) {
-                    instance = Result<std::unique_ptr<IRecoveryCommand>>::failure(
-                        recovery_execution_error(ErrorCode::InternalError, "Recovery factory threw an exception."));
-                }
-
-                if (!instance) {
-                    command_error = instance.error();
-                } else if (!instance.value()) {
-                    command_error = recovery_execution_error(
-                        ErrorCode::InternalError, "Recovery factory returned a null command instance.");
-                } else {
-                    Result<void> restored = Result<void>::success();
-                    try {
-                        restored = instance.value()->restore(
-                            command->command_payload, command->rollback_data);
-                    } catch (...) {
-                        restored = Result<void>::failure(recovery_execution_error(
-                            ErrorCode::InternalError, "Recovery command threw while restoring its payload."));
-                    }
-                    if (!restored) {
-                        command_error = restored.error();
-                    } else {
-                        const auto rolled_back = instance.value()->rollback();
-                        if (!rolled_back) {
-                            command_error = rolled_back.error();
-                        } else {
-                            command_rolled_back = true;
-                        }
-                    }
-                }
-            }
+        for (const PendingRecoveryCommand& prepared : pending.commands) {
+            const auto rolled_back = prepared.command->rollback();
+            const bool command_rolled_back = rolled_back.has_value();
+            const Error command_error = command_rolled_back ? Error{} : rolled_back.error();
 
             const JournalEvent event = command_rolled_back
                 ? JournalEvent::CommandRolledBack
@@ -224,9 +245,9 @@ Result<void> RecoveryExecutor::recover(
                 sequence,
                 event,
                 command_rolled_back ? ErrorCode::InternalError : command_error.code);
-            record.command_id = command->command_id;
-            record.command_type = command->command_type;
-            record.command_schema_version = command->schema_version;
+            record.command_id = prepared.record->command_id;
+            record.command_type = prepared.record->command_type;
+            record.command_schema_version = prepared.record->schema_version;
             const auto persisted = persist_recovery_record(journal, std::move(record));
             if (!persisted) {
                 // A rollback may have completed before its result became durable. The command's
