@@ -6,6 +6,7 @@
 #include <iostream>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -235,6 +236,44 @@ private:
     int& value_;
 };
 
+
+/// Verifies module initialization occurs only after recovery has restored application state.
+class StateCheckingModule final : public forge::engine_host::IEngineModule {
+public:
+    /// Retains the recovered state and a shared lifecycle event log.
+    StateCheckingModule(int& state, std::shared_ptr<std::vector<std::string>> events)
+        : state_(state), events_(std::move(events)) {
+        descriptor_.module_id = "test.state_check";
+        descriptor_.version = {1, 0, 0};
+    }
+
+    /// Returns the immutable module descriptor.
+    [[nodiscard]] const forge::engine_host::ModuleDescriptor& descriptor() const noexcept override {
+        return descriptor_;
+    }
+
+    /// Fails if EngineHost starts modules before transaction recovery completes.
+    [[nodiscard]] forge::core::Result<void> initialize() override {
+        events_->push_back("init:state_check");
+        if (state_ != 42) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::InvalidState, "test.engine_host", "Recovery did not run before module startup."});
+        }
+        return forge::core::Result<void>::success();
+    }
+
+    /// Records module shutdown when EngineHost is destroyed.
+    [[nodiscard]] forge::core::Result<void> shutdown() noexcept override {
+        events_->push_back("stop:state_check");
+        return forge::core::Result<void>::success();
+    }
+
+private:
+    int& state_;
+    std::shared_ptr<std::vector<std::string>> events_;
+    forge::engine_host::ModuleDescriptor descriptor_;
+};
+
 /// Builds one transaction-level record with a stable generated identifier.
 forge::core::JournalEntry transaction_record(
     const forge::core::Uuid& transaction_id,
@@ -316,10 +355,19 @@ void test_startup_recovers_before_ready(TestContext& context) {
     const auto registered = registry.register_factory(std::make_shared<RecoveryFactory>(state));
     context.expect(registered.has_value(), "The startup recovery factory registers before EngineHost starts.");
 
+    auto events = std::make_shared<std::vector<std::string>>();
+    std::vector<std::unique_ptr<forge::engine_host::IEngineModule>> modules;
+    modules.push_back(std::make_unique<StateCheckingModule>(state, events));
     auto host = forge::engine_host::EngineHost::start(
-        filesystem, make_journal_path(context), registry);
-    context.expect(host.has_value() && state == 42,
-                   "EngineHost startup completes rollback before returning a ready host.");
+        filesystem,
+        make_journal_path(context),
+        registry,
+        forge::platform::host::FileTransactionJournal::kDefaultMaximumJournalBytes,
+        256,
+        std::move(modules));
+    context.expect(host.has_value() && state == 42 &&
+                       *events == std::vector<std::string>{"init:state_check"},
+                   "EngineHost completes recovery before starting modules and returning a ready host.");
     if (!host) {
         return;
     }
@@ -340,6 +388,9 @@ void test_startup_recovers_before_ready(TestContext& context) {
                            plan.value()[1].disposition == forge::core::RecoveryDisposition::Committed,
                        "The journal contains a recovered prior transaction and a new committed transaction.");
     }
+    host.value().reset();
+    context.expect(*events == std::vector<std::string>{"init:state_check", "stop:state_check"},
+                   "EngineHost shuts down started modules when its lifetime ends.");
 }
 
 /// Verifies missing recovery factories prevent EngineHost readiness without modifying the journal.
