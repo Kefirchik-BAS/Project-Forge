@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <vector>
 #include <string_view>
 #include <vector>
 
@@ -36,6 +37,8 @@ struct JournalEntry {
     JournalEvent event{JournalEvent::TransactionStarted};
     Uuid diagnostic_id{Uuid::nil()};
     ErrorCode error_code{ErrorCode::InternalError};
+    std::vector<std::uint8_t> command_payload;
+    std::vector<std::uint8_t> rollback_data;
 };
 
 /// Defines the durable journal boundary; implementations must make flush confirm persistence.
@@ -69,8 +72,14 @@ public:
     /// Checks arguments and preconditions without mutating external state.
     [[nodiscard]] virtual Result<void> validate() const = 0;
 
+    /// Serializes the versioned command payload required to reconstruct this operation during recovery.
+    [[nodiscard]] virtual Result<std::vector<std::uint8_t>> serialize_payload() const = 0;
+
     /// Acquires rollback resources; failure must leave no resources owned by this command.
     [[nodiscard]] virtual Result<void> prepare() = 0;
+
+    /// Serializes opaque rollback data after preparation, such as backup identifiers or prior values.
+    [[nodiscard]] virtual Result<std::vector<std::uint8_t>> serialize_rollback_data() const = 0;
 
     /// Applies the operation; failure must restore any partial mutation before returning.
     [[nodiscard]] virtual Result<void> execute() = 0;
@@ -80,6 +89,9 @@ public:
 };
 
 /// Serializes transactions, journals each durable phase and rolls prepared commands back in reverse order.
+inline constexpr std::size_t kMaximumCommandPayloadBytes = 1024U * 1024U;
+
+/// Coordinates bounded commands and stores enough versioned data for a later recovery implementation.
 class TransactionManager {
 public:
     /// Creates a manager over a caller-owned journal and clamps a zero command limit to one.
