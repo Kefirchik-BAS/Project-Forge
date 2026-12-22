@@ -254,6 +254,12 @@ forge::core::Result<void> ArchetypeStorage::erase(const Entity entity) {
     return forge::core::Result<void>::success();
 }
 
+/// Releases every entity row and internal archetype without invalidating the component registry.
+void ArchetypeStorage::clear() noexcept {
+    locations_.clear();
+    archetypes_.clear();
+}
+
 /// Returns whether an entity currently has a row in this storage.
 bool ArchetypeStorage::contains(const Entity entity) const noexcept {
     return locations_.contains(entity);
