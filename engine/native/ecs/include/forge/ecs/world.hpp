@@ -5,6 +5,7 @@
 #include <forge/ecs/archetype_storage.hpp>
 #include <forge/ecs/component_registry.hpp>
 #include <forge/ecs/entity.hpp>
+#include <forge/ecs/entity_command_buffer.hpp>
 #include <forge/ecs/query.hpp>
 
 #include <cstddef>
@@ -49,11 +50,29 @@ public:
     /// Creates an entity using a caller-supplied stable UUID, rejecting nil or duplicate identities.
     [[nodiscard]] forge::core::Result<Entity> create_entity(forge::core::Uuid entity_uuid);
 
-    /// Assigns the complete target component signature, copying values already present on the entity.
+    /// Assigns the complete target component signature immediately; intended for setup/bootstrap.
     [[nodiscard]] forge::core::Result<void> set_components(
         Entity entity,
         std::vector<const ComponentDescriptor*> target_descriptors,
         const std::vector<ComponentInput>& added_components = {});
+
+    /// Queues a target component signature and copies new values into World-owned command memory.
+    [[nodiscard]] forge::core::Result<void> queue_set_components(
+        Entity entity,
+        std::vector<const ComponentDescriptor*> target_descriptors,
+        const std::vector<ComponentInput>& added_components = {});
+
+    /// Queues entity destruction for the next structural commit.
+    [[nodiscard]] forge::core::Result<void> queue_destroy_entity(Entity entity);
+
+    /// Atomically applies all pending structural commands at a safe point.
+    [[nodiscard]] forge::core::Result<void> commit_commands();
+
+    /// Discards all pending structural commands and their owned component values.
+    void clear_commands() noexcept;
+
+    /// Returns the number of pending structural commands.
+    [[nodiscard]] std::size_t pending_command_count() const noexcept;
 
     /// Returns a typed read-only component pointer valid until the next structural change.
     template <typename TComponent>
@@ -119,9 +138,10 @@ private:
     /// Returns a const slot only when the entity belongs to this World and matches a live generation.
     [[nodiscard]] const Slot* find_slot(Entity entity) const noexcept;
 
-    // Declaration order ensures component storage is destroyed before its descriptor registry.
+    // Declaration order ensures command payloads and storage are destroyed before descriptors.
     ComponentRegistry component_registry_;
     ArchetypeStorage component_storage_;
+    detail::EntityCommandBuffer command_buffer_;
     WorldId id_;
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> free_indices_;
