@@ -1,6 +1,7 @@
 find_package(Threads REQUIRED)
 
 add_library(forge_core STATIC
+    src/abi.cpp
     src/lifecycle.cpp
     src/job_system.cpp
     src/memory.cpp
@@ -20,3 +21,12 @@ target_link_libraries(forge_core
 )
 
 target_compile_features(forge_core PUBLIC cxx_std_20)
+
+target_compile_definitions(forge_core
+    PUBLIC
+        FORGE_STATIC
+    PRIVATE
+        FORGE_ENGINE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+        FORGE_ENGINE_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+        FORGE_ENGINE_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+)
