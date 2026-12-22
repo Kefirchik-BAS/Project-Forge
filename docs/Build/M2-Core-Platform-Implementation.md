@@ -62,6 +62,6 @@ The first M2 slice implements and tests:
 - Platform test verifies non-decreasing monotonic clock readings.
 - Logger text is bounded per record (subsystem 128 chars, event code 128 chars, message 16 KiB); truncated records carry an explicit flag.
 - Existing schema/semantic validation and managed .NET build/self-test also passed; build manifest and artifact hashes were verified.
-- CI artifact: [project-forge-m1-build-258.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50879051901/artifacts/17471609832); artifact ID `17471609832`; ZIP SHA-256 to be recorded after artifact inventory confirmation.
+- CI artifact: [project-forge-m1-build-258.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50879051901/artifacts/17471609832); artifact ID `17470558608`; ZIP SHA-256 `30b22cb33bf36aa9d3d89d5bad588d66a85ba57bbac4ac6aa79f0e5d277ebcfc`.
 
 **Not verified:** local Windows 11 build on the owner's machine, non-Windows platform builds, production Engine Host integration, C ABI exports, GPU/runtime behavior, and unimplemented Core services (Job System, full allocator suite/pools/arenas, transaction journal and C ABI).
