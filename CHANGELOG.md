@@ -329,3 +329,9 @@
 - Tests cover priority ordering, successful/failed dependencies, cancellation, pending-job limits, shutdown timeout/retry and history expiry.
 - Native C++20 build and CTest 3/3 passed; M1 validator (12 schemas, 102 refs, 163 fixtures, 11 unit tests), managed build/self-test and artifact integrity all passed.
 - Artifact ID `17505063799`, ZIP SHA-256 `5dcd31b882c218ddb2cd939acaac6dfb6c48e4841a6c83ad6ac067b4e1cdf03d`.
+
+
+### M2 — ArenaAllocator
+- Implemented fixed-capacity aligned ArenaAllocator with thread-safe cursor/accounting, per-tag stats, explicit reset semantics and typed failures.
+- Added regression coverage for invalid parameters, alignment, exhaustion, reset and capacity reuse.
+- Windows CI run #325 passed native CTest 3/3 and the full schema/semantic/managed/build-manifest pipeline.
