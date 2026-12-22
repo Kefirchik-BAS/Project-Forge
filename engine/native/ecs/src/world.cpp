@@ -759,6 +759,11 @@ std::size_t World::component_entity_count() const noexcept {
 
 /// Creates a pointer-free snapshot using each component's explicit serializer.
 forge::core::Result<WorldSnapshot> World::snapshot() const {
+    if (scheduler_phase_active_) {
+        return forge::core::Result<WorldSnapshot>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.serialization",
+             "A World cannot be snapshotted from inside a system callback."});
+    }
     if (state_ == WorldState::Stopping || state_ == WorldState::Disposed ||
         state_ == WorldState::Failed) {
         return forge::core::Result<WorldSnapshot>::failure(
@@ -873,9 +878,9 @@ forge::core::Result<void> World::restore_snapshot(
             {forge::core::ErrorCode::InvalidArgument, "ecs.serialization",
              "The requested unknown-component policy is not supported."});
     }
-    if (state_ != WorldState::Running || entity_count_ != 0 ||
-        component_storage_.size() != 0 || pending_command_count() != 0 ||
-        !uuid_to_index_.empty()) {
+    if (scheduler_phase_active_ || state_ != WorldState::Running ||
+        entity_count_ != 0 || component_storage_.size() != 0 ||
+        pending_command_count() != 0 || !uuid_to_index_.empty()) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::InvalidState, "ecs.serialization",
              "Snapshot restore requires an empty Running World with no pending commands."});
