@@ -72,17 +72,17 @@ void ArchetypeStorage::update_moved_entity(
     if (!erase_result.entity_moved) return;
     const auto moved = locations_.find(erase_result.moved_entity);
     if (moved != locations_.end()) {
-        moved->second = StoredLocation{archetype_index, destination};
+        moved->second = EntityStorageLocation{archetype_index, destination};
     }
 }
 
 /// Inserts a new entity or migrates an existing one to the requested component signature.
-forge::core::Result<EntityLocation> ArchetypeStorage::set_components(
+forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
     const Entity entity,
     std::vector<const ComponentDescriptor*> target_descriptors,
     const std::vector<ComponentInput>& added_components) {
     if (!entity.is_valid()) {
-        return forge::core::Result<EntityLocation>::failure(
+        return forge::core::Result<EntityStorageLocation>::failure(
             storage_error(forge::core::ErrorCode::InvalidArgument,
                           "Archetype storage cannot index an invalid entity handle."));
     }
@@ -95,6 +95,21 @@ forge::core::Result<EntityLocation> ArchetypeStorage::set_components(
                               "Target signatures require complete registered component descriptors."));
         }
     }
+    for (std::size_t index = 0; index < added_components.size(); ++index) {
+        if (!added_components[index].id.is_valid() || added_components[index].value == nullptr) {
+            return forge::core::Result<EntityStorageLocation>::failure(
+                storage_error(forge::core::ErrorCode::InvalidArgument,
+                              "Added component inputs require a valid ID and non-null value."));
+        }
+        for (std::size_t other = index + 1; other < added_components.size(); ++other) {
+            if (added_components[index].id == added_components[other].id) {
+                return forge::core::Result<EntityStorageLocation>::failure(
+                    storage_error(forge::core::ErrorCode::AlreadyExists,
+                                  "Added component inputs cannot repeat a component ID."));
+            }
+        }
+    }
+
     std::sort(target_descriptors.begin(), target_descriptors.end(),
               [](const ComponentDescriptor* left, const ComponentDescriptor* right) {
                   return left->id.value < right->id.value;
@@ -226,7 +241,7 @@ bool ArchetypeStorage::contains(const Entity entity) const noexcept {
 }
 
 /// Returns the current archetype/chunk/row location, or a typed not-found error.
-forge::core::Result<EntityLocation> ArchetypeStorage::location(const Entity entity) const {
+forge::core::Result<EntityStorageLocation> ArchetypeStorage::location(const Entity entity) const {
     const auto found = locations_.find(entity);
     if (found == locations_.end()) {
         return forge::core::Result<EntityLocation>::failure(
