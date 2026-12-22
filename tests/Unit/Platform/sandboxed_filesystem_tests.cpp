@@ -195,12 +195,88 @@ void test_windows_filesystem(TestContext& context) {
 #endif
 }
 
+
+void test_posix_filesystem(TestContext& context) {
+#if defined(__linux__)
+    const auto suffix = forge::core::Uuid::generate_v7().to_string();
+    const auto root = std::filesystem::temp_directory_path() / ("forge-root-" + suffix);
+    const auto outside = std::filesystem::temp_directory_path() / ("forge-outside-" + suffix);
+    std::error_code ec;
+    std::filesystem::create_directories(root, ec);
+    context.expect(!ec, "A temporary POSIX project root is created.");
+    if (ec) return;
+    std::filesystem::create_directories(outside, ec);
+    context.expect(!ec, "A temporary outside directory is created.");
+    if (ec) { std::filesystem::remove_all(root, ec); return; }
+    { std::ofstream secret(outside / "secret.txt", std::ios::binary); secret << "outside"; }
+
+    auto opened = forge::platform::host::SandboxedFileSystem::open(root);
+    context.expect(opened.has_value(), "The POSIX adapter opens a retained project-root descriptor.");
+    if (!opened) { std::filesystem::remove_all(root, ec); std::filesystem::remove_all(outside, ec); return; }
+    auto& fs = *opened.value();
+    const auto dir = project_path(context, "data");
+    const auto file = project_path(context, "data/journal.bin");
+    context.expect(fs.create_directory(dir).has_value(), "A POSIX project directory is created.");
+    const auto duplicate = fs.create_directory(dir);
+    context.expect(!duplicate && duplicate.error().code == forge::platform::PlatformErrorCode::AlreadyExists,
+                   "Duplicate directory creation returns AlreadyExists.");
+
+    const std::vector<std::uint8_t> initial{0x10, 0x20, 0x30};
+    context.expect(fs.write_file_atomic(file, initial, 3).has_value(), "POSIX atomic replacement writes a file.");
+    const auto limited = fs.read_file(file, 2);
+    context.expect(!limited && limited.error().code == forge::platform::PlatformErrorCode::ResourceExhausted,
+                   "POSIX bounded reads reject oversized files.");
+    const std::vector<std::uint8_t> suffix_bytes{0x40, 0x50};
+    context.expect(fs.append_file_durable(file, suffix_bytes, 5).has_value(), "POSIX durable append flushes file data.");
+    const auto contents = fs.read_file(file, 5);
+    context.expect(contents && contents.value() == std::vector<std::uint8_t>{0x10, 0x20, 0x30, 0x40, 0x50},
+                   "POSIX read, replacement and append preserve exact byte order.");
+
+    std::filesystem::create_hard_link(root / "data" / "journal.bin", root / "data" / "alias.bin", ec);
+    context.expect(!ec, "The POSIX test creates a hard-link alias.");
+    const auto hard_link_read = fs.read_file(file, 8);
+    context.expect(!hard_link_read && hard_link_read.error().code == forge::platform::PlatformErrorCode::AccessDenied,
+                   "POSIX file access rejects hard-link aliases.");
+    const auto alias = project_path(context, "data/alias.bin");
+    const auto hard_link_remove = fs.remove_file(alias);
+    context.expect(!hard_link_remove && hard_link_remove.error().code == forge::platform::PlatformErrorCode::AccessDenied,
+                   "POSIX removal refuses files with hard-link aliases.");
+    std::filesystem::remove(root / "data" / "alias.bin", ec);
+
+    std::filesystem::create_directory_symlink(outside, root / "escape", ec);
+    context.expect(!ec, "The POSIX test creates an outside directory symlink.");
+    const auto escaped = project_path(context, "escape/secret.txt");
+    context.expect(!fs.read_file(escaped, 64), "POSIX traversal rejects a symlink escape.");
+
+    const auto listing = fs.enumerate_directory(dir, 1);
+    context.expect(listing && listing.value().size() == 1 &&
+                       listing.value()[0].path.value() == "data/journal.bin",
+                   "POSIX bounded enumeration returns direct project-relative children.");
+    const auto overflow = fs.enumerate_directory(dir, 0);
+    context.expect(!overflow && overflow.error().code == forge::platform::PlatformErrorCode::ResourceExhausted,
+                   "POSIX enumeration enforces the entry limit.");
+    context.expect(fs.remove_file(file).has_value(), "POSIX regular files can be removed.");
+    const auto absent = fs.exists(file);
+    context.expect(absent && !absent.value(), "POSIX existence checks report removed files as absent.");
+
+    opened.value().reset();
+    std::filesystem::remove_all(root, ec);
+    std::filesystem::remove_all(outside, ec);
+#endif
+}
+
 } // namespace
 
 /// Runs the host filesystem integration suite and returns non-zero on any failed assertion.
 int main() {
     TestContext context;
+#ifdef _WIN32
     test_windows_filesystem(context);
+#elif defined(__linux__)
+    test_posix_filesystem(context);
+#else
+    test_windows_filesystem(context);
+#endif
 
     if (context.failures() != 0) {
         std::cerr << "Project Forge sandboxed filesystem tests failed: " << context.failures() << '\n';
