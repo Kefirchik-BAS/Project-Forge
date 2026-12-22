@@ -62,5 +62,6 @@ namespace forge::core
         std::atomic<LifecycleState> state_{LifecycleState::uninitialized};
         std::mutex operation_mutex_;
         std::vector<std::function<void()>> shutdown_callbacks_;
+        bool rollback_failed_{false};
     };
 }
