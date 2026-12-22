@@ -125,6 +125,12 @@ forge::core::Result<void> EntityCommandBuffer::queue_component_command(
             command_error(forge::core::ErrorCode::InvalidArgument,
                           "A create/set command requires a valid entity and supported command kind."));
     }
+    if (kind == StructuralCommand::Kind::CreateEntity &&
+        component_values.size() != target_descriptors.size()) {
+        return forge::core::Result<void>::failure(
+            command_error(forge::core::ErrorCode::InvalidArgument,
+                          "Deferred entity creation requires one initial value for every target component type."));
+    }
     if (target_descriptors.size() > kMaximumComponentsPerCommand ||
         component_values.size() > kMaximumComponentsPerCommand) {
         return forge::core::Result<void>::failure(
