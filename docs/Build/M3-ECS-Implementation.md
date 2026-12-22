@@ -1,6 +1,6 @@
 # M3 ECS Implementation Plan
 
-**Status:** ECS-01 implemented; ECS-02 component operations, fixed-capacity chunks, canonical archetypes and chunk growth implemented; entity-indexed storage and atomic migration implemented; ECS-03 next  
+**Status:** ECS-01 implemented; ECS-02 component operations, fixed-capacity chunks, canonical archetypes and chunk growth implemented; entity-indexed storage, atomic migration and World integration implemented; ECS-03 next  
 **Base:** implementation/m2-core-platform  
 **Architecture source:** docs/Modules/ECS-Specification.md and ADR-0011
 
@@ -26,6 +26,7 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Report row compaction relocations so an owning storage layer can keep entity locations synchronized.
 - Keep component columns type-erased internally with explicit construct/copy/move/destroy operations.
 - Keep component descriptor storage alive longer than all archetypes and their chunks.
+- [x] Make World own its ComponentRegistry and ArchetypeStorage; remove component rows on entity destruction and World disposal.
 - Keep public API independent of archetype and chunk layout.
 - Make structural migration failure-atomic.
 
