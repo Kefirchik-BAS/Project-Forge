@@ -96,7 +96,7 @@ internal sealed class RuntimePreviewWindow : Window
         }
         for (var y = height / 2 % spacing; y < height; y += spacing)
         {
-            _canvas.Children.Add(new Line
+            _canvas.Children.Add(new Avalonia.Controls.Shapes.Line
             {
                 StartPoint = new Point(0, y),
                 EndPoint = new Point(width, y),
