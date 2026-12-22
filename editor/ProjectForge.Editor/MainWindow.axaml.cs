@@ -20,6 +20,9 @@ public partial class MainWindow : Window
     private ForgeProjectManifest? _currentProject;
     private ForgeSceneManifest? _currentScene;
     private Guid? _selectedEntityId;
+    private Guid? _dragEntityId;
+    private Point _dragStartPointer;
+    private ForgeTransform2D _dragStartTransform = ForgeTransform2D.Default;
 
     /// <summary>
     /// Initializes the editor window and its initial project-less state.
@@ -134,6 +137,7 @@ public partial class MainWindow : Window
         _currentProject = null;
         _currentScene = null;
         _selectedEntityId = null;
+        _dragEntityId = null;
         WelcomePanel.IsVisible = true;
         ProjectWorkspace.IsVisible = false;
         ProjectNameText.Text = "No project open";
@@ -231,6 +235,7 @@ public partial class MainWindow : Window
         };
 
         _selectedEntityId = null;
+        _dragEntityId = null;
         RefreshHierarchy();
         Log($"Deleted scene object: {removed?.Name ?? removedId.ToString()}");
         SetStatus("Object deleted. Save the project to persist the change.");
@@ -265,6 +270,30 @@ public partial class MainWindow : Window
         RefreshHierarchy(selectedId);
         Log($"Renamed scene object to: {newName}");
         SetStatus("Object name changed. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Toggles the enabled state of the selected scene object.
+    /// </summary>
+    private void OnObjectEnabledClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || !_selectedEntityId.HasValue)
+        {
+            return;
+        }
+
+        var selectedId = _selectedEntityId.Value;
+        var enabled = ObjectEnabledInput.IsChecked ?? true;
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Select(entity => entity.Id == selectedId ? entity with { Enabled = enabled } : entity)
+                .ToArray()
+        };
+
+        RenderScene();
+        Log($"Object {(enabled ? "enabled" : "disabled")}: {selectedId}");
+        SetStatus("Object state changed. Save the project to persist the change.");
     }
 
     /// <summary>
@@ -310,6 +339,8 @@ public partial class MainWindow : Window
             SelectedObjectNameInput.Text = "";
             SelectedObjectNameInput.IsEnabled = false;
             ApplyObjectNameButton.IsEnabled = false;
+            ObjectEnabledInput.IsEnabled = false;
+            ObjectEnabledInput.IsChecked = true;
             SelectedObjectIdText.Text = "Nothing selected";
             SetTransformInspectorEnabled(false);
             RenderScene();
@@ -320,24 +351,38 @@ public partial class MainWindow : Window
         SelectedObjectNameInput.Text = entity.Name;
         SelectedObjectNameInput.IsEnabled = true;
         ApplyObjectNameButton.IsEnabled = true;
+        ObjectEnabledInput.IsEnabled = true;
+        ObjectEnabledInput.IsChecked = entity.Enabled;
         SelectedObjectIdText.Text = entity.Id.ToString();
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
         RenderScene();
     }
 
     /// <summary>
-    /// Selects the scene object represented by a clicked viewport marker.
+    /// Selects and begins dragging the scene object represented by a clicked viewport marker.
     /// </summary>
     private void OnSceneMarkerPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is Border marker &&
-            marker.Tag is Guid entityId &&
-            _currentScene is not null)
+        if (sender is not Border marker ||
+            marker.Tag is not Guid entityId ||
+            _currentScene is null ||
+            !e.GetCurrentPoint(SceneCanvas).Properties.IsLeftButtonPressed)
         {
-            SceneHierarchyList.SelectedItem = _currentScene.Entities
-                .FirstOrDefault(entity => entity.Id == entityId);
-            e.Handled = true;
+            return;
         }
+
+        var entity = _currentScene.Entities.FirstOrDefault(candidate => candidate.Id == entityId);
+        if (entity is null)
+        {
+            return;
+        }
+
+        SceneHierarchyList.SelectedItem = entity;
+        _dragEntityId = entityId;
+        _dragStartPointer = e.GetPosition(SceneCanvas);
+        _dragStartTransform = ForgeSceneTransform2D.Read(entity);
+        e.Pointer.Capture(SceneCanvas);
+        e.Handled = true;
     }
 
     /// <summary>
@@ -346,6 +391,55 @@ public partial class MainWindow : Window
     private void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         SceneHierarchyList.SelectedItem = null;
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Moves the currently dragged object while preserving its original transform as the drag baseline.
+    /// </summary>
+    private void OnSceneCanvasPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_dragEntityId.HasValue || _currentScene is null)
+        {
+            return;
+        }
+
+        var pointer = e.GetPosition(SceneCanvas);
+        var delta = pointer - _dragStartPointer;
+        var transform = _dragStartTransform with
+        {
+            PositionX = Math.Clamp(_dragStartTransform.PositionX + delta.X, -10000, 10000),
+            PositionY = Math.Clamp(_dragStartTransform.PositionY + delta.Y, -10000, 10000)
+        };
+        var draggedId = _dragEntityId.Value;
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Select(entity => entity.Id == draggedId
+                    ? ForgeSceneTransform2D.Write(entity, transform)
+                    : entity)
+                .ToArray()
+        };
+
+        UpdateTransformInspector(transform);
+        RenderScene();
+        SetStatus("Object moved. Save the project to persist the change.");
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Ends the active viewport drag and releases pointer capture.
+    /// </summary>
+    private void OnSceneCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_dragEntityId.HasValue)
+        {
+            return;
+        }
+
+        _dragEntityId = null;
+        e.Pointer.Capture(null);
+        SetStatus("Object position updated. Save the project to persist the change.");
         e.Handled = true;
     }
 
@@ -480,8 +574,9 @@ public partial class MainWindow : Window
             {
                 Width = markerWidth,
                 Height = markerHeight,
-                Background = new SolidColorBrush(Color.Parse(selected ? "#B56B2C" : "#28617E")),
-                BorderBrush = new SolidColorBrush(Color.Parse(selected ? "#FFD18A" : "#72B7E8")),
+                Background = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#3A4652" : selected ? "#B56B2C" : "#28617E")),
+                BorderBrush = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#7C8B99" : selected ? "#FFD18A" : "#72B7E8")),
+                Opacity = entity.Enabled ? 1.0 : 0.55,
                 BorderThickness = new Thickness(2),
                 CornerRadius = new CornerRadius(5),
                 RenderTransform = new RotateTransform(transform.RotationDegrees),

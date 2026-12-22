@@ -30,3 +30,6 @@
 
 - Added viewport mouse selection and click-empty-space deselection. New objects receive staggered default positions so they do not all overlap at the scene origin.
 - Scene loading now rejects duplicate component type IDs and non-finite/out-of-range transform values before rendering.
+
+- Added viewport drag-to-move for selected scene objects; the inspector updates live and the final position is saved through the existing scene document workflow.
+- Added an Enabled toggle to the object inspector and a distinct visual state for disabled objects in the viewport.
