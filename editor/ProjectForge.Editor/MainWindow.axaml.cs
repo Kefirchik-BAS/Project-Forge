@@ -191,7 +191,20 @@ public partial class MainWindow : Window
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
     private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
-    private void SetProjectOpenState(bool open) { WelcomePanel.IsVisible = !open; ProjectWorkspace.IsVisible = open; MenuBarBorder.IsVisible = open; ToolbarBorder.IsVisible = open; ProjectHierarchyPanel.IsVisible = open; InspectorScrollViewer.IsVisible = open; OutputPanelBorder.IsVisible = open; StatusBarBorder.IsVisible = open; }
+    private void SetProjectOpenState(bool open)
+    {
+        WelcomePanel.IsVisible = !open;
+        ProjectWorkspace.IsVisible = open;
+        MenuBarBorder.IsVisible = open;
+        ToolbarBorder.IsVisible = open;
+        ProjectHierarchyPanel.IsVisible = open;
+        InspectorScrollViewer.IsVisible = open;
+        OutputPanelBorder.IsVisible = open;
+        StatusBarBorder.IsVisible = open;
+        EditorLayoutGrid.ColumnDefinitions[0].Width = open ? new GridLength(235) : new GridLength(0);
+        EditorLayoutGrid.ColumnDefinitions[2].Width = open ? new GridLength(270) : new GridLength(0);
+        EditorLayoutGrid.RowDefinitions[1].Height = open ? new GridLength(175) : new GridLength(0);
+    }
     /// <summary>Reloads the persisted recent-project list.</summary>
     private void RefreshRecentProjects() { _recentProjectItems.Clear(); foreach (var item in _recentProjects.Load()) _recentProjectItems.Add(item); }
     /// <summary>Opens the currently selected recent project.</summary>

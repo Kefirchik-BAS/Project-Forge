@@ -62,7 +62,7 @@
       </StackPanel>
     </Border>
 
-    <Grid Grid.Row="2" ColumnDefinitions="235,*,270" RowDefinitions="*,175">
+    <Grid x:Name="EditorLayoutGrid" Grid.Row="2" ColumnDefinitions="235,*,270" RowDefinitions="*,175">
       <Border x:Name="ProjectHierarchyPanel" Grid.Column="0" Grid.Row="0" Background="#19212B" BorderBrush="#2B3744" BorderThickness="0,0,1,0" Padding="12">
         <StackPanel Spacing="10">
           <TextBlock Text="{DynamicResource HeadingProject}" FontSize="12" FontWeight="Bold" Foreground="#8FA4B9" />
