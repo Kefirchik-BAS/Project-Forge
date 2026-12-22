@@ -372,3 +372,9 @@
 - Implemented Forge_GetApiVersion with caller-sized structure validation, null/undersized handling and extension-byte preservation.
 - Added runtime tests and compile-time checks for Core ErrorCode-to-ForgeResult mappings.
 - Windows CI run #411 passed CTest 6/6 plus schema/semantic validation, managed smoke and artifact hash verification.
+
+### M2 — Thread-local Native ABI diagnostics
+- Implemented Forge_GetLastError and Forge_GetDiagnosticId with thread-local error context, bounded UTF-8 buffer semantics and RFC 9562 UUIDv7 correlation IDs.
+- Forge_GetApiVersion failures now populate the calling thread's diagnostic context; successful calls and expected size queries do not clear it.
+- Added C11 and C++ tests for error text, buffer sizing, UUID layout, stable repeated IDs and cross-thread isolation.
+- Windows CI run #431 passed CTest 6/6, schema/semantic validation, managed smoke and build-manifest SHA-256 verification.
