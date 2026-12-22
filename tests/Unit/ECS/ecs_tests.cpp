@@ -725,12 +725,19 @@ void test_world_lifecycle(TestContext& context) {
                        world.state() == forge::ecs::WorldState::Running,
                    "A Paused World can resume.");
 
-    context.expect(world.stop().has_value() &&
+    const auto pending_entity = world.queue_create_entity(
+        std::vector<const forge::ecs::ComponentDescriptor*>{}, std::vector<forge::ecs::ComponentInput>{});
+    context.expect(pending_entity && !world.is_alive(pending_entity.value()),
+                   "A Running World can hold a reserved entity before shutdown.");
+    const auto stopped = world.stop();
+    context.expect(stopped &&
                        world.state() == forge::ecs::WorldState::Disposed &&
                        !world.is_alive(entity.value()) &&
+                       pending_entity && !world.is_alive(pending_entity.value()) &&
+                       world.pending_command_count() == 0 &&
                        world.entity_count() == 0 &&
                        world.component_entity_count() == 0,
-                   "Stopping clears storage and invalidates every entity handle.");
+                   "Stopping clears storage and pending reservations and invalidates every entity handle.");
     context.expect(world.stop().has_value() && world.dispose().has_value(),
                    "Stop and legacy dispose are idempotent after terminal disposal.");
     context.expect(!world.start() && !world.create_entity(),
