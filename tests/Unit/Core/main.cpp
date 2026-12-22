@@ -610,6 +610,54 @@ void test_job_system_priority_and_dependencies(TestContext& context) {
                    "JobSystem shuts down after all priority and dependency tasks complete.");
 }
 
+/// Verifies completed job records are pruned to the configured history limit.
+void test_job_system_bounded_history(TestContext& context) {
+    forge::core::JobSystem jobs({1, 8, 2});
+    context.expect(jobs.start().has_value(), "JobSystem starts with a two-record completed history limit.");
+
+    std::vector<forge::core::JobId> completed_ids;
+    for (int index = 0; index < 4; ++index) {
+        auto submitted = jobs.submit(
+            forge::core::JobOptions{
+                "history.job." + std::to_string(index),
+                forge::core::JobPriority::Normal,
+                {},
+                true
+            },
+            [](const forge::core::CancellationToken&) {
+                return forge::core::Result<void>::success();
+            });
+        context.expect(submitted.has_value(), "JobSystem accepts a bounded-history test task.");
+        if (!submitted) {
+            continue;
+        }
+
+        completed_ids.push_back(submitted.value());
+        const auto completed = jobs.wait(submitted.value(), std::chrono::milliseconds(2000));
+        context.expect(completed.has_value() &&
+                       completed.value().status == forge::core::JobStatus::Succeeded,
+                       "A bounded-history task reaches Succeeded.");
+    }
+
+    context.expect(completed_ids.size() == 4, "All four bounded-history task identifiers are recorded.");
+    if (completed_ids.size() == 4) {
+        const auto oldest = jobs.wait(completed_ids[0], std::chrono::milliseconds(0));
+        const auto second_oldest = jobs.wait(completed_ids[1], std::chrono::milliseconds(0));
+        const auto newest_a = jobs.wait(completed_ids[2], std::chrono::milliseconds(0));
+        const auto newest_b = jobs.wait(completed_ids[3], std::chrono::milliseconds(0));
+        context.expect(!oldest.has_value() && oldest.error().code == forge::core::ErrorCode::NotFound,
+                       "The oldest completed job expires when the history limit is exceeded.");
+        context.expect(!second_oldest.has_value() &&
+                       second_oldest.error().code == forge::core::ErrorCode::NotFound,
+                       "The next-oldest completed job also expires as history advances.");
+        context.expect(newest_a.has_value() && newest_b.has_value(),
+                       "The most recent completed jobs remain available within the history limit.");
+    }
+
+    context.expect(jobs.shutdown(std::chrono::milliseconds(2000)).has_value(),
+                   "JobSystem shuts down after bounded-history pruning.");
+}
+
 /// Verifies cooperative cancellation, pending-job bounds and shutdown timeout recovery.
 void test_job_system_cancellation_and_shutdown(TestContext& context) {
     forge::core::JobSystem jobs({1, 2});
@@ -767,6 +815,7 @@ int run_core_tests() {
     test_event_bus(context);
     test_event_bus_concurrent_drain(context);
     test_job_system_priority_and_dependencies(context);
+    test_job_system_bounded_history(context);
     test_job_system_cancellation_and_shutdown(context);
     test_memory_allocator(context);
     test_logger(context);
