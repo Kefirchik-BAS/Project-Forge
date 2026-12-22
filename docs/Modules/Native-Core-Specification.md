@@ -121,7 +121,7 @@ Journal хранит:
 - versioned API entrypoint.
 
 ### 10.2 Ошибки
-Каждый API возвращает ForgeResult. Last-error context доступен для текущего thread/session. Код ошибки не зависит от локализованного текста.
+Каждый API возвращает ForgeResult. Last-error context доступен для текущего thread/session, изолирован по thread, сохраняется после успешных вызовов и читается через bounded UTF-8 buffer API. Diagnostic ID использует RFC 9562 UUIDv7 и является correlation ID, не security token. Код ошибки не зависит от локализованного текста.
 
 ### 10.3 Thread affinity and concurrency
 Thread affinity and concurrency safety are separate contract dimensions. ABI functions declare affinity as `AnyThread`, `EngineThread`, `SimulationThread` or `RenderThread`, matching Native ABI Specification. Independently, each function declares its concurrency guarantee: `ThreadSafe`, `SerializedByEngine`, or `WorldLocked`. `MainThreadOnly` and `RenderThreadOnly` are not concurrency guarantees and must not be used as substitutes for affinity. No function may leave either dimension unspecified.
@@ -143,7 +143,7 @@ Thread affinity and concurrency safety are separate contract dimensions. ABI fun
 ## 12. Performance and acceptance
 
 - Core unit tests не зависят от GPU.
-- ABI smoke test вызывает initialize/version/shutdown из managed harness.
+- ABI smoke test проверяет C11/C++ header, layout, error mapping, version query и thread-local diagnostics; initialize/version/shutdown из managed harness остаётся будущим gate после shared-library и session implementation.
 - Memory tests проверяют stale handles и double release.
 - Job tests проверяют cancellation, dependencies и shutdown.
 - Transaction tests проверяют crash-recovery simulation.
@@ -167,15 +167,16 @@ Out of scope: OS-specific implementations (Platform.Host), rendering/physics/aud
 
 The first M2 code slice currently implements:
 - Error/Result typed return primitives;
-- canonical 128-bit UUID parse/format (uppercase input accepted, lowercase output; UUID generation is not yet provided);
+- canonical 128-bit UUID parse/format (uppercase input accepted, lowercase output); general-purpose UUID generation is not yet exposed by Core, while the ABI diagnostic subsystem generates UUIDv7 correlation IDs;
 - bounded structured logger with truncation metadata;
 - lifecycle manager with ordered initialization, reverse rollback, cleanup-failure reporting and stable repeated-shutdown results;
 - bounded priority-aware JobSystem with task dependencies, cooperative cancellation, typed task errors, timeout-aware shutdown and completed-history pruning;
-- typed Event Bus with RAII subscriptions, synchronous dispatch, critical/noncritical handler failure isolation, reentrancy rejection, bounded FIFO deferred queue and serialized concurrent drains;\n- EventBus allocation failures return typed OutOfMemory results, event names are bounded, and subscription IDs are never reused after exhaustion;\n- aligned HeapAllocator with ownership validation, fixed-capacity thread-safe ArenaAllocator with reset semantics, and fixed-size PoolAllocator with ownership-checked slot reuse; all maintain per-tag accounting;
+- typed Event Bus with RAII subscriptions, synchronous dispatch, critical/noncritical handler failure isolation, reentrancy rejection, bounded FIFO deferred queue and serialized concurrent drains;\n- EventBus allocation failures return typed OutOfMemory results, event names are bounded, and subscription IDs are never reused after exhaustion;\n- aligned HeapAllocator with ownership validation, fixed-capacity thread-safe ArenaAllocator with reset semantics, fixed-size PoolAllocator with ownership-checked slot reuse, and frame-lifetime FrameAllocator with begin/end/reset and pointer-reuse semantics; all maintain per-tag accounting;
 - monotonic time injection through Platform.Contracts;
-- C11-compatible public Native ABI header with compile-time C/C++ layout tests (header contract only; exported ABI function implementations remain future work).
+- C11-compatible public Native ABI header with x64 C/C++ size/alignment/offset tests, append-only ForgeResult constants and explicit Core ErrorCode mapping;
+- process-independent Forge_GetApiVersion, thread-local Forge_GetLastError and Forge_GetDiagnosticId with bounded UTF-8 output, UUIDv7 correlation IDs and C/C++ thread-isolation tests; engine-session functions, shared native DLL and managed P/Invoke remain future work.
 
-Windows CI run #314 passed Core and Platform CTest suites on the merged M1/M2 branch, including JobSystem and HeapAllocator tests. Run #291 verified EventBus concurrency hardening; runs #280 and #258 verified earlier merged and baseline slices. Frame-lifetime allocator, transaction journal, crash recovery and C ABI remain unimplemented. Windows CI run #351 passed ArenaAllocator and PoolAllocator tests with the complete current bootstrap suite.
+Windows CI run #431 passed 6/6 CTest targets on the M2 branch: native smoke, Core suite (JobSystem, allocators and FrameAllocator), ABI layout/error mapping, C11 header/version/diagnostics, ABI version/diagnostic/thread isolation and Platform clock. Run #291 verified EventBus concurrency hardening; runs #280 and #258 verified earlier slices. Transaction journal, crash recovery, engine-session ABI functions, shared native DLL, managed P/Invoke and full Engine Host remain future work.
 
 
 ### Event Bus — initial implementation contract
