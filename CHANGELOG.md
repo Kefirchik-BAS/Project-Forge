@@ -294,4 +294,5 @@
 - Added the first dependency-free C++20 `forge_core` library target and provisional lifecycle controller.
 - Added ordered initialization, reverse-order cleanup, rollback after failed initialization, idempotent shutdown and explicit cleanup-failure reporting.
 - Added native contract tests for successful lifecycle, rollback, repeated shutdown, reinitialization rejection and cleanup exception handling.
-- Recorded the implementation boundary: no stable C ABI, allocator, job system, renderer, physics, Engine Host or Editor functionality is claimed yet; CI verification is pending.
+- Recorded the implementation boundary: no stable C ABI, allocator, job system, renderer, physics, Engine Host or Editor functionality is claimed yet.
+- Windows CI run #350 passed on commit `4be84c40e518433be1b91c6b1cf7397174ba420f`: native Core and both CTest cases passed; managed smoke, schema/semantic validation and artifact SHA-256 verification passed. Linux Release build/CTest also passed locally.
