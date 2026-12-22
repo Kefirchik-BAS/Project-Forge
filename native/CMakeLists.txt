@@ -9,13 +9,15 @@ target_include_directories(forge_core
 
 target_compile_features(forge_core PUBLIC cxx_std_20)
 
-add_executable(forge_core_tests
-    tests/lifecycle_tests.cpp
-)
+if(BUILD_TESTING)
+    add_executable(forge_core_tests
+        tests/lifecycle_tests.cpp
+    )
 
-target_link_libraries(forge_core_tests PRIVATE forge_core)
+    target_link_libraries(forge_core_tests PRIVATE forge_core)
 
-add_test(
-    NAME core.lifecycle.contract
-    COMMAND forge_core_tests
-)
+    add_test(
+        NAME core.lifecycle.contract
+        COMMAND forge_core_tests
+    )
+endif()
