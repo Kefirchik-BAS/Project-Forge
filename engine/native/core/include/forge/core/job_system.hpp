@@ -137,6 +137,9 @@ private:
     /// Promotes ready dependency-waiting jobs and propagates failed prerequisites while the state lock is held.
     static void refresh_waiting_locked(State& state);
 
+    /// Removes the oldest unreferenced terminal records when completed-job history exceeds its configured bound.
+    static void prune_completed_locked(State& state);
+
     /// Reports whether a job state is terminal and can no longer transition.
     [[nodiscard]] static bool is_terminal(JobStatus status) noexcept;
 
