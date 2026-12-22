@@ -11,7 +11,7 @@ The first M2 slice implements and tests:
 
 - Platform.Contracts: an OS-independent monotonic clock interface.
 - Platform.Host: a system monotonic clock implementation.
-- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, aligned HeapAllocator, fixed-capacity ArenaAllocator, fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, and a bounded priority-aware Job System.
+- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, aligned HeapAllocator, fixed-capacity ArenaAllocator, fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, bounded priority-aware Job System, and a fixed-step simulation scheduler.
 - Native unit tests registered through CTest, without an external test framework.
 
 ## 2. Explicit exclusions from this slice
@@ -212,3 +212,13 @@ The first M2 slice implements and tests:
 - Build manifest and artifact sizes/SHA-256 passed verification.
 - Artifact [project-forge-m1-build-431.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50965338663/artifacts/17508282828), artifact ID `17508282828`, ZIP SHA-256 `94eede60c6aaf3748664304232351ccc62df00c0b446a52760de582593414c69`.
 - Windows Server 2022 CI only; local Windows 11 owner-machine validation remains pending.
+
+
+### Fixed-step simulation scheduler — implementation and verification complete
+
+- Added `FixedStepScheduler` using monotonic frame deltas supplied by the caller; it does not read wall-clock time itself.
+- Default policy is 1/60 s fixed delta, 0.25 s maximum accepted frame delta, five catch-up steps and time scale 1.0.
+- The scheduler returns steps-to-run, interpolation alpha, scaled frame delta and dropped simulation time. It clamps long frame hitches and drops excess whole-step backlog while retaining the fractional remainder to avoid the spiral of death.
+- Pause ignores elapsed time; single-step is accepted only while paused; time scale is finite/non-negative and zero freezes accumulation.
+- Tests cover half-tick accumulation, exact tick completion, bounded catch-up, dropped-time accounting, pause/single-step, half speed, freeze and negative/NaN/infinite input rejection.
+- Windows CI run #431 passed the scheduler tests as part of Core unit CTest; CTest total remained 6/6.
