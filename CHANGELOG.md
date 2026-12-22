@@ -527,3 +527,12 @@
 - Row insertion copy-constructs all columns before publishing the entity; partial construction is destroyed on failure. Row removal uses the registered noexcept move operations to compact the final row without a throwing mutation phase.
 - Added tests for column lookup, capacity limits, entity-handle compaction, component-value preservation and invalid row rejection.
 - Archetype signature management, multi-chunk growth and cross-archetype entity migration remain pending. No CI verification is claimed for this increment yet.
+
+
+## 2026-12-22 — ECS-02 archetype foundation
+
+- Added canonical archetype signatures sorted by stable component type ID.
+- Added automatic allocation of fixed-capacity chunks and stable chunk/row locations.
+- Added erase relocation reporting so the upcoming storage index can update moved entities.
+- Hardened chunk creation against duplicate component IDs and invalid alignments; rejected duplicate entity insertion.
+- Added unit coverage for canonical signatures, chunk growth, invalid locations and duplicate insertion.
