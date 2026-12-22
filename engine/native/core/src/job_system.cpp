@@ -221,6 +221,7 @@ Result<JobId> JobSystem::submit(JobOptions options, Task task) {
         };
 
         if (failed_dependency) {
+            record.task = {};
             record.error = Error{
                 ErrorCode::DependencyFailed, "core.jobs",
                 "The job was cancelled because a prerequisite had already failed or been cancelled."
