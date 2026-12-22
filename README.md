@@ -79,3 +79,6 @@ https://github.com/Kefirchik-BAS/Project-Forge
 
 
 **Recovery planning:** Native Core can now classify decoded journal histories as committed, rolled back, requiring rollback or requiring inspection. The planner passed Windows CI run #507 (CTest 9/9); file-backed storage and recovery execution remain future work.
+
+
+**Platform contracts:** normalized project-relative paths and a root-scoped filesystem interface now exist in Platform.Contracts. Path traversal, Windows device paths and contract tests passed Windows CI run #523 (CTest 11/11). Production Host-side filesystem and handle-level symlink/reparse checks remain the next step.
