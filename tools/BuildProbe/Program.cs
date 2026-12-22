@@ -18,6 +18,11 @@ internal static class Program
             return RunSelfTest();
         }
 
+        if (args.Length == 1 && args[0] == "--interop-self-test")
+        {
+            return NativeInteropSmoke.Run();
+        }
+
         Console.WriteLine($"Project Forge managed build probe (.NET {Environment.Version})");
         return 0;
     }

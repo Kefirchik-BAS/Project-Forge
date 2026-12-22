@@ -98,5 +98,7 @@ jobs:
         run: ctest --test-dir out/build/linux-gcc --build-config Release --output-on-failure
       - name: Build managed smoke probe
         run: dotnet build tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release
+      - name: Set native ABI library path
+        run: echo "FORGE_ABI_LIBRARY_PATH=$(cat out/build/linux-gcc/forge_abi_shared_path.txt)" >> "$GITHUB_ENV"
       - name: Run managed smoke probe
-        run: dotnet run --project tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release --no-build -- --self-test
+        run: dotnet run --project tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release --no-build -- --interop-self-test

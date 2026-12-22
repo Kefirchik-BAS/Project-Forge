@@ -4,10 +4,10 @@
 
 #if defined(_WIN32)
     #define FORGE_CALL __cdecl
-    #if defined(FORGE_STATIC)
-        #define FORGE_API
-    #elif defined(FORGE_BUILDING_ENGINE)
+    #if defined(FORGE_BUILDING_ENGINE)
         #define FORGE_API __declspec(dllexport)
+    #elif defined(FORGE_STATIC)
+        #define FORGE_API
     #else
         #define FORGE_API __declspec(dllimport)
     #endif
