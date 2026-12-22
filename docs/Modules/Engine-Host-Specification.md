@@ -181,3 +181,10 @@ The first native Engine Host slice is implemented as the `forge_engine_host` lib
 - Windows CI run #653 passed CTest 15/15, including the Engine Host bootstrap tests.
 
 Still pending: process lifecycle and shutdown orchestration, runtime mode selection, module registry loading/activation, IPC endpoints and authentication, child-process supervision, and integration of the remaining runtime modules.
+
+### EngineHost exception boundary and lifetime clarification — Windows CI #656
+
+- Startup now converts unexpected exceptions during journal recovery into typed Core errors instead of allowing them to escape the EngineHost factory.
+- The API documentation explicitly states that the caller-owned filesystem capability must outlive the returned EngineHost.
+- Windows CI run #656 passed native C++20/MSVC build, CTest 15/15, schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-656.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51113147734/artifacts/17570151727), artifact ID `17570151727`, ZIP SHA-256 `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.

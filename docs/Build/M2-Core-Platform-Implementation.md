@@ -413,3 +413,10 @@ The first M2 slice implements and tests:
 - Added clean-start, interrupted-journal recovery, missing-factory fail-closed and post-recovery transaction tests.
 - Windows CI run #653 passed native C++20/MSVC build and CTest 15/15, plus schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-653.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51112503584/artifacts/17569941648), artifact ID `17569941648`, ZIP SHA-256 `afee99463d9ebb583206bcbba4a65e07d6ef6bf7acdb661f43ece3b719a61d7f`.
+
+### EngineHost startup exception boundary — Windows CI #656
+
+- Added a typed exception boundary around journal recovery during `EngineHost::start`, including explicit OutOfMemory mapping.
+- Documented the lifetime contract: the caller-owned filesystem capability and recovery registry must outlive the host.
+- Windows CI run #656 passed native C++20/MSVC build and CTest 15/15, plus schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-656.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51113147734/artifacts/17570151727), artifact ID `17570151727`, ZIP SHA-256 `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.

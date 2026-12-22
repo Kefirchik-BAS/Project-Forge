@@ -611,3 +611,9 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Added tests for fresh startup, recovery-before-ready, missing-factory startup failure and transaction execution after recovery.
 - Windows CI run #653 passed CTest 15/15 and the complete validation/build/manifest pipeline. Artifact SHA-256: `afee99463d9ebb583206bcbba4a65e07d6ef6bf7acdb661f43ece3b719a61d7f`.
 - Full process lifecycle, module activation, IPC, process supervision and runtime modules remain unimplemented.
+
+### 2026-12-22 — EngineHost startup exception boundary
+
+- EngineHost now maps exceptions from recovery validation/execution to typed startup errors.
+- Documented that the filesystem capability and recovery registry are caller-owned dependencies that must outlive EngineHost.
+- Windows CI run #656 passed CTest 15/15 and the complete validation/build/manifest pipeline. Artifact SHA-256: `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.

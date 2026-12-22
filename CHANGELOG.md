@@ -482,3 +482,8 @@
 - Added the first native EngineHost bootstrap: project journal open, recovery-before-ready and TransactionManager ownership.
 - Added startup tests for clean projects, interrupted transactions, missing recovery factories and post-recovery execution.
 - Windows CI run #653 passed CTest 15/15 and the full validation/build/manifest pipeline. Artifact SHA-256: `afee99463d9ebb583206bcbba4a65e07d6ef6bf7acdb661f43ece3b719a61d7f`.
+
+### M2 — EngineHost startup exception boundary
+
+- EngineHost now contains recovery startup exceptions and returns typed errors; documented caller-owned dependency lifetimes.
+- Windows CI run #656 passed CTest 15/15 and the full validation/build/manifest pipeline. Artifact SHA-256: `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.
