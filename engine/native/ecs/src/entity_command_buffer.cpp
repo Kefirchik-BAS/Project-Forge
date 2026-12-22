@@ -97,13 +97,36 @@ forge::core::Result<void> EntityCommandBuffer::queue_set_components(
     const Entity entity,
     std::vector<const ComponentDescriptor*> target_descriptors,
     const std::vector<ComponentInput>& added_components) {
-    if (!entity.is_valid()) {
+    return queue_component_command(
+        StructuralCommand::Kind::SetComponents, entity,
+        std::move(target_descriptors), added_components);
+}
+
+/// Queues a reserved entity identity and copies its initial component values.
+forge::core::Result<void> EntityCommandBuffer::queue_create_entity(
+    const Entity reserved_entity,
+    std::vector<const ComponentDescriptor*> target_descriptors,
+    const std::vector<ComponentInput>& initial_components) {
+    return queue_component_command(
+        StructuralCommand::Kind::CreateEntity, reserved_entity,
+        std::move(target_descriptors), initial_components);
+}
+
+/// Owns component payloads and appends one bounded create/set structural command.
+forge::core::Result<void> EntityCommandBuffer::queue_component_command(
+    const StructuralCommand::Kind kind,
+    const Entity entity,
+    std::vector<const ComponentDescriptor*> target_descriptors,
+    const std::vector<ComponentInput>& component_values) {
+    if (!entity.is_valid() ||
+        (kind != StructuralCommand::Kind::CreateEntity &&
+         kind != StructuralCommand::Kind::SetComponents)) {
         return forge::core::Result<void>::failure(
             command_error(forge::core::ErrorCode::InvalidArgument,
-                          "A structural command requires a valid entity handle."));
+                          "A create/set command requires a valid entity and supported command kind."));
     }
     if (target_descriptors.size() > kMaximumComponentsPerCommand ||
-        added_components.size() > kMaximumComponentsPerCommand) {
+        component_values.size() > kMaximumComponentsPerCommand) {
         return forge::core::Result<void>::failure(
             command_error(forge::core::ErrorCode::ResourceExhausted,
                           "A structural command exceeds the component type limit."));
@@ -131,20 +154,20 @@ forge::core::Result<void> EntityCommandBuffer::queue_set_components(
     }
 
     StructuralCommand command;
-    command.kind = StructuralCommand::Kind::SetComponents;
+    command.kind = kind;
     command.entity = entity;
     try {
         command.target_descriptors = std::move(target_descriptors);
-        command.added_components.reserve(added_components.size());
-        for (std::size_t index = 0; index < added_components.size(); ++index) {
-            const ComponentInput& input = added_components[index];
+        command.added_components.reserve(component_values.size());
+        for (std::size_t index = 0; index < component_values.size(); ++index) {
+            const ComponentInput& input = component_values[index];
             if (!input.id.is_valid() || input.value == nullptr) {
                 return forge::core::Result<void>::failure(
                     command_error(forge::core::ErrorCode::InvalidArgument,
                                   "Queued component inputs require valid IDs and non-null values."));
             }
-            for (std::size_t other = index + 1; other < added_components.size(); ++other) {
-                if (input.id == added_components[other].id) {
+            for (std::size_t other = index + 1; other < component_values.size(); ++other) {
+                if (input.id == component_values[other].id) {
                     return forge::core::Result<void>::failure(
                         command_error(forge::core::ErrorCode::AlreadyExists,
                                       "Queued component inputs cannot repeat component IDs."));
@@ -170,7 +193,7 @@ forge::core::Result<void> EntityCommandBuffer::queue_set_components(
     } catch (const std::bad_alloc&) {
         return forge::core::Result<void>::failure(
             command_error(forge::core::ErrorCode::OutOfMemory,
-                          "Queuing a structural command exhausted memory."));
+                          "Queuing a structural component command exhausted memory."));
     }
     return forge::core::Result<void>::success();
 }
