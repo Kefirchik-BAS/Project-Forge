@@ -552,6 +552,119 @@ void test_arena_allocator(TestContext& context) {
     }
 }
 
+
+/// Verifies fixed-size pool ownership, slot reuse, alignment and bounded accounting.
+void test_pool_allocator(TestContext& context) {
+    auto invalid_block_size = forge::core::PoolAllocator::create(0, 3, 64);
+    auto invalid_block_count = forge::core::PoolAllocator::create(16, 0, 64);
+    auto invalid_alignment = forge::core::PoolAllocator::create(16, 3, 64);
+    context.expect(!invalid_block_size.has_value() &&
+                   invalid_block_size.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "PoolAllocator rejects a zero-sized block.");
+    context.expect(!invalid_block_count.has_value() &&
+                   invalid_block_count.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "PoolAllocator rejects an empty pool.");
+    context.expect(!invalid_alignment.has_value() &&
+                   invalid_alignment.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "PoolAllocator rejects a non-power-of-two maximum alignment.");
+
+    auto created = forge::core::PoolAllocator::create(24, 3, 64);
+    context.expect(created.has_value(), "PoolAllocator creates its fixed-size aligned slot array.");
+    if (!created) {
+        return;
+    }
+
+    auto& pool = *created.value();
+    context.expect(pool.block_size() == 24 && pool.block_count() == 3 && pool.available_blocks() == 3,
+                   "PoolAllocator reports configured block dimensions and initial availability.");
+
+    auto first = pool.allocate(12, 16, forge::core::MemoryTag::Core);
+    auto second = pool.allocate(24, 64, forge::core::MemoryTag::Temporary);
+    auto third = pool.allocate(8, 8, forge::core::MemoryTag::Renderer);
+    context.expect(first.has_value() && second.has_value() && third.has_value(),
+                   "PoolAllocator accepts requests that fit the available slots.");
+    if (first && second && third) {
+        context.expect(reinterpret_cast<std::uintptr_t>(first.value()) % 16 == 0,
+                       "PoolAllocator honors the first requested alignment.");
+        context.expect(reinterpret_cast<std::uintptr_t>(second.value()) % 64 == 0,
+                       "PoolAllocator honors maximum alignment for a later slot.");
+        context.expect(reinterpret_cast<std::uintptr_t>(third.value()) % 8 == 0,
+                       "PoolAllocator honors base pointer alignment.");
+        context.expect(first.value() != second.value() && second.value() != third.value(),
+                       "PoolAllocator returns distinct slots for simultaneous allocations.");
+    }
+    context.expect(pool.available_blocks() == 0,
+                   "PoolAllocator reports exhaustion after every slot is allocated.");
+
+    const auto oversized = pool.allocate(25, 8, forge::core::MemoryTag::Core);
+    const auto invalid_request_alignment = pool.allocate(8, 3, forge::core::MemoryTag::Core);
+    const auto unsupported_alignment = pool.allocate(8, 128, forge::core::MemoryTag::Core);
+    const auto invalid_tag = pool.allocate(8, 8, forge::core::MemoryTag::Count);
+    const auto exhausted = pool.allocate(8, 8, forge::core::MemoryTag::Core);
+    context.expect(!oversized.has_value() &&
+                   oversized.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "PoolAllocator rejects requests larger than one slot.");
+    context.expect(!invalid_request_alignment.has_value() &&
+                   invalid_request_alignment.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "PoolAllocator rejects non-power-of-two request alignment.");
+    context.expect(!unsupported_alignment.has_value() &&
+                   unsupported_alignment.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "PoolAllocator rejects alignment above its configured maximum.");
+    context.expect(!invalid_tag.has_value() && invalid_tag.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "PoolAllocator rejects unknown memory tags.");
+    context.expect(!exhausted.has_value() && exhausted.error().code == forge::core::ErrorCode::OutOfMemory,
+                   "PoolAllocator reports exhaustion without returning duplicate storage.");
+
+    const auto allocated_stats = pool.stats();
+    context.expect(allocated_stats.active_bytes == 44 && allocated_stats.allocation_count == 3,
+                   "PoolAllocator accounts requested bytes and successful allocations.");
+    context.expect(allocated_stats.by_tag[static_cast<std::size_t>(forge::core::MemoryTag::Core)].active_bytes == 12 &&
+                   allocated_stats.by_tag[static_cast<std::size_t>(forge::core::MemoryTag::Temporary)].active_bytes == 24 &&
+                   allocated_stats.by_tag[static_cast<std::size_t>(forge::core::MemoryTag::Renderer)].active_bytes == 8,
+                   "PoolAllocator maintains independent per-tag active-byte counters.");
+    context.expect(allocated_stats.failed_allocation_count == 5,
+                   "PoolAllocator counts invalid and exhausted allocation requests.");
+
+    if (first) {
+        context.expect(pool.deallocate(first.value()).has_value(),
+                       "PoolAllocator releases a slot it owns.");
+        const auto repeated = pool.deallocate(first.value());
+        context.expect(!repeated.has_value() && repeated.error().code == forge::core::ErrorCode::NotFound,
+                       "PoolAllocator rejects repeated release of the same slot.");
+    }
+    int foreign_storage = 0;
+    const auto foreign = pool.deallocate(&foreign_storage);
+    context.expect(!foreign.has_value() && foreign.error().code == forge::core::ErrorCode::NotFound,
+                   "PoolAllocator rejects pointers outside its backing storage.");
+    context.expect(pool.available_blocks() == 1,
+                   "PoolAllocator makes a released slot available exactly once.");
+
+    auto reused = pool.allocate(24, 64, forge::core::MemoryTag::Audio);
+    context.expect(reused.has_value(), "PoolAllocator reuses a released slot.");
+    if (first && reused) {
+        context.expect(reused.value() == first.value(),
+                       "PoolAllocator reuses the exact released slot rather than growing its backing store.");
+    }
+    const auto reused_stats = pool.stats();
+    context.expect(reused_stats.active_bytes == 56 && reused_stats.allocation_count == 4,
+                   "PoolAllocator updates active and lifetime counters after slot reuse.");
+
+    if (second) {
+        context.expect(pool.deallocate(second.value()).has_value(),
+                       "PoolAllocator releases the second live slot.");
+    }
+    if (third) {
+        context.expect(pool.deallocate(third.value()).has_value(),
+                       "PoolAllocator releases the third live slot.");
+    }
+    if (reused) {
+        context.expect(pool.deallocate(reused.value()).has_value(),
+                       "PoolAllocator releases the reused slot.");
+    }
+    context.expect(pool.stats().active_bytes == 0 && pool.available_blocks() == 3,
+                   "PoolAllocator returns to zero active bytes and full availability after releases.");
+}
+
 /// Verifies priority ordering, dependency completion and propagation of failed prerequisites.
 void test_job_system_priority_and_dependencies(TestContext& context) {
     forge::core::JobSystem jobs({1, 16});
@@ -914,6 +1027,7 @@ int run_core_tests() {
     test_job_system_cancellation_and_shutdown(context);
     test_memory_allocator(context);
     test_arena_allocator(context);
+    test_pool_allocator(context);
     test_logger(context);
 
     if (context.failures() != 0) {
