@@ -1,13 +1,18 @@
 #pragma once
 
 #include <forge/core/result.hpp>
-#include <forge/ecs/archetype.hpp>
+#include <forge/ecs/component_registry.hpp>
+#include <forge/ecs/entity.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
 #include <vector>
+
+namespace forge::ecs::detail {
+class Archetype;
+}
 
 namespace forge::ecs {
 
@@ -20,7 +25,9 @@ struct ComponentInput {
 /// Owns internal archetypes and the entity-to-row index required for structural changes.
 class ArchetypeStorage final {
 public:
-    ArchetypeStorage() = default;
+    ArchetypeStorage();
+    ~ArchetypeStorage();
+
     ArchetypeStorage(const ArchetypeStorage&) = delete;
     ArchetypeStorage& operator=(const ArchetypeStorage&) = delete;
 
@@ -56,7 +63,8 @@ private:
 
     struct StoredLocation {
         std::size_t archetype_index{0};
-        detail::EntityLocation row{};
+        std::size_t chunk_index{0};
+        std::size_t row{0};
     };
 
     /// Finds an archetype by its canonical signature or appends a newly allocated archetype.
@@ -66,8 +74,10 @@ private:
     /// Updates the indexed location for an entity moved by swap-remove compaction.
     void update_moved_entity(
         std::size_t archetype_index,
-        const detail::ArchetypeEraseResult& erase_result,
-        detail::EntityLocation destination) noexcept;
+        bool entity_moved,
+        Entity moved_entity,
+        std::size_t chunk_index,
+        std::size_t row) noexcept;
 
     std::vector<std::unique_ptr<detail::Archetype>> archetypes_;
     std::unordered_map<Entity, StoredLocation, EntityHash> locations_;
