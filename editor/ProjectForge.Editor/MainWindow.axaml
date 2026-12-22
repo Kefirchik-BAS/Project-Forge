@@ -1,0 +1,140 @@
+<Window
+    x:Class="ProjectForge.Editor.MainWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Project Forge"
+    Width="1440"
+    Height="900"
+    MinWidth="1050"
+    MinHeight="680"
+    Background="#11161D">
+  <Window.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="#DCE5EF" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="Background" Value="#293746" />
+      <Setter Property="Foreground" Value="#F3F6FA" />
+      <Setter Property="BorderBrush" Value="#3A4B5D" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button:pointerover">
+      <Setter Property="Background" Value="#35495E" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="#151D26" />
+      <Setter Property="Foreground" Value="#F3F6FA" />
+      <Setter Property="BorderBrush" Value="#3A4B5D" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Border Grid.Row="0" Background="#19212B" BorderBrush="#2B3744" BorderThickness="0,0,0,1">
+      <Menu Background="#19212B" Foreground="#E8EEF5">
+        <MenuItem Header="_File">
+          <MenuItem Header="_New project..." Click="OnNewProjectClick" />
+          <MenuItem Header="_Open project..." Click="OnOpenProjectClick" />
+          <MenuItem Header="_Save project" Click="OnSaveProjectClick" />
+          <Separator />
+          <MenuItem Header="_Close project" Click="OnCloseProjectClick" />
+          <MenuItem Header="E_xit" Click="OnExitClick" />
+        </MenuItem>
+      </Menu>
+    </Border>
+
+    <Border Grid.Row="1" Background="#202B37" Padding="10,7" BorderBrush="#2B3744" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Content="New project" Click="OnNewProjectClick" />
+        <Button Content="Open" Click="OnOpenProjectClick" />
+        <Button Content="Save" Click="OnSaveProjectClick" />
+        <Border Width="1" Background="#425263" Margin="6,2" />
+        <Button Content="Run preview" Click="OnRunClick" />
+        <Button Content="Stop" Click="OnStopClick" />
+        <TextBlock Text="PROJECT FORGE  •  EDITOR PREVIEW" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#8295A9" />
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="235,*,270" RowDefinitions="*,175">
+      <Border Grid.Column="0" Grid.Row="0" Background="#19212B" BorderBrush="#2B3744" BorderThickness="0,0,1,0" Padding="12">
+        <StackPanel Spacing="10">
+          <TextBlock Text="PROJECT" FontSize="12" FontWeight="Bold" Foreground="#8FA4B9" />
+          <TextBlock x:Name="ProjectNameText" Text="No project open" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock x:Name="ProjectPathText" Text="Create a project or open an existing one." FontSize="11" Foreground="#8295A9" TextWrapping="Wrap" />
+          <Border Height="1" Background="#2B3744" Margin="0,5" />
+          <TextBlock Text="FILES" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          <ListBox x:Name="ProjectFilesList" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" />
+        </StackPanel>
+      </Border>
+
+      <Grid Grid.Column="1" Grid.Row="0">
+        <Border x:Name="WelcomePanel" Background="#111820" Padding="36">
+          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520" Spacing="16">
+            <TextBlock Text="PROJECT FORGE" FontSize="14" FontWeight="Bold" Foreground="#72B7E8" HorizontalAlignment="Center" />
+            <TextBlock Text="Create something great." FontSize="32" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="Your game project starts here. Create a new project or open one to enter the editor workspace." FontSize="14" Foreground="#9EAFBF" TextWrapping="Wrap" TextAlignment="Center" />
+            <TextBlock Text="Project name" FontSize="12" Foreground="#AAB9C8" />
+            <TextBox x:Name="ProjectNameInput" Text="My First Game" />
+            <Button Content="Create new project" HorizontalAlignment="Stretch" Click="OnNewProjectClick" />
+            <Button Content="Open existing project" HorizontalAlignment="Stretch" Click="OnOpenProjectClick" />
+            <TextBlock Text="The editor shell is active. Scene editing and game preview are being connected next." FontSize="11" Foreground="#71869A" TextWrapping="Wrap" TextAlignment="Center" />
+          </StackPanel>
+        </Border>
+
+        <Border x:Name="ProjectWorkspace" IsVisible="False" Background="#111820" Padding="16">
+          <Grid RowDefinitions="Auto,*">
+            <DockPanel Margin="0,0,0,12">
+              <TextBlock x:Name="SceneTitleText" Text="Scene: Main" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Text="2D VIEWPORT" DockPanel.Dock="Right" FontSize="11" Foreground="#8295A9" />
+            </DockPanel>
+            <Border Grid.Row="1" Background="#151E28" BorderBrush="#2B3947" BorderThickness="1" CornerRadius="4">
+              <Grid>
+                <Canvas>
+                  <Line StartPoint="0,120" EndPoint="900,120" Stroke="#263544" StrokeThickness="1" />
+                  <Line StartPoint="0,240" EndPoint="900,240" Stroke="#263544" StrokeThickness="1" />
+                  <Line StartPoint="0,360" EndPoint="900,360" Stroke="#263544" StrokeThickness="1" />
+                  <Line StartPoint="150,0" EndPoint="150,700" Stroke="#263544" StrokeThickness="1" />
+                  <Line StartPoint="300,0" EndPoint="300,700" Stroke="#263544" StrokeThickness="1" />
+                  <Line StartPoint="450,0" EndPoint="450,700" Stroke="#263544" StrokeThickness="1" />
+                  <Line StartPoint="600,0" EndPoint="600,700" Stroke="#263544" StrokeThickness="1" />
+                  <Line StartPoint="750,0" EndPoint="750,700" Stroke="#263544" StrokeThickness="1" />
+                </Canvas>
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                  <TextBlock Text="Scene viewport" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                  <TextBlock Text="The scene document is ready. Rendering and object editing are the next vertical slice." FontSize="12" Foreground="#8295A9" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <Border Grid.Column="2" Grid.Row="0" Background="#19212B" BorderBrush="#2B3744" BorderThickness="1,0,0,0" Padding="12">
+        <StackPanel Spacing="10">
+          <TextBlock Text="INSPECTOR" FontSize="12" FontWeight="Bold" Foreground="#8FA4B9" />
+          <TextBlock Text="Nothing selected" FontSize="15" FontWeight="SemiBold" />
+          <TextBlock Text="Select an object in the scene hierarchy to inspect its properties. The inspector will become active when scene editing is connected." FontSize="12" Foreground="#8295A9" TextWrapping="Wrap" />
+          <Border Height="1" Background="#2B3744" Margin="0,5" />
+          <TextBlock Text="PROJECT SETTINGS" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          <TextBlock Text="Format: forge-project" FontSize="12" />
+          <TextBlock Text="Scripting: C#" FontSize="12" />
+          <TextBlock Text="Target: Desktop" FontSize="12" />
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="3" Background="#151C25" BorderBrush="#2B3744" BorderThickness="0,1,0,0" Padding="10">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Text="OUTPUT" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" Margin="0,0,0,6" />
+          <TextBox x:Name="OutputTextBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="#111820" BorderThickness="0" FontFamily="Consolas" FontSize="11" />
+        </Grid>
+      </Border>
+    </Grid>
+
+    <Border Grid.Row="3" Background="#202B37" Padding="10,6">
+      <DockPanel>
+        <TextBlock x:Name="StatusText" Text="Ready — no project open" FontSize="11" Foreground="#AAB9C8" />
+        <TextBlock Text="M4 EDITOR SHELL" DockPanel.Dock="Right" FontSize="10" Foreground="#71869A" />
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

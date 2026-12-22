@@ -8,7 +8,7 @@
 | Dependency | Role | Candidate line | Source | License status | Integration status |
 |---|---|---|---|---|---|
 | .NET SDK/Runtime | Managed runtime and C# SDK | .NET 10 LTS; patch updated within supported line | https://dotnet.microsoft.com/en-us/platform/support/policy | Verify official runtime/package notices at packaging | Not built in Forge |
-| Avalonia | Editor UI | 12.x stable | https://github.com/AvaloniaUI/Avalonia | Verify package and transitive notices | Not built in Forge |
+| Avalonia | Editor UI | 12.x stable | https://github.com/AvaloniaUI/Avalonia | Verify package and transitive notices at lock time | Not built in Forge |
 | bgfx | Renderer backend | pinned upstream commit required | https://github.com/bkaradzic/bgfx | BSD-2-Clause upstream; verify bundled tools separately | Not built in Forge |
 | Box2D | 2D physics | 3.2.0 candidate | https://github.com/erincatto/box2d | Verify exact source LICENSE at lock time | Not built in Forge |
 | Jolt Physics | 3D physics | 5.7.0 candidate | https://github.com/jrouwe/JoltPhysics | MIT upstream; verify exact source package | Not built in Forge |
@@ -63,9 +63,16 @@ No dependency is described as malware-free or safe solely because it is popular 
 
 The inventory is a planning document. No third-party source archives or binaries were downloaded or executed as part of this documentation pass. Exact versions and hashes are deliberately not fabricated. The first dependency lock is a deliverable of the build-infrastructure milestone after source review and clean-build validation.
 
-
 ## 6. Machine-readable admission manifest
 
 The repository now has an empty machine-readable inventory at `third_party/manifest.json`, governed by `third_party/manifest.schema.json` and the SEM-DEP-001 semantic rule. The validator checks canonical unique package IDs, exact dependency resolution, acyclicity, HTTPS origin, existing repository-contained license/patch paths and required hash/provenance metadata. The manifest intentionally contains zero engine/runtime packages: no candidate has been promoted to an accepted dependency.
 
 CI-only Python packages used by the validator are a separate toolchain, locked by hashes in `requirements-ci.txt` and reviewed in `Validation-Toolchain-Provenance.md`; they are not Forge runtime dependencies.
+
+## 7. Editor shell UI candidate — Avalonia 12.2.2
+
+- The first desktop editor shell pins `Avalonia`, `Avalonia.Desktop` and `Avalonia.Themes.Fluent` to 12.2.2; no floating package versions are used.
+- Canonical source: https://github.com/AvaloniaUI/Avalonia; the 12.2.2 release is published at https://github.com/AvaloniaUI/Avalonia/releases and its release commit is shown as signed by the upstream maintainer.
+- NuGet package pages identify the official Avalonia packages and MIT license: https://www.nuget.org/packages/Avalonia/12.2.2 and https://www.nuget.org/packages/Avalonia.Desktop/12.2.2.
+- Avalonia's upstream repository states that the framework is MIT-licensed. The editor uses only the framework and Fluent theme packages; no editor plugins or third-party binaries are bundled.
+- **Validation status: candidate / integration prototype only.** The NuGet archives, transitive package closure, archive SHA-256 values and package signatures have not yet been independently inspected in this environment. This is not a malware-free or release-approval claim. Before shipping a release, capture the restore lock, inspect the exact package contents and transitive notices, calculate archive hashes, and complete the dependency manifest.
