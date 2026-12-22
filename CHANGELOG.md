@@ -305,3 +305,11 @@
 - Native CMake build and all 3 CTest targets passed: build smoke, Core unit suite and Platform clock suite.
 - Core tests include aligned HeapAllocator allocation, per-tag accounting, invalid request rejection and double-release protection.
 - Existing schema/semantic validation (12 schemas, 102 offline refs, 163 fixtures, 10 rule IDs, 10 validator unit tests), managed build/self-test and build-manifest/artifact verification passed.
+
+
+### M1/M2 integration CI run #280
+- Windows CI passed on the merged M1/M2 branch at commit `0998eabb706975aaa151d7e6e738a9040087139e`.
+- 12 schemas, 102 offline refs, 163 fixtures and 11 validator unit tests passed.
+- Native C++20 build and all 3 CTest targets passed (build smoke, Core unit including HeapAllocator, Platform clock); managed .NET build/self-test passed.
+- Build manifest and both smoke artifacts passed size/SHA-256 verification.
+- Artifact ID `17505121849`, ZIP SHA-256 `e847c75778cdf534504de41438e3534edbee5f50db5c1558772d87e526f28565`.
