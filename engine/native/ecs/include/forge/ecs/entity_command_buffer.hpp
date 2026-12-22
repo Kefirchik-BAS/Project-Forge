@@ -40,6 +40,7 @@ private:
 /// Stores one deferred structural operation for a generation-checked entity.
 struct StructuralCommand {
     enum class Kind {
+        CreateEntity,
         SetComponents,
         DestroyEntity
     };
@@ -62,6 +63,12 @@ public:
         std::vector<const ComponentDescriptor*> target_descriptors,
         const std::vector<ComponentInput>& added_components);
 
+    /// Queues a reserved entity identity and copies its initial component values.
+    [[nodiscard]] forge::core::Result<void> queue_create_entity(
+        Entity reserved_entity,
+        std::vector<const ComponentDescriptor*> target_descriptors,
+        const std::vector<ComponentInput>& initial_components);
+
     /// Queues entity destruction for the next successful structural commit.
     [[nodiscard]] forge::core::Result<void> queue_destroy_entity(Entity entity);
 
@@ -81,6 +88,13 @@ public:
     [[nodiscard]] bool contains_entity(Entity entity) const noexcept;
 
 private:
+    /// Owns component payloads and appends one bounded create/set structural command.
+    [[nodiscard]] forge::core::Result<void> queue_component_command(
+        StructuralCommand::Kind kind,
+        Entity entity,
+        std::vector<const ComponentDescriptor*> target_descriptors,
+        const std::vector<ComponentInput>& component_values);
+
     std::vector<StructuralCommand> commands_;
 };
 
