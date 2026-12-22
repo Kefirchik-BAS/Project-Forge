@@ -1,6 +1,6 @@
 # M3 ECS Implementation Plan
 
-**Status:** ECS-01 implemented; ECS-02 component lifetime operations added; archetype/chunk storage next  
+**Status:** ECS-01 implemented; ECS-02 component operations and fixed-capacity chunk primitive implemented; archetype signatures/migration next  
 **Base:** implementation/m2-core-platform  
 **Architecture source:** docs/Modules/ECS-Specification.md and ADR-0011
 
@@ -21,7 +21,8 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 
 - [x] Add type-erased copy, noexcept move and destroy operations to registered component descriptors.
 - [x] Require copy-constructible, noexcept-movable and noexcept-destructible component types so structural migration can preserve the source until destination construction succeeds.
-- [ ] Implement archetype signatures and fixed-capacity chunks.
+- [x] Add aligned fixed-capacity component columns, bounded dense rows, copy-safe append and noexcept swap-remove compaction.
+- [ ] Implement archetype signatures and fixed-capacity chunk collections.
 - Keep component columns type-erased internally with explicit construct/copy/move/destroy operations.
 - Keep public API independent of archetype and chunk layout.
 - Make structural migration failure-atomic.
