@@ -171,10 +171,10 @@ The first M2 code slice currently implements:
 - bounded structured logger with truncation metadata;
 - lifecycle manager with ordered initialization, reverse rollback, cleanup-failure reporting and stable repeated-shutdown results;
 - bounded priority-aware JobSystem with task dependencies, cooperative cancellation, typed task errors, timeout-aware shutdown and completed-history pruning;
-- typed Event Bus with RAII subscriptions, synchronous dispatch, critical/noncritical handler failure isolation, reentrancy rejection, bounded FIFO deferred queue and serialized concurrent drains;\n- EventBus allocation failures return typed OutOfMemory results, event names are bounded, and subscription IDs are never reused after exhaustion;\n- aligned HeapAllocator with ownership validation and a fixed-capacity thread-safe ArenaAllocator with reset semantics and per-tag accounting;
+- typed Event Bus with RAII subscriptions, synchronous dispatch, critical/noncritical handler failure isolation, reentrancy rejection, bounded FIFO deferred queue and serialized concurrent drains;\n- EventBus allocation failures return typed OutOfMemory results, event names are bounded, and subscription IDs are never reused after exhaustion;\n- aligned HeapAllocator with ownership validation, fixed-capacity thread-safe ArenaAllocator with reset semantics, and fixed-size PoolAllocator with ownership-checked slot reuse; all maintain per-tag accounting;
 - monotonic time injection through Platform.Contracts.
 
-Windows CI run #314 passed Core and Platform CTest suites on the merged M1/M2 branch, including JobSystem and HeapAllocator tests. Run #291 verified EventBus concurrency hardening; runs #280 and #258 verified earlier merged and baseline slices. Pool/frame allocator variants, transaction journal, crash recovery and C ABI remain unimplemented. Windows CI run #325 passed the ArenaAllocator tests and the complete current bootstrap suite.
+Windows CI run #314 passed Core and Platform CTest suites on the merged M1/M2 branch, including JobSystem and HeapAllocator tests. Run #291 verified EventBus concurrency hardening; runs #280 and #258 verified earlier merged and baseline slices. Frame-lifetime allocator, transaction journal, crash recovery and C ABI remain unimplemented. Windows CI run #351 passed ArenaAllocator and PoolAllocator tests with the complete current bootstrap suite.
 
 
 ### Event Bus — initial implementation contract
@@ -207,3 +207,14 @@ Windows CI run #314 passed Core and Platform CTest suites on the merged M1/M2 br
 - Individual deallocation is intentionally unsupported. A scope is reclaimed with reset; reset invalidates all previously returned pointers, resets the cursor and active-byte counters, and preserves lifetime allocation counts and historical peak counters.
 - The used cursor includes alignment padding; active-byte statistics count requested payload bytes only.
 - Arena storage is released with the same aligned allocation form used to create it.
+
+
+### Pool Allocator — initial contract
+
+- A pool owns a fixed number of equal-sized slots; its backing storage and slot metadata are allocated once during creation.
+- Slot stride is rounded to a multiple of the configured maximum alignment so every slot satisfies all accepted request alignments.
+- Each request must fit one slot, use a non-zero size, a known MemoryTag and a power-of-two alignment no greater than the configured maximum.
+- Allocation does not grow the pool. Exhaustion returns OutOfMemory; invalid requests return InvalidArgument.
+- Deallocation accepts only the exact start address of a currently allocated slot owned by this pool. Foreign, interior and repeated pointers return NotFound.
+- Allocation and release are serialized. Pool metadata is preallocated, so releasing a slot does not allocate memory.
+- Active-byte statistics count requested payload sizes rather than full slot strides; successful allocation counters and historical peaks are cumulative.
