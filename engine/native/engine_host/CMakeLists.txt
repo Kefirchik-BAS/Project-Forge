@@ -1,5 +1,6 @@
 add_library(forge_engine_host STATIC
     src/engine_host.cpp
+    src/module_manager.cpp
 )
 
 target_include_directories(forge_engine_host
