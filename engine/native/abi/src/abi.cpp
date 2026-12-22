@@ -324,8 +324,20 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
     }
 
     forge::core::Result<void> stopped = forge::core::Result<void>::success();
-    if (session->host) {
-        stopped = session->host->modules().stop_all();
+    try {
+        if (session->host) {
+            stopped = session->host->modules().stop_all();
+        }
+    } catch (const std::bad_alloc&) {
+        stopped = forge::core::Result<void>::failure(forge::core::Error{
+            forge::core::ErrorCode::OutOfMemory,
+            "abi.shutdown",
+            "Insufficient memory while stopping Engine Host modules."});
+    } catch (...) {
+        stopped = forge::core::Result<void>::failure(forge::core::Error{
+            forge::core::ErrorCode::InternalError,
+            "abi.shutdown",
+            "Unexpected exception while stopping Engine Host modules."});
     }
     session->host.reset();
     session->filesystem.reset();
