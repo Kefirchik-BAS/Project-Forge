@@ -71,6 +71,16 @@ The following changes were committed after run #165 and are verified by Windows 
 
 Run #269 verifies commit a6a35f2b65586f73b7f766635c27fdc6d18d415f. A clean local Windows 11 owner-machine build remains pending.
 
+
+**Latest PR verification — Windows CI run #274**
+
+- The M1 draft PR records run #274 as passed on 22 December 2026 at commit `8db440422b8ff957e72ec3fdd42b0cbf3d30f24d`.
+- 12 Draft 2020-12 schemas and 102 offline references validated; all 163 fixture outcomes matched (97 schema-pass, 54 schema-fail, 12 semantic-negative).
+- All 11 validator unit tests passed, including Windows symbolic-link rejection.
+- Native CMake configure/build/CTest, managed .NET build/self-test and build-manifest/artifact SHA-256 verification passed.
+- Artifact ZIP SHA-256: `20bd317886a7af0388eaef93000ee07e1a4cbbbd77b3565bfbbb496c9be87c57`.
+- The local Windows 11 owner-machine build remains unverified and is not inferred from CI.
+
 ## 6. Next M1 tasks
 
 1. Confirm a clean local Windows 11 build using the documented doctor/build commands; this requires the owner's Windows machine.
