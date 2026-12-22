@@ -17,7 +17,7 @@ The first M2 slice implements and tests:
 ## 2. Explicit exclusions from this slice
 
 - No renderer, physics, audio, ECS, scene runtime, gameplay or Editor functionality.
-- Frame-lifetime allocator, transaction journal and C ABI implementation remain subsequent M2 increments; fixed-capacity arena and fixed-size pool allocators are now implemented.
+- Transaction journal and C ABI implementation remain subsequent M2 increments; fixed-capacity arena, fixed-size pool and frame-lifetime allocators are implemented, with the frame allocator awaiting its Windows CI result.
 - No external library is admitted by this slice.
 - The system clock is the only Platform.Host service implemented initially; filesystem/window/process execution remain future slices with their own security contracts.
 
@@ -48,7 +48,7 @@ The first M2 slice implements and tests:
 
 - Extend JobSystem with task groups, fairness policies and optional work-stealing only after profiling baselines.
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
-- Add a frame-lifetime allocator with explicit frame-boundary reset, double-buffer safety and stress tests.
+- Add command/transaction primitives with journal/recovery tests.
 - Extend allocator diagnostics with allocation-site metadata only after measuring the cost.
 - Add command/transaction primitives with journal/recovery tests.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy.
@@ -125,3 +125,12 @@ The first M2 slice implements and tests:
 - All 11 validator unit tests passed; managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-351.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50962866289/artifacts/17508065009), artifact ID `17508065009`, ZIP SHA-256 `a0b9c7df9a8aa9420a6710bf3afed3316b07614ed76b35482b6ed90f2b78b908`.
 - This verifies the Windows Server 2022 CI runner. A clean local Windows 11 owner-machine build remains pending.
+
+
+### FrameAllocator — implementation added; verification pending
+
+- Added a frame-scoped allocator facade over ArenaAllocator. Allocation is permitted only between begin_frame/end_frame; beginning the next frame resets the arena and invalidates pointers from the previous frame.
+- end_frame closes allocation but keeps pointers valid until the next begin_frame call.
+- The frame index is monotonic and refuses to wrap; individual deallocation is unsupported.
+- Core tests cover state transitions, invalid allocation states, alignment, frame index, reset/reuse and pointer-address reuse.
+- Windows CI run #372 was queued for the current branch revision at the time of this log update; no passing result is claimed yet.
