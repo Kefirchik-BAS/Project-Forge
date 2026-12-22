@@ -346,7 +346,7 @@ struct SandboxedFileSystem::Impl {
             auto next = open_child(
                 current.get(),
                 wide_segment.value(),
-                FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | SYNCHRONIZE,
                 kFileOpen,
                 kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
             if (!next) {
@@ -382,7 +382,7 @@ struct SandboxedFileSystem::Impl {
         auto directory = open_child(
             parent.value().parent.get(),
             parent.value().name,
-            FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE,
+            FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | SYNCHRONIZE,
             kFileOpen,
             kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
         if (!directory) {
