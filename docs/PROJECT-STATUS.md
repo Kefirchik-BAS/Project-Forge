@@ -514,3 +514,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - The manager blocks subsequent transactions until journal recovery resolves the outcome; a regression test covers this boundary.
 
 - Windows CI run #475 passed CTest 7/7, including the final commit-flush ambiguity regression. Artifact SHA-256: `bb6fc25a4d1126b6a704cbe5c8da5389c1d2070a7d7ebb3a78efb2b99a7e7611`.
+
+
+### FJNL v1 binary journal codec — verified in Windows CI #489
+
+- Portable little-endian framed records with CRC-32, fixed UUID fields and bounded payloads.
+- Complete-record checksum/structure validation and safe truncated-tail reporting.
+- CTest 8/8 passed, including codec round-trip, stream order, torn-tail, checksum and size-limit cases.
+- Artifact SHA-256: `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
