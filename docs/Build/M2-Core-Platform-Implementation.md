@@ -1,6 +1,6 @@
 # M2 — Native Core and Platform Foundation
 
-**Status:** In progress; FrameAllocator, Native ABI header, Core error mapping and version query verified in Windows CI run #411  
+**Status:** In progress; FrameAllocator, Native ABI result mapping, version query and thread-local diagnostics verified in Windows CI run #431  
 **Authorization:** Covered by owner authorization OD-010 (21 December 2026).  
 **Base:** M1 build/validation infrastructure, latest M1 Windows PR CI run #274.  
 **Scope:** Implement the first real native engine services without importing third-party runtime dependencies.
@@ -17,7 +17,7 @@ The first M2 slice implements and tests:
 ## 2. Explicit exclusions from this slice
 
 - No renderer, physics, audio, ECS, scene runtime, gameplay or Editor functionality.
-- Transaction journal and engine-session C ABI implementation remain subsequent M2 increments. The provisional C-compatible header, Core-to-ForgeResult mapping and process-independent Forge_GetApiVersion entry point are implemented and tested; the remaining engine-bound ABI functions and managed P/Invoke bridge are not yet implemented.
+- Transaction journal and engine-session C ABI implementation remain subsequent M2 increments. The provisional C-compatible header, Core-to-ForgeResult mapping, Forge_GetApiVersion, thread-local Forge_GetLastError and Forge_GetDiagnosticId are implemented and tested; engine-session ABI functions and the managed P/Invoke bridge remain future work.
 - No external library is admitted by this slice.
 - The system clock is the only Platform.Host service implemented initially; filesystem/window/process execution remain future slices with their own security contracts.
 
@@ -152,7 +152,7 @@ The first M2 slice implements and tests:
 - Added `engine/native/core/include/forge/abi/forge_abi.h` from the proposed Native ABI Function Catalog.
 - The header defines fixed-width result/handle types, permanent draft result constants, versioned POD structs, export/calling-convention macros and the proposed C function declarations.
 - Added C11 and C++20 compile tests. C++ tests assert x64 struct size, alignment and field offsets; both tests verify fixed result-code values.
-- The header is a proposed draft contract. Forge_GetApiVersion is implemented in the static Core build and exercised from both C and C++; the remaining engine-bound function bodies and managed P/Invoke bridge are not implemented, and ABI 1.0 is not frozen.
+- The header is a proposed draft contract. Forge_GetApiVersion, Forge_GetLastError and Forge_GetDiagnosticId are implemented in the static Core build and exercised from C11/C++; the remaining engine-bound function bodies and managed P/Invoke bridge are not implemented, and ABI 1.0 is not frozen.
 
 **Windows CI — PASS (run #390, 22 December 2026)**
 
@@ -193,3 +193,22 @@ The first M2 slice implements and tests:
 - All 11 validator unit tests passed; managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-411.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50964726696/artifacts/17507547682), artifact ID `17507547682`, ZIP SHA-256 `2d44ed2e2ec198e7997bee91514d1e0bee8f5889c5c02bf6788384f4b0c3f799`.
 - This verifies Windows Server 2022 x64. Local Windows 11 owner-machine build and non-Windows builds remain pending.
+
+
+### Thread-local ABI diagnostics — implementation and verification complete
+
+- Added thread-local last-error text and diagnostic UUID state; successful calls do not clear the latest error.
+- Implemented `Forge_GetLastError` with mandatory required-size output, trailing-NUL accounting, zero-capacity size queries, safe termination for undersized buffers and no diagnostic replacement for expected size queries.
+- Implemented `Forge_GetDiagnosticId`; it returns NOT_FOUND when the calling thread has no prior ABI error.
+- Diagnostic IDs use RFC 9562 UUIDv7 layout with a process-varying monotonic sequence. They are correlation identifiers, not authentication tokens.
+- `Forge_GetApiVersion` failures populate the calling thread's diagnostic context.
+- Added C11 and C++ tests for error text, buffer sizing, UUID version/variant, stable repeated IDs and thread isolation.
+
+**Windows CI — PASS (run #431, 22 December 2026)**
+
+- Source commit: `e88e6ea63cc29997657ac3982719b3fd00050180`.
+- CTest: 6/6 passed, including C11 ABI calls and C++ thread-local diagnostic isolation.
+- MSVC 19.44, managed .NET 10 build/self-test, 12 schemas, 102 offline references, 163 fixtures and 11 validator unit tests all passed.
+- Build manifest and artifact sizes/SHA-256 passed verification.
+- Artifact [project-forge-m1-build-431.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50965338663/artifacts/17508282828), artifact ID `17508282828`, ZIP SHA-256 `94eede60c6aaf3748664304232351ccc62df00c0b446a52760de582593414c69`.
+- Windows Server 2022 CI only; local Windows 11 owner-machine validation remains pending.
