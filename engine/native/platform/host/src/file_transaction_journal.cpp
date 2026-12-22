@@ -169,6 +169,7 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
 
         const std::string key = entry.transaction_id.to_string();
         const auto previous = last_sequences_.find(key);
+        const bool is_new_transaction = previous == last_sequences_.end();
         bool sequence_gap = false;
         if (previous == last_sequences_.end()) {
             if (entry.sequence != 1 || entry.event != JournalEvent::TransactionStarted) {
@@ -204,7 +205,7 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
         pending_bytes_.insert(
             pending_bytes_.end(), encoded.value().begin(), encoded.value().end());
         last_sequences_[key] = entry.sequence;
-        if (previous == last_sequences_.end()) {
+        if (is_new_transaction) {
             active_transactions_.insert(key);
         }
         if (is_terminal_event(entry.event)) {
