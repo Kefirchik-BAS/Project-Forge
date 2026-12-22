@@ -42,7 +42,7 @@ constexpr ULONG kFileDirectory = 0x00000001UL;
 constexpr ULONG kFileNonDirectory = 0x00000040UL;
 constexpr ULONG kFileSynchronousIoNonAlert = 0x00000020UL;
 constexpr ULONG kFileOpenReparsePoint = 0x00200000UL;
-constexpr ULONG kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+// Denying FILE_SHARE_DELETE keeps the root, traversed directories and open files from being moved outside the capability while in use.\nconstexpr ULONG kShareNoDelete = FILE_SHARE_READ | FILE_SHARE_WRITE;
 
 constexpr NTSTATUS kStatusObjectNameNotFound = static_cast<NTSTATUS>(0xC0000034L);
 constexpr NTSTATUS kStatusObjectPathNotFound = static_cast<NTSTATUS>(0xC000003AL);
@@ -280,7 +280,7 @@ struct SandboxedFileSystem::Impl {
             &io_status,
             nullptr,
             (create_options & kFileDirectory) != 0 ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL,
-            kShareAll,
+            kShareNoDelete,
             disposition,
             create_options,
             nullptr,
@@ -312,6 +312,31 @@ struct SandboxedFileSystem::Impl {
             return PlatformResult<void>::failure(
                 make_error(PlatformErrorCode::InvalidPath, ERROR_DIRECTORY,
                            "A project path component is not a directory."));
+        }
+        return PlatformResult<void>::success();
+    }
+
+    /// Rejects regular files with multiple hard links so an outside hard-link alias cannot bypass the root boundary.
+    [[nodiscard]] PlatformResult<void> verify_regular_file(const HANDLE handle) const {
+        const auto verified = verify_handle(handle, false);
+        if (!verified) {
+            return verified;
+        }
+
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!GetFileInformationByHandle(handle, &info)) {
+            return PlatformResult<void>::failure(
+                map_win_error(GetLastError(), "File identity query failed."));
+        }
+        if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            return PlatformResult<void>::failure(
+                make_error(PlatformErrorCode::InvalidPath, ERROR_DIRECTORY,
+                           "A regular file operation was requested for a directory."));
+        }
+        if (info.nNumberOfLinks > 1) {
+            return PlatformResult<void>::failure(
+                make_error(PlatformErrorCode::AccessDenied, ERROR_ACCESS_DENIED,
+                           "Files with hard-link aliases are not permitted in the project root."));
         }
         return PlatformResult<void>::success();
     }
@@ -421,7 +446,7 @@ PlatformResult<std::unique_ptr<SandboxedFileSystem>> SandboxedFileSystem::open(
     const HANDLE root = CreateFileW(
         canonical_root.c_str(),
         FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | SYNCHRONIZE,
-        kShareAll,
+        kShareNoDelete,
         nullptr,
         OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
@@ -481,7 +506,7 @@ PlatformResult<std::vector<std::uint8_t>> SandboxedFileSystem::read_file(
     if (!file) {
         return PlatformResult<std::vector<std::uint8_t>>::failure(file.error());
     }
-    const auto verified = implementation_->verify_handle(file.value().get(), false);
+    const auto verified = implementation_->verify_regular_file(file.value().get());
     if (!verified) {
         return PlatformResult<std::vector<std::uint8_t>>::failure(verified.error());
     }
@@ -549,7 +574,7 @@ PlatformResult<void> SandboxedFileSystem::write_file_atomic(
     if (!temporary) {
         return PlatformResult<void>::failure(temporary.error());
     }
-    const auto verified = implementation_->verify_handle(temporary.value().get(), false);
+    const auto verified = implementation_->verify_regular_file(temporary.value().get());
     if (!verified) {
         return verified;
     }
