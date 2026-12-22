@@ -56,6 +56,13 @@ forge::core::Result<void> WorldFrameRunner::execute_phase(
         }
         return forge::core::Result<void>::success();
     }
+    if (result.error().subsystem == "ecs.system.cancelled") {
+        report.had_system_cancellation = true;
+        if (!report.first_system_cancellation.has_value()) {
+            report.first_system_cancellation = result.error();
+        }
+        return forge::core::Result<void>::success();
+    }
     return forge::core::Result<void>::failure(result.error());
 }
 
