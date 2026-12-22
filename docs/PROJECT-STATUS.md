@@ -538,3 +538,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Added Core-independent PlatformResult/PlatformError and root-scoped IFileSystem contract for bounded reads, atomic writes, durable append, exists, directory creation, file removal and bounded enumeration.
 - Contract tests use an in-memory probe only; production Host filesystem and handle-level symlink/reparse protection are not yet implemented.
 - CTest 11/11 passed. Artifact SHA-256: `87739b417dfea7e4cf304f714ff95ac8715a3f526d49a14a7a5a5c8c8413b3d5`.
+
+
+### Windows Host sandboxed filesystem — verified in CI #554
+
+- Root-scoped Windows adapter uses retained directory handles and relative native opens; rejects reparse traversal and hard-link aliases.
+- Ancestor handles are pinned without delete sharing during operations; atomic replacement uses a canonical extended-length path derived from the pinned parent; durable append flushes file contents.
+- CTest 12/12 passed, including symlink and hard-link boundary checks. Artifact SHA-256: `cd74393c120bc009b9e82aa37a0d8bb3374bff59f6d8afb3892fe01038e660e0`.
+- POSIX adapter, async facade, file watcher and file-backed transaction journal remain future work.
