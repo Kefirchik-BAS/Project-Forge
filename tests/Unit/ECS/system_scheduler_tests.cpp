@@ -202,6 +202,37 @@ void test_scheduler_access_validation(TestContext& test) {
     test.expect(removal_phase.has_value() && undeclared_removal_rejected &&
                     remaining_types && remaining_types.value().empty(),
                 "Removing a component requires its explicit write declaration and succeeds when declared.");
+
+    const auto componentless_entity = world.create_entity();
+    const auto empty_signature = componentless_entity
+        ? world.component_type_ids(componentless_entity.value())
+        : forge::core::Result<std::vector<forge::ecs::ComponentTypeId>>::failure(
+              {forge::core::ErrorCode::InternalError, "test.system", "Entity creation failed."});
+    test.expect(componentless_entity && empty_signature && empty_signature.value().empty(),
+                "A live componentless entity exposes an empty component signature.");
+
+    forge::ecs::SystemScheduler add_scheduler;
+    forge::ecs::SystemDescriptor first_component;
+    first_component.name = "AddFirstComponent";
+    first_component.phase = forge::ecs::SystemPhase::PostUpdate;
+    first_component.access = {{position.value()->id, forge::ecs::ComponentAccessMode::Write}};
+    first_component.may_change_structure = true;
+    first_component.execute = [&](forge::ecs::SystemContext& context) {
+        Position value{8.0F, 9.0F};
+        return context.queue_set_components(
+            componentless_entity.value(), {position.value()}, {{position.value()->id, &value}});
+    };
+    test.expect(add_scheduler.add_system(std::move(first_component)).has_value(),
+                "A system can add the first component to a componentless entity.");
+    const auto add_phase = add_scheduler.run_phase(
+        world, forge::ecs::SystemPhase::PostUpdate, 0.016);
+    const auto added_position = componentless_entity
+        ? world.get_component<Position>(componentless_entity.value())
+        : forge::core::Result<const Position*>::failure(
+              {forge::core::ErrorCode::InternalError, "test.system", "Entity creation failed."});
+    test.expect(add_phase.has_value() && added_position &&
+                    added_position.value()->x == 8.0F && added_position.value()->y == 9.0F,
+                "The scheduler commits a first component assignment for a componentless entity.");
 }
 
 } // namespace
