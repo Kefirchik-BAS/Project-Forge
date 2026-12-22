@@ -23,7 +23,7 @@
 Требуется .NET 10 SDK. Из корня репозитория запусти:
 
 ```powershell
-.\\scripts\\run-editor.ps1
+pwsh -File scripts/run-editor.ps1
 ```
 
 Либо напрямую:
