@@ -5,14 +5,17 @@
 #include <forge/core/logger.hpp>
 #include <forge/core/result.hpp>
 #include <forge/core/uuid.hpp>
+#include <forge/core/time.hpp>
 
 #include <forge/platform/clock.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -553,6 +556,115 @@ void test_arena_allocator(TestContext& context) {
 }
 
 
+
+
+/// Verifies fixed-step accumulation, hitch clamping, pause, single-step and time scaling.
+void test_fixed_step_scheduler(TestContext& context) {
+    forge::core::FixedStepConfig invalid_config{};
+    invalid_config.fixed_delta_seconds = 0.0;
+    auto invalid_interval = forge::core::FixedStepScheduler::create(invalid_config);
+    invalid_config = {};
+    invalid_config.max_substeps = 0;
+    auto invalid_substeps = forge::core::FixedStepScheduler::create(invalid_config);
+    invalid_config = {};
+    invalid_config.time_scale = -1.0;
+    auto invalid_scale = forge::core::FixedStepScheduler::create(invalid_config);
+    context.expect(!invalid_interval.has_value() &&
+                   invalid_interval.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "FixedStepScheduler rejects a zero fixed interval.");
+    context.expect(!invalid_substeps.has_value() &&
+                   invalid_substeps.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "FixedStepScheduler rejects a zero substep limit.");
+    context.expect(!invalid_scale.has_value() &&
+                   invalid_scale.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "FixedStepScheduler rejects a negative initial time scale.");
+
+    auto created = forge::core::FixedStepScheduler::create();
+    context.expect(created.has_value(), "FixedStepScheduler accepts the default 60 Hz configuration.");
+    if (!created) {
+        return;
+    }
+
+    auto& scheduler = created.value();
+    const double fixed_delta = scheduler.fixed_delta_seconds();
+    const double half_delta = fixed_delta / 2.0;
+    auto first_half = scheduler.advance(half_delta);
+    context.expect(first_half.has_value() && first_half.value().steps_to_run == 0,
+                   "FixedStepScheduler accumulates a partial tick without running simulation.");
+    context.expect(std::abs(scheduler.interpolation_alpha() - 0.5) < 1e-9,
+                   "FixedStepScheduler reports the expected half-tick interpolation alpha.");
+
+    auto second_half = scheduler.advance(half_delta);
+    context.expect(second_half.has_value() && second_half.value().steps_to_run == 1,
+                   "Two half-frame deltas produce exactly one fixed simulation step.");
+    context.expect(std::abs(second_half.value().interpolation_alpha) < 1e-9,
+                   "A complete fixed tick leaves no fractional interpolation backlog.");
+
+    auto hitch = scheduler.advance(0.5);
+    context.expect(hitch.has_value() && hitch.value().steps_to_run == 5,
+                   "FixedStepScheduler never exceeds its configured maximum catch-up substeps.");
+    context.expect(hitch.has_value() && hitch.value().dropped_time_seconds > 0.4,
+                   "FixedStepScheduler reports both frame-delta clamping and excess catch-up backlog.");
+    context.expect(scheduler.total_dropped_time_seconds() > 0.4,
+                   "FixedStepScheduler accumulates dropped simulation time for diagnostics.");
+
+    scheduler.reset();
+    context.expect(scheduler.total_steps() == 0 &&
+                   scheduler.total_dropped_time_seconds() == 0.0 &&
+                   scheduler.accumulator_seconds() == 0.0,
+                   "FixedStepScheduler reset clears accumulator and lifetime counters.");
+
+    scheduler.set_paused(true);
+    const auto paused_advance = scheduler.advance(0.1);
+    context.expect(paused_advance.has_value() && paused_advance.value().steps_to_run == 0 &&
+                   scheduler.accumulator_seconds() == 0.0,
+                   "Paused FixedStepScheduler ignores elapsed frame time.");
+    const auto single_step_while_paused = scheduler.single_step();
+    context.expect(single_step_while_paused.has_value() &&
+                   single_step_while_paused.value().steps_to_run == 1 &&
+                   scheduler.total_steps() == 1,
+                   "Paused FixedStepScheduler emits exactly one explicit single step.");
+    const auto single_step_while_running = [&scheduler]() {
+        scheduler.set_paused(false);
+        return scheduler.single_step();
+    }();
+    context.expect(!single_step_while_running.has_value() &&
+                   single_step_while_running.error().code == forge::core::ErrorCode::InvalidState,
+                   "FixedStepScheduler rejects single-step while simulation is running.");
+
+    context.expect(scheduler.set_time_scale(0.5).has_value(),
+                   "FixedStepScheduler accepts a finite non-negative time scale.");
+    const auto half_speed_first = scheduler.advance(fixed_delta);
+    const auto half_speed_second = scheduler.advance(fixed_delta);
+    context.expect(half_speed_first.has_value() && half_speed_first.value().steps_to_run == 0 &&
+                   std::abs(half_speed_first.value().interpolation_alpha - 0.5) < 1e-9,
+                   "Half time scale accumulates half a simulation tick from one wall-clock tick.");
+    context.expect(half_speed_second.has_value() && half_speed_second.value().steps_to_run == 1,
+                   "Two half-speed frame deltas produce one simulation step.");
+
+    context.expect(scheduler.set_time_scale(0.0).has_value(),
+                   "Zero time scale is accepted as an explicit simulation freeze.");
+    const auto frozen = scheduler.advance(0.25);
+    context.expect(frozen.has_value() && frozen.value().steps_to_run == 0,
+                   "Zero time scale prevents simulation advancement.");
+    const auto negative_scale = scheduler.set_time_scale(-0.25);
+    context.expect(!negative_scale.has_value() &&
+                   negative_scale.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "FixedStepScheduler rejects a negative runtime time scale.");
+
+    const auto negative_delta = scheduler.advance(-0.01);
+    const auto nan_delta = scheduler.advance(std::numeric_limits<double>::quiet_NaN());
+    const auto infinite_delta = scheduler.advance(std::numeric_limits<double>::infinity());
+    context.expect(!negative_delta.has_value() &&
+                   negative_delta.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "FixedStepScheduler rejects a negative frame delta.");
+    context.expect(!nan_delta.has_value() &&
+                   nan_delta.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "FixedStepScheduler rejects a NaN frame delta.");
+    context.expect(!infinite_delta.has_value() &&
+                   infinite_delta.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "FixedStepScheduler rejects an infinite frame delta.");
+}
 
 /// Verifies frame-boundary lifetime, state transitions and reuse of the backing arena.
 void test_frame_allocator(TestContext& context) {
@@ -1112,6 +1224,7 @@ int run_core_tests() {
     test_arena_allocator(context);
     test_pool_allocator(context);
     test_frame_allocator(context);
+    test_fixed_step_scheduler(context);
     test_logger(context);
 
     if (context.failures() != 0) {
