@@ -1,3 +1,5 @@
+find_package(Threads REQUIRED)
+
 add_library(forge_core STATIC
     src/lifecycle.cpp
     src/job_system.cpp
@@ -14,6 +16,7 @@ target_include_directories(forge_core
 target_link_libraries(forge_core
     PUBLIC
         forge_platform_contracts
+        Threads::Threads
 )
 
 target_compile_features(forge_core PUBLIC cxx_std_20)
