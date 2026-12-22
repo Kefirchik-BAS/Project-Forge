@@ -1,6 +1,6 @@
 # M2 — Native Core and Platform Foundation
 
-**Status:** In progress; FrameAllocator and provisional Native ABI header verified in Windows CI run #390  
+**Status:** In progress; FrameAllocator, Native ABI header, Core error mapping and version query verified in Windows CI run #411  
 **Authorization:** Covered by owner authorization OD-010 (21 December 2026).  
 **Base:** M1 build/validation infrastructure, latest M1 Windows PR CI run #274.  
 **Scope:** Implement the first real native engine services without importing third-party runtime dependencies.
@@ -17,7 +17,7 @@ The first M2 slice implements and tests:
 ## 2. Explicit exclusions from this slice
 
 - No renderer, physics, audio, ECS, scene runtime, gameplay or Editor functionality.
-- Transaction journal and C ABI function implementation remain subsequent M2 increments. A provisional C-compatible ABI header with function declarations and x64 layout checks is implemented; no exported ABI function definitions or ABI freeze are claimed.
+- Transaction journal and engine-session C ABI implementation remain subsequent M2 increments. The provisional C-compatible header, Core-to-ForgeResult mapping and process-independent Forge_GetApiVersion entry point are implemented and tested; the remaining engine-bound ABI functions and managed P/Invoke bridge are not yet implemented.
 - No external library is admitted by this slice.
 - The system clock is the only Platform.Host service implemented initially; filesystem/window/process execution remain future slices with their own security contracts.
 
@@ -152,7 +152,7 @@ The first M2 slice implements and tests:
 - Added `engine/native/core/include/forge/abi/forge_abi.h` from the proposed Native ABI Function Catalog.
 - The header defines fixed-width result/handle types, permanent draft result constants, versioned POD structs, export/calling-convention macros and the proposed C function declarations.
 - Added C11 and C++20 compile tests. C++ tests assert x64 struct size, alignment and field offsets; both tests verify fixed result-code values.
-- The header is a proposed draft contract only. No function bodies are exported, no managed P/Invoke bridge is implemented, and ABI 1.0 is not frozen.
+- The header is a proposed draft contract. Forge_GetApiVersion is implemented in the static Core build and exercised from both C and C++; the remaining engine-bound function bodies and managed P/Invoke bridge are not implemented, and ABI 1.0 is not frozen.
 
 **Windows CI — PASS (run #390, 22 December 2026)**
 
@@ -163,3 +163,21 @@ The first M2 slice implements and tests:
 - All 11 validator unit tests passed; managed .NET build/self-test passed; build manifest and artifact sizes/SHA-256 passed verification.
 - Artifact [project-forge-m1-build-390.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50964131156/artifacts/17506649212), artifact ID `17506649212`, ZIP SHA-256 `910e1b0f7d503c58f04849236555e35cbaf9fad190c6c156779c7b15df2a6c81`.
 - This verifies Windows Server 2022 CI, not a local Windows 11 owner-machine build.
+
+
+### Core error mapping and Forge_GetApiVersion — implementation and verification complete
+
+- Added `to_abi_result(ErrorCode)` as an explicit, constexpr boundary mapping. Internal errors map to stable ForgeResult values; QueueFull/ResourceExhausted map to RESOURCE_EXHAUSTED, AlreadyExists maps to CONFLICT, and DependencyFailed maps to INVALID_STATE.
+- Appended `FORGE_UNSUPPORTED = 16` to the draft ABI catalog rather than overloading an unrelated result category.
+- Implemented process-independent `Forge_GetApiVersion`. It validates the caller-provided struct_size, rejects null/undersized outputs without modifying them, writes only the known version prefix and reports ABI 1.0 / engine 0.1.0.
+- Added C11 and C++ tests for version query, undersized buffers, forward-compatible trailing fields, null arguments and every Core error mapping.
+
+**Windows CI — PASS (run #411, 22 December 2026)**
+
+- Source commit: `b9351872dedc1e1b3866b0b43795b0bca5c80c95`.
+- CTest: 6/6 passed — native smoke, Core unit suite, ABI layout/mapping contract, C11 header and version-query tests, Platform clock test.
+- MSVC 19.44 compiled C11 and C++20 with warnings-as-errors.
+- 12 schemas, 102 offline references, 163 fixtures and 22 module records validated; all 11 validator unit tests passed.
+- Managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-411.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50964726696/artifacts/17507547682), artifact ID `17507547682`, ZIP SHA-256 `2d44ed2e2ec198e7997bee91514d1e0bee8f5889c5c02bf6788384f4b0c3f799`.
+- This verifies Windows Server 2022 CI only; local Windows 11 owner-machine validation remains pending.
