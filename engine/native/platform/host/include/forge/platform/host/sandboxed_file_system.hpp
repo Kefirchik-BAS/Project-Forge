@@ -25,7 +25,8 @@ public:
     /// Replaces one file using a same-directory temporary file and handle-relative rename.
     [[nodiscard]] PlatformResult<void> write_file_atomic(
         const ProjectPath& path,
-        std::span<const std::uint8_t> bytes) override;
+        std::span<const std::uint8_t> bytes,
+        std::uint64_t max_file_bytes = UINT64_MAX) override;
 
     /// Appends bytes to one regular file and flushes the file handle before returning.
     [[nodiscard]] PlatformResult<void> append_file_durable(
