@@ -27,9 +27,21 @@ forge::core::Result<std::unique_ptr<EngineHost>> EngineHost::start(
     }
 
     // Startup is not considered successful until all recoverable transactions have been rolled back.
-    const auto recovered = forge::core::RecoveryExecutor::recover(*journal.value(), recovery_registry);
-    if (!recovered) {
-        return forge::core::Result<std::unique_ptr<EngineHost>>::failure(recovered.error());
+    try {
+        const auto recovered = forge::core::RecoveryExecutor::recover(*journal.value(), recovery_registry);
+        if (!recovered) {
+            return forge::core::Result<std::unique_ptr<EngineHost>>::failure(recovered.error());
+        }
+    } catch (const std::bad_alloc&) {
+        return forge::core::Result<std::unique_ptr<EngineHost>>::failure(forge::core::Error{
+            forge::core::ErrorCode::OutOfMemory,
+            "engine_host.start",
+            "Unable to allocate while validating or recovering the project journal."});
+    } catch (...) {
+        return forge::core::Result<std::unique_ptr<EngineHost>>::failure(forge::core::Error{
+            forge::core::ErrorCode::InternalError,
+            "engine_host.start",
+            "Unexpected exception while validating or recovering the project journal."});
     }
 
     try {
