@@ -51,7 +51,7 @@ The first M2 slice implements and tests:
 - Add command/transaction primitives with journal/recovery tests.
 - Extend allocator diagnostics with allocation-site metadata only after measuring the cost.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy.
-- Add Native C ABI wrappers only after the internal Core contracts are tested.
+- Implement the remaining Native C ABI functions and managed interop only after their internal Core contracts and handle/session lifetime rules are tested.
 
 ## 6. Verification record
 
@@ -181,3 +181,15 @@ The first M2 slice implements and tests:
 - Managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-411.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50964726696/artifacts/17507547682), artifact ID `17507547682`, ZIP SHA-256 `2d44ed2e2ec198e7997bee91514d1e0bee8f5889c5c02bf6788384f4b0c3f799`.
 - This verifies Windows Server 2022 CI only; local Windows 11 owner-machine validation remains pending.
+
+
+**Windows CI — PASS (run #411, 22 December 2026)**
+
+- Source commit: `b9351872dedc1e1b3866b0b43795b0bca5c80c95`.
+- Added and tested the first native ABI function, `Forge_GetApiVersion`: process-independent version query, null/undersized output handling, caller-sized structure prefix semantics and preservation of caller extension bytes.
+- Added compile-time mapping checks from every Core ErrorCode to its fixed ForgeResult category.
+- C11 and C++20 builds passed with warnings-as-errors; CTest 6/6 passed: native smoke, Core unit (including all allocators/EventBus/JobSystem), ABI layout, C11 header, ABI version query and Platform clock.
+- M1 validator passed: 12 schemas, 102 offline references, 163 fixtures (97 schema-pass, 54 schema-fail, 12 semantic-negative), 22 authoritative modules and zero third-party engine packages.
+- All 11 validator unit tests passed; managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-411.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50964726696/artifacts/17507547682), artifact ID `17507547682`, ZIP SHA-256 `2d44ed2e2ec198e7997bee91514d1e0bee8f5889c5c02bf6788384f4b0c3f799`.
+- This verifies Windows Server 2022 x64. Local Windows 11 owner-machine build and non-Windows builds remain pending.
