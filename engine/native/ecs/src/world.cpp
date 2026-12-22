@@ -97,6 +97,57 @@ forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_
             {forge::core::ErrorCode::InvalidState, "ecs.world",
              "Entities can only be created before the World starts running."});
     }
+    auto created = allocate_entity_slot(entity_uuid, true);
+    if (created) state_ = WorldState::Configured;
+    return created;
+}
+
+/// Reserves an entity handle with a generated UUIDv7 identity and queues its initial components.
+forge::core::Result<Entity> World::queue_create_entity(
+    std::vector<const ComponentDescriptor*> initial_descriptors,
+    const std::vector<ComponentInput>& initial_components) {
+    return queue_create_entity(
+        forge::core::Uuid::generate_v7(), std::move(initial_descriptors), initial_components);
+}
+
+/// Reserves a caller-supplied stable UUID and queues creation with initial components.
+forge::core::Result<Entity> World::queue_create_entity(
+    const forge::core::Uuid entity_uuid,
+    std::vector<const ComponentDescriptor*> initial_descriptors,
+    const std::vector<ComponentInput>& initial_components) {
+    if (state_ != WorldState::Running && state_ != WorldState::Paused) {
+        return forge::core::Result<Entity>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "Deferred entity creation requires a Running or Paused World."});
+    }
+    for (const ComponentDescriptor* descriptor : initial_descriptors) {
+        if (descriptor == nullptr) {
+            return forge::core::Result<Entity>::failure(
+                {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+                 "Initial component descriptors cannot be null."});
+        }
+        const auto registered = component_registry_.find(descriptor->id);
+        if (!registered || registered.value() != descriptor) {
+            return forge::core::Result<Entity>::failure(
+                {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+                 "Every initial component descriptor must belong to this World's registry."});
+        }
+    }
+
+    auto reserved = allocate_entity_slot(entity_uuid, false);
+    if (!reserved) return reserved;
+    const auto queued = command_buffer_.queue_create_entity(
+        reserved.value(), std::move(initial_descriptors), initial_components);
+    if (!queued) {
+        cancel_reserved_entity(reserved.value());
+        return forge::core::Result<Entity>::failure(queued.error());
+    }
+    return reserved;
+}
+
+/// Allocates a UUID-indexed slot as either a live entity or a deferred reservation.
+forge::core::Result<Entity> World::allocate_entity_slot(
+    const forge::core::Uuid entity_uuid, const bool activate) {
     if (entity_uuid.is_nil()) {
         return forge::core::Result<Entity>::failure(
             {forge::core::ErrorCode::InvalidArgument, "ecs.world",
@@ -143,9 +194,9 @@ forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_
         }
 
         slot.uuid = entity_uuid;
-        slot.alive = true;
-        ++entity_count_;
-        state_ = WorldState::Configured;
+        slot.alive = activate;
+        slot.reserved = !activate;
+        if (activate) ++entity_count_;
         return forge::core::Result<Entity>::success(Entity{id_, index, slot.generation});
     } catch (const std::bad_alloc&) {
         if (reused_slot) {
@@ -154,13 +205,56 @@ forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_
                 uuid_to_index_.erase(slot.uuid_key);
                 slot.uuid_key.clear();
             }
-            free_indices_.push_back(index);
+            slot.uuid = forge::core::Uuid::nil();
+            slot.alive = false;
+            slot.reserved = false;
+            try {
+                free_indices_.push_back(index);
+            } catch (...) {
+                slot.retired = true;
+            }
         } else if (new_slot_created) {
             slots_.pop_back();
         }
         return forge::core::Result<Entity>::failure(
             {forge::core::ErrorCode::OutOfMemory, "ecs.world",
-             "Entity creation exhausted memory."});
+             "Allocating an entity identity exhausted memory."});
+    }
+}
+
+/// Returns a mutable slot only when the entity matches an outstanding reservation.
+World::Slot* World::find_reserved_slot(const Entity entity) noexcept {
+    if (state_ == WorldState::Stopping || state_ == WorldState::Disposed ||
+        state_ == WorldState::Failed || entity.world_id != id_ ||
+        entity.index >= slots_.size()) {
+        return nullptr;
+    }
+    Slot& slot = slots_[entity.index];
+    if (!slot.reserved || slot.alive || slot.generation != entity.generation) {
+        return nullptr;
+    }
+    return &slot;
+}
+
+/// Cancels a pending identity reservation and advances its generation before reuse.
+void World::cancel_reserved_entity(const Entity entity) noexcept {
+    Slot* slot = find_reserved_slot(entity);
+    if (slot == nullptr) return;
+
+    uuid_to_index_.erase(slot->uuid_key);
+    slot->uuid = forge::core::Uuid::nil();
+    slot->uuid_key.clear();
+    slot->reserved = false;
+    slot->alive = false;
+    if (slot->generation == UINT32_MAX) {
+        slot->retired = true;
+        return;
+    }
+    ++slot->generation;
+    try {
+        free_indices_.push_back(entity.index);
+    } catch (...) {
+        slot->retired = true;
     }
 }
 
