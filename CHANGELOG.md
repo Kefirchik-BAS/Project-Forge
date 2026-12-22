@@ -427,3 +427,10 @@
 - Added bounded read, atomic replacement, durable append, exists, create-directory, remove and bounded enumeration operations.
 - Added Windows integration tests for symlink/hard-link escape prevention and filesystem behavior.
 - Windows CI run #554 passed CTest 12/12; artifact SHA-256: `cd74393c120bc009b9e82aa37a0d8bb3374bff59f6d8afb3892fe01038e660e0`.
+
+### M2 — FJNL and filesystem contract hardening
+
+- Corrected journal sequence validation to be per-transaction rather than global. Sequence gaps now require manual inspection; duplicate/decreasing values remain rejected.
+- Reserved FJNL v1 bytes are reported as unsupported format data before CRC validation.
+- Aligned bounded atomic-write and durable-append signatures across Platform.Contracts, Windows Host and the contract probe; both operations enforce file-size limits.
+- Windows CI run #582 passed CTest 12/12 and the complete schema, semantic, managed-build, manifest and artifact pipeline. Artifact SHA-256: `df3dedaa29f409e1a489245a6b419ce7cef6d7bf2383420412764a451ea6ca63`.
