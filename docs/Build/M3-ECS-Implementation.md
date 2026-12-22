@@ -54,8 +54,8 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Gate setup-only registration, entity creation and immediate structural changes.
 - [x] Restrict runtime structural changes to command buffers and commit barriers.
 - [x] Add system phase and declared read/write access metadata; scheduler remains sequential.
-- [ ] Add a frame-level runner that sequences PreUpdate, bounded FixedUpdate/PhysicsSync steps, Update, Animation, PostUpdate and RenderPrep.
-- [ ] Add pause/resume and single-step integration between World lifecycle and fixed-step timing.
+- [x] Add a frame-level runner that sequences PreUpdate, bounded FixedUpdate/PhysicsSync steps, Update, Animation, PostUpdate and RenderPrep.
+- [x] Add pause/resume and single-step integration between World lifecycle and fixed-step timing.
 - [ ] Add cancellation metadata and scheduler diagnostics/metrics.
 - [ ] Add serialization descriptors for stable UUID/type/schema data without pointers or backend objects.
 
@@ -74,8 +74,8 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 ## Verification
 
 - C++20 unit tests cover stale/cross-world handles, UUID stability, component lifetime operations, archetype transitions, canonical signatures, chunk growth, relocation, structural failure atomicity, query filters, scheduler access declarations, phase barriers, quarantine and World lifecycle transitions.
-- Windows 2022 and Ubuntu 24.04 CI run **#847** passed; both platforms built the native modules and passed **18/18 CTest tests**. Managed ABI smoke and build-manifest/hash verification also passed.
-- Verified commit: `82aaeff397cf43c5fc45536585b3c06e19ce5ba5`.
+- Windows 2022 and Ubuntu 24.04 CI run **#860** passed; both platforms built the native modules and passed **19/19 CTest tests**, including `ecs.frame_runner`. Managed ABI smoke and build-manifest/hash verification also passed.
+- Verified commit: `190f2f02627b2c6a8fa9e4d9788f1d2f3248d653`.
 - No ECS feature is considered complete from compile success alone; behavior and invariant tests are required.
 
 ## Out of scope for this first M3 slice
