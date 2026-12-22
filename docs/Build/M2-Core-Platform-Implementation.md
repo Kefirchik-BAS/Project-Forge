@@ -369,3 +369,10 @@ The first M2 slice implements and tests:
 - Tests cover rejection of interleaved transactions, sequence-gap write blocking and recovery-planner classification as `RequiresInspection`.
 - Windows CI run #612 passed native C++20/MSVC build, CTest 13/13, all 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-612.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51103179429/artifacts/17567150165), artifact ID `17567150165`, ZIP SHA-256 `cfe8932196d37f7dc482fef61352e201555c02feabb528bc43769a46e5960bdc`.
+
+### Recovery planner command-order validation — Windows CI #619
+
+- The side-effect-free recovery planner now rejects `CommandApplied` records that skip an earlier prepared command.
+- Rollback records must unwind prepared commands in reverse order. Added rejection tests for out-of-order apply/rollback and a positive test for a complete reverse-order rollback.
+- Windows CI run #619 passed native C++20/MSVC build, CTest 13/13, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-619.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51104032608/artifacts/17567021194), artifact ID `17567021194`, ZIP SHA-256 `f5a1985f3931e2c12c82de1c46e991b32027f2d22c98965fa18e4446983d3ac9`.
