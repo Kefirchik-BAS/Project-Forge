@@ -1,4 +1,5 @@
 #include <forge/platform/host/file_transaction_journal.hpp>
+#include <forge/core/recovery.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -205,6 +206,92 @@ void test_multiple_transactions_round_trip(TestContext& context) {
     }
 }
 
+
+/// Provides one reversible command to exercise the real TransactionManager through the file adapter.
+class IncrementCommand final : public forge::core::ICommand {
+public:
+    /// Retains the caller-owned integer state for one reversible increment.
+    explicit IncrementCommand(int& state) : state_(state) {}
+
+    /// Returns the stable command type used in the recovery journal.
+    [[nodiscard]] std::string_view command_type() const noexcept override {
+        return "test.increment";
+    }
+
+    /// Returns the version of the serialized increment payload.
+    [[nodiscard]] std::uint32_t schema_version() const noexcept override {
+        return 1;
+    }
+
+    /// Validates the test command without mutating state.
+    [[nodiscard]] forge::core::Result<void> validate() const override {
+        return forge::core::Result<void>::success();
+    }
+
+    /// Serializes the increment amount as a one-byte versioned payload.
+    [[nodiscard]] forge::core::Result<std::vector<std::uint8_t>> serialize_payload() const override {
+        return forge::core::Result<std::vector<std::uint8_t>>::success({1});
+    }
+
+    /// Captures the prior value needed to reverse the increment.
+    [[nodiscard]] forge::core::Result<void> prepare() override {
+        prior_value_ = state_;
+        return forge::core::Result<void>::success();
+    }
+
+    /// Serializes the captured prior value as opaque rollback data.
+    [[nodiscard]] forge::core::Result<std::vector<std::uint8_t>> serialize_rollback_data() const override {
+        return forge::core::Result<std::vector<std::uint8_t>>::success(
+            {static_cast<std::uint8_t>(prior_value_)});
+    }
+
+    /// Applies the increment after the manager has durably recorded preparation.
+    [[nodiscard]] forge::core::Result<void> execute() override {
+        ++state_;
+        return forge::core::Result<void>::success();
+    }
+
+    /// Restores the prior value if the manager requests rollback.
+    [[nodiscard]] forge::core::Result<void> rollback() noexcept override {
+        state_ = prior_value_;
+        return forge::core::Result<void>::success();
+    }
+
+private:
+    int& state_;
+    int prior_value_{0};
+};
+
+/// Verifies TransactionManager commit/flush phases persist and reopen through the file adapter.
+void test_transaction_manager_integration(TestContext& context) {
+    MemoryFileSystem filesystem;
+    auto opened = forge::platform::host::FileTransactionJournal::open(filesystem, journal_path(context));
+    context.expect(opened.has_value(), "The file adapter opens before TransactionManager integration.");
+    if (!opened) {
+        return;
+    }
+
+    int state = 10;
+    IncrementCommand command(state);
+    forge::core::TransactionManager manager(*opened.value());
+    const auto committed = manager.execute({&command});
+    context.expect(committed.has_value() && state == 11,
+                   "TransactionManager commits a command through the file-backed journal.");
+
+    const auto records = opened.value()->read_all();
+    context.expect(records.has_value() && records.value().size() == 5,
+                   "The file-backed journal persists all five one-command transaction phases.");
+    if (records && records.value().size() == 5) {
+        context.expect(records.value().front().event == forge::core::JournalEvent::TransactionStarted &&
+                           records.value().back().event == forge::core::JournalEvent::TransactionCommitted,
+                       "The durable transaction history begins and ends with the expected lifecycle markers.");
+        const auto plan = forge::core::build_recovery_plan(records.value());
+        context.expect(plan.has_value() && plan.value().size() == 1 &&
+                           plan.value()[0].disposition == forge::core::RecoveryDisposition::Committed,
+                       "The reopened-compatible history is classified as committed by the recovery planner.");
+    }
+}
+
 /// Verifies that a partial durable append poisons the adapter and torn-tail reopening fails closed.
 void test_partial_append_failure(TestContext& context) {
     MemoryFileSystem filesystem;
@@ -266,6 +353,7 @@ void test_size_limit_and_sequence_validation(TestContext& context) {
 int main() {
     TestContext context;
     test_multiple_transactions_round_trip(context);
+    test_transaction_manager_integration(context);
     test_partial_append_failure(context);
     test_size_limit_and_sequence_validation(context);
 
