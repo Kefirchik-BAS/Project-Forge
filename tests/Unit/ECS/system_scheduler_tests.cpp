@@ -144,7 +144,7 @@ void test_scheduler_barrier_and_quarantine(TestContext& test) {
                 "Later phase execution skips the quarantined system while healthy systems continue.");
     const auto duplicate = scheduler.add_system(forge::ecs::SystemDescriptor{
         "Mover", forge::ecs::SystemPhase::Update, {}, false,
-        [](forge::ecs::SystemContext&) { return forge::core::Result<void>::success(); }});
+        [](forge::ecs::SystemContext&) { return forge::core::Result<void>::success(); }, {}});
     test.expect(!duplicate && duplicate.error().code == forge::core::ErrorCode::AlreadyExists,
                 "System names are unique within a scheduler.");
 }
