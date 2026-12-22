@@ -1,4 +1,5 @@
 #include <forge/abi/forge_abi.h>
+#include <forge/core/abi_mapping.hpp>
 
 #include <cstddef>
 #include <iostream>
@@ -58,6 +59,20 @@ int main()
     static_assert(FORGE_INTERNAL_ERROR == 15);
     static_assert(FORGE_ENGINE_STATE_READY == 2);
     static_assert(FORGE_OPERATION_CANCELLED == 5);
+    static_assert(FORGE_UNSUPPORTED == 16);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::InvalidArgument) == FORGE_INVALID_ARGUMENT);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::InvalidState) == FORGE_INVALID_STATE);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::AlreadyExists) == FORGE_CONFLICT);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::NotFound) == FORGE_NOT_FOUND);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::OutOfMemory) == FORGE_OUT_OF_MEMORY);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::IoError) == FORGE_IO_ERROR);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::Cancelled) == FORGE_CANCELLED);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::Timeout) == FORGE_TIMEOUT);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::Unsupported) == FORGE_UNSUPPORTED);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::QueueFull) == FORGE_RESOURCE_EXHAUSTED);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::ResourceExhausted) == FORGE_RESOURCE_EXHAUSTED);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::DependencyFailed) == FORGE_INVALID_STATE);
+    static_assert(forge::core::to_abi_result(forge::core::ErrorCode::InternalError) == FORGE_INTERNAL_ERROR);
 
     std::cout << "Project Forge Native ABI C++ layout tests: PASS\n";
     return 0;
