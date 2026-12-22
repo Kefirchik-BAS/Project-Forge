@@ -27,7 +27,9 @@ namespace {
 /// Checks the common stable identity fields required by command-level records.
 [[nodiscard]] bool has_command_identity(const JournalEntry& entry) noexcept {
     return !entry.command_id.is_nil() && !entry.command_type.empty() &&
-           entry.command_type.size() <= 128 && entry.command_schema_version != 0;
+           entry.command_type.size() <= 128 && entry.command_schema_version != 0 &&
+           entry.command_payload.size() <= kMaximumCommandPayloadBytes &&
+           entry.rollback_data.size() <= kMaximumCommandPayloadBytes;
 }
 
 struct WorkingTransaction {
