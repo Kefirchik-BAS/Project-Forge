@@ -118,7 +118,7 @@
       "external_contracts": [],
       "specification": "docs/Modules/ECS-Specification.md",
       "notes": [
-        "Implementation status: ECS-01 identity and schema-versioned component registration, ECS-02 archetype/chunk storage and failure-atomic migration, ECS-03 bounded queries, atomic structural command batches and sequential access-checked system scheduling, plus the ECS-04 World lifecycle and deterministic fixed-step frame runner are implemented and CI-verified on Windows 2022 and Ubuntu 24.04. Deferred entity creation with atomic identity reservation/commit/rollback, cooperative system cancellation and scheduler diagnostics/metrics are implemented and CI-verified; serialization, performance benchmarking and query optimization remain pending."
+        "Implementation status: ECS-01 identity and schema-versioned component registration, ECS-02 archetype/chunk storage and failure-atomic migration, ECS-03 bounded queries, atomic structural command batches and sequential access-checked system scheduling, plus ECS-04 World lifecycle, fixed-step frame runner, cooperative cancellation, scheduler diagnostics and versioned pointer-free World snapshots are implemented and CI-verified on Windows 2022 and Ubuntu 24.04. Binary snapshot encode/decode and atomic restore reject unknown component types and schema mismatches; performance benchmarking, query optimization, schema migrations and parallel scheduling remain future work."
       ],
       "process_role": null
     },
