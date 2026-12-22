@@ -531,6 +531,15 @@ void test_recovery_executor_file_journal_integration(TestContext& context) {
 
     int state = 99;
     forge::core::RecoveryCommandRegistry registry;
+    const auto unavailable = forge::core::RecoveryExecutor::recover(*opened.value(), registry);
+    context.expect(!unavailable.has_value() &&
+                       unavailable.error().code == forge::core::ErrorCode::Unsupported &&
+                       state == 99,
+                   "A missing factory is rejected before the file-backed recovery writes or changes state.");
+    const auto unchanged = opened.value()->read_all();
+    context.expect(unchanged.has_value() && unchanged.value().size() == 4,
+                   "A missing factory leaves the reopened file journal unchanged for a later retry.");
+
     const auto registered = registry.register_factory(
         std::make_shared<FileJournalRecoveryFactory>(state));
     context.expect(registered.has_value(), "The file-journal recovery factory registers.");
