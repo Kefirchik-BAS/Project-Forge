@@ -222,3 +222,9 @@ The first M2 slice implements and tests:
 - Pause ignores elapsed time; single-step is accepted only while paused; time scale is finite/non-negative and zero freezes accumulation.
 - Tests cover half-tick accumulation, exact tick completion, bounded catch-up, dropped-time accounting, pause/single-step, half speed, freeze and negative/NaN/infinite input rejection.
 - Windows CI run #431 passed the scheduler tests as part of Core unit CTest; CTest total remained 6/6.
+
+
+### Fixed-step simulation scheduler — Windows CI verification
+
+- `FixedStepScheduler` is included in the Core unit suite. Run #431 passed its partial-tick, hitch-clamp, bounded catch-up, dropped-time, pause/single-step, time-scale and invalid-input cases.
+- CTest remained 6/6; the scheduler is a deterministic accumulator driven by caller-supplied monotonic frame deltas, not a platform clock implementation.
