@@ -4,6 +4,7 @@
 #include <forge/core/time.hpp>
 #include <forge/ecs/frame_runner.hpp>
 #include <forge/engine_host/engine_host.hpp>
+#include "runtime_components.hpp"
 #include <forge/platform/host/sandboxed_file_system.hpp>
 #include <forge/platform/project_path.hpp>
 
@@ -41,6 +42,8 @@ struct WorldSession {
     forge::ecs::SystemScheduler scheduler;
     std::unique_ptr<forge::ecs::WorldFrameRunner> runner;
     std::unordered_map<ForgeEntityHandle, forge::ecs::Entity> entities;
+    const forge::ecs::ComponentDescriptor* transform2d_descriptor{nullptr};
+    const forge::ecs::ComponentDescriptor* sprite2d_descriptor{nullptr};
     std::mutex mutex;
     std::uint32_t world_kind{FORGE_WORLD_KIND_2D};
 };
@@ -516,6 +519,11 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateWorld(
 
         const auto configured = world_session->world->configure();
         if (!configured) return return_ecs_error(configured.error());
+        const auto components_registered = forge::abi::runtime::register_runtime_components(
+            *world_session->world,
+            world_session->transform2d_descriptor,
+            world_session->sprite2d_descriptor);
+        if (!components_registered) return return_ecs_error(components_registered.error());
         const auto started = world_session->world->start();
         if (!started) return return_ecs_error(started.error());
 
@@ -733,7 +741,13 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateEntity(
     const forge::core::Uuid uuid = entity_uuid_or_null == nullptr
         ? forge::core::Uuid::generate_v7()
         : uuid_from_abi(*entity_uuid_or_null);
-    const auto queued = world_session->world->queue_create_entity(uuid, {}, {});
+    const forge::abi::runtime::Transform2DComponent default_transform{};
+    std::vector<const forge::ecs::ComponentDescriptor*> initial_descriptors{
+        world_session->transform2d_descriptor};
+    const std::vector<forge::ecs::ComponentInput> initial_components{
+        {world_session->transform2d_descriptor->id, &default_transform}};
+    const auto queued = world_session->world->queue_create_entity(
+        uuid, std::move(initial_descriptors), initial_components);
     if (!queued) return return_ecs_error(queued.error());
 
     const auto committed = world_session->world->commit_commands();
@@ -814,5 +828,194 @@ extern "C" ForgeResult FORGE_CALL Forge_GetEntityUuid(
     const auto uuid = world_session->world->get_uuid(found->second);
     if (!uuid) return return_ecs_error(uuid.error());
     uuid_to_abi(uuid.value(), *out_entity_uuid);
+    return FORGE_OK;
+}
+
+/// Replaces an entity's Transform2D component at a World safe point.
+extern "C" ForgeResult FORGE_CALL Forge_SetEntityTransform2D(
+    const ForgeEngineHandle engine, const ForgeWorldHandle world,
+    const ForgeEntityHandle entity, const ForgeTransform2D* transform) {
+    if (transform == nullptr) {
+        set_thread_error("Forge_SetEntityTransform2D: transform is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (transform->struct_size < static_cast<std::uint32_t>(sizeof(ForgeTransform2D))) {
+        set_thread_error("Forge_SetEntityTransform2D: structure is smaller than ForgeTransform2D.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    const forge::abi::runtime::Transform2DComponent value{
+        transform->position_x, transform->position_y, transform->rotation_degrees,
+        transform->scale_x, transform->scale_y
+    };
+    if (!forge::abi::runtime::is_valid_transform2d(value)) {
+        set_thread_error("Forge_SetEntityTransform2D: transform values are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_SetEntityTransform2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_SetEntityTransform2D: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_SetEntityTransform2D: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto result = world_session->world->set_component(found->second, value);
+    if (!result) return return_ecs_error(result.error());
+    return FORGE_OK;
+}
+
+/// Reads an entity's Transform2D component.
+extern "C" ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
+    const ForgeEngineHandle engine, const ForgeWorldHandle world,
+    const ForgeEntityHandle entity, ForgeTransform2D* out_transform) {
+    if (out_transform == nullptr) {
+        set_thread_error("Forge_GetEntityTransform2D: out_transform is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (out_transform->struct_size < static_cast<std::uint32_t>(sizeof(ForgeTransform2D))) {
+        set_thread_error("Forge_GetEntityTransform2D: output structure is too small.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetEntityTransform2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_GetEntityTransform2D: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_GetEntityTransform2D: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto component = world_session->world->get_component<forge::abi::runtime::Transform2DComponent>(found->second);
+    if (!component) return return_ecs_error(component.error());
+    *out_transform = ForgeTransform2D{
+        static_cast<std::uint32_t>(sizeof(ForgeTransform2D)),
+        component.value()->position_x, component.value()->position_y,
+        component.value()->rotation_degrees, component.value()->scale_x,
+        component.value()->scale_y
+    };
+    return FORGE_OK;
+}
+
+/// Adds or replaces an entity's project-relative Sprite2D asset reference.
+extern "C" ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
+    const ForgeEngineHandle engine, const ForgeWorldHandle world,
+    const ForgeEntityHandle entity, const char* asset_path_utf8,
+    const std::uint32_t asset_path_length) {
+    if (asset_path_utf8 == nullptr || asset_path_length == 0 ||
+        asset_path_length > forge::abi::runtime::kMaximumSpritePathBytes) {
+        set_thread_error("Forge_SetEntitySprite2D: asset path pointer or length is invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    try {
+        const std::string asset_path(asset_path_utf8, asset_path_length);
+        if (!forge::abi::runtime::is_valid_sprite_asset_path(asset_path)) {
+            set_thread_error("Forge_SetEntitySprite2D: path must be a PNG/JPEG under Assets/Sprites without traversal segments.");
+            return FORGE_INVALID_ARGUMENT;
+        }
+        const auto session = find_session(engine);
+        if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+            set_thread_error("Forge_SetEntitySprite2D: Engine handle is invalid or not READY.");
+            return FORGE_INVALID_HANDLE;
+        }
+        const auto world_session = find_world(session, world);
+        if (!world_session) {
+            set_thread_error("Forge_SetEntitySprite2D: World handle was not found.");
+            return FORGE_INVALID_HANDLE;
+        }
+        std::lock_guard world_lock(world_session->mutex);
+        const auto found = world_session->entities.find(entity);
+        if (found == world_session->entities.end() || !world_session->world) {
+            set_thread_error("Forge_SetEntitySprite2D: Entity handle is invalid for this World.");
+            return FORGE_INVALID_HANDLE;
+        }
+
+        const forge::abi::runtime::Sprite2DComponent sprite{asset_path};
+        const auto has_sprite = world_session->world->has_component(
+            found->second, world_session->sprite2d_descriptor->id);
+        if (!has_sprite) return return_ecs_error(has_sprite.error());
+        if (has_sprite.value()) {
+            const auto updated = world_session->world->set_component(found->second, sprite);
+            if (!updated) return return_ecs_error(updated.error());
+            return FORGE_OK;
+        }
+        if (world_session->world->pending_command_count() != 0) {
+            set_thread_error("Forge_SetEntitySprite2D: World has pending structural commands.");
+            return FORGE_INVALID_STATE;
+        }
+
+        std::vector<const forge::ecs::ComponentDescriptor*> target_descriptors{
+            world_session->transform2d_descriptor, world_session->sprite2d_descriptor
+        };
+        const std::vector<forge::ecs::ComponentInput> added_components{
+            {world_session->sprite2d_descriptor->id, &sprite}
+        };
+        const auto queued = world_session->world->queue_set_components(
+            found->second, std::move(target_descriptors), added_components);
+        if (!queued) return return_ecs_error(queued.error());
+        const auto committed = world_session->world->commit_commands();
+        if (!committed) {
+            world_session->world->clear_commands();
+            return return_ecs_error(committed.error());
+        }
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_SetEntitySprite2D: insufficient memory while copying the asset path.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_SetEntitySprite2D: unexpected error while updating the component.");
+        return FORGE_INTERNAL_ERROR;
+    }
+}
+
+/// Copies an entity's Sprite2D asset path into a caller-provided UTF-8 buffer.
+extern "C" ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
+    const ForgeEngineHandle engine, const ForgeWorldHandle world,
+    const ForgeEntityHandle entity, char* buffer, const std::uint32_t capacity,
+    std::uint32_t* required_bytes) {
+    if (required_bytes == nullptr) {
+        set_thread_error("Forge_GetEntitySprite2D: required_bytes is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *required_bytes = 0;
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetEntitySprite2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_GetEntitySprite2D: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_GetEntitySprite2D: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto component = world_session->world->get_component<forge::abi::runtime::Sprite2DComponent>(found->second);
+    if (!component) return return_ecs_error(component.error());
+    const auto& path = component.value()->asset_path;
+    *required_bytes = static_cast<std::uint32_t>(path.size());
+    if (buffer == nullptr || capacity < path.size()) {
+        set_thread_error("Forge_GetEntitySprite2D: output buffer is too small.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    std::copy(path.begin(), path.end(), buffer);
     return FORGE_OK;
 }

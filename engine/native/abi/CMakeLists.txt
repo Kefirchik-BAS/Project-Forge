@@ -1,5 +1,6 @@
 add_library(forge_abi STATIC
     src/abi.cpp
+    src/runtime_components.cpp
 )
 
 target_include_directories(forge_abi

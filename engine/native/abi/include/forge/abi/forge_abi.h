@@ -56,6 +56,9 @@ typedef uint64_t ForgeBufferToken;
 #define FORGE_WORLD_KIND_2D              ((uint32_t)1)
 #define FORGE_WORLD_KIND_3D              ((uint32_t)2)
 
+#define FORGE_COMPONENT_TYPE_TRANSFORM2D ((uint64_t)0x4652470000000001ULL)
+#define FORGE_COMPONENT_TYPE_SPRITE2D    ((uint64_t)0x4652470000000002ULL)
+
 #define FORGE_OPERATION_QUEUED          ((uint32_t)1)
 #define FORGE_OPERATION_RUNNING         ((uint32_t)2)
 #define FORGE_OPERATION_SUCCEEDED       ((uint32_t)3)
@@ -100,6 +103,17 @@ typedef struct ForgeWorldConfig
     double time_scale;
     uint32_t flags;
 } ForgeWorldConfig;
+
+/// @brief Fixed-width transform data stored by the native ECS runtime.
+typedef struct ForgeTransform2D
+{
+    uint32_t struct_size;
+    double position_x;
+    double position_y;
+    double rotation_degrees;
+    double scale_x;
+    double scale_y;
+} ForgeTransform2D;
 
 /// @brief Fixed-step result returned by a world update.
 typedef struct ForgeUpdateResult
@@ -174,6 +188,26 @@ FORGE_API ForgeResult FORGE_CALL Forge_UpdateWorld(
     ForgeWorldHandle world,
     double frame_delta_seconds,
     ForgeUpdateResult* out_result);
+
+/// @brief Replaces an entity's native forge.transform2d component at a World safe point.
+FORGE_API ForgeResult FORGE_CALL Forge_SetEntityTransform2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgeTransform2D* transform);
+
+/// @brief Reads an entity's native forge.transform2d component.
+FORGE_API ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgeTransform2D* out_transform);
+
+/// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
+FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const char* asset_path_utf8, uint32_t asset_path_length);
+
+/// @brief Copies an entity's sprite asset path; required_bytes receives its UTF-8 byte length.
+FORGE_API ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    char* buffer, uint32_t capacity, uint32_t* required_bytes);
 
 /// @brief Pauses or resumes a World without discarding its simulation state.
 FORGE_API ForgeResult FORGE_CALL Forge_SetWorldPaused(
