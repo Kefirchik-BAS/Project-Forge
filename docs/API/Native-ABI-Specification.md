@@ -92,7 +92,8 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - FORGE_BACKEND_ERROR;
 - FORGE_RESOURCE_EXHAUSTED;
 - FORGE_CONFLICT;
-- FORGE_INTERNAL_ERROR.
+- FORGE_INTERNAL_ERROR;
+- FORGE_UNSUPPORTED.
 
 Числовые значения назначаются один раз в отдельном generated header и никогда не переиспользуются. Текст ошибки не является машинным контрактом.
 
