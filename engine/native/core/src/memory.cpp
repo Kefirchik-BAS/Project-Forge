@@ -22,6 +22,169 @@ namespace {
 
 } // namespace
 
+
+ArenaAllocator::ArenaAllocator(
+    void* storage,
+    std::size_t capacity,
+    std::size_t maximum_alignment) noexcept
+    : storage_(storage),
+      capacity_(capacity),
+      maximum_alignment_(maximum_alignment) {}
+
+Result<std::unique_ptr<ArenaAllocator>> ArenaAllocator::create(
+    std::size_t capacity,
+    std::size_t maximum_alignment) {
+    if (capacity == 0 ||
+        maximum_alignment < alignof(void*) ||
+        (maximum_alignment & (maximum_alignment - 1)) != 0) {
+        return Result<std::unique_ptr<ArenaAllocator>>::failure(
+            Error{ErrorCode::InvalidArgument, "core.memory",
+                  "Arena capacity must be non-zero and maximum alignment must be a valid power of two."});
+    }
+
+    void* storage = ::operator new(
+        capacity,
+        std::align_val_t(maximum_alignment),
+        std::nothrow);
+    if (storage == nullptr) {
+        return Result<std::unique_ptr<ArenaAllocator>>::failure(
+            Error{ErrorCode::OutOfMemory, "core.memory", "Arena backing storage allocation failed."});
+    }
+
+    auto* arena = new (std::nothrow) ArenaAllocator(storage, capacity, maximum_alignment);
+    if (arena == nullptr) {
+        ::operator delete(storage, std::align_val_t(maximum_alignment));
+        return Result<std::unique_ptr<ArenaAllocator>>::failure(
+            Error{ErrorCode::OutOfMemory, "core.memory", "Arena allocator object allocation failed."});
+    }
+
+    return Result<std::unique_ptr<ArenaAllocator>>::success(
+        std::unique_ptr<ArenaAllocator>(arena));
+}
+
+ArenaAllocator::~ArenaAllocator() {
+    if (storage_ != nullptr) {
+        ::operator delete(storage_, std::align_val_t(maximum_alignment_));
+        storage_ = nullptr;
+    }
+}
+
+Result<void*> ArenaAllocator::allocate(
+    std::size_t size,
+    std::size_t alignment,
+    MemoryTag tag) {
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    const auto tag_index = static_cast<std::size_t>(tag);
+    const bool valid_alignment =
+        alignment >= alignof(void*) &&
+        (alignment & (alignment - 1)) == 0 &&
+        alignment <= maximum_alignment_;
+    if (size == 0 || !valid_alignment || tag_index >= kMemoryTagCount) {
+        record_failed_allocation_locked();
+        return Result<void*>::failure(
+            Error{ErrorCode::InvalidArgument, "core.memory",
+                  "Arena allocation requires non-zero size, supported power-of-two alignment and a known memory tag."});
+    }
+
+    const auto base = reinterpret_cast<std::uintptr_t>(storage_);
+    if (offset_ > capacity_ ||
+        offset_ > std::numeric_limits<std::uintptr_t>::max() - base) {
+        record_failed_allocation_locked();
+        return Result<void*>::failure(
+            Error{ErrorCode::InternalError, "core.memory", "Arena cursor is outside its backing storage."});
+    }
+
+    const auto current = base + offset_;
+    const auto alignment_mask = static_cast<std::uintptr_t>(alignment - 1);
+    if (current > std::numeric_limits<std::uintptr_t>::max() - alignment_mask) {
+        record_failed_allocation_locked();
+        return Result<void*>::failure(
+            Error{ErrorCode::OutOfMemory, "core.memory", "Arena alignment calculation overflowed."});
+    }
+
+    const auto aligned_address = (current + alignment_mask) & ~alignment_mask;
+    if (aligned_address < base) {
+        record_failed_allocation_locked();
+        return Result<void*>::failure(
+            Error{ErrorCode::OutOfMemory, "core.memory", "Arena aligned address overflowed."});
+    }
+
+    const auto aligned_offset = static_cast<std::size_t>(aligned_address - base);
+    if (aligned_offset > capacity_ || size > capacity_ - aligned_offset) {
+        record_failed_allocation_locked();
+        return Result<void*>::failure(
+            Error{ErrorCode::OutOfMemory, "core.memory", "Arena capacity is exhausted."});
+    }
+
+    if (size > std::numeric_limits<std::uint64_t>::max() - stats_.active_bytes ||
+        stats_.allocation_count == std::numeric_limits<std::uint64_t>::max() ||
+        stats_.by_tag[tag_index].allocation_count == std::numeric_limits<std::uint64_t>::max()) {
+        record_failed_allocation_locked();
+        return Result<void*>::failure(
+            Error{ErrorCode::OutOfMemory, "core.memory", "Arena allocation accounting limit was exceeded."});
+    }
+
+    const auto byte_count = static_cast<std::uint64_t>(size);
+    auto& tag_stats = stats_.by_tag[tag_index];
+    if (byte_count > std::numeric_limits<std::uint64_t>::max() - tag_stats.active_bytes) {
+        record_failed_allocation_locked();
+        return Result<void*>::failure(
+            Error{ErrorCode::OutOfMemory, "core.memory", "Arena tag accounting limit was exceeded."});
+    }
+
+    offset_ = aligned_offset + size;
+    stats_.active_bytes += byte_count;
+    stats_.peak_bytes = std::max(stats_.peak_bytes, stats_.active_bytes);
+    ++stats_.allocation_count;
+    tag_stats.active_bytes += byte_count;
+    tag_stats.peak_bytes = std::max(tag_stats.peak_bytes, tag_stats.active_bytes);
+    ++tag_stats.allocation_count;
+
+    return Result<void*>::success(reinterpret_cast<void*>(aligned_address));
+}
+
+Result<void> ArenaAllocator::deallocate(void* pointer) {
+    if (pointer == nullptr) {
+        return Result<void>::failure(
+            Error{ErrorCode::InvalidArgument, "core.memory", "Cannot deallocate a null arena pointer."});
+    }
+
+    return Result<void>::failure(
+        Error{ErrorCode::Unsupported, "core.memory",
+              "Individual arena allocations cannot be released; call reset to reclaim the arena."});
+}
+
+MemoryStats ArenaAllocator::stats() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return stats_;
+}
+
+Result<void> ArenaAllocator::reset() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    offset_ = 0;
+    stats_.active_bytes = 0;
+    for (auto& tag_stats : stats_.by_tag) {
+        tag_stats.active_bytes = 0;
+    }
+    return Result<void>::success();
+}
+
+std::size_t ArenaAllocator::capacity() const noexcept {
+    return capacity_;
+}
+
+std::size_t ArenaAllocator::used() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return offset_;
+}
+
+void ArenaAllocator::record_failed_allocation_locked() noexcept {
+    if (stats_.failed_allocation_count < std::numeric_limits<std::uint64_t>::max()) {
+        ++stats_.failed_allocation_count;
+    }
+}
+
 HeapAllocator::~HeapAllocator() {
     // Teardown reclaims any outstanding owned blocks to avoid leaking memory at process shutdown.
     while (true) {
