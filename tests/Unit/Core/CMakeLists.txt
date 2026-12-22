@@ -18,7 +18,7 @@ add_executable(forge_abi_layout_tests
     abi_layout_tests.cpp
 )
 
-target_link_libraries(forge_abi_layout_tests PRIVATE forge_core)
+target_link_libraries(forge_abi_layout_tests PRIVATE forge_abi)
 target_compile_features(forge_abi_layout_tests PRIVATE cxx_std_20)
 
 add_test(NAME core.abi.layout COMMAND forge_abi_layout_tests)
@@ -27,13 +27,8 @@ add_executable(forge_abi_header_c_test
     abi_header_c_test.c
 )
 
-target_include_directories(forge_abi_header_c_test
-    PRIVATE
-        ${PROJECT_SOURCE_DIR}/engine/native/core/include
-)
-
 target_compile_features(forge_abi_header_c_test PRIVATE c_std_11)
-target_link_libraries(forge_abi_header_c_test PRIVATE forge_core)
+target_link_libraries(forge_abi_header_c_test PRIVATE forge_abi)
 
 add_test(NAME core.abi.c_header COMMAND forge_abi_header_c_test)
 
@@ -41,7 +36,7 @@ add_executable(forge_abi_version_tests
     abi_version_tests.cpp
 )
 
-target_link_libraries(forge_abi_version_tests PRIVATE forge_core)
+target_link_libraries(forge_abi_version_tests PRIVATE forge_abi)
 target_compile_features(forge_abi_version_tests PRIVATE cxx_std_20)
 
 add_test(NAME core.abi.version_query COMMAND forge_abi_version_tests)
