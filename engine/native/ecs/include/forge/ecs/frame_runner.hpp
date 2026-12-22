@@ -17,6 +17,8 @@ struct FrameExecutionReport {
     double dropped_time_seconds{0.0};
     bool had_system_failure{false};
     std::optional<forge::core::Error> first_system_failure;
+    bool had_system_cancellation{false};
+    std::optional<forge::core::Error> first_system_cancellation;
 };
 
 /// Executes a deterministic sequence of ECS phases using the bounded Core fixed-step clock.
