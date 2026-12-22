@@ -23,6 +23,10 @@ public:
     [[nodiscard]] static forge::core::Result<OwnedComponent> copy(
         const ComponentDescriptor& descriptor, const void* source);
 
+    /// Deserializes one payload into correctly aligned owned component memory.
+    [[nodiscard]] static forge::core::Result<OwnedComponent> deserialize(
+        const ComponentDescriptor& descriptor, const std::vector<std::byte>& payload);
+
     /// Returns the stable component type ID for this owned payload.
     [[nodiscard]] ComponentTypeId id() const noexcept;
 
