@@ -279,3 +279,10 @@ The first implementation provides `ICommand`, `ITransactionJournal` and `Transac
 Execution phases are Started → CommandPrepared* → TransactionPrepared → CommandApplied* → Committed. Any prepare, apply or journal durability failure triggers reverse-order rollback of every successfully prepared command, including commands not yet applied. Command implementations must make failed prepare self-cleaning and failed execute failure-atomic. Rollback must be safe after prepare whether or not execute ran. Rollback failures are not hidden: the journal records TransactionRollbackFailed and the manager returns InternalError.
 
 The initial journal is an injected storage interface. Durable file-backed storage, checksum/framing, torn-tail handling, startup recovery execution and command factory registration are separate follow-up work; the current Core layer does not claim crash recovery is complete.
+
+
+### 9.2 FJNL v1 binary record format
+
+The Core codec encodes each journal entry as one independently framed record: four-byte `FJNL` magic, little-endian format version/flags/record length/sequence, fixed 16-byte network-order UUID fields, command schema/event/error metadata, bounded UTF-8 command type, opaque command payload, opaque rollback data and trailing CRC-32. The format is compiler/OS independent; it does not serialize native structs or pointers.
+
+Command type is limited to 128 bytes and command/rollback payloads to 1 MiB each. The decoder validates framing, version, lengths, enum ranges and checksum before returning a record. A truncated final record is reported separately with the valid prefix length so a storage adapter can preserve earlier complete records; corruption in a complete record is a hard error. CRC-32 detects accidental damage and is not an authenticity or tamper-resistance mechanism.
