@@ -280,7 +280,8 @@ struct SandboxedFileSystem::Impl {
         const std::wstring& name,
         const ACCESS_MASK desired_access,
         const ULONG disposition,
-        const ULONG create_options) const {
+        const ULONG create_options,
+        const ULONG share_access = kShareNoDelete) const {
         if (nt_create_file == nullptr || name.empty() ||
             name.size() * sizeof(wchar_t) > std::numeric_limits<USHORT>::max()) {
             return PlatformResult<ScopedHandle>::failure(
@@ -307,7 +308,7 @@ struct SandboxedFileSystem::Impl {
             &io_status,
             nullptr,
             (create_options & kFileDirectory) != 0 ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL,
-            kShareNoDelete,
+            share_access,
             disposition,
             create_options,
             nullptr,
@@ -536,7 +537,8 @@ PlatformResult<std::vector<std::uint8_t>> SandboxedFileSystem::read_file(
         parent.value().name,
         FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
         kFileOpen,
-        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert,
+        FILE_SHARE_READ);
     if (!file) {
         return PlatformResult<std::vector<std::uint8_t>>::failure(file.error());
     }
@@ -604,7 +606,8 @@ PlatformResult<void> SandboxedFileSystem::write_file_atomic(
         wide_temporary_name.value(),
         FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE,
         kFileCreate,
-        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert,
+        FILE_SHARE_READ);
     if (!temporary) {
         return PlatformResult<void>::failure(temporary.error());
     }
@@ -677,7 +680,8 @@ PlatformResult<void> SandboxedFileSystem::write_file_atomic(
 
 PlatformResult<void> SandboxedFileSystem::append_file_durable(
     const ProjectPath& path,
-    const std::span<const std::uint8_t> bytes) {
+    const std::span<const std::uint8_t> bytes,
+    const std::uint64_t max_file_bytes) {
 #ifdef _WIN32
     auto parent = implementation_->open_parent(path);
     if (!parent) {
@@ -689,13 +693,27 @@ PlatformResult<void> SandboxedFileSystem::append_file_durable(
         parent.value().name,
         FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
         kFileOpenIf,
-        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert,
+        FILE_SHARE_READ);
     if (!file) {
         return PlatformResult<void>::failure(file.error());
     }
     const auto verified = implementation_->verify_regular_file(file.value().get());
     if (!verified) {
         return verified;
+    }
+
+    LARGE_INTEGER current_size{};
+    if (!GetFileSizeEx(file.value().get(), &current_size) || current_size.QuadPart < 0) {
+        return PlatformResult<void>::failure(
+            map_win_error(GetLastError(), "Append target size query failed."));
+    }
+    const std::uint64_t current_bytes = static_cast<std::uint64_t>(current_size.QuadPart);
+    const std::uint64_t append_bytes = static_cast<std::uint64_t>(bytes.size());
+    if (current_bytes > max_file_bytes || append_bytes > max_file_bytes - current_bytes) {
+        return PlatformResult<void>::failure(
+            make_error(PlatformErrorCode::ResourceExhausted, ERROR_FILE_TOO_LARGE,
+                       "Durable append would exceed the configured file size limit."));
     }
 
     const auto written = write_all(file.value().get(), bytes);
@@ -710,6 +728,7 @@ PlatformResult<void> SandboxedFileSystem::append_file_durable(
 #else
     (void)path;
     (void)bytes;
+    (void)max_file_bytes;
     return PlatformResult<void>::failure(
         make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
 #endif
