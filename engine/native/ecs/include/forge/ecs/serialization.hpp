@@ -36,6 +36,9 @@ struct WorldSnapshot {
     std::uint32_t format_version{kCurrentFormatVersion};
     std::vector<SerializedEntity> entities;
 
+    /// Validates format version, UUID uniqueness, component signatures and payload bounds.
+    [[nodiscard]] forge::core::Result<void> validate() const;
+
     /// Encodes a validated snapshot with a fixed little-endian header and bounded payload lengths.
     [[nodiscard]] forge::core::Result<std::vector<std::byte>> encode() const;
 
