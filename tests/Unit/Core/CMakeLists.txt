@@ -13,3 +13,25 @@ target_link_libraries(forge_core_unit_tests
 target_compile_features(forge_core_unit_tests PRIVATE cxx_std_20)
 
 add_test(NAME core.unit COMMAND forge_core_unit_tests)
+
+add_executable(forge_abi_layout_tests
+    abi_layout_tests.cpp
+)
+
+target_link_libraries(forge_abi_layout_tests PRIVATE forge_core)
+target_compile_features(forge_abi_layout_tests PRIVATE cxx_std_20)
+
+add_test(NAME core.abi.layout COMMAND forge_abi_layout_tests)
+
+add_executable(forge_abi_header_c_test
+    abi_header_c_test.c
+)
+
+target_include_directories(forge_abi_header_c_test
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/engine/native/core/include
+)
+
+target_compile_features(forge_abi_header_c_test PRIVATE c_std_11)
+
+add_test(NAME core.abi.c_header COMMAND forge_abi_header_c_test)
