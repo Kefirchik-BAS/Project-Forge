@@ -258,10 +258,19 @@ The first M2 slice implements and tests:
 - Windows Server 2022 x64 only; local Windows 11 owner-machine build and non-Windows builds remain pending.
 
 
-### FJNL v1 binary journal codec — implementation awaiting CI
+### FJNL v1 binary journal codec — implementation and verification complete
 
 - Added a portable little-endian, length-framed record format with fixed network-order UUID fields and CRC-32.
 - Added strict format/version/length/event/error/UUID validation and 1 MiB command/rollback payload limits.
 - Decoder preserves complete preceding records and reports a truncated final tail with the exact valid prefix; checksum corruption in a complete record is a hard error.
 - Added isolated tests for round-trip, multi-record order, torn-tail handling, CRC corruption and payload bounds.
 - This is a codec only; the durable file-backed adapter and startup recovery executor remain future work.
+
+
+**Windows CI — PASS (run #489, 22 December 2026)**
+
+- Source commit: `872d48cb76c2bd526a112fc1f8fe3e3151dabbb5`.
+- CTest: 8/8 passed, including FJNL v1 round-trip, multi-record ordering, torn-tail detection, CRC corruption rejection and payload bounds.
+- Native C++20/MSVC build, Core/Platform, C11 ABI checks, transaction tests, schema/semantic validation and managed .NET 10 build/self-test passed.
+- Build manifest source commit, artifact sizes and SHA-256 passed verification.
+- Artifact [project-forge-m1-build-489.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51082034039/artifacts/17557111682), artifact ID `17557111682`, ZIP SHA-256 `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
