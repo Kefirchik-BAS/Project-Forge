@@ -1,4 +1,5 @@
 #include <forge/ecs/archetype.hpp>
+#include <forge/ecs/archetype_storage.hpp>
 #include <forge/ecs/component_chunk.hpp>
 #include <forge/ecs/component_registry.hpp>
 #include <forge/ecs/world.hpp>
@@ -27,6 +28,26 @@ private:
 
 struct Position { float x; float y; };
 struct Velocity { float x; float y; };
+
+/// Can deliberately fail copying to verify migration rollback preserves source data.
+struct ThrowingComponent {
+    static inline bool fail_copy{false};
+    int value{0};
+
+    /// Creates a source component value.
+    explicit ThrowingComponent(const int initial) : value(initial) {}
+
+    /// Copies unless the test has enabled deterministic failure injection.
+    ThrowingComponent(const ThrowingComponent& other) : value(other.value) {
+        if (fail_copy) throw std::runtime_error("injected component copy failure");
+    }
+
+    /// Moves a component without throwing.
+    ThrowingComponent(ThrowingComponent&& other) noexcept : value(other.value) {}
+
+    /// Releases the component value.
+    ~ThrowingComponent() noexcept = default;
+};
 
 /// Tracks component object lifetime across chunk append, erase and destruction.
 struct TrackedComponent {
@@ -319,7 +340,7 @@ int main() {
     test_component_registry(context);
     test_component_chunk(context);
     test_component_chunk_lifetimes(context);
-    test_archetype(context);
+    test_archetype(context);\n    test_archetype_storage(context);
     if (context.failures() != 0) {
         std::cerr << "Project Forge ECS tests: FAIL (" << context.failures() << " failures)\n";
         return 1;
