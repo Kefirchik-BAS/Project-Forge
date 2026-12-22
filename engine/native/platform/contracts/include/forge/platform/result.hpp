@@ -31,6 +31,7 @@ struct PlatformError {
     std::uint32_t native_code{0};
     std::array<std::uint8_t, 16> diagnostic_id{};
     std::string message;
+    bool state_may_have_changed{false};
 };
 
 /// Holds either a successful value or a platform-neutral error.
