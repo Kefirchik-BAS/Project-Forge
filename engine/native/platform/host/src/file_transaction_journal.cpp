@@ -129,6 +129,13 @@ Result<void> FileTransactionJournal::initialize() {
     if (!recovery) {
         return Result<void>::failure(recovery.error());
     }
+    for (const auto& transaction : recovery.value()) {
+        if (transaction.disposition == forge::core::RecoveryDisposition::RequiresRollback ||
+            transaction.disposition == forge::core::RecoveryDisposition::RequiresInspection) {
+            recovery_required_ = true;
+            break;
+        }
+    }
 
     persisted_bytes_ = static_cast<std::uint64_t>(bytes.value().size());
     for (const auto& entry : decoded.value().entries) {
@@ -147,6 +154,11 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
         return Result<void>::failure(journal_error(
             ErrorCode::InvalidState,
             "The journal adapter is poisoned after an uncertain storage failure and must be reopened."));
+    }
+    if (recovery_required_) {
+        return Result<void>::failure(journal_error(
+            ErrorCode::InvalidState,
+            "The journal contains an unresolved transaction; startup recovery must complete before new writes."));
     }
 
     try {
@@ -183,6 +195,9 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
         last_sequences_[key] = entry.sequence;
         if (is_terminal_event(entry.event)) {
             terminal_transactions_.insert(key);
+        }
+        if (entry.event == JournalEvent::TransactionRollbackFailed) {
+            recovery_required_ = true;
         }
         return Result<void>::success();
     } catch (const std::bad_alloc&) {
