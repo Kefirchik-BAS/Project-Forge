@@ -569,3 +569,9 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - FileTransactionJournal now allows read-only inspection of existing unresolved transaction histories but blocks new writes when the recovery planner reports `RequiresRollback` or `RequiresInspection`. A `TransactionRollbackFailed` marker also blocks further writes.
 - This fail-closed gate prevents new transactions from being layered over unresolved state before recovery execution/startup orchestration exists.
 - Windows CI run #604 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `16775537762c72cd58a40a1179e5a2856452b6e1fcfa37666bc77948ed767f0a`.
+
+### 2026-12-22 — Transaction journal sequencing gate
+
+- FileTransactionJournal now permits only one active transaction at a time through an adapter instance; separate transaction histories cannot interleave.
+- A sequence gap is preserved for diagnosis and immediately blocks further writes, leaving the journal readable for recovery planning and classified as `RequiresInspection`.
+- Windows CI run #612 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `cfe8932196d37f7dc482fef61352e201555c02feabb528bc43769a46e5960bdc`.
