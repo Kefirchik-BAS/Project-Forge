@@ -25,6 +25,7 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Implement canonical sorted archetype signatures and automatically growing fixed-capacity chunk collections.
 - [x] Report row compaction relocations so an owning storage layer can keep entity locations synchronized.
 - Keep component columns type-erased internally with explicit construct/copy/move/destroy operations.
+- Keep component descriptor storage alive longer than all archetypes and their chunks.
 - Keep public API independent of archetype and chunk layout.
 - Make structural migration failure-atomic.
 
