@@ -28,10 +28,14 @@ private:
 };
 
 /// Creates a representative prepared-command journal entry with binary payloads.
-forge::core::JournalEntry make_entry(std::uint64_t sequence) {
+forge::core::JournalEntry make_entry(
+    std::uint64_t sequence,
+    forge::core::Uuid transaction_id = forge::core::Uuid::nil()) {
     forge::core::JournalEntry entry{};
     entry.sequence = sequence;
-    entry.transaction_id = forge::core::Uuid::generate_v7();
+    entry.transaction_id = transaction_id.is_nil()
+        ? forge::core::Uuid::generate_v7()
+        : transaction_id;
     entry.command_id = forge::core::Uuid::generate_v7();
     entry.command_type = "asset.write";
     entry.command_schema_version = 3;
@@ -80,8 +84,9 @@ void test_round_trip(TestContext& context) {
 
 /// Verifies multiple records decode in order and a torn final record is isolated safely.
 void test_stream_and_truncated_tail(TestContext& context) {
-    const auto first = forge::core::encode_journal_entry(make_entry(1));
-    const auto second = forge::core::encode_journal_entry(make_entry(2));
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto first = forge::core::encode_journal_entry(make_entry(1, transaction_id));
+    const auto second = forge::core::encode_journal_entry(make_entry(2, transaction_id));
     context.expect(first.has_value() && second.has_value(), "Two valid journal records encode.");
     if (!first || !second) {
         return;
@@ -98,7 +103,7 @@ void test_stream_and_truncated_tail(TestContext& context) {
                        "Decoded stream order matches the encoded journal sequence.");
     }
 
-    const auto duplicate_sequence = forge::core::encode_journal_entry(make_entry(1));
+    const auto duplicate_sequence = forge::core::encode_journal_entry(make_entry(1, transaction_id));
     if (duplicate_sequence) {
         std::vector<std::uint8_t> invalid_order = first.value();
         invalid_order.insert(invalid_order.end(), duplicate_sequence.value().begin(),
@@ -106,6 +111,19 @@ void test_stream_and_truncated_tail(TestContext& context) {
         const auto rejected_order = forge::core::decode_journal_stream(invalid_order);
         context.expect(!rejected_order,
                        "A journal stream with duplicate or decreasing sequence numbers is rejected.");
+    }
+
+    const auto independent_transaction =
+        forge::core::encode_journal_entry(make_entry(1, forge::core::Uuid::generate_v7()));
+    if (independent_transaction) {
+        std::vector<std::uint8_t> multiple_transactions = stream;
+        multiple_transactions.insert(
+            multiple_transactions.end(),
+            independent_transaction.value().begin(),
+            independent_transaction.value().end());
+        const auto decoded_multiple = forge::core::decode_journal_stream(multiple_transactions);
+        context.expect(decoded_multiple.has_value() && decoded_multiple.value().entries.size() == 3,
+                       "Independent transactions may each begin at sequence one in the same journal.");
     }
 
     auto reserved_bytes = first.value();
