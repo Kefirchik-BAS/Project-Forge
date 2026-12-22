@@ -170,10 +170,10 @@ The first M2 code slice currently implements:
 - canonical 128-bit UUID parse/format (uppercase input accepted, lowercase output; UUID generation is not yet provided);
 - bounded structured logger with truncation metadata;
 - lifecycle manager with ordered initialization, reverse rollback, cleanup-failure reporting and stable repeated-shutdown results;
-- typed Event Bus with RAII subscriptions, synchronous dispatch, critical/noncritical handler failure isolation, reentrancy rejection and bounded FIFO deferred queue;
+- typed Event Bus with RAII subscriptions, synchronous dispatch, critical/noncritical handler failure isolation, reentrancy rejection and bounded FIFO deferred queue;\n- initial aligned HeapAllocator with per-tag accounting and ownership validation (not yet a complete allocator suite);
 - monotonic time injection through Platform.Contracts.
 
-Windows CI run #242 passed Core and Platform CTest suites. Job scheduling, allocator suite, transaction journal, crash recovery and C ABI remain unimplemented.
+Windows CI run #258 passed Core and Platform CTest suites, including the initial HeapAllocator tests. Job scheduling, full allocator suite/pools/arenas, transaction journal, crash recovery and C ABI remain unimplemented.
 
 
 ### Event Bus — initial implementation contract
