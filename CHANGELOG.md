@@ -539,3 +539,6 @@
 
 
 - Added entity-indexed archetype storage with canonical signature lookup, swap-remove location repair, and copy-first component migration. Added failure-injection tests to verify that a failed destination copy leaves source components intact.
+
+
+- Integrated component registration and archetype storage into World. Added typed component reads, registry-validated structural updates, and component cleanup on entity destruction and World disposal.
