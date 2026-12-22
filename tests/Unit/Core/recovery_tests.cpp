@@ -169,6 +169,30 @@ void test_rollback_failed(TestContext& context) {
     }
 }
 
+
+/// Verifies rollback records without a durable prepare record require manual inspection.
+void test_orphan_rollback_record(TestContext& context) {
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto command_id = forge::core::Uuid::generate_v7();
+    std::vector<forge::core::JournalEntry> entries{
+        transaction_record(transaction_id, 1, forge::core::JournalEvent::TransactionStarted),
+        command_record(transaction_id, command_id, 2, forge::core::JournalEvent::CommandRolledBack),
+        transaction_record(transaction_id, 3, forge::core::JournalEvent::TransactionRollbackFailed)
+    };
+    entries.back().error_code = forge::core::ErrorCode::IoError;
+
+    const auto plan = forge::core::build_recovery_plan(entries);
+    context.expect(plan.has_value() && plan.value().size() == 1,
+                   "An orphan rollback record is retained as a recovery-plan item.");
+    if (plan && !plan.value().empty()) {
+        context.expect(plan.value()[0].disposition == forge::core::RecoveryDisposition::RequiresInspection,
+                       "Missing durable prepare data never becomes an automatic rollback plan.");
+        context.expect(plan.value()[0].commands.size() == 1 &&
+                           plan.value()[0].commands[0].command_payload.empty(),
+                       "The planner records the command identity without inventing missing payload bytes.");
+    }
+}
+
 /// Verifies impossible sequence gaps are rejected instead of producing an unsafe plan.
 void test_invalid_sequence(TestContext& context) {
     const auto transaction_id = forge::core::Uuid::generate_v7();
@@ -190,6 +214,7 @@ int main() {
     test_interrupted(context);
     test_rolled_back(context);
     test_rollback_failed(context);
+    test_orphan_rollback_record(context);
     test_invalid_sequence(context);
 
     if (context.failures() != 0) {
