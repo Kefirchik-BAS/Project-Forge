@@ -518,6 +518,13 @@ void test_world_queries(TestContext& context) {
                        overlap_results.error().code == forge::core::ErrorCode::InvalidArgument,
                    "Required and excluded terms cannot overlap.");
 
+    forge::ecs::EntityQuery unknown_query;
+    unknown_query.required = {{7999}};
+    const auto unknown_results = world.query(unknown_query);
+    context.expect(!unknown_results &&
+                       unknown_results.error().code == forge::core::ErrorCode::NotFound,
+                   "Query terms must refer to component types registered by the World.");
+
     context.expect(world.destroy_entity(second.value()).has_value(),
                    "Query fixture can destroy a previously matched entity.");
     const auto after_destroy = world.query(required_position);
