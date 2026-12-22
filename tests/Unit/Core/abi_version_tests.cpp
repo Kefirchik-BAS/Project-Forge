@@ -93,9 +93,9 @@ int main()
         return 9;
     }
 
-    std::array<uint8_t, 16> second_id{};
-    if (Forge_GetDiagnosticId(reinterpret_cast<ForgeUuid*>(second_id.data())) != FORGE_OK ||
-        std::memcmp(diagnostic_id.bytes, second_id.data(), sizeof(diagnostic_id.bytes)) != 0)
+    ForgeUuid second_id{};
+    if (Forge_GetDiagnosticId(&second_id) != FORGE_OK ||
+        std::memcmp(diagnostic_id.bytes, second_id.bytes, sizeof(diagnostic_id.bytes)) != 0)
     {
         std::cerr << "Repeated diagnostic ID queries must return the same thread-local identifier.\n";
         return 10;
