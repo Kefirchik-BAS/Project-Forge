@@ -37,7 +37,7 @@ The first M2 slice implements and tests:
 3. UUID tests cover canonical, malformed and nil values.
 4. Lifecycle tests cover successful order, failed initialization rollback, reverse shutdown and idempotent shutdown.
 5. Logger tests cover bounded capacity, dropped-record accounting and monotonic timestamps.
-6. Event Bus tests cover typed subscriptions, RAII removal, noncritical/critical exceptions, reentrancy rejection, bounded async queue and FIFO draining.
+6. Event Bus tests cover typed subscriptions, RAII removal, noncritical/critical exceptions, reentrancy rejection, bounded async queue, FIFO draining and competing-consumer ordering.
 7. HeapAllocator tests cover alignment, per-tag accounting, invalid requests and repeated-release rejection.
 8. Platform clock tests prove non-decreasing readings.
 9. Registry/contract dependency direction remains acyclic.
@@ -76,3 +76,14 @@ The first M2 slice implements and tests:
 - Managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-280.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50957143350/artifacts/17505121849), ID `17505121849`, ZIP SHA-256 `e847c75778cdf534504de41438e3534edbee5f50db5c1558772d87e526f28565`.
 - This confirms M1 validation hardening and the M2 native Core/Platform slice build together on Windows Server 2022. Local Windows 11 owner-machine validation and non-Windows builds remain pending.
+
+
+**Windows CI — PASS (run #291, 22 December 2026)**
+
+- Source commit: `75c939a7d7b498e1f445c8ed6dd13e9c9e33ae07`.
+- Event Bus now returns typed allocation failures, rejects overlong event names, and reports subscription-ID exhaustion without reusing IDs.
+- Core tests include a concurrent-drain regression that verifies a competing consumer cannot remove a later FIFO item while an earlier callback is still active.
+- Native C++20 build passed; CTest 3/3 passed (native smoke, Core unit, Platform clock). Core unit completed with the concurrency regression included.
+- M1 validator: 12 schemas, 102 offline refs, 163 fixtures and 11 validator unit tests passed.
+- Managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-291.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50957937941/artifacts/17504198304), ID `17504198304`, ZIP SHA-256 `80ce73d381d4ec3223c989d4405c44f7f9667682f0d3cc6c10f4d3489f8061f8`.
