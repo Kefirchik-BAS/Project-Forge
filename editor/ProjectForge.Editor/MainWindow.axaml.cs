@@ -13,6 +13,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Platform;
 using Avalonia.Threading;
 
 namespace ProjectForge.Editor;
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")));
         EditorLocalization.Apply(EditorPreferences.LoadLanguage());
         _changingLanguage = true;
         WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;

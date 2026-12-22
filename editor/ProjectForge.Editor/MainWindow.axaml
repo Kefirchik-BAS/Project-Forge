@@ -86,6 +86,7 @@
         <Border x:Name="WelcomePanel" Background="#111820" Padding="24">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="580" Spacing="15">
+              <Image Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png" Width="88" Height="88" Stretch="Uniform" HorizontalAlignment="Center"/>
               <TextBlock Text="PROJECT FORGE" FontSize="28" FontWeight="Bold" Foreground="#F3F6FA" HorizontalAlignment="Center"/>
               <TextBlock Text="{DynamicResource WelcomeSubtitle}" FontSize="13" Foreground="#9EAFBF" TextWrapping="Wrap" TextAlignment="Center"/>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8"><TextBlock Text="{DynamicResource LabelLanguage}" VerticalAlignment="Center"/>
