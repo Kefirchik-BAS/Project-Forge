@@ -147,6 +147,28 @@ forge::core::JournalEntry transaction_record(
     return entry;
 }
 
+
+/// Builds a command record with the stable identity fields required by recovery validation.
+forge::core::JournalEntry command_record(
+    const forge::core::Uuid& transaction_id,
+    const forge::core::Uuid& command_id,
+    const std::uint64_t sequence,
+    const forge::core::JournalEvent event) {
+    forge::core::JournalEntry entry{};
+    entry.sequence = sequence;
+    entry.transaction_id = transaction_id;
+    entry.command_id = command_id;
+    entry.command_type = "test.write";
+    entry.command_schema_version = 1;
+    entry.event = event;
+    entry.diagnostic_id = forge::core::Uuid::generate_v7();
+    if (event == forge::core::JournalEvent::CommandPrepared) {
+        entry.command_payload = {0x01};
+        entry.rollback_data = {0x00};
+    }
+    return entry;
+}
+
 /// Parses the test journal path once and reports a clear assertion on failure.
 forge::platform::ProjectPath journal_path(TestContext& context) {
     const auto parsed = forge::platform::ProjectPath::parse("journal/engine.fjnl");
@@ -173,13 +195,18 @@ void test_multiple_transactions_round_trip(TestContext& context) {
 
     const auto first_start = transaction_record(
         first_id, 1, forge::core::JournalEvent::TransactionStarted);
-    context.expect(journal.append(first_start).has_value(), "The first transaction start is staged.");
-    context.expect(journal.flush().has_value(), "The first transaction start is durably appended.");
-
-    auto first_prepared = transaction_record(
-        first_id, 2, forge::core::JournalEvent::TransactionRollbackFailed);
-    context.expect(journal.append(first_prepared).has_value(), "A terminal first-transaction record is staged.");
-    context.expect(journal.flush().has_value(), "The terminal first-transaction record is durably appended.");
+    const auto first_command = forge::core::Uuid::generate_v7();
+    const std::vector<forge::core::JournalEntry> first_history{
+        first_start,
+        command_record(first_id, first_command, 2, forge::core::JournalEvent::CommandPrepared),
+        transaction_record(first_id, 3, forge::core::JournalEvent::TransactionPrepared),
+        command_record(first_id, first_command, 4, forge::core::JournalEvent::CommandApplied),
+        transaction_record(first_id, 5, forge::core::JournalEvent::TransactionCommitted)
+    };
+    for (const auto& entry : first_history) {
+        context.expect(journal.append(entry).has_value(), "A first-transaction lifecycle record is staged.");
+        context.expect(journal.flush().has_value(), "A first-transaction lifecycle record is durably appended.");
+    }
 
     const auto second_start = transaction_record(
         second_id, 1, forge::core::JournalEvent::TransactionStarted);
@@ -188,12 +215,12 @@ void test_multiple_transactions_round_trip(TestContext& context) {
     context.expect(journal.flush().has_value(), "The independent transaction start is durably appended.");
 
     const auto records = journal.read_all();
-    context.expect(records.has_value() && records.value().size() == 3,
+    context.expect(records.has_value() && records.value().size() == 6,
                    "The journal reads all durable records in append order.");
-    if (records && records.value().size() == 3) {
+    if (records && records.value().size() == 6) {
         context.expect(records.value()[0].sequence == 1 &&
-                           records.value()[1].sequence == 2 &&
-                           records.value()[2].sequence == 1,
+                           records.value()[4].sequence == 5 &&
+                           records.value()[5].sequence == 1,
                        "The persisted stream retains independent per-transaction sequence numbers.");
     }
 
@@ -201,8 +228,12 @@ void test_multiple_transactions_round_trip(TestContext& context) {
     context.expect(reopened.has_value(), "A valid journal can be reopened and its sequence state reconstructed.");
     if (reopened) {
         const auto reopened_records = reopened.value()->read_all();
-        context.expect(reopened_records.has_value() && reopened_records.value().size() == 3,
+        context.expect(reopened_records.has_value() && reopened_records.value().size() == 6,
                        "A reopened journal returns the same validated history.");
+        const auto blocked = reopened.value()->append(transaction_record(
+            forge::core::Uuid::generate_v7(), 1, forge::core::JournalEvent::TransactionStarted));
+        context.expect(!blocked.has_value() && blocked.error().code == forge::core::ErrorCode::InvalidState,
+                       "An unresolved transaction blocks new transaction writes after reopen.");
     }
 }
 
@@ -320,6 +351,35 @@ void test_partial_append_failure(TestContext& context) {
                    "A torn trailing record prevents reopening and further append.");
 }
 
+
+/// Verifies an interrupted durable history remains readable but blocks new transactions after reopen.
+void test_unresolved_history_blocks_new_writes(TestContext& context) {
+    MemoryFileSystem filesystem;
+    const auto path = journal_path(context);
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto start = transaction_record(
+        transaction_id, 1, forge::core::JournalEvent::TransactionStarted);
+    const auto encoded = forge::core::encode_journal_entry(start);
+    context.expect(encoded.has_value(), "A valid interrupted transaction start can be encoded.");
+    if (!encoded) {
+        return;
+    }
+    filesystem.seed(encoded.value());
+
+    auto opened = forge::platform::host::FileTransactionJournal::open(filesystem, path);
+    context.expect(opened.has_value(), "An interrupted but structurally valid journal can be opened for inspection.");
+    if (!opened) {
+        return;
+    }
+    const auto records = opened.value()->read_all();
+    context.expect(records.has_value() && records.value().size() == 1,
+                   "An unresolved journal remains readable for startup recovery planning.");
+    const auto blocked = opened.value()->append(transaction_record(
+        forge::core::Uuid::generate_v7(), 1, forge::core::JournalEvent::TransactionStarted));
+    context.expect(!blocked.has_value() && blocked.error().code == forge::core::ErrorCode::InvalidState,
+                   "New transactions are blocked until the unresolved history is recovered.");
+}
+
 /// Verifies the configured maximum journal size is enforced before bytes are staged.
 void test_size_limit_and_sequence_validation(TestContext& context) {
     MemoryFileSystem filesystem;
@@ -355,6 +415,7 @@ int main() {
     test_multiple_transactions_round_trip(context);
     test_transaction_manager_integration(context);
     test_partial_append_failure(context);
+    test_unresolved_history_blocks_new_writes(context);
     test_size_limit_and_sequence_validation(context);
 
     if (context.failures() != 0) {
