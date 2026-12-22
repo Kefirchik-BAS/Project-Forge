@@ -575,3 +575,8 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - FileTransactionJournal now permits only one active transaction at a time through an adapter instance; separate transaction histories cannot interleave.
 - A sequence gap is preserved for diagnosis and immediately blocks further writes, leaving the journal readable for recovery planning and classified as `RequiresInspection`.
 - Windows CI run #612 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `cfe8932196d37f7dc482fef61352e201555c02feabb528bc43769a46e5960bdc`.
+
+### 2026-12-22 — Recovery planner command ordering
+
+- Recovery planning validates command application order and reverse-order rollback records; out-of-order histories are rejected and a valid multi-command rollback is covered.
+- Windows CI run #619 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `f5a1985f3931e2c12c82de1c46e991b32027f2d22c98965fa18e4446983d3ac9`.
