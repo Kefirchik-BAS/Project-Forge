@@ -38,14 +38,16 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Include live componentless entities in queries without required terms through a bounded World-slot scan.
 - [x] Enforce query term/result limits and reject truncation instead of returning partial snapshots.
 - [x] Add a World-owned structural command buffer with owned copies of newly supplied component values.
-- [x] Commit component changes and entity destruction at an explicit safe point.
+- [x] Commit component changes, entity creation and entity destruction at an explicit safe point.
+- [x] Keep reserved entity handles non-alive and non-query-visible until the create command commits.
+- [x] Cancel and generation-invalidate reservations when commands are cleared or a system callback rolls back; preserve reservations after a failed atomic commit for retry.
 - [x] Stage batches in a deep storage snapshot; a failed command leaves live storage and entity identity unchanged.
 - [x] Bound command count (4,096), per-command component types (256), query scans (10,000,000 slots), query results (1,000,000) and atomic component snapshots (250,000 stored entities).
 - [x] Add a sequential scheduler with seven explicit phases, declared read/write access and one structural commit barrier per phase.
 - [x] Validate read access for typed component reads and all query terms.
 - [x] Require write declarations when adding/removing component types or destroying an entity that owns them.
 - [x] Quarantine failed systems, roll back only their callback-local commands and allow healthy systems in the same phase to finish.
-- [ ] Add deferred entity creation with atomic identity reservation and commit/rollback.
+- [x] Add deferred entity creation with atomic identity reservation and commit/rollback.
 - [ ] Benchmark query traversal and optimize the bounded slot scan required by queries without required terms.
 
 ### ECS-04 — Lifecycle, frame execution and serialization
@@ -74,8 +76,8 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 ## Verification
 
 - C++20 unit tests cover stale/cross-world handles, UUID stability, component lifetime operations, archetype transitions, canonical signatures, chunk growth, relocation, structural failure atomicity, query filters, scheduler access declarations, phase barriers, quarantine and World lifecycle transitions.
-- Windows 2022 and Ubuntu 24.04 CI run **#860** passed; both platforms built the native modules and passed **19/19 CTest tests**, including `ecs.frame_runner`. Managed ABI smoke and build-manifest/hash verification also passed.
-- Verified commit: `190f2f02627b2c6a8fa9e4d9788f1d2f3248d653`.
+- Windows 2022 and Ubuntu 24.04 CI run **#879** passed; both platforms built the native modules and passed **19/19 CTest tests**, including `ecs.frame_runner`. Managed ABI smoke and build-manifest/hash verification also passed.
+- Verified commit: `45663654e97dde488a5e6e78b0f8176920c0c6bb`.
 - No ECS feature is considered complete from compile success alone; behavior and invariant tests are required.
 
 ## Out of scope for this first M3 slice
