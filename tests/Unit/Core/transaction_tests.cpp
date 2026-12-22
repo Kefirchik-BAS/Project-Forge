@@ -158,7 +158,7 @@ void test_success(TestContext& context) {
     context.expect(!manager.is_active(), "The manager releases its active state after commit.");
 
     const auto records = journal.read_all();
-    context.expect(records.has_value() && records.value().size() == 6,
+    context.expect(records.has_value() && records.value().size() == 7,
                    "A successful batch writes start, prepare, apply and commit records.");
     if (records && !records.value().empty()) {
         context.expect(records.value().back().event == forge::core::JournalEvent::TransactionCommitted,
