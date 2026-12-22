@@ -116,3 +116,12 @@ Contract tests must also prove dependency direction, opaque native handle behavi
 ## 12. Initial implementation evidence
 
 The first M2 slice provides the OS-independent IMonotonicClock interface in Platform.Contracts and SystemMonotonicClock in Platform.Host. The implementation uses std::chrono::steady_clock and has a CTest non-decreasing-time check. Filesystem, path security, window/surface, process execution and other OS capabilities are not yet implemented.
+
+
+### 12.1 Initial project path and filesystem contracts
+
+Platform.Contracts now provides `ProjectPath`, a normalized UTF-8 project-relative path value. Parsing rejects absolute/drive/UNC/device paths, dot and parent segments, alternate data streams, control/reserved characters, Windows device names, malformed UTF-8, segments above 255 bytes and paths above 4096 bytes. Separators normalize to forward slashes; repeated separators collapse.
+
+The first `IFileSystem` contract is root-scoped and exposes bounded reads, same-directory atomic replacement, durable append, existence checks, directory creation, file removal and bounded direct-child enumeration. `PlatformResult<T>` and stable `PlatformErrorCode` keep OS-specific errors out of the contract assembly. No raw host path or native handle crosses this boundary.
+
+These are contracts and path validation only. The Host adapter must still enforce root containment and reject symlink/reparse-point traversal using opened-handle checks; lexical validation alone is not a security boundary. Production filesystem implementation, async facade, file watcher and file-backed transaction journal remain future work.
