@@ -112,6 +112,17 @@ void test_uuid(TestContext& context) {
     context.expect(forge::core::Uuid::nil().is_nil(), "Uuid::nil returns the all-zero value.");
     context.expect(forge::core::Uuid::nil().to_string() == "00000000-0000-0000-0000-000000000000",
                    "Nil UUID formats to the canonical all-zero string.");
+
+    const forge::core::Uuid generated_first = forge::core::Uuid::generate_v7();
+    const forge::core::Uuid generated_second = forge::core::Uuid::generate_v7();
+    context.expect(!generated_first.is_nil() && generated_first != generated_second,
+                   "UUIDv7 generation returns distinct non-nil identifiers.");
+    context.expect((generated_first.bytes()[6] >> 4U) == 7 &&
+                       (generated_first.bytes()[8] >> 6U) == 2,
+                   "UUIDv7 generation sets the RFC version and variant bits.");
+    const auto generated_round_trip = forge::core::Uuid::parse(generated_first.to_string());
+    context.expect(generated_round_trip.has_value() && generated_round_trip.value() == generated_first,
+                   "Generated UUIDv7 values round-trip through canonical formatting.");
 }
 
 /// Verifies lifecycle startup order, reverse shutdown order and idempotent shutdown.
