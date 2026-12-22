@@ -4,7 +4,7 @@
 **Последнее обновление:** 22 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M2 — Native Core and Platform implementation  
-**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M1 build infrastructure and offline validation passed Windows CI run #274; in M2 the first Native Core/Platform slice is implemented (typed Result/Error, UUID, bounded logger, lifecycle, HeapAllocator, ArenaAllocator and PoolAllocator, typed EventBus, priority-aware JobSystem and monotonic clock). ECS, renderer, Editor и gameplay пока не реализованы.
+**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M1 build infrastructure and offline validation passed Windows CI run #274; in M2 the first Native Core/Platform slice is implemented (typed Result/Error, UUID, bounded logger, lifecycle, HeapAllocator, ArenaAllocator, PoolAllocator and FrameAllocator, typed EventBus, priority-aware JobSystem and monotonic clock). ECS, renderer, Editor и gameplay пока не реализованы.
 
 ## 1. Краткое состояние
 
@@ -48,9 +48,9 @@
 
 **Текущий workstream: M2 — Native Core and Platform foundation.**
 
-TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both received on 21 December 2026. M1 build infrastructure and validation are CI-verified (PR run #269 and subsequent PR run #274); the local Windows 11 clean-build check remains an owner-machine gate. M2 first slice is implemented on branch `implementation/m2-core-platform`; Windows CI run #325 passed the current M1/M2 build and all three CTest targets, including the ArenaAllocator tests; runs #323, #314, #291 and #280 verified earlier integration stages. The current focus is implementing the frame-lifetime allocator and then adding Core transactions and scoped Platform services in small, testable increments.
+TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both received on 21 December 2026. M1 build infrastructure and validation are CI-verified (PR run #269 and subsequent PR run #274); the local Windows 11 clean-build check remains an owner-machine gate. M2 first slice is implemented on branch `implementation/m2-core-platform`; Windows CI run #325 passed the current M1/M2 build and all three CTest targets, including the ArenaAllocator tests; runs #323, #314, #291 and #280 verified earlier integration stages. The current focus is validating the frame-lifetime allocator and then adding Core transactions and scoped Platform services in small, testable increments.
 
-DOC-03 cross-document consistency and DOC-02 module governance baselines are complete. The project remains far from a playable engine: frame-lifetime allocator, transaction journal, filesystem/window/process services, ECS, renderer, physics, Engine Host, Editor and gameplay systems are still future work.
+DOC-03 cross-document consistency and DOC-02 module governance baselines are complete. The project remains far from a playable engine: transaction journal, filesystem/window/process services, ECS, renderer, physics, Engine Host, Editor and gameplay systems are still future work.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
@@ -467,3 +467,9 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Windows CI run #351 passed: native build, CTest 3/3, all 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed smoke test and build-manifest/artifact hash verification.
 - Artifact SHA-256: `a0b9c7df9a8aa9420a6710bf3afed3316b07614ed76b35482b6ed90f2b78b908`.
 - Frame-lifetime allocator, transaction journal, C ABI, local Windows 11 and non-Windows builds remain pending.
+
+
+### 2026-12-22 — M2 FrameAllocator implementation (verification pending)
+- Added frame-scoped allocation lifecycle over ArenaAllocator: explicit begin/end, next-frame reset, monotonic frame index and typed invalid-state errors.
+- Added unit coverage for frame transitions, allocation validity, alignment and arena reuse.
+- Windows CI run #372 was pending when this status was updated; implementation is not marked CI-verified until that run passes.
