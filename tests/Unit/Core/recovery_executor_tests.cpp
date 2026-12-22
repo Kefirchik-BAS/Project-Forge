@@ -81,6 +81,10 @@ public:
             return forge::core::Result<void>::failure(
                 {forge::core::ErrorCode::InvalidArgument, "test.recovery", "Invalid test recovery payload."});
         }
+        if (command_payload[0] == 0xFFU) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::InvalidArgument, "test.recovery", "Rejected recovery payload."});
+        }
         prior_value_ = rollback_data[0];
         return forge::core::Result<void>::success();
     }
@@ -231,6 +235,64 @@ void test_resume_partial_rollback(TestContext& context) {
                    "The resumed recovery appends only the remaining command result and terminal marker.");
 }
 
+
+/// Verifies a missing factory in a later transaction prevents all earlier rollback side effects.
+void test_whole_journal_factory_preflight(TestContext& context) {
+    const auto first_transaction = forge::core::Uuid::generate_v7();
+    const auto second_transaction = forge::core::Uuid::generate_v7();
+    const auto first_command = forge::core::Uuid::generate_v7();
+    const auto second_command = forge::core::Uuid::generate_v7();
+    MemoryJournal journal;
+    (void)journal.append(transaction_record(
+        first_transaction, 1, forge::core::JournalEvent::TransactionStarted));
+    (void)journal.append(command_record(
+        first_transaction, first_command, 2, forge::core::JournalEvent::CommandPrepared, 10));
+    (void)journal.append(transaction_record(
+        first_transaction, 3, forge::core::JournalEvent::TransactionPrepared));
+
+    (void)journal.append(transaction_record(
+        second_transaction, 1, forge::core::JournalEvent::TransactionStarted));
+    auto unavailable_command = command_record(
+        second_transaction, second_command, 2, forge::core::JournalEvent::CommandPrepared, 20);
+    unavailable_command.command_type = "test.missing";
+    (void)journal.append(unavailable_command);
+    (void)journal.append(transaction_record(
+        second_transaction, 3, forge::core::JournalEvent::TransactionPrepared));
+
+    auto order = std::make_shared<std::vector<std::uint8_t>>();
+    forge::core::RecoveryCommandRegistry registry;
+    (void)registry.register_factory(std::make_shared<TestRecoveryFactory>(order));
+    const auto result = forge::core::RecoveryExecutor::recover(journal, registry);
+    context.expect(!result.has_value() && result.error().code == forge::core::ErrorCode::Unsupported,
+                   "A missing factory in any transaction rejects the complete recovery pass.");
+    context.expect(journal.entries().size() == 6 && order->empty(),
+                   "No earlier transaction is rolled back or journaled before whole-journal preflight completes.");
+}
+
+/// Verifies restore failures leave the journal untouched and do not invoke rollback.
+void test_restore_failure_preflight(TestContext& context) {
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto command_id = forge::core::Uuid::generate_v7();
+    MemoryJournal journal;
+    (void)journal.append(transaction_record(
+        transaction_id, 1, forge::core::JournalEvent::TransactionStarted));
+    auto prepared = command_record(
+        transaction_id, command_id, 2, forge::core::JournalEvent::CommandPrepared, 10);
+    prepared.command_payload = {0xFF};
+    (void)journal.append(prepared);
+    (void)journal.append(transaction_record(
+        transaction_id, 3, forge::core::JournalEvent::TransactionPrepared));
+
+    auto order = std::make_shared<std::vector<std::uint8_t>>();
+    forge::core::RecoveryCommandRegistry registry;
+    (void)registry.register_factory(std::make_shared<TestRecoveryFactory>(order));
+    const auto result = forge::core::RecoveryExecutor::recover(journal, registry);
+    context.expect(!result.has_value() && result.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "Invalid rollback data is rejected during side-effect-free restoration.");
+    context.expect(journal.entries().size() == 3 && order->empty(),
+                   "A restore failure writes no recovery markers and invokes no rollback.");
+}
+
 /// Verifies histories requiring inspection are rejected before any recovery marker or side effect.
 void test_inspection_preflight(TestContext& context) {
     const auto transaction_id = forge::core::Uuid::generate_v7();
@@ -296,6 +358,8 @@ int main() {
     test_recover_interrupted_transaction(context);
     test_resume_partial_rollback(context);
     test_inspection_preflight(context);
+    test_whole_journal_factory_preflight(context);
+    test_restore_failure_preflight(context);
     test_missing_factory_can_be_registered_and_retried(context);
 
     if (context.failures() != 0) {
