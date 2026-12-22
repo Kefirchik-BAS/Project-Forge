@@ -169,16 +169,27 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
 
         const std::string key = entry.transaction_id.to_string();
         const auto previous = last_sequences_.find(key);
+        bool sequence_gap = false;
         if (previous == last_sequences_.end()) {
             if (entry.sequence != 1 || entry.event != JournalEvent::TransactionStarted) {
                 return Result<void>::failure(journal_error(
                     ErrorCode::InvalidState,
                     "A new transaction must begin with TransactionStarted at sequence one."));
             }
-        } else if (terminal_transactions_.contains(key) || entry.sequence <= previous->second) {
-            return Result<void>::failure(journal_error(
-                ErrorCode::InvalidState,
-                "The transaction is terminal or its journal sequence is not increasing."));
+            if (!active_transactions_.empty()) {
+                return Result<void>::failure(journal_error(
+                    ErrorCode::InvalidState,
+                    "A new transaction cannot start while another transaction is unfinished."));
+            }
+        } else {
+            if (terminal_transactions_.contains(key) || !active_transactions_.contains(key) ||
+                entry.sequence <= previous->second) {
+                return Result<void>::failure(journal_error(
+                    ErrorCode::InvalidState,
+                    "The transaction is terminal, inactive or its journal sequence is not increasing."));
+            }
+            sequence_gap = previous->second != UINT64_MAX &&
+                           entry.sequence != previous->second + 1U;
         }
 
         const std::uint64_t pending_size = static_cast<std::uint64_t>(pending_bytes_.size());
@@ -193,10 +204,14 @@ Result<void> FileTransactionJournal::append(const forge::core::JournalEntry& ent
         pending_bytes_.insert(
             pending_bytes_.end(), encoded.value().begin(), encoded.value().end());
         last_sequences_[key] = entry.sequence;
+        if (previous == last_sequences_.end()) {
+            active_transactions_.insert(key);
+        }
         if (is_terminal_event(entry.event)) {
             terminal_transactions_.insert(key);
+            active_transactions_.erase(key);
         }
-        if (entry.event == JournalEvent::TransactionRollbackFailed) {
+        if (sequence_gap || entry.event == JournalEvent::TransactionRollbackFailed) {
             recovery_required_ = true;
         }
         return Result<void>::success();
