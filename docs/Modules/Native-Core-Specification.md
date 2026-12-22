@@ -286,3 +286,10 @@ The initial journal is an injected storage interface. Durable file-backed storag
 The Core codec encodes each journal entry as one independently framed record: four-byte `FJNL` magic, little-endian format version/flags/record length/sequence, fixed 16-byte network-order UUID fields, command schema/event/error metadata, bounded UTF-8 command type, opaque command payload, opaque rollback data and trailing CRC-32. The format is compiler/OS independent; it does not serialize native structs or pointers.
 
 Command type is limited to 128 bytes and command/rollback payloads to 1 MiB each. The decoder validates framing, version, lengths, enum ranges and checksum before returning a record. A truncated final record is reported separately with the valid prefix length so a storage adapter can preserve earlier complete records; corruption in a complete record is a hard error. CRC-32 detects accidental damage and is not an authenticity or tamper-resistance mechanism.
+
+
+### 9.3 Startup recovery planning
+
+Core can analyze decoded journal entries into a side-effect-free `RecoveryTransaction` plan. It validates per-transaction sequence continuity, command identity/version matching, legal phase ordering and terminal markers. It classifies transactions as Committed, RolledBack, RequiresRollback or RequiresInspection and preserves command payloads, rollback data and applied/rollback state. An indeterminate commit is resolved from the durable journal: a valid commit marker is Committed; its absence leaves an unfinished transaction requiring rollback.
+
+The planner does not instantiate commands or execute rollback. A registered command factory, sandboxed file journal, backup resolver and explicit startup recovery executor are still required before crash recovery can be claimed complete.
