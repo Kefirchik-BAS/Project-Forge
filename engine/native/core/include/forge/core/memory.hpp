@@ -118,6 +118,64 @@ private:
 };
 
 
+
+/// Provides frame-scoped temporary allocations that are reclaimed at the next frame boundary.
+class FrameAllocator final : public IAllocator {
+public:
+    /// Creates a frame allocator backed by one fixed-capacity arena.
+    [[nodiscard]] static Result<std::unique_ptr<FrameAllocator>> create(
+        std::size_t capacity,
+        std::size_t maximum_alignment = 4096);
+
+    /// Releases the backing arena and invalidates every outstanding frame pointer.
+    ~FrameAllocator() override;
+
+    /// Prevents copying frame state and its backing arena.
+    FrameAllocator(const FrameAllocator&) = delete;
+
+    /// Prevents copy assignment of frame state and its backing arena.
+    FrameAllocator& operator=(const FrameAllocator&) = delete;
+
+    /// Opens a new frame and reclaims allocations from the previous frame.
+    [[nodiscard]] Result<void> begin_frame();
+
+    /// Closes the current frame while keeping its pointers valid until the next begin_frame call.
+    [[nodiscard]] Result<void> end_frame();
+
+    /// Allocates aligned temporary storage only while a frame is open.
+    [[nodiscard]] Result<void*> allocate(
+        std::size_t size,
+        std::size_t alignment,
+        MemoryTag tag) override;
+
+    /// Rejects individual release because frame memory is reclaimed at the next frame boundary.
+    [[nodiscard]] Result<void> deallocate(void* pointer) override;
+
+    /// Returns the backing arena's thread-safe allocation statistics.
+    [[nodiscard]] MemoryStats stats() const override;
+
+    /// Returns the number of frames successfully opened by this allocator.
+    [[nodiscard]] std::uint64_t frame_index() const;
+
+    /// Reports whether begin_frame has been called without a matching end_frame.
+    [[nodiscard]] bool is_frame_open() const;
+
+    /// Returns the fixed capacity of the backing arena.
+    [[nodiscard]] std::size_t capacity() const noexcept;
+
+    /// Returns the current frame's cursor, including alignment padding.
+    [[nodiscard]] std::size_t used() const;
+
+private:
+    /// Binds an already created arena to the frame-lifetime facade.
+    explicit FrameAllocator(std::unique_ptr<ArenaAllocator> arena) noexcept;
+
+    std::unique_ptr<ArenaAllocator> arena_;
+    mutable std::mutex mutex_;
+    std::uint64_t frame_index_{0};
+    bool frame_open_{false};
+};
+
 /// Provides a fixed-size, thread-safe object pool with ownership-checked release and per-tag accounting.
 class PoolAllocator final : public IAllocator {
 public:
