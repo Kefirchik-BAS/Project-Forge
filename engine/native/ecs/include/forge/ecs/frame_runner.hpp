@@ -49,7 +49,7 @@ public:
     [[nodiscard]] forge::core::Result<void> set_time_scale(double time_scale);
 
     /// Resets accumulated timing and frame counters while preserving pause/time-scale settings.
-    void reset() noexcept;
+    void reset();
 
     /// Returns the number of variable frames and paused single-steps executed by this runner.
     [[nodiscard]] std::uint64_t frame_index() const noexcept;
