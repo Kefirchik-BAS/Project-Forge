@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -59,6 +60,9 @@ std::mutex session_mutex;
 std::unordered_map<ForgeEngineHandle, std::shared_ptr<EngineSession>> sessions;
 std::atomic<std::uint64_t> next_engine_handle{1};
 bool initialization_in_progress{false};
+
+/// Records a thread-local diagnostic before returning a failed ABI result.
+void set_thread_error(std::string_view message) noexcept;
 
 /// Finds one world while retaining shared ownership across concurrent ABI calls.
 [[nodiscard]] std::shared_ptr<WorldSession> find_world(
