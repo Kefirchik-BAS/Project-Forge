@@ -252,6 +252,8 @@ void test_rollback_failure(TestContext& context) {
     context.expect(journal.entries().back().event ==
                        forge::core::JournalEvent::TransactionRollbackFailed,
                    "A rollback failure writes TransactionRollbackFailed.");
+    context.expect(manager.is_indeterminate(),
+                   "An incomplete rollback blocks further transactions pending recovery.");
 }
 
 /// Verifies a nested transaction is rejected while the outer transaction owns the manager.
