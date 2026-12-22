@@ -1,5 +1,6 @@
 #include <forge/core/recovery.hpp>
 
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 
@@ -32,7 +33,6 @@ namespace {
 struct WorkingTransaction {
     RecoveryTransaction result;
     std::unordered_map<std::string, std::size_t> command_indices;
-    bool started{false};
     bool prepared_phase{false};
     bool rolling_back{false};
     bool terminal{false};
@@ -64,7 +64,6 @@ Result<std::vector<RecoveryTransaction>> build_recovery_plan(
             WorkingTransaction working{};
             working.result.transaction_id = entry.transaction_id;
             working.result.last_sequence = 1;
-            working.started = true;
             const std::size_t new_index = transactions.size();
             transactions.push_back(std::move(working));
             transaction_indices.emplace(transaction_key, new_index);
