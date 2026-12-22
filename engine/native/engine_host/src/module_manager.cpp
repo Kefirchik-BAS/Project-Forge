@@ -120,44 +120,47 @@ forge::core::Result<void> ModuleManager::register_module(
             module_error(forge::core::ErrorCode::InvalidArgument, "Cannot register a null module."));
     }
 
-    const ModuleDescriptor descriptor = module->descriptor();
-    if (descriptor.module_id.empty() || descriptor.module_id.size() > 128) {
-        return forge::core::Result<void>::failure(module_error(
-            forge::core::ErrorCode::InvalidArgument, "Module ID must contain between one and 128 bytes."));
-    }
-
-    std::unordered_set<std::string> dependency_ids;
-    for (const ModuleDependency& dependency : descriptor.dependencies) {
-        if (dependency.module_id.empty() || dependency.module_id.size() > 128 ||
-            dependency.version_range.empty() || dependency.version_range.size() > 64 ||
-            !valid_dependency_mode(dependency.mode)) {
-            return forge::core::Result<void>::failure(module_error(
-                forge::core::ErrorCode::InvalidArgument, "Module dependency metadata is invalid."));
-        }
-        if (!dependency_ids.insert(dependency.module_id).second) {
-            return forge::core::Result<void>::failure(module_error(
-                forge::core::ErrorCode::AlreadyExists, "A module declares the same dependency more than once."));
-        }
-    }
-
-    std::lock_guard lock(mutex_);
-    if (transitioning_ || started_) {
-        return forge::core::Result<void>::failure(module_error(
-            forge::core::ErrorCode::InvalidState, "Modules can only be registered while the manager is inactive."));
-    }
-    for (const ModuleRecord& registered : modules_) {
-        if (registered.descriptor.module_id == descriptor.module_id) {
-            return forge::core::Result<void>::failure(module_error(
-                forge::core::ErrorCode::AlreadyExists, "A module with this ID is already registered."));
-        }
-    }
-
     try {
+        const ModuleDescriptor descriptor = module->descriptor();
+        if (descriptor.module_id.empty() || descriptor.module_id.size() > 128) {
+            return forge::core::Result<void>::failure(module_error(
+                forge::core::ErrorCode::InvalidArgument, "Module ID must contain between one and 128 bytes."));
+        }
+
+        std::unordered_set<std::string> dependency_ids;
+        for (const ModuleDependency& dependency : descriptor.dependencies) {
+            if (dependency.module_id.empty() || dependency.module_id.size() > 128 ||
+                dependency.version_range.empty() || dependency.version_range.size() > 64 ||
+                !valid_dependency_mode(dependency.mode)) {
+                return forge::core::Result<void>::failure(module_error(
+                    forge::core::ErrorCode::InvalidArgument, "Module dependency metadata is invalid."));
+            }
+            if (!dependency_ids.insert(dependency.module_id).second) {
+                return forge::core::Result<void>::failure(module_error(
+                    forge::core::ErrorCode::AlreadyExists, "A module declares the same dependency more than once."));
+            }
+        }
+
+        std::lock_guard lock(mutex_);
+        if (transitioning_ || started_) {
+            return forge::core::Result<void>::failure(module_error(
+                forge::core::ErrorCode::InvalidState, "Modules can only be registered while the manager is inactive."));
+        }
+        for (const ModuleRecord& registered : modules_) {
+            if (registered.descriptor.module_id == descriptor.module_id) {
+                return forge::core::Result<void>::failure(module_error(
+                    forge::core::ErrorCode::AlreadyExists, "A module with this ID is already registered."));
+            }
+        }
+
         modules_.push_back(ModuleRecord{
             std::move(module), descriptor, ModuleState::Registered});
     } catch (const std::bad_alloc&) {
         return forge::core::Result<void>::failure(module_error(
-            forge::core::ErrorCode::OutOfMemory, "Unable to register the Engine Host module."));
+            forge::core::ErrorCode::OutOfMemory, "Unable to allocate while registering an Engine Host module."));
+    } catch (...) {
+        return forge::core::Result<void>::failure(module_error(
+            forge::core::ErrorCode::InternalError, "Unexpected failure while registering an Engine Host module."));
     }
     return forge::core::Result<void>::success();
 }
