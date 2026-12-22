@@ -116,7 +116,6 @@ public:
     /// Marks the command as prepared without mutating the shared counter.
     [[nodiscard]] forge::core::Result<void> prepare() override {
         prior_state_ = state_;
-        prepared_ = true;
         return forge::core::Result<void>::success();
     }
 
@@ -148,7 +147,6 @@ public:
             state_ -= delta_;
             applied_ = false;
         }
-        prepared_ = false;
         return forge::core::Result<void>::success();
     }
 
@@ -158,7 +156,6 @@ private:
     std::vector<int>& rollback_order_;
     bool fail_execute_{false};
     bool fail_rollback_{false};
-    bool prepared_{false};
     bool applied_{false};
     int prior_state_{0};
 };
@@ -261,9 +258,6 @@ void test_rollback_failure(TestContext& context) {
 void test_reentrant_transaction(TestContext& context) {
     MemoryJournal journal;
     forge::core::TransactionManager manager(journal);
-    int state = 0;
-    std::vector<int> rollback_order;
-
     class ReentrantCommand final : public forge::core::ICommand {
     public:
         ReentrantCommand(forge::core::TransactionManager& manager, int& nested_code)
