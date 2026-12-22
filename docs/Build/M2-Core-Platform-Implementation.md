@@ -302,10 +302,19 @@ The first M2 slice implements and tests:
 - Artifact [project-forge-m1-build-507.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51084353565/artifacts/17557297560), artifact ID `17557297560`, ZIP SHA-256 `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
 
 
-### Platform project paths and filesystem contracts — implementation awaiting CI
+### Platform project paths and filesystem contracts — implementation and verification complete
 
 - Added `ProjectPath` parsing/normalization with UTF-8 validation, traversal/absolute/device-path rejection, Windows reserved-name checks and bounded path/segment lengths.
 - Added Platform.Contracts `PlatformResult<T>` and stable `PlatformErrorCode`, independent of Native Core.
 - Added root-scoped `IFileSystem` contract for bounded reads, atomic replacement, durable append, exists, directory creation, file removal and bounded direct-child enumeration.
 - Added contract tests for path attacks/normalization, typed platform results and bounded filesystem operations using an in-memory probe.
 - This is not yet a production filesystem: Host-side root containment and symlink/reparse-point checks at open time remain mandatory before the journal adapter can use it.
+
+
+**Windows CI — PASS (run #523, 22 December 2026)**
+
+- Source commit: `fb993765558f00026c0d7cef59367a76bad80d13`.
+- CTest: 11/11 passed, including project path traversal/absolute/device-name/UTF-8/length tests and PlatformResult/IFileSystem contract tests.
+- Native C++20/MSVC build, Core/Platform, ABI, transaction, journal codec and recovery planner tests passed.
+- Schema/semantic validation, managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-523.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51086276550/artifacts/17558227548), artifact ID `17558227548`, ZIP SHA-256 `87739b417dfea7e4cf304f714ff95ac8715a3f526d49a14a7a5a5c8c8413b3d5`.
