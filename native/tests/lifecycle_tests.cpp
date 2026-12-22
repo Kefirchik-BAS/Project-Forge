@@ -15,7 +15,7 @@ namespace
     {
         if (!condition)
         {
-            std::cerr << "FAILED: " << message << '\\n';
+            std::cerr << "FAILED: " << message << '\n';
         }
 
         return condition;
@@ -115,7 +115,7 @@ namespace
         if (!test_initialization_rollback()) return 1;
         if (!test_shutdown_continues_after_cleanup_failure()) return 1;
         if (!test_reinitialization_is_rejected()) return 1;
-        std::cout << "Project Forge Native Core lifecycle tests: PASS\\n";
+        std::cout << "Project Forge Native Core lifecycle tests: PASS\n";
         return 0;
     }
 }
