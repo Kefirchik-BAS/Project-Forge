@@ -232,6 +232,9 @@ private:
     std::unordered_map<std::string, std::uint32_t> uuid_to_index_;
     std::size_t entity_count_{0};
     WorldState state_{WorldState::Created};
+    bool scheduler_phase_active_{false};
+
+    friend class SystemScheduler;
 };
 
 } // namespace forge::ecs
