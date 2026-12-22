@@ -500,7 +500,7 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Artifact SHA-256: `94eede60c6aaf3748664304232351ccc62df00c0b446a52760de582593414c69`.
 
 
-### Native Core command/transaction slice — awaiting Windows CI
+### Native Core command/transaction slice — verified in Windows CI #475
 
 - Added versioned command contracts, bounded serialized command and rollback payloads, and an append/flush/read journal interface.
 - TransactionManager validates a full batch before mutation, serializes execution, persists each state transition, and rolls prepared commands back in reverse order after command or journal failures.
@@ -508,7 +508,9 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - File-backed durable journal, checksums, torn-tail handling and startup recovery execution remain unimplemented.
 
 
-### Transaction commit durability refinement — awaiting CI
+### Transaction commit durability refinement — verified in Windows CI #475
 
 - If the final commit marker append succeeds but its flush fails, the transaction is now marked indeterminate instead of being rolled back against a possibly durable commit record.
 - The manager blocks subsequent transactions until journal recovery resolves the outcome; a regression test covers this boundary.
+
+- Windows CI run #475 passed CTest 7/7, including the final commit-flush ambiguity regression. Artifact SHA-256: `bb6fc25a4d1126b6a704cbe5c8da5389c1d2070a7d7ebb3a78efb2b99a7e7611`.
