@@ -21,6 +21,7 @@
 ## Разработка и сборка
 
 - [Журнал M1 — инфраструктура сборки](docs/Build/M1-Build-Infrastructure-Implementation.md)
+- [Журнал M2 — Native Core foundation](docs/Modules/M2-Native-Core-Implementation.md)
 - [Правила и структура тестирования](tests/README.md)
 - [Схема build manifest](docs/Build/schemas/build-manifest.schema.json)
 - [Проверка build manifest и SHA-256 артефактов](scripts/verify-build-manifest.ps1)
