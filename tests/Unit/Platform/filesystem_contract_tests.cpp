@@ -6,6 +6,7 @@
 #include <iostream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -100,7 +101,7 @@ public:
 
 private:
     std::unordered_map<std::string, std::vector<std::uint8_t>> files_;
-    std::unordered_map<std::string, bool> directories_;
+    std::unordered_set<std::string> directories_;
 };
 
 /// Verifies PlatformResult carries values and typed errors without depending on Core.
