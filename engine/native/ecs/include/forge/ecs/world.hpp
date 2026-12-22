@@ -5,6 +5,7 @@
 #include <forge/ecs/archetype_storage.hpp>
 #include <forge/ecs/component_registry.hpp>
 #include <forge/ecs/entity.hpp>
+#include <forge/ecs/query.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -81,6 +82,9 @@ public:
 
     /// Reports whether the handle belongs to this live World and matches an active generation.
     [[nodiscard]] bool is_alive(Entity entity) const noexcept;
+
+    /// Returns a bounded snapshot of matching generation-checked entity handles.
+    [[nodiscard]] forge::core::Result<std::vector<Entity>> query(const EntityQuery& description) const;
 
     /// Returns the stable UUID for one live entity handle.
     [[nodiscard]] forge::core::Result<forge::core::Uuid> get_uuid(Entity entity) const;
