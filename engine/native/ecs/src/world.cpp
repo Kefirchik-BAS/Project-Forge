@@ -1,5 +1,7 @@
 #include <forge/ecs/world.hpp>
 
+#include <algorithm>
+
 #include <new>
 
 namespace forge::ecs {
@@ -91,6 +93,32 @@ forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_
     }
 }
 
+/// Assigns the complete target component signature after validating entity and registry ownership.
+forge::core::Result<void> World::set_components(
+    const Entity entity,
+    std::vector<const ComponentDescriptor*> target_descriptors,
+    const std::vector<ComponentInput>& added_components) {
+    if (!is_alive(entity)) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::NotFound, "ecs.world",
+             "Components cannot be changed on a stale or cross-world entity."});
+    }
+    for (const ComponentDescriptor* descriptor : target_descriptors) {
+        if (descriptor == nullptr) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+                 "Target component descriptors cannot be null."});
+        }
+        const auto registered = component_registry_.find(descriptor->id);
+        if (!registered || registered.value() != descriptor) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+                 "Every target component descriptor must belong to this World's registry."});
+        }
+    }
+    return component_storage_.set_components(entity, std::move(target_descriptors), added_components);
+}
+
 /// Destroys one live entity and advances its generation before its slot can be reused.
 forge::core::Result<void> World::destroy_entity(const Entity entity) {
     if (disposed_) {
@@ -108,6 +136,13 @@ forge::core::Result<void> World::destroy_entity(const Entity entity) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::NotFound, "ecs.world",
              "The entity handle is stale or no longer alive."});
+    }
+
+    if (component_storage_.contains(entity)) {
+        const auto removed_components = component_storage_.erase(entity);
+        if (!removed_components) {
+            return removed_components;
+        }
     }
 
     if (slot->generation != UINT32_MAX) {
@@ -154,6 +189,7 @@ forge::core::Result<void> World::dispose() {
     if (disposed_) {
         return forge::core::Result<void>::success();
     }
+    component_storage_.clear();
     uuid_to_index_.clear();
     free_indices_.clear();
     for (Slot& slot : slots_) {
@@ -178,6 +214,16 @@ bool World::is_disposed() const noexcept {
 /// Returns the number of currently live entities.
 std::size_t World::entity_count() const noexcept {
     return entity_count_;
+}
+
+/// Returns the number of component types registered by this World.
+std::size_t World::component_type_count() const noexcept {
+    return component_registry_.size();
+}
+
+/// Returns the number of entities that currently have component storage rows.
+std::size_t World::component_entity_count() const noexcept {
+    return component_storage_.size();
 }
 
 /// Returns a mutable slot only when the entity belongs to this World and matches a live generation.
