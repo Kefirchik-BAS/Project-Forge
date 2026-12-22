@@ -2,11 +2,13 @@
 
 #include <forge/core/recovery_executor.hpp>
 #include <forge/core/transaction.hpp>
+#include <forge/engine_host/module_manager.hpp>
 #include <forge/platform/host/file_transaction_journal.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace forge::engine_host {
 
@@ -20,7 +22,8 @@ public:
         const forge::core::RecoveryCommandRegistry& recovery_registry,
         std::uint64_t maximum_journal_bytes =
             forge::platform::host::FileTransactionJournal::kDefaultMaximumJournalBytes,
-        std::size_t maximum_commands = 256);
+        std::size_t maximum_commands = 256,
+        std::vector<std::unique_ptr<IEngineModule>> modules = {});
 
     /// Destroys the transaction manager before releasing the journal adapter.
     ~EngineHost();
@@ -31,6 +34,9 @@ public:
     /// Returns the durable journal owned by this EngineHost instance.
     [[nodiscard]] forge::core::ITransactionJournal& journal() noexcept;
 
+    /// Returns the module lifecycle manager after all supplied modules have started.
+    [[nodiscard]] ModuleManager& modules() noexcept;
+
 private:
     /// Constructs the ready host from an already opened and recovered journal.
     EngineHost(
@@ -40,6 +46,7 @@ private:
     // Declaration order ensures the transaction manager is destroyed before its journal.
     std::unique_ptr<forge::platform::host::FileTransactionJournal> journal_;
     std::unique_ptr<forge::core::TransactionManager> transaction_manager_;
+    ModuleManager module_manager_;
 };
 
 } // namespace forge::engine_host
