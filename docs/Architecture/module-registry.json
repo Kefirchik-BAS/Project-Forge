@@ -118,7 +118,7 @@
       "external_contracts": [],
       "specification": "docs/Modules/ECS-Specification.md",
       "notes": [
-        "Implementation status: ECS-01 provides UUID-backed World identity, generation-checked Entity handles, stable Entity UUIDs and a schema-versioned ComponentRegistry. Archetype/chunk storage, queries, command buffers and system scheduling remain in the next M3 slices."
+        "Implementation status: ECS-01 identity and schema-versioned component registration, ECS-02 archetype/chunk storage and failure-atomic migration, ECS-03 bounded queries, atomic structural command batches and sequential access-checked system scheduling, plus the ECS-04 World lifecycle baseline are implemented and CI-verified on Windows 2022 and Ubuntu 24.04. Deferred entity creation, frame-level phase execution, cancellation/diagnostics and serialization remain pending."
       ],
       "process_role": null
     },
