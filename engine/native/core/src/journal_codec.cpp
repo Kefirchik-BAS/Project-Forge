@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <unordered_map>
 
 namespace forge::core {
 namespace {
@@ -120,7 +121,8 @@ Result<std::vector<std::uint8_t>> encode_journal_entry(const JournalEntry& entry
 Result<JournalDecodeResult> decode_journal_stream(const std::span<const std::uint8_t> bytes) {
     JournalDecodeResult decoded{};
     std::size_t offset = 0;
-    std::uint64_t previous_sequence = 0;
+    // Sequence numbers are scoped to a transaction, not to the whole journal file.
+    std::unordered_map<std::string, std::uint64_t> last_sequences;
 
     while (offset < bytes.size()) {
         const std::size_t remaining = bytes.size() - offset;
@@ -182,8 +184,7 @@ Result<JournalDecodeResult> decode_journal_stream(const std::span<const std::uin
             return Result<JournalDecodeResult>::failure(
                 codec_error(ErrorCode::Unsupported, "Journal reserved bytes must be zero."));
         }
-        if (sequence == 0 || sequence <= previous_sequence ||
-            !valid_event(event_value) || !valid_error_code(error_value)) {
+        if (sequence == 0 || !valid_event(event_value) || !valid_error_code(error_value)) {
             return Result<JournalDecodeResult>::failure(
                 codec_error(ErrorCode::IoError, "Journal record contains an invalid sequence, event or error code."));
         }
@@ -206,6 +207,12 @@ Result<JournalDecodeResult> decode_journal_stream(const std::span<const std::uin
             return Result<JournalDecodeResult>::failure(
                 codec_error(ErrorCode::IoError, "Journal record contains a nil transaction UUID."));
         }
+        const std::string transaction_key = entry.transaction_id.to_string();
+        const auto previous = last_sequences.find(transaction_key);
+        if (previous != last_sequences.end() && sequence <= previous->second) {
+            return Result<JournalDecodeResult>::failure(
+                codec_error(ErrorCode::IoError, "Journal transaction sequence is duplicated or decreasing."));
+        }
         entry.command_schema_version = read_little_endian<std::uint32_t>(complete_record, 52);
         entry.event = static_cast<JournalEvent>(event_value);
         entry.error_code = static_cast<ErrorCode>(error_value);
@@ -223,7 +230,7 @@ Result<JournalDecodeResult> decode_journal_stream(const std::span<const std::uin
             complete_record.begin() + static_cast<std::ptrdiff_t>(data_offset + rollback_size));
 
         decoded.entries.push_back(std::move(entry));
-        previous_sequence = sequence;
+        last_sequences[transaction_key] = sequence;
         offset += record_size;
     }
 
