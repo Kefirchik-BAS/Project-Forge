@@ -1,6 +1,7 @@
 #include <forge/core/lifecycle.hpp>
 
 #include <cassert>
+#include <stdexcept>
 #include <vector>
 
 namespace
@@ -51,6 +52,28 @@ namespace
         assert((order == std::vector<int>{1, 2, -1}));
     }
 
+    /// @brief Verifies that shutdown continues after a cleanup callback throws.
+    void test_shutdown_continues_after_cleanup_failure()
+    {
+        using forge::core::LifecycleController;
+        using forge::core::LifecycleStep;
+        using forge::core::LifecycleState;
+        using forge::core::Result;
+
+        LifecycleController controller;
+        std::vector<int> order;
+
+        const std::vector<LifecycleStep> steps{
+            {[&order] { order.push_back(1); return Result::success; }, [&order] { order.push_back(-1); throw std::runtime_error{"cleanup"}; }},
+            {[&order] { order.push_back(2); return Result::success; }, [&order] { order.push_back(-2); }}
+        };
+
+        assert(controller.initialize(steps) == Result::success);
+        assert(controller.shutdown() == Result::shutdown_failed);
+        assert(controller.state() == LifecycleState::shutdown);
+        assert((order == std::vector<int>{1, 2, -2, -1}));
+    }
+
     /// @brief Verifies that a controller cannot be initialized a second time.
     void test_reinitialization_is_rejected()
     {
@@ -72,6 +95,7 @@ namespace
         test_successful_lifecycle();
         test_initialization_rollback();
         test_reinitialization_is_rejected();
+        test_shutdown_continues_after_cleanup_failure();
         return 0;
     }
 }
