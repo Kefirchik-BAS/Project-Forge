@@ -65,6 +65,15 @@ public:
     [[nodiscard]] std::size_t archetype_count() const noexcept;
 
 private:
+    friend class World;
+
+    /// Selects entities from matching archetypes without exposing internal chunk coordinates.
+    [[nodiscard]] forge::core::Result<std::vector<Entity>> query(
+        const std::vector<ComponentTypeId>& required,
+        const std::vector<ComponentTypeId>& excluded,
+        std::size_t max_results,
+        std::size_t max_scanned) const;
+
     struct EntityHash {
         /// Hashes world UUID bytes, slot index and generation without allocating memory.
         [[nodiscard]] std::size_t operator()(const Entity& entity) const noexcept;
