@@ -18,6 +18,17 @@
 
 namespace forge::ecs {
 
+/// Represents the validated lifecycle state of one World instance.
+enum class WorldState : std::uint8_t {
+    Created,
+    Configured,
+    Running,
+    Paused,
+    Stopping,
+    Disposed,
+    Failed
+};
+
 /// Owns entity identity, component registration and component storage for one isolated World.
 class World {
 public:
@@ -32,16 +43,36 @@ public:
     /// Returns the immutable UUID-backed identity of this World.
     [[nodiscard]] WorldId id() const noexcept;
 
+    /// Returns the current lifecycle state.
+    [[nodiscard]] WorldState state() const noexcept;
+
+    /// Completes setup and transitions Created to Configured.
+    [[nodiscard]] forge::core::Result<void> configure();
+
+    /// Starts a configured World.
+    [[nodiscard]] forge::core::Result<void> start();
+
+    /// Pauses a running World without discarding its state.
+    [[nodiscard]] forge::core::Result<void> pause();
+
+    /// Resumes a paused World.
+    [[nodiscard]] forge::core::Result<void> resume();
+
+    /// Stops the World, clears pending work and invalidates every entity handle.
+    [[nodiscard]] forge::core::Result<void> stop();
+
     /// Registers a component type before it is used by this World.
     template <typename TComponent>
     [[nodiscard]] forge::core::Result<const ComponentDescriptor*> register_component(
         ComponentTypeId id, std::uint32_t schema_version) {
-        if (disposed_) {
+        if (state_ != WorldState::Created && state_ != WorldState::Configured) {
             return forge::core::Result<const ComponentDescriptor*>::failure(
                 {forge::core::ErrorCode::InvalidState, "ecs.world",
-                 "Components cannot be registered after the World is disposed."});
+                 "Components can only be registered before the World starts running."});
         }
-        return component_registry_.register_component<TComponent>(id, schema_version);
+        auto registered = component_registry_.register_component<TComponent>(id, schema_version);
+        if (registered && state_ == WorldState::Created) state_ = WorldState::Configured;
+        return registered;
     }
 
     /// Creates an entity with a newly generated UUIDv7 identity.
@@ -168,7 +199,7 @@ private:
     std::vector<std::uint32_t> free_indices_;
     std::unordered_map<std::string, std::uint32_t> uuid_to_index_;
     std::size_t entity_count_{0};
-    bool disposed_{false};
+    WorldState state_{WorldState::Created};
 };
 
 } // namespace forge::ecs
