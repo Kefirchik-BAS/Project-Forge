@@ -87,6 +87,10 @@ public:
     /// Discards commands appended after a known checkpoint, preserving earlier systems' work.
     [[nodiscard]] forge::core::Result<void> discard_commands_from(std::size_t checkpoint);
 
+    /// Returns the canonical stable component IDs currently attached to a live entity.
+    [[nodiscard]] forge::core::Result<std::vector<ComponentTypeId>> component_type_ids(
+        Entity entity) const;
+
     /// Reports whether a live entity contains a registered component type.
     [[nodiscard]] forge::core::Result<bool> has_component(
         Entity entity, ComponentTypeId component) const;
