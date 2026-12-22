@@ -536,3 +536,6 @@
 - Added erase relocation reporting so the upcoming storage index can update moved entities.
 - Hardened chunk creation against duplicate component IDs and invalid alignments; rejected duplicate entity insertion.
 - Added unit coverage for canonical signatures, chunk growth, invalid locations and duplicate insertion.
+
+
+- Added entity-indexed archetype storage with canonical signature lookup, swap-remove location repair, and copy-first component migration. Added failure-injection tests to verify that a failed destination copy leaves source components intact.
