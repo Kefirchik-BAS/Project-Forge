@@ -395,3 +395,11 @@ The first M2 slice implements and tests:
 - Sequence capacity is checked for the complete recovery record batch before any append; sequence advancement no longer overflows after the final record.
 - Windows CI run #642 passed native C++20/MSVC build, CTest 14/14, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-642.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51110441582/artifacts/17568033812), artifact ID `17568033812`, ZIP SHA-256 `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.
+
+### Whole-journal recovery preflight tests — Windows CI #645
+
+- Added tests proving that a missing factory in a later transaction prevents earlier transactions from starting rollback.
+- Added restore-failure preflight coverage: invalid recovery data leaves the journal unchanged and does not invoke rollback.
+- Added file-backed integration coverage showing a missing factory can be registered later and the same opened journal can then recover successfully.
+- Windows CI run #645 passed native C++20/MSVC build and CTest 14/14, plus schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-645.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51111219466/artifacts/17568997790), artifact ID `17568997790`, ZIP SHA-256 `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.

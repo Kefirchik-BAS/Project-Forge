@@ -471,3 +471,8 @@
 - Actual rollback failures remain durably marked as inspection-required.
 - Added safe sequence-capacity preflight for recovery batches.
 - Windows CI run #642 passed CTest 14/14 and the full validation/build/manifest pipeline. Artifact SHA-256: `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.
+
+### M2 — Whole-journal recovery preflight tests
+
+- Added cross-transaction preflight tests, restore-failure tests and file-journal retry coverage after registering a missing recovery factory.
+- Windows CI run #645 passed CTest 14/14 and the full validation/build/manifest pipeline. Artifact SHA-256: `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.

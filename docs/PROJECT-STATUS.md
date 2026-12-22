@@ -596,3 +596,9 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Actual rollback failures are durably marked and transition the transaction to inspection-required.
 - Recovery record sequence capacity is checked before writes, preventing sequence overflow during terminal-record emission.
 - Windows CI run #642 passed CTest 14/14 and the complete schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.
+
+### 2026-12-22 — Whole-journal recovery preflight verification
+
+- Recovery tests now prove that missing factories or restore failures in any transaction prevent all rollback side effects across the journal.
+- File-backed integration proves recovery can be retried on the same opened journal after registering the missing factory.
+- Windows CI run #645 passed CTest 14/14 and the complete validation/build/manifest pipeline. Artifact SHA-256: `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.
