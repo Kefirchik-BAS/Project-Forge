@@ -1,6 +1,6 @@
 # M3 ECS Implementation Plan
 
-**Status:** ECS-01 implemented; ECS-02 component operations and fixed-capacity chunk primitive implemented; archetype signatures/migration next  
+**Status:** ECS-01 implemented; ECS-02 component operations, fixed-capacity chunks, canonical archetypes and chunk growth implemented; storage-level migration next  
 **Base:** implementation/m2-core-platform  
 **Architecture source:** docs/Modules/ECS-Specification.md and ADR-0011
 
@@ -22,7 +22,8 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Add type-erased copy, noexcept move and destroy operations to registered component descriptors.
 - [x] Require copy-constructible, noexcept-movable and noexcept-destructible component types so structural migration can preserve the source until destination construction succeeds.
 - [x] Add aligned fixed-capacity component columns, bounded dense rows, copy-safe append and noexcept swap-remove compaction.
-- [ ] Implement archetype signatures and fixed-capacity chunk collections.
+- [x] Implement canonical sorted archetype signatures and automatically growing fixed-capacity chunk collections.
+- [x] Report row compaction relocations so an owning storage layer can keep entity locations synchronized.
 - Keep component columns type-erased internally with explicit construct/copy/move/destroy operations.
 - Keep public API independent of archetype and chunk layout.
 - Make structural migration failure-atomic.
@@ -53,7 +54,7 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 
 ## Verification
 
-- C++20 unit tests for stale/cross-world handles, duplicate/missing components, UUID stability, archetype transitions, chunk growth, structural failure atomicity and query filters.
+- C++20 unit tests for stale/cross-world handles, duplicate/missing components, UUID stability, archetype transitions, canonical signatures, chunk growth, relocation reporting, structural failure atomicity and query filters.
 - Windows 2022 and Ubuntu 24.04 CI remain required.
 - No ECS feature is considered complete from compile success alone; behavior and invariant tests are required.
 
