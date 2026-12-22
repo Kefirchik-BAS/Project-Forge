@@ -1,3 +1,4 @@
+#include <forge/ecs/component_chunk.hpp>
 #include <forge/ecs/component_registry.hpp>
 #include <forge/ecs/world.hpp>
 
@@ -131,14 +132,69 @@ void test_component_registry(TestContext& context) {
     context.expect(registry.size() == 1, "Rejected registrations do not mutate the registry.");
 }
 
+
+/// Verifies aligned chunk columns, bounded append, typed lookup and swap-remove compaction.
+void test_component_chunk(TestContext& context) {
+    forge::ecs::ComponentRegistry registry;
+    const auto position = registry.register_component<Position>({2001}, 1);
+    const auto velocity = registry.register_component<Velocity>({2002}, 1);
+    context.expect(position.has_value() && velocity.has_value(),
+                   "Chunk component types register before storage allocation.");
+    if (!position || !velocity) return;
+
+    auto created = forge::ecs::ComponentChunk::create(
+        {position.value(), velocity.value()}, 2);
+    context.expect(created.has_value(), "A chunk allocates aligned columns for its archetype signature.");
+    if (!created) return;
+    auto& chunk = *created.value();
+
+    Position first_position{1.0F, 2.0F};
+    Velocity first_velocity{3.0F, 4.0F};
+    Position second_position{5.0F, 6.0F};
+    Velocity second_velocity{7.0F, 8.0F};
+    const forge::ecs::Entity first_entity{{forge::core::Uuid::generate_v7()}, 0, 1};
+    const forge::ecs::Entity second_entity{{forge::core::Uuid::generate_v7()}, 1, 1};
+
+    const auto first_row = chunk.append(first_entity, {&first_position, &first_velocity});
+    const auto second_row = chunk.append(second_entity, {&second_position, &second_velocity});
+    context.expect(first_row.has_value() && second_row.has_value() && chunk.size() == 2,
+                   "Chunk appends dense entity rows up to its fixed capacity.");
+    context.expect(chunk.is_full(), "Chunk reports full capacity after its final row is inserted.");
+
+    const auto* stored_position = static_cast<const Position*>(chunk.component_data({2001}, 1));
+    context.expect(stored_position != nullptr && stored_position->x == 5.0F &&
+                       stored_position->y == 6.0F,
+                   "Stable component IDs resolve the correct aligned column value.");
+
+    const auto overflow = chunk.append(
+        forge::ecs::Entity{{forge::core::Uuid::generate_v7()}, 2, 1},
+        {&first_position, &first_velocity});
+    context.expect(!overflow &&
+                       overflow.error().code == forge::core::ErrorCode::ResourceExhausted,
+                   "A full chunk rejects further rows without changing its size.");
+
+    context.expect(chunk.erase(0).has_value(), "A live row can be erased.");
+    context.expect(chunk.size() == 1 && chunk.entity_at(0) == second_entity,
+                   "Erasing a non-final row moves the last entity handle into the vacated row.");
+    const auto* compacted_position = static_cast<const Position*>(chunk.component_data({2001}, 0));
+    const auto* compacted_velocity = static_cast<const Velocity*>(chunk.component_data({2002}, 0));
+    context.expect(compacted_position != nullptr && compacted_position->x == 5.0F &&
+                       compacted_velocity != nullptr && compacted_velocity->y == 8.0F,
+                   "Swap-remove compaction preserves every component value for the moved entity.");
+    context.expect(!chunk.erase(1), "A row beyond the live range cannot be erased.");
+    context.expect(chunk.component_data({9999}, 0) == nullptr,
+                   "Unknown component IDs do not expose a column address.");
+}
+
 } // namespace
 
-/// Runs the isolated ECS identity and component-registration test suite.
+/// Runs the isolated ECS identity, component-registration and chunk-storage test suite.
 int main() {
     TestContext context;
     test_entity_identity(context);
     test_world_uuid_and_disposal(context);
     test_component_registry(context);
+    test_component_chunk(context);
     if (context.failures() != 0) {
         std::cerr << "Project Forge ECS tests: FAIL (" << context.failures() << " failures)\n";
         return 1;
