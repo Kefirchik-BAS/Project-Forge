@@ -356,6 +356,25 @@ bool ArchetypeStorage::contains(const Entity entity) const noexcept {
     return locations_.contains(entity);
 }
 
+/// Returns the canonical component signature for one live entity.
+forge::core::Result<std::vector<ComponentTypeId>> ArchetypeStorage::component_types(
+    const Entity entity) const {
+    const auto found = locations_.find(entity);
+    if (found == locations_.end()) {
+        return forge::core::Result<std::vector<ComponentTypeId>>::failure(
+            storage_error(forge::core::ErrorCode::NotFound,
+                          "The entity is not indexed by this archetype storage."));
+    }
+    try {
+        return forge::core::Result<std::vector<ComponentTypeId>>::success(
+            archetypes_[found->second.archetype_index]->signature());
+    } catch (const std::bad_alloc&) {
+        return forge::core::Result<std::vector<ComponentTypeId>>::failure(
+            storage_error(forge::core::ErrorCode::OutOfMemory,
+                          "Copying the entity component signature exhausted memory."));
+    }
+}
+
 /// Returns a component address for an entity, or null when the entity/type is absent.
 const void* ArchetypeStorage::component_data(
     const Entity entity, const ComponentTypeId id) const noexcept {
