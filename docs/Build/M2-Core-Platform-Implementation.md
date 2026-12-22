@@ -11,13 +11,13 @@ The first M2 slice implements and tests:
 
 - Platform.Contracts: an OS-independent monotonic clock interface.
 - Platform.Host: a system monotonic clock implementation.
-- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, and a typed Event Bus with synchronous/deferred delivery.
+- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, and an initial aligned HeapAllocator with per-tag accounting.
 - Native unit tests registered through CTest, without an external test framework.
 
 ## 2. Explicit exclusions from this slice
 
 - No renderer, physics, audio, ECS, scene runtime, gameplay or Editor functionality.
-- No job system, allocator suite, transaction journal or C ABI implementation yet; these remain subsequent M2 increments.
+- No Job System, complete allocator suite (pools/arenas/frame allocators), transaction journal or C ABI implementation yet; these remain subsequent M2 increments.
 - No external library is admitted by this slice.
 - The system clock is the only Platform.Host service implemented initially; filesystem/window/process execution remain future slices with their own security contracts.
 
@@ -53,15 +53,15 @@ The first M2 slice implements and tests:
 
 ## 6. Verification record
 
-**Windows CI — PASS (run #242, 21 December 2026)**
+**Windows CI — PASS (run #258, 21 December 2026)**
 
-- Source commit: `aeaee07a1d81beb69e051aca1224c056ab9c90d0`.
+- Source commit: `eb1d344341926d02f3c723d28f34b32604dd7460`.
 - Native configure/build: passed with MSVC 2022 x64 and C++20 warnings-as-errors.
 - CTest: 3/3 passed — existing native build smoke, Core unit suite, Platform clock unit test.
-- Core tests cover Result success/failure, UUID canonical parse/format and malformed input, lifecycle startup/shutdown ordering, rollback after failed initialization, cleanup callback failure reporting with stable repeated-shutdown result, bounded logger retention, text truncation metadata and dropped-record accounting, typed Event Bus subscriptions, callback failure isolation, reentrancy rejection and bounded FIFO queue delivery.
+- Core tests cover Result success/failure, UUID canonical parse/format and malformed input, lifecycle startup/shutdown ordering, rollback after failed initialization, cleanup callback failure reporting with stable repeated-shutdown result, bounded logger retention, text truncation metadata and dropped-record accounting, typed Event Bus subscriptions, callback failure isolation, reentrancy rejection, bounded FIFO queue delivery, and aligned HeapAllocator ownership/tag accounting.
 - Platform test verifies non-decreasing monotonic clock readings.
 - Logger text is bounded per record (subsystem 128 chars, event code 128 chars, message 16 KiB); truncated records carry an explicit flag.
 - Existing schema/semantic validation and managed .NET build/self-test also passed; build manifest and artifact hashes were verified.
-- CI artifact: [project-forge-m1-build-242.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50877997555/artifacts/17471411260); artifact ID `17471411260`; ZIP SHA-256: `d14538c66160f116e226a2cc5ed8df8604d75be5977481c33fa9e1fb02c7aafe`.
+- CI artifact: [project-forge-m1-build-258.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50879051901/artifacts/17471609832); artifact ID `17471609832`; ZIP SHA-256 to be recorded after artifact inventory confirmation.
 
-**Not verified:** local Windows 11 build on the owner's machine, non-Windows platform builds, production Engine Host integration, C ABI exports, GPU/runtime behavior, and unimplemented Core services (jobs, event bus, memory allocator suite and transactions).
+**Not verified:** local Windows 11 build on the owner's machine, non-Windows platform builds, production Engine Host integration, C ABI exports, GPU/runtime behavior, and unimplemented Core services (Job System, full allocator suite/pools/arenas, transaction journal and C ABI).
