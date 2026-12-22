@@ -10,6 +10,7 @@
 #include <utility>
 #include <type_traits>
 #include <unordered_map>
+#include <vector>
 
 namespace forge::ecs {
 
@@ -18,6 +19,10 @@ struct ComponentDescriptor {
     using CopyConstruct = void (*)(void* destination, const void* source);
     using MoveConstruct = void (*)(void* destination, void* source) noexcept;
     using Destroy = void (*)(void* value) noexcept;
+    using Serialize = forge::core::Result<std::vector<std::byte>> (*)(const void* value);
+    /// On success, deserialize must construct one component at destination; on failure it must leave it unconstructed.
+    using Deserialize = forge::core::Result<void> (*)(
+        void* destination, const std::byte* bytes, std::size_t size);
 
     ComponentTypeId id;
     std::uint32_t schema_version{0};
@@ -27,6 +32,8 @@ struct ComponentDescriptor {
     CopyConstruct copy_construct{nullptr};
     MoveConstruct move_construct{nullptr};
     Destroy destroy{nullptr};
+    Serialize serialize{nullptr};
+    Deserialize deserialize{nullptr};
 };
 
 /// Owns stable component IDs and schema metadata before a World begins storing component values.
@@ -39,7 +46,10 @@ public:
     /// Registers one C++ component type under an explicit stable ID and schema version.
     template <typename TComponent>
     [[nodiscard]] forge::core::Result<const ComponentDescriptor*> register_component(
-        const ComponentTypeId id, const std::uint32_t schema_version) {
+        const ComponentTypeId id,
+        const std::uint32_t schema_version,
+        const typename ComponentDescriptor::Serialize serialize = nullptr,
+        const typename ComponentDescriptor::Deserialize deserialize = nullptr) {
         static_assert(std::is_object_v<TComponent>, "ECS components must be object types.");
         static_assert(!std::is_const_v<TComponent> && !std::is_volatile_v<TComponent>,
                       "ECS component types cannot be cv-qualified.");
@@ -63,7 +73,9 @@ public:
             },
             [](void* value) noexcept {
                 static_cast<TComponent*>(value)->~TComponent();
-            }});
+            },
+            serialize,
+            deserialize});
     }
 
     /// Finds a component descriptor by its stable serialized type ID.
