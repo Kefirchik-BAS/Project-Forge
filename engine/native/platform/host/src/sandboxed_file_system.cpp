@@ -1,0 +1,797 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <winternl.h>
+
+#include <forge/core/uuid.hpp>
+#include <forge/platform/host/sandboxed_file_system.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace forge::platform::host {
+namespace {
+
+constexpr ULONG kFileOpen = 0x00000001UL;
+constexpr ULONG kFileCreate = 0x00000002UL;
+constexpr ULONG kFileOpenIf = 0x00000003UL;
+constexpr ULONG kFileDirectory = 0x00000001UL;
+constexpr ULONG kFileNonDirectory = 0x00000040UL;
+constexpr ULONG kFileSynchronousIoNonAlert = 0x00000020UL;
+constexpr ULONG kFileOpenReparsePoint = 0x00200000UL;
+constexpr ULONG kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
+constexpr NTSTATUS kStatusObjectNameNotFound = static_cast<NTSTATUS>(0xC0000034L);
+constexpr NTSTATUS kStatusObjectPathNotFound = static_cast<NTSTATUS>(0xC000003AL);
+constexpr NTSTATUS kStatusObjectNameCollision = static_cast<NTSTATUS>(0xC0000035L);
+constexpr NTSTATUS kStatusAccessDenied = static_cast<NTSTATUS>(0xC0000022L);
+constexpr NTSTATUS kStatusSharingViolation = static_cast<NTSTATUS>(0xC0000043L);
+constexpr NTSTATUS kStatusNotADirectory = static_cast<NTSTATUS>(0xC0000103L);
+constexpr NTSTATUS kStatusReparsePointEncountered = static_cast<NTSTATUS>(0xC000050BUL);
+
+using NtCreateFileFunction = NTSTATUS(NTAPI*)(
+    PHANDLE,
+    ACCESS_MASK,
+    POBJECT_ATTRIBUTES,
+    PIO_STATUS_BLOCK,
+    PLARGE_INTEGER,
+    ULONG,
+    ULONG,
+    ULONG,
+    ULONG,
+    PVOID,
+    ULONG);
+
+/// Owns one Windows kernel handle and closes it exactly once.
+class ScopedHandle {
+public:
+    /// Creates an empty handle owner or adopts one valid handle.
+    explicit ScopedHandle(HANDLE handle = INVALID_HANDLE_VALUE) noexcept : handle_(handle) {}
+
+    /// Closes the owned handle when the owner leaves scope.
+    ~ScopedHandle() {
+        reset();
+    }
+
+    ScopedHandle(const ScopedHandle&) = delete;
+    ScopedHandle& operator=(const ScopedHandle&) = delete;
+
+    /// Transfers handle ownership from another scoped handle.
+    ScopedHandle(ScopedHandle&& other) noexcept : handle_(other.release()) {}
+
+    /// Closes the current handle and takes ownership of another one.
+    ScopedHandle& operator=(ScopedHandle&& other) noexcept {
+        if (this != &other) {
+            reset(other.release());
+        }
+        return *this;
+    }
+
+    /// Returns the raw handle without transferring ownership.
+    [[nodiscard]] HANDLE get() const noexcept {
+        return handle_;
+    }
+
+    /// Transfers the raw handle to the caller.
+    [[nodiscard]] HANDLE release() noexcept {
+        const HANDLE released = handle_;
+        handle_ = INVALID_HANDLE_VALUE;
+        return released;
+    }
+
+    /// Closes the current handle and optionally adopts a replacement.
+    void reset(HANDLE replacement = INVALID_HANDLE_VALUE) noexcept {
+        if (handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr) {
+            CloseHandle(handle_);
+        }
+        handle_ = replacement;
+    }
+
+    /// Reports whether a valid handle is currently owned.
+    [[nodiscard]] explicit operator bool() const noexcept {
+        return handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr;
+    }
+
+private:
+    HANDLE handle_{INVALID_HANDLE_VALUE};
+};
+
+/// Builds a platform-neutral error while retaining the originating Windows status code.
+[[nodiscard]] PlatformError make_error(
+    const PlatformErrorCode code,
+    const std::uint32_t native_code,
+    const std::string_view message) {
+    return PlatformError{code, native_code, {}, std::string(message)};
+}
+
+/// Maps a native NT status to the stable Platform error categories.
+[[nodiscard]] PlatformError map_nt_error(const NTSTATUS status, const std::string_view operation) {
+    PlatformErrorCode code = PlatformErrorCode::IoError;
+    if (status == kStatusObjectNameNotFound || status == kStatusObjectPathNotFound) {
+        code = PlatformErrorCode::NotFound;
+    } else if (status == kStatusObjectNameCollision) {
+        code = PlatformErrorCode::AlreadyExists;
+    } else if (status == kStatusAccessDenied) {
+        code = PlatformErrorCode::AccessDenied;
+    } else if (status == kStatusSharingViolation) {
+        code = PlatformErrorCode::SharingViolation;
+    } else if (status == kStatusNotADirectory || status == kStatusReparsePointEncountered) {
+        code = PlatformErrorCode::InvalidPath;
+    }
+    return make_error(code, static_cast<std::uint32_t>(status), operation);
+}
+
+/// Maps a Win32 last-error value to the stable Platform error categories.
+[[nodiscard]] PlatformError map_win_error(const DWORD error, const std::string_view operation) {
+    PlatformErrorCode code = PlatformErrorCode::IoError;
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+        code = PlatformErrorCode::NotFound;
+    } else if (error == ERROR_ACCESS_DENIED) {
+        code = PlatformErrorCode::AccessDenied;
+    } else if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) {
+        code = PlatformErrorCode::AlreadyExists;
+    } else if (error == ERROR_SHARING_VIOLATION) {
+        code = PlatformErrorCode::SharingViolation;
+    } else if (error == ERROR_DISK_FULL || error == ERROR_FILE_TOO_LARGE) {
+        code = PlatformErrorCode::ResourceExhausted;
+    }
+    return make_error(code, error, operation);
+}
+
+/// Converts one validated UTF-8 path segment into a Windows UTF-16 component.
+[[nodiscard]] PlatformResult<std::wstring> to_wide(const std::string_view input) {
+    if (input.empty() || input.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return PlatformResult<std::wstring>::failure(
+            make_error(PlatformErrorCode::InvalidPath, 0, "Path component has an invalid length."));
+    }
+
+    const int input_length = static_cast<int>(input.size());
+    const int required = MultiByteToWideChar(
+        CP_UTF8, MB_ERR_INVALID_CHARS, input.data(), input_length, nullptr, 0);
+    if (required <= 0) {
+        return PlatformResult<std::wstring>::failure(
+            map_win_error(GetLastError(), "UTF-8 path conversion failed."));
+    }
+
+    std::wstring output(static_cast<std::size_t>(required), L'\0');
+    if (MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, input.data(), input_length,
+            output.data(), required) != required) {
+        return PlatformResult<std::wstring>::failure(
+            map_win_error(GetLastError(), "UTF-8 path conversion failed."));
+    }
+    return PlatformResult<std::wstring>::success(std::move(output));
+}
+
+/// Converts one Windows UTF-16 directory-entry name into validated UTF-8.
+[[nodiscard]] PlatformResult<std::string> to_utf8(const std::wstring_view input) {
+    if (input.empty() || input.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return PlatformResult<std::string>::failure(
+            make_error(PlatformErrorCode::InvalidPath, 0, "Directory entry name has an invalid length."));
+    }
+
+    const int input_length = static_cast<int>(input.size());
+    const int required = WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, input.data(), input_length, nullptr, 0, nullptr, nullptr);
+    if (required <= 0) {
+        return PlatformResult<std::string>::failure(
+            map_win_error(GetLastError(), "UTF-16 directory entry conversion failed."));
+    }
+
+    std::string output(static_cast<std::size_t>(required), '\0');
+    if (WideCharToMultiByte(
+            CP_UTF8, WC_ERR_INVALID_CHARS, input.data(), input_length,
+            output.data(), required, nullptr, nullptr) != required) {
+        return PlatformResult<std::string>::failure(
+            map_win_error(GetLastError(), "UTF-16 directory entry conversion failed."));
+    }
+    return PlatformResult<std::string>::success(std::move(output));
+}
+
+/// Writes all supplied bytes to a synchronous Windows file handle.
+[[nodiscard]] PlatformResult<void> write_all(
+    const HANDLE handle,
+    const std::span<const std::uint8_t> bytes) {
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+        const DWORD chunk = static_cast<DWORD>(
+            std::min<std::size_t>(bytes.size() - offset, std::numeric_limits<DWORD>::max()));
+        DWORD written = 0;
+        if (!WriteFile(handle, bytes.data() + offset, chunk, &written, nullptr)) {
+            return PlatformResult<void>::failure(
+                map_win_error(GetLastError(), "File write failed."));
+        }
+        if (written == 0) {
+            return PlatformResult<void>::failure(
+                make_error(PlatformErrorCode::IoError, ERROR_WRITE_FAULT, "File write made no progress."));
+        }
+        offset += written;
+    }
+    return PlatformResult<void>::success();
+}
+
+/// Marks a temporary file for deletion when an atomic replacement operation fails.
+void discard_temporary_file(const HANDLE handle) noexcept {
+    FILE_DISPOSITION_INFO disposition{};
+    disposition.DeleteFile = TRUE;
+    (void)SetFileInformationByHandle(
+        handle, FileDispositionInfo, &disposition, sizeof(disposition));
+}
+
+} // namespace
+
+struct SandboxedFileSystem::Impl {
+    struct ParentAndName {
+        ScopedHandle parent;
+        std::wstring name;
+    };
+
+    ScopedHandle root_handle;
+    NtCreateFileFunction nt_create_file{nullptr};
+
+    /// Opens one child relative to an already-opened parent directory handle.
+    [[nodiscard]] PlatformResult<ScopedHandle> open_child(
+        const HANDLE parent,
+        const std::wstring& name,
+        const ACCESS_MASK desired_access,
+        const ULONG disposition,
+        const ULONG create_options) const {
+        if (nt_create_file == nullptr || name.empty() ||
+            name.size() * sizeof(wchar_t) > std::numeric_limits<USHORT>::max()) {
+            return PlatformResult<ScopedHandle>::failure(
+                make_error(PlatformErrorCode::InvalidPath, 0, "Native relative path component is invalid."));
+        }
+
+        UNICODE_STRING object_name{};
+        object_name.Buffer = const_cast<PWSTR>(name.c_str());
+        object_name.Length = static_cast<USHORT>(name.size() * sizeof(wchar_t));
+        object_name.MaximumLength = object_name.Length;
+
+        OBJECT_ATTRIBUTES attributes{};
+        attributes.Length = sizeof(attributes);
+        attributes.RootDirectory = parent;
+        attributes.ObjectName = &object_name;
+        attributes.Attributes = OBJ_CASE_INSENSITIVE;
+
+        IO_STATUS_BLOCK io_status{};
+        HANDLE opened = INVALID_HANDLE_VALUE;
+        const NTSTATUS status = nt_create_file(
+            &opened,
+            desired_access,
+            &attributes,
+            &io_status,
+            nullptr,
+            FILE_ATTRIBUTE_NORMAL,
+            kShareAll,
+            disposition,
+            create_options,
+            nullptr,
+            0);
+        if (status < 0) {
+            return PlatformResult<ScopedHandle>::failure(
+                map_nt_error(status, "Root-relative file open failed."));
+        }
+
+        return PlatformResult<ScopedHandle>::success(ScopedHandle(opened));
+    }
+
+    /// Rejects reparse points and optionally verifies that a handle represents a directory.
+    [[nodiscard]] PlatformResult<void> verify_handle(
+        const HANDLE handle,
+        const bool require_directory) const {
+        FILE_ATTRIBUTE_TAG_INFO info{};
+        if (!GetFileInformationByHandleEx(
+                handle, FileAttributeTagInfo, &info, sizeof(info))) {
+            return PlatformResult<void>::failure(
+                map_win_error(GetLastError(), "File attribute query failed."));
+        }
+        if ((info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            return PlatformResult<void>::failure(
+                make_error(PlatformErrorCode::InvalidPath, ERROR_REPARSE_TAG_INVALID,
+                           "Symlinks and reparse points are not permitted inside the project root."));
+        }
+        if (require_directory && (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+            return PlatformResult<void>::failure(
+                make_error(PlatformErrorCode::InvalidPath, ERROR_DIRECTORY,
+                           "A project path component is not a directory."));
+        }
+        return PlatformResult<void>::success();
+    }
+
+    /// Duplicates the retained root handle so path traversal never borrows a temporary owner.
+    [[nodiscard]] PlatformResult<ScopedHandle> duplicate_root() const {
+        HANDLE duplicate = INVALID_HANDLE_VALUE;
+        if (!DuplicateHandle(
+                GetCurrentProcess(), root_handle.get(), GetCurrentProcess(),
+                &duplicate, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+            return PlatformResult<ScopedHandle>::failure(
+                map_win_error(GetLastError(), "Project root handle duplication failed."));
+        }
+        return PlatformResult<ScopedHandle>::success(ScopedHandle(duplicate));
+    }
+
+    /// Opens every parent segment relative to the preceding verified directory handle.
+    [[nodiscard]] PlatformResult<ParentAndName> open_parent(const ProjectPath& path) const {
+        const std::string& value = path.value();
+        const auto root_copy = duplicate_root();
+        if (!root_copy) {
+            return PlatformResult<ParentAndName>::failure(root_copy.error());
+        }
+        ScopedHandle current = std::move(root_copy).value();
+
+        std::size_t segment_start = 0;
+        std::size_t separator = value.find('/');
+        while (separator != std::string::npos) {
+            const std::string_view segment(value.data() + segment_start, separator - segment_start);
+            const auto wide_segment = to_wide(segment);
+            if (!wide_segment) {
+                return PlatformResult<ParentAndName>::failure(wide_segment.error());
+            }
+
+            auto next = open_child(
+                current.get(),
+                wide_segment.value(),
+                FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                kFileOpen,
+                kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+            if (!next) {
+                return PlatformResult<ParentAndName>::failure(next.error());
+            }
+            const auto verified = verify_handle(next.value().get(), true);
+            if (!verified) {
+                return PlatformResult<ParentAndName>::failure(verified.error());
+            }
+
+            current = std::move(next).value();
+            segment_start = separator + 1U;
+            separator = value.find('/', segment_start);
+        }
+
+        const std::string_view final_segment(value.data() + segment_start, value.size() - segment_start);
+        const auto wide_name = to_wide(final_segment);
+        if (!wide_name) {
+            return PlatformResult<ParentAndName>::failure(wide_name.error());
+        }
+
+        return PlatformResult<ParentAndName>::success(
+            ParentAndName{std::move(current), std::move(wide_name).value()});
+    }
+
+    /// Opens the target directory through verified handle-relative parent traversal.
+    [[nodiscard]] PlatformResult<ScopedHandle> open_directory(const ProjectPath& path) const {
+        auto parent = open_parent(path);
+        if (!parent) {
+            return PlatformResult<ScopedHandle>::failure(parent.error());
+        }
+
+        auto directory = open_child(
+            parent.value().parent.get(),
+            parent.value().name,
+            FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE,
+            kFileOpen,
+            kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+        if (!directory) {
+            return directory;
+        }
+
+        const auto verified = verify_handle(directory.value().get(), true);
+        if (!verified) {
+            return PlatformResult<ScopedHandle>::failure(verified.error());
+        }
+        return directory;
+    }
+};
+
+SandboxedFileSystem::SandboxedFileSystem(std::unique_ptr<Impl> implementation)
+    : implementation_(std::move(implementation)) {}
+
+SandboxedFileSystem::~SandboxedFileSystem() = default;
+
+PlatformResult<std::unique_ptr<SandboxedFileSystem>> SandboxedFileSystem::open(
+    const std::filesystem::path& project_root) {
+#ifdef _WIN32
+    std::error_code filesystem_error;
+    const auto canonical_root = std::filesystem::canonical(project_root, filesystem_error);
+    if (filesystem_error) {
+        return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
+            make_error(PlatformErrorCode::NotFound,
+                       static_cast<std::uint32_t>(filesystem_error.value()),
+                       "Authorized project root could not be resolved."));
+    }
+
+    const HANDLE root = CreateFileW(
+        canonical_root.c_str(),
+        FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE,
+        kShareAll,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        nullptr);
+    if (root == INVALID_HANDLE_VALUE) {
+        return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
+            map_win_error(GetLastError(), "Authorized project root could not be opened."));
+    }
+
+    auto implementation = std::make_unique<Impl>();
+    implementation->root_handle.reset(root);
+    const auto verified_root = implementation->verify_handle(root, true);
+    if (!verified_root) {
+        return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(verified_root.error());
+    }
+
+    const HMODULE native_module = GetModuleHandleW(L"ntdll.dll");
+    if (native_module == nullptr) {
+        return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
+            map_win_error(GetLastError(), "Windows native file API is unavailable."));
+    }
+    implementation->nt_create_file = reinterpret_cast<NtCreateFileFunction>(
+        GetProcAddress(native_module, "NtCreateFile"));
+    if (implementation->nt_create_file == nullptr) {
+        return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
+            map_win_error(GetLastError(), "Windows native relative file API is unavailable."));
+    }
+
+    auto filesystem = std::unique_ptr<SandboxedFileSystem>(
+        new SandboxedFileSystem(std::move(implementation)));
+    return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::success(std::move(filesystem));
+#else
+    (void)project_root;
+    return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
+        make_error(PlatformErrorCode::UnsupportedCapability, 0,
+                   "SandboxedFileSystem currently has a Windows host implementation only."));
+#endif
+}
+
+PlatformResult<std::vector<std::uint8_t>> SandboxedFileSystem::read_file(
+    const ProjectPath& path,
+    const std::uint64_t max_bytes) const {
+#ifdef _WIN32
+    auto parent = implementation_->open_parent(path);
+    if (!parent) {
+        return PlatformResult<std::vector<std::uint8_t>>::failure(parent.error());
+    }
+
+    auto file = implementation_->open_child(
+        parent.value().parent.get(),
+        parent.value().name,
+        FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+        kFileOpen,
+        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+    if (!file) {
+        return PlatformResult<std::vector<std::uint8_t>>::failure(file.error());
+    }
+    const auto verified = implementation_->verify_handle(file.value().get(), false);
+    if (!verified) {
+        return PlatformResult<std::vector<std::uint8_t>>::failure(verified.error());
+    }
+
+    LARGE_INTEGER file_size{};
+    if (!GetFileSizeEx(file.value().get(), &file_size) || file_size.QuadPart < 0) {
+        return PlatformResult<std::vector<std::uint8_t>>::failure(
+            map_win_error(GetLastError(), "File size query failed."));
+    }
+    const auto unsigned_size = static_cast<std::uint64_t>(file_size.QuadPart);
+    if (unsigned_size > max_bytes || unsigned_size > std::numeric_limits<std::size_t>::max()) {
+        return PlatformResult<std::vector<std::uint8_t>>::failure(
+            make_error(PlatformErrorCode::ResourceExhausted, ERROR_FILE_TOO_LARGE,
+                       "File exceeds the caller-provided read limit."));
+    }
+
+    std::vector<std::uint8_t> output(static_cast<std::size_t>(unsigned_size));
+    std::size_t offset = 0;
+    while (offset < output.size()) {
+        const DWORD chunk = static_cast<DWORD>(
+            std::min<std::size_t>(output.size() - offset, std::numeric_limits<DWORD>::max()));
+        DWORD read = 0;
+        if (!ReadFile(file.value().get(), output.data() + offset, chunk, &read, nullptr)) {
+            return PlatformResult<std::vector<std::uint8_t>>::failure(
+                map_win_error(GetLastError(), "File read failed."));
+        }
+        if (read == 0) {
+            return PlatformResult<std::vector<std::uint8_t>>::failure(
+                make_error(PlatformErrorCode::IoError, ERROR_HANDLE_EOF,
+                           "File ended before the reported size was read."));
+        }
+        offset += read;
+    }
+
+    return PlatformResult<std::vector<std::uint8_t>>::success(std::move(output));
+#else
+    (void)path;
+    (void)max_bytes;
+    return PlatformResult<std::vector<std::uint8_t>>::failure(
+        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+#endif
+}
+
+PlatformResult<void> SandboxedFileSystem::write_file_atomic(
+    const ProjectPath& path,
+    const std::span<const std::uint8_t> bytes) {
+#ifdef _WIN32
+    auto parent = implementation_->open_parent(path);
+    if (!parent) {
+        return PlatformResult<void>::failure(parent.error());
+    }
+
+    const std::string temporary_name = ".forge-tmp-" + forge::core::Uuid::generate_v7().to_string();
+    const auto wide_temporary_name = to_wide(temporary_name);
+    if (!wide_temporary_name) {
+        return PlatformResult<void>::failure(wide_temporary_name.error());
+    }
+
+    auto temporary = implementation_->open_child(
+        parent.value().parent.get(),
+        wide_temporary_name.value(),
+        FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE,
+        kFileCreate,
+        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+    if (!temporary) {
+        return PlatformResult<void>::failure(temporary.error());
+    }
+    const auto verified = implementation_->verify_handle(temporary.value().get(), false);
+    if (!verified) {
+        return verified;
+    }
+
+    const auto written = write_all(temporary.value().get(), bytes);
+    if (!written) {
+        discard_temporary_file(temporary.value().get());
+        return written;
+    }
+    if (!FlushFileBuffers(temporary.value().get())) {
+        const auto error = map_win_error(GetLastError(), "Temporary file flush failed.");
+        discard_temporary_file(temporary.value().get());
+        return PlatformResult<void>::failure(error);
+    }
+
+    const std::size_t rename_bytes =
+        offsetof(FILE_RENAME_INFO, FileName) + parent.value().name.size() * sizeof(wchar_t);
+    std::vector<std::uint8_t> rename_buffer(rename_bytes);
+    auto* rename_info = reinterpret_cast<FILE_RENAME_INFO*>(rename_buffer.data());
+    rename_info->ReplaceIfExists = TRUE;
+    rename_info->RootDirectory = parent.value().parent.get();
+    rename_info->FileNameLength = static_cast<DWORD>(parent.value().name.size() * sizeof(wchar_t));
+    std::memcpy(rename_info->FileName, parent.value().name.data(), rename_info->FileNameLength);
+
+    if (!SetFileInformationByHandle(
+            temporary.value().get(),
+            FileRenameInfo,
+            rename_info,
+            static_cast<DWORD>(rename_bytes))) {
+        const auto error = map_win_error(GetLastError(), "Atomic file replacement failed.");
+        discard_temporary_file(temporary.value().get());
+        return PlatformResult<void>::failure(error);
+    }
+
+    return PlatformResult<void>::success();
+#else
+    (void)path;
+    (void)bytes;
+    return PlatformResult<void>::failure(
+        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+#endif
+}
+
+PlatformResult<void> SandboxedFileSystem::append_file_durable(
+    const ProjectPath& path,
+    const std::span<const std::uint8_t> bytes) {
+#ifdef _WIN32
+    auto parent = implementation_->open_parent(path);
+    if (!parent) {
+        return PlatformResult<void>::failure(parent.error());
+    }
+
+    auto file = implementation_->open_child(
+        parent.value().parent.get(),
+        parent.value().name,
+        FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+        kFileOpenIf,
+        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+    if (!file) {
+        return PlatformResult<void>::failure(file.error());
+    }
+    const auto verified = implementation_->verify_handle(file.value().get(), false);
+    if (!verified) {
+        return verified;
+    }
+
+    const auto written = write_all(file.value().get(), bytes);
+    if (!written) {
+        return written;
+    }
+    if (!FlushFileBuffers(file.value().get())) {
+        return PlatformResult<void>::failure(
+            map_win_error(GetLastError(), "Durable append flush failed."));
+    }
+    return PlatformResult<void>::success();
+#else
+    (void)path;
+    (void)bytes;
+    return PlatformResult<void>::failure(
+        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+#endif
+}
+
+PlatformResult<bool> SandboxedFileSystem::exists(const ProjectPath& path) const {
+#ifdef _WIN32
+    auto parent = implementation_->open_parent(path);
+    if (!parent) {
+        if (parent.error().code == PlatformErrorCode::NotFound) {
+            return PlatformResult<bool>::success(false);
+        }
+        return PlatformResult<bool>::failure(parent.error());
+    }
+
+    auto file = implementation_->open_child(
+        parent.value().parent.get(),
+        parent.value().name,
+        FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+        kFileOpen,
+        kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+    if (!file) {
+        if (file.error().code == PlatformErrorCode::NotFound) {
+            return PlatformResult<bool>::success(false);
+        }
+        return PlatformResult<bool>::failure(file.error());
+    }
+    const auto verified = implementation_->verify_handle(file.value().get(), false);
+    if (!verified) {
+        return PlatformResult<bool>::failure(verified.error());
+    }
+    return PlatformResult<bool>::success(true);
+#else
+    (void)path;
+    return PlatformResult<bool>::failure(
+        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+#endif
+}
+
+PlatformResult<void> SandboxedFileSystem::create_directory(const ProjectPath& path) {
+#ifdef _WIN32
+    auto parent = implementation_->open_parent(path);
+    if (!parent) {
+        return PlatformResult<void>::failure(parent.error());
+    }
+
+    auto directory = implementation_->open_child(
+        parent.value().parent.get(),
+        parent.value().name,
+        FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | SYNCHRONIZE,
+        kFileCreate,
+        kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+    if (!directory) {
+        return PlatformResult<void>::failure(directory.error());
+    }
+    return implementation_->verify_handle(directory.value().get(), true);
+#else
+    (void)path;
+    return PlatformResult<void>::failure(
+        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+#endif
+}
+
+PlatformResult<void> SandboxedFileSystem::remove_file(const ProjectPath& path) {
+#ifdef _WIN32
+    auto parent = implementation_->open_parent(path);
+    if (!parent) {
+        return PlatformResult<void>::failure(parent.error());
+    }
+
+    auto file = implementation_->open_child(
+        parent.value().parent.get(),
+        parent.value().name,
+        DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+        kFileOpen,
+        kFileNonDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
+    if (!file) {
+        return PlatformResult<void>::failure(file.error());
+    }
+    const auto verified = implementation_->verify_handle(file.value().get(), false);
+    if (!verified) {
+        return verified;
+    }
+
+    FILE_DISPOSITION_INFO disposition{};
+    disposition.DeleteFile = TRUE;
+    if (!SetFileInformationByHandle(
+            file.value().get(), FileDispositionInfo, &disposition, sizeof(disposition))) {
+        return PlatformResult<void>::failure(
+            map_win_error(GetLastError(), "File removal failed."));
+    }
+    return PlatformResult<void>::success();
+#else
+    (void)path;
+    return PlatformResult<void>::failure(
+        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+#endif
+}
+
+PlatformResult<std::vector<FileEntry>> SandboxedFileSystem::enumerate_directory(
+    const ProjectPath& path,
+    const std::size_t max_entries) const {
+#ifdef _WIN32
+    auto directory = implementation_->open_directory(path);
+    if (!directory) {
+        return PlatformResult<std::vector<FileEntry>>::failure(directory.error());
+    }
+
+    std::vector<FileEntry> entries;
+    std::vector<std::uint8_t> buffer(64U * 1024U);
+    for (;;) {
+        if (!GetFileInformationByHandleEx(
+                directory.value().get(),
+                FileIdBothDirectoryInfo,
+                buffer.data(),
+                static_cast<DWORD>(buffer.size()))) {
+            const DWORD error = GetLastError();
+            if (error == ERROR_NO_MORE_FILES) {
+                break;
+            }
+            return PlatformResult<std::vector<FileEntry>>::failure(
+                map_win_error(error, "Directory enumeration failed."));
+        }
+
+        auto* current = reinterpret_cast<FILE_ID_BOTH_DIR_INFO*>(buffer.data());
+        for (;;) {
+            const std::wstring_view wide_name(
+                current->FileName,
+                current->FileNameLength / sizeof(wchar_t));
+            const bool dot_entry = wide_name == L"." || wide_name == L"..";
+            const bool reparse = (current->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            if (!dot_entry && !reparse) {
+                if (entries.size() >= max_entries) {
+                    return PlatformResult<std::vector<FileEntry>>::failure(
+                        make_error(PlatformErrorCode::ResourceExhausted, ERROR_MORE_DATA,
+                                   "Directory contains more entries than the caller's limit."));
+                }
+
+                const auto utf8_name = to_utf8(wide_name);
+                if (!utf8_name) {
+                    return PlatformResult<std::vector<FileEntry>>::failure(utf8_name.error());
+                }
+                std::string relative_name = path.value();
+                relative_name.push_back('/');
+                relative_name.append(utf8_name.value());
+                const auto parsed = ProjectPath::parse(relative_name);
+                if (!parsed) {
+                    return PlatformResult<std::vector<FileEntry>>::failure(
+                        make_error(PlatformErrorCode::InvalidPath, 0,
+                                   "Directory entry cannot be represented as a project path."));
+                }
+
+                const FileEntryKind kind =
+                    (current->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0
+                        ? FileEntryKind::Directory
+                        : FileEntryKind::RegularFile;
+                const std::uint64_t size = current->EndOfFile.QuadPart > 0
+                    ? static_cast<std::uint64_t>(current->EndOfFile.QuadPart)
+                    : 0;
+                entries.push_back(FileEntry{*parsed.path, kind, size});
+            }
+
+            if (current->NextEntryOffset == 0) {
+                break;
+            }
+            current = reinterpret_cast<FILE_ID_BOTH_DIR_INFO*>(
+                reinterpret_cast<std::uint8_t*>(current) + current->NextEntryOffset);
+        }
+    }
+
+    return PlatformResult<std::vector<FileEntry>>::success(std::move(entries));
+#else
+    (void)path;
+    (void)max_entries;
+    return PlatformResult<std::vector<FileEntry>>::failure(
+        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+#endif
+}
+
+} // namespace forge::platform::host
