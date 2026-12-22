@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
-#include <vector>
 #include <string_view>
 #include <vector>
 
@@ -88,10 +87,10 @@ public:
     [[nodiscard]] virtual Result<void> rollback() noexcept = 0;
 };
 
-/// Serializes transactions, journals each durable phase and rolls prepared commands back in reverse order.
+/// Maximum serialized command or rollback payload size accepted by the initial Core implementation.
 inline constexpr std::size_t kMaximumCommandPayloadBytes = 1024U * 1024U;
 
-/// Coordinates bounded commands and stores enough versioned data for a later recovery implementation.
+/// Serializes transactions, journals each durable phase and rolls prepared commands back in reverse order.
 class TransactionManager {
 public:
     /// Creates a manager over a caller-owned journal and clamps a zero command limit to one.
