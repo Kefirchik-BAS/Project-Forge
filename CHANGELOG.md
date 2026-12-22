@@ -521,12 +521,12 @@
 - Archetype/chunk allocation and entity migration are still pending; this increment is not yet CI-verified.
 
 
-### 2026-12-22 — M3 ECS-02 fixed-capacity component chunks (verification pending)
+### 2026-12-22 — M3 ECS-02 fixed-capacity component chunks
 
 - Added `ComponentChunk`, a bounded dense row store with one aligned type-erased column per registered component descriptor.
 - Row insertion copy-constructs all columns before publishing the entity; partial construction is destroyed on failure. Row removal uses the registered noexcept move operations to compact the final row without a throwing mutation phase.
 - Added tests for column lookup, capacity limits, entity-handle compaction, component-value preservation and invalid row rejection.
-- Archetype signature management, multi-chunk growth and cross-archetype entity migration remain pending. No CI verification is claimed for this increment yet.
+- Subsequent ECS-02 increments completed archetype signatures, multi-chunk growth and failure-atomic cross-archetype migration; the combined implementation was verified by CI #847.
 
 
 ## 2026-12-22 — ECS-02 archetype foundation
@@ -548,3 +548,13 @@
 
 
 - Added a World-owned structural command buffer with aligned, command-owned copies of new component values. Safe-point commits stage a deep storage snapshot and apply component migrations/entity destruction atomically; failed batches leave live state unchanged. Added bounded command limits and failure-injection tests.
+
+
+### 2026-12-22 — M3 ECS-03 scheduler access hardening and ECS-04 World lifecycle baseline
+
+- Added canonical per-entity component signature lookup, including empty signatures for componentless entities.
+- Enforced declared write access when systems add or remove component types and when they destroy entities; all component types owned by a destroyed entity must be declared writable.
+- Added regression coverage for componentless entities, first-component insertion, component removal and entity destruction access checks.
+- Added explicit World states and validated Created/Configured/Running/Paused/Stopping/Disposed transitions. Setup-only registration, creation and immediate structural changes are rejected once the World starts; runtime structural work uses queued commands and Running-only commit barriers.
+- System phase execution now requires a Running World.
+- Windows 2022 and Ubuntu 24.04 CI #847 passed native build and CTest 18/18 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
