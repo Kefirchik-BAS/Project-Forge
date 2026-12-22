@@ -97,7 +97,7 @@ Initial implementation uses a thread-safe bounded ring (default capacity 4096). 
 
 ## 9. Command and Transaction
 
-Command имеет ID, schema version, validate, prepare, execute и optional undo. Transaction выполняет набор команд атомарно настолько, насколько это позволяет файловая система и backend.
+Command имеет стабильный type ID, schema version, validate, serialize payload, prepare, serialize rollback data, execute и rollback. Transaction выполняет набор команд атомарно настолько, насколько это позволяет файловая система и backend. Native Core реализует синхронный TransactionManager: предварительно валидирует весь batch, ограничивает число команд, сериализует versioned payloads (до 1 MiB на команду), подготавливает rollback resources, фиксирует каждую фазу через append+flush и при ошибке откатывает подготовленные команды в обратном порядке. Один manager выполняет только одну транзакцию одновременно; re-entrant и конкурентный запуск отклоняется.
 
 Journal хранит:
 - transaction ID;
@@ -105,7 +105,8 @@ Journal хранит:
 - затронутые пути/UUID;
 - backup references;
 - состояние Prepared/Applied/Committed/RolledBack;
-- diagnostic ID.
+- diagnostic ID;
+- versioned command payload and opaque rollback data required to reconstruct a recovery operation (each bounded to 1 MiB in the initial Core implementation).
 
 После аварии при старте выполняется recovery scan. Незавершённые транзакции не применяются повторно автоматически без проверки.
 
@@ -269,3 +270,12 @@ Windows CI run #431 passed 6/6 CTest targets on the M2 branch: native smoke, Cor
 - `Forge_GetDiagnosticId` returns NOT_FOUND until that thread has an ABI failure. Diagnostic IDs use RFC 9562 UUIDv7 layout and are correlation identifiers, not security tokens.
 - `Forge_GetApiVersion` failures populate the same thread-local context.
 - C11 tests cover the public function calls and buffer contract; C++ tests cover UUID layout, stable repeated IDs and cross-thread isolation. Windows CI run #431 passed these tests.
+
+
+### 9.1 Initial Native Core transaction contract
+
+The first implementation provides `ICommand`, `ITransactionJournal` and `TransactionManager`. Journal records carry per-transaction sequence numbers, transaction/command UUIDs, command type and schema version, event state, diagnostic UUID, typed error code, serialized command payload and prepared rollback data. The manager flushes every phase before proceeding. A journal append that succeeds but whose flush fails consumes its sequence number so later recovery records never reuse it.
+
+Execution phases are Started → CommandPrepared* → TransactionPrepared → CommandApplied* → Committed. Any prepare, apply or journal durability failure triggers reverse-order rollback of every successfully prepared command, including commands not yet applied. Command implementations must make failed prepare self-cleaning and failed execute failure-atomic. Rollback must be safe after prepare whether or not execute ran. Rollback failures are not hidden: the journal records TransactionRollbackFailed and the manager returns InternalError.
+
+The initial journal is an injected storage interface. Durable file-backed storage, checksum/framing, torn-tail handling, startup recovery execution and command factory registration are separate follow-up work; the current Core layer does not claim crash recovery is complete.
