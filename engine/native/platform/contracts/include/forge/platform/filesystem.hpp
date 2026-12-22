@@ -23,18 +23,19 @@ struct FileEntry {
     std::uint64_t size_bytes{0};
 };
 
-/// Defines filesystem operations scoped to one explicitly authorized project root.
+/// Defines bounded filesystem operations scoped to one explicitly authorized project root.
+/// Implementations must resolve relative to the root capability and reject symlink/reparse escapes at open time.
 class IFileSystem {
 public:
     /// Destroys the filesystem interface without imposing implementation ownership.
     virtual ~IFileSystem() = default;
 
-    /// Reads a file only when its size is at or below max_bytes; implementations must reject larger files.
+    /// Reads a regular file without following symlinks/reparse points and rejects sizes above max_bytes.
     [[nodiscard]] virtual PlatformResult<std::vector<std::uint8_t>> read_file(
         const ProjectPath& path,
         std::uint64_t max_bytes) const = 0;
 
-    /// Replaces a file using a same-directory temporary file and atomic replacement where supported.
+    /// Replaces a file through a same-directory temporary file and atomic replacement where supported.
     [[nodiscard]] virtual PlatformResult<void> write_file_atomic(
         const ProjectPath& path,
         std::span<const std::uint8_t> bytes) = 0;
@@ -53,7 +54,7 @@ public:
     /// Removes one regular file without following a symbolic link or reparse point.
     [[nodiscard]] virtual PlatformResult<void> remove_file(const ProjectPath& path) = 0;
 
-    /// Enumerates at most max_entries direct children and reports ResourceExhausted on overflow.
+    /// Enumerates at most max_entries direct children without recursively following links; reports overflow.
     [[nodiscard]] virtual PlatformResult<std::vector<FileEntry>> enumerate_directory(
         const ProjectPath& path,
         std::size_t max_entries) const = 0;
