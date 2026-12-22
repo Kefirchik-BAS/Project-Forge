@@ -5,6 +5,7 @@
 #include <forge/ecs/world.hpp>
 
 #include <iostream>
+#include <stdexcept>
 
 namespace {
 
@@ -330,6 +331,70 @@ void test_archetype(TestContext& context) {
                    "Duplicate component IDs are rejected in archetype signatures.");
 }
 
+
+/// Verifies entity indexing, swap-remove location repair and failure-atomic archetype migration.
+void test_archetype_storage(TestContext& context) {
+    forge::ecs::ComponentRegistry registry;
+    const auto position = registry.register_component<Position>({5001}, 1);
+    const auto velocity = registry.register_component<Velocity>({5002}, 1);
+    const auto throwing = registry.register_component<ThrowingComponent>({5003}, 1);
+    context.expect(position && velocity && throwing,
+                   "Storage component descriptors register successfully.");
+    if (!position || !velocity || !throwing) return;
+
+    forge::ecs::ArchetypeStorage storage;
+    Position first_position{1.0F, 2.0F}, second_position{3.0F, 4.0F};
+    Velocity first_velocity{5.0F, 6.0F};
+    ThrowingComponent fragile{77};
+    const forge::ecs::Entity first{{forge::core::Uuid::generate_v7()}, 20, 1};
+    const forge::ecs::Entity second{{forge::core::Uuid::generate_v7()}, 21, 1};
+
+    const auto first_location = storage.set_components(
+        first, {position.value()}, {{position.value()->id, &first_position}});
+    const auto second_location = storage.set_components(
+        second, {position.value()}, {{position.value()->id, &second_position}});
+    context.expect(first_location && second_location && storage.size() == 2 &&
+                       storage.archetype_count() == 1,
+                   "Entities with equal signatures share one archetype.");
+    if (!first_location || !second_location) return;
+
+    const auto added = storage.set_components(
+        first, {velocity.value(), position.value()}, {{velocity.value()->id, &first_velocity}});
+    context.expect(added && storage.archetype_count() == 2,
+                   "Adding a component migrates an entity to a new canonical archetype.");
+    const auto* preserved = static_cast<const Position*>(storage.component_data(first, position.value()->id));
+    const auto* added_velocity = static_cast<const Velocity*>(storage.component_data(first, velocity.value()->id));
+    context.expect(preserved && preserved->x == 1.0F && added_velocity && added_velocity->y == 6.0F,
+                   "Migration preserves existing values and copies the newly supplied component.");
+    const auto second_after_move = storage.location(second);
+    context.expect(second_after_move &&
+                       second_after_move.value().row == forge::ecs::EntityLocation{0, 0},
+                   "Source archetype swap-remove updates the location of the compacted entity.");
+
+    ThrowingComponent::fail_copy = true;
+    const auto failed = storage.set_components(
+        first, {position.value(), throwing.value()}, {{throwing.value()->id, &fragile}});
+    ThrowingComponent::fail_copy = false;
+    context.expect(!failed && storage.contains(first) && storage.size() == 2,
+                   "A failed destination copy leaves the entity indexed in its source archetype.");
+    preserved = static_cast<const Position*>(storage.component_data(first, position.value()->id));
+    context.expect(preserved && preserved->x == 1.0F &&
+                       storage.component_data(first, velocity.value()->id) != nullptr,
+                   "Failed migration preserves all source component values.");
+
+    const auto removed_component = storage.set_components(first, {position.value()});
+    context.expect(removed_component && storage.component_data(first, velocity.value()->id) == nullptr,
+                   "Removing a component migrates the entity to the reduced signature.");
+    preserved = static_cast<const Position*>(storage.component_data(first, position.value()->id));
+    context.expect(preserved && preserved->y == 2.0F,
+                   "Component removal preserves values shared by source and destination signatures.");
+
+    context.expect(storage.erase(second).has_value() && !storage.contains(second),
+                   "Entity removal erases its row and index entry.");
+    context.expect(storage.erase(first).has_value() && storage.size() == 0,
+                   "The final entity can be removed from archetype storage.");
+}
+
 } // namespace
 
 /// Runs the isolated ECS identity, component-registration and chunk-storage test suite.
@@ -340,7 +405,8 @@ int main() {
     test_component_registry(context);
     test_component_chunk(context);
     test_component_chunk_lifetimes(context);
-    test_archetype(context);\n    test_archetype_storage(context);
+    test_archetype(context);
+    test_archetype_storage(context);
     if (context.failures() != 0) {
         std::cerr << "Project Forge ECS tests: FAIL (" << context.failures() << " failures)\n";
         return 1;
