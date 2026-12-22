@@ -453,3 +453,8 @@
 - FileTransactionJournal now enforces one active transaction per adapter and switches to inspection-only mode after a sequence gap.
 - Added tests for interleaving rejection, gap detection and recovery-plan classification.
 - Windows CI run #612 passed CTest 13/13 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `cfe8932196d37f7dc482fef61352e201555c02feabb528bc43769a46e5960bdc`.
+
+### M2 — Recovery planner ordering validation
+
+- Recovery planning now rejects out-of-order command application and rollback histories, with a positive reverse-order rollback test.
+- Windows CI run #619 passed CTest 13/13 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `f5a1985f3931e2c12c82de1c46e991b32027f2d22c98965fa18e4446983d3ac9`.
