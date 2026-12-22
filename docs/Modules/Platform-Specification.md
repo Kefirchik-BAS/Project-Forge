@@ -133,9 +133,23 @@ These are contracts and path validation only. The Host adapter must still enforc
 
 Atomic replacement writes and flushes a same-directory temporary file, then renames it to a canonical extended-length destination path derived from the pinned parent handle. Durable append flushes the file handle before returning. Directory enumeration is bounded, non-recursive and omits reparse-point entries. Windows CI integration tests cover create/read/replace/append/remove/enumerate, bounded limits, symlink escape rejection and hard-link rejection.
 
-The current Host implementation is Windows-only; other hosts return UnsupportedCapability. POSIX handle-relative implementation, async facade, file watcher and file-backed transaction journal adapter remain future work.
+The current Host filesystem implementation is Windows-only; other hosts return UnsupportedCapability. POSIX handle-relative implementation, async facade and file watcher remain future work. The file-backed transaction journal adapter is implemented in Platform.Host and is described in section 12.4; startup recovery execution remains future work.
 
 
 ### 12.3 FJNL v1 stream validation hardening
 
 The FJNL v1 decoder enforces strictly increasing sequence numbers independently for each transaction and rejects nonzero reserved bytes. Different transactions may each begin at sequence one in the same append-only journal. Sequence gaps are retained because a failed durability flush may leave uncertainty about whether an appended record reached stable storage; the recovery planner marks any transaction with a gap as inspection-required and never schedules automatic rollback from incomplete history. Duplicate or decreasing sequence values within one transaction are rejected. The codec and recovery unit suites cover independent transaction sequences, ordering, gaps and reserved-byte negative cases.
+
+
+### 12.4 File-backed transaction journal adapter
+
+Platform.Host provides `FileTransactionJournal`, an adapter from the root-scoped `IFileSystem` capability to Core's `ITransactionJournal` contract. It stores portable FJNL v1 records without exposing host paths or native handles to Core.
+
+- `append` encodes and stages bounded records in memory; `flush` sends the staged byte range through `append_file_durable`, preserving Core's separate append/flush semantics.
+- The default journal size limit is 64 MiB and can be reduced by the caller. The adapter tracks per-transaction sequence numbers and terminal states, rejects duplicate/decreasing sequences and refuses appends after a terminal marker.
+- Opening an existing journal decodes the complete byte stream and validates transaction history with the side-effect-free recovery planner. A torn tail or structurally invalid history fails closed; sequence gaps remain visible as inspection-required recovery state.
+- Any uncertain durable-append failure poisons the adapter instance. It refuses further writes or reads rather than appending behind a potentially partial record; the caller must reopen and inspect the on-disk journal.
+- The adapter serializes calls made through one instance. The caller must ensure exclusive writer ownership of a journal path; separate instances/processes are not coordinated.
+- Windows CI run #596 passed adapter tests for multiple transactions, per-transaction sequence restart, reopen/replay, size limits, duplicate sequences, partial append poisoning and integration with TransactionManager. The adapter uses Platform.Contracts only and does not depend on Windows APIs directly.
+
+This adapter supplies durable storage and validated journal reads, not automatic recovery execution. Command factories, backup resolution, recovery side effects and startup orchestration remain future work.
