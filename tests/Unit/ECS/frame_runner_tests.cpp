@@ -182,7 +182,7 @@ void test_invalid_frame_inputs(TestContext& test) {
                 "A zero fixed interval is rejected.");
 
     forge::ecs::World world;
-    const auto valid_runner = forge::ecs::WorldFrameRunner::create(scheduler);
+    auto valid_runner = forge::ecs::WorldFrameRunner::create(scheduler);
     test.expect(valid_runner.has_value(), "A valid runner can be created for lifecycle validation.");
     if (!valid_runner) return;
     auto runner = std::move(valid_runner).value();
