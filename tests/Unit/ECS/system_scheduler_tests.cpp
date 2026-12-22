@@ -43,6 +43,8 @@ void test_scheduler_barrier_and_quarantine(TestContext& test) {
     forge::ecs::SystemScheduler scheduler;
     bool observer_saw_old_state = false;
     bool later_system_ran = false;
+    bool deferred_create_queued = false;
+    forge::ecs::Entity rolled_back_entity{};
     int mover_runs = 0;
 
     forge::ecs::SystemDescriptor mover;
@@ -92,6 +94,12 @@ void test_scheduler_barrier_and_quarantine(TestContext& test) {
     failing.access = {{position.value()->id, forge::ecs::ComponentAccessMode::Write}};
     failing.may_change_structure = true;
     failing.execute = [&](forge::ecs::SystemContext& context) {
+        Position spawned{90.0F, 91.0F};
+        const auto created = context.queue_create_entity(
+            {position.value()}, {{position.value()->id, &spawned}});
+        if (!created) return forge::core::Result<void>::failure(created.error());
+        deferred_create_queued = true;
+        rolled_back_entity = created.value();
         const auto queued = context.queue_destroy_entity(entity.value());
         if (!queued) return queued;
         return forge::core::Result<void>::failure(
@@ -116,8 +124,10 @@ void test_scheduler_barrier_and_quarantine(TestContext& test) {
                 "The phase reports the first quarantined system failure.");
     test.expect(observer_saw_old_state,
                 "Structural commands from earlier systems stay invisible until the phase barrier.");
-    test.expect(later_system_ran && world.is_alive(entity.value()),
-                "An unrelated later system still runs and the failing system's destroy is rolled back.");
+    test.expect(later_system_ran && world.is_alive(entity.value()) &&
+                    deferred_create_queued && !world.is_alive(rolled_back_entity) &&
+                    world.entity_count() == 1,
+                "The failing system's destroy and deferred create are rolled back while healthy systems continue.");
     const auto committed_velocity = world.get_component<Velocity>(entity.value());
     test.expect(committed_velocity && committed_velocity.value()->x == 3.0F &&
                     committed_velocity.value()->y == 5.0F,
@@ -273,6 +283,32 @@ void test_scheduler_access_validation(TestContext& test) {
     test.expect(destroy_phase.has_value() && undeclared_destroy_rejected &&
                     !world.is_alive(destroy_target.value()),
                 "Entity destruction requires write access to every component and commits when declared.");
+
+    forge::ecs::Entity created_by_system{};
+    Position spawned_by_system{13.0F, 14.0F};
+    forge::ecs::SystemScheduler create_scheduler;
+    forge::ecs::SystemDescriptor create_from_system;
+    create_from_system.name = "CreateDeferredEntity";
+    create_from_system.phase = forge::ecs::SystemPhase::Animation;
+    create_from_system.access = {{position.value()->id, forge::ecs::ComponentAccessMode::Write}};
+    create_from_system.may_change_structure = true;
+    create_from_system.execute = [&](forge::ecs::SystemContext& context) {
+        const auto created = context.queue_create_entity(
+            {position.value()}, {{position.value()->id, &spawned_by_system}});
+        if (!created) return forge::core::Result<void>::failure(created.error());
+        created_by_system = created.value();
+        return forge::core::Result<void>::success();
+    };
+    test.expect(create_scheduler.add_system(std::move(create_from_system)).has_value(),
+                "A system with structural permission and write access can register deferred creation.");
+    const auto create_phase = create_scheduler.run_phase(
+        world, forge::ecs::SystemPhase::Animation, 0.016);
+    const auto system_spawned_position = world.get_component<Position>(created_by_system);
+    test.expect(create_phase.has_value() && world.is_alive(created_by_system) &&
+                    system_spawned_position &&
+                    system_spawned_position.value()->x == 13.0F &&
+                    system_spawned_position.value()->y == 14.0F,
+                "A successful system callback commits its deferred entity and initial component values.");
 }
 
 } // namespace
