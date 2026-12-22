@@ -1,8 +1,10 @@
 #include <forge/ecs/system.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <new>
 #include <utility>
 
@@ -27,10 +29,11 @@ namespace {
 SystemContext::SystemContext(
     World& world, const SystemPhase phase, const double delta_seconds,
     const std::uint64_t fixed_step_index, const std::vector<ComponentAccess>& access,
-    const bool may_change_structure) noexcept
+    const bool may_change_structure, CancellationToken cancellation) noexcept
     : world_(&world), phase_(phase), delta_seconds_(delta_seconds),
       fixed_step_index_(fixed_step_index), access_(&access),
-      may_change_structure_(may_change_structure) {}
+      may_change_structure_(may_change_structure),
+      cancellation_(std::move(cancellation)) {}
 
 /// Returns the identity of the World currently executing this callback.
 WorldId SystemContext::world_id() const noexcept { return world_->id(); }
@@ -41,9 +44,14 @@ SystemPhase SystemContext::phase() const noexcept { return phase_; }
 /// Returns the variable-step duration supplied by the host in seconds.
 double SystemContext::delta_seconds() const noexcept { return delta_seconds_; }
 
-/// Returns the fixed-step ordinal for FixedUpdate, or zero for other phases.
+/// Returns the fixed-step ordinal for FixedUpdate/PhysicsSync, or zero for variable phases.
 std::uint64_t SystemContext::fixed_step_index() const noexcept {
     return fixed_step_index_;
+}
+
+/// Reports whether the host has requested cooperative cancellation for this system.
+bool SystemContext::is_cancelled() const noexcept {
+    return cancellation_.is_cancelled();
 }
 
 /// Reports whether a component is declared for read or write access.
@@ -242,18 +250,53 @@ forge::core::Result<void> SystemScheduler::run_phase(
     executing_ = true;
     struct ExecutionGuard {
         bool& executing;
-        /// Restores the scheduler registration guard after every return path.
-        ~ExecutionGuard() { executing = false; }
-    } guard{executing_};
+        SystemSchedulerDiagnostics& diagnostics;
+        std::chrono::steady_clock::time_point started;
 
+        /// Restores the registration guard and records bounded phase timing on every exit.
+        ~ExecutionGuard() {
+            executing = false;
+            if (diagnostics.phases_executed != std::numeric_limits<std::uint64_t>::max()) {
+                ++diagnostics.phases_executed;
+            }
+            const double elapsed = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - started).count();
+            diagnostics.last_phase_duration_ms = elapsed;
+            if (std::isfinite(diagnostics.total_phase_duration_ms + elapsed)) {
+                diagnostics.total_phase_duration_ms += elapsed;
+            } else {
+                diagnostics.total_phase_duration_ms = std::numeric_limits<double>::max();
+            }
+        }
+    } guard{executing_, diagnostics_, std::chrono::steady_clock::now()};
+
+    const auto increment = [](std::uint64_t& counter) {
+        if (counter != std::numeric_limits<std::uint64_t>::max()) ++counter;
+    };
     bool callback_failed = false;
+    bool callback_cancelled = false;
     forge::core::Error first_failure{};
+    forge::core::Error first_cancellation{};
+
     for (Entry& entry : systems_) {
         if (!entry.enabled || entry.descriptor.phase != phase) continue;
+        if (entry.descriptor.cancellation.is_cancelled()) {
+            increment(diagnostics_.callbacks_cancelled);
+            if (!callback_cancelled) {
+                callback_cancelled = true;
+                first_cancellation = forge::core::Error{
+                    forge::core::ErrorCode::Cancelled, "ecs.system.cancelled",
+                    "System '" + entry.descriptor.name + "' was cancelled before callback execution."};
+            }
+            continue;
+        }
+
         const std::size_t checkpoint = world.pending_command_count();
         SystemContext context(world, phase, delta_seconds, fixed_step_index,
-                              entry.descriptor.access, entry.descriptor.may_change_structure);
+                              entry.descriptor.access, entry.descriptor.may_change_structure,
+                              entry.descriptor.cancellation);
         forge::core::Result<void> result = forge::core::Result<void>::success();
+        increment(diagnostics_.callbacks_executed);
         try {
             result = entry.descriptor.execute(context);
         } catch (const std::exception& exception) {
@@ -265,9 +308,30 @@ forge::core::Result<void> SystemScheduler::run_phase(
                 system_error(forge::core::ErrorCode::InternalError,
                              "System '" + entry.descriptor.name + "' threw an unknown exception."));
         }
+
+        if (result && entry.descriptor.cancellation.is_cancelled()) {
+            result = forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::Cancelled, "ecs.system.cancelled",
+                 "System '" + entry.descriptor.name + "' observed cancellation before its callback completed."});
+        }
+
         if (!result) {
             const auto rollback = world.discard_commands_from(checkpoint);
+            const bool cancelled = result.error().code == forge::core::ErrorCode::Cancelled && rollback;
+            if (cancelled) {
+                increment(diagnostics_.callbacks_cancelled);
+                if (!callback_cancelled) {
+                    callback_cancelled = true;
+                    first_cancellation = forge::core::Error{
+                        forge::core::ErrorCode::Cancelled, "ecs.system.cancelled",
+                        "System '" + entry.descriptor.name + "' cancelled its callback and rolled back its commands."};
+                }
+                continue;
+            }
+
             entry.enabled = false;
+            increment(diagnostics_.callbacks_failed);
+            increment(diagnostics_.systems_quarantined);
             if (!callback_failed) {
                 callback_failed = true;
                 first_failure = forge::core::Error{
@@ -279,9 +343,22 @@ forge::core::Result<void> SystemScheduler::run_phase(
         }
     }
 
+    const std::size_t commands_to_commit = world.pending_command_count();
     const auto committed = world.commit_commands();
     if (!committed) return committed;
-    if (callback_failed) return forge::core::Result<void>::failure(std::move(first_failure));
+    const std::uint64_t committed_count = static_cast<std::uint64_t>(commands_to_commit);
+    if (committed_count > std::numeric_limits<std::uint64_t>::max() -
+                              diagnostics_.commands_committed) {
+        diagnostics_.commands_committed = std::numeric_limits<std::uint64_t>::max();
+    } else {
+        diagnostics_.commands_committed += committed_count;
+    }
+    if (callback_failed) {
+        return forge::core::Result<void>::failure(std::move(first_failure));
+    }
+    if (callback_cancelled) {
+        return forge::core::Result<void>::failure(std::move(first_cancellation));
+    }
     return forge::core::Result<void>::success();
 }
 
@@ -316,5 +393,15 @@ bool SystemScheduler::is_enabled(const std::string& name) const noexcept {
 
 /// Returns the number of registered systems, including quarantined systems.
 std::size_t SystemScheduler::system_count() const noexcept { return systems_.size(); }
+
+/// Returns a snapshot of bounded execution counters and phase timing.
+SystemSchedulerDiagnostics SystemScheduler::diagnostics() const noexcept {
+    return diagnostics_;
+}
+
+/// Resets accumulated diagnostics when no phase is executing.
+void SystemScheduler::reset_diagnostics() noexcept {
+    if (!executing_) diagnostics_ = {};
+}
 
 } // namespace forge::ecs
