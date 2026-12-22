@@ -1,14 +1,17 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace forge::platform {
 
 /// Identifies why a caller-supplied project-relative virtual path was rejected.
 enum class PathErrorCode {
+    None,
     Empty,
     TooLong,
     InvalidUtf8,
@@ -20,10 +23,12 @@ enum class PathErrorCode {
 };
 
 /// Represents a normalized, validated path relative to one explicitly authorized project root.
+struct PathParseResult;
+
 class ProjectPath {
 public:
     /// Parses and normalizes a caller path without consulting the host filesystem.
-    [[nodiscard]] static struct PathParseResult parse(std::string_view input);
+    [[nodiscard]] static PathParseResult parse(std::string_view input);
 
     /// Returns the canonical slash-separated project-relative path.
     [[nodiscard]] const std::string& value() const noexcept {
@@ -43,7 +48,7 @@ private:
 /// Carries either a validated ProjectPath or a stable path-validation failure.
 struct PathParseResult {
     std::optional<ProjectPath> path;
-    PathErrorCode error_code{PathErrorCode::InvalidCharacter};
+    PathErrorCode error_code{PathErrorCode::None};
     std::string message;
 
     /// Reports whether parsing produced a validated project-relative path.
@@ -109,20 +114,35 @@ namespace detail {
 
 /// Returns whether a path segment names a reserved Windows device, including extension forms.
 [[nodiscard]] inline bool is_reserved_device_name(const std::string_view segment) noexcept {
-    const std::size_t dot = segment.find('.');
-    std::string base(segment.substr(0, dot));
-    for (char& character : base) {
-        if (character >= 'a' && character <= 'z') {
-            character = static_cast<char>(character - 'a' + 'A');
+    const std::string_view base = segment.substr(0, segment.find('.'));
+    const auto equals_ascii_case_insensitive = [base](const std::string_view expected) noexcept {
+        if (base.size() != expected.size()) {
+            return false;
         }
-    }
+        for (std::size_t index = 0; index < base.size(); ++index) {
+            char character = base[index];
+            if (character >= 'a' && character <= 'z') {
+                character = static_cast<char>(character - 'a' + 'A');
+            }
+            if (character != expected[index]) {
+                return false;
+            }
+        }
+        return true;
+    };
 
-    if (base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" ||
-        base == "CONIN$" || base == "CONOUT$") {
+    if (equals_ascii_case_insensitive("CON") || equals_ascii_case_insensitive("PRN") ||
+        equals_ascii_case_insensitive("AUX") || equals_ascii_case_insensitive("NUL") ||
+        equals_ascii_case_insensitive("CONIN$") || equals_ascii_case_insensitive("CONOUT$")) {
         return true;
     }
     if (base.size() == 4 &&
-        (base.rfind("COM", 0) == 0 || base.rfind("LPT", 0) == 0) &&
+        ((base[0] == 'C' || base[0] == 'c') &&
+         (base[1] == 'O' || base[1] == 'o') &&
+         (base[2] == 'M' || base[2] == 'm') ||
+         (base[0] == 'L' || base[0] == 'l') &&
+         (base[1] == 'P' || base[1] == 'p') &&
+         (base[2] == 'T' || base[2] == 't')) &&
         base[3] >= '1' && base[3] <= '9') {
         return true;
     }
@@ -165,7 +185,7 @@ inline PathParseResult ProjectPath::parse(const std::string_view input) {
 
     const auto finish_segment = [&]() -> PathParseResult {
         if (segment.empty()) {
-            return PathParseResult{std::nullopt, PathErrorCode::InvalidCharacter, {}};
+            return PathParseResult{std::nullopt, PathErrorCode::None, {}};
         }
         if (segment == "." || segment == "..") {
             return detail::path_failure(PathErrorCode::Traversal, "Dot and parent path segments are not permitted.");
@@ -220,7 +240,7 @@ inline PathParseResult ProjectPath::parse(const std::string_view input) {
     }
 
     return PathParseResult{std::optional<ProjectPath>(ProjectPath(std::move(normalized))),
-                           PathErrorCode::InvalidCharacter,
+                           PathErrorCode::None,
                            {}};
 }
 
