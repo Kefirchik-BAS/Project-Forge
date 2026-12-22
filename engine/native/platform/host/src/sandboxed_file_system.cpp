@@ -213,7 +213,7 @@ private:
             map_win_error(GetLastError(), "Pinned directory path query failed."));
     }
 
-    std::wstring output(static_cast<std::size_t>(required), L'\\0');
+    std::wstring output(static_cast<std::size_t>(required), L'\0');
     const DWORD written = GetFinalPathNameByHandleW(
         handle, output.data(), required, flags);
     if (written == 0 || written >= required) {
