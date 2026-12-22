@@ -106,10 +106,23 @@ public:
         return forge::core::Result<void>::success();
     }
 
+    /// Serializes the command delta as its compact versioned payload.
+    [[nodiscard]] forge::core::Result<std::vector<std::uint8_t>> serialize_payload() const override {
+        return forge::core::Result<std::vector<std::uint8_t>>::success(
+            {static_cast<std::uint8_t>(delta_)});
+    }
+
     /// Marks the command as prepared without mutating the shared counter.
     [[nodiscard]] forge::core::Result<void> prepare() override {
+        prior_state_ = state_;
         prepared_ = true;
         return forge::core::Result<void>::success();
+    }
+
+    /// Serializes the pre-transaction counter value as rollback metadata.
+    [[nodiscard]] forge::core::Result<std::vector<std::uint8_t>> serialize_rollback_data() const override {
+        return forge::core::Result<std::vector<std::uint8_t>>::success(
+            {static_cast<std::uint8_t>(prior_state_)});
     }
 
     /// Applies the delta or returns an injected failure without partial mutation.
@@ -141,6 +154,7 @@ private:
     bool fail_execute_{false};
     bool prepared_{false};
     bool applied_{false};
+    int prior_state_{0};
 };
 
 /// Verifies successful command execution and a terminal committed journal record.
@@ -163,6 +177,9 @@ void test_success(TestContext& context) {
     if (records && !records.value().empty()) {
         context.expect(records.value().back().event == forge::core::JournalEvent::TransactionCommitted,
                        "The successful journal ends with TransactionCommitted.");
+        context.expect(records.value()[1].command_payload == std::vector<std::uint8_t>{2} &&
+                           records.value()[1].rollback_data == std::vector<std::uint8_t>{0},
+                       "Prepared journal entries retain versioned command and rollback payload bytes.");
         for (std::size_t index = 0; index < records.value().size(); ++index) {
             context.expect(records.value()[index].sequence == index + 1,
                            "Journal sequence numbers increase without gaps on success.");
