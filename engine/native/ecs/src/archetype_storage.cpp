@@ -286,6 +286,65 @@ forge::core::Result<std::unique_ptr<ArchetypeStorage>> ArchetypeStorage::clone()
     return forge::core::Result<std::unique_ptr<ArchetypeStorage>>::success(std::move(copy));
 }
 
+/// Selects entities from matching archetypes without exposing internal chunk coordinates.
+forge::core::Result<std::vector<Entity>> ArchetypeStorage::query(
+    const std::vector<ComponentTypeId>& required,
+    const std::vector<ComponentTypeId>& excluded,
+    const std::size_t max_results,
+    const std::size_t max_scanned) const {
+    if (required.empty() || max_results == 0 || size_ > max_scanned) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            storage_error(forge::core::ErrorCode::ResourceExhausted,
+                          "The archetype query is empty or exceeds its scan/result bounds."));
+    }
+
+    std::vector<Entity> matches;
+    try {
+        matches.reserve(std::min(size_, max_results));
+        for (const auto& archetype : archetypes_) {
+            const auto& signature = archetype->signature();
+            const bool has_required = std::all_of(
+                required.begin(), required.end(),
+                [&signature](const ComponentTypeId id) {
+                    return std::binary_search(
+                        signature.begin(), signature.end(), id,
+                        [](const ComponentTypeId left, const ComponentTypeId right) {
+                            return left.value < right.value;
+                        });
+                });
+            if (!has_required) continue;
+
+            const bool has_excluded = std::any_of(
+                excluded.begin(), excluded.end(),
+                [&signature](const ComponentTypeId id) {
+                    return std::binary_search(
+                        signature.begin(), signature.end(), id,
+                        [](const ComponentTypeId left, const ComponentTypeId right) {
+                            return left.value < right.value;
+                        });
+                });
+            if (has_excluded) continue;
+
+            for (std::size_t chunk_index = 0;
+                 chunk_index < archetype->chunk_count(); ++chunk_index) {
+                for (std::size_t row = 0; row < archetype->chunk_size(chunk_index); ++row) {
+                    if (matches.size() >= max_results) {
+                        return forge::core::Result<std::vector<Entity>>::failure(
+                            storage_error(forge::core::ErrorCode::ResourceExhausted,
+                                          "The archetype query exceeded its maximum result count."));
+                    }
+                    matches.push_back(archetype->entity_at({chunk_index, row}));
+                }
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            storage_error(forge::core::ErrorCode::OutOfMemory,
+                          "Allocating the archetype query snapshot exhausted memory."));
+    }
+    return forge::core::Result<std::vector<Entity>>::success(std::move(matches));
+}
+
 /// Swaps complete storage snapshots without throwing.
 void ArchetypeStorage::swap(ArchetypeStorage& other) noexcept {
     archetypes_.swap(other.archetypes_);
