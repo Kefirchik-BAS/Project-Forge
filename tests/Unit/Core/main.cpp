@@ -571,7 +571,9 @@ void test_frame_allocator(TestContext& context) {
                    before_begin.error().code == forge::core::ErrorCode::InvalidState,
                    "FrameAllocator rejects allocation before the first frame begins.");
 
-    context.expect(frames.end_frame().error().code == forge::core::ErrorCode::InvalidState,
+    const auto end_without_begin = frames.end_frame();
+    context.expect(!end_without_begin.has_value() &&
+                   end_without_begin.error().code == forge::core::ErrorCode::InvalidState,
                    "FrameAllocator rejects ending a frame that was never opened.");
     context.expect(frames.begin_frame().has_value(),
                    "FrameAllocator opens its first frame.");
@@ -587,7 +589,9 @@ void test_frame_allocator(TestContext& context) {
     const auto first_used = frames.used();
     context.expect(first_used >= 37, "FrameAllocator reports cursor usage including alignment padding.");
 
-    context.expect(!frames.begin_frame().has_value(),
+    const auto nested_begin = frames.begin_frame();
+    context.expect(!nested_begin.has_value() &&
+                   nested_begin.error().code == forge::core::ErrorCode::InvalidState,
                    "FrameAllocator rejects nested begin_frame calls.");
     context.expect(frames.end_frame().has_value(),
                    "FrameAllocator closes the active frame.");
@@ -626,7 +630,9 @@ void test_frame_allocator(TestContext& context) {
 
     context.expect(frames.end_frame().has_value(),
                    "FrameAllocator closes the second frame.");
-    context.expect(!frames.end_frame().has_value(),
+    const auto repeated_end = frames.end_frame();
+    context.expect(!repeated_end.has_value() &&
+                   repeated_end.error().code == forge::core::ErrorCode::InvalidState,
                    "FrameAllocator rejects a second end_frame without a matching begin_frame.");
 }
 
