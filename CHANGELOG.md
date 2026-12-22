@@ -441,3 +441,9 @@
 - Uncertain durable append failures poison the adapter; torn tails, invalid histories, duplicate/decreasing sequences and writes after terminal markers fail closed.
 - Added adapter tests for multiple transactions, per-transaction sequence spaces, reopen/replay, size limits, partial-write failures and a real TransactionManager commit.
 - Windows CI run #596 passed CTest 13/13 and the full schema, semantic, managed-build, manifest and artifact pipeline. Artifact SHA-256: `17b04fd8aa62ad13acc5ff3fb9111753c4842b446c746d1d3cb8dc086fa3c70e`.
+
+### M2 — Journal recovery write gate
+
+- FileTransactionJournal now blocks writes when an opened journal contains unresolved rollback or inspection-required history, while preserving read access for recovery planning.
+- A transaction rollback-failed marker also blocks subsequent writes in the current adapter instance.
+- Windows CI run #604 passed CTest 13/13 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `16775537762c72cd58a40a1179e5a2856452b6e1fcfa37666bc77948ed767f0a`.
