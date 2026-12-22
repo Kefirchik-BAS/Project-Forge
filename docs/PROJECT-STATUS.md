@@ -1,4 +1,643 @@
+# Project Forge — Project Status
 
+**Версия статуса:** 1.0  
+**Последнее обновление:** 22 декабря 2026  
+**Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
+**Текущая фаза:** M2 — Native Core, Platform and EngineHost bootstrap  
+**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M2 Native Core/Platform and initial EngineHost bootstrap are implemented on branch implementation/m2-core-platform. Windows 2022 and Ubuntu 24.04 CI run #704 passed CTest 16/16 on each platform, all schema/semantic validation and the managed .NET 10 smoke test. Local Windows 11 clean-build validation remains an owner-machine gate.
+
+## 1. Краткое состояние
+
+| Область | Статус | Что это означает |
+|---|---|---|
+| Product vision and scope | Baseline | Основные продуктовые требования записаны в TDD |
+| Core architecture | M2 foundation | Native Core foundations, transaction journal/recovery and EngineHost startup contracts are implemented and CI-verified; full game subsystems remain future work |
+| Module system | Partial implementation | Static in-process ModuleManager validates semantic-version dependencies, starts topologically and shuts down in reverse order; dynamic registry loading, IPC and child-process supervision remain pending |
+| Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
+| Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
+| Native ABI / IPC | Draft ABI 1.0 + implemented subset | C11 header and C++ layout tests pass on Windows/Linux. Six functions are implemented: version, thread diagnostics and Engine session lifecycle. Shared forge_abi DLL/.so and .NET 10 source-generated P/Invoke lifecycle smoke pass on both platforms; world/scene/entity/component/render/async exports remain declarations only; IPC remains contract-only |
+| Security | Windows/Linux sandbox verified | Windows handle-relative and Linux descriptor-relative root-scoped filesystem adapters reject symlink escapes and hard-link aliases; macOS/BSD enforcement and plugin/process isolation remain pending |
+| Build/dependencies | Dual-platform CI verified | Windows 2022 and Ubuntu 24.04 CI #704 pass native CTest 16/16, schema/semantic validation and managed .NET 10 smoke; Windows manifest/hash checks pass. Owner Windows 11 clean-build check remains pending |
+| UX | Draft | Режимы и рабочие процессы описаны |
+| Testing strategy | Windows + Linux CI | Run #704 passed 16/16 CTest targets on each platform, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests and managed smoke; build manifest and artifact SHA-256 verified on Windows |
+| Code implementation | M2 Core/Platform/EngineHost slice | Core includes Error/Result, UUIDv7, logger, lifecycle, EventBus, JobSystem, allocators, FixedStepScheduler, transactions, FJNL codec, recovery planner/registry/executor. Platform includes Windows/Linux sandbox filesystem and durable file journal. EngineHost performs startup recovery and dependency-aware static module lifecycle. ECS, renderer, physics, audio, input, Editor and gameplay are not implemented |
+| Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
+
+## 2. Завершено в документационной фазе
+
+- [x] TDD 1.2 подготовлен как общий архитектурный baseline.
+- [x] Architecture, Native Core, Managed Runtime, Renderer, Physics, ECS specifications созданы.
+- [x] Scene/Data Formats, Asset Pipeline, Visual Logic specifications созданы.
+- [x] Plugin SDK, AI Agent Protocol, Project Intelligence specifications созданы.
+- [x] UX, Testing, Security, Build specifications созданы.
+- [x] Audio, Input, In-Game UI specifications добавлены.
+- [x] Native ABI и IPC protocol specifications добавлены.
+- [x] Coordinate system and units document добавлен.
+- [x] JSON Schema для project, scene, prefab, graph, IPC envelope/error/common payloads/command arguments/command results и module registry добавлены.
+- [x] Dependency inventory и supply-chain review policy добавлены.
+- [x] Migration Test Matrix Draft 0.1 добавлена: определены 17 сценариев, fixture evidence и release gates; конкретные legacy migrations и executable tests не заявляются.
+- [x] Semantic Validation Catalog defines 10 rule IDs; maintained schema/semantic/dependency validator is implemented at tools/validation/validate_schemas.py and runs in CI. Engine Host/runtime integration remains pending.
+- [x] Owner Decisions Register создан.
+- [x] Cross-document audit report создан и дополнен.
+- [x] Главный README связан с TDD, аудитом и owner decisions.
+- [x] Добавлен CHANGELOG с историей документационных изменений и фактическими проверками.
+
+**Важно:** «создано» означает, что документ находится в репозитории. Это не означает, что все его положения прошли технический эксперимент или окончательное утверждение.
+
+## 3. Текущая работа
+
+**Текущий workstream: M2 — Native Core, Platform and EngineHost bootstrap.**
+
+TDD 1.2 approval (OD-009) and implementation authorization (OD-010) were received on 21 December 2026. The current M2 slice is CI-verified on Windows 2022 and Ubuntu 24.04. Completed: Core runtime foundations, bounded job/allocator systems, transaction manager, FJNL codec, recovery planner and executor; Windows/Linux sandbox filesystem; durable file-backed transaction journal; EngineHost startup recovery and static ModuleManager; initial Native ABI session lifecycle. Both platforms passed CTest 16/16 in CI #704, with schema/semantic validation and managed smoke. The local Windows 11 clean-build check remains an owner-machine gate.
+
+**Next engineering priorities:** implement dynamic module registry ingestion and the process/IPC lifecycle. The shared native ABI library and source-generated .NET 10 P/Invoke bootstrap are now implemented and CI-verified. macOS/BSD filesystem hosts, async filesystem facade and file watcher remain pending. The project is not yet a playable engine: ECS, renderer, physics, audio, input, Editor and gameplay systems are still future work.
+
+- [x] Определить различия Subsystem / Module / Assembly / Plugin.
+- [x] Создать реестр модулей и матрицу контрактов.
+- [x] Добавить отдельные Platform, Resource Management, Animation и Serialization specifications.
+- [x] Добавить явные lifecycle/ownership/performance/error/test addenda для модулей.
+- [x] Опубликовать machine-readable registry 22 модулей и JSON Schema.
+- [x] Выполнить одноразовую статическую проверку: уникальность ID, разрешение внутренних dependencies, корректность execution modes, отсутствие cross-boundary in-process edges и cycles.
+- [x] Проверить существование всех 21 уникального specification path из module registry.
+- [x] Найти и устранить две потенциальные dependency cycles в архитектурных документах.
+- [x] Определить направление зависимостей и запрет циклов.
+- [x] Описать module lifecycle, ownership, failure isolation и versioning.
+- [x] Установить обязательное документирование каждой функции.
+- [x] Установить Definition of Done и требования к work log.
+- [x] Проверить наличие явных контрактов purpose, dependencies, ownership, lifecycle, errors, performance, tests and acceptance в module specifications; cross-cutting UX/Security documents проверяются по их собственным критериям.
+- [x] Исправить дублирующую ссылку в docs index и распределение JSON Schema по фактическим каталогам.
+- [x] Удалить повторно вставленные идентичные contract sections в Serialization, Animation, Input и Visual Logic.
+- [x] Выполнить повторный duplicate-heading/paragraph scan по 30 основным спецификациям и индексам: повторных заголовков и длинных повторяющихся параграфов не обнаружено.
+- [x] Добавить в TDD явный approval gate: согласование документации плюс отдельное разрешение на реализацию.
+- [x] Добавить Platform.Host IProcessService в Build Worker dependency graph и описать ограниченный запуск toolchain binaries.
+- [x] Согласовать Native ABI buffer token, buffer pointer lifetime, diagnostics-after-shutdown semantics и canonical function names между ABI, Native Core и TDD.
+- [x] Добавить AI Tool Catalog и отдельный Execute tier для build/test, разграничив Apply, Execute and Destructive/System.
+- [x] Уточнить Managed Game SDK proposal: persistent EntityId vs runtime handle, typed query lifetime, component access semantics and animation service/controller separation.
+- [x] Зафиксировать решение владельца: Entity/Behaviour — основной C# API; advanced ECS — профессиональный уровень поверх той же ECS.
+- [x] Обновить Managed Game SDK до Draft 0.2: добавить утверждённое направление, advanced system API proposal, уточнения query lifetime, deferred structural changes и lifecycle callback order.
+- [x] Назначить Editor-side Build Supervisor единственным issuer для ProcessGrantId; worker/AI/model не могут выпускать или расширять grants.
+- [x] Уточнить Native ABI UUID representation, component input byte length, SaveScene path restrictions and world update/step semantics.
+- [x] Согласовать process topology и IPC/security boundaries для Asset Worker, AI Worker/Tool Broker и runtime Plugin Host.
+- [x] Создать логическую Module API Contract Matrix для всех 22 модулей с публичными поверхностями, операциями и ownership; exact signatures остаются открытыми.
+- [x] Создать отдельную Scene Module Specification; Scene Data Formats больше не используются как единственный паспорт Scene module.
+- [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
+- [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
+- [x] Создать machine-readable schema fixture set: 163 structural/semantic cases, including 62 IPC command-result fixtures, 2 accepted-operation metadata fixtures and 9 additional semantic/dependency fixtures.
+- [x] Статически и authoritative Draft 2020-12 проверить все 12 JSON Schema files: 12 unique `$id`, 102 resolvable offline `$ref` and all fixture schema paths.
+- [x] Выполнить authoritative Draft 2020-12 validation: 12/12 schemas pass metaschema checks; 102/102 refs resolve; 97 positive fixtures accepted, 54 negative fixtures rejected and 12 semantic fixtures accepted at schema layer; all 163 schema-stage expectations match. Maintained semantic validation rejects all twelve semantic-negative fixtures; Windows CI run #165 passed.
+- [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
+- [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
+- [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
+- [x] Развести Build Worker и Asset Worker по явным process_role, поскольку одинаковый `worker_process` не определял, что это разные процессы.
+- [x] Обновить Module System, Registry and API Contract Matrix: `in_process` допустим только для reusable library или одинакового process_role; между разными process_role обязателен IPC.
+- [x] Проверить и согласовать Build Worker → Platform.Host dependency и process execution contract в TDD, Architecture, Module Registry, Platform, Build и Security.
+- [x] Согласовать основной C# SDK direction в Managed Game SDK, Managed Runtime, TDD, docs index, Changelog и Owner Decisions Register.
+- [x] Синхронизировать точный Behaviour callback order между Managed Game SDK и Managed Runtime.
+- [x] Зафиксировать устранение DOC-03 finding AUD-044: primary SDK direction, advanced ECS system lifecycle/access declarations and Behaviour teardown semantics aligned across documents.
+- [x] Согласовать IPC Protocol schema inventory с фактически опубликованными common payload и command argument schemas; убрать устаревшее утверждение, что common message payload schemas ещё предстоит создать.
+- [x] Согласовать Native ABI overview с точными сигнатурами Function Catalog: diagnostic UUID, update result, async scene operations, nullable entity UUID и component buffer sizing.
+- [x] Повторно проверить все 12 schema files: 12 unique $id and 102 resolvable offline $ref; fixture manifest contains 163 unique IDs, all schema paths and schema_ref fragments resolve.
+- [x] Сверить Module API Contract Matrix с машинно-читаемым registry: все 22 module IDs совпадают, отсутствуют пропуски/лишние строки.
+- [x] Сверить Native ABI Function Catalog с ABI overview: все 24 экспортируемые функции перечислены в обоих документах.
+- [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
+- [x] Завершить финальный sweep согласованности терминов, API names, ошибок, versioning и lifecycle между документами; актуальные статусы синхронизированы, исторические snapshots сохранены (AUD-066/AUD-068/AUD-073/AUD-075).
+- [x] Подключить постоянные module-registry и third-party dependency manifest validators, включая dependency-cycle checks, к Windows CI.
+- [x] Запустить все 163 fixtures: 97 schema-pass, 54 schema-fail and 12 semantic-negative; 12/12 schemas, 102/102 refs, format assertions and all named semantic rejections pass in Windows CI run #165.
+- [x] Заменить временный semantic smoke-check поддерживаемым validator: все 12 semantic-negative fixtures отклоняются ожидаемыми rule IDs; текущий module registry и third-party manifest проходят семантические проверки в CI.
+- [x] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами (раздел 4.1).
+- [x] Подготовить единый пакет TDD 1.2 для owner review: docs/TDD/TDD-1.2-Approval-Package.md.
+
+## 4. Следующие workstreams
+
+| ID | Работа | Приоритет | Условие начала |
+|---|---|---:|---|
+| DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 24/24 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
+| DOC-04 | Semantic validator and migration test coverage | P0 | Maintained offline schema/semantic/dependency validator and Windows CI integration are complete (run #165). Migration compatibility, upgrade/recovery and unknown-field-preservation execution tests remain release gates for the data-format milestones. |
+| DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
+| M1 | Build and validation infrastructure | CI verified / owner check pending | Windows CI run #165 passed native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixtures, ten validator tests and both build-manifest/artifact integrity checks. A clean local Windows 11 build remains an owner-machine gate; release signing is deferred. |
+| OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
+| OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
+| SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | После M1; до production Engine Host integration |
+| SPIKE-02 | Avalonia viewport embedding proof | P1 | До milestone первого Editor viewport |
+| SPIKE-03 | bgfx/shader toolchain clean build | P1 | До milestone Renderer integration |
+| SPIKE-04 | Box2D/Jolt adapter scheduling proof | P1 | До physics backend integration milestones |
+| M1-OWNER | Local Windows 11 clean build | P0 | Run the documented doctor/build commands on the owner's Windows 11 machine before declaring M1 fully closed. |
+| M2 | Native Core and Platform foundation | P0 | In progress; first slice passed Windows CI run #210. |
+| IMPL-01 | Build infrastructure and CI | P0 | Authorized; M1 CI verified and M2 implementation underway |
+
+
+## 4.1. Consolidated blocker summary
+
+| Priority | Blocker | Current state / release condition |
+|---|---|---|
+| P0 | DOC-04 semantic and migration validation | Maintained schema, semantic and dependency validators run in Windows CI. Ten semantic rule IDs are implemented and covered by 12 negative fixtures and ten unit tests. Executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release; the migration matrix defines 17 scenario classes without inventing legacy versions. |
+| P0 | DOC-05 exact API contract freeze | Logical public surfaces are documented; exact per-module signatures, generated headers and contract tests are frozen/validated after implementation authorization and before stable packages. |
+| P0 | DOC-06 owner approval | Closed: TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both explicitly received on 21 December 2026. |
+| P1 | Platform/technology proof points | hostfxr lifecycle, Avalonia viewport embedding, bgfx/shader toolchain, Box2D/Jolt scheduling and OS-level plugin/process sandbox enforcement are validated only after authorization and before dependent production milestones. |
+| Owner | OD-001 source license | Owner decision required before first public release or external contribution. Until then, no license is inferred or added. |
+| Owner | OD-002 product/revenue model | Owner decision required before public product/commercial announcement. Current local-first AI suggestion remains a proposal, not an approved business model. |
+
+
+## 5. Технические вопросы, требующие прототипа
+
+Это ещё не проверенные интеграционные вопросы. Они запланированы как ограниченные proof-of-concept задачи в соответствующих milestones; текущая реализация M1 не предполагает, что эти backend уже интегрированы:
+
+- .NET hostfxr lifecycle, native/managed ownership, callback lifetime.
+- Native viewport embedding inside Avalonia editor.
+- bgfx initialization, shader compiler compatibility and packaging.
+- Box2D and Jolt integration with Forge Job System.
+- Platform sandbox requirements matrix is documented; actual OS enforcement and per-platform security tests remain unverified.
+- Hot Reload and safe unloading of game assemblies.
+- Desktop-to-web runtime portability.
+
+Для каждого proof-of-concept будут отдельная цель, минимальный scope, тестовый сценарий, критерий успеха и решение продолжать/изменить архитектуру.
+
+## 6. Продуктовые решения владельца
+
+Открытые решения, не блокирующие внутреннюю реализацию M1, но обязательные до публичного релиза/коммерческого объявления:
+- OD-001: лицензия исходного кода — требуется до первого публичного релиза или внешнего вклада.
+- OD-002: коммерческая модель — требуется до публичного объявления продукта или коммерческих условий.
+
+Принятые и отложенные решения:
+- OD-008: Entity/Behaviour утверждён как основной C# Game SDK API, advanced ECS — профессиональный уровень. Технические сигнатуры остаются Draft до API freeze перед первым стабильным SDK.
+- OD-003–OD-007 зафиксированы как текущие baseline/recommendations; пересмотр — в указанные в Owner Decisions Register продуктовые этапы.
+
+## 7. Правила обновления этого файла
+
+- Обновлять при завершении/начале каждого workstream.
+- Не ставить Done без commit и проверяемого результата.
+- Для тестов указывать Passed / Failed / Not Run, а не общую фразу «проверено».
+- Отдельно указывать, если результат основан только на чтении документации.
+- Не удалять старые записи из Work Log; исправления добавлять новой записью.
+- Перед передачей работы пользователю указывать готовое, текущее, следующее и блокеры.
+
+## 8. Work Log
+
+### 2026-12-21 — DOC-03 (continued: final static registry checks)
+- Обновлён общий schema inventory после добавления command-argument contracts: 10 Draft 2020-12 schema files, 10 unique `$id`, 100 resolvable local/relative `$ref`; 152 fixture IDs (147 structural, 5 semantic). The 62 IPC result and 2 accepted-response fixtures received additional lightweight structural smoke-checks in this iteration; authoritative validation of all fixtures remains pending.
+- Добавлены `ipc-command-arguments.schema.json` и `ipc-command-results.schema.json`, каждый содержит 31 command-specific definition. Fixture manifest now contains 152 cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail.
+- Повторный lightweight subset/semantic smoke-check: все 83 structural expectations и 5 semantic rules совпали, 0 mismatches; authoritative Draft 2020-12 engine validation всё ещё pending.
+- В `ipc-envelope.schema.json` добавлен canonical `message_type` pattern; добавлен negative fixture `ipc-envelope.invalid.message-type`. Итоговый набор: 52 cases (32 pass, 15 structural fail, 5 semantic fail); lightweight checks совпали со всеми 52 ожиданиями без mismatch.
+- IPC Message Catalog дополнен command registration matrix для 31 command: owner, policy tier/capability, idempotency, timeout and confirmation default. Открытыми остаются command-specific arguments/results schemas, production quotas and platform security tests.
+- Полный текущий `module-registry.json` (22 modules) прошёл lightweight schema-subset validation по `module-registry.schema.json`: 0 mismatches; это дополняет graph/process-role checks, но не заменяет официальный Draft 2020-12 validator.
+- Добавлен `ipc-message-payloads.schema.json` с 19 общими `$defs` для handshake, request/response, events, operations and transfers; fixture manifest расширен до 51 cases (32 positive, 14 structural-negative, 5 semantic-negative).
+- Lightweight subset smoke-check прогнал 83 structural fixtures (63 pass/20 fail) and 5 semantic fixtures all matched expected outcomes, 0 mismatches. This is not an official Draft 2020-12 engine; authoritative validator remains open.
+- Обновлена schema inventory: 8 Draft 2020-12 schemas, 8 unique `$id`, 14 local/relative `$ref` targets.
+- Fixture manifest расширен до 20 уникальных cases: добавлен positive case для `unsupported_message`; распределение теперь 8 schema-pass, 7 schema-fail, 5 semantic-fail. Выполнение Draft 2020-12 validator по-прежнему Not Run.
+- Создан IPC Message Catalog Draft 0.1.0: canonical session/request/response/operation/transfer message taxonomy and initial command namespace. `sender_id` связан с `process_role:process_instance_uuid` и проверяется через trusted launch descriptor; schema and fixtures updated, `unsupported_message` added.
+- Создан `docs/API/Native-ABI-Function-Catalog.md`: proposed exported signatures, fixed numeric ForgeResult values, structs, operation polling/cancellation, buffer ownership and per-function thread/concurrency baseline. Native Core and Native ABI post-shutdown allowlists синхронизированы; каталог остаётся Draft до ABI review.
+- Headless Engine Host launch для build/test теперь явно привязан к verified runtime manifest и ProcessGrantId от Editor-side Build Supervisor; Build Worker не может подменить executable path или расширить grant.
+- Согласованы Native Core и Native ABI: thread affinity (`AnyThread`/`EngineThread`/`SimulationThread`/`RenderThread`) отделена от concurrency guarantees (`ThreadSafe`/`SerializedByEngine`/`WorldLocked`).
+- Project Intelligence получил явную in-process dependency на Core для Commands/Transactions; его паспорт дополнен ownership, analyzer isolation и stable error/recovery categories. Registry dependency matrix синхронизирована.
+- Добавлен `forge.engine.host` как самостоятельный process-host module; Editor и Build Worker получили явные IPC dependencies на Engine Host, Editor — на Project Intelligence (in-process), AI Worker, Build Worker и Plugin Host (IPC). Engine Host также координирует Asset Worker по IPC.
+- Module registry/API matrix теперь содержат 22 модуля и 21 уникальный module specification path; process-role semantic validation повторно выполнена после добавления Engine Host.
+- Повторная одноразовая semantic validation после добавления process_role: 22 modules, 22 unique IDs, canonical ID/SemVer patterns pass, 0 missing dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles; 21 unique module specification paths.
+- Все 7 JSON Schema файлов корректно разбираются как JSON и декларируют Draft 2020-12; `$id` уникальны; 14 локальных/относительных `$ref` разрешаются; fixture manifest содержит 51 уникальный case: 32 schema-pass, 14 schema-fail, 5 semantic-fail. Полный JSON Schema engine execution остаётся Not Run.
+
+### 2026-12-21 — DOC-03 (continued: module passport completion)
+- UX Specification отделена от поведения Editor process: создана `docs/Modules/Editor-Specification.md` с lifecycle, ownership, logical API, commands/transactions, Build Supervisor, security, diagnostics, performance, tests and acceptance.
+- Module registry `forge.editor` теперь указывает на Editor Module Specification; docs index and contract matrix обновлены.
+- Добавлены явные стабильные error/recovery models для Animation, Plugin Host и Build Worker; UX already defines diagnostics presentation, Editor module defines editor-specific error categories.
+
+### 2026-12-21 — DOC-03 (continued: schema/process-role audit)
+- Найдена ошибка в `module-registry.schema.json`: patterns для module ID и SemVer содержали лишний уровень escaping. Исправлено; JS RegExp smoke checks подтвердили принятие `forge.core`, `0.1.0`, `1.2.3` и отклонение неканонических примеров. Это не заменяет JSON Schema engine validation.
+- Статический анализ обнаружил, что `execution_boundary: worker_process` не различает Build Worker, Asset Worker, AI Worker и Plugin Host. Добавлен обязательный `process_role` в registry и schema; Build Worker и Asset Worker теперь явно разные процессы.
+- Уточнены dependency-mode invariants в Module System, Registry Contract Matrix и Module API Contract Matrix. Повторный graph validation выполнен после обновления реестра; результаты записаны в audit report.
+
+### 2026-12-21 — DOC-03
+- Добавлена отдельная Scene Module Specification; registry path для forge.scene переключён с data-format document на module behavior contract, Data Formats сохранены как отдельная спецификация.
+- Managed Game SDK Draft уточнён по persistent EntityId/runtime Entity, typed disposable query, component operation semantics and IAnimationService/Controller boundary.
+- Добавлена Draft 0.1 Managed Game SDK Specification; выявлен owner-facing выбор основного C# API style, OD-008 создан с рекомендацией Entity/Behaviour facade + advanced ECS API.
+- Создана `Module-API-Contract-Matrix.md`: 21 модуль, logical public surface, primary operations and ownership; exact signatures намеренно не объявлены frozen.
+- Cross-check обнаружил дублирующую ссылку на module registry и ошибочную классификацию `module-registry.schema.json` как DataFormats schema; docs index исправлен.
+- Повторно просмотрены module registry, contract matrix, Plugin SDK, AI Agent Protocol, Project Intelligence, Build, IPC и Native ABI: process boundaries и внешние контракты сопоставлены; на тот момент в проверенных участках несогласованности не обнаружены.
+- Полная JSON Schema Draft 2020-12 validation не запускалась; задача остаётся открытой.
+- Обнаружены повторно вставленные дублирующие секции в Serialization, Animation, Input и Visual Logic; повторные копии удалены, оригинальные контракты сохранены.
+- В TDD добавлен раздел 29 с обязательными критериями завершения документации и отдельным approval gate перед реализацией.
+- Build Worker получил Platform.Host IProcessService contract и явную зависимость на Platform.Host.
+- Native ABI ForgeBuffer получил buffer_token; согласованы thread-local diagnostics and canonical ABI names; добавлены ForgeUuid, payload length, SaveScene path rules and world stepping semantics.
+- Добавлены Asset Worker, AI Worker → Project Intelligence/Tool Broker и Engine Host ↔ Plugin Host IPC paths; Build Worker → Asset Worker dependency and asset-cook ordering согласованы.
+- Visual Logic schema contract расширен GraphFunction/GraphEvent/GraphParameter/ExposedParameter; добавлены offline `$ref` resolution, format assertion and semantic validation requirements.
+- Создан `tests/Contract/SchemaFixtures/fixtures.json`: 19 тест-кейсов (7 positive, 7 structural-negative, 5 semantic-negative); выполнение validator ещё не запускалось.
+- Module Registry schema patterns tightened for canonical dot-separated IDs and SemVer; safe relative specification paths defined as semantic validation.
+- Добавлен AI Tool Catalog с permission tier, side effects and execution boundaries; build.run/test.run выделены в Execute и требуют host authorization.
+- ProcessGrantId lifecycle, grant issuer (Editor-side Build Supervisor), expiry/revocation and descendant containment описаны в Platform/Build/Security.
+- Статическая проверка подтвердила: все 8 schema JSON parse, все `$id` уникальны, все `$ref` разрешаются через локальные schema files; fixture set содержит 19 корректно разобранных cases и все schema paths существуют. Полная Draft 2020-12 validation не запускалась.
+- Историческая проверка до добавления Engine Host: 21 module ID. Актуальная проверка после добавления Engine Host: 22 modules, 22 unique IDs, 21 unique specification paths, 0 unresolved dependencies, 0 invalid dependency modes and 0 cycles.
+- Выполнен repository-wide duplicate heading/long-paragraph scan по 30 основным документам: повторных заголовков и длинных дублирующихся параграфов не обнаружено. Ранее отмеченная незавершённость полного scan закрыта.
+
+### 2026-12-21 — DOC-02 (continued)
+- Cross-audit выявил потенциальные циклы Core ↔ Platform и Resource Management ↔ Asset Pipeline; dependency inversion и ownership direction исправлены в документации.
+- Добавлены явные lifecycle/performance/ownership/error/test addenda для модулей.
+- Машиночитаемый реестр дополнен явным различием in_process и ipc; проверена согласованность process boundaries.
+
+### 2026-12-21 — DOC-02
+- Добавлена спецификация модульной системы.
+- Добавлен реестр модулей и матрица архитектурных зависимостей.
+- Добавлены отдельные Platform, Resource Management, Animation и Serialization specifications.
+- Добавлен стандарт разработки, комментариев функций и Definition of Done.
+- Создан единый status tracker.
+- Добавлен CHANGELOG для заметных изменений.
+- Код движка не создавался.
+- Техническая сборка и тесты не запускались.
+- Добавлен CHANGELOG, отражающий фактические изменения и ограничения проверок.
+- Финально проверены дерево репозитория, JSON syntax, module registry graph и навигационные ссылки.
+- Исторический snapshot DOC-02: 46 файлов, 8 JSON, 21 module ID и 20 specification paths на тот момент. Он не описывает текущий состав репозитория.
+
+
+### 2026-12-21 — DOC-03 (current registry reconciliation)
+- Повторно прочитан актуальный machine-readable registry непосредственно из GitHub: 22 entries, 22 unique module IDs, 21 unique specification paths (shared Platform specification is intentional).
+- Повторный graph check: 0 duplicate IDs, 0 unresolved dependencies, 0 invalid process-role/dependency-mode edges, 0 cycles.
+- Matrix table содержит 22 module rows. Старые записи о 21 module ID сохранены только как исторические snapshots до добавления Engine Host.
+- Проверка выполнена как одноразовый анализ актуального JSON; постоянный validator/CI и full Draft 2020-12 execution остаются pending.
+
+### 2026-12-21 — DOC-03 (IPC schema inventory reconciliation)
+- IPC protocol section 12 now lists the 19 common payload definitions, 31 command argument definitions and 9 shared primitive definitions (40 total definitions in the argument schema).
+- Explicitly distinguished common response-envelope validation from command-specific result validation; result schemas remain an open protocol-freeze blocker.
+- Updated audit as AUD-045. Full Draft 2020-12 validator and all-fixture execution remain pending.
+
+### 2026-12-21 — DOC-03 (Native ABI signature reconciliation)
+- Aligned Native ABI Specification overview with Function Catalog ABI 1.0 for diagnostic UUID output, ForgeUpdateResult, asynchronous scene operation IDs, nullable entity UUID input and explicit component buffer sizes.
+- Function Catalog remains the proposed exact-signature inventory; no header/code generated and no ABI tests claimed. Audit finding AUD-046 recorded.
+
+### 2026-12-21 — DOC-04 (schema reference and fixture integrity recheck)
+- Read all 9 JSON Schema files from the repository and confirmed valid JSON parsing, 9 unique $id values and 66 resolvable local/relative $ref targets.
+- Re-read fixture manifest: 88 unique fixture IDs; 63 schema-pass, 20 schema-fail and 5 semantic-fail expectations; every fixture schema path and schema_ref fragment resolves.
+- This confirms file/reference/manifest integrity only. No authoritative JSON Schema Draft 2020-12 validator was executed, and fixture pass/fail behavior is not certified by a schema engine.
+
+### 2026-12-21 — DOC-03 (API inventory cross-check)
+- Compared machine-readable registry and Module API Contract Matrix: 22/22 module IDs match, with no missing or extra rows.
+- Compared Native ABI Function Catalog with Native ABI overview: all 24 exported function names are represented in both documents.
+- Compared IPC command namespace, policy matrix and argument schema mapping: all 31 commands have a policy row and a mapped argument definition; all 19 common payload definitions are present.
+- This is a static inventory consistency check, not compilation or runtime contract testing.
+
+
+### 2026-12-21 — DOC-05 (specification path coverage and IPC result schemas)
+- Re-read the current recursive repository tree and module registry: 22 module entries, 21 unique specification paths, zero missing specification files. Platform Contracts and Platform Host intentionally share one Platform specification.
+- Added `ipc-command-results.schema.json` with 31 command-specific final-result definitions and mapped every baseline IPC command in the catalog.
+- Defined how asynchronous operations retain the originating command ID for terminal-result validation; accepted responses remain distinct from final results.
+- Audit AUD-049 recorded. This is static documentation/schema inventory work only; authoritative JSON Schema validation, new result fixtures, IPC runtime checks and protocol freeze remain pending.
+
+
+### 2026-12-21 — DOC-07 (platform sandbox requirements)
+- Added Platform Sandbox Matrix with Windows 11 first-target requirements, Linux/macOS future evaluation, effective security profile, failure behavior and release gates.
+- Linked the matrix from Security and Plugin SDK specifications.
+- Audit AUD-051 recorded. This is a design/requirements deliverable only; no sandbox implementation or OS-level verification is claimed.
+
+
+### 2026-12-21 — DOC-10 (ECS scheduler contract alignment)
+- Aligned Managed Game SDK and ECS system concurrency: no concurrent invocation of one system instance in the first baseline; partitioned execution deferred.
+- Defined ordered ECS phases and callback-scoped SystemContext/query/component-view lifetime; clarified PhysicsSync ownership boundary.
+- Audit AUD-054 recorded. No scheduler implementation or runtime concurrency test is claimed.
+
+
+### 2026-12-21 — DOC-11 (ECS/Physics fixed-step order)
+- Defined the exact fixed-tick sequence across ECS and Physics, including pre-step sync, backend step and post-step publication before ECS PhysicsSync callbacks.
+- Added a matching ECS acceptance assertion. Audit AUD-055 recorded; runtime conformance tests remain pending.
+
+
+### 2026-12-21 — DOC-12 (testing specification fixture inventory)
+- Updated Testing Specification to the current 152-case manifest: 95 positive structural, 52 negative structural and 5 semantic-negative fixtures.
+- Documented 10 Draft 2020-12 schema files, 101 resolvable local/relative references and the 19 message payload definitions plus accepted-operation helper.
+- Clarified that lightweight checks matched expected fixture outcomes but do not replace authoritative Draft 2020-12 validation. No implementation tests are claimed.
+
+
+### 2026-12-21 — DOC-13 (module error and security contract coverage)
+- Reviewed the 21 unique module specification documents referenced by the registry for responsibility, API/ownership, lifecycle, errors/recovery, performance and acceptance coverage.
+- Added explicit ECS, Renderer and Audio error/recovery models; added explicit security boundaries for Visual Logic, Project Intelligence, Build Worker, Serialization and AI Agent Protocol.
+- Audit AUD-056 recorded. This is documentation coverage only; implementation, measurable budgets and runtime enforcement remain unverified.
+
+
+### 2026-12-21 — DOC-14 (Managed Game SDK lifetime contracts)
+- Added concrete Draft type shapes for stack-only EntityQuery snapshots/enumerators, SystemPhase, SystemContext and EntityCommandBuffer.
+- Clarified that queries yield Entity handles rather than native component pointers and that system context/command buffers cannot escape callbacks.
+- Audit AUD-057 recorded. C# compilation, API analyzer and runtime contract tests remain pending.
+
+
+### 2026-12-21 — DOC-15 (structural command visibility)
+- Defined end-of-phase command-buffer commit visibility, atomic batch failure behavior and reserved Entity handle activation/invalidation.
+- Clarified SystemContext frame/fixed-step metadata and phase-appropriate delta time. Audit AUD-058 recorded; runtime semantics remain unimplemented.
+
+
+### 2026-12-21 — DOC-16 (TDD synchronization for SDK lifetime contracts)
+- Updated TDD ECS section with stack-only query/context rules, end-of-phase atomic command-buffer visibility and reserved entity handle commit semantics.
+- Added TDD history entries 1.2.37–1.2.38. Implementation remains blocked by documentation approval gate.
+
+
+### 2026-12-21 — DOC-17 (OD-008 status reconciliation)
+- Updated Owner Decisions Register to distinguish the approved Entity/Behaviour product direction from Draft technical contracts now documented for query lifetime, SystemContext, scheduling and command barriers.
+- Exact public signatures, error/result conventions and compiler/API analyzer validation remain open. Audit AUD-059 recorded.
+
+
+### 2026-12-21 — DOC-18 (final schema and IPC mapping recheck)
+- Rechecked all 10 JSON Schema files: 10 unique IDs, 101 resolvable local/relative references; all 152 fixture IDs and schema pointers resolve.
+- Rechecked module registry: 22 unique module IDs, 21 unique specification paths, zero missing specification files.
+- Rechecked IPC command mapping: 31/31 argument schemas and 31/31 result schemas mapped (62 catalog rows), zero mismatches. Audits AUD-060 and AUD-061 recorded. Full Draft 2020-12 validation and runtime tests remain pending.
+
+
+### 2026-12-21 — DOC-19 (module API matrix synchronization)
+- Synchronized ECS and Scripting logical API rows with SystemPhase, SystemContext, stack-only query snapshots and EntityCommandBuffer/phase-barrier behavior.
+- Audit AUD-062 recorded. Public implementation signatures remain Draft.
+
+
+### 2026-12-21 — DOC-20 (approval gate sequencing)
+- Removed the circular requirement that code-based contract tests and clean integration builds must pass before any code may begin.
+- Clarified pre-approval documentation requirements versus post-approval implementation validation and per-module API freeze.
+- DOC-05 logical API documentation baseline is complete; DOC-04 schema-stage validation is complete; maintained semantic/migration tooling remains open. DOC-06 owner approval remains open. Audit AUD-063 recorded.
+
+
+### 2026-12-21 — DOC-21 (authoritative JSON Schema validation)
+- Validated all 10 Draft 2020-12 schemas with jsonschema 4.26.0; all 101 references resolve.
+- Executed all 152 fixture schema-stage expectations: 95 positive accepted, 52 negative rejected, 5 semantic-negative fixtures accepted at schema layer; zero mismatches.
+- Actual module registry validates. Semantic-rule execution, migration tests and runtime behavior remain unverified. Audit AUD-064 recorded.
+
+
+### 2026-12-21 — DOC-22 (semantic fixture invariant smoke-check)
+- Independently checked all five semantic-negative fixture invariants: uint64 overflow, dangling graph entry, duplicate module ID, missing dependency and dependency cycle; all five invalid cases were detected.
+- Checked actual module registry: 22 unique IDs, zero missing dependencies, zero in-process cycles.
+- This was a temporary audit script, not a maintained semantic validator or migration test suite. Audit AUD-065 recorded.
+
+### 2026-12-21 — DOC-23 (validation status reconciliation)
+- Corrected active Testing Specification and documentation-index statements that still described authoritative schema validation as pending.
+- Remaining DOC-04 work is maintained semantic-validation tooling/CI plus migration compatibility, upgrade and recovery tests. Historical audit records were preserved. Audit AUD-066 recorded.
+
+### 2026-12-21 — DOC-24 (migration test matrix)
+- Added a Draft 0.1 matrix with 17 migration scenario classes and fixture/release acceptance requirements.
+- No legacy version chain or migration implementation is claimed; executable migration tests remain pending. Audit AUD-067 recorded.
+
+### 2026-12-21 — DOC-25 (IPC validation status reconciliation)
+- Corrected active IPC catalog/protocol and ADR-0012 status statements that still described completed schema-stage validation as pending.
+- Reconciled Engine Host passport review and OD-008 status; OD-001/OD-002 remain deferred owner decisions. Audit AUD-068 recorded.
+
+### 2026-12-21 — DOC-26 (semantic validation contract)
+- Added Semantic Validation Catalog Draft 0.1 with nine rule IDs, five existing semantic fixture mappings and explicit missing-coverage/test requirements.
+- This is documentation only; maintained validator and CI execution remain pending. Audit AUD-069 recorded.
+
+### 2026-12-21 — DOC-27 (documentation history and section structure)
+- Removed duplicate TDD history version labels and restored descending chronology; corrected Testing Specification section numbering.
+- No technical behavior or approval state changed. Audit AUD-070 recorded.
+
+### 2026-12-21 — DOC-28 (validation contract index synchronization)
+- Added TDD 1.2.42 history entry and verified supporting-document references and section/history numbering.
+- Audit AUD-071 recorded; semantic validator, migration execution and CI remain pending.
+
+### 2026-12-21 — DOC-29 (repository documentation link integrity)
+- Scanned all 47 docs Markdown files plus root README and CHANGELOG; all relative Markdown file links resolve in the current repository tree.
+- Result: 50 documents scanned, 50 relative links checked, zero broken relative links. External URLs and anchors were not network-verified. Audit AUD-072 recorded.
+
+### 2026-12-21 — DOC-30 (module API freeze sequencing)
+- Clarified pre-approval logical API documentation versus post-authorization exact signature freeze and implementation contract tests.
+- Audit AUD-073 recorded; implementation remains blocked by explicit owner approval.
+
+### 2026-12-21 — DOC-31 (duplicate heading scan)
+- Scanned all 48 docs Markdown files; no duplicate exact headings found within any file.
+- Audit AUD-074 recorded.
+
+### 2026-12-21 — DOC-32 (cross-document consistency pass closure)
+- Closed DOC-03 after final inventory checks: 22/22 registry/matrix IDs, 24/24 Native ABI functions and 31/31 IPC command policy/argument/result mappings match.
+- Scanned 47 docs Markdown files: no duplicate headings; checked 39 relative links across 49 repository documents: zero broken links. Active schema/owner/API-freeze statements reconciled; historical snapshots preserved.
+- Audit AUD-075 recorded. Current workstream moves to DOC-06 approval-package preparation; no implementation started.
+
+### 2026-12-21 — DOC-33 (TDD 1.2 owner review package)
+- Published docs/TDD/TDD-1.2-Approval-Package.md with architecture summary, validation evidence, deferred implementation/release gates, owner decisions and separate documentation/implementation approval steps.
+- DOC-03 is complete; DOC-06 is ready for owner review. No implementation code has been started.
+
+### 2026-12-21 — DOC-34 (owner package evidence refresh)
+- Updated the owner review package with final repository scan counts: 50 documents, 50 relative links, zero broken links; 48 docs Markdown files, zero duplicate headings.
+- Audit AUD-077 recorded.
+
+
+## 4. Owner approval record
+
+- **21 декабря 2026:** владелец согласовал TDD 1.2 и supporting specifications как документационную основу Project Forge (OD-009).
+- **21 декабря 2026:** владелец отдельно разрешил начать реализацию с M1 (OD-010).
+- **Текущий результат:** M1 build/validation infrastructure прошла Windows CI run #165. M2 первый native Core/Platform slice реализован в отдельной ветке и прошёл Windows CI run #210 (3/3 CTest targets).
+- **Ограничение:** это начальные сервисы ядра, а не готовый игровой движок. ECS, renderer, Engine Host, Editor и gameplay не реализованы. Локальная чистая сборка на Windows 11 владельца остаётся отдельным gate.
+- **Следующий шаг:** продолжать M2 по вертикальным срезам, расширяя Core services и Platform contracts; запросить Windows 11 проверку у владельца, когда она станет необходима для закрытия M1.
+
+
+## 5. M1 implementation record
+
+- **Branch:** `implementation/m1-build-infrastructure`.
+- **Added:** root CMake project and Visual Studio 2022 x64 presets; .NET 10 SDK selection; native and managed dependency-free build probes; PowerShell prerequisite/build/manifest verification scripts; Windows GitHub Actions workflow; hash-locked Python validator toolchain; offline JSON Schema/semantic/dependency validator; third-party and build-manifest schemas; 163 fixtures; 12 semantic-negative fixtures across 10 rules; 10 validator unit tests; generated-output ignore rules and symlink/junction-safe cleanup.
+- **Verified:** Windows CI run #165 passed 12 schemas, 102 offline refs, 163 fixture outcomes, 10 unit tests, native CTest 1/1, managed build/self-test and both PowerShell/Python build-manifest/artifact hash verification. Artifact ZIP was uploaded successfully.
+- **Not yet verified:** no local Windows 11 clean build was run from this environment; engine runtime and real third-party engine dependencies are not implemented.
+- **Not included:** Engine Core, ECS, Editor, Engine Host, third-party dependency binaries or a fabricated dependency lock.
+- **Work log:** [M1 Build Infrastructure Implementation](Build/M1-Build-Infrastructure-Implementation.md).
+
+
+### 2026-12-21 — M1 (validator hardening)
+- Replaced recursive dependency-cycle traversal for both module and third-party manifests with deterministic iterative depth-first traversal, avoiding Python recursion-limit failures on deep dependency chains.
+- Added regression coverage for a 3,001-node dependency chain, distinct cycle reporting/deduplication, and non-HTTPS/path-traversal dependency records.
+- Windows CI run #137 is the verification gate for this change; its final result is recorded in the M1 implementation log after completion.
+
+### 2026-12-21 — M1 (verified artifact manifest)
+- Windows CI run #165 passed on source commit `d16305b1d94bb61fff3e61f5958af251ee07dc23`: 12 schemas, 102 offline references, 163 fixtures, 10 validator tests, native CTest 1/1 and managed build/self-test.
+- Build manifest schema, source commit, two artifact paths, sizes and SHA-256 values were checked by both the local PowerShell verifier and the Python CI validator.
+- Artifact upload succeeded; ZIP SHA-256 `3574f38d74c1c74fb61797521264bae6a441f3dff0ed81512bcec310bfd1e7f9`.
+- Local Windows 11 clean-build validation remains an owner-machine gate; no runtime engine functionality is claimed.
+
+
+### 2026-12-21 — M2 (first Core/Platform vertical slice)
+- Added Platform.Contracts monotonic clock interface and Platform.Host system clock implementation.
+- Added Native Core typed Error/Result, canonical UUID parsing/formatting, bounded thread-safe logger and lifecycle manager with reverse-order rollback.
+- Added dependency-free CTest unit suites for Core and Platform; total CTest targets now 3/3 pass on Windows CI run #242.
+- Existing schema/semantic validation (12 schemas, 102 refs, 163 fixtures), ten validator tests, managed smoke build and build-manifest/hash verification continue to pass.
+- No ECS, renderer, Engine Host, Editor, gameplay or third-party runtime dependencies are claimed as implemented.
+
+- M2 latest verified source commit: `aeaee07a1d81beb69e051aca1224c056ab9c90d0`; CI artifact ZIP SHA-256: `d14538c66160f116e226a2cc5ed8df8604d75be5977481c33fa9e1fb02c7aafe`.
+
+- EventBus added to Core: typed/versioned subscriptions, RAII tokens, serialized synchronous delivery, noncritical/critical exception isolation, reentrancy guard and bounded FIFO deferred queue. Windows CI run #242 passed its regression suite.
+
+
+### 2026-12-22 — M2 ArenaAllocator increment
+- Implemented fixed-capacity thread-safe ArenaAllocator with bounded aligned allocations, typed exhaustion/validation failures, per-tag accounting, reset and explicit no-individual-free behavior.
+- Windows CI run #325 passed: native build, CTest 3/3, all 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed smoke test and build-manifest/artifact hash verification.
+- Artifact SHA-256: `d6160621ac52a5f13a29a90950888496da89c4f30acb0fe4a34eaa95686947dd`.
+- Pool/frame allocator variants, transaction journal, C ABI, local Windows 11 and non-Windows builds remain pending.
+
+
+### 2026-12-22 — M2 status synchronization
+- Current implementation inventory now includes fixed-capacity ArenaAllocator; Windows CI run #325 passed its tests with the existing Core/Platform suites.
+- Remaining memory work is PoolAllocator and a frame-lifetime allocator; the transaction journal and additional Platform services remain later M2 increments.
+
+
+### 2026-12-22 — M2 PoolAllocator increment
+- Implemented fixed-size PoolAllocator with preallocated slot metadata, bounded aligned backing storage, ownership validation, exact slot reuse and per-tag accounting.
+- Windows CI run #351 passed: native build, CTest 3/3, all 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed smoke test and build-manifest/artifact hash verification.
+- Artifact SHA-256: `a0b9c7df9a8aa9420a6710bf3afed3316b07614ed76b35482b6ed90f2b78b908`.
+- Frame-lifetime allocator, transaction journal, C ABI, local Windows 11 and non-Windows builds remain pending.
+
+
+### 2026-12-22 — M2 FrameAllocator implementation (verification pending)
+- Added frame-scoped allocation lifecycle over ArenaAllocator: explicit begin/end, next-frame reset, monotonic frame index and typed invalid-state errors.
+- Added unit coverage for frame transitions, allocation validity, alignment and arena reuse.
+- Windows CI run #372 was pending when this status was updated; implementation is not marked CI-verified until that run passes.
+
+
+### 2026-12-22 — M2 verification status correction
+- Corrected the allocator evidence reference: run #351, not #325, is the passing CI run for PoolAllocator.
+- FrameAllocator implementation is present on the M2 branch; current Windows CI run #379 remains the verification gate.
+
+
+### 2026-12-22 — M2 FrameAllocator and ABI header verification
+- Windows CI run #390 passed CTest 5/5, including FrameAllocator lifecycle/reuse, C11 ABI header compatibility and C++ x64 ABI layout assertions.
+- The C ABI is still a header/layout contract only; exported function implementations and managed runtime interop are not claimed.
+- Artifact SHA-256: `910e1b0f7d503c58f04849236555e35cbaf9fad190c6c156779c7b15df2a6c81`.
+
+
+### 2026-12-22 — M2 first Native ABI function
+- Implemented and tested Forge_GetApiVersion, the first process-independent C ABI query. Its caller-sized output contract and extension-byte preservation are covered by runtime tests.
+- Added compile-time checks for every Core ErrorCode to ForgeResult mapping.
+- Windows CI run #411 passed CTest 6/6, including ABI version query, C11 header and x64 layout tests; the complete validation/managed/artifact pipeline passed.
+- Artifact SHA-256: `2d44ed2e2ec198e7997bee91514d1e0bee8f5889c5c02bf6788384f4b0c3f799`.
+
+
+### 2026-12-22 — M2 FixedStepScheduler and thread-local ABI diagnostics
+- Implemented and tested FixedStepScheduler: bounded fixed-step accumulation, hitch clamp, catch-up limit, dropped backlog accounting, interpolation alpha, pause, single-step and time scale.
+- Implemented Forge_GetLastError and Forge_GetDiagnosticId with thread-local error context, required-buffer-size semantics and UUIDv7 diagnostic correlation IDs.
+- Windows CI run #431 passed CTest 6/6, including the expanded Core scheduler suite and C11/C++ ABI diagnostics tests; schema/semantic validation, managed smoke and artifact verification passed.
+- Artifact SHA-256: `94eede60c6aaf3748664304232351ccc62df00c0b446a52760de582593414c69`.
+
+
+### Native Core command/transaction slice — verified in Windows CI #475
+
+- Added versioned command contracts, bounded serialized command and rollback payloads, and an append/flush/read journal interface.
+- TransactionManager validates a full batch before mutation, serializes execution, persists each state transition, and rolls prepared commands back in reverse order after command or journal failures.
+- Added tests for successful commit, reverse rollback, flush failure after mutation, rollback failure, payload persistence, size/command limits and re-entrant rejection.
+- File-backed durable journal, checksums, torn-tail handling and startup recovery execution remain unimplemented.
+
+
+### Transaction commit durability refinement — verified in Windows CI #475
+
+- If the final commit marker append succeeds but its flush fails, the transaction is now marked indeterminate instead of being rolled back against a possibly durable commit record.
+- The manager blocks subsequent transactions until journal recovery resolves the outcome; a regression test covers this boundary.
+
+- Windows CI run #475 passed CTest 7/7, including the final commit-flush ambiguity regression. Artifact SHA-256: `bb6fc25a4d1126b6a704cbe5c8da5389c1d2070a7d7ebb3a78efb2b99a7e7611`.
+
+
+### FJNL v1 binary journal codec — verified in Windows CI #489
+
+- Portable little-endian framed records with CRC-32, fixed UUID fields and bounded payloads.
+- Complete-record checksum/structure validation and safe truncated-tail reporting.
+- CTest 8/8 passed, including codec round-trip, stream order, torn-tail, checksum and size-limit cases.
+- Artifact SHA-256: `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
+
+
+### Transaction recovery planner — verified in Windows CI #507
+
+- Added side-effect-free journal state analysis with command identity/schema validation, per-transaction sequence continuity and terminal-state checks.
+- Recovery dispositions: Committed, RolledBack, RequiresRollback and RequiresInspection.
+- Orphan rollback records without durable prepare data are preserved as incomplete identities and force manual inspection.
+- CTest 9/9 passed. Artifact SHA-256: `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
+
+
+### Platform path and filesystem contracts — verified in Windows CI #523
+
+- Added validated normalized ProjectPath values with traversal, absolute/device path, invalid UTF-8, reserved-name and length rejection.
+- Added Core-independent PlatformResult/PlatformError and root-scoped IFileSystem contract for bounded reads, atomic writes, durable append, exists, directory creation, file removal and bounded enumeration.
+- Contract tests use an in-memory probe only; production Host filesystem and handle-level symlink/reparse protection are not yet implemented.
+- CTest 11/11 passed. Artifact SHA-256: `87739b417dfea7e4cf304f714ff95ac8715a3f526d49a14a7a5a5c8c8413b3d5`.
+
+
+### Windows Host sandboxed filesystem — verified in CI #554
+
+- Root-scoped Windows adapter uses retained directory handles and relative native opens; rejects reparse traversal and hard-link aliases.
+- Ancestor handles are pinned without delete sharing during operations; atomic replacement uses a canonical extended-length path derived from the pinned parent; durable append flushes file contents.
+- CTest 12/12 passed, including symlink and hard-link boundary checks. Artifact SHA-256: `cd74393c120bc009b9e82aa37a0d8bb3374bff59f6d8afb3892fe01038e660e0`.
+- POSIX adapter, async facade, file watcher and file-backed transaction journal remain future work.
+
+### 2026-12-22 — M2 journal and filesystem contract hardening
+
+- FJNL v1 sequence numbers are now validated per transaction, consistent with TransactionManager. Independent transactions can share one append-only journal and each begin at sequence one.
+- Sequence gaps are retained but force `RequiresInspection`; incomplete histories are not eligible for automatic rollback. Duplicate/decreasing per-transaction sequences and nonzero reserved bytes are rejected.
+- Platform filesystem write contracts now expose and enforce size bounds for both atomic replacement and durable append; Windows Host and contract tests use matching signatures.
+- Windows CI run #582 passed CTest 12/12, schema/semantic validation (12 schemas, 102 offline refs, 163 fixtures, 11 validator tests), managed .NET 10 smoke test, manifest size/hash verification and artifact upload. Artifact SHA-256: `df3dedaa29f409e1a489245a6b419ce7cef6d7bf2383420412764a451ea6ca63`.
+- Remaining work: durable file-backed transaction journal adapter and startup recovery execution; POSIX filesystem Host; local Windows 11 owner-machine build.
+
+### 2026-12-22 — File-backed transaction journal adapter
+
+- Added `Platform.Host::FileTransactionJournal` over the root-scoped `IFileSystem`; Core continues to depend only on the journal contract and codec.
+- The adapter stages encoded FJNL v1 records and persists them on `flush` using durable append, with a default 64 MiB cap. Existing journals are decoded and validated through the recovery planner; torn tails and invalid histories fail closed.
+- Uncertain append failures poison the adapter instance. Duplicate/decreasing per-transaction sequences and writes after terminal records are rejected. The adapter serializes one instance; exclusive path ownership across instances/processes remains a caller responsibility.
+- Windows CI run #596 passed CTest 13/13, including TransactionManager integration, multiple transactions, reopen/replay, torn-tail rejection, partial-write poisoning, sequence and size-bound tests. Schema/semantic validation (12 schemas, 102 refs, 163 fixtures, 11 validator tests), managed .NET 10 smoke and artifact hash verification also passed.
+- Artifact SHA-256: `17b04fd8aa62ad13acc5ff3fb9111753c4842b446c746d1d3cb8dc086fa3c70e`.
+- Remaining work: recovery command factories and execution/startup orchestration; POSIX filesystem Host; local Windows 11 owner-machine build.
+
+### 2026-12-22 — Journal recovery write gate
+
+- FileTransactionJournal now allows read-only inspection of existing unresolved transaction histories but blocks new writes when the recovery planner reports `RequiresRollback` or `RequiresInspection`. A `TransactionRollbackFailed` marker also blocks further writes.
+- This fail-closed gate prevents new transactions from being layered over unresolved state before recovery execution/startup orchestration exists.
+- Windows CI run #604 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `16775537762c72cd58a40a1179e5a2856452b6e1fcfa37666bc77948ed767f0a`.
+
+### 2026-12-22 — Transaction journal sequencing gate
+
+- FileTransactionJournal now permits only one active transaction at a time through an adapter instance; separate transaction histories cannot interleave.
+- A sequence gap is preserved for diagnosis and immediately blocks further writes, leaving the journal readable for recovery planning and classified as `RequiresInspection`.
+- Windows CI run #612 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `cfe8932196d37f7dc482fef61352e201555c02feabb528bc43769a46e5960bdc`.
+
+### 2026-12-22 — Recovery planner command ordering
+
+- Recovery planning validates command application order and reverse-order rollback records; out-of-order histories are rejected and a valid multi-command rollback is covered.
+- Windows CI run #619 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `f5a1985f3931e2c12c82de1c46e991b32027f2d22c98965fa18e4446983d3ac9`.
+
+### 2026-12-22 — Core recovery executor
+
+- Added a versioned recovery-command factory registry and a journal-driven recovery executor.
+- Recovery preflights all transactions before side effects, rolls back eligible commands in reverse order, resumes already-started rollback phases and skips durable rollback results.
+- Missing factories or failed rollback operations are durably classified as inspection-required.
+- FileTransactionJournal now allows only recovery rollback records for reopened unresolved transactions; new transaction starts and normal command execution stay blocked until recovery completes.
+- Windows CI run #633 passed CTest 14/14 and the complete schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.
+
+### 2026-12-22 — Recovery preflight hardening
+
+- Recovery now preflights every required factory and restores command rollback context before performing any external side effect.
+- Missing factories or restore failures leave the journal untouched and recoverable for a later retry after the required module/backup becomes available.
+- Actual rollback failures are durably marked and transition the transaction to inspection-required.
+- Recovery record sequence capacity is checked before writes, preventing sequence overflow during terminal-record emission.
+- Windows CI run #642 passed CTest 14/14 and the complete schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.
+
+### 2026-12-22 — Whole-journal recovery preflight verification
+
+- Recovery tests now prove that missing factories or restore failures in any transaction prevent all rollback side effects across the journal.
+- File-backed integration proves recovery can be retried on the same opened journal after registering the missing factory.
+- Windows CI run #645 passed CTest 14/14 and the complete validation/build/manifest pipeline. Artifact SHA-256: `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.
+
+### 2026-12-22 — Engine Host startup bootstrap
+
+- Added the first native `forge_engine_host` bootstrap library.
+- EngineHost opens the durable project journal and completes safe recovery before exposing its TransactionManager.
+- Startup fails closed when journal validation or recovery fails; the caller-owned filesystem capability and recovery registry must outlive the host.
+- Added tests for fresh startup, recovery-before-ready, missing-factory startup failure and transaction execution after recovery.
+- Windows CI run #653 passed CTest 15/15 and the complete validation/build/manifest pipeline. Artifact SHA-256: `afee99463d9ebb583206bcbba4a65e07d6ef6bf7acdb661f43ece3b719a61d7f`.
+- Full process lifecycle, module activation, IPC, process supervision and runtime modules remain unimplemented.
+
+### 2026-12-22 — EngineHost startup exception boundary
+
+- EngineHost now maps exceptions from recovery validation/execution to typed startup errors.
+- Documented that the filesystem capability and recovery registry are caller-owned dependencies that must outlive EngineHost.
+- Windows CI run #656 passed CTest 15/15 and the complete validation/build/manifest pipeline. Artifact SHA-256: `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.
+
+### 2026-12-22 — Engine Host module lifecycle manager
+
+- Added static module registration, semantic-version dependency validation and deterministic topological startup.
+- Added reverse-order shutdown and rollback when module initialization fails.
+- EngineHost now performs journal recovery before activating supplied modules and does not return ready until all module startup succeeds.
+- Windows CI run #669 passed CTest 16/16 and the full schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `d5baa0ce378fbc529f3745574ae1c73278e77e816264c485c9b04d98179e3ece`.
+- Dynamic module loading, JSON registry ingestion, IPC endpoints, process supervision and full process lifecycle remain pending.
+
+### 2026-12-22 — ABI layout test include correction
+
+- Corrected the ABI layout test's include to reference the ABI module's public header path.
+- Windows CI run #686 passed CTest 16/16 and the full schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `01cc8ad05d3cfcf8bbb9b99d4349d240e2eb47ad2258c4f2c51addf1f2d6c380`.
+
+### 2026-12-22 — Linux Platform.Host filesystem
+
+- Implemented Linux descriptor-relative sandbox filesystem operations with a retained root descriptor, openat/O_NOFOLLOW traversal, hard-link rejection, atomic replacement, durable append and bounded enumeration.
+- Added Linux integration tests for file operations, symlink escape rejection, hard-link aliases and size/entry limits.
+- Added Ubuntu 24.04 to the primary CI workflow and pinned the Linux CPython 3.13 rpds-py wheel hash after verifying the exact wheel digest.
+- Windows 2022 and Ubuntu 24.04 CI run #701 both passed CTest 16/16 and the full schema/semantic/managed smoke pipeline. Windows artifact SHA-256: f10cfcb045498dd10374ae3739ff246b68f11565acbe49dbaa2a575d50b3e729.
+- macOS/BSD adapters, async facade and file watcher remain pending.
 
 ### 2026-12-23 — First desktop Editor shell
 
@@ -58,3 +697,11 @@
 - Native entity creation now includes Transform2D; the ABI can read/write Transform2D and attach/read validated project-relative PNG/JPEG Sprite2D references.
 - Run Preview now transfers scene UUIDs, position, rotation, scale and sprite asset paths into the native ECS World. The renderer is still not connected.
 - Managed/native smoke coverage verifies Transform2D round-trip, Sprite2D path round-trip and path traversal rejection.
+
+### 2026-12-23 — Editor usability refinements
+- Reworked the first-run screen to hide all editor chrome and panels until a project is opened.
+- Added a persistent recent-project list and separate non-destructive removal and confirmed on-disk deletion actions.
+- Added Russian as the default UI language, English as an option, and persistent language selection on the welcome screen and in editor Settings.
+- Integrated the supplied Project Forge icon into the application window and welcome screen.
+- Improved hover, pressed, disabled and selected control contrast; fixed intermittent viewport selection using reverse render-order hit testing and explicit inspector synchronization.
+- Wrapped the inspector in a vertical ScrollViewer and collapsed editor-only grid columns/rows on the welcome screen.
