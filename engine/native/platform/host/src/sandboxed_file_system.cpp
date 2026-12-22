@@ -8,6 +8,15 @@
 #include <winternl.h>
 #endif
 
+#ifndef _WIN32
+#include <cerrno>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+
 #include <forge/core/uuid.hpp>
 #include <forge/platform/host/sandboxed_file_system.hpp>
 
@@ -258,6 +267,99 @@ void discard_temporary_file(const HANDLE handle) noexcept {
 
 #endif // _WIN32
 
+#ifndef _WIN32
+
+/// Owns one POSIX file descriptor and closes it exactly once.
+class ScopedFd {
+public:
+    /// Creates an empty owner or adopts an open descriptor.
+    explicit ScopedFd(const int descriptor = -1) noexcept : descriptor_(descriptor) {}
+    /// Closes the owned descriptor when the owner leaves scope.
+    ~ScopedFd() { reset(); }
+    ScopedFd(const ScopedFd&) = delete;
+    ScopedFd& operator=(const ScopedFd&) = delete;
+    /// Transfers descriptor ownership from another owner.
+    ScopedFd(ScopedFd&& other) noexcept : descriptor_(other.release()) {}
+    /// Closes the current descriptor and adopts another one.
+    ScopedFd& operator=(ScopedFd&& other) noexcept {
+        if (this != &other) reset(other.release());
+        return *this;
+    }
+    /// Returns the descriptor without transferring ownership.
+    [[nodiscard]] int get() const noexcept { return descriptor_; }
+    /// Transfers the descriptor to the caller.
+    [[nodiscard]] int release() noexcept {
+        const int result = descriptor_;
+        descriptor_ = -1;
+        return result;
+    }
+    /// Closes the current descriptor and optionally adopts a replacement.
+    void reset(const int replacement = -1) noexcept {
+        if (descriptor_ >= 0) (void)::close(descriptor_);
+        descriptor_ = replacement;
+    }
+    /// Reports whether a descriptor is owned.
+    [[nodiscard]] explicit operator bool() const noexcept { return descriptor_ >= 0; }
+private:
+    int descriptor_{-1};
+};
+
+/// Maps errno to stable Platform categories without exposing POSIX types publicly.
+[[nodiscard]] PlatformError map_posix_error(const int error, const std::string_view operation) {
+    PlatformErrorCode code = PlatformErrorCode::IoError;
+    if (error == ENOENT || error == ENOTDIR) code = PlatformErrorCode::NotFound;
+    else if (error == EEXIST) code = PlatformErrorCode::AlreadyExists;
+    else if (error == EACCES || error == EPERM) code = PlatformErrorCode::AccessDenied;
+    else if (error == ELOOP) code = PlatformErrorCode::InvalidPath;
+    else if (error == ENOSPC || error == EFBIG || error == EDQUOT || error == ENOMEM) code = PlatformErrorCode::ResourceExhausted;
+    else if (error == EBUSY || error == ETXTBSY) code = PlatformErrorCode::SharingViolation;
+    return make_error(code, static_cast<std::uint32_t>(error), operation);
+}
+
+/// Writes all bytes to a POSIX descriptor, retrying interrupted system calls.
+[[nodiscard]] PlatformResult<void> write_all_posix(
+    const int descriptor,
+    const std::span<const std::uint8_t> bytes) {
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+        const ssize_t written = ::write(descriptor, bytes.data() + offset, bytes.size() - offset);
+        if (written < 0) {
+            if (errno == EINTR) continue;
+            auto error = map_posix_error(errno, "File write failed.");
+            error.state_may_have_changed = offset > 0;
+            return PlatformResult<void>::failure(std::move(error));
+        }
+        if (written == 0) {
+            auto error = make_error(PlatformErrorCode::IoError, EIO, "File write made no progress.");
+            error.state_may_have_changed = offset > 0;
+            return PlatformResult<void>::failure(std::move(error));
+        }
+        offset += static_cast<std::size_t>(written);
+    }
+    return PlatformResult<void>::success();
+}
+
+/// Verifies that an opened descriptor is a regular file with no hard-link aliases.
+[[nodiscard]] PlatformResult<struct stat> verify_posix_regular_file(const int descriptor) {
+    struct stat info{};
+    if (::fstat(descriptor, &info) != 0) {
+        return PlatformResult<struct stat>::failure(map_posix_error(errno, "File identity query failed."));
+    }
+    if (!S_ISREG(info.st_mode)) {
+        return PlatformResult<struct stat>::failure(
+            make_error(PlatformErrorCode::InvalidPath, static_cast<std::uint32_t>(EINVAL),
+                       "A regular file operation was requested for a non-regular file."));
+    }
+    if (info.st_nlink > 1) {
+        return PlatformResult<struct stat>::failure(
+            make_error(PlatformErrorCode::AccessDenied, static_cast<std::uint32_t>(EACCES),
+                       "Files with hard-link aliases are not permitted in the project root."));
+    }
+    return PlatformResult<struct stat>::success(info);
+}
+
+#endif // !_WIN32
+
 } // namespace
 
 struct SandboxedFileSystem::Impl {
@@ -461,6 +563,65 @@ struct SandboxedFileSystem::Impl {
             OpenedDirectory{std::move(directory).value(), std::move(ancestors)});
     }
 #endif // _WIN32
+
+#else
+    struct ParentAndName {
+        ScopedFd parent;
+        std::string name;
+        std::vector<ScopedFd> ancestors;
+    };
+    struct OpenedDirectory {
+        ScopedFd directory;
+        std::vector<ScopedFd> ancestors;
+    };
+    ScopedFd root_fd;
+
+    /// Opens each parent segment relative to the retained root descriptor without following symlinks.
+    [[nodiscard]] PlatformResult<ParentAndName> open_parent(const ProjectPath& path) const {
+        const std::string& value = path.value();
+        const int root_copy = ::dup(root_fd.get());
+        if (root_copy < 0) {
+            return PlatformResult<ParentAndName>::failure(map_posix_error(errno, "Project root descriptor duplication failed."));
+        }
+        ScopedFd current(root_copy);
+        std::vector<ScopedFd> ancestors;
+        std::size_t start = 0;
+        std::size_t separator = value.find('/');
+        while (separator != std::string::npos) {
+            const std::string segment = value.substr(start, separator - start);
+            const int next = ::openat(current.get(), segment.c_str(),
+                                      O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+            if (next < 0) {
+                return PlatformResult<ParentAndName>::failure(map_posix_error(errno, "Project path directory traversal failed."));
+            }
+            struct stat info{};
+            if (::fstat(next, &info) != 0 || !S_ISDIR(info.st_mode)) {
+                const int error = errno == 0 ? ENOTDIR : errno;
+                (void)::close(next);
+                return PlatformResult<ParentAndName>::failure(map_posix_error(error, "Project path component is not a directory."));
+            }
+            ancestors.push_back(std::move(current));
+            current.reset(next);
+            start = separator + 1U;
+            separator = value.find('/', start);
+        }
+        return PlatformResult<ParentAndName>::success(
+            ParentAndName{std::move(current), value.substr(start), std::move(ancestors)});
+    }
+
+    /// Opens a directory while retaining all ancestor descriptors against path replacement.
+    [[nodiscard]] PlatformResult<OpenedDirectory> open_directory(const ProjectPath& path) const {
+        auto parent = open_parent(path);
+        if (!parent) return PlatformResult<OpenedDirectory>::failure(parent.error());
+        const int descriptor = ::openat(parent.value().parent.get(), parent.value().name.c_str(),
+                                        O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+        if (descriptor < 0) return PlatformResult<OpenedDirectory>::failure(map_posix_error(errno, "Project directory open failed."));
+        auto state = std::move(parent).value();
+        auto ancestors = std::move(state.ancestors);
+        ancestors.push_back(std::move(state.parent));
+        return PlatformResult<OpenedDirectory>::success(OpenedDirectory{ScopedFd(descriptor), std::move(ancestors)});
+    }
+#endif
 };
 
 SandboxedFileSystem::SandboxedFileSystem(std::unique_ptr<Impl> implementation)
