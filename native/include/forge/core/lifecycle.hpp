@@ -63,5 +63,6 @@ namespace forge::core
         std::mutex operation_mutex_;
         std::vector<std::function<void()>> shutdown_callbacks_;
         bool rollback_failed_{false};
+        bool shutdown_failed_{false};
     };
 }
