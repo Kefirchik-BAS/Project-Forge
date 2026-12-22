@@ -1,5 +1,6 @@
 #include <forge/platform/host/file_transaction_journal.hpp>
 #include <forge/core/recovery.hpp>
+#include <forge/core/journal_codec.hpp>
 
 #include <algorithm>
 #include <cstddef>
