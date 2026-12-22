@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28)
 project(ProjectForgeBuildInfrastructure
     VERSION 0.1.0
     DESCRIPTION "Project Forge native build and test bootstrap"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 include(CTest)
