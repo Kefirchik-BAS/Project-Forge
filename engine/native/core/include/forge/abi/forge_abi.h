@@ -3,12 +3,14 @@
 #include <stdint.h>
 
 #if defined(_WIN32)
-    #if defined(FORGE_BUILDING_ENGINE)
+    #define FORGE_CALL __cdecl
+    #if defined(FORGE_STATIC)
+        #define FORGE_API
+    #elif defined(FORGE_BUILDING_ENGINE)
         #define FORGE_API __declspec(dllexport)
     #else
         #define FORGE_API __declspec(dllimport)
     #endif
-    #define FORGE_CALL __cdecl
 #else
     #define FORGE_API __attribute__((visibility("default")))
     #define FORGE_CALL
