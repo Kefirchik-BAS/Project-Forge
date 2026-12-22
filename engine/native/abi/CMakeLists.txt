@@ -35,6 +35,7 @@ set_target_properties(forge_core forge_ecs forge_platform_host forge_engine_host
 
 add_library(forge_abi_shared SHARED
     src/abi.cpp
+    src/runtime_components.cpp
 )
 
 target_include_directories(forge_abi_shared
