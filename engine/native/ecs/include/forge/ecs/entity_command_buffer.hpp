@@ -68,6 +68,9 @@ public:
     /// Discards all pending commands and releases their owned component values.
     void clear() noexcept;
 
+    /// Discards commands at and after a valid checkpoint without disturbing earlier work.
+    void truncate(std::size_t checkpoint) noexcept;
+
     /// Returns the number of pending structural commands.
     [[nodiscard]] std::size_t size() const noexcept;
 
