@@ -325,6 +325,18 @@ forge::core::Result<void> World::commit_commands() {
     return forge::core::Result<void>::success();
 }
 
+
+/// Discards commands appended after a valid system checkpoint.
+forge::core::Result<void> World::discard_commands_from(const std::size_t checkpoint) {
+    if (disposed_ || checkpoint > command_buffer_.size()) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+             "The structural command checkpoint is invalid for this World."});
+    }
+    command_buffer_.truncate(checkpoint);
+    return forge::core::Result<void>::success();
+}
+
 /// Discards all pending structural commands and their owned component values.
 void World::clear_commands() noexcept {
     command_buffer_.clear();
