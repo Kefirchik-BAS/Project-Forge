@@ -298,3 +298,10 @@
 - Build manifest schema, expected source commit, artifact sizes and SHA-256 hashes passed verification.
 - Artifact `project-forge-m1-build-269.zip`, ID `17504820486`, size 8,715 bytes; ZIP SHA-256 `c1b78abca3a170e605883b39c2686b42c310aba7435023e11ef591aaea3689d7`.
 - Local Windows 11 owner-machine build remains the outstanding M1 acceptance check.
+
+
+### M2 CI run #258 — HeapAllocator coverage
+- Windows CI passed at commit `eb1d344341926d02f3c723d28f34b32604dd7460`.
+- Native CMake build and all 3 CTest targets passed: build smoke, Core unit suite and Platform clock suite.
+- Core tests include aligned HeapAllocator allocation, per-tag accounting, invalid request rejection and double-release protection.
+- Existing schema/semantic validation (12 schemas, 102 offline refs, 163 fixtures, 10 rule IDs, 10 validator unit tests), managed build/self-test and build-manifest/artifact verification passed.
