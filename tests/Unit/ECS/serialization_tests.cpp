@@ -216,7 +216,8 @@ void test_snapshot_validation_and_restore_rollback(TestContext& test) {
                 "Snapshot validation rejects duplicate component type IDs.");
 
     forge::ecs::World missing_type;
-    test.expect(missing_type.start().has_value(), "Unknown-component destination starts.");
+    test.expect(missing_type.configure().has_value() && missing_type.start().has_value(),
+                "Unknown-component destination starts.");
     const auto unknown_restore = missing_type.restore_snapshot(snapshot.value());
     test.expect(!unknown_restore &&
                     unknown_restore.error().code == forge::core::ErrorCode::NotFound &&
