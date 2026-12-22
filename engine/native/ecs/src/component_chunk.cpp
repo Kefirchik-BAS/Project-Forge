@@ -154,6 +154,10 @@ forge::core::Result<void> ComponentChunk::erase(const std::size_t row) {
             column.descriptor->destroy(source);
         }
         entities_[row] = entities_[last];
+    } else {
+        for (Column& column : columns_) {
+            column.descriptor->destroy(address(column, last));
+        }
     }
     entities_.pop_back();
     --size_;
