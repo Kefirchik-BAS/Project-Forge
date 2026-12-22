@@ -256,7 +256,22 @@ forge::core::Result<void> ModuleManager::start_all() {
         transitioning_ = true;
     }
 
-    const auto order = resolve_start_order();
+    forge::core::Result<std::vector<std::size_t>> order =
+        forge::core::Result<std::vector<std::size_t>>::failure(
+            module_error(forge::core::ErrorCode::InternalError, "Module dependency resolution did not run."));
+    try {
+        order = resolve_start_order();
+    } catch (const std::bad_alloc&) {
+        std::lock_guard lock(mutex_);
+        transitioning_ = false;
+        return forge::core::Result<void>::failure(module_error(
+            forge::core::ErrorCode::OutOfMemory, "Unable to allocate while resolving the module dependency graph."));
+    } catch (...) {
+        std::lock_guard lock(mutex_);
+        transitioning_ = false;
+        return forge::core::Result<void>::failure(module_error(
+            forge::core::ErrorCode::InternalError, "Unexpected exception while resolving the module dependency graph."));
+    }
     if (!order) {
         std::lock_guard lock(mutex_);
         transitioning_ = false;
@@ -264,7 +279,14 @@ forge::core::Result<void> ModuleManager::start_all() {
     }
 
     std::vector<std::size_t> started_indices;
-    started_indices.reserve(order.value().size());
+    try {
+        started_indices.reserve(order.value().size());
+    } catch (const std::bad_alloc&) {
+        std::lock_guard lock(mutex_);
+        transitioning_ = false;
+        return forge::core::Result<void>::failure(module_error(
+            forge::core::ErrorCode::OutOfMemory, "Unable to allocate module startup rollback tracking."));
+    }
     for (const std::size_t index : order.value()) {
         set_state(index, ModuleState::Starting);
         forge::core::Result<void> initialized = forge::core::Result<void>::success();
@@ -341,8 +363,13 @@ forge::core::Result<void> ModuleManager::stop_all() {
         if (!started_) {
             return forge::core::Result<void>::success();
         }
+        try {
+            order = started_order_;
+        } catch (const std::bad_alloc&) {
+            return forge::core::Result<void>::failure(module_error(
+                forge::core::ErrorCode::OutOfMemory, "Unable to allocate module shutdown tracking."));
+        }
         transitioning_ = true;
-        order = started_order_;
     }
 
     bool shutdown_failed = false;
