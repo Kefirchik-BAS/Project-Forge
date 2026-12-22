@@ -227,7 +227,7 @@ void discard_temporary_file(const HANDLE handle) noexcept {
     FILE_DISPOSITION_INFO disposition{};
     disposition.DeleteFile = TRUE;
     (void)SetFileInformationByHandle(
-        handle, FileDispositionInfo, &disposition, sizeof(disposition));
+        handle, FileDispositionInfo, &disposition, static_cast<DWORD>(sizeof(disposition)));
 }
 
 #endif // _WIN32
@@ -263,7 +263,7 @@ struct SandboxedFileSystem::Impl {
         object_name.MaximumLength = object_name.Length;
 
         OBJECT_ATTRIBUTES attributes{};
-        attributes.Length = sizeof(attributes);
+        attributes.Length = static_cast<ULONG>(sizeof(attributes));
         attributes.RootDirectory = parent;
         attributes.ObjectName = &object_name;
         attributes.Attributes = OBJ_CASE_INSENSITIVE;
@@ -296,7 +296,7 @@ struct SandboxedFileSystem::Impl {
         const bool require_directory) const {
         FILE_ATTRIBUTE_TAG_INFO info{};
         if (!GetFileInformationByHandleEx(
-                handle, FileAttributeTagInfo, &info, sizeof(info))) {
+                handle, FileAttributeTagInfo, &info, static_cast<DWORD>(sizeof(info)))) {
             return PlatformResult<void>::failure(
                 map_win_error(GetLastError(), "File attribute query failed."));
         }
@@ -710,7 +710,7 @@ PlatformResult<void> SandboxedFileSystem::remove_file(const ProjectPath& path) {
     FILE_DISPOSITION_INFO disposition{};
     disposition.DeleteFile = TRUE;
     if (!SetFileInformationByHandle(
-            file.value().get(), FileDispositionInfo, &disposition, sizeof(disposition))) {
+            file.value().get(), FileDispositionInfo, &disposition, static_cast<DWORD>(sizeof(disposition)))) {
         return PlatformResult<void>::failure(
             map_win_error(GetLastError(), "File removal failed."));
     }
