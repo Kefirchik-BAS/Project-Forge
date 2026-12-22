@@ -48,7 +48,7 @@ The first M2 slice implements and tests:
 
 - Extend JobSystem with task groups, fairness policies and optional work-stealing only after profiling baselines.
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
-- Implement the Platform.Host file-backed journal adapter over the scoped filesystem, then add startup recovery planning/execution and command factory registration.
+- Implement the Platform.Host file-backed journal adapter over the scoped filesystem, then add command factory registration and explicit startup recovery execution.
 - Extend allocator diagnostics with allocation-site metadata only after measuring the cost.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy, then bind the journal storage adapter to that sandboxed filesystem.
 - Implement the remaining Native C ABI functions and managed interop only after their internal Core contracts and handle/session lifetime rules are tested.
@@ -274,3 +274,12 @@ The first M2 slice implements and tests:
 - Native C++20/MSVC build, Core/Platform, C11 ABI checks, transaction tests, schema/semantic validation and managed .NET 10 build/self-test passed.
 - Build manifest source commit, artifact sizes and SHA-256 passed verification.
 - Artifact [project-forge-m1-build-489.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51082034039/artifacts/17557111682), artifact ID `17557111682`, ZIP SHA-256 `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
+
+
+### Side-effect-free transaction recovery planner — implementation awaiting CI
+
+- Added recovery-plan models for commands and transactions, retaining command payloads, rollback data, applied state and rollback outcome.
+- Added journal-state analysis with per-transaction sequence continuity, command identity/schema matching, legal phase ordering and terminal-state validation.
+- Classifies histories as Committed, RolledBack, RequiresRollback or RequiresInspection. A commit marker that is present in the recovered journal wins over an earlier caller-side indeterminate result; if absent, unfinished work is scheduled for rollback.
+- Added tests for committed, interrupted, rolled-back, failed-rollback and invalid-sequence histories.
+- The planner is side-effect-free. File-backed storage, command factories, backup resolution and startup recovery execution remain future work.
