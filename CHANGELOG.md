@@ -341,3 +341,8 @@
 - Implemented fixed-size aligned PoolAllocator with preallocated slot metadata, typed exhaustion/validation failures, ownership-checked release, exact slot reuse and per-tag statistics.
 - Added regression coverage for invalid configuration, alignment, exhaustion, double-free/foreign pointer rejection, reuse and accounting.
 - Windows CI run #351 passed native CTest 3/3 and the full schema/semantic/managed/build-manifest pipeline.
+
+
+### M2 — FrameAllocator (verification pending)
+- Added frame-scoped allocator facade with begin/end lifecycle, next-frame reset and typed state errors.
+- Added regression tests for frame lifecycle, alignment and reuse. Windows CI run #372 is pending; this change is not yet marked verified.
