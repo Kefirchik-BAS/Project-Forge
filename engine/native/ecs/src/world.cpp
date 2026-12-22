@@ -634,7 +634,9 @@ World::Slot* World::find_slot(const Entity entity) noexcept {
 
 /// Returns a const slot only when the entity belongs to this World and matches a live generation.
 const World::Slot* World::find_slot(const Entity entity) const noexcept {
-    if (disposed_ || entity.world_id != id_ || entity.index >= slots_.size()) {
+    if (state_ == WorldState::Stopping || state_ == WorldState::Disposed ||
+        state_ == WorldState::Failed || entity.world_id != id_ ||
+        entity.index >= slots_.size()) {
         return nullptr;
     }
     const Slot& slot = slots_[entity.index];
