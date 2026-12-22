@@ -522,3 +522,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Complete-record checksum/structure validation and safe truncated-tail reporting.
 - CTest 8/8 passed, including codec round-trip, stream order, torn-tail, checksum and size-limit cases.
 - Artifact SHA-256: `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
+
+
+### Transaction recovery planner — verified in Windows CI #507
+
+- Added side-effect-free journal state analysis with command identity/schema validation, per-transaction sequence continuity and terminal-state checks.
+- Recovery dispositions: Committed, RolledBack, RequiresRollback and RequiresInspection.
+- Orphan rollback records without durable prepare data are preserved as incomplete identities and force manual inspection.
+- CTest 9/9 passed. Artifact SHA-256: `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
