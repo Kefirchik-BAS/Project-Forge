@@ -237,7 +237,7 @@ Windows CI run #431 passed 6/6 CTest targets on the M2 branch: native smoke, Cor
 
 - The public ABI header is valid C11 and C++20; fixed-width integer types, C linkage and platform calling/export macros are declared in one header.
 - Windows x64 tests assert pointer width, struct size/alignment, every field offset for ABI data structs, and fixed result/state constants.
-- This is a compile-time layout and language-compatibility gate only. No exported function implementation, Engine session, handle validation or managed interop runtime is claimed.
+- This is a compile-time layout and language-compatibility gate. The first three process-independent diagnostic/version functions are implemented separately; Engine session, handle validation and managed interop runtime are not claimed.
 - Windows CI run #390 passed both the C11 header test and C++ ABI layout test.
 
 
@@ -248,7 +248,7 @@ Windows CI run #431 passed 6/6 CTest targets on the M2 branch: native smoke, Cor
 - ABI version is 1.0; initial engine version is derived from the root CMake project version (0.1.0 at this stage).
 - A C++ runtime test covers null output, undersized output, exact version values and trailing extension preservation. Compile-time checks verify every Core ErrorCode to ForgeResult mapping.
 - Windows CI run #411 passed the version query test and C11/C++ ABI conformance tests.
-- This is the only implemented ABI function at this stage; all other header declarations remain declarations without exported definitions.
+- `Forge_GetApiVersion`, `Forge_GetLastError` and `Forge_GetDiagnosticId` are the only implemented ABI functions at this stage; all Engine/World/session declarations remain without exported definitions.
 
 
 ### Fixed-step simulation scheduler — initial implementation contract
@@ -260,3 +260,12 @@ Windows CI run #431 passed 6/6 CTest targets on the M2 branch: native smoke, Cor
 - Pause ignores elapsed time; `single_step` emits one step only while paused. Time scale must be finite and non-negative; zero freezes accumulation.
 - Invalid negative/non-finite frame deltas and overflowing scaled deltas return typed errors. Reset clears accumulator and lifetime counters while preserving pause/time-scale settings.
 - Windows CI run #431 passed the fixed-step scheduler tests in the Core unit suite.
+
+
+### Thread-local ABI diagnostics
+
+- Each calling thread owns an independent last-error message and diagnostic UUID. Successful calls do not clear the latest failure context; the context remains queryable after Engine shutdown.
+- `Forge_GetLastError` requires `out_required_bytes`, includes the trailing NUL in its size, permits a null buffer only for a zero-capacity size query, safely terminates undersized caller buffers and does not replace the stored error for expected size queries.
+- `Forge_GetDiagnosticId` returns NOT_FOUND until that thread has an ABI failure. Diagnostic IDs use RFC 9562 UUIDv7 layout and are correlation identifiers, not security tokens.
+- `Forge_GetApiVersion` failures populate the same thread-local context.
+- C11 tests cover the public function calls and buffer contract; C++ tests cover UUID layout, stable repeated IDs and cross-thread isolation. Windows CI run #431 passed these tests.
