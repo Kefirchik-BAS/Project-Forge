@@ -589,3 +589,15 @@
 - Added frame-level cancellation reporting; a cancelled system does not prevent healthy later phases from running.
 - Added tests for pre-callback cancellation, in-callback cancellation, rollback, reset/reuse, diagnostics counters and frame continuation.
 - Windows 2022 and Ubuntu 24.04 CI #890 passed CTest 19/19 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
+
+
+### 2026-12-22 — M3 ECS-04 versioned World snapshot serialization
+
+- Added optional paired component serializer/deserializer callbacks to stable component descriptors; incomplete callback pairs are rejected.
+- Added pointer-free `WorldSnapshot` DTOs containing entity UUIDs, component type IDs, schema versions and explicit opaque payloads.
+- Added the bounded `PFECS001` binary codec with fixed little-endian integer fields, entity/component/payload limits, duplicate detection, and malformed/truncated/trailing data rejection.
+- Added aligned component deserialization with explicit construction/destruction ownership; raw object memory, padding and native pointers are never serialized by the ECS codec.
+- Added atomic restore into an empty Running World. Unknown component types and schema mismatches are rejected, and failed restores clear all pending reservations without leaving partial entities.
+- Snapshot and restore are rejected during system callbacks or while structural commands are pending.
+- Added round-trip, corruption, duplicate-record, unsupported-serializer, schema mismatch, unknown-component rollback and safe-point tests.
+- Windows 2022 and Ubuntu 24.04 CI #919 passed CTest 20/20 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
