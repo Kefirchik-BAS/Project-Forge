@@ -391,3 +391,9 @@
 - Added append/flush/read transaction journal interface and a bounded transaction manager with per-phase durability flushes and reverse-order rollback.
 - Added tests for commit, execution and journal failures, rollback failure, payload persistence and re-entrant execution.
 - Durable file-backed journal, checksums and startup recovery remain future work.
+
+
+### M2 — Transaction commit durability
+- Added explicit indeterminate-commit handling when the final commit marker is appended but cannot be confirmed durable.
+- The manager preserves the applied state, blocks further transactions and requires recovery rather than writing contradictory rollback records.
+- Added a final-commit-flush failure regression test.
