@@ -598,6 +598,13 @@ void test_world_command_buffer(TestContext& context) {
     const forge::core::Uuid deferred_uuid = forge::core::Uuid::generate_v7();
     Position deferred_position{11.0F, 12.0F};
     ThrowingComponent deferred_throwing{123};
+    const auto incomplete_create = world.queue_create_entity(
+        deferred_uuid, {position.value(), throwing.value()},
+        {{position.value()->id, &deferred_position}});
+    context.expect(!incomplete_create &&
+                       incomplete_create.error().code == forge::core::ErrorCode::InvalidArgument &&
+                       world.pending_command_count() == 0 && world.entity_count() == 1,
+                   "Deferred creation rejects missing initial component values and cancels its identity reservation.");
     const auto deferred = world.queue_create_entity(
         deferred_uuid, {position.value(), throwing.value()},
         {{position.value()->id, &deferred_position},
