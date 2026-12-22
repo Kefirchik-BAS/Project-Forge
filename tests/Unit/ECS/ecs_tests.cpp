@@ -3,6 +3,7 @@
 #include <forge/ecs/component_chunk.hpp>
 #include <forge/ecs/component_registry.hpp>
 #include <forge/ecs/world.hpp>
+#include <forge/ecs/query.hpp>
 
 #include <iostream>
 #include <stdexcept>
@@ -447,6 +448,84 @@ void test_world_component_storage(TestContext& context) {
                    "World disposal invalidates component access along with entity handles.");
 }
 
+
+/// Verifies required/optional/excluded query semantics, bounds and generation-checked snapshots.
+void test_world_queries(TestContext& context) {
+    forge::ecs::World world;
+    const auto position = world.register_component<Position>({7001}, 1);
+    const auto velocity = world.register_component<Velocity>({7002}, 1);
+    const auto first = world.create_entity();
+    const auto second = world.create_entity();
+    const auto third = world.create_entity();
+    const auto fourth = world.create_entity();
+    context.expect(position && velocity && first && second && third && fourth,
+                   "Query fixture registers components and creates four entities.");
+    if (!position || !velocity || !first || !second || !third || !fourth) return;
+
+    Position p1{1.0F, 1.0F}, p2{2.0F, 2.0F};
+    Velocity v1{3.0F, 3.0F}, v3{4.0F, 4.0F};
+    context.expect(world.set_components(first.value(), {position.value()}, {{position.value()->id, &p1}}) &&
+                       world.set_components(second.value(), {position.value()}, {{position.value()->id, &p2}}) &&
+                       world.set_components(third.value(), {velocity.value()}, {{velocity.value()->id, &v3}}),
+                   "Query fixture assigns distinct component signatures.");
+    context.expect(world.set_components(
+                       first.value(), {position.value(), velocity.value()},
+                       {{velocity.value()->id, &v1}}).has_value(),
+                   "Query fixture migrates one entity to a combined signature.");
+
+    forge::ecs::EntityQuery required_position;
+    required_position.required = {position.value()->id};
+    const auto required_results = world.query(required_position);
+    context.expect(required_results && required_results.value().size() == 2,
+                   "Required filters include only entities containing every required component.");
+
+    forge::ecs::EntityQuery optional_velocity = required_position;
+    optional_velocity.optional = {velocity.value()->id};
+    const auto optional_results = world.query(optional_velocity);
+    context.expect(optional_results && optional_results.value().size() == 2,
+                   "Optional filters do not exclude entities that lack the optional component.");
+
+    forge::ecs::EntityQuery exclude_velocity = required_position;
+    exclude_velocity.excluded = {velocity.value()->id};
+    const auto excluded_results = world.query(exclude_velocity);
+    context.expect(excluded_results && excluded_results.value().size() == 1 &&
+                       excluded_results.value()[0] == second.value(),
+                   "Excluded filters remove entities containing any excluded component.");
+
+    forge::ecs::EntityQuery all_entities;
+    const auto all_results = world.query(all_entities);
+    context.expect(all_results && all_results.value().size() == 4,
+                   "An empty query includes live entities even when they have no components.");
+
+    all_entities.max_results = 2;
+    const auto limited_results = world.query(all_entities);
+    context.expect(!limited_results &&
+                       limited_results.error().code == forge::core::ErrorCode::ResourceExhausted,
+                   "Query snapshots fail rather than returning a silently truncated result.");
+
+    forge::ecs::EntityQuery duplicate_query;
+    duplicate_query.required = {position.value()->id, position.value()->id};
+    const auto duplicate_results = world.query(duplicate_query);
+    context.expect(!duplicate_results &&
+                       duplicate_results.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "Duplicate component terms are rejected.");
+
+    forge::ecs::EntityQuery overlap_query;
+    overlap_query.required = {position.value()->id};
+    overlap_query.excluded = {position.value()->id};
+    const auto overlap_results = world.query(overlap_query);
+    context.expect(!overlap_results &&
+                       overlap_results.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "Required and excluded terms cannot overlap.");
+
+    context.expect(world.destroy_entity(second.value()).has_value(),
+                   "Query fixture can destroy a previously matched entity.");
+    const auto after_destroy = world.query(required_position);
+    context.expect(after_destroy && after_destroy.value().size() == 1 &&
+                       after_destroy.value()[0] == first.value(),
+                   "Subsequent query snapshots omit destroyed or stale entity handles.");
+}
+
 } // namespace
 
 /// Runs the isolated ECS identity, component-registration and chunk-storage test suite.
@@ -454,6 +533,7 @@ int main() {
     TestContext context;
     test_entity_identity(context);
     test_world_component_storage(context);
+    test_world_queries(context);
     test_world_uuid_and_disposal(context);
     test_component_registry(context);
     test_component_chunk(context);
