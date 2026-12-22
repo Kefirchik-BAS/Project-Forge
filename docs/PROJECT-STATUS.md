@@ -506,3 +506,9 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - TransactionManager validates a full batch before mutation, serializes execution, persists each state transition, and rolls prepared commands back in reverse order after command or journal failures.
 - Added tests for successful commit, reverse rollback, flush failure after mutation, rollback failure, payload persistence, size/command limits and re-entrant rejection.
 - File-backed durable journal, checksums, torn-tail handling and startup recovery execution remain unimplemented.
+
+
+### Transaction commit durability refinement — awaiting CI
+
+- If the final commit marker append succeeds but its flush fails, the transaction is now marked indeterminate instead of being rolled back against a possibly durable commit record.
+- The manager blocks subsequent transactions until journal recovery resolves the outcome; a regression test covers this boundary.
