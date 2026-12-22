@@ -75,6 +75,7 @@ forge::core::Result<void> World::stop() {
     free_indices_.clear();
     for (Slot& slot : slots_) {
         slot.alive = false;
+        slot.reserved = false;
         slot.uuid = forge::core::Uuid::nil();
         slot.uuid_key.clear();
         if (slot.generation != UINT32_MAX) ++slot.generation;
@@ -410,32 +411,44 @@ forge::core::Result<void> World::commit_commands() {
     if (commands.empty()) return forge::core::Result<void>::success();
 
     std::size_t reusable_destroy_count = 0;
+    std::size_t create_count = 0;
     for (std::size_t index = 0; index < commands.size(); ++index) {
         const detail::StructuralCommand& command = commands[index];
-        if (!is_alive(command.entity)) {
+        if (command.kind == detail::StructuralCommand::Kind::CreateEntity) {
+            if (find_reserved_slot(command.entity) == nullptr) {
+                return forge::core::Result<void>::failure(
+                    {forge::core::ErrorCode::NotFound, "ecs.world",
+                     "A queued create command targets an expired or invalid identity reservation."});
+            }
+            ++create_count;
+        } else if (!is_alive(command.entity)) {
             return forge::core::Result<void>::failure(
                 {forge::core::ErrorCode::NotFound, "ecs.world",
                  "A queued command targets an entity that is no longer alive."});
         }
+
         if (command.kind == detail::StructuralCommand::Kind::DestroyEntity) {
             const Slot* slot = find_slot(command.entity);
             if (slot != nullptr && slot->generation != UINT32_MAX) ++reusable_destroy_count;
         }
         for (std::size_t other = index + 1; other < commands.size(); ++other) {
             if (commands[index].entity != commands[other].entity) continue;
-            const bool current_destroy =
+            const bool current_structural_identity =
+                command.kind == detail::StructuralCommand::Kind::CreateEntity ||
                 command.kind == detail::StructuralCommand::Kind::DestroyEntity;
-            const bool other_destroy =
+            const bool other_structural_identity =
+                commands[other].kind == detail::StructuralCommand::Kind::CreateEntity ||
                 commands[other].kind == detail::StructuralCommand::Kind::DestroyEntity;
-            if (current_destroy || other_destroy) {
+            if (current_structural_identity || other_structural_identity) {
                 return forge::core::Result<void>::failure(
                     {forge::core::ErrorCode::InvalidArgument, "ecs.world",
-                     "A batch cannot repeat destruction or mix destruction with component changes for one entity."});
+                     "A batch cannot repeat entity creation/destruction or mix it with component changes for one entity."});
             }
         }
     }
 
-    if (component_storage_.size() > 250'000) {
+    if (component_storage_.size() > 250'000 ||
+        create_count > 250'000 - component_storage_.size()) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::ResourceExhausted, "ecs.world",
              "The atomic structural snapshot exceeds the configured entity limit."});
@@ -486,6 +499,15 @@ forge::core::Result<void> World::commit_commands() {
 
     component_storage_.swap(*staged);
     for (const detail::StructuralCommand& command : commands) {
+        if (command.kind == detail::StructuralCommand::Kind::CreateEntity) {
+            Slot* slot = find_reserved_slot(command.entity);
+            if (slot != nullptr) {
+                slot->reserved = false;
+                slot->alive = true;
+                ++entity_count_;
+            }
+            continue;
+        }
         if (command.kind != detail::StructuralCommand::Kind::DestroyEntity) continue;
         Slot* slot = find_slot(command.entity);
         if (slot == nullptr) continue;
@@ -514,12 +536,23 @@ forge::core::Result<void> World::discard_commands_from(const std::size_t checkpo
             {forge::core::ErrorCode::InvalidArgument, "ecs.world",
              "The structural command checkpoint is invalid for this World."});
     }
+    const auto& commands = command_buffer_.commands();
+    for (std::size_t index = checkpoint; index < commands.size(); ++index) {
+        if (commands[index].kind == detail::StructuralCommand::Kind::CreateEntity) {
+            cancel_reserved_entity(commands[index].entity);
+        }
+    }
     command_buffer_.truncate(checkpoint);
     return forge::core::Result<void>::success();
 }
 
 /// Discards all pending structural commands and their owned component values.
 void World::clear_commands() noexcept {
+    for (const detail::StructuralCommand& command : command_buffer_.commands()) {
+        if (command.kind == detail::StructuralCommand::Kind::CreateEntity) {
+            cancel_reserved_entity(command.entity);
+        }
+    }
     command_buffer_.clear();
 }
 
