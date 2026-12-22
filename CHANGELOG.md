@@ -545,3 +545,6 @@
 
 
 - Added bounded World query snapshots with required, optional and excluded component filters, registered-ID validation, duplicate/overlap checks, and explicit term/result limits. Query snapshots return generation-checked Entity handles and include live entities without components when filters allow them.
+
+
+- Added a World-owned structural command buffer with aligned, command-owned copies of new component values. Safe-point commits stage a deep storage snapshot and apply component migrations/entity destruction atomically; failed batches leave live state unchanged. Added bounded command limits and failure-injection tests.
