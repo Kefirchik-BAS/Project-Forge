@@ -73,9 +73,14 @@ Result<std::vector<RecoveryTransaction>> build_recovery_plan(
         }
 
         WorkingTransaction& working = transactions[transaction_position->second];
-        if (working.terminal || entry.sequence != working.result.last_sequence + 1U) {
+        if (working.terminal || entry.sequence <= working.result.last_sequence) {
             return Result<std::vector<RecoveryTransaction>>::failure(
-                invalid_history("Journal transaction contains a terminal-state append or sequence gap."));
+                invalid_history("Journal transaction contains a terminal-state append or non-increasing sequence."));
+        }
+        // A missing sequence can follow an uncertain durability flush. Preserve the history,
+        // but never permit automatic recovery when an intermediate record may be absent.
+        if (entry.sequence != working.result.last_sequence + 1U) {
+            working.requires_inspection = true;
         }
         working.result.last_sequence = entry.sequence;
 
