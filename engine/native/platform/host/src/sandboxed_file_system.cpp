@@ -234,12 +234,14 @@ private:
             std::min<std::size_t>(bytes.size() - offset, std::numeric_limits<DWORD>::max()));
         DWORD written = 0;
         if (!WriteFile(handle, bytes.data() + offset, chunk, &written, nullptr)) {
-            return PlatformResult<void>::failure(
-                map_win_error(GetLastError(), "File write failed."));
+            auto error = map_win_error(GetLastError(), "File write failed.");
+            error.state_may_have_changed = offset > 0 || written > 0;
+            return PlatformResult<void>::failure(std::move(error));
         }
         if (written == 0) {
-            return PlatformResult<void>::failure(
-                make_error(PlatformErrorCode::IoError, ERROR_WRITE_FAULT, "File write made no progress."));
+            auto error = make_error(PlatformErrorCode::IoError, ERROR_WRITE_FAULT, "File write made no progress.");
+            error.state_may_have_changed = offset > 0;
+            return PlatformResult<void>::failure(std::move(error));
         }
         offset += written;
     }
@@ -721,8 +723,9 @@ PlatformResult<void> SandboxedFileSystem::append_file_durable(
         return written;
     }
     if (!FlushFileBuffers(file.value().get())) {
-        return PlatformResult<void>::failure(
-            map_win_error(GetLastError(), "Durable append flush failed."));
+        auto error = map_win_error(GetLastError(), "Durable append flush failed.");
+        error.state_may_have_changed = !bytes.empty();
+        return PlatformResult<void>::failure(std::move(error));
     }
     return PlatformResult<void>::success();
 #else
