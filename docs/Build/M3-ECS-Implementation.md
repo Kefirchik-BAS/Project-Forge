@@ -1,6 +1,6 @@
 # M3 ECS Implementation Plan
 
-**Status:** ECS-01 complete; ECS-02 archetype/chunk storage and failure-atomic migration complete; ECS-03 bounded queries, atomic structural commands and sequential access-checked system scheduler implemented; ECS-04 World lifecycle baseline implemented. Deferred entity creation, frame runner, cancellation/diagnostics and serialization remain.  
+**Status:** ECS-01 through ECS-04 implemented: identity/registry, archetype/chunk storage, bounded queries, atomic structural commands, sequential scheduler, World lifecycle, frame runner, cooperative cancellation, diagnostics and versioned binary World snapshots. Remaining: performance benchmarks, query optimization and future schema migrations/parallel scheduling.  
 **Base:** implementation/m2-core-platform  
 **Architecture source:** docs/Modules/ECS-Specification.md and ADR-0011
 
@@ -60,8 +60,13 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Add pause/resume and single-step integration between World lifecycle and fixed-step timing.
 - [x] Add cooperative cancellation tokens with pre-callback and post-callback checks; cancelled callbacks roll back their commands without quarantine.
 - [x] Add bounded scheduler counters for phases, callbacks, failures, cancellations, quarantines and committed commands, plus phase timing snapshots.
+- [x] Add paired explicit component serializer/deserializer callbacks; reject incomplete callback pairs.
+- [x] Add pointer-free `WorldSnapshot` records with stable entity UUIDs, component type IDs and schema versions.
+- [x] Add bounded `PFECS001` little-endian binary encode/decode with duplicate, size, truncation, magic and trailing-byte validation.
+- [x] Restore snapshots atomically into an empty Running World; reject unknown component types and schema mismatches without leaving partial reservations.
+- [x] Require snapshot/restore calls at a structural safe point and reject them from inside system callbacks.
 - [x] Add cancellation metadata and scheduler diagnostics/metrics.
-- [ ] Add serialization descriptors for stable UUID/type/schema data without pointers or backend objects.
+- [x] Add serialization descriptors for stable UUID/type/schema data without pointers or backend objects.
 
 ## Invariants
 
@@ -72,14 +77,14 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - Systems may only read declared component types and may only mutate/remove/destroy component data declared writable.
 - Structural changes are invisible to other systems in the same phase and commit atomically at the barrier.
 - Failed structural batches leave the previous valid World state intact.
-- Unknown serialized component types are preserved or rejected by explicit policy, never silently reinterpreted.
+- Unknown serialized component types and schema mismatches are rejected by explicit policy, never silently reinterpreted.
 - No third-party ECS dependency without a benchmark and separate ADR.
 
 ## Verification
 
 - C++20 unit tests cover stale/cross-world handles, UUID stability, component lifetime operations, archetype transitions, canonical signatures, chunk growth, relocation, structural failure atomicity, query filters, scheduler access declarations, phase barriers, quarantine and World lifecycle transitions.
-- Windows 2022 and Ubuntu 24.04 CI run **#890** passed; both platforms built the native modules and passed **19/19 CTest tests**, including cancellation/diagnostics coverage in `ecs.system_scheduler` and cancellation reporting in `ecs.frame_runner`. Managed ABI smoke and build-manifest/hash verification also passed.
-- Verified commit: `16d48d30cfee649ddec50f8cc0ad9b94844a6f94`.
+- Windows 2022 and Ubuntu 24.04 CI run **#919** passed; both platforms built the native modules and passed **20/20 CTest tests**, including `ecs.serialization`, cancellation/diagnostics coverage in `ecs.system_scheduler` and cancellation reporting in `ecs.frame_runner`. Managed ABI smoke and build-manifest/hash verification also passed.
+- Verified code commit: `fb156c06ef485bbd93b2cbf67cb1061ca239fb0b`.
 - No ECS feature is considered complete from compile success alone; behavior and invariant tests are required.
 
 ## Out of scope for this first M3 slice
