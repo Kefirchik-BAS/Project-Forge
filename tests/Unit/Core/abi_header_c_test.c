@@ -1,6 +1,7 @@
 #include <forge/abi/forge_abi.h>
 
 #include <stddef.h>
+#include <string.h>
 
 /// @brief Confirms that the public Native ABI header is valid C11 with x64 layouts.
 /// @return Zero when representative C ABI types and constants match their fixed values.
@@ -40,6 +41,33 @@ int main(void)
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;
+    }
+
+    if (Forge_GetApiVersion(NULL) != FORGE_INVALID_ARGUMENT)
+    {
+        return 3;
+    }
+
+    uint64_t required_bytes = 0;
+    if (Forge_GetLastError(NULL, 0, &required_bytes) != FORGE_BUFFER_TOO_SMALL ||
+        required_bytes <= 1 || required_bytes > 256)
+    {
+        return 4;
+    }
+
+    char error_text[256] = {0};
+    if (Forge_GetLastError(error_text, sizeof(error_text), &required_bytes) != FORGE_OK ||
+        strstr(error_text, "Forge_GetApiVersion") == NULL)
+    {
+        return 5;
+    }
+
+    ForgeUuid diagnostic_id = {{0}};
+    if (Forge_GetDiagnosticId(&diagnostic_id) != FORGE_OK ||
+        (diagnostic_id.bytes[6] >> 4) != 7 ||
+        (diagnostic_id.bytes[8] >> 6) != 2)
+    {
+        return 6;
     }
 
     return 0;
