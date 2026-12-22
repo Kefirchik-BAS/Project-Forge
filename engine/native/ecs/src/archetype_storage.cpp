@@ -229,7 +229,8 @@ forge::core::Result<void> ArchetypeStorage::set_components(
         (void)archetypes_[target_index.value()]->erase(inserted.value());
         return forge::core::Result<void>::failure(removed.error());
     }
-    update_moved_entity(source_location.archetype_index, removed.value().entity_moved,\n                        removed.value().moved_entity, source_location.chunk_index, source_location.row);
+    update_moved_entity(source_location.archetype_index, removed.value().entity_moved,
+                        removed.value().moved_entity, source_location.chunk_index, source_location.row);
     existing->second = StoredLocation{target_index.value(), inserted.value().chunk_index, inserted.value().row};
     return forge::core::Result<void>::success();
 }
@@ -247,7 +248,8 @@ forge::core::Result<void> ArchetypeStorage::erase(const Entity entity) {
     if (!removed) {
         return forge::core::Result<void>::failure(removed.error());
     }
-    update_moved_entity(stored.archetype_index, removed.value().entity_moved,\n                        removed.value().moved_entity, stored.chunk_index, stored.row);
+    update_moved_entity(stored.archetype_index, removed.value().entity_moved,
+                        removed.value().moved_entity, stored.chunk_index, stored.row);
     locations_.erase(found);
     return forge::core::Result<void>::success();
 }
