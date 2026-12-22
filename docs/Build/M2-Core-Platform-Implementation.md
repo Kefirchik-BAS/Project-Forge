@@ -11,7 +11,7 @@ The first M2 slice implements and tests:
 
 - Platform.Contracts: an OS-independent monotonic clock interface.
 - Platform.Host: a system monotonic clock implementation.
-- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, aligned HeapAllocator and fixed-capacity ArenaAllocator with per-tag accounting, and a bounded priority-aware Job System.
+- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, aligned HeapAllocator, fixed-capacity ArenaAllocator, fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, and a bounded priority-aware Job System.
 - Native unit tests registered through CTest, without an external test framework.
 
 ## 2. Explicit exclusions from this slice
@@ -38,7 +38,7 @@ The first M2 slice implements and tests:
 4. Lifecycle tests cover successful order, failed initialization rollback, reverse shutdown and idempotent shutdown.
 5. Logger tests cover bounded capacity, dropped-record accounting and monotonic timestamps.
 6. Event Bus tests cover typed subscriptions, RAII removal, noncritical/critical exceptions, reentrancy rejection, bounded async queue, FIFO draining and competing-consumer ordering.
-7. HeapAllocator tests cover alignment, per-tag accounting, invalid requests and repeated-release rejection.
+7. Heap/Arena/Pool/Frame allocator tests cover alignment, per-tag accounting, invalid requests, exhaustion, ownership/release, reset/reuse and frame-boundary state transitions.
 8. JobSystem tests cover priority order, successful/failed dependencies, cooperative cancellation, pending limits, shutdown timeout recovery and bounded completed history.
 9. Platform clock tests prove non-decreasing readings.
 10. Registry/contract dependency direction remains acyclic.
@@ -50,7 +50,6 @@ The first M2 slice implements and tests:
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
 - Add command/transaction primitives with journal/recovery tests.
 - Extend allocator diagnostics with allocation-site metadata only after measuring the cost.
-- Add command/transaction primitives with journal/recovery tests.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy.
 - Add Native C ABI wrappers only after the internal Core contracts are tested.
 
@@ -134,3 +133,15 @@ The first M2 slice implements and tests:
 - The frame index is monotonic and refuses to wrap; individual deallocation is unsupported.
 - Core tests cover state transitions, invalid allocation states, alignment, frame index, reset/reuse and pointer-address reuse.
 - Windows CI run #372 was queued for the current branch revision at the time of this log update; no passing result is claimed yet.
+
+
+**Windows CI — PASS (run #390, 22 December 2026)**
+
+- Source commit: `edc5074392dcdf4404e3855b9a377c6d3c5afd8b`.
+- FrameAllocator frame-boundary lifecycle and reuse tests passed with the full Core suite.
+- Added C11 header-compatibility and C++ x64 ABI layout tests. The C test compiles the public header as C11; C++ static assertions verify struct sizes, alignments, offsets and fixed result-code values.
+- Native C++20/C11 build passed; CTest 5/5 passed: native smoke, Core unit (Heap/Arena/Pool/Frame/EventBus/JobSystem), C ABI layout, C11 header and Platform clock.
+- M1 validator passed: 12 schemas, 102 offline references, 163 fixtures (97 schema-pass, 54 schema-fail, 12 semantic-negative), 22 authoritative modules and zero third-party engine packages.
+- All 11 validator unit tests passed; managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-390.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50964131156/artifacts/17506649212), artifact ID `17506649212`, ZIP SHA-256 `910e1b0f7d503c58f04849236555e35cbaf9fad190c6c156779c7b15df2a6c81`.
+- This verifies Windows Server 2022 x64. Local Windows 11 owner-machine build and non-Windows builds remain pending.
