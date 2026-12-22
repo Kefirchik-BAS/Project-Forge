@@ -19,8 +19,8 @@
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
 | Build/dependencies | M1 CI verified | Windows x64 build, validation, artifact manifest/hash checks and CI are passing; owner Windows 11 clean-build check and runtime dependency admission remain pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | M1 + M2 CI | Windows CI run #274 passed M1: 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, native/managed smoke and build-manifest hash verification. M2 Windows CI run #325 passed 3/3 CTest targets (native smoke, Core unit including HeapAllocator/ArenaAllocator/PoolAllocator/EventBus/JobSystem, Platform clock), with 12 schemas, 102 refs, 163 fixtures, 11 validator unit tests, managed smoke and artifact hash verification; broader engine tests remain future tasks |
-| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, aligned HeapAllocator, fixed-capacity ArenaAllocator and fixed-size PoolAllocator with per-tag accounting, typed sync/async EventBus with concurrent-drain ordering and typed allocation failures, bounded priority-aware JobSystem, and Platform monotonic clock are implemented and tested; no ECS, renderer, Engine Host, Editor or game features are claimed |
+| Testing strategy | M1 + M2 CI | Windows CI run #274 passed M1: 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, native/managed smoke and build-manifest hash verification. M2 Windows CI run #351 passed 3/3 CTest targets (native smoke, Core unit including HeapAllocator/ArenaAllocator/PoolAllocator/EventBus/JobSystem, Platform clock), with 12 schemas, 102 refs, 163 fixtures, 11 validator unit tests, managed smoke and artifact hash verification. FrameAllocator tests are pending Windows CI run #379; broader engine tests remain future tasks |
+| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, aligned HeapAllocator, fixed-capacity ArenaAllocator and fixed-size PoolAllocator with per-tag accounting, typed sync/async EventBus with concurrent-drain ordering and typed allocation failures, bounded priority-aware JobSystem, and Platform monotonic clock are implemented and tested; FrameAllocator code is added with CI verification pending; no ECS, renderer, Engine Host, Editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -473,3 +473,8 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Added frame-scoped allocation lifecycle over ArenaAllocator: explicit begin/end, next-frame reset, monotonic frame index and typed invalid-state errors.
 - Added unit coverage for frame transitions, allocation validity, alignment and arena reuse.
 - Windows CI run #372 was pending when this status was updated; implementation is not marked CI-verified until that run passes.
+
+
+### 2026-12-22 — M2 verification status correction
+- Corrected the allocator evidence reference: run #351, not #325, is the passing CI run for PoolAllocator.
+- FrameAllocator implementation is present on the M2 branch; current Windows CI run #379 remains the verification gate.
