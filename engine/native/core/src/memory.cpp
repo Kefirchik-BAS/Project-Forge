@@ -186,6 +186,118 @@ void ArenaAllocator::record_failed_allocation_locked() noexcept {
 }
 
 
+
+FrameAllocator::FrameAllocator(std::unique_ptr<ArenaAllocator> arena) noexcept
+    : arena_(std::move(arena)) {}
+
+Result<std::unique_ptr<FrameAllocator>> FrameAllocator::create(
+    std::size_t capacity,
+    std::size_t maximum_alignment) {
+    auto arena_result = ArenaAllocator::create(capacity, maximum_alignment);
+    if (!arena_result) {
+        return Result<std::unique_ptr<FrameAllocator>>::failure(arena_result.error());
+    }
+
+    auto arena = std::move(arena_result).value();
+    FrameAllocator* allocator = nullptr;
+    try {
+        allocator = new (std::nothrow) FrameAllocator(std::move(arena));
+    } catch (...) {
+        return Result<std::unique_ptr<FrameAllocator>>::failure(
+            Error{ErrorCode::OutOfMemory, "core.memory", "Frame allocator object construction failed."});
+    }
+
+    if (allocator == nullptr) {
+        return Result<std::unique_ptr<FrameAllocator>>::failure(
+            Error{ErrorCode::OutOfMemory, "core.memory", "Frame allocator object allocation failed."});
+    }
+
+    return Result<std::unique_ptr<FrameAllocator>>::success(
+        std::unique_ptr<FrameAllocator>(allocator));
+}
+
+FrameAllocator::~FrameAllocator() = default;
+
+Result<void> FrameAllocator::begin_frame() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (frame_open_) {
+        return Result<void>::failure(
+            Error{ErrorCode::InvalidState, "core.memory", "Cannot begin a frame while another frame is open."});
+    }
+    if (frame_index_ == std::numeric_limits<std::uint64_t>::max()) {
+        return Result<void>::failure(
+            Error{ErrorCode::ResourceExhausted, "core.memory", "Frame index has reached its maximum value."});
+    }
+
+    auto reset_result = arena_->reset();
+    if (!reset_result) {
+        return reset_result;
+    }
+
+    ++frame_index_;
+    frame_open_ = true;
+    return Result<void>::success();
+}
+
+Result<void> FrameAllocator::end_frame() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!frame_open_) {
+        return Result<void>::failure(
+            Error{ErrorCode::InvalidState, "core.memory", "Cannot end a frame when no frame is open."});
+    }
+
+    frame_open_ = false;
+    return Result<void>::success();
+}
+
+Result<void*> FrameAllocator::allocate(
+    std::size_t size,
+    std::size_t alignment,
+    MemoryTag tag) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!frame_open_) {
+        return Result<void*>::failure(
+            Error{ErrorCode::InvalidState, "core.memory", "Frame allocations require an open frame."});
+    }
+
+    return arena_->allocate(size, alignment, tag);
+}
+
+Result<void> FrameAllocator::deallocate(void* pointer) {
+    if (pointer == nullptr) {
+        return Result<void>::failure(
+            Error{ErrorCode::InvalidArgument, "core.memory", "Cannot deallocate a null frame pointer."});
+    }
+
+    return Result<void>::failure(
+        Error{ErrorCode::Unsupported, "core.memory",
+              "Individual frame allocations cannot be released; memory is reclaimed by begin_frame."});
+}
+
+MemoryStats FrameAllocator::stats() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return arena_->stats();
+}
+
+std::uint64_t FrameAllocator::frame_index() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return frame_index_;
+}
+
+bool FrameAllocator::is_frame_open() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return frame_open_;
+}
+
+std::size_t FrameAllocator::capacity() const noexcept {
+    return arena_->capacity();
+}
+
+std::size_t FrameAllocator::used() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return arena_->used();
+}
+
 PoolAllocator::PoolAllocator(
     void* storage,
     std::size_t capacity_bytes,
