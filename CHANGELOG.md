@@ -397,3 +397,5 @@
 - Added explicit indeterminate-commit handling when the final commit marker is appended but cannot be confirmed durable.
 - The manager preserves the applied state, blocks further transactions and requires recovery rather than writing contradictory rollback records.
 - Added a final-commit-flush failure regression test.
+
+- Windows CI run #475 passed all 7 CTest targets, including the new transaction and indeterminate-commit regression suite. Artifact SHA-256: `bb6fc25a4d1126b6a704cbe5c8da5389c1d2070a7d7ebb3a78efb2b99a7e7611`.
