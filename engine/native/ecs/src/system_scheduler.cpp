@@ -119,6 +119,35 @@ forge::core::Result<void> SystemContext::queue_set_components(
         entity, std::move(target_descriptors), added_components);
 }
 
+/// Queues creation of an entity with a generated UUID and declared writable initial components.
+forge::core::Result<Entity> SystemContext::queue_create_entity(
+    std::vector<const ComponentDescriptor*> initial_descriptors,
+    const std::vector<ComponentInput>& initial_components) {
+    return queue_create_entity(
+        forge::core::Uuid::generate_v7(), std::move(initial_descriptors), initial_components);
+}
+
+/// Queues creation with a caller-supplied stable UUID and declared writable initial components.
+forge::core::Result<Entity> SystemContext::queue_create_entity(
+    const forge::core::Uuid entity_uuid,
+    std::vector<const ComponentDescriptor*> initial_descriptors,
+    const std::vector<ComponentInput>& initial_components) {
+    if (!may_change_structure_) {
+        return forge::core::Result<Entity>::failure(
+            system_error(forge::core::ErrorCode::InvalidState,
+                         "The system did not declare permission to create entities."));
+    }
+    for (const ComponentInput& input : initial_components) {
+        if (!can_write(input.id)) {
+            return forge::core::Result<Entity>::failure(
+                system_error(forge::core::ErrorCode::InvalidState,
+                             "A system can only create initial component values declared writable."));
+        }
+    }
+    return world_->queue_create_entity(
+        entity_uuid, std::move(initial_descriptors), initial_components);
+}
+
 /// Queues entity destruction when the system can write every component owned by that entity.
 forge::core::Result<void> SystemContext::queue_destroy_entity(const Entity entity) {
     if (!may_change_structure_) {
