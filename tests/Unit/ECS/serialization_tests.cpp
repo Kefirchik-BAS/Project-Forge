@@ -1,4 +1,5 @@
 #include <forge/ecs/world.hpp>
+#include <forge/ecs/system.hpp>
 
 #include <bit>
 #include <cstdint>
