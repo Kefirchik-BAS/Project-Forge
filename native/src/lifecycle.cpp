@@ -18,12 +18,13 @@ namespace forge::core
 
         state_.store(LifecycleState::initializing, std::memory_order_release);
         shutdown_callbacks_.clear();
+        rollback_failed_ = false;
 
         for (const LifecycleStep& step : steps)
         {
             if (!step.initialize || !step.shutdown)
             {
-                static_cast<void>(cleanup_started_steps());
+                rollback_failed_ = !cleanup_started_steps();
                 state_.store(LifecycleState::failed, std::memory_order_release);
                 return Result::initialization_failed;
             }
@@ -32,19 +33,38 @@ namespace forge::core
             {
                 if (step.initialize() != Result::success)
                 {
-                    static_cast<void>(cleanup_started_steps());
+                    rollback_failed_ = !cleanup_started_steps();
                     state_.store(LifecycleState::failed, std::memory_order_release);
                     return Result::initialization_failed;
                 }
             }
             catch (...)
             {
-                static_cast<void>(cleanup_started_steps());
+                rollback_failed_ = !cleanup_started_steps();
                 state_.store(LifecycleState::failed, std::memory_order_release);
                 return Result::initialization_failed;
             }
 
-            shutdown_callbacks_.push_back(step.shutdown);
+            try
+            {
+                shutdown_callbacks_.push_back(step.shutdown);
+            }
+            catch (...)
+            {
+                bool current_step_cleaned = true;
+                try
+                {
+                    step.shutdown();
+                }
+                catch (...)
+                {
+                    current_step_cleaned = false;
+                }
+
+                rollback_failed_ = !cleanup_started_steps() || !current_step_cleaned;
+                state_.store(LifecycleState::failed, std::memory_order_release);
+                return Result::initialization_failed;
+            }
         }
 
         state_.store(LifecycleState::initialized, std::memory_order_release);
@@ -65,7 +85,7 @@ namespace forge::core
         if (current_state == LifecycleState::failed)
         {
             state_.store(LifecycleState::shutdown, std::memory_order_release);
-            return Result::success;
+            return rollback_failed_ ? Result::shutdown_failed : Result::success;
         }
 
         if (current_state != LifecycleState::initialized)
