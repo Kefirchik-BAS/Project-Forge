@@ -72,6 +72,11 @@ forge::core::Result<FrameExecutionReport> WorldFrameRunner::run_frame(
             frame_error(forge::core::ErrorCode::InvalidState,
                         "run_frame requires a Running World and an unpaused frame clock."));
     }
+    if (frame_index_ == std::numeric_limits<std::uint64_t>::max()) {
+        return forge::core::Result<FrameExecutionReport>::failure(
+            frame_error(forge::core::ErrorCode::ResourceExhausted,
+                        "The frame index reached its maximum value."));
+    }
     const auto bound = bind_world(world);
     if (!bound) {
         return forge::core::Result<FrameExecutionReport>::failure(bound.error());
@@ -135,6 +140,11 @@ forge::core::Result<void> WorldFrameRunner::pause(World& world) {
             frame_error(forge::core::ErrorCode::InvalidState,
                         "A World cannot be paused through the frame runner during phase execution."));
     }
+    if (world.state() != WorldState::Running) {
+        return forge::core::Result<void>::failure(
+            frame_error(forge::core::ErrorCode::InvalidState,
+                        "Runner pause requires a Running World."));
+    }
     const auto bound = bind_world(world);
     if (!bound) return bound;
     const auto paused = world.pause();
@@ -150,6 +160,11 @@ forge::core::Result<void> WorldFrameRunner::resume(World& world) {
             frame_error(forge::core::ErrorCode::InvalidState,
                         "A World cannot be resumed through the frame runner during phase execution."));
     }
+    if (world.state() != WorldState::Paused) {
+        return forge::core::Result<void>::failure(
+            frame_error(forge::core::ErrorCode::InvalidState,
+                        "Runner resume requires a Paused World."));
+    }
     const auto bound = bind_world(world);
     if (!bound) return bound;
     const auto resumed = world.resume();
@@ -164,6 +179,11 @@ forge::core::Result<FrameExecutionReport> WorldFrameRunner::step_once(World& wor
         return forge::core::Result<FrameExecutionReport>::failure(
             frame_error(forge::core::ErrorCode::InvalidState,
                         "step_once requires a Paused World and an idle frame runner."));
+    }
+    if (frame_index_ == std::numeric_limits<std::uint64_t>::max()) {
+        return forge::core::Result<FrameExecutionReport>::failure(
+            frame_error(forge::core::ErrorCode::ResourceExhausted,
+                        "The frame index reached its maximum value."));
     }
     const auto bound = bind_world(world);
     if (!bound) {
@@ -221,6 +241,11 @@ forge::core::Result<FrameExecutionReport> WorldFrameRunner::step_once(World& wor
 
 /// Changes the simulation time scale without changing the configured fixed interval.
 forge::core::Result<void> WorldFrameRunner::set_time_scale(const double time_scale) {
+    if (executing_) {
+        return forge::core::Result<void>::failure(
+            frame_error(forge::core::ErrorCode::InvalidState,
+                        "The time scale cannot change while a frame is executing."));
+    }
     return fixed_step_.set_time_scale(time_scale);
 }
 
