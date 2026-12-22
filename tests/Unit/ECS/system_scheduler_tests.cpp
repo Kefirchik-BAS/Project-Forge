@@ -309,6 +309,27 @@ void test_scheduler_access_validation(TestContext& test) {
                     system_spawned_position.value()->x == 13.0F &&
                     system_spawned_position.value()->y == 14.0F,
                 "A successful system callback commits its deferred entity and initial component values.");
+
+    bool undeclared_create_rejected = false;
+    forge::ecs::SystemScheduler undeclared_create_scheduler;
+    forge::ecs::SystemDescriptor undeclared_create;
+    undeclared_create.name = "UndeclaredCreate";
+    undeclared_create.phase = forge::ecs::SystemPhase::PostUpdate;
+    undeclared_create.may_change_structure = true;
+    undeclared_create.execute = [&](forge::ecs::SystemContext& context) {
+        Position value{1.0F, 2.0F};
+        const auto created = context.queue_create_entity(
+            {position.value()}, {{position.value()->id, &value}});
+        undeclared_create_rejected = !created &&
+            created.error().code == forge::core::ErrorCode::InvalidState;
+        return forge::core::Result<void>::success();
+    };
+    test.expect(undeclared_create_scheduler.add_system(std::move(undeclared_create)).has_value(),
+                "A structural system without write access can register but cannot create component data.");
+    const auto undeclared_create_phase = undeclared_create_scheduler.run_phase(
+        world, forge::ecs::SystemPhase::PostUpdate, 0.016);
+    test.expect(undeclared_create_phase.has_value() && undeclared_create_rejected,
+                "Deferred entity creation enforces write declarations for every initial component.");
 }
 
 } // namespace
