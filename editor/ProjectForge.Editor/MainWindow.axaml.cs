@@ -45,6 +45,11 @@ public partial class MainWindow : Window
     private bool _changingLanguage;
     private readonly RecentProjectsService _recentProjects = new();
     private readonly ObservableCollection<RecentProjectEntry> _recentProjectItems = new();
+    private double _cameraZoom = 1.0;
+    private Point _cameraOffset = new(0, 0);
+    private bool _isPanning;
+    private Point _panStartPointer;
+    private Point _panStartOffset;
 
     /// <summary>
     /// Initializes the editor window and its initial project-less state.
@@ -192,7 +197,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); }
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
@@ -293,7 +298,8 @@ public partial class MainWindow : Window
 
             RunPreviewButton.IsEnabled = false;
             PauseRuntimeButton.IsEnabled = true;
-            PauseRuntimeButton.Content = "Pause";
+            PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
+            StepRuntimeButton.IsEnabled = false;
             StopRuntimeButton.IsEnabled = true;
             SetStatus($"Native ECS runtime preview is open — {_currentScene.Entities.Length} scene object(s).");
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
@@ -322,7 +328,8 @@ public partial class MainWindow : Window
                 _runtimeService.SetPaused(true);
                 _runtimeTimer.Stop();
                 _runtimePaused = true;
-                PauseRuntimeButton.Content = "Resume";
+                PauseRuntimeButton.Content = EditorLocalization.Get("ButtonResume");
+                StepRuntimeButton.IsEnabled = true;
                 SetStatus("Runtime paused.");
                 Log("Paused native ECS runtime.");
             }
@@ -332,7 +339,8 @@ public partial class MainWindow : Window
                 _lastRuntimeTimestamp = _runtimeClock.Elapsed.TotalSeconds;
                 _runtimeTimer.Start();
                 _runtimePaused = false;
-                PauseRuntimeButton.Content = "Pause";
+                PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
+                StepRuntimeButton.IsEnabled = false;
                 SetStatus("Runtime resumed.");
                 Log("Resumed native ECS runtime.");
             }
@@ -341,6 +349,31 @@ public partial class MainWindow : Window
         {
             StopRuntime();
             ReportError("Could not change runtime pause state", exception);
+        }
+    }
+
+    /// <summary>
+    /// Executes one fixed simulation step while the native World is paused and refreshes the preview.
+    /// </summary>
+    private void OnStepRuntimeClick(object? sender, RoutedEventArgs e)
+    {
+        if (_runtimeService is null || !_runtimePaused)
+        {
+            return;
+        }
+
+        try
+        {
+            _runtimeService.Step();
+            _runtimeFixedStepCount++;
+            _runtimePreview?.Render(_runtimeService.CaptureSnapshot());
+            SetStatus("Runtime advanced by one fixed step.");
+            Log("Executed one paused native ECS fixed step.");
+        }
+        catch (Exception exception)
+        {
+            StopRuntime();
+            ReportError("Could not step native runtime", exception);
         }
     }
 
@@ -414,8 +447,9 @@ public partial class MainWindow : Window
         _runtimeService = null;
         _runtimeClock.Reset();
         _runtimePaused = false;
-        PauseRuntimeButton.Content = "Pause";
+        PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
         PauseRuntimeButton.IsEnabled = false;
+        StepRuntimeButton.IsEnabled = false;
         StopRuntimeButton.IsEnabled = false;
         RunPreviewButton.IsEnabled = _currentProject is not null;
     }
@@ -752,7 +786,18 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_currentScene is null || !e.GetCurrentPoint(SceneCanvas).Properties.IsLeftButtonPressed) return;
+        if (_currentScene is null) return;
+        var properties = e.GetCurrentPoint(SceneCanvas).Properties;
+        if (properties.IsMiddleButtonPressed)
+        {
+            _isPanning = true;
+            _panStartPointer = e.GetPosition(SceneCanvas);
+            _panStartOffset = _cameraOffset;
+            e.Pointer.Capture(SceneCanvas);
+            e.Handled = true;
+            return;
+        }
+        if (!properties.IsLeftButtonPressed) return;
         var point = e.GetPosition(SceneCanvas);
         var entity = _currentScene.Entities.Reverse().FirstOrDefault(item => IsPointInsideEntityMarker(item, point));
         if (entity is null)
@@ -780,11 +825,17 @@ public partial class MainWindow : Window
         var ratio = bitmap is null ? 64.0 / 36.0 : bitmap.PixelSize.Width / (double)bitmap.PixelSize.Height;
         var width = Math.Clamp((bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio))) * transform.ScaleX, 16, 320);
         var height = Math.Clamp((bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio))) * transform.ScaleY, 16, 320);
-        var centerX = SceneCanvas.Bounds.Width / 2 + transform.PositionX;
-        var centerY = SceneCanvas.Bounds.Height / 2 + transform.PositionY;
+        width *= _cameraZoom;
+        height *= _cameraZoom;
+        var centerX = SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom;
+        var centerY = SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom;
+        var radians = -transform.RotationDegrees * Math.PI / 180.0;
+        var dx = point.X - centerX;
+        var dy = point.Y - centerY;
+        var localX = dx * Math.Cos(radians) - dy * Math.Sin(radians);
+        var localY = dx * Math.Sin(radians) + dy * Math.Cos(radians);
         const double padding = 5;
-        return point.X >= centerX - width / 2 - padding && point.X <= centerX + width / 2 + padding &&
-               point.Y >= centerY - height / 2 - padding && point.Y <= centerY + height / 2 + padding;
+        return Math.Abs(localX) <= width / 2 + padding && Math.Abs(localY) <= height / 2 + padding;
     }
 
     /// <summary>
@@ -792,6 +843,13 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_isPanning)
+        {
+            _cameraOffset = _panStartOffset + (e.GetPosition(SceneCanvas) - _panStartPointer);
+            RenderScene();
+            e.Handled = true;
+            return;
+        }
         if (!_dragEntityId.HasValue || _currentScene is null)
         {
             return;
@@ -801,8 +859,8 @@ public partial class MainWindow : Window
         var delta = pointer - _dragStartPointer;
         var transform = _dragStartTransform with
         {
-            PositionX = Math.Clamp(_dragStartTransform.PositionX + delta.X, -10000, 10000),
-            PositionY = Math.Clamp(_dragStartTransform.PositionY + delta.Y, -10000, 10000)
+            PositionX = Math.Clamp(_dragStartTransform.PositionX + delta.X / _cameraZoom, -10000, 10000),
+            PositionY = Math.Clamp(_dragStartTransform.PositionY + delta.Y / _cameraZoom, -10000, 10000)
         };
         var draggedId = _dragEntityId.Value;
         _currentScene = _currentScene with
@@ -825,6 +883,13 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_isPanning)
+        {
+            _isPanning = false;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            return;
+        }
         if (!_dragEntityId.HasValue)
         {
             return;
@@ -845,6 +910,60 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Zooms around the mouse position so the world point under the cursor remains stationary.
+    /// </summary>
+    private void OnSceneCanvasPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0) return;
+        var pointer = e.GetPosition(SceneCanvas);
+        var center = new Point(SceneCanvas.Bounds.Width / 2, SceneCanvas.Bounds.Height / 2);
+        var worldX = (pointer.X - center.X - _cameraOffset.X) / _cameraZoom;
+        var worldY = (pointer.Y - center.Y - _cameraOffset.Y) / _cameraZoom;
+        var nextZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), 0.15, 4.0);
+        _cameraZoom = nextZoom;
+        _cameraOffset = new Point(
+            pointer.X - center.X - worldX * nextZoom,
+            pointer.Y - center.Y - worldY * nextZoom);
+        RenderScene();
+        SetStatus(EditorLocalization.Format("ViewportZoom", _cameraZoom * 100));
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Fits all scene entities inside the viewport with a comfortable margin.
+    /// </summary>
+    private void OnFitViewClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || _currentScene.Entities.Length == 0)
+        {
+            _cameraZoom = 1.0;
+            _cameraOffset = new Point(0, 0);
+            RenderScene();
+            return;
+        }
+
+        var bounds = _currentScene.Entities.Select(entity =>
+        {
+            var transform = ForgeSceneTransform2D.Read(entity);
+            return (X: transform.PositionX, Y: transform.PositionY);
+        }).ToArray();
+        var minX = bounds.Min(point => point.X);
+        var maxX = bounds.Max(point => point.X);
+        var minY = bounds.Min(point => point.Y);
+        var maxY = bounds.Max(point => point.Y);
+        var spanX = Math.Max(128, maxX - minX + 128);
+        var spanY = Math.Max(128, maxY - minY + 128);
+        _cameraZoom = Math.Clamp(
+            Math.Min((SceneCanvas.Bounds.Width - 64) / spanX, (SceneCanvas.Bounds.Height - 64) / spanY),
+            0.15, 4.0);
+        _cameraOffset = new Point(
+            -(minX + maxX) * 0.5 * _cameraZoom,
+            -(minY + maxY) * 0.5 * _cameraZoom);
+        RenderScene();
+        SetStatus(EditorLocalization.Format("ViewportZoom", _cameraZoom * 100));
+    }
+
+    /// <summary>
     /// Loads the project's Main scene and switches the UI to the active project workspace.
     /// </summary>
     private async Task ShowProjectAsync(ForgeProjectManifest project)
@@ -856,6 +975,8 @@ public partial class MainWindow : Window
         _currentProject = project;
         _currentScene = scene;
         _selectedEntityId = null;
+        _cameraZoom = 1.0;
+        _cameraOffset = new Point(0, 0);
         SetProjectOpenState(true);
         ProjectNameText.Text = project.Name;
         ProjectPathText.Text = project.ProjectFilePath;
@@ -1149,6 +1270,7 @@ public partial class MainWindow : Window
     private void RenderScene()
     {
         SceneCanvas.Children.Clear();
+        RenderSceneGrid();
         var entities = _currentScene?.Entities ?? [];
         SceneEmptyText.IsVisible = entities.Length == 0;
         if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0)
@@ -1166,8 +1288,8 @@ public partial class MainWindow : Window
                 : spriteBitmap.PixelSize.Width / (double)spriteBitmap.PixelSize.Height;
             var baseWidth = spriteBitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, aspectRatio));
             var baseHeight = spriteBitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / aspectRatio));
-            var markerWidth = Math.Clamp(baseWidth * transform.ScaleX, 16, 320);
-            var markerHeight = Math.Clamp(baseHeight * transform.ScaleY, 16, 320);
+            var markerWidth = Math.Clamp(baseWidth * transform.ScaleX * _cameraZoom, 8, 640);
+            var markerHeight = Math.Clamp(baseHeight * transform.ScaleY * _cameraZoom, 8, 640);
             var selected = entity.Id == _selectedEntityId;
             var marker = new Border
             {
@@ -1184,9 +1306,114 @@ public partial class MainWindow : Window
                 Child = CreateSceneMarkerContent(entity)
             };
 
-            Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + transform.PositionX - markerWidth / 2);
-            Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + transform.PositionY - markerHeight / 2);
+            Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - markerWidth / 2);
+            Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - markerHeight / 2);
             SceneCanvas.Children.Add(marker);
+        }
+    }
+
+    /// <summary>
+    /// Draws a camera-aware world grid with stronger origin axes and adaptive spacing.
+    /// </summary>
+    private void RenderSceneGrid()
+    {
+        SceneGridCanvas.Children.Clear();
+        var width = SceneGridCanvas.Bounds.Width;
+        var height = SceneGridCanvas.Bounds.Height;
+        if (width <= 0 || height <= 0) return;
+
+        const double worldSpacing = 80;
+        var spacing = worldSpacing * _cameraZoom;
+        var originX = width / 2 + _cameraOffset.X;
+        var originY = height / 2 + _cameraOffset.Y;
+        var firstX = originX - Math.Ceiling(originX / spacing) * spacing;
+        var firstY = originY - Math.Ceiling(originY / spacing) * spacing;
+        var minorStroke = new SolidColorBrush(Color.Parse("#263544"));
+        var axisStroke = new SolidColorBrush(Color.Parse("#4A687F"));
+
+        for (var x = firstX; x <= width; x += spacing)
+        {
+            if (x < 0) continue;
+            var isAxis = Math.Abs(x - originX) < 0.5;
+            SceneGridCanvas.Children.Add(new Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = new Point(x, 0),
+                EndPoint = new Point(x, height),
+                Stroke = isAxis ? axisStroke : minorStroke,
+                StrokeThickness = isAxis ? 1.5 : 1
+            });
+        }
+        for (var y = firstY; y <= height; y += spacing)
+        {
+            if (y < 0) continue;
+            var isAxis = Math.Abs(y - originY) < 0.5;
+            SceneGridCanvas.Children.Add(new Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = new Point(0, y),
+                EndPoint = new Point(width, y),
+                Stroke = isAxis ? axisStroke : minorStroke,
+                StrokeThickness = isAxis ? 1.5 : 1
+            });
+        }
+    }
+
+    /// <summary>
+    /// Handles common editor shortcuts without intercepting text editing keystrokes.
+    /// </summary>
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        var control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        if (control && e.Key == Key.S)
+        {
+            OnSaveProjectClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (control && e.Key == Key.O)
+        {
+            OnOpenProjectClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (control && e.Key == Key.N)
+        {
+            OnNewProjectClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (e.Source is TextBox) return;
+        if (e.Key == Key.F5 && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _runtimeService is not null)
+        {
+            OnStopClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F5 && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _runtimeService is null && _currentProject is not null)
+        {
+            OnRunClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F6 && _runtimePaused)
+        {
+            OnStepRuntimeClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F && _currentProject is not null)
+        {
+            OnFitViewClick(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && _selectedEntityId.HasValue)
+        {
+            OnDeleteObjectClick(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _selectedEntityId.HasValue)
+        {
+            SceneHierarchyList.SelectedItem = null;
+            e.Handled = true;
         }
     }
 

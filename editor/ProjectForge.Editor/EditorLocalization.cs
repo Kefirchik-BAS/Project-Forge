@@ -21,7 +21,7 @@ internal static class EditorLocalization
     {
         ["NothingSelected"] = ("Ничего не выбрано", "Nothing selected"), ["DefaultProjectName"] = ("Моя первая игра", "My First Game"),
         ["DeleteProjectTitle"] = ("Удаление проекта", "Delete project"), ["DeleteProjectMessage"] = ("Проект «{0}» и все файлы в его папке будут безвозвратно удалены. Продолжить?", "Project “{0}” and all files in its folder will be permanently deleted. Continue?"),
-        ["Cancel"] = ("Отмена", "Cancel"), ["DeletePermanently"] = ("Удалить навсегда", "Delete permanently"), ["UnsafeProjectPath"] = ("Путь проекта не прошёл проверку безопасности.", "The project path failed safety validation."), ["CouldNotDeleteProject"] = ("Не удалось удалить проект", "Could not delete project"), ["CouldNotOpenRecent"] = ("Не удалось открыть недавний проект", "Could not open recent project")
+        ["RuntimePreviewWindowTitle"] = ("Project Forge — Предпросмотр игры", "Project Forge — Runtime Preview"), ["RuntimePreviewHeader"] = ("ИГРОВОЙ ПРОЦЕСС ECS • ПРОСМОТР 2D", "NATIVE ECS RUNTIME • 2D PREVIEW"), ["ButtonFitView"] = ("Вписать всё", "Fit all"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonResume"] = ("Продолжить", "Resume"), ["ButtonStep"] = ("Шаг", "Step"), ["Cancel"] = ("Отмена", "Cancel"), ["DeletePermanently"] = ("Удалить навсегда", "Delete permanently"), ["UnsafeProjectPath"] = ("Путь проекта не прошёл проверку безопасности.", "The project path failed safety validation."), ["CouldNotDeleteProject"] = ("Не удалось удалить проект", "Could not delete project"), ["CouldNotOpenRecent"] = ("Не удалось открыть недавний проект", "Could not open recent project")
     };
     /// <summary>Translates common editor status and log messages for the selected language.</summary>
     public static string Translate(string message)
@@ -50,13 +50,20 @@ internal static class EditorLocalization
             ["Select an object before editing its name."] = ("Выберите объект перед изменением имени.", "Select an object before editing its name."),
             ["Select an object before editing its transform."] = ("Выберите объект перед изменением трансформации.", "Select an object before editing its transform."),
             ["Transform updated. Save the project to persist the change."] = ("Трансформация обновлена. Сохраните проект.", "Transform updated. Save the project to persist the change."),
-            ["Object position updated. Save the project to persist the change."] = ("Положение объекта обновлено. Сохраните проект.", "Object position updated. Save the project to persist the change.")
+            ["Object position updated. Save the project to persist the change."] = ("Положение объекта обновлено. Сохраните проект.", "Object position updated. Save the project to persist the change."),
+            ["Runtime advanced by one fixed step."] = ("Выполнен один шаг симуляции.", "Runtime advanced by one fixed step."),
+            ["Executed one paused native ECS fixed step."] = ("Выполнен один шаг приостановленной симуляции ECS.", "Executed one paused native ECS fixed step."),
+            ["Could not step native runtime"] = ("Не удалось выполнить шаг симуляции", "Could not step native runtime")
         };
+        if (message.StartsWith("ViewportZoom|", StringComparison.Ordinal)) { var zoom = message["ViewportZoom|".Length..]; return _language == "ru" ? "Масштаб: " + zoom + "%" : "Zoom: " + zoom + "%"; }
         if (values.TryGetValue(message, out var value)) return _language == "en" ? value.En : value.Ru;
         if (_language == "ru" && message.StartsWith("Project open: ", StringComparison.Ordinal)) return "Проект открыт: " + message["Project open: ".Length..];
         if (_language == "ru" && message.StartsWith("Native ECS runtime preview is open — ", StringComparison.Ordinal)) return "Открыт предпросмотр ECS — " + message["Native ECS runtime preview is open — ".Length..];
         return message;
     }
+    /// <summary>Formats the viewport zoom status using the active interface language.</summary>
+    public static string Format(string key, double value) => key == "ViewportZoom" ? $"ViewportZoom|{value:0}" : key;
+
     /// <summary>Returns a localized dialog string.</summary>
     public static string Get(string key) => Dialogs.TryGetValue(key, out var value) ? (_language == "en" ? value.En : value.Ru) : key;
     /// <summary>Formats a localized dialog string.</summary>
@@ -68,7 +75,7 @@ internal static class EditorLocalization
         var values = new Dictionary<string, (string Ru, string En)>
         {
             ["MenuFile"] = ("Файл", "File"), ["MenuNew"] = ("Создать проект…", "New project…"), ["MenuOpen"] = ("Открыть проект…", "Open project…"), ["MenuSave"] = ("Сохранить проект", "Save project"), ["MenuClose"] = ("Закрыть проект", "Close project"), ["MenuExit"] = ("Выход", "Exit"), ["MenuSettings"] = ("Настройки", "Settings"),
-            ["ButtonNew"] = ("Новый проект", "New project"), ["ButtonOpen"] = ("Открыть", "Open"), ["ButtonSave"] = ("Сохранить", "Save"), ["ButtonImport"] = ("Импорт спрайта", "Import sprite"), ["ButtonRun"] = ("Запуск", "Run"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonStop"] = ("Остановить", "Stop"),
+            ["ButtonFitView"] = ("Вписать всё", "Fit all"), ["ButtonNew"] = ("Новый проект", "New project"), ["ButtonOpen"] = ("Открыть", "Open"), ["ButtonSave"] = ("Сохранить", "Save"), ["ButtonImport"] = ("Импорт спрайта", "Import sprite"), ["ButtonRun"] = ("Запуск", "Run"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonResume"] = ("Продолжить", "Resume"), ["ButtonStep"] = ("Шаг", "Step"), ["ButtonStop"] = ("Остановить", "Stop"),
             ["WelcomeSubtitle"] = ("Создавайте игры, сцены и интерактивные миры в Project Forge.", "Create games, scenes and interactive worlds with Project Forge."), ["LabelLanguage"] = ("Язык:", "Language:"), ["HeadingCreate"] = ("Новый проект", "New project"), ["ButtonCreate"] = ("Создать новый проект", "Create new project"), ["ButtonOpenProject"] = ("Открыть существующий проект", "Open existing project"), ["HeadingRecent"] = ("Недавно открытые проекты", "Recent projects"), ["ButtonOpenRecent"] = ("Открыть", "Open"), ["ButtonRemoveRecent"] = ("Убрать из списка", "Remove from list"), ["ButtonDeleteProject"] = ("Удалить с диска", "Delete from disk"),
             ["NoProjectOpen"] = ("Проект не открыт", "No project open"),
             ["StartProjectHint"] = ("Создайте проект или откройте существующий.", "Create a project or open an existing one."),

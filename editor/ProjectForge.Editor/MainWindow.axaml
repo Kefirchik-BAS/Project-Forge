@@ -7,7 +7,8 @@
     Height="900"
     MinWidth="1050"
     MinHeight="680"
-    Background="#11161D">
+    Background="#11161D"
+    KeyDown="OnWindowKeyDown">
   <Window.Styles>
     <Style Selector="TextBlock">
       <Setter Property="Foreground" Value="#DCE5EF" />
@@ -57,6 +58,7 @@
         <Border Width="1" Background="#425263" Margin="6,2" />
         <Button x:Name="RunPreviewButton" Content="{DynamicResource ButtonRun}" IsEnabled="False" Click="OnRunClick" />
         <Button x:Name="PauseRuntimeButton" Content="{DynamicResource ButtonPause}" IsEnabled="False" Click="OnPauseRuntimeClick" />
+        <Button x:Name="StepRuntimeButton" Content="{DynamicResource ButtonStep}" IsEnabled="False" Click="OnStepRuntimeClick" />
         <Button x:Name="StopRuntimeButton" Content="{DynamicResource ButtonStop}" IsEnabled="False" Click="OnStopClick" />
         <TextBlock Text="PROJECT FORGE  •  EDITOR PREVIEW" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#8295A9" />
       </StackPanel>
@@ -113,21 +115,15 @@
           <Grid RowDefinitions="Auto,*">
             <DockPanel Margin="0,0,0,12">
               <TextBlock x:Name="SceneTitleText" Text="{DynamicResource DefaultSceneTitle}" FontSize="14" FontWeight="SemiBold" />
-              <TextBlock Text="{DynamicResource ViewportTitle}" DockPanel.Dock="Right" FontSize="11" Foreground="#8295A9" />
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{DynamicResource ViewportTitle}" FontSize="11" Foreground="#8295A9" VerticalAlignment="Center" />
+                <Button Content="{DynamicResource ButtonFitView}" Padding="8,3" Click="OnFitViewClick" />
+              </StackPanel>
             </DockPanel>
             <Border Grid.Row="1" Background="#151E28" BorderBrush="#2B3947" BorderThickness="1" CornerRadius="4">
               <Grid>
-                <Canvas IsHitTestVisible="False">
-                  <Line StartPoint="0,120" EndPoint="900,120" Stroke="#263544" StrokeThickness="1" />
-                  <Line StartPoint="0,240" EndPoint="900,240" Stroke="#263544" StrokeThickness="1" />
-                  <Line StartPoint="0,360" EndPoint="900,360" Stroke="#263544" StrokeThickness="1" />
-                  <Line StartPoint="150,0" EndPoint="150,700" Stroke="#263544" StrokeThickness="1" />
-                  <Line StartPoint="300,0" EndPoint="300,700" Stroke="#263544" StrokeThickness="1" />
-                  <Line StartPoint="450,0" EndPoint="450,700" Stroke="#263544" StrokeThickness="1" />
-                  <Line StartPoint="600,0" EndPoint="600,700" Stroke="#263544" StrokeThickness="1" />
-                  <Line StartPoint="750,0" EndPoint="750,700" Stroke="#263544" StrokeThickness="1" />
-                </Canvas>
-                <Canvas x:Name="SceneCanvas" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" />
+                <Canvas x:Name="SceneGridCanvas" IsHitTestVisible="False" />
+                <Canvas x:Name="SceneCanvas" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" PointerWheelChanged="OnSceneCanvasPointerWheelChanged" />
                 <TextBlock x:Name="SceneEmptyText" Text="{DynamicResource EmptySceneHint}" FontSize="15" Foreground="#8295A9" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Grid>
             </Border>

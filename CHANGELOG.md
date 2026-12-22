@@ -632,3 +632,19 @@
 - Added a separate runtime preview window that reads Transform2D and Sprite2D state back from the native ECS World through the ABI.
 - The preview draws a lightweight 2D grid, project-local sprites, transforms and object placeholders; it updates from the fixed-step runtime loop and closes cleanly when the runtime stops.
 - This is an Avalonia-backed presentation surface over native ECS state, not yet the final renderer backend.
+
+
+### 2026-12-23 — Viewport navigation and editor shortcuts
+
+- Added mouse-wheel zoom anchored to the cursor, middle-button camera panning and Fit All.
+- Replaced the fixed decorative grid with a camera-aware world grid and origin axes.
+- Hit testing now accounts for camera zoom and object rotation; object dragging converts screen-space deltas into world coordinates.
+- Added Ctrl+S, Ctrl+O, Ctrl+N, F, Delete and Escape shortcuts.
+- CI run #51193903250 passed Windows 2022 and Ubuntu 24.04; the Windows self-contained x64 editor package was published.
+
+
+### 2026-12-23 — Runtime preview navigation and single-step controls
+
+- Added single-step execution while the native ECS World is paused, with immediate state refresh in the preview.
+- Added F5 / Shift+F5 / F6 runtime shortcuts and localized Pause/Resume labels.
+- Added independent zoom, pan, camera-aware grid and Fit All controls to the runtime preview window.

@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
@@ -15,8 +18,16 @@ internal sealed class RuntimePreviewWindow : Window
 {
     private readonly string _projectDirectory;
     private readonly Canvas _canvas;
+    private readonly TextBlock _headerText;
+    private readonly Button _fitButton;
     private readonly Dictionary<string, Bitmap> _bitmaps = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _invalidAssets = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<RuntimeEntitySnapshot> _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
+    private double _cameraZoom = 1.0;
+    private Point _cameraOffset = new(0, 0);
+    private bool _isPanning;
+    private Point _panStartPointer;
+    private Point _panStartOffset;
 
     /// <summary>
     /// Creates a separate preview surface so the editor workspace remains available while the runtime runs.
@@ -24,7 +35,7 @@ internal sealed class RuntimePreviewWindow : Window
     public RuntimePreviewWindow(string projectDirectory)
     {
         _projectDirectory = Path.GetFullPath(projectDirectory);
-        Title = "Project Forge — Runtime Preview";
+        Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         Width = 960;
         Height = 640;
         MinWidth = 480;
@@ -34,26 +45,58 @@ internal sealed class RuntimePreviewWindow : Window
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         layout.RowDefinitions.Add(new RowDefinition(new GridLength(1, GridUnitType.Star)));
+        var header = new DockPanel
+        {
+            LastChildFill = false,
+            Margin = new Thickness(12, 7)
+        };
+        _fitButton = new Button
+        {
+            Content = EditorLocalization.Get("ButtonFitView"),
+            Padding = new Thickness(8, 3),
+            MinWidth = 88
+        };
+        _fitButton.Click += OnFitViewClick;
+        DockPanel.SetDock(_fitButton, Dock.Right);
+        header.Children.Add(_fitButton);
+        _headerText = new TextBlock
+        {
+            Text = EditorLocalization.Get("RuntimePreviewHeader"),
+            Foreground = new SolidColorBrush(Color.Parse("#DCE5EF")),
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        header.Children.Add(_headerText);
         layout.Children.Add(new Border
         {
             Background = new SolidColorBrush(Color.Parse("#202B37")),
-            Padding = new Thickness(12, 8),
-            Child = new TextBlock
-            {
-                Text = "NATIVE ECS RUNTIME  •  2D PREVIEW",
-                Foreground = new SolidColorBrush(Color.Parse("#DCE5EF")),
-                FontSize = 11,
-                FontWeight = FontWeight.SemiBold
-            }
+            Child = header
         });
         _canvas = new Canvas
         {
             Background = new SolidColorBrush(Color.Parse("#151E28")),
             ClipToBounds = true
         };
+        _canvas.PointerPressed += OnCanvasPointerPressed;
+        _canvas.PointerMoved += OnCanvasPointerMoved;
+        _canvas.PointerReleased += OnCanvasPointerReleased;
+        _canvas.PointerWheelChanged += OnCanvasPointerWheelChanged;
+        _canvas.SizeChanged += OnCanvasSizeChanged;
         Grid.SetRow(_canvas, 1);
         layout.Children.Add(_canvas);
         Content = layout;
+        ApplyLanguage();
+    }
+
+    /// <summary>
+    /// Applies the current editor language to the runtime preview window and its controls.
+    /// </summary>
+    public void ApplyLanguage()
+    {
+        Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
+        _headerText.Text = EditorLocalization.Get("RuntimePreviewHeader");
+        _fitButton.Content = EditorLocalization.Get("ButtonFitView");
     }
 
     /// <summary>
@@ -61,6 +104,7 @@ internal sealed class RuntimePreviewWindow : Window
     /// </summary>
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
     {
+        _lastSnapshot = entities.ToArray();
         if (!IsVisible || _canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0)
         {
             return;
@@ -68,7 +112,7 @@ internal sealed class RuntimePreviewWindow : Window
 
         _canvas.Children.Clear();
         DrawGrid();
-        foreach (var entity in entities)
+        foreach (var entity in _lastSnapshot)
         {
             DrawEntity(entity);
         }
@@ -79,29 +123,39 @@ internal sealed class RuntimePreviewWindow : Window
     /// </summary>
     private void DrawGrid()
     {
-        const double spacing = 80;
+        const double worldSpacing = 80;
+        var spacing = worldSpacing * _cameraZoom;
         var width = _canvas.Bounds.Width;
         var height = _canvas.Bounds.Height;
-        var stroke = new SolidColorBrush(Color.Parse("#263544"));
-        for (var x = width / 2 % spacing; x < width; x += spacing)
+        var originX = width / 2 + _cameraOffset.X;
+        var originY = height / 2 + _cameraOffset.Y;
+        var firstX = originX - Math.Ceiling(originX / spacing) * spacing;
+        var firstY = originY - Math.Ceiling(originY / spacing) * spacing;
+        var minorStroke = new SolidColorBrush(Color.Parse("#263544"));
+        var axisStroke = new SolidColorBrush(Color.Parse("#4A687F"));
+        for (var x = firstX; x <= width; x += spacing)
         {
+            if (x < 0) continue;
+            var isAxis = Math.Abs(x - originX) < 0.5;
             _canvas.Children.Add(new Avalonia.Controls.Shapes.Line
             {
                 StartPoint = new Point(x, 0),
                 EndPoint = new Point(x, height),
-                Stroke = stroke,
-                StrokeThickness = 1,
+                Stroke = isAxis ? axisStroke : minorStroke,
+                StrokeThickness = isAxis ? 1.5 : 1,
                 IsHitTestVisible = false
             });
         }
-        for (var y = height / 2 % spacing; y < height; y += spacing)
+        for (var y = firstY; y <= height; y += spacing)
         {
+            if (y < 0) continue;
+            var isAxis = Math.Abs(y - originY) < 0.5;
             _canvas.Children.Add(new Avalonia.Controls.Shapes.Line
             {
                 StartPoint = new Point(0, y),
                 EndPoint = new Point(width, y),
-                Stroke = stroke,
-                StrokeThickness = 1,
+                Stroke = isAxis ? axisStroke : minorStroke,
+                StrokeThickness = isAxis ? 1.5 : 1,
                 IsHitTestVisible = false
             });
         }
@@ -115,8 +169,8 @@ internal sealed class RuntimePreviewWindow : Window
         var transform = entity.Transform;
         var bitmap = entity.SpriteAssetPath is null ? null : GetBitmap(entity.SpriteAssetPath);
         var ratio = bitmap is null ? 64.0 / 36.0 : bitmap.PixelSize.Width / (double)bitmap.PixelSize.Height;
-        var width = Math.Clamp((bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio))) * transform.ScaleX, 16, 320);
-        var height = Math.Clamp((bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio))) * transform.ScaleY, 16, 320);
+        var width = Math.Clamp((bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio))) * transform.ScaleX * _cameraZoom, 8, 640);
+        var height = Math.Clamp((bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio))) * transform.ScaleY * _cameraZoom, 8, 640);
 
         Control content = bitmap is null
             ? new TextBlock
@@ -151,9 +205,96 @@ internal sealed class RuntimePreviewWindow : Window
             IsHitTestVisible = false
         };
 
-        Canvas.SetLeft(marker, _canvas.Bounds.Width / 2 + transform.PositionX - width / 2);
-        Canvas.SetTop(marker, _canvas.Bounds.Height / 2 + transform.PositionY - height / 2);
+        Canvas.SetLeft(marker, _canvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - width / 2);
+        Canvas.SetTop(marker, _canvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - height / 2);
         _canvas.Children.Add(marker);
+    }
+
+    /// <summary>
+    /// Zooms around the mouse position so the world point under the cursor remains stationary.
+    /// </summary>
+    private void OnCanvasPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (_canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0) return;
+        var pointer = e.GetPosition(_canvas);
+        var center = new Point(_canvas.Bounds.Width / 2, _canvas.Bounds.Height / 2);
+        var worldX = (pointer.X - center.X - _cameraOffset.X) / _cameraZoom;
+        var worldY = (pointer.Y - center.Y - _cameraOffset.Y) / _cameraZoom;
+        var nextZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), 0.15, 4.0);
+        _cameraZoom = nextZoom;
+        _cameraOffset = new Point(
+            pointer.X - center.X - worldX * nextZoom,
+            pointer.Y - center.Y - worldY * nextZoom);
+        Render(_lastSnapshot);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Begins middle-button camera panning without interacting with the runtime scene.
+    /// </summary>
+    private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(_canvas).Properties.IsMiddleButtonPressed) return;
+        _isPanning = true;
+        _panStartPointer = e.GetPosition(_canvas);
+        _panStartOffset = _cameraOffset;
+        e.Pointer.Capture(_canvas);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Updates the preview camera offset while the middle mouse button is held.
+    /// </summary>
+    private void OnCanvasPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_isPanning) return;
+        _cameraOffset = _panStartOffset + (e.GetPosition(_canvas) - _panStartPointer);
+        Render(_lastSnapshot);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Ends camera panning and releases pointer capture.
+    /// </summary>
+    private void OnCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_isPanning) return;
+        _isPanning = false;
+        e.Pointer.Capture(null);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Re-renders the last native ECS snapshot after the preview window is resized.
+    /// </summary>
+    private void OnCanvasSizeChanged(object? sender, SizeChangedEventArgs e) => Render(_lastSnapshot);
+
+    /// <summary>
+    /// Fits every current runtime entity into the preview viewport.
+    /// </summary>
+    private void OnFitViewClick(object? sender, RoutedEventArgs e)
+    {
+        if (_lastSnapshot.Count == 0)
+        {
+            _cameraZoom = 1.0;
+            _cameraOffset = new Point(0, 0);
+            Render(_lastSnapshot);
+            return;
+        }
+
+        var minX = _lastSnapshot.Min(entity => entity.Transform.PositionX);
+        var maxX = _lastSnapshot.Max(entity => entity.Transform.PositionX);
+        var minY = _lastSnapshot.Min(entity => entity.Transform.PositionY);
+        var maxY = _lastSnapshot.Max(entity => entity.Transform.PositionY);
+        var spanX = Math.Max(128, maxX - minX + 128);
+        var spanY = Math.Max(128, maxY - minY + 128);
+        _cameraZoom = Math.Clamp(
+            Math.Min((_canvas.Bounds.Width - 64) / spanX, (_canvas.Bounds.Height - 64) / spanY),
+            0.15, 4.0);
+        _cameraOffset = new Point(
+            -(minX + maxX) * 0.5 * _cameraZoom,
+            -(minY + maxY) * 0.5 * _cameraZoom);
+        Render(_lastSnapshot);
     }
 
     /// <summary>
@@ -220,6 +361,7 @@ internal sealed class RuntimePreviewWindow : Window
         }
         _bitmaps.Clear();
         _invalidAssets.Clear();
+        _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
         base.OnClosed(e);
     }
 }
