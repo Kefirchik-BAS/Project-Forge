@@ -440,8 +440,10 @@ PlatformResult<std::unique_ptr<SandboxedFileSystem>> SandboxedFileSystem::open(
         return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
             map_win_error(GetLastError(), "Windows native file API is unavailable."));
     }
-    implementation->nt_create_file = reinterpret_cast<NtCreateFileFunction>(
-        GetProcAddress(native_module, "NtCreateFile"));
+    const FARPROC native_entry = GetProcAddress(native_module, "NtCreateFile");
+    static_assert(sizeof(native_entry) == sizeof(implementation->nt_create_file));
+    // FARPROC and native API function pointers share the Windows ABI representation.
+    std::memcpy(&implementation->nt_create_file, &native_entry, sizeof(native_entry));
     if (implementation->nt_create_file == nullptr) {
         return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
             map_win_error(GetLastError(), "Windows native relative file API is unavailable."));
