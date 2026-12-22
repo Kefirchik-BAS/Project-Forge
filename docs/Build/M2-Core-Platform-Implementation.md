@@ -2,7 +2,7 @@
 
 **Status:** In progress  
 **Authorization:** Covered by owner authorization OD-010 (21 December 2026).  
-**Base:** M1 build/validation infrastructure, Windows CI run #165.  
+**Base:** M1 build/validation infrastructure, latest M1 Windows PR CI run #274.  
 **Scope:** Implement the first real native engine services without importing third-party runtime dependencies.
 
 ## 1. Vertical slice
@@ -46,7 +46,7 @@ The first M2 slice implements and tests:
 
 - Add bounded Job System with cancellation, task dependencies and orderly shutdown.
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
-- Add memory allocator interfaces/tags and diagnostics.
+- Extend the initial HeapAllocator with allocation pools/arenas/frame allocators and richer diagnostics.
 - Add command/transaction primitives with journal/recovery tests.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy.
 - Add Native C ABI wrappers only after the internal Core contracts are tested.
@@ -65,3 +65,13 @@ The first M2 slice implements and tests:
 - CI artifact: [project-forge-m1-build-258.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50879051901/artifacts/17471609832); artifact ID `17470558608`; ZIP SHA-256 `30b22cb33bf36aa9d3d89d5bad588d66a85ba57bbac4ac6aa79f0e5d277ebcfc`.
 
 **Not verified:** local Windows 11 build on the owner's machine, non-Windows platform builds, production Engine Host integration, C ABI exports, GPU/runtime behavior, and unimplemented Core services (Job System, full allocator suite/pools/arenas, transaction journal and C ABI).
+
+
+**Merged M1/M2 integration CI — PASS (run #280, 22 December 2026)**
+
+- Source commit: `0998eabb706975aaa151d7e6e738a9040087139e`.
+- 12 schemas, 102 offline references and all 163 fixture outcomes passed; all 11 validator unit tests passed.
+- Native C++20 build passed; CTest 3/3 passed (native smoke, Core unit including HeapAllocator, Platform clock).
+- Managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-280.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50957143350/artifacts/17505121849), ID `17505121849`, ZIP SHA-256 `e847c75778cdf534504de41438e3534edbee5f50db5c1558772d87e526f28565`.
+- This confirms M1 validation hardening and the M2 native Core/Platform slice build together on Windows Server 2022. Local Windows 11 owner-machine validation and non-Windows builds remain pending.
