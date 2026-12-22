@@ -679,10 +679,30 @@ PlatformResult<std::unique_ptr<SandboxedFileSystem>> SandboxedFileSystem::open(
         new SandboxedFileSystem(std::move(implementation)));
     return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::success(std::move(filesystem));
 #else
-    (void)project_root;
-    return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
-        make_error(PlatformErrorCode::UnsupportedCapability, 0,
-                   "SandboxedFileSystem currently has a Windows host implementation only."));
+    std::error_code filesystem_error;
+    const auto canonical_root = std::filesystem::canonical(project_root, filesystem_error);
+    if (filesystem_error) {
+        return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
+            make_error(PlatformErrorCode::NotFound, static_cast<std::uint32_t>(filesystem_error.value()),
+                       "Authorized project root could not be resolved."));
+    }
+    const int root = ::open(canonical_root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (root < 0) {
+        return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
+            map_posix_error(errno, "Authorized project root could not be opened."));
+    }
+    struct stat root_info{};
+    if (::fstat(root, &root_info) != 0 || !S_ISDIR(root_info.st_mode)) {
+        const int error = errno == 0 ? ENOTDIR : errno;
+        (void)::close(root);
+        return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::failure(
+            map_posix_error(error, "Authorized project root is not a directory."));
+    }
+    auto implementation = std::make_unique<Impl>();
+    implementation->root_fd.reset(root);
+    auto filesystem = std::unique_ptr<SandboxedFileSystem>(
+        new SandboxedFileSystem(std::move(implementation)));
+    return PlatformResult<std::unique_ptr<SandboxedFileSystem>>::success(std::move(filesystem));
 #endif
 }
 
@@ -742,10 +762,38 @@ PlatformResult<std::vector<std::uint8_t>> SandboxedFileSystem::read_file(
 
     return PlatformResult<std::vector<std::uint8_t>>::success(std::move(output));
 #else
-    (void)path;
-    (void)max_bytes;
-    return PlatformResult<std::vector<std::uint8_t>>::failure(
-        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+    auto parent = implementation_->open_parent(path);
+    if (!parent) return PlatformResult<std::vector<std::uint8_t>>::failure(parent.error());
+    const int descriptor = ::openat(parent.value().parent.get(), parent.value().name.c_str(),
+                                    O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (descriptor < 0) return PlatformResult<std::vector<std::uint8_t>>::failure(map_posix_error(errno, "Project file open failed."));
+    ScopedFd file(descriptor);
+    const auto verified = verify_posix_regular_file(file.get());
+    if (!verified) return PlatformResult<std::vector<std::uint8_t>>::failure(verified.error());
+    if (verified.value().st_size < 0) {
+        return PlatformResult<std::vector<std::uint8_t>>::failure(
+            make_error(PlatformErrorCode::IoError, EIO, "File size is invalid."));
+    }
+    const auto size = static_cast<std::uint64_t>(verified.value().st_size);
+    if (size > max_bytes || size > std::numeric_limits<std::size_t>::max()) {
+        return PlatformResult<std::vector<std::uint8_t>>::failure(
+            make_error(PlatformErrorCode::ResourceExhausted, EFBIG, "File exceeds the caller-provided read limit."));
+    }
+    std::vector<std::uint8_t> output(static_cast<std::size_t>(size));
+    std::size_t offset = 0;
+    while (offset < output.size()) {
+        const ssize_t count = ::read(file.get(), output.data() + offset, output.size() - offset);
+        if (count < 0) {
+            if (errno == EINTR) continue;
+            return PlatformResult<std::vector<std::uint8_t>>::failure(map_posix_error(errno, "File read failed."));
+        }
+        if (count == 0) {
+            return PlatformResult<std::vector<std::uint8_t>>::failure(
+                make_error(PlatformErrorCode::IoError, EIO, "File ended before the reported size was read."));
+        }
+        offset += static_cast<std::size_t>(count);
+    }
+    return PlatformResult<std::vector<std::uint8_t>>::success(std::move(output));
 #endif
 }
 
@@ -840,11 +888,39 @@ PlatformResult<void> SandboxedFileSystem::write_file_atomic(
 
     return PlatformResult<void>::success();
 #else
-    (void)path;
-    (void)bytes;
-    (void)max_file_bytes;
-    return PlatformResult<void>::failure(
-        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+    if (static_cast<std::uint64_t>(bytes.size()) > max_file_bytes) {
+        return PlatformResult<void>::failure(
+            make_error(PlatformErrorCode::ResourceExhausted, EFBIG, "Atomic replacement exceeds the configured file size limit."));
+    }
+    auto parent = implementation_->open_parent(path);
+    if (!parent) return PlatformResult<void>::failure(parent.error());
+    const std::string temporary_name = ".forge-tmp-" + forge::core::Uuid::generate_v7().to_string();
+    const int descriptor = ::openat(parent.value().parent.get(), temporary_name.c_str(),
+                                     O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (descriptor < 0) return PlatformResult<void>::failure(map_posix_error(errno, "Atomic temporary file creation failed."));
+    ScopedFd temporary(descriptor);
+    const auto written = write_all_posix(temporary.get(), bytes);
+    if (!written) {
+        (void)::unlinkat(parent.value().parent.get(), temporary_name.c_str(), 0);
+        return written;
+    }
+    if (::fsync(temporary.get()) != 0) {
+        auto error = map_posix_error(errno, "Atomic temporary file flush failed.");
+        (void)::unlinkat(parent.value().parent.get(), temporary_name.c_str(), 0);
+        return PlatformResult<void>::failure(std::move(error));
+    }
+    if (::renameat(parent.value().parent.get(), temporary_name.c_str(),
+                   parent.value().parent.get(), parent.value().name.c_str()) != 0) {
+        const auto error = map_posix_error(errno, "Atomic file replacement failed.");
+        (void)::unlinkat(parent.value().parent.get(), temporary_name.c_str(), 0);
+        return PlatformResult<void>::failure(error);
+    }
+    if (::fsync(parent.value().parent.get()) != 0) {
+        auto error = map_posix_error(errno, "Atomic replacement directory flush failed.");
+        error.state_may_have_changed = true;
+        return PlatformResult<void>::failure(std::move(error));
+    }
+    return PlatformResult<void>::success();
 #endif
 }
 
@@ -897,11 +973,31 @@ PlatformResult<void> SandboxedFileSystem::append_file_durable(
     }
     return PlatformResult<void>::success();
 #else
-    (void)path;
-    (void)bytes;
-    (void)max_file_bytes;
-    return PlatformResult<void>::failure(
-        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+    auto parent = implementation_->open_parent(path);
+    if (!parent) return PlatformResult<void>::failure(parent.error());
+    const int descriptor = ::openat(parent.value().parent.get(), parent.value().name.c_str(),
+                                    O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+    if (descriptor < 0) return PlatformResult<void>::failure(map_posix_error(errno, "Append target open failed."));
+    ScopedFd file(descriptor);
+    const auto verified = verify_posix_regular_file(file.get());
+    if (!verified) return PlatformResult<void>::failure(verified.error());
+    if (verified.value().st_size < 0) {
+        return PlatformResult<void>::failure(make_error(PlatformErrorCode::IoError, EIO, "Append target size is invalid."));
+    }
+    const auto current = static_cast<std::uint64_t>(verified.value().st_size);
+    const auto append_size = static_cast<std::uint64_t>(bytes.size());
+    if (current > max_file_bytes || append_size > max_file_bytes - current) {
+        return PlatformResult<void>::failure(
+            make_error(PlatformErrorCode::ResourceExhausted, EFBIG, "Durable append exceeds the configured file size limit."));
+    }
+    const auto written = write_all_posix(file.get(), bytes);
+    if (!written) return written;
+    if (::fsync(file.get()) != 0) {
+        auto error = map_posix_error(errno, "Durable append flush failed.");
+        error.state_may_have_changed = !bytes.empty();
+        return PlatformResult<void>::failure(std::move(error));
+    }
+    return PlatformResult<void>::success();
 #endif
 }
 
@@ -933,9 +1029,23 @@ PlatformResult<bool> SandboxedFileSystem::exists(const ProjectPath& path) const 
     }
     return PlatformResult<bool>::success(true);
 #else
-    (void)path;
-    return PlatformResult<bool>::failure(
-        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+    auto parent = implementation_->open_parent(path);
+    if (!parent) {
+        if (parent.error().code == PlatformErrorCode::NotFound) return PlatformResult<bool>::success(false);
+        return PlatformResult<bool>::failure(parent.error());
+    }
+    struct stat info{};
+    if (::fstatat(parent.value().parent.get(), parent.value().name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (errno == ENOENT) return PlatformResult<bool>::success(false);
+        return PlatformResult<bool>::failure(map_posix_error(errno, "Project path existence query failed."));
+    }
+    if (S_ISLNK(info.st_mode)) {
+        return PlatformResult<bool>::failure(make_error(PlatformErrorCode::InvalidPath, ELOOP, "Symlinks are not permitted inside the project root."));
+    }
+    if (!S_ISREG(info.st_mode) && !S_ISDIR(info.st_mode)) {
+        return PlatformResult<bool>::failure(make_error(PlatformErrorCode::InvalidPath, EINVAL, "Project path is not a regular file or directory."));
+    }
+    return PlatformResult<bool>::success(true);
 #endif
 }
 
@@ -957,9 +1067,25 @@ PlatformResult<void> SandboxedFileSystem::create_directory(const ProjectPath& pa
     }
     return implementation_->verify_handle(directory.value().get(), true);
 #else
-    (void)path;
-    return PlatformResult<void>::failure(
-        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+    auto parent = implementation_->open_parent(path);
+    if (!parent) return PlatformResult<void>::failure(parent.error());
+    if (::mkdirat(parent.value().parent.get(), parent.value().name.c_str(), 0700) != 0) {
+        return PlatformResult<void>::failure(map_posix_error(errno, "Project directory creation failed."));
+    }
+    const int descriptor = ::openat(parent.value().parent.get(), parent.value().name.c_str(),
+                                    O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (descriptor < 0) {
+        auto error = map_posix_error(errno, "Created project directory could not be reopened.");
+        error.state_may_have_changed = true;
+        return PlatformResult<void>::failure(std::move(error));
+    }
+    ScopedFd directory(descriptor);
+    if (::fsync(parent.value().parent.get()) != 0) {
+        auto error = map_posix_error(errno, "Project directory parent flush failed.");
+        error.state_may_have_changed = true;
+        return PlatformResult<void>::failure(std::move(error));
+    }
+    return PlatformResult<void>::success();
 #endif
 }
 
@@ -993,9 +1119,27 @@ PlatformResult<void> SandboxedFileSystem::remove_file(const ProjectPath& path) {
     }
     return PlatformResult<void>::success();
 #else
-    (void)path;
-    return PlatformResult<void>::failure(
-        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+    auto parent = implementation_->open_parent(path);
+    if (!parent) return PlatformResult<void>::failure(parent.error());
+    struct stat info{};
+    if (::fstatat(parent.value().parent.get(), parent.value().name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
+        return PlatformResult<void>::failure(map_posix_error(errno, "File removal target query failed."));
+    }
+    if (!S_ISREG(info.st_mode)) {
+        return PlatformResult<void>::failure(make_error(PlatformErrorCode::InvalidPath, EINVAL, "Only regular files can be removed."));
+    }
+    if (info.st_nlink > 1) {
+        return PlatformResult<void>::failure(make_error(PlatformErrorCode::AccessDenied, EACCES, "Files with hard-link aliases cannot be removed."));
+    }
+    if (::unlinkat(parent.value().parent.get(), parent.value().name.c_str(), 0) != 0) {
+        return PlatformResult<void>::failure(map_posix_error(errno, "Project file removal failed."));
+    }
+    if (::fsync(parent.value().parent.get()) != 0) {
+        auto error = map_posix_error(errno, "File removal directory flush failed.");
+        error.state_may_have_changed = true;
+        return PlatformResult<void>::failure(std::move(error));
+    }
+    return PlatformResult<void>::success();
 #endif
 }
 
@@ -1072,10 +1216,53 @@ PlatformResult<std::vector<FileEntry>> SandboxedFileSystem::enumerate_directory(
 
     return PlatformResult<std::vector<FileEntry>>::success(std::move(entries));
 #else
-    (void)path;
-    (void)max_entries;
-    return PlatformResult<std::vector<FileEntry>>::failure(
-        make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
+    auto opened = implementation_->open_directory(path);
+    if (!opened) return PlatformResult<std::vector<FileEntry>>::failure(opened.error());
+    const int duplicate = ::dup(opened.value().directory.get());
+    if (duplicate < 0) return PlatformResult<std::vector<FileEntry>>::failure(map_posix_error(errno, "Directory descriptor duplication failed."));
+    DIR* stream = ::fdopendir(duplicate);
+    if (stream == nullptr) {
+        const int error = errno;
+        (void)::close(duplicate);
+        return PlatformResult<std::vector<FileEntry>>::failure(map_posix_error(error, "Directory enumeration could not start."));
+    }
+    std::vector<FileEntry> entries;
+    errno = 0;
+    while (dirent* item = ::readdir(stream)) {
+        const std::string_view name(item->d_name);
+        if (name == "." || name == "..") continue;
+        struct stat info{};
+        if (::fstatat(opened.value().directory.get(), item->d_name, &info, AT_SYMLINK_NOFOLLOW) != 0) {
+            if (errno == ENOENT) continue;
+            const int error = errno;
+            (void)::closedir(stream);
+            return PlatformResult<std::vector<FileEntry>>::failure(map_posix_error(error, "Directory entry metadata query failed."));
+        }
+        if (S_ISLNK(info.st_mode) || (!S_ISREG(info.st_mode) && !S_ISDIR(info.st_mode))) continue;
+        if (entries.size() >= max_entries) {
+            (void)::closedir(stream);
+            return PlatformResult<std::vector<FileEntry>>::failure(
+                make_error(PlatformErrorCode::ResourceExhausted, EOVERFLOW, "Directory contains more entries than the caller's limit."));
+        }
+        std::string relative = path.value();
+        relative.push_back('/');
+        relative.append(name);
+        const auto parsed = ProjectPath::parse(relative);
+        if (!parsed) {
+            (void)::closedir(stream);
+            return PlatformResult<std::vector<FileEntry>>::failure(
+                make_error(PlatformErrorCode::InvalidPath, EINVAL, "Directory entry cannot be represented as a project path."));
+        }
+        entries.push_back(FileEntry{
+            *parsed.path,
+            S_ISDIR(info.st_mode) ? FileEntryKind::Directory : FileEntryKind::RegularFile,
+            info.st_size > 0 ? static_cast<std::uint64_t>(info.st_size) : 0U});
+        errno = 0;
+    }
+    const int read_error = errno;
+    (void)::closedir(stream);
+    if (read_error != 0) return PlatformResult<std::vector<FileEntry>>::failure(map_posix_error(read_error, "Directory enumeration failed."));
+    return PlatformResult<std::vector<FileEntry>>::success(std::move(entries));
 #endif
 }
 
