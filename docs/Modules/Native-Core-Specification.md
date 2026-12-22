@@ -170,10 +170,11 @@ The first M2 code slice currently implements:
 - canonical 128-bit UUID parse/format (uppercase input accepted, lowercase output; UUID generation is not yet provided);
 - bounded structured logger with truncation metadata;
 - lifecycle manager with ordered initialization, reverse rollback, cleanup-failure reporting and stable repeated-shutdown results;
+- bounded priority-aware JobSystem with task dependencies, cooperative cancellation, typed task errors, timeout-aware shutdown and completed-history pruning;
 - typed Event Bus with RAII subscriptions, synchronous dispatch, critical/noncritical handler failure isolation, reentrancy rejection, bounded FIFO deferred queue and serialized concurrent drains;\n- EventBus allocation failures return typed OutOfMemory results, event names are bounded, and subscription IDs are never reused after exhaustion;\n- initial aligned HeapAllocator with per-tag accounting and ownership validation (not yet a complete allocator suite);
 - monotonic time injection through Platform.Contracts.
 
-Windows CI run #291 passed Core and Platform CTest suites on the merged M1/M2 branch, including HeapAllocator ownership/tag tests and the competing-drain FIFO regression. Run #280 verified the preceding merged slice; run #258 verified the original Core/Platform baseline. Job scheduling, full allocator suite/pools/arenas, transaction journal, crash recovery and C ABI remain unimplemented.
+Windows CI run #314 passed Core and Platform CTest suites on the merged M1/M2 branch, including JobSystem and HeapAllocator tests. Run #291 verified EventBus concurrency hardening; runs #280 and #258 verified earlier merged and baseline slices. Full allocator suite/pools/arenas, transaction journal, crash recovery and C ABI remain unimplemented.
 
 
 ### Event Bus — initial implementation contract
@@ -184,3 +185,15 @@ Windows CI run #291 passed Core and Platform CTest suites on the merged M1/M2 br
 - Noncritical callback exceptions are logged and do not stop remaining handlers. Critical callback exceptions are logged, remaining handlers still run, and the publish/drain result reports the first critical failure.
 - Deferred delivery uses a bounded FIFO queue (default capacity 1024). Drain callers are serialized so concurrently draining threads cannot reorder queued events. Queue overflow returns QueueFull.
 - EventBus requires the injected Logger to outlive the bus. Cross-process event serialization and persistent event replay are not part of this initial implementation.
+
+
+### Job System — initial implementation contract
+
+- Worker count is explicit or automatically selected from hardware concurrency, bounded to 64 workers.
+- Submission is rejected until all configured workers have started. The default pending-job limit is 1,024; the default completed-history limit is 4,096.
+- Job names are limited to 128 characters; each task may declare at most 64 unique dependencies. Dependencies must refer to existing JobIds, so forward references and dependency cycles are rejected by construction.
+- Ready work is selected by High, Normal, then Low priority; FIFO order is preserved within each priority queue.
+- A dependent task is queued only after all prerequisites succeed. A failed/cancelled prerequisite cancels dependent work with DependencyFailed.
+- Cancellation is cooperative for running jobs; queued and dependency-waiting jobs are cancelled immediately. Non-cancellable running tasks may cause a timed shutdown to return Timeout; shutdown may be called again after they finish.
+- Task exceptions are converted to typed errors. Wait returns a terminal snapshot, Timeout, or NotFound when a completed record has expired from bounded history.
+- Completed records still referenced by waiting dependencies or active waiters are retained until those references are no longer active.
