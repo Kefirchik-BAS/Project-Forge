@@ -606,9 +606,10 @@ void test_world_command_buffer(TestContext& context) {
         deferred_uuid, {}, {});
     context.expect(deferred && !world.is_alive(deferred.value()) &&
                        !world.get_uuid(deferred.value()) &&
-                       world.entity_count() == 1 &&
+                       world.entity_count() == 1 && !duplicate_reservation &&
                        duplicate_reservation.error().code == forge::core::ErrorCode::AlreadyExists,
                    "Deferred creation reserves a unique identity without exposing a live entity before commit.");
+    if (!deferred) return;
 
     ThrowingComponent::fail_copy = true;
     const auto failed_create_commit = world.commit_commands();
@@ -641,6 +642,7 @@ void test_world_command_buffer(TestContext& context) {
     const auto cancelled_reservation = world.queue_create_entity(cancelled_uuid, {}, {});
     context.expect(cancelled_reservation && !world.is_alive(cancelled_reservation.value()),
                    "A componentless deferred entity can be reserved.");
+    if (!cancelled_reservation) return;
     world.clear_commands();
     context.expect(cancelled_reservation && !world.is_alive(cancelled_reservation.value()) &&
                        world.pending_command_count() == 0 && world.entity_count() == 2,
@@ -650,6 +652,7 @@ void test_world_command_buffer(TestContext& context) {
                        reused_reservation.value().index == cancelled_reservation.value().index &&
                        reused_reservation.value().generation != cancelled_reservation.value().generation,
                    "A cancelled reservation can reuse its slot only with an advanced generation.");
+    if (!reused_reservation) return;
     context.expect(world.commit_commands().has_value() && reused_reservation &&
                        world.is_alive(reused_reservation.value()),
                    "A componentless deferred entity becomes live after its successful commit.");
