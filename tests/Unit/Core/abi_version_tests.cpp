@@ -1,10 +1,14 @@
 #include <forge/abi/forge_abi.h>
 
+#include <array>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
+#include <thread>
+#include <vector>
 
-/// @brief Verifies version discovery, output-size validation and forward-compatible writes.
-/// @return Zero when the process-independent ABI version query follows its contract.
+/// @brief Verifies version discovery, diagnostics and forward-compatible output semantics.
+/// @return Zero when the process-independent ABI queries follow their contracts.
 int main()
 {
     ForgeApiVersion version{};
@@ -55,6 +59,60 @@ int main()
         return 5;
     }
 
-    std::cout << "Project Forge Native ABI version tests: PASS\n";
+    uint64_t required_bytes = 0;
+    if (Forge_GetLastError(nullptr, 0, &required_bytes) != FORGE_BUFFER_TOO_SMALL ||
+        required_bytes <= 1)
+    {
+        std::cerr << "Forge_GetLastError size query did not report the required UTF-8 bytes.\n";
+        return 6;
+    }
+
+    std::vector<char> message(static_cast<std::size_t>(required_bytes), '\0');
+    if (Forge_GetLastError(message.data(), required_bytes, &required_bytes) != FORGE_OK ||
+        std::strstr(message.data(), "Forge_GetApiVersion") == nullptr)
+    {
+        std::cerr << "Forge_GetLastError did not return the calling thread's last error.\n";
+        return 7;
+    }
+
+    std::array<char, 1> undersized_message{'X'};
+    if (Forge_GetLastError(undersized_message.data(), undersized_message.size(), &required_bytes) !=
+            FORGE_BUFFER_TOO_SMALL ||
+        undersized_message[0] != '\0')
+    {
+        std::cerr << "Forge_GetLastError did not safely terminate an undersized output buffer.\n";
+        return 8;
+    }
+
+    ForgeUuid diagnostic_id{};
+    if (Forge_GetDiagnosticId(&diagnostic_id) != FORGE_OK ||
+        (diagnostic_id.bytes[6] >> 4U) != 7U ||
+        (diagnostic_id.bytes[8] >> 6U) != 2U)
+    {
+        std::cerr << "Forge_GetDiagnosticId did not return an RFC 9562 UUIDv7.\n";
+        return 9;
+    }
+
+    std::array<uint8_t, 16> second_id{};
+    if (Forge_GetDiagnosticId(reinterpret_cast<ForgeUuid*>(second_id.data())) != FORGE_OK ||
+        std::memcmp(diagnostic_id.bytes, second_id.data(), sizeof(diagnostic_id.bytes)) != 0)
+    {
+        std::cerr << "Repeated diagnostic ID queries must return the same thread-local identifier.\n";
+        return 10;
+    }
+
+    ForgeResult other_thread_result = FORGE_INTERNAL_ERROR;
+    std::thread other_thread([&other_thread_result]() {
+        ForgeUuid other_thread_id{};
+        other_thread_result = Forge_GetDiagnosticId(&other_thread_id);
+    });
+    other_thread.join();
+    if (other_thread_result != FORGE_NOT_FOUND)
+    {
+        std::cerr << "Diagnostic state must be isolated between calling threads.\n";
+        return 11;
+    }
+
+    std::cout << "Project Forge Native ABI version and diagnostics tests: PASS\n";
     return 0;
 }
