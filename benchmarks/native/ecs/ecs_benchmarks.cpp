@@ -221,9 +221,10 @@ void benchmark_create_destroy(const Options& options) {
         require_success(world.commit_commands(), "commit deferred entity creation");
         require_success(world.queue_destroy_entity(entity.value()), "queue entity destruction");
         require_success(world.commit_commands(), "commit entity destruction");
-        return world.entity_count();
+        return world.entity_count() + 2U;
     });
     Options display = options;
+    display.entities = 1;
     display.iterations = iterations;
     print_result("structural.deferred_create_destroy_pair", display, stats);
 }
@@ -258,6 +259,7 @@ void benchmark_component_migration(const Options& options) {
         return world.component_entity_count();
     });
     Options display = options;
+    display.entities = 1;
     display.iterations = iterations;
     print_result("structural.component_signature_migration_pair", display, stats);
 }
@@ -283,7 +285,9 @@ void benchmark_scheduler(const Options& options) {
                         "run benchmark system phase");
         return callback_count;
     });
-    print_result("scheduler.single_noop_system_phase", options, stats);
+    Options display = options;
+    display.entities = 0;
+    print_result("scheduler.single_noop_system_phase", display, stats);
 }
 
 } // namespace
