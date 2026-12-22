@@ -63,3 +63,12 @@ target_link_libraries(forge_journal_codec_tests PRIVATE forge_core)
 target_compile_features(forge_journal_codec_tests PRIVATE cxx_std_20)
 
 add_test(NAME core.journal_codec COMMAND forge_journal_codec_tests)
+
+add_executable(forge_recovery_tests
+    recovery_tests.cpp
+)
+
+target_link_libraries(forge_recovery_tests PRIVATE forge_core)
+target_compile_features(forge_recovery_tests PRIVATE cxx_std_20)
+
+add_test(NAME core.recovery COMMAND forge_recovery_tests)
