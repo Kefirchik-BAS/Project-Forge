@@ -13,7 +13,7 @@ namespace forge::engine_host {
 /// Owns the durable transaction journal and Core transaction manager after startup recovery succeeds.
 class EngineHost final {
 public:
-    /// Opens the project journal, completes safe recovery, and only then exposes a ready transaction manager.
+    /// Opens the project journal, completes safe recovery, and only then exposes a ready transaction manager. The filesystem capability must outlive the returned host.
     [[nodiscard]] static forge::core::Result<std::unique_ptr<EngineHost>> start(
         forge::platform::IFileSystem& filesystem,
         forge::platform::ProjectPath journal_path,
