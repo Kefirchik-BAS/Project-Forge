@@ -447,3 +447,9 @@
 - FileTransactionJournal now blocks writes when an opened journal contains unresolved rollback or inspection-required history, while preserving read access for recovery planning.
 - A transaction rollback-failed marker also blocks subsequent writes in the current adapter instance.
 - Windows CI run #604 passed CTest 13/13 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `16775537762c72cd58a40a1179e5a2856452b6e1fcfa37666bc77948ed767f0a`.
+
+### M2 — Transaction journal sequencing gate
+
+- FileTransactionJournal now enforces one active transaction per adapter and switches to inspection-only mode after a sequence gap.
+- Added tests for interleaving rejection, gap detection and recovery-plan classification.
+- Windows CI run #612 passed CTest 13/13 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `cfe8932196d37f7dc482fef61352e201555c02feabb528bc43769a46e5960bdc`.
