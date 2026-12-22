@@ -27,6 +27,20 @@ int main(void)
     _Static_assert(FORGE_INVALID_ARGUMENT == 1, "FORGE_INVALID_ARGUMENT value is permanent");
     _Static_assert(FORGE_INVALID_STATE == 2, "FORGE_INVALID_STATE value is permanent");
     _Static_assert(FORGE_INTERNAL_ERROR == 15, "FORGE_INTERNAL_ERROR value is permanent");
+    _Static_assert(FORGE_UNSUPPORTED == 16, "FORGE_UNSUPPORTED value is appended");
+
+    ForgeApiVersion version = {0};
+    version.struct_size = (uint32_t)sizeof(version);
+    if (Forge_GetApiVersion(&version) != FORGE_OK)
+    {
+        return 1;
+    }
+
+    if (version.abi_major != 1 || version.abi_minor != 0 ||
+        version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
+    {
+        return 2;
+    }
 
     return 0;
 }
