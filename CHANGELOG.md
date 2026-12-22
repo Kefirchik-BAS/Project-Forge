@@ -321,3 +321,11 @@
 - Added a competing-drain regression test proving a second consumer cannot pop a later event while an earlier callback is active.
 - Native build and CTest 3/3 passed; M1 schema/semantic validation (12 schemas, 102 refs, 163 fixtures, 11 validator tests), managed build/self-test and artifact integrity all passed.
 - Artifact ID `17504198304`, ZIP SHA-256 `80ce73d381d4ec3223c989d4405c44f7f9667682f0d3cc6c10f4d3489f8061f8`.
+
+
+### M2 CI run #314 — initial JobSystem implementation
+- Windows CI passed at commit `b1e17238219914f10cf91baf33a29b04b44c398f`.
+- Added bounded priority-aware workers, dependency gating/failure propagation, cooperative cancellation, timed wait/shutdown and bounded completed history.
+- Tests cover priority ordering, successful/failed dependencies, cancellation, pending-job limits, shutdown timeout/retry and history expiry.
+- Native C++20 build and CTest 3/3 passed; M1 validator (12 schemas, 102 refs, 163 fixtures, 11 unit tests), managed build/self-test and artifact integrity all passed.
+- Artifact ID `17505063799`, ZIP SHA-256 `5dcd31b882c218ddb2cd939acaac6dfb6c48e4841a6c83ad6ac067b4e1cdf03d`.
