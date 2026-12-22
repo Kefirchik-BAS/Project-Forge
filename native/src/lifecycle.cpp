@@ -19,6 +19,7 @@ namespace forge::core
         state_.store(LifecycleState::initializing, std::memory_order_release);
         shutdown_callbacks_.clear();
         rollback_failed_ = false;
+        shutdown_failed_ = false;
 
         for (const LifecycleStep& step : steps)
         {
@@ -76,7 +77,12 @@ namespace forge::core
         const std::lock_guard lock{operation_mutex_};
         const LifecycleState current_state = state_.load(std::memory_order_acquire);
 
-        if (current_state == LifecycleState::shutdown || current_state == LifecycleState::uninitialized)
+        if (current_state == LifecycleState::shutdown)
+        {
+            return shutdown_failed_ ? Result::shutdown_failed : Result::success;
+        }
+
+        if (current_state == LifecycleState::uninitialized)
         {
             state_.store(LifecycleState::shutdown, std::memory_order_release);
             return Result::success;
@@ -84,8 +90,9 @@ namespace forge::core
 
         if (current_state == LifecycleState::failed)
         {
+            shutdown_failed_ = rollback_failed_;
             state_.store(LifecycleState::shutdown, std::memory_order_release);
-            return rollback_failed_ ? Result::shutdown_failed : Result::success;
+            return shutdown_failed_ ? Result::shutdown_failed : Result::success;
         }
 
         if (current_state != LifecycleState::initialized)
@@ -94,10 +101,10 @@ namespace forge::core
         }
 
         state_.store(LifecycleState::shutting_down, std::memory_order_release);
-        const bool cleanup_succeeded = cleanup_started_steps();
+        shutdown_failed_ = !cleanup_started_steps();
         state_.store(LifecycleState::shutdown, std::memory_order_release);
 
-        return cleanup_succeeded ? Result::success : Result::shutdown_failed;
+        return shutdown_failed_ ? Result::shutdown_failed : Result::success;
     }
 
     bool LifecycleController::cleanup_started_steps() noexcept
