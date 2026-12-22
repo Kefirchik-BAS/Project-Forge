@@ -253,7 +253,7 @@ void test_inspection_preflight(TestContext& context) {
                    "Inspection preflight prevents all writes and external rollback side effects.");
 }
 
-/// Verifies missing recovery factories produce durable failure markers and never claim successful rollback.
+/// Verifies missing factories leave the journal untouched and recovery can resume after registration.
 void test_missing_factory_can_be_registered_and_retried(TestContext& context) {
     const auto transaction_id = forge::core::Uuid::generate_v7();
     const auto command_id = forge::core::Uuid::generate_v7();
