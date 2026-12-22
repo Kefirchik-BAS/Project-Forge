@@ -88,8 +88,28 @@ namespace
 
         if (!check(controller.initialize(steps) == Result::success, "initialization before cleanup failure succeeds")) return false;
         if (!check(controller.shutdown() == Result::shutdown_failed, "cleanup exception is reported")) return false;
+        if (!check(controller.shutdown() == Result::shutdown_failed, "repeated shutdown preserves cleanup failure")) return false;
         if (!check(controller.state() == LifecycleState::shutdown, "shutdown reaches terminal state after cleanup error")) return false;
         return check(order == std::vector<int>{1, 2, -2, -1}, "all cleanup callbacks are attempted in reverse order");
+    }
+
+    /// @brief Verifies that rollback cleanup failures remain visible on repeated shutdown.
+    /// @return True when rollback failure is reported consistently.
+    bool test_rollback_cleanup_failure_is_reported()
+    {
+        using forge::core::LifecycleController;
+        using forge::core::LifecycleStep;
+        using forge::core::Result;
+
+        LifecycleController controller;
+        const std::vector<LifecycleStep> steps{
+            {[] { return Result::success; }, [] { throw std::runtime_error{"rollback cleanup"}; }},
+            {[] { return Result::initialization_failed; }, [] {}}
+        };
+
+        if (!check(controller.initialize(steps) == Result::initialization_failed, "initializer failure is reported")) return false;
+        if (!check(controller.shutdown() == Result::shutdown_failed, "rollback cleanup failure is reported")) return false;
+        return check(controller.shutdown() == Result::shutdown_failed, "repeated shutdown preserves the cleanup failure result");
     }
 
     /// @brief Verifies that a controller cannot be initialized a second time.
@@ -114,6 +134,7 @@ namespace
         if (!test_successful_lifecycle()) return 1;
         if (!test_initialization_rollback()) return 1;
         if (!test_shutdown_continues_after_cleanup_failure()) return 1;
+        if (!test_rollback_cleanup_failure_is_reported()) return 1;
         if (!test_reinitialization_is_rejected()) return 1;
         std::cout << "Project Forge Native Core lifecycle tests: PASS\n";
         return 0;
