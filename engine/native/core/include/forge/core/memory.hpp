@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 namespace forge::core {
 
@@ -113,6 +114,80 @@ private:
     std::size_t maximum_alignment_{0};
     mutable std::mutex mutex_;
     std::size_t offset_{0};
+    MemoryStats stats_{};
+};
+
+
+/// Provides a fixed-size, thread-safe object pool with ownership-checked release and per-tag accounting.
+class PoolAllocator final : public IAllocator {
+public:
+    /// Creates a fixed number of equally sized slots with a shared maximum alignment.
+    [[nodiscard]] static Result<std::unique_ptr<PoolAllocator>> create(
+        std::size_t block_size,
+        std::size_t block_count,
+        std::size_t maximum_alignment = 64);
+
+    /// Releases the pool backing storage; all outstanding pointers become invalid.
+    ~PoolAllocator() override;
+
+    /// Prevents copying pool storage and slot ownership metadata.
+    PoolAllocator(const PoolAllocator&) = delete;
+
+    /// Prevents copy assignment of pool storage and slot ownership metadata.
+    PoolAllocator& operator=(const PoolAllocator&) = delete;
+
+    /// Allocates one slot when the requested size and alignment fit the pool contract.
+    [[nodiscard]] Result<void*> allocate(
+        std::size_t size,
+        std::size_t alignment,
+        MemoryTag tag) override;
+
+    /// Releases a slot owned by this pool and rejects foreign or repeated pointers.
+    [[nodiscard]] Result<void> deallocate(void* pointer) override;
+
+    /// Returns a thread-safe snapshot of aggregate and per-tag pool usage.
+    [[nodiscard]] MemoryStats stats() const override;
+
+    /// Returns the maximum payload size accepted by one slot.
+    [[nodiscard]] std::size_t block_size() const noexcept;
+
+    /// Returns the total number of slots in the pool.
+    [[nodiscard]] std::size_t block_count() const noexcept;
+
+    /// Returns the number of slots currently available for allocation.
+    [[nodiscard]] std::size_t available_blocks() const;
+
+private:
+    struct AllocationInfo {
+        std::size_t size{0};
+        MemoryTag tag{MemoryTag::Core};
+    };
+
+    /// Binds the backing buffer and preallocated slot metadata to the pool.
+    PoolAllocator(
+        void* storage,
+        std::size_t capacity_bytes,
+        std::size_t block_size,
+        std::size_t block_count,
+        std::size_t stride,
+        std::size_t maximum_alignment,
+        std::vector<std::size_t> free_slots,
+        std::vector<AllocationInfo> allocations,
+        std::vector<std::uint8_t> allocated) noexcept;
+
+    /// Increments the failed allocation counter while the pool mutex is held.
+    void record_failed_allocation_locked() noexcept;
+
+    void* storage_{nullptr};
+    std::size_t capacity_bytes_{0};
+    std::size_t block_size_{0};
+    std::size_t block_count_{0};
+    std::size_t stride_{0};
+    std::size_t maximum_alignment_{0};
+    std::vector<std::size_t> free_slots_;
+    std::vector<AllocationInfo> allocations_;
+    std::vector<std::uint8_t> allocated_;
+    mutable std::mutex mutex_;
     MemoryStats stats_{};
 };
 
