@@ -1,5 +1,5 @@
 #include <forge/abi/forge_abi.h>
-#include <forge/core/abi_mapping.hpp>
+#include <forge/abi/abi_mapping.hpp>
 
 #include <cstddef>
 #include <iostream>
