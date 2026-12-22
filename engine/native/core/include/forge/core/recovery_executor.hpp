@@ -16,7 +16,7 @@ public:
     /// Destroys the recovery command without imposing external resource ownership.
     virtual ~IRecoveryCommand() = default;
 
-    /// Restores the command's rollback context; implementations must validate payload versions and bounds.
+    /// Restores rollback context without mutating external state; implementations validate payload versions and bounds.
     [[nodiscard]] virtual Result<void> restore(
         std::span<const std::uint8_t> command_payload,
         std::span<const std::uint8_t> rollback_data) = 0;
