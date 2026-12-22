@@ -279,7 +279,7 @@ struct SandboxedFileSystem::Impl {
             &attributes,
             &io_status,
             nullptr,
-            FILE_ATTRIBUTE_NORMAL,
+            (create_options & kFileDirectory) != 0 ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL,
             kShareAll,
             disposition,
             create_options,
