@@ -1,6 +1,8 @@
 #include <forge/abi/forge_abi.h>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <atomic>
 #include <chrono>
 #include <cstring>
