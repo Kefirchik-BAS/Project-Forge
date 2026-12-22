@@ -361,3 +361,11 @@ The first M2 slice implements and tests:
 - Expanded tests to cover interrupted-history read access, write blocking after reopen and multiple valid transactions with independent sequence spaces.
 - Windows CI run #604 passed native C++20/MSVC build and CTest 13/13, plus schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-604.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51102296016/artifacts/17564573095), artifact ID `17564573095`, ZIP SHA-256 `16775537762c72cd58a40a1179e5a2856452b6e1fcfa37666bc77948ed767f0a`.
+
+### File journal sequencing and active-transaction gate — Windows CI #612
+
+- The file-backed adapter now enforces one active transaction at a time, preventing two TransactionManager instances from interleaving separate transaction histories through the same adapter.
+- A per-transaction sequence gap is retained in the journal for diagnosis but immediately switches the adapter to inspection-only mode; subsequent writes are rejected.
+- Tests cover rejection of interleaved transactions, sequence-gap write blocking and recovery-planner classification as `RequiresInspection`.
+- Windows CI run #612 passed native C++20/MSVC build, CTest 13/13, all 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-612.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51103179429/artifacts/17567150165), artifact ID `17567150165`, ZIP SHA-256 `cfe8932196d37f7dc482fef61352e201555c02feabb528bc43769a46e5960bdc`.
