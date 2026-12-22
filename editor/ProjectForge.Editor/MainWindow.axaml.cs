@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -7,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 
 namespace ProjectForge.Editor;
@@ -23,6 +26,8 @@ public partial class MainWindow : Window
     private Guid? _dragEntityId;
     private Point _dragStartPointer;
     private ForgeTransform2D _dragStartTransform = ForgeTransform2D.Default;
+    private readonly Dictionary<string, Bitmap> _spriteBitmaps = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _invalidSpriteAssets = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Initializes the editor window and its initial project-less state.
@@ -134,6 +139,8 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnCloseProjectClick(object? sender, RoutedEventArgs e)
     {
+        SceneCanvas.Children.Clear();
+        ClearSpriteCache();
         _currentProject = null;
         _currentScene = null;
         _selectedEntityId = null;
@@ -190,18 +197,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var objectIndex = _currentScene.Entities.Length;
-        var defaultTransform = new ForgeTransform2D(
-            (objectIndex % 4) * 96 - 144,
-            (objectIndex / 4) * 72 - 72,
-            0,
-            1,
-            1);
-        var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity
-        {
-            Id = Guid.NewGuid(),
-            Name = $"Object {objectIndex + 1}"
-        }, defaultTransform);
+        var entity = CreateSceneEntity($"Object {_currentScene.Entities.Length + 1}");
 
         _currentScene = _currentScene with
         {
@@ -211,6 +207,126 @@ public partial class MainWindow : Window
         RefreshHierarchy(entity.Id);
         Log($"Added scene object: {entity.Name}");
         SetStatus($"Added {entity.Name}. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Imports a PNG or JPEG image into the project and attaches it to the selected scene object.
+    /// </summary>
+    private async void OnImportSpriteClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentProject is null || _currentScene is null)
+        {
+            SetStatus("Open a project before importing a sprite.");
+            return;
+        }
+
+        string? copiedAssetPath = null;
+        var copiedNewFile = false;
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import a sprite image",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("PNG and JPEG images")
+                    {
+                        Patterns = ["*.png", "*.jpg", "*.jpeg"]
+                    }
+                ]
+            });
+
+            var selected = files.FirstOrDefault();
+            if (selected is null)
+            {
+                return;
+            }
+
+            var sourcePath = selected.Path.LocalPath;
+            var sourceInfo = new FileInfo(sourcePath);
+            if (!sourceInfo.Exists || sourceInfo.Length <= 0 || sourceInfo.Length > 32L * 1024 * 1024)
+            {
+                throw new InvalidDataException("Sprite files must be non-empty and no larger than 32 MB.");
+            }
+
+            var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath)
+                ?? throw new InvalidDataException("The project directory could not be resolved.");
+            var spriteDirectory = Path.Combine(projectDirectory, "Assets", "Sprites");
+            Directory.CreateDirectory(spriteDirectory);
+
+            var destinationPath = GetUniqueAssetPath(spriteDirectory, Path.GetFileName(sourcePath), sourcePath);
+            if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(destinationPath), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(sourcePath, destinationPath, false);
+                copiedNewFile = true;
+            }
+
+            copiedAssetPath = Path.GetRelativePath(projectDirectory, destinationPath)
+                .Replace(Path.DirectorySeparatorChar, '/');
+
+            var bitmap = new Bitmap(destinationPath);
+            if (bitmap.PixelSize.Width <= 0 ||
+                bitmap.PixelSize.Height <= 0 ||
+                bitmap.PixelSize.Width > 8192 ||
+                bitmap.PixelSize.Height > 8192 ||
+                (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
+            {
+                bitmap.Dispose();
+                throw new InvalidDataException("Sprite dimensions exceed the editor limit of 8192 × 8192 pixels and 64 million pixels total.");
+            }
+
+            if (_spriteBitmaps.Remove(copiedAssetPath, out var previousBitmap))
+            {
+                previousBitmap.Dispose();
+            }
+
+            _invalidSpriteAssets.Remove(copiedAssetPath);
+            _spriteBitmaps[copiedAssetPath] = bitmap;
+
+            var selectedEntity = _currentScene.Entities.FirstOrDefault(entity => entity.Id == _selectedEntityId);
+            if (selectedEntity is null)
+            {
+                selectedEntity = CreateSceneEntity(Path.GetFileNameWithoutExtension(destinationPath));
+                _currentScene = _currentScene with
+                {
+                    Entities = _currentScene.Entities.Append(selectedEntity).ToArray()
+                };
+            }
+
+            var selectedId = selectedEntity.Id;
+            _currentScene = _currentScene with
+            {
+                Entities = _currentScene.Entities
+                    .Select(entity => entity.Id == selectedId
+                        ? ForgeSceneSprite2D.Write(entity, copiedAssetPath)
+                        : entity)
+                    .ToArray()
+            };
+
+            RefreshHierarchy(selectedId);
+            Log($"Imported sprite: {copiedAssetPath}");
+            SetStatus("Sprite imported. Save the project to persist the scene reference.");
+        }
+        catch (Exception exception)
+        {
+            if (copiedNewFile && copiedAssetPath is not null)
+            {
+                var projectDirectory = _currentProject is null
+                    ? null
+                    : Path.GetDirectoryName(_currentProject.ProjectFilePath);
+                if (!string.IsNullOrWhiteSpace(projectDirectory))
+                {
+                    var failedPath = Path.Combine(projectDirectory, copiedAssetPath.Replace('/', Path.DirectorySeparatorChar));
+                    if (File.Exists(failedPath))
+                    {
+                        File.Delete(failedPath);
+                    }
+                }
+            }
+
+            ReportError("Could not import sprite", exception);
+        }
     }
 
     /// <summary>
@@ -456,6 +572,8 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task ShowProjectAsync(ForgeProjectManifest project)
     {
+        SceneCanvas.Children.Clear();
+        ClearSpriteCache();
         var scene = await _projectService.LoadMainSceneAsync(project);
         _currentProject = project;
         _currentScene = scene;
@@ -465,15 +583,7 @@ public partial class MainWindow : Window
         ProjectNameText.Text = project.Name;
         ProjectPathText.Text = project.ProjectFilePath;
         SceneTitleText.Text = $"Scene: {scene.Name}";
-        ProjectFilesList.ItemsSource = new[]
-        {
-            "Assets/",
-            "Scenes/",
-            "  Main.forgeScene",
-            "Scripts/",
-            "Settings/",
-            "Project.forgeproj"
-        };
+        ProjectFilesList.ItemsSource = BuildProjectFileList(project);
         ProjectNameInput.Text = project.Name;
         RefreshHierarchy();
         SetStatus($"Project open: {project.Name}");
@@ -497,6 +607,171 @@ public partial class MainWindow : Window
         }
 
         RenderScene();
+    }
+
+    /// <summary>
+    /// Creates a scene object with a staggered initial position and an identity 2D transform.
+    /// </summary>
+    private ForgeSceneEntity CreateSceneEntity(string name)
+    {
+        var objectIndex = _currentScene?.Entities.Length ?? 0;
+        var transform = new ForgeTransform2D(
+            (objectIndex % 4) * 96 - 144,
+            (objectIndex / 4) * 72 - 72,
+            0,
+            1,
+            1);
+
+        return ForgeSceneTransform2D.Write(new ForgeSceneEntity
+        {
+            Id = Guid.NewGuid(),
+            Name = name
+        }, transform);
+    }
+
+    /// <summary>
+    /// Builds the project file list and includes imported sprite files when present.
+    /// </summary>
+    private static string[] BuildProjectFileList(ForgeProjectManifest project)
+    {
+        var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)
+            ?? throw new InvalidDataException("The project directory could not be resolved.");
+        var files = new List<string>
+        {
+            "Assets/",
+            "  Sprites/",
+            "Scenes/",
+            "  Main.forgeScene",
+            "Scripts/",
+            "Settings/",
+            "Project.forgeproj"
+        };
+
+        var spriteDirectory = Path.Combine(projectDirectory, "Assets", "Sprites");
+        if (Directory.Exists(spriteDirectory))
+        {
+            files.AddRange(Directory.EnumerateFiles(spriteDirectory)
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+                .Select(path => "    " + Path.GetFileName(path)));
+        }
+
+        return files.ToArray();
+    }
+
+    /// <summary>
+    /// Chooses a non-conflicting destination name while preserving the original image extension.
+    /// </summary>
+    private static string GetUniqueAssetPath(string directory, string fileName, string sourcePath)
+    {
+        var destination = Path.Combine(directory, fileName);
+        if (!File.Exists(destination) ||
+            string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
+        {
+            return destination;
+        }
+
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        var extension = Path.GetExtension(fileName);
+        for (var index = 1; index < 10000; index++)
+        {
+            destination = Path.Combine(directory, $"{name}_{index}{extension}");
+            if (!File.Exists(destination))
+            {
+                return destination;
+            }
+        }
+
+        throw new IOException("A unique sprite filename could not be generated.");
+    }
+
+    /// <summary>
+    /// Loads and caches a project-local sprite bitmap after checking its path and resource limits.
+    /// </summary>
+    private Bitmap? GetSpriteBitmap(string assetPath)
+    {
+        if (_currentProject is null || !ForgeSceneSprite2D.IsValidAssetPath(assetPath))
+        {
+            return null;
+        }
+
+        if (_spriteBitmaps.TryGetValue(assetPath, out var cachedBitmap))
+        {
+            return cachedBitmap;
+        }
+
+        if (_invalidSpriteAssets.Contains(assetPath))
+        {
+            return null;
+        }
+
+        var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath);
+        if (string.IsNullOrWhiteSpace(projectDirectory))
+        {
+            return null;
+        }
+
+        var fullPath = Path.GetFullPath(Path.Combine(
+            projectDirectory,
+            assetPath.Replace('/', Path.DirectorySeparatorChar)));
+        var projectPrefix = Path.GetFullPath(projectDirectory).TrimEnd(Path.DirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        if (!fullPath.StartsWith(projectPrefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var fileInfo = new FileInfo(fullPath);
+            if (fileInfo.Length <= 0 || fileInfo.Length > 32L * 1024 * 1024)
+            {
+                throw new InvalidDataException("The sprite file is empty or exceeds 32 MB.");
+            }
+
+            var bitmap = new Bitmap(fullPath);
+            if (bitmap.PixelSize.Width <= 0 ||
+                bitmap.PixelSize.Height <= 0 ||
+                bitmap.PixelSize.Width > 8192 ||
+                bitmap.PixelSize.Height > 8192 ||
+                (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
+            {
+                bitmap.Dispose();
+                throw new InvalidDataException("The sprite dimensions exceed the editor's decoding limits.");
+            }
+
+            _spriteBitmaps[assetPath] = bitmap;
+            return bitmap;
+        }
+        catch (Exception exception)
+        {
+            _invalidSpriteAssets.Add(assetPath);
+            Log($"Could not load sprite '{assetPath}': {exception.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Disposes cached image resources when a project is closed or replaced.
+    /// </summary>
+    private void ClearSpriteCache()
+    {
+        foreach (var bitmap in _spriteBitmaps.Values)
+        {
+            bitmap.Dispose();
+        }
+
+        _spriteBitmaps.Clear();
+        _invalidSpriteAssets.Clear();
+    }
+
+    /// <summary>
+    /// Releases cached sprite bitmaps when the editor window closes.
+    /// </summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        SceneCanvas.Children.Clear();
+        ClearSpriteCache();
+        base.OnClosed(e);
     }
 
     /// <summary>
@@ -552,6 +827,38 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Creates either the imported sprite image or a labeled placeholder for a scene object.
+    /// </summary>
+    private Control CreateSceneMarkerContent(ForgeSceneEntity entity)
+    {
+        var assetPath = ForgeSceneSprite2D.ReadAssetPath(entity);
+        var bitmap = assetPath is null ? null : GetSpriteBitmap(assetPath);
+        if (bitmap is not null)
+        {
+            return new Image
+            {
+                Source = bitmap,
+                Stretch = Stretch.Uniform,
+                Margin = new Thickness(2),
+                IsHitTestVisible = false
+            };
+        }
+
+        return new TextBlock
+        {
+            Text = assetPath is null ? entity.Name : $"{entity.Name}\nMissing sprite",
+            FontSize = 10,
+            Foreground = new SolidColorBrush(Color.Parse(assetPath is null ? "#FFFFFF" : "#FFD18A")),
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            Margin = new Thickness(3),
+            IsHitTestVisible = false
+        };
+    }
+
+    /// <summary>
     /// Draws scene objects as transformable markers around the viewport origin.
     /// </summary>
     private void RenderScene()
@@ -567,8 +874,15 @@ public partial class MainWindow : Window
         foreach (var entity in entities)
         {
             var transform = ForgeSceneTransform2D.Read(entity);
-            var markerWidth = Math.Clamp(64 * transform.ScaleX, 16, 320);
-            var markerHeight = Math.Clamp(36 * transform.ScaleY, 16, 320);
+            var spritePath = ForgeSceneSprite2D.ReadAssetPath(entity);
+            var spriteBitmap = spritePath is null ? null : GetSpriteBitmap(spritePath);
+            var aspectRatio = spriteBitmap is null
+                ? 64.0 / 36.0
+                : spriteBitmap.PixelSize.Width / (double)spriteBitmap.PixelSize.Height;
+            var baseWidth = spriteBitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, aspectRatio));
+            var baseHeight = spriteBitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / aspectRatio));
+            var markerWidth = Math.Clamp(baseWidth * transform.ScaleX, 16, 320);
+            var markerHeight = Math.Clamp(baseHeight * transform.ScaleY, 16, 320);
             var selected = entity.Id == _selectedEntityId;
             var marker = new Border
             {
@@ -582,17 +896,7 @@ public partial class MainWindow : Window
                 RenderTransform = new RotateTransform(transform.RotationDegrees),
                 RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
                 Tag = entity.Id,
-                Child = new TextBlock
-                {
-                    Text = entity.Name,
-                    FontSize = 10,
-                    Foreground = new SolidColorBrush(Color.Parse("#FFFFFF")),
-                    TextAlignment = TextAlignment.Center,
-                    TextWrapping = TextWrapping.Wrap,
-                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                    Margin = new Thickness(3)
-                }
+                Child = CreateSceneMarkerContent(entity)
             };
 
             marker.PointerPressed += OnSceneMarkerPointerPressed;

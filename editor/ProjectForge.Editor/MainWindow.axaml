@@ -48,6 +48,7 @@
         <Button Content="New project" Click="OnNewProjectClick" />
         <Button Content="Open" Click="OnOpenProjectClick" />
         <Button Content="Save" Click="OnSaveProjectClick" />
+        <Button Content="Import Sprite" Click="OnImportSpriteClick" />
         <Border Width="1" Background="#425263" Margin="6,2" />
         <Button Content="Run preview" Click="OnRunClick" />
         <Button Content="Stop" Click="OnStopClick" />
@@ -108,7 +109,7 @@
                   <Line StartPoint="750,0" EndPoint="750,700" Stroke="#263544" StrokeThickness="1" />
                 </Canvas>
                 <Canvas x:Name="SceneCanvas" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" />
-                <TextBlock x:Name="SceneEmptyText" Text="Add an object to the scene" FontSize="15" Foreground="#8295A9" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock x:Name="SceneEmptyText" Text="Add an object or import a sprite" FontSize="15" Foreground="#8295A9" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Grid>
             </Border>
           </Grid>

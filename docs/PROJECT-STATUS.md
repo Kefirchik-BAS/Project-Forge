@@ -33,3 +33,11 @@
 
 - Added viewport drag-to-move for selected scene objects; the inspector updates live and the final position is saved through the existing scene document workflow.
 - Added an Enabled toggle to the object inspector and a distinct visual state for disabled objects in the viewport.
+
+### 2026-12-23 — Sprite import and viewport rendering
+
+- Added project-local sprite import for PNG/JPEG images into `Assets/Sprites`.
+- Imported images are attached to the selected scene object as a versioned `forge.sprite2d` component; when nothing is selected, the editor creates an object for the sprite.
+- The viewport now renders imported images instead of placeholder rectangles and preserves image aspect ratio while applying the object's 2D scale and rotation.
+- Added safe relative asset-path validation, file-size and decoded-dimension limits, missing-image placeholders and a bounded per-window bitmap cache.
+- Next: connect the viewport to the engine resource system and add asset-browser thumbnails/drag-and-drop.

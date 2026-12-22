@@ -13,6 +13,7 @@
 - Added the versioned 2D transform component, inspector editing for position/rotation/scale and a viewport that visualizes transformed scene objects.
 - Added viewport click selection/deselection, drag-to-move, staggered initial object placement and stricter transform/component validation.
 - Added an Enabled inspector toggle with a distinct disabled-object viewport state.
+- Added PNG/JPEG import into project Assets/Sprites and real sprite display in the 2D viewport through a versioned sprite component.
 - Added scene document validation and staged new-project creation.
 - Added a self-contained Windows x64 editor publish artifact to the CI workflow.
 - Pinned Avalonia UI packages to 12.2.2 as an integration candidate; release archive hashes and transitive dependency review remain pending.

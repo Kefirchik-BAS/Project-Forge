@@ -44,6 +44,7 @@ public sealed class ProjectService
         try
         {
             Directory.CreateDirectory(Path.Combine(stagingDirectory, "Assets"));
+            Directory.CreateDirectory(Path.Combine(stagingDirectory, "Assets", "Sprites"));
             Directory.CreateDirectory(Path.Combine(stagingDirectory, "Scenes"));
             Directory.CreateDirectory(Path.Combine(stagingDirectory, "Scripts"));
             Directory.CreateDirectory(Path.Combine(stagingDirectory, "Settings"));
@@ -243,6 +244,16 @@ public sealed class ProjectService
                 {
                     throw new InvalidDataException($"Entity '{entity.Name}' contains an invalid or duplicate component.");
                 }
+            }
+
+            var spriteComponents = entity.Components
+                .Where(component => component.TypeId == "forge.sprite2d")
+                .ToArray();
+            if (spriteComponents.Length > 1 ||
+                (spriteComponents.Length == 1 &&
+                 !ForgeSceneSprite2D.IsValidAssetPath(ForgeSceneSprite2D.ReadAssetPath(entity))))
+            {
+                throw new InvalidDataException($"Entity '{entity.Name}' contains an invalid sprite reference.");
             }
 
             var transform = ForgeSceneTransform2D.Read(entity);
