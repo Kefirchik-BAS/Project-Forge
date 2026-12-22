@@ -1,0 +1,270 @@
+#pragma once
+
+#include <stdint.h>
+
+#if defined(_WIN32)
+    #define FORGE_CALL __cdecl
+    #if defined(FORGE_STATIC)
+        #define FORGE_API
+    #elif defined(FORGE_BUILDING_ENGINE)
+        #define FORGE_API __declspec(dllexport)
+    #else
+        #define FORGE_API __declspec(dllimport)
+    #endif
+#else
+    #define FORGE_API __attribute__((visibility("default")))
+    #define FORGE_CALL
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// @brief Fixed-width result code shared by native and managed callers.
+typedef uint32_t ForgeResult;
+typedef uint64_t ForgeEngineHandle;
+typedef uint64_t ForgeWorldHandle;
+typedef uint64_t ForgeEntityHandle;
+typedef uint64_t ForgeOperationId;
+typedef uint64_t ForgeComponentTypeId;
+typedef uint64_t ForgeBufferToken;
+
+#define FORGE_OK                       ((ForgeResult)0)
+#define FORGE_INVALID_ARGUMENT         ((ForgeResult)1)
+#define FORGE_INVALID_STATE            ((ForgeResult)2)
+#define FORGE_UNSUPPORTED_VERSION      ((ForgeResult)3)
+#define FORGE_INVALID_HANDLE           ((ForgeResult)4)
+#define FORGE_NOT_FOUND                ((ForgeResult)5)
+#define FORGE_BUFFER_TOO_SMALL         ((ForgeResult)6)
+#define FORGE_PERMISSION_DENIED        ((ForgeResult)7)
+#define FORGE_TIMEOUT                  ((ForgeResult)8)
+#define FORGE_CANCELLED                ((ForgeResult)9)
+#define FORGE_OUT_OF_MEMORY            ((ForgeResult)10)
+#define FORGE_IO_ERROR                 ((ForgeResult)11)
+#define FORGE_BACKEND_ERROR            ((ForgeResult)12)
+#define FORGE_RESOURCE_EXHAUSTED       ((ForgeResult)13)
+#define FORGE_CONFLICT                 ((ForgeResult)14)
+#define FORGE_INTERNAL_ERROR           ((ForgeResult)15)
+#define FORGE_UNSUPPORTED              ((ForgeResult)16)
+
+#define FORGE_ENGINE_STATE_INITIALIZING ((uint32_t)1)
+#define FORGE_ENGINE_STATE_READY        ((uint32_t)2)
+#define FORGE_ENGINE_STATE_SHUTTING_DOWN ((uint32_t)3)
+#define FORGE_ENGINE_STATE_SHUTDOWN     ((uint32_t)4)
+#define FORGE_ENGINE_STATE_FAILED       ((uint32_t)5)
+
+#define FORGE_OPERATION_QUEUED          ((uint32_t)1)
+#define FORGE_OPERATION_RUNNING         ((uint32_t)2)
+#define FORGE_OPERATION_SUCCEEDED       ((uint32_t)3)
+#define FORGE_OPERATION_FAILED          ((uint32_t)4)
+#define FORGE_OPERATION_CANCELLED       ((uint32_t)5)
+
+/// @brief RFC 9562 UUID bytes in network byte order.
+typedef struct ForgeUuid
+{
+    uint8_t bytes[16];
+} ForgeUuid;
+
+/// @brief ABI and engine version returned by the native host.
+typedef struct ForgeApiVersion
+{
+    uint32_t struct_size;
+    uint32_t abi_major;
+    uint32_t abi_minor;
+    uint32_t engine_major;
+    uint32_t engine_minor;
+    uint32_t engine_patch;
+} ForgeApiVersion;
+
+/// @brief Borrowed initialization paths; native code copies values it retains.
+typedef struct ForgeHostConfig
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    const char* project_root_utf8;
+    uint32_t project_root_length;
+    const char* diagnostics_path_utf8;
+    uint32_t diagnostics_path_length;
+} ForgeHostConfig;
+
+/// @brief World configuration with explicit fixed-step and time-scale values.
+typedef struct ForgeWorldConfig
+{
+    uint32_t struct_size;
+    uint32_t world_kind;
+    double fixed_delta_seconds;
+    uint32_t max_substeps;
+    double time_scale;
+    uint32_t flags;
+} ForgeWorldConfig;
+
+/// @brief Fixed-step result returned by a world update.
+typedef struct ForgeUpdateResult
+{
+    uint32_t struct_size;
+    uint32_t steps_executed;
+    uint8_t backlog_clamped;
+    uint8_t reserved[3];
+    double interpolation_alpha;
+} ForgeUpdateResult;
+
+/// @brief Query result for an asynchronous native operation.
+typedef struct ForgeOperationInfo
+{
+    uint32_t struct_size;
+    uint32_t state;
+    ForgeResult result;
+    uint8_t cancellable;
+    uint8_t reserved[3];
+    float progress;
+    ForgeUuid diagnostic_id;
+} ForgeOperationInfo;
+
+/// @brief Borrowed output bytes with an explicit Forge-owned release token.
+typedef struct ForgeBuffer
+{
+    uint32_t struct_size;
+    const uint8_t* data;
+    uint64_t size;
+    ForgeBufferToken buffer_token;
+} ForgeBuffer;
+
+/// @brief Returns the ABI and engine version; this query is independent of Engine initialization.
+FORGE_API ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_version);
+
+/// @brief Copies the calling thread's last error text into a caller-owned UTF-8 buffer.
+FORGE_API ForgeResult FORGE_CALL Forge_GetLastError(
+    char* buffer_utf8,
+    uint64_t capacity_bytes,
+    uint64_t* out_required_bytes);
+
+/// @brief Returns the diagnostic UUID associated with the calling thread's last error.
+FORGE_API ForgeResult FORGE_CALL Forge_GetDiagnosticId(ForgeUuid* out_diagnostic_id);
+
+/// @brief Initializes one Engine session from a versioned host configuration.
+FORGE_API ForgeResult FORGE_CALL Forge_Initialize(
+    const ForgeHostConfig* config,
+    ForgeEngineHandle* out_engine);
+
+/// @brief Shuts down the Engine session and invalidates its owned handles and buffers.
+FORGE_API ForgeResult FORGE_CALL Forge_Shutdown(ForgeEngineHandle engine);
+
+/// @brief Returns the current Engine lifecycle state.
+FORGE_API ForgeResult FORGE_CALL Forge_GetEngineState(
+    ForgeEngineHandle engine,
+    uint32_t* out_state);
+
+/// @brief Creates a 2D or 3D simulation world using a versioned world configuration.
+FORGE_API ForgeResult FORGE_CALL Forge_CreateWorld(
+    ForgeEngineHandle engine,
+    const ForgeWorldConfig* config,
+    ForgeWorldHandle* out_world);
+
+/// @brief Destroys a world and invalidates all entity handles owned by it.
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyWorld(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world);
+
+/// @brief Advances a world by bounded fixed steps and reports interpolation state.
+FORGE_API ForgeResult FORGE_CALL Forge_UpdateWorld(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    double frame_delta_seconds,
+    ForgeUpdateResult* out_result);
+
+/// @brief Advances exactly one fixed simulation step for controlled stepping and tests.
+FORGE_API ForgeResult FORGE_CALL Forge_StepWorld(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world);
+
+/// @brief Starts an asynchronous scene load and returns its operation identifier.
+FORGE_API ForgeResult FORGE_CALL Forge_LoadScene(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    const ForgeUuid* scene_asset_id,
+    uint32_t flags,
+    ForgeOperationId* out_operation_id);
+
+/// @brief Starts an asynchronous scene save to a normalized project-relative path.
+FORGE_API ForgeResult FORGE_CALL Forge_SaveScene(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    const char* destination_utf8,
+    uint32_t destination_length,
+    ForgeOperationId* out_operation_id);
+
+/// @brief Creates an entity with a supplied UUID or a host-generated UUID when null.
+FORGE_API ForgeResult FORGE_CALL Forge_CreateEntity(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    const ForgeUuid* entity_uuid_or_null,
+    ForgeEntityHandle* out_entity);
+
+/// @brief Destroys an entity and invalidates its handle.
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyEntity(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    ForgeEntityHandle entity);
+
+/// @brief Returns the persistent UUID associated with an entity handle.
+FORGE_API ForgeResult FORGE_CALL Forge_GetEntityUuid(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    ForgeEntityHandle entity,
+    ForgeUuid* out_entity_uuid);
+
+/// @brief Reads versioned serialized component data into a caller-owned buffer.
+FORGE_API ForgeResult FORGE_CALL Forge_GetComponentData(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    ForgeEntityHandle entity,
+    ForgeComponentTypeId component_type_id,
+    uint8_t* output_data,
+    uint64_t capacity_bytes,
+    uint64_t* out_required_bytes);
+
+/// @brief Validates and applies versioned serialized component data.
+FORGE_API ForgeResult FORGE_CALL Forge_SetComponentData(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    ForgeEntityHandle entity,
+    ForgeComponentTypeId component_type_id,
+    const uint8_t* input_data,
+    uint64_t input_size_bytes);
+
+/// @brief Begins an explicit render frame on the Engine thread.
+FORGE_API ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
+
+/// @brief Renders the selected world on the Render thread.
+FORGE_API ForgeResult FORGE_CALL Forge_RenderFrame(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world);
+
+/// @brief Ends the active render frame on the Engine thread.
+FORGE_API ForgeResult FORGE_CALL Forge_EndFrame(ForgeEngineHandle engine);
+
+/// @brief Returns the current state and progress of an asynchronous operation.
+FORGE_API ForgeResult FORGE_CALL Forge_GetOperationInfo(
+    ForgeEngineHandle engine,
+    ForgeOperationId operation_id,
+    ForgeOperationInfo* out_info);
+
+/// @brief Requests cooperative cancellation of an asynchronous operation.
+FORGE_API ForgeResult FORGE_CALL Forge_CancelOperation(
+    ForgeEngineHandle engine,
+    ForgeOperationId operation_id);
+
+/// @brief Returns a Forge-owned UTF-8 JSON diagnostic report and release token.
+FORGE_API ForgeResult FORGE_CALL Forge_GetDiagnosticReport(
+    ForgeEngineHandle engine,
+    const ForgeUuid* diagnostic_id,
+    ForgeBuffer* out_report_utf8_json);
+
+/// @brief Releases a Forge-owned output buffer by its opaque token.
+FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
+    ForgeEngineHandle engine,
+    ForgeBufferToken buffer_token);
+
+#ifdef __cplusplus
+}
+#endif
