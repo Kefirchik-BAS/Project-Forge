@@ -119,12 +119,23 @@ forge::core::Result<void> SystemContext::queue_set_components(
         entity, std::move(target_descriptors), added_components);
 }
 
-/// Queues entity destruction when this system declared structural mutation permission.
+/// Queues entity destruction when the system can write every component owned by that entity.
 forge::core::Result<void> SystemContext::queue_destroy_entity(const Entity entity) {
     if (!may_change_structure_) {
         return forge::core::Result<void>::failure(
             system_error(forge::core::ErrorCode::InvalidState,
                          "The system did not declare permission to change World structure."));
+    }
+    const auto current_types = world_->component_type_ids(entity);
+    if (!current_types) {
+        return forge::core::Result<void>::failure(current_types.error());
+    }
+    for (const ComponentTypeId component : current_types.value()) {
+        if (!can_write(component)) {
+            return forge::core::Result<void>::failure(
+                system_error(forge::core::ErrorCode::InvalidState,
+                             "Destroying an entity requires write access to every component it owns."));
+        }
     }
     return world_->queue_destroy_entity(entity);
 }
