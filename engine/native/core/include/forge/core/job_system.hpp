@@ -85,7 +85,10 @@ public:
     using Task = std::function<Result<void>(const CancellationToken&)>;
 
     /// Creates a stopped JobSystem; start() must succeed before work can be submitted.
-    explicit JobSystem(Config config = Config{});
+    JobSystem();
+
+    /// Creates a stopped JobSystem with explicit worker and pending-job limits.
+    explicit JobSystem(Config config);
 
     /// Requests cancellation and joins all workers before releasing shared state.
     ~JobSystem();
