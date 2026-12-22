@@ -9,6 +9,7 @@ add_library(forge_core STATIC
     src/logger.cpp
     src/uuid.cpp
     src/transaction.cpp
+    src/journal_codec.cpp
 )
 
 target_include_directories(forge_core
