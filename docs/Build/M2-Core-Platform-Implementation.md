@@ -282,4 +282,12 @@ The first M2 slice implements and tests:
 - Added journal-state analysis with per-transaction sequence continuity, command identity/schema matching, legal phase ordering and terminal-state validation.
 - Classifies histories as Committed, RolledBack, RequiresRollback or RequiresInspection. A commit marker that is present in the recovered journal wins over an earlier caller-side indeterminate result; if absent, unfinished work is scheduled for rollback.
 - Added tests for committed, interrupted, rolled-back, failed-rollback and invalid-sequence histories.
+- Rollback records without a matching durable prepare record are preserved as incomplete command identities and force RequiresInspection; missing payload bytes are never fabricated.
 - The planner is side-effect-free. File-backed storage, command factories, backup resolution and startup recovery execution remain future work.
+
+
+### Recovery planner edge-case hardening — awaiting CI
+
+- A command can be prepared in memory even when its prepare journal record is absent (for example, atomic append failure or rollback-data serialization failure).
+- The planner now preserves an orphan rollback record as an incomplete command identity and forces RequiresInspection instead of rejecting the whole journal or attempting unsafe automatic replay.
+- Added a regression test for missing durable prepare data.
