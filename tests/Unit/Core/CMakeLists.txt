@@ -45,3 +45,12 @@ target_link_libraries(forge_abi_version_tests PRIVATE forge_core)
 target_compile_features(forge_abi_version_tests PRIVATE cxx_std_20)
 
 add_test(NAME core.abi.version_query COMMAND forge_abi_version_tests)
+
+add_executable(forge_transaction_tests
+    transaction_tests.cpp
+)
+
+target_link_libraries(forge_transaction_tests PRIVATE forge_core)
+target_compile_features(forge_transaction_tests PRIVATE cxx_std_20)
+
+add_test(NAME core.transactions COMMAND forge_transaction_tests)
