@@ -435,3 +435,12 @@ The first M2 slice implements and tests:
 - Corrected the ABI layout test to include `forge/abi/abi_mapping.hpp` from the ABI module's public include root. The test had referenced a stale Core-owned path.
 - Windows CI run #686 passed native C++20/MSVC build, CTest 16/16, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, build-manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-686.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51121207634/artifacts/17575205455), artifact ID `17575205455`, ZIP SHA-256 `01cc8ad05d3cfcf8bbb9b99d4349d240e2eb47ad2258c4f2c51addf1f2d6c380`.
+
+### Linux Platform.Host filesystem — Windows/Linux CI #701
+
+- Added a Linux implementation of SandboxedFileSystem using a retained project-root descriptor and descriptor-relative openat traversal with O_NOFOLLOW.
+- Added bounded reads/enumeration, atomic same-directory replacement, durable append, directory creation and safe regular-file removal. File and directory durability boundaries use fsync; hard-link aliases and symlink escapes are rejected.
+- Added POSIX integration tests for exact byte preservation, bounded operations, hard-link rejection, symlink escape rejection and directory enumeration.
+- Added an Ubuntu 24.04 job to the primary CI workflow. Extended the hash-locked dependency file with the verified CPython 3.13 Linux rpds-py wheel SHA-256 7868b85224291c6cb6759f9b5adb9745f486d226f62b16a614dd5a2a5ab2b35b.
+- Windows 2022 and Ubuntu 24.04 CI run #701 both passed CTest 16/16, schema/semantic validation and the managed .NET 10 smoke test. Windows build manifest and artifact hashes also passed.
+- Windows artifact [project-forge-m1-build-701.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51124952017/artifacts/17576575470), artifact ID 17576575470, ZIP SHA-256 f10cfcb045498dd10374ae3739ff246b68f11565acbe49dbaa2a575d50b3e729.

@@ -127,13 +127,13 @@ The first `IFileSystem` contract is root-scoped and exposes bounded reads, same-
 These are contracts and path validation only. The Host adapter must still enforce root containment and reject symlink/reparse-point traversal using opened-handle checks; lexical validation alone is not a security boundary. Production filesystem implementation, async facade, file watcher and file-backed transaction journal remain future work.
 
 
-### 12.2 Windows Host filesystem adapter
+### 12.2 Windows and Linux Host filesystem adapters
 
 `Platform.Host::SandboxedFileSystem` now implements the root-scoped contract on Windows. It retains an authorized root directory handle and traverses each project path component relative to already-opened directory handles with `NtCreateFile` and `FILE_OPEN_REPARSE_POINT`. Reparse points are rejected; every ancestor handle is kept open without `FILE_SHARE_DELETE` for the duration of an operation so directories cannot be swapped or moved during path resolution. Regular-file operations reject files with multiple hard links.
 
 Atomic replacement writes and flushes a same-directory temporary file, then renames it to a canonical extended-length destination path derived from the pinned parent handle. Durable append flushes the file handle before returning. Directory enumeration is bounded, non-recursive and omits reparse-point entries. Windows CI integration tests cover create/read/replace/append/remove/enumerate, bounded limits, symlink escape rejection and hard-link rejection.
 
-The current Host filesystem implementation is Windows-only; other hosts return UnsupportedCapability. POSIX handle-relative implementation, async facade and file watcher remain future work. The file-backed transaction journal adapter is implemented in Platform.Host and is described in section 12.4; startup recovery execution remains future work.
+Windows and Linux Host adapters are implemented; other platforms currently return UnsupportedCapability. Linux uses a retained project-root directory descriptor, descriptor-relative openat traversal with O_NOFOLLOW, regular-file and hard-link validation, same-directory temporary replacement with file and parent-directory fsync, durable append, bounded enumeration and non-following removal. Windows retains its handle-relative NtCreateFile implementation and reparse-point protection. macOS/BSD adapters, async facade and file watcher remain future work. The file-backed transaction journal adapter is implemented in Platform.Host and is described in section 12.4; recovery execution and EngineHost startup integration are implemented in later sections.
 
 
 ### 12.3 FJNL v1 stream validation hardening
@@ -168,3 +168,10 @@ Core now provides `RecoveryCommandRegistry`, `IRecoveryCommandFactory`, `IRecove
 - Windows CI run #645 passed CTest 14/14, including recovery ordering, partial-recovery continuation, whole-journal factory preflight, restore-failure preflight and retry after a missing factory is registered through both Core and the file-backed adapter. Artifact SHA-256: `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.
 
 EngineHost now invokes the recovery executor before module activation and exposes its transaction manager only after module startup succeeds. Static module dependency resolution and lifecycle rollback are implemented; dynamic registry loading, IPC endpoint creation, full process lifecycle orchestration, application-specific recovery factories and backup resolution remain pending.
+
+### 12.2.1 Linux descriptor-relative adapter — Windows/Linux CI #701
+
+- Linux opens and retains the authorized root directory descriptor, then traverses each path segment relative to pinned directory descriptors with openat and O_NOFOLLOW.
+- Regular-file operations reject non-regular files and hard-link aliases. Atomic replacement uses a same-directory temporary file, file fsync, renameat and parent-directory fsync; durable append flushes both file contents and the parent directory entry.
+- Directory enumeration is bounded and non-recursive; symbolic links and special files are not followed. Removal uses unlinkat after metadata validation.
+- Ubuntu 24.04 CI and Windows 2022 CI both passed CTest 16/16. Linux integration coverage exercises the sandbox boundary, symlink/hard-link handling, atomic replacement, durable append, size limits and enumeration.

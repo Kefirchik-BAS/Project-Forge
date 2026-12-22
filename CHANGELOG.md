@@ -498,3 +498,9 @@
 
 - Corrected the ABI layout test include path to match the ABI module's public include directory.
 - Windows CI run #686 passed CTest 16/16 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `01cc8ad05d3cfcf8bbb9b99d4349d240e2eb47ad2258c4f2c51addf1f2d6c380`.
+
+### M2 — Linux Platform.Host filesystem
+
+- Added Linux root-capability filesystem operations using descriptor-relative traversal, no-follow opens, hard-link rejection, atomic replacement, durable append and bounded enumeration.
+- Added POSIX sandbox integration tests and Ubuntu 24.04 CI alongside Windows 2022.
+- Windows and Linux CI run #701 passed CTest 16/16; the Windows artifact SHA-256 is f10cfcb045498dd10374ae3739ff246b68f11565acbe49dbaa2a575d50b3e729.

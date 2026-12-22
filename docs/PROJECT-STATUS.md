@@ -630,3 +630,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 
 - Corrected the ABI layout test's include to reference the ABI module's public header path.
 - Windows CI run #686 passed CTest 16/16 and the full schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `01cc8ad05d3cfcf8bbb9b99d4349d240e2eb47ad2258c4f2c51addf1f2d6c380`.
+
+### 2026-12-22 — Linux Platform.Host filesystem
+
+- Implemented Linux descriptor-relative sandbox filesystem operations with a retained root descriptor, openat/O_NOFOLLOW traversal, hard-link rejection, atomic replacement, durable append and bounded enumeration.
+- Added Linux integration tests for file operations, symlink escape rejection, hard-link aliases and size/entry limits.
+- Added Ubuntu 24.04 to the primary CI workflow and pinned the Linux CPython 3.13 rpds-py wheel hash after verifying the exact wheel digest.
+- Windows 2022 and Ubuntu 24.04 CI run #701 both passed CTest 16/16 and the full schema/semantic/managed smoke pipeline. Windows artifact SHA-256: f10cfcb045498dd10374ae3739ff246b68f11565acbe49dbaa2a575d50b3e729.
+- macOS/BSD adapters, async facade and file watcher remain pending.
