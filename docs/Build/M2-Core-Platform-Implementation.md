@@ -1,6 +1,6 @@
 # M2 — Native Core and Platform Foundation
 
-**Status:** In progress  
+**Status:** In progress; FrameAllocator and provisional Native ABI header verified in Windows CI run #390  
 **Authorization:** Covered by owner authorization OD-010 (21 December 2026).  
 **Base:** M1 build/validation infrastructure, latest M1 Windows PR CI run #274.  
 **Scope:** Implement the first real native engine services without importing third-party runtime dependencies.
@@ -17,7 +17,7 @@ The first M2 slice implements and tests:
 ## 2. Explicit exclusions from this slice
 
 - No renderer, physics, audio, ECS, scene runtime, gameplay or Editor functionality.
-- Transaction journal and C ABI implementation remain subsequent M2 increments; fixed-capacity arena, fixed-size pool and frame-lifetime allocators are implemented, with the frame allocator awaiting its Windows CI result.
+- Transaction journal and C ABI function implementation remain subsequent M2 increments. A provisional C-compatible ABI header with function declarations and x64 layout checks is implemented; no exported ABI function definitions or ABI freeze are claimed.
 - No external library is admitted by this slice.
 - The system clock is the only Platform.Host service implemented initially; filesystem/window/process execution remain future slices with their own security contracts.
 
@@ -126,13 +126,13 @@ The first M2 slice implements and tests:
 - This verifies the Windows Server 2022 CI runner. A clean local Windows 11 owner-machine build remains pending.
 
 
-### FrameAllocator — implementation added; verification pending
+### FrameAllocator — implementation and verification complete
 
 - Added a frame-scoped allocator facade over ArenaAllocator. Allocation is permitted only between begin_frame/end_frame; beginning the next frame resets the arena and invalidates pointers from the previous frame.
 - end_frame closes allocation but keeps pointers valid until the next begin_frame call.
 - The frame index is monotonic and refuses to wrap; individual deallocation is unsupported.
 - Core tests cover state transitions, invalid allocation states, alignment, frame index, reset/reuse and pointer-address reuse.
-- Windows CI run #372 was queued for the current branch revision at the time of this log update; no passing result is claimed yet.
+- Windows CI run #390 passed the FrameAllocator state, alignment, frame-index, reset/reuse and pointer-reuse tests as part of the Core unit suite.
 
 
 **Windows CI — PASS (run #390, 22 December 2026)**
@@ -145,3 +145,21 @@ The first M2 slice implements and tests:
 - All 11 validator unit tests passed; managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-390.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50964131156/artifacts/17506649212), artifact ID `17506649212`, ZIP SHA-256 `910e1b0f7d503c58f04849236555e35cbaf9fad190c6c156779c7b15df2a6c81`.
 - This verifies Windows Server 2022 x64. Local Windows 11 owner-machine build and non-Windows builds remain pending.
+
+
+### Native ABI header — provisional declarations and layout conformance
+
+- Added `engine/native/core/include/forge/abi/forge_abi.h` from the proposed Native ABI Function Catalog.
+- The header defines fixed-width result/handle types, permanent draft result constants, versioned POD structs, export/calling-convention macros and the proposed C function declarations.
+- Added C11 and C++20 compile tests. C++ tests assert x64 struct size, alignment and field offsets; both tests verify fixed result-code values.
+- The header is a proposed draft contract only. No function bodies are exported, no managed P/Invoke bridge is implemented, and ABI 1.0 is not frozen.
+
+**Windows CI — PASS (run #390, 22 December 2026)**
+
+- Source commit: `edc5074392dcdf4404e3855b9a377c6d3c5afd8b`.
+- MSVC 19.44 compiled the C11 ABI header test and C++20 layout test under warnings-as-errors.
+- CTest: 5/5 passed — native build smoke, Core unit suite (including FrameAllocator), ABI x64 layout contract, C11 header compatibility and Platform clock unit test.
+- Schema/semantic validation passed: 12 Draft 2020-12 schemas, 102 offline references, 163 fixtures (97 schema-pass, 54 schema-fail, 12 semantic-negative), 22 modules and zero third-party engine packages.
+- All 11 validator unit tests passed; managed .NET build/self-test passed; build manifest and artifact sizes/SHA-256 passed verification.
+- Artifact [project-forge-m1-build-390.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50964131156/artifacts/17506649212), artifact ID `17506649212`, ZIP SHA-256 `910e1b0f7d503c58f04849236555e35cbaf9fad190c6c156779c7b15df2a6c81`.
+- This verifies Windows Server 2022 CI, not a local Windows 11 owner-machine build.
