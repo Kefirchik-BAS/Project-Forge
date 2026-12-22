@@ -15,6 +15,10 @@ public:
     /// Parses a canonical 36-character UUID string, accepting upper- or lowercase hex digits.
     [[nodiscard]] static Result<Uuid> parse(std::string_view text);
 
+    /// Generates a time-ordered RFC 9562 UUIDv7 for identity and correlation use.
+    /// @note UUIDs are identifiers, not authentication tokens or secrets.
+    [[nodiscard]] static Uuid generate_v7() noexcept;
+
     /// Returns the all-zero UUID value.
     [[nodiscard]] static Uuid nil() noexcept;
 
