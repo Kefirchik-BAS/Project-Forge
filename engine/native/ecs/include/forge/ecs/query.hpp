@@ -1,5 +1,6 @@
 #pragma once
 
+#include <forge/ecs/component_registry.hpp>
 #include <forge/ecs/entity.hpp>
 
 #include <cstddef>
