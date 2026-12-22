@@ -55,6 +55,10 @@ public:
         const forge::platform::ProjectPath& path,
         std::span<const std::uint8_t> bytes,
         std::uint64_t max_file_bytes = UINT64_MAX) override {
+        if (bytes.size() > max_file_bytes) {
+            return forge::platform::PlatformResult<void>::failure(
+                {forge::platform::PlatformErrorCode::ResourceExhausted, 0, {}, "Write limit exceeded."});
+        }
         files_[path.value()] = std::vector<std::uint8_t>(bytes.begin(), bytes.end());
         return forge::platform::PlatformResult<void>::success();
     }
@@ -62,7 +66,8 @@ public:
     /// Appends bytes to one in-memory file for contract testing.
     [[nodiscard]] forge::platform::PlatformResult<void> append_file_durable(
         const forge::platform::ProjectPath& path,
-        std::span<const std::uint8_t> bytes) override {
+        std::span<const std::uint8_t> bytes,
+        std::uint64_t max_file_bytes = UINT64_MAX) override {
         auto& file = files_[path.value()];
         if (file.size() > max_file_bytes || bytes.size() > max_file_bytes - file.size()) {
             return forge::platform::PlatformResult<void>::failure(
@@ -139,8 +144,13 @@ void test_filesystem_contract(TestContext& context) {
     }
 
     const std::vector<std::uint8_t> initial{0x01, 0x02, 0x03};
-    const auto written = filesystem.write_file_atomic(*parsed.path, initial);
-    context.expect(written.has_value(), "The filesystem contract accepts atomic replacement.");
+    const auto rejected_write = filesystem.write_file_atomic(*parsed.path, initial, 2);
+    context.expect(!rejected_write.has_value() &&
+                       rejected_write.error().code == forge::platform::PlatformErrorCode::ResourceExhausted,
+                   "Atomic replacement rejects content above the configured file size limit.");
+
+    const auto written = filesystem.write_file_atomic(*parsed.path, initial, 3);
+    context.expect(written.has_value(), "The filesystem contract accepts bounded atomic replacement.");
 
     const auto limited = filesystem.read_file(*parsed.path, 2);
     context.expect(!limited.has_value() &&
@@ -152,8 +162,12 @@ void test_filesystem_contract(TestContext& context) {
                    "A bounded read returns the exact file bytes.");
 
     const std::vector<std::uint8_t> suffix{0x04, 0x05};
-    const auto appended = filesystem.append_file_durable(*parsed.path, suffix);
+    const auto appended = filesystem.append_file_durable(*parsed.path, suffix, 5);
     const auto combined = filesystem.read_file(*parsed.path, 5);
+    const auto rejected_append = filesystem.append_file_durable(*parsed.path, suffix, 5);
+    context.expect(!rejected_append.has_value() &&
+                       rejected_append.error().code == forge::platform::PlatformErrorCode::ResourceExhausted,
+                   "Durable append rejects a resulting file above the configured size limit.");
     context.expect(appended.has_value() && combined.has_value() &&
                        combined.value() == std::vector<std::uint8_t>{0x01, 0x02, 0x03, 0x04, 0x05},
                    "The append contract preserves order and all bytes.");
