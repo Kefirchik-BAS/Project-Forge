@@ -459,6 +459,17 @@ forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& descrip
     return forge::core::Result<std::vector<Entity>>::success(std::move(matches));
 }
 
+/// Returns the canonical stable component IDs currently attached to a live entity.
+forge::core::Result<std::vector<ComponentTypeId>> World::component_type_ids(
+    const Entity entity) const {
+    if (!is_alive(entity)) {
+        return forge::core::Result<std::vector<ComponentTypeId>>::failure(
+            {forge::core::ErrorCode::NotFound, "ecs.world",
+             "Component signature lookup requires a live entity from this World."});
+    }
+    return component_storage_.component_types(entity);
+}
+
 /// Reports whether a live entity contains a registered component type.
 forge::core::Result<bool> World::has_component(
     const Entity entity, const ComponentTypeId component) const {
