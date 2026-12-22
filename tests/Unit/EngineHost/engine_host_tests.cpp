@@ -408,6 +408,29 @@ void test_startup_fails_closed_when_factory_missing(TestContext& context) {
                    "A failed startup preflight leaves the journal byte-for-byte unchanged.");
 }
 
+
+/// Verifies EngineHost refuses readiness and cleans up modules when module initialization fails.
+void test_module_startup_failure_prevents_ready_host(TestContext& context) {
+    MemoryFileSystem filesystem;
+    int state = 0;
+    auto events = std::make_shared<std::vector<std::string>>();
+    std::vector<std::unique_ptr<forge::engine_host::IEngineModule>> modules;
+    modules.push_back(std::make_unique<StateCheckingModule>(state, events));
+    forge::core::RecoveryCommandRegistry registry;
+
+    auto host = forge::engine_host::EngineHost::start(
+        filesystem,
+        make_journal_path(context),
+        registry,
+        forge::platform::host::FileTransactionJournal::kDefaultMaximumJournalBytes,
+        256,
+        std::move(modules));
+    context.expect(!host.has_value() && host.error().code == forge::core::ErrorCode::InvalidState,
+                   "EngineHost does not return a ready instance when a required module fails startup.");
+    context.expect(*events == std::vector<std::string>{"init:state_check", "stop:state_check"},
+                   "The failing module is cleaned up before startup returns.");
+}
+
 /// Verifies a fresh project can start and use its transaction manager without recovery work.
 void test_fresh_start_and_transaction(TestContext& context) {
     MemoryFileSystem filesystem;
@@ -433,6 +456,7 @@ int main() {
     TestContext context;
     test_startup_recovers_before_ready(context);
     test_startup_fails_closed_when_factory_missing(context);
+    test_module_startup_failure_prevents_ready_host(context);
     test_fresh_start_and_transaction(context);
 
     if (context.failures() != 0) {
