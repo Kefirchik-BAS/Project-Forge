@@ -5,7 +5,7 @@
 #include <new>
 #include <utility>
 
-namespace forge::ecs {
+namespace forge::ecs::detail {
 namespace {
 
 /// Creates a stable typed error for component chunk allocation and row operations.
@@ -236,4 +236,4 @@ void* ComponentChunk::address(const Column& column, const std::size_t row) noexc
     return bytes + (column.descriptor->size * row);
 }
 
-} // namespace forge::ecs
+} // namespace forge::ecs::detail
