@@ -533,6 +533,84 @@ void test_world_queries(TestContext& context) {
                    "Subsequent query snapshots omit destroyed or stale entity handles.");
 }
 
+
+/// Verifies owned deferred values, failure-atomic command batches and safe-point entity destruction.
+void test_world_command_buffer(TestContext& context) {
+    forge::ecs::World world;
+    const auto position = world.register_component<Position>({8001}, 1);
+    const auto velocity = world.register_component<Velocity>({8002}, 1);
+    const auto throwing = world.register_component<ThrowingComponent>({8003}, 1);
+    const auto first = world.create_entity();
+    const auto second = world.create_entity();
+    context.expect(position && velocity && throwing && first && second,
+                   "Command-buffer fixture registers components and creates entities.");
+    if (!position || !velocity || !throwing || !first || !second) return;
+
+    Position p1{1.0F, 2.0F}, p2{3.0F, 4.0F};
+    Velocity queued_velocity{7.0F, 8.0F};
+    ThrowingComponent queued_throwing{91};
+    context.expect(world.set_components(
+                       first.value(), {position.value()}, {{position.value()->id, &p1}}) &&
+                       world.set_components(
+                       second.value(), {position.value()}, {{position.value()->id, &p2}}),
+                   "Command-buffer fixture assigns initial source components.");
+
+    const auto first_queued = world.queue_set_components(
+        first.value(), {position.value(), velocity.value()},
+        {{velocity.value()->id, &queued_velocity}});
+    const auto second_queued = world.queue_set_components(
+        second.value(), {position.value(), throwing.value()},
+        {{throwing.value()->id, &queued_throwing}});
+    queued_velocity.x = 100.0F;
+    context.expect(first_queued && second_queued && world.pending_command_count() == 2,
+                   "World queues structural changes and owns copied input values.");
+    context.expect(!world.get_component<Velocity>(first.value()),
+                   "Queued changes remain invisible until the safe-point commit.");
+
+    ThrowingComponent::fail_copy = true;
+    const auto failed_commit = world.commit_commands();
+    ThrowingComponent::fail_copy = false;
+    context.expect(!failed_commit && world.pending_command_count() == 2 &&
+                       world.component_entity_count() == 2,
+                   "A failed command leaves the original World state and pending batch intact.");
+    context.expect(!world.get_component<Velocity>(first.value()) &&
+                       !world.get_component<ThrowingComponent>(second.value()),
+                   "No earlier command in a failed batch becomes visible.");
+
+    const auto committed = world.commit_commands();
+    const auto first_velocity = world.get_component<Velocity>(first.value());
+    const auto second_throwing = world.get_component<ThrowingComponent>(second.value());
+    context.expect(committed && world.pending_command_count() == 0 &&
+                       first_velocity && first_velocity.value()->x == 7.0F &&
+                       second_throwing && second_throwing.value()->value == 91,
+                   "A successful retry applies the full batch using values copied when queued.");
+
+    const auto destroy_queued = world.queue_destroy_entity(second.value());
+    const auto direct_destroy = world.destroy_entity(second.value());
+    context.expect(destroy_queued && !direct_destroy &&
+                       direct_destroy.error().code == forge::core::ErrorCode::InvalidState,
+                   "Immediate destruction is rejected while a destroy command is pending.");
+    context.expect(world.commit_commands().has_value() && !world.is_alive(second.value()),
+                   "A committed destroy command invalidates the entity and removes its components.");
+
+    const auto conflict_destroy = world.queue_destroy_entity(first.value());
+    const auto conflict_set = world.queue_set_components(
+        first.value(), {position.value(), velocity.value()});
+    const auto conflicting_commit = world.commit_commands();
+    context.expect(conflict_destroy && conflict_set && !conflicting_commit &&
+                       conflicting_commit.error().code == forge::core::ErrorCode::InvalidArgument &&
+                       world.is_alive(first.value()),
+                   "Conflicting destroy and component commands reject the whole batch atomically.");
+    world.clear_commands();
+    context.expect(world.pending_command_count() == 0 && world.is_alive(first.value()),
+                   "Clearing a rejected command batch preserves World state.");
+
+    context.expect(world.queue_destroy_entity(first.value()).has_value() &&
+                       world.commit_commands().has_value() &&
+                       world.entity_count() == 0 && world.component_entity_count() == 0,
+                   "A final safe-point destroy removes the entity and all component rows.");
+}
+
 } // namespace
 
 /// Runs the isolated ECS identity, component-registration and chunk-storage test suite.
@@ -541,6 +619,7 @@ int main() {
     test_entity_identity(context);
     test_world_component_storage(context);
     test_world_queries(context);
+    test_world_command_buffer(context);
     test_world_uuid_and_disposal(context);
     test_component_registry(context);
     test_component_chunk(context);
