@@ -360,7 +360,8 @@ void test_archetype_storage(TestContext& context) {
 
     const auto added = storage.set_components(
         first, {velocity.value(), position.value()}, {{velocity.value()->id, &first_velocity}});
-    context.expect(added && storage.archetype_count() == 2,
+    context.expect(added && storage.archetype_count() == 2 &&
+                       added.value().archetype_index == 1,
                    "Adding a component migrates an entity to a new canonical archetype.");
     const auto* preserved = static_cast<const Position*>(storage.component_data(first, position.value()->id));
     const auto* added_velocity = static_cast<const Velocity*>(storage.component_data(first, velocity.value()->id));
