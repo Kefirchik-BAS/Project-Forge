@@ -591,8 +591,9 @@ PlatformResult<void> SandboxedFileSystem::write_file_atomic(
         return PlatformResult<void>::failure(error);
     }
 
+    // Include the complete structure plus the UTF-16 name storage; Windows validates the full native buffer size.
     const std::size_t rename_bytes =
-        offsetof(FILE_RENAME_INFO, FileName) + parent.value().name.size() * sizeof(wchar_t);
+        sizeof(FILE_RENAME_INFO) + parent.value().name.size() * sizeof(wchar_t);
     std::vector<std::uint8_t> rename_buffer(rename_bytes);
     auto* rename_info = reinterpret_cast<FILE_RENAME_INFO*>(rename_buffer.data());
     rename_info->ReplaceIfExists = TRUE;
