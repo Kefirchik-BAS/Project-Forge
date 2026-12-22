@@ -298,6 +298,34 @@ void test_reentrant_transaction(TestContext& context) {
     context.expect(!manager.is_active(), "The manager releases its active state after reentrant execution.");
 }
 
+
+/// Verifies an appended but unflushed commit marker is treated as indeterminate, never rolled back.
+void test_commit_flush_indeterminate(TestContext& context) {
+    MemoryJournal journal;
+    journal.fail_flush_on(7);
+    forge::core::TransactionManager manager(journal);
+    int state = 0;
+    std::vector<int> rollback_order;
+    CounterCommand first(state, 2, rollback_order);
+    CounterCommand second(state, 3, rollback_order);
+
+    const auto result = manager.execute({&first, &second});
+    context.expect(!result.has_value() && result.error().code == forge::core::ErrorCode::IoError,
+                   "A failed commit-marker flush reports an I/O failure.");
+    context.expect(state == 5 && rollback_order.empty(),
+                   "An uncertain commit is not rolled back after its marker was appended.");
+    context.expect(manager.is_indeterminate(),
+                   "The manager exposes an indeterminate state that requires journal recovery.");
+    context.expect(journal.entries().back().event ==
+                       forge::core::JournalEvent::TransactionCommitted,
+                   "The uncertain journal ends with the appended commit marker, not contradictory rollback records.");
+
+    const auto blocked = manager.execute({&first});
+    context.expect(!blocked.has_value() &&
+                       blocked.error().code == forge::core::ErrorCode::InvalidState,
+                   "The manager rejects further work until the uncertain commit is recovered.");
+}
+
 /// Verifies invalid batches are rejected before journaling or command preparation.
 void test_validation_and_limits(TestContext& context) {
     MemoryJournal journal;
@@ -327,6 +355,7 @@ int main() {
     test_reverse_rollback(context);
     test_journal_failure(context);
     test_rollback_failure(context);
+    test_commit_flush_indeterminate(context);
     test_reentrant_transaction(context);
     test_validation_and_limits(context);
 
