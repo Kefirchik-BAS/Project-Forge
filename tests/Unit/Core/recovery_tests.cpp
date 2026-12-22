@@ -221,7 +221,7 @@ int main() {
     test_rolled_back(context);
     test_rollback_failed(context);
     test_orphan_rollback_record(context);
-    test_invalid_sequence(context);
+    test_sequence_gap_requires_inspection(context);
 
     if (context.failures() != 0) {
         std::cerr << "Project Forge recovery-plan tests failed: " << context.failures() << '\n';
