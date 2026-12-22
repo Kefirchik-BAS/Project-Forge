@@ -18,6 +18,8 @@ else()
     add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 endif()
 
+add_subdirectory(native)
+
 if(BUILD_TESTING)
     add_subdirectory(tests/BuildSmoke/native)
 endif()
