@@ -1,10 +1,12 @@
 #include <forge/platform/host/file_transaction_journal.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -148,7 +150,11 @@ forge::core::JournalEntry transaction_record(
 forge::platform::ProjectPath journal_path(TestContext& context) {
     const auto parsed = forge::platform::ProjectPath::parse("journal/engine.fjnl");
     context.expect(parsed.has_value(), "The file-backed journal path parses as a project-relative path.");
-    return parsed.has_value() ? *parsed.path : *forge::platform::ProjectPath::parse("fallback.fjnl").path;
+    if (parsed) {
+        return *parsed.path;
+    }
+    const auto fallback = forge::platform::ProjectPath::parse("fallback.fjnl");
+    return *fallback.path;
 }
 
 /// Verifies append/flush/reopen behavior and independent transaction sequence spaces.
