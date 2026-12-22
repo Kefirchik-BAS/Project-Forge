@@ -56,6 +56,11 @@ void test_scheduler_barrier_and_quarantine(TestContext& test) {
                         context.phase() == forge::ecs::SystemPhase::Update &&
                         context.delta_seconds() == 0.016,
                     "SystemContext exposes stable World, phase and delta metadata.");
+        const auto existing_velocity = context.get_component<Velocity>(entity.value());
+        if (existing_velocity) return forge::core::Result<void>::success();
+        if (existing_velocity.error().code != forge::core::ErrorCode::NotFound) {
+            return forge::core::Result<void>::failure(existing_velocity.error());
+        }
         const auto current = context.get_component<Position>(entity.value());
         if (!current) return forge::core::Result<void>::failure(current.error());
         Velocity next{current.value()->x + 1.0F, current.value()->y + 2.0F};
