@@ -139,6 +139,11 @@ Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
             return Result<Uuid>::failure(
                 transaction_error(ErrorCode::InvalidState, "A transaction is already active."));
         }
+        if (indeterminate_) {
+            return Result<Uuid>::failure(transaction_error(
+                ErrorCode::InvalidState,
+                "The previous commit outcome is indeterminate; journal recovery is required."));
+        }
         active_ = true;
     }
 
@@ -321,11 +326,41 @@ Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
     committed.transaction_id = transaction_id;
     committed.event = JournalEvent::TransactionCommitted;
     committed.diagnostic_id = Uuid::generate_v7();
-    const auto commit_record = persist(std::move(committed), sequence);
-    if (!commit_record) {
+
+    // An append failure is known not to have committed the marker, so rollback is still safe.
+    Result<void> commit_appended = Result<void>::success();
+    try {
+        commit_appended = journal_.append(committed);
+    } catch (...) {
+        commit_appended = Result<void>::failure(Error{
+            ErrorCode::IoError, "core.transaction.journal", "Commit marker append threw an exception."});
+    }
+    if (!commit_appended) {
         const auto rollback_result = rollback(
-            transaction_id, commands, command_ids, prepared_count, sequence, commit_record.error());
-        return Result<Uuid>::failure(rollback_result ? commit_record.error() : rollback_result.error());
+            transaction_id, commands, command_ids, prepared_count, sequence, commit_appended.error());
+        return Result<Uuid>::failure(
+            rollback_result ? commit_appended.error() : rollback_result.error());
+    }
+
+    // Once appended, a failed flush leaves the commit marker's durability uncertain.
+    // Rolling back now could contradict a marker that recovery later finds durable.
+    ++sequence;
+    Result<void> commit_flushed = Result<void>::success();
+    try {
+        commit_flushed = journal_.flush();
+    } catch (...) {
+        commit_flushed = Result<void>::failure(Error{
+            ErrorCode::IoError, "core.transaction.journal", "Commit marker flush threw an exception."});
+    }
+    if (!commit_flushed) {
+        {
+            std::lock_guard lock(state_mutex_);
+            indeterminate_ = true;
+        }
+        return Result<Uuid>::failure(Error{
+            ErrorCode::IoError,
+            "core.transaction.journal",
+            "Commit marker was appended but its durability flush failed; outcome is indeterminate and recovery is required."});
     }
 
     return Result<Uuid>::success(transaction_id);
@@ -334,6 +369,11 @@ Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
 bool TransactionManager::is_active() const {
     std::lock_guard lock(state_mutex_);
     return active_;
+}
+
+bool TransactionManager::is_indeterminate() const {
+    std::lock_guard lock(state_mutex_);
+    return indeterminate_;
 }
 
 } // namespace forge::core
