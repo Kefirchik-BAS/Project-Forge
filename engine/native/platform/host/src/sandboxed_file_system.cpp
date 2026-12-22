@@ -593,10 +593,15 @@ struct SandboxedFileSystem::Impl {
                 return PlatformResult<ParentAndName>::failure(map_posix_error(errno, "Project path directory traversal failed."));
             }
             struct stat info{};
-            if (::fstat(next, &info) != 0 || !S_ISDIR(info.st_mode)) {
-                const int error = errno == 0 ? ENOTDIR : errno;
+            if (::fstat(next, &info) != 0) {
+                const int error = errno;
                 (void)::close(next);
-                return PlatformResult<ParentAndName>::failure(map_posix_error(error, "Project path component is not a directory."));
+                return PlatformResult<ParentAndName>::failure(map_posix_error(error, "Project path component metadata query failed."));
+            }
+            if (!S_ISDIR(info.st_mode)) {
+                (void)::close(next);
+                return PlatformResult<ParentAndName>::failure(
+                    map_posix_error(ENOTDIR, "Project path component is not a directory."));
             }
             ancestors.push_back(std::move(current));
             current.reset(next);
@@ -995,6 +1000,12 @@ PlatformResult<void> SandboxedFileSystem::append_file_durable(
         error.state_may_have_changed = !bytes.empty();
         return PlatformResult<void>::failure(std::move(error));
     }
+    // Flush the parent as well because O_CREAT may have introduced a new directory entry.
+    if (::fsync(parent.value().parent.get()) != 0) {
+        auto error = map_posix_error(errno, "Durable append directory flush failed.");
+        error.state_may_have_changed = true;
+        return PlatformResult<void>::failure(std::move(error));
+    }
     return PlatformResult<void>::success();
 #endif
 }
@@ -1225,8 +1236,14 @@ PlatformResult<std::vector<FileEntry>> SandboxedFileSystem::enumerate_directory(
         return PlatformResult<std::vector<FileEntry>>::failure(map_posix_error(error, "Directory enumeration could not start."));
     }
     std::vector<FileEntry> entries;
-    errno = 0;
-    while (dirent* item = ::readdir(stream)) {
+    int read_error = 0;
+    for (;;) {
+        errno = 0;
+        dirent* item = ::readdir(stream);
+        if (item == nullptr) {
+            read_error = errno;
+            break;
+        }
         const std::string_view name(item->d_name);
         if (name == "." || name == "..") continue;
         struct stat info{};
@@ -1255,9 +1272,7 @@ PlatformResult<std::vector<FileEntry>> SandboxedFileSystem::enumerate_directory(
             *parsed.path,
             S_ISDIR(info.st_mode) ? FileEntryKind::Directory : FileEntryKind::RegularFile,
             info.st_size > 0 ? static_cast<std::uint64_t>(info.st_size) : 0U});
-        errno = 0;
     }
-    const int read_error = errno;
     (void)::closedir(stream);
     if (read_error != 0) return PlatformResult<std::vector<FileEntry>>::failure(map_posix_error(read_error, "Directory enumeration failed."));
     return PlatformResult<std::vector<FileEntry>>::success(std::move(entries));
