@@ -1,5 +1,6 @@
 add_library(forge_core STATIC
     src/lifecycle.cpp
+    src/job_system.cpp
     src/memory.cpp
     src/logger.cpp
     src/uuid.cpp
