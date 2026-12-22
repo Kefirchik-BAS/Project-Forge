@@ -342,11 +342,6 @@ forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& descrip
             {forge::core::ErrorCode::InvalidState, "ecs.query",
              "Queries cannot run after the World is disposed."});
     }
-    if (slots_.size() > EntityQuery::kMaximumScannedEntities) {
-        return forge::core::Result<std::vector<Entity>>::failure(
-            {forge::core::ErrorCode::ResourceExhausted, "ecs.query",
-             "The World exceeds the configured maximum entity scan count."});
-    }
     const std::size_t term_count =
         description.required.size() + description.optional.size() + description.excluded.size();
     if (term_count > EntityQuery::kMaximumTerms ||
@@ -399,6 +394,16 @@ forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& descrip
         return forge::core::Result<std::vector<Entity>>::failure(
             {forge::core::ErrorCode::NotFound, "ecs.query",
              "Every query term must refer to a component registered by this World."});
+    }
+    if (!description.required.empty()) {
+        return component_storage_.query(
+            description.required, description.excluded, description.max_results,
+            EntityQuery::kMaximumScannedEntities);
+    }
+    if (slots_.size() > EntityQuery::kMaximumScannedEntities) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            {forge::core::ErrorCode::ResourceExhausted, "ecs.query",
+             "The World exceeds the configured maximum entity scan count."});
     }
 
     std::vector<Entity> matches;
