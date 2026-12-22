@@ -448,3 +448,10 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - M2 latest verified source commit: `aeaee07a1d81beb69e051aca1224c056ab9c90d0`; CI artifact ZIP SHA-256: `d14538c66160f116e226a2cc5ed8df8604d75be5977481c33fa9e1fb02c7aafe`.
 
 - EventBus added to Core: typed/versioned subscriptions, RAII tokens, serialized synchronous delivery, noncritical/critical exception isolation, reentrancy guard and bounded FIFO deferred queue. Windows CI run #242 passed its regression suite.
+
+
+### 2026-12-22 — M2 ArenaAllocator increment
+- Implemented fixed-capacity thread-safe ArenaAllocator with bounded aligned allocations, typed exhaustion/validation failures, per-tag accounting, reset and explicit no-individual-free behavior.
+- Windows CI run #325 passed: native build, CTest 3/3, all 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed smoke test and build-manifest/artifact hash verification.
+- Artifact SHA-256: `d6160621ac52a5f13a29a90950888496da89c4f30acb0fe4a34eaa95686947dd`.
+- Pool/frame allocator variants, transaction journal, C ABI, local Windows 11 and non-Windows builds remain pending.
