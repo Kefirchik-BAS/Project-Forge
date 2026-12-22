@@ -260,6 +260,38 @@ void ArchetypeStorage::clear() noexcept {
     archetypes_.clear();
 }
 
+/// Creates a deep copy of all live rows while preserving source storage if any copy fails.
+forge::core::Result<std::unique_ptr<ArchetypeStorage>> ArchetypeStorage::clone() const {
+    std::unique_ptr<ArchetypeStorage> copy;
+    try {
+        copy = std::make_unique<ArchetypeStorage>();
+        for (const auto& [entity, location] : locations_) {
+            const detail::Archetype& source = *archetypes_[location.archetype_index];
+            std::vector<ComponentInput> inputs;
+            inputs.reserve(source.descriptors().size());
+            const detail::EntityLocation row{location.chunk_index, location.row};
+            for (const ComponentDescriptor* descriptor : source.descriptors()) {
+                inputs.push_back({descriptor->id, source.component_data(descriptor->id, row)});
+            }
+            const auto inserted = copy->set_components(entity, source.descriptors(), inputs);
+            if (!inserted) {
+                return forge::core::Result<std::unique_ptr<ArchetypeStorage>>::failure(inserted.error());
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        return forge::core::Result<std::unique_ptr<ArchetypeStorage>>::failure(
+            storage_error(forge::core::ErrorCode::OutOfMemory,
+                          "Cloning archetype storage exhausted memory."));
+    }
+    return forge::core::Result<std::unique_ptr<ArchetypeStorage>>::success(std::move(copy));
+}
+
+/// Swaps complete storage snapshots without throwing.
+void ArchetypeStorage::swap(ArchetypeStorage& other) noexcept {
+    archetypes_.swap(other.archetypes_);
+    locations_.swap(other.locations_);
+}
+
 /// Returns whether an entity currently has a row in this storage.
 bool ArchetypeStorage::contains(const Entity entity) const noexcept {
     return locations_.contains(entity);
