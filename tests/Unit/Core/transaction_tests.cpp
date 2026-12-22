@@ -84,8 +84,9 @@ private:
 class CounterCommand final : public forge::core::ICommand {
 public:
     /// Binds the command to shared test state and an optional injected execution failure.
-    CounterCommand(int& state, int delta, std::vector<int>& rollback_order, bool fail_execute = false)
-        : state_(state), delta_(delta), rollback_order_(rollback_order), fail_execute_(fail_execute) {}
+    CounterCommand(int& state, int delta, std::vector<int>& rollback_order, bool fail_execute = false, bool fail_rollback = false)
+        : state_(state), delta_(delta), rollback_order_(rollback_order),
+          fail_execute_(fail_execute), fail_rollback_(fail_rollback) {}
 
     /// Returns the stable command type used in journal records.
     [[nodiscard]] std::string_view command_type() const noexcept override {
@@ -139,6 +140,10 @@ public:
     /// Reverses an applied delta and releases prepared state.
     [[nodiscard]] forge::core::Result<void> rollback() noexcept override {
         rollback_order_.push_back(delta_);
+        if (fail_rollback_) {
+            return forge::core::Result<void>::failure(
+                forge::core::Error{forge::core::ErrorCode::IoError, "test.command", "injected rollback failure"});
+        }
         if (applied_) {
             state_ -= delta_;
             applied_ = false;
@@ -152,6 +157,7 @@ private:
     int delta_;
     std::vector<int>& rollback_order_;
     bool fail_execute_{false};
+    bool fail_rollback_{false};
     bool prepared_{false};
     bool applied_{false};
     int prior_state_{0};
@@ -230,6 +236,74 @@ void test_journal_failure(TestContext& context) {
     }
 }
 
+
+/// Verifies rollback failures are surfaced as incomplete transactions rather than hidden.
+void test_rollback_failure(TestContext& context) {
+    MemoryJournal journal;
+    forge::core::TransactionManager manager(journal);
+    int state = 0;
+    std::vector<int> rollback_order;
+    CounterCommand first(state, 4, rollback_order, false, true);
+    CounterCommand second(state, 5, rollback_order, true);
+
+    const auto result = manager.execute({&first, &second});
+    context.expect(!result.has_value() &&
+                       result.error().code == forge::core::ErrorCode::InternalError,
+                   "A rollback failure is elevated to an incomplete-transaction error.");
+    context.expect(state == 4,
+                   "A failed rollback is not falsely reported as fully restored.");
+    context.expect(journal.entries().back().event ==
+                       forge::core::JournalEvent::TransactionRollbackFailed,
+                   "A rollback failure writes TransactionRollbackFailed.");
+}
+
+/// Verifies a nested transaction is rejected while the outer transaction owns the manager.
+void test_reentrant_transaction(TestContext& context) {
+    MemoryJournal journal;
+    forge::core::TransactionManager manager(journal);
+    int state = 0;
+    std::vector<int> rollback_order;
+
+    class ReentrantCommand final : public forge::core::ICommand {
+    public:
+        ReentrantCommand(forge::core::TransactionManager& manager, int& nested_code)
+            : manager_(manager), nested_code_(nested_code) {}
+        [[nodiscard]] std::string_view command_type() const noexcept override { return "test.reentrant"; }
+        [[nodiscard]] std::uint32_t schema_version() const noexcept override { return 1; }
+        [[nodiscard]] forge::core::Result<void> validate() const override {
+            return forge::core::Result<void>::success();
+        }
+        [[nodiscard]] forge::core::Result<std::vector<std::uint8_t>> serialize_payload() const override {
+            return forge::core::Result<std::vector<std::uint8_t>>::success({});
+        }
+        [[nodiscard]] forge::core::Result<void> prepare() override {
+            return forge::core::Result<void>::success();
+        }
+        [[nodiscard]] forge::core::Result<std::vector<std::uint8_t>> serialize_rollback_data() const override {
+            return forge::core::Result<std::vector<std::uint8_t>>::success({});
+        }
+        [[nodiscard]] forge::core::Result<void> execute() override {
+            const auto nested = manager_.execute({});
+            nested_code_ = nested ? 0 : static_cast<int>(nested.error().code);
+            return forge::core::Result<void>::success();
+        }
+        [[nodiscard]] forge::core::Result<void> rollback() noexcept override {
+            return forge::core::Result<void>::success();
+        }
+    private:
+        forge::core::TransactionManager& manager_;
+        int& nested_code_;
+    };
+
+    int nested_code = 0;
+    ReentrantCommand command(manager, nested_code);
+    const auto result = manager.execute({&command});
+    context.expect(result.has_value(), "The outer transaction completes after a rejected nested request.");
+    context.expect(nested_code == static_cast<int>(forge::core::ErrorCode::InvalidState),
+                   "A nested transaction receives InvalidState while the manager is active.");
+    context.expect(!manager.is_active(), "The manager releases its active state after reentrant execution.");
+}
+
 /// Verifies invalid batches are rejected before journaling or command preparation.
 void test_validation_and_limits(TestContext& context) {
     MemoryJournal journal;
@@ -258,6 +332,8 @@ int main() {
     test_success(context);
     test_reverse_rollback(context);
     test_journal_failure(context);
+    test_rollback_failure(context);
+    test_reentrant_transaction(context);
     test_validation_and_limits(context);
 
     if (context.failures() != 0) {
