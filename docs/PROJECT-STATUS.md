@@ -4,7 +4,7 @@
 **Последнее обновление:** 21 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M2 — Native Core foundation  
-**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M1 build infrastructure проходит Windows CI; M2 добавил первый provisional Native Core lifecycle slice. Полноценный runtime/editor/gameplay ещё не реализованы.
+**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M1 build infrastructure проходит Windows CI; M2 добавил первый provisional Native Core lifecycle slice; Windows CI run #350 and Linux Release CTest passed. Полноценный runtime/editor/gameplay ещё не реализованы.
 
 ## 1. Краткое состояние
 
@@ -48,7 +48,7 @@
 
 **Текущий workstream: M2 — Native Core foundation.**
 
-TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Draft PR #1 records Windows CI run #274 as passed. A clean local Windows 11 build remains pending. M2 begins the real Native Core with a provisional lifecycle controller and contract tests on branch `implementation/m2-native-core-foundation`; CI verification is pending.
+TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Draft PR #1 records Windows CI run #274 as passed. A clean local Windows 11 build remains pending. M2 begins the real Native Core with a provisional lifecycle controller and contract tests on branch `implementation/m2-native-core-foundation`; CI verification passed in run #350.
 
 DOC-03 cross-document consistency pass is complete at the documentation level. DOC-02 module governance baseline is also complete. Implementation is authorized and underway: M1 CI gates are established; M2 is beginning with a dependency-free Native Core lifecycle slice. Runtime dependency admission remains blocked on source, license, archive, hash and clean integration review.
 
