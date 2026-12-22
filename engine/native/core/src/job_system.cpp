@@ -45,6 +45,9 @@ bool CancellationToken::is_cancelled() const noexcept {
     return state_ != nullptr && state_->load(std::memory_order_acquire);
 }
 
+JobSystem::JobSystem()
+    : JobSystem(Config{}) {}
+
 JobSystem::JobSystem(Config config)
     : state_(std::make_shared<State>(config)) {}
 
@@ -67,10 +70,10 @@ Result<void> JobSystem::start() {
     std::lock_guard<std::mutex> lifecycle_lock(lifecycle_mutex_);
 
     const std::size_t requested_workers = state_->config.worker_count;
-    if (state_->config.max_pending_jobs == 0 || requested_workers > 64) {
+    if (state_->config.max_pending_jobs == 0 || state_->config.max_completed_jobs == 0 || requested_workers > 64) {
         return Result<void>::failure(
             Error{ErrorCode::InvalidArgument, "core.jobs",
-                  "JobSystem requires a positive pending-job limit and no more than 64 workers."});
+                  "JobSystem requires positive pending/completed history limits and no more than 64 workers."});
     }
 
     std::size_t worker_count = requested_workers;
