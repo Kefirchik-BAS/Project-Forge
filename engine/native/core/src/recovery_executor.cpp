@@ -145,6 +145,7 @@ Result<void> RecoveryExecutor::recover(
                 ErrorCode::ResourceExhausted, "The transaction journal has insufficient sequence space for recovery."));
         }
         std::uint64_t sequence = transaction.last_sequence + 1U;
+        std::uint64_t remaining_records = records_needed;
 
         if (!transaction.rollback_started) {
             const auto marker = persist_recovery_record(
@@ -154,7 +155,10 @@ Result<void> RecoveryExecutor::recover(
             if (!marker) {
                 return marker;
             }
-            ++sequence;
+            --remaining_records;
+            if (remaining_records > 0) {
+                ++sequence;
+            }
         }
 
         bool rollback_failed = false;
@@ -229,7 +233,10 @@ Result<void> RecoveryExecutor::recover(
                 // recovery rollback contract therefore requires idempotence across retries.
                 return persisted;
             }
-            ++sequence;
+            --remaining_records;
+            if (remaining_records > 0) {
+                ++sequence;
+            }
 
             if (!command_rolled_back) {
                 if (!rollback_failed) {
