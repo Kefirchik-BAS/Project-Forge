@@ -395,12 +395,50 @@ void test_archetype_storage(TestContext& context) {
                    "The final entity can be removed from archetype storage.");
 }
 
+
+/// Verifies that World owns component registration/storage and clears rows on entity/world disposal.
+void test_world_component_storage(TestContext& context) {
+    forge::ecs::World world;
+    const auto position = world.register_component<Position>({6001}, 1);
+    const auto entity = world.create_entity();
+    context.expect(position && entity, "World registers component types and creates entities.");
+    if (!position || !entity) return;
+
+    Position initial{12.0F, 34.0F};
+    const auto assigned = world.set_components(
+        entity.value(), {position.value()}, {{position.value()->id, &initial}});
+    const auto retrieved = world.get_component<Position>(entity.value());
+    context.expect(assigned && retrieved && retrieved.value()->x == 12.0F &&
+                       world.component_entity_count() == 1,
+                   "World exposes typed component access backed by archetype storage.");
+
+    context.expect(world.destroy_entity(entity.value()).has_value() &&
+                       world.component_entity_count() == 0,
+                   "Destroying an entity removes its component row before its handle is recycled.");
+    context.expect(!world.get_component<Position>(entity.value()),
+                   "A destroyed entity cannot expose a stale component pointer.");
+
+    const auto second = world.create_entity();
+    context.expect(second.has_value(), "World remains usable after entity/component destruction.");
+    if (!second) return;
+    const auto second_assignment = world.set_components(
+        second.value(), {position.value()}, {{position.value()->id, &initial}});
+    context.expect(second_assignment && world.component_entity_count() == 1,
+                   "A reused entity slot starts without stale component data.");
+
+    context.expect(world.dispose().has_value() && world.component_entity_count() == 0,
+                   "World disposal releases all component storage.");
+    context.expect(!world.get_component<Position>(second.value()),
+                   "World disposal invalidates component access along with entity handles.");
+}
+
 } // namespace
 
 /// Runs the isolated ECS identity, component-registration and chunk-storage test suite.
 int main() {
     TestContext context;
     test_entity_identity(context);
+    test_world_component_storage(context);
     test_world_uuid_and_disposal(context);
     test_component_registry(context);
     test_component_chunk(context);
