@@ -17,6 +17,7 @@ internal sealed class EngineRuntimeService : IDisposable
     private ulong _engine;
     private ulong _world;
     private bool _disposed;
+    private readonly Dictionary<Guid, ulong> _entityHandles = new();
 
     /// <summary>
     /// Installs the native library resolver before the first ABI call.
@@ -90,6 +91,8 @@ internal sealed class EngineRuntimeService : IDisposable
                     Marshal.FreeHGlobal(uuidPointer);
                 }
 
+                _entityHandles.Add(sceneEntity.Id, entityHandle);
+
                 var sceneTransform = ForgeSceneTransform2D.Read(sceneEntity);
                 var nativeTransform = new ForgeAbiTransform2D
                 {
@@ -144,6 +147,73 @@ internal sealed class EngineRuntimeService : IDisposable
             ForgeNative.UpdateWorld(_engine, _world, frameDeltaSeconds, ref result),
             "Forge_UpdateWorld");
         return result;
+    }
+
+    /// <summary>
+    /// Reads the current Transform2D and optional Sprite2D values from the native ECS World.
+    /// </summary>
+    public IReadOnlyList<RuntimeEntitySnapshot> CaptureSnapshot()
+    {
+        ThrowIfDisposed();
+        var snapshots = new List<RuntimeEntitySnapshot>(_entityHandles.Count);
+        foreach (var pair in _entityHandles)
+        {
+            var transform = new ForgeAbiTransform2D
+            {
+                StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>()
+            };
+            ThrowIfFailed(
+                ForgeNative.GetEntityTransform2D(_engine, _world, pair.Value, ref transform),
+                $"Forge_GetEntityTransform2D({pair.Key})");
+
+            snapshots.Add(new RuntimeEntitySnapshot(
+                pair.Key,
+                new ForgeTransform2D(
+                    transform.PositionX,
+                    transform.PositionY,
+                    transform.RotationDegrees,
+                    transform.ScaleX,
+                    transform.ScaleY),
+                ReadSpriteAssetPath(pair.Value)));
+        }
+
+        return snapshots;
+    }
+
+    /// <summary>
+    /// Reads an optional Sprite2D asset path using the ABI's bounded size-query pattern.
+    /// </summary>
+    private string? ReadSpriteAssetPath(ulong entity)
+    {
+        var query = ForgeNative.GetEntitySprite2D(_engine, _world, entity, IntPtr.Zero, 0, out var requiredBytes);
+        if (query == 5)
+        {
+            return null;
+        }
+        if (query != 6 || requiredBytes == 0 || requiredBytes > 4096)
+        {
+            ThrowIfFailed(query, "Forge_GetEntitySprite2D(size query)");
+            throw new InvalidDataException("Native Sprite2D path length is invalid.");
+        }
+
+        var buffer = Marshal.AllocHGlobal(checked((int)requiredBytes));
+        try
+        {
+            ThrowIfFailed(
+                ForgeNative.GetEntitySprite2D(_engine, _world, entity, buffer, requiredBytes, out var actualBytes),
+                "Forge_GetEntitySprite2D");
+            if (actualBytes != requiredBytes)
+            {
+                throw new InvalidDataException("Native Sprite2D path length changed during the read.");
+            }
+
+            var path = Marshal.PtrToStringUTF8(buffer, checked((int)actualBytes));
+            return ForgeSceneSprite2D.IsValidAssetPath(path) ? path : null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
     }
 
     /// <summary>
@@ -421,6 +491,16 @@ internal static partial class ForgeNative
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint SetEntitySprite2D(ulong engine, ulong world, ulong entity, IntPtr assetPathUtf8, uint assetPathLength);
 
+    /// <summary>Reads an entity's native Transform2D component.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetEntityTransform2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetEntityTransform2D(ulong engine, ulong world, ulong entity, ref ForgeAbiTransform2D transform);
+
+    /// <summary>Copies an entity's optional project-relative Sprite2D asset path.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetEntitySprite2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetEntitySprite2D(ulong engine, ulong world, ulong entity, IntPtr buffer, uint capacity, out uint requiredBytes);
+
     /// <summary>Pauses or resumes a World.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_SetWorldPaused")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -451,3 +531,8 @@ internal static partial class ForgeNative
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint GetLastError(IntPtr buffer, ulong capacity, out ulong requiredBytes);
 }
+
+/// <summary>
+/// Immutable scene object state read back from the native ECS World for runtime presentation.
+/// </summary>
+internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath);

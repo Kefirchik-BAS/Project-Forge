@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, Bitmap> _spriteBitmaps = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _invalidSpriteAssets = new(StringComparer.OrdinalIgnoreCase);
     private EngineRuntimeService? _runtimeService;
+    private RuntimePreviewWindow? _runtimePreview;
     private DispatcherTimer? _runtimeTimer;
     private readonly Stopwatch _runtimeClock = new();
     private double _lastRuntimeTimestamp;
@@ -273,6 +274,9 @@ public partial class MainWindow : Window
             _runtimeService = new EngineRuntimeService(
                 projectDirectory,
                 _currentScene.Entities);
+            _runtimePreview = new RuntimePreviewWindow(projectDirectory);
+            _runtimePreview.Show(this);
+            _runtimePreview.Render(_runtimeService.CaptureSnapshot());
 
             _runtimeClock.Restart();
             _lastRuntimeTimestamp = 0;
@@ -291,7 +295,7 @@ public partial class MainWindow : Window
             PauseRuntimeButton.IsEnabled = true;
             PauseRuntimeButton.Content = "Pause";
             StopRuntimeButton.IsEnabled = true;
-            SetStatus($"ECS simulation running with {_currentScene.Entities.Length} scene object(s), including Transform2D and Sprite2D data. Rendering is not connected yet.");
+            SetStatus($"Native ECS runtime preview is open — {_currentScene.Entities.Length} scene object(s).");
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
         catch (Exception exception)
@@ -373,6 +377,10 @@ public partial class MainWindow : Window
         try
         {
             var update = _runtimeService.Update(frameDelta);
+            if (_runtimePreview?.IsVisible == true)
+            {
+                _runtimePreview.Render(_runtimeService.CaptureSnapshot());
+            }
             _runtimeFrameCount++;
             _runtimeFixedStepCount += update.StepsExecuted;
             if (elapsed - _lastRuntimeStatusTimestamp >= 1.0)
@@ -400,6 +408,8 @@ public partial class MainWindow : Window
             _runtimeTimer = null;
         }
 
+        _runtimePreview?.Close();
+        _runtimePreview = null;
         _runtimeService?.Dispose();
         _runtimeService = null;
         _runtimeClock.Reset();
