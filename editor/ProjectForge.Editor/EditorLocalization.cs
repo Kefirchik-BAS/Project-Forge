@@ -23,6 +23,40 @@ internal static class EditorLocalization
         ["DeleteProjectTitle"] = ("Удаление проекта", "Delete project"), ["DeleteProjectMessage"] = ("Проект «{0}» и все файлы в его папке будут безвозвратно удалены. Продолжить?", "Project “{0}” and all files in its folder will be permanently deleted. Continue?"),
         ["Cancel"] = ("Отмена", "Cancel"), ["DeletePermanently"] = ("Удалить навсегда", "Delete permanently"), ["UnsafeProjectPath"] = ("Путь проекта не прошёл проверку безопасности.", "The project path failed safety validation."), ["CouldNotDeleteProject"] = ("Не удалось удалить проект", "Could not delete project"), ["CouldNotOpenRecent"] = ("Не удалось открыть недавний проект", "Could not open recent project")
     };
+    /// <summary>Translates common editor status and log messages for the selected language.</summary>
+    public static string Translate(string message)
+    {
+        var values = new Dictionary<string, (string Ru, string En)>
+        {
+            ["Project Forge editor started."] = ("Редактор Project Forge запущен.", "Project Forge editor started."),
+            ["Enter a project name first."] = ("Сначала укажите название проекта.", "Enter a project name first."),
+            ["Could not create project"] = ("Не удалось создать проект", "Could not create project"),
+            ["Could not open project"] = ("Не удалось открыть проект", "Could not open project"),
+            ["There is no project to save."] = ("Нет проекта для сохранения.", "There is no project to save."),
+            ["Could not save project"] = ("Не удалось сохранить проект", "Could not save project"),
+            ["Project closed."] = ("Проект закрыт.", "Project closed."),
+            ["Open a project before starting preview."] = ("Сначала откройте проект.", "Open a project before starting preview."),
+            ["The runtime is already active."] = ("Среда выполнения уже запущена.", "The runtime is already active."),
+            ["Could not start runtime preview"] = ("Не удалось запустить предпросмотр", "Could not start runtime preview"),
+            ["Runtime paused."] = ("Среда выполнения приостановлена.", "Runtime paused."),
+            ["Runtime resumed."] = ("Среда выполнения продолжена.", "Runtime resumed."),
+            ["No runtime session is active."] = ("Среда выполнения не запущена.", "No runtime session is active."),
+            ["Runtime stopped."] = ("Среда выполнения остановлена.", "Runtime stopped."),
+            ["Open a project before adding scene objects."] = ("Сначала откройте проект, чтобы добавлять объекты.", "Open a project before adding scene objects."),
+            ["Open a project before importing a sprite."] = ("Сначала откройте проект, чтобы импортировать спрайт.", "Open a project before importing a sprite."),
+            ["Sprite imported. Save the project to persist the scene reference."] = ("Спрайт импортирован. Сохраните проект.", "Sprite imported. Save the project to persist the scene reference."),
+            ["Could not import sprite"] = ("Не удалось импортировать спрайт", "Could not import sprite"),
+            ["Select an object to delete."] = ("Выберите объект для удаления.", "Select an object to delete."),
+            ["Select an object before editing its name."] = ("Выберите объект перед изменением имени.", "Select an object before editing its name."),
+            ["Select an object before editing its transform."] = ("Выберите объект перед изменением трансформации.", "Select an object before editing its transform."),
+            ["Transform updated. Save the project to persist the change."] = ("Трансформация обновлена. Сохраните проект.", "Transform updated. Save the project to persist the change."),
+            ["Object position updated. Save the project to persist the change."] = ("Положение объекта обновлено. Сохраните проект.", "Object position updated. Save the project to persist the change.")
+        };
+        if (values.TryGetValue(message, out var value)) return _language == "en" ? value.En : value.Ru;
+        if (_language == "ru" && message.StartsWith("Project open: ", StringComparison.Ordinal)) return "Проект открыт: " + message["Project open: ".Length..];
+        if (_language == "ru" && message.StartsWith("Native ECS runtime preview is open — ", StringComparison.Ordinal)) return "Открыт предпросмотр ECS — " + message["Native ECS runtime preview is open — ".Length..];
+        return message;
+    }
     /// <summary>Returns a localized dialog string.</summary>
     public static string Get(string key) => Dialogs.TryGetValue(key, out var value) ? (_language == "en" ? value.En : value.Ru) : key;
     /// <summary>Formats a localized dialog string.</summary>
@@ -36,6 +70,20 @@ internal static class EditorLocalization
             ["MenuFile"] = ("Файл", "File"), ["MenuNew"] = ("Создать проект…", "New project…"), ["MenuOpen"] = ("Открыть проект…", "Open project…"), ["MenuSave"] = ("Сохранить проект", "Save project"), ["MenuClose"] = ("Закрыть проект", "Close project"), ["MenuExit"] = ("Выход", "Exit"), ["MenuSettings"] = ("Настройки", "Settings"),
             ["ButtonNew"] = ("Новый проект", "New project"), ["ButtonOpen"] = ("Открыть", "Open"), ["ButtonSave"] = ("Сохранить", "Save"), ["ButtonImport"] = ("Импорт спрайта", "Import sprite"), ["ButtonRun"] = ("Запуск", "Run"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonStop"] = ("Остановить", "Stop"),
             ["WelcomeSubtitle"] = ("Создавайте игры, сцены и интерактивные миры в Project Forge.", "Create games, scenes and interactive worlds with Project Forge."), ["LabelLanguage"] = ("Язык:", "Language:"), ["HeadingCreate"] = ("Новый проект", "New project"), ["ButtonCreate"] = ("Создать новый проект", "Create new project"), ["ButtonOpenProject"] = ("Открыть существующий проект", "Open existing project"), ["HeadingRecent"] = ("Недавно открытые проекты", "Recent projects"), ["ButtonOpenRecent"] = ("Открыть", "Open"), ["ButtonRemoveRecent"] = ("Убрать из списка", "Remove from list"), ["ButtonDeleteProject"] = ("Удалить с диска", "Delete from disk"),
+            ["NoProjectOpen"] = ("Проект не открыт", "No project open"),
+            ["StartProjectHint"] = ("Создайте проект или откройте существующий.", "Create a project or open an existing one."),
+            ["ZeroObjects"] = ("0 объектов", "0 objects"),
+            ["DefaultSceneTitle"] = ("Сцена: Main", "Scene: Main"),
+            ["ViewportTitle"] = ("ПРОСМОТР 2D", "2D VIEWPORT"),
+            ["EmptySceneHint"] = ("Добавьте объект или импортируйте спрайт", "Add an object or import a sprite"),
+            ["ProjectFormat"] = ("Формат: forge-project", "Format: forge-project"),
+            ["ProjectScripting"] = ("Скрипты: C#", "Scripting: C#"),
+            ["ProjectTarget"] = ("Платформа: Desktop", "Target: Desktop"),
+            ["StatusReady"] = ("Готово — проект не открыт", "Ready — no project open"),
+            ["EditorFooter"] = ("РЕДАКТОР PROJECT FORGE", "PROJECT FORGE EDITOR"),
+            ["SceneTitle"] = ("Сцена: {0}", "Scene: {0}"),
+            ["SceneTitleWithCount"] = ("Сцена: {0} ({1} объектов)", "Scene: {0} ({1} objects)"),
+            ["ObjectCount"] = ("{0} объектов", "{0} objects"),
             ["HeadingProject"] = ("ПРОЕКТ", "PROJECT"), ["HeadingHierarchy"] = ("ИЕРАРХИЯ", "HIERARCHY"), ["ButtonAdd"] = ("+ Объект", "+ Object"), ["ButtonDelete"] = ("Удалить", "Delete"), ["HeadingFiles"] = ("ФАЙЛЫ", "FILES"), ["HeadingInspector"] = ("ИНСПЕКТОР", "INSPECTOR"), ["HeadingObject"] = ("ОБЪЕКТ", "OBJECT"), ["CheckEnabled"] = ("Активен", "Enabled"), ["LabelName"] = ("Имя", "Name"), ["ButtonApplyName"] = ("Применить имя", "Apply name"), ["HeadingTransform"] = ("ТРАНСФОРМАЦИЯ 2D", "TRANSFORM 2D"), ["LabelX"] = ("Позиция X", "Position X"), ["LabelY"] = ("Позиция Y", "Position Y"), ["LabelRotation"] = ("Поворот °", "Rotation °"), ["LabelScaleX"] = ("Масштаб X", "Scale X"), ["LabelScaleY"] = ("Масштаб Y", "Scale Y"), ["ButtonApplyTransform"] = ("Применить трансформацию", "Apply transform"), ["HeadingSettings"] = ("НАСТРОЙКИ ПРОЕКТА", "PROJECT SETTINGS"), ["HeadingOutput"] = ("ВЫВОД", "OUTPUT")
         };
         foreach (var pair in values) app.Resources[pair.Key] = _language == "en" ? pair.Value.En : pair.Value.Ru;

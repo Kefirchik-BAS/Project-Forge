@@ -176,8 +176,8 @@ public partial class MainWindow : Window
         _selectedEntityId = null;
         _dragEntityId = null;
         SetProjectOpenState(false);
-        ProjectNameText.Text = "No project open";
-        ProjectPathText.Text = "Create a project or open an existing one.";
+        ProjectNameText.Text = EditorLocalization.Get("NoProjectOpen");
+        ProjectPathText.Text = EditorLocalization.Get("StartProjectHint");
         RunPreviewButton.IsEnabled = false;
         ProjectFilesList.ItemsSource = Array.Empty<string>();
         RefreshHierarchy();
@@ -859,7 +859,7 @@ public partial class MainWindow : Window
         SetProjectOpenState(true);
         ProjectNameText.Text = project.Name;
         ProjectPathText.Text = project.ProjectFilePath;
-        SceneTitleText.Text = $"Scene: {scene.Name}";
+        SceneTitleText.Text = EditorLocalization.Format("SceneTitle", scene.Name);
         ProjectFilesList.ItemsSource = BuildProjectFileList(project);
         ProjectNameInput.Text = project.Name;
         RunPreviewButton.IsEnabled = true;
@@ -884,10 +884,10 @@ public partial class MainWindow : Window
         if (selected is null) ClearSelectedEntityInspector();
         else { _selectedEntityId = selected.Id; UpdateSelectedEntityInspector(selected); }
         var objectCount = _currentScene?.Entities.Length ?? 0;
-        SceneObjectCountText.Text = $"{objectCount} object(s)";
+        SceneObjectCountText.Text = EditorLocalization.Format("ObjectCount", objectCount);
         if (_currentScene is not null)
         {
-            SceneTitleText.Text = $"Scene: {_currentScene.Name} ({objectCount} objects)";
+            SceneTitleText.Text = EditorLocalization.Format("SceneTitleWithCount", _currentScene.Name, objectCount);
         }
 
         RenderScene();
@@ -1195,7 +1195,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void Log(string message)
     {
-        OutputTextBox.Text += $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}";
+        OutputTextBox.Text += $"[{DateTime.Now:HH:mm:ss}] {EditorLocalization.Translate(message)}{Environment.NewLine}";
     }
 
     /// <summary>
@@ -1203,7 +1203,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void SetStatus(string message)
     {
-        StatusText.Text = message;
+        StatusText.Text = EditorLocalization.Translate(message);
     }
 
     /// <summary>
@@ -1211,7 +1211,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ReportError(string operation, Exception exception)
     {
-        SetStatus($"{operation}: {exception.Message}");
-        Log($"ERROR — {operation}: {exception.Message}");
+        SetStatus($"{EditorLocalization.Translate(operation)}: {exception.Message}");
+        Log($"ERROR — {EditorLocalization.Translate(operation)}: {exception.Message}");
     }
 }

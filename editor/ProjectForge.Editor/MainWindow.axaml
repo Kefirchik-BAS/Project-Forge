@@ -66,8 +66,8 @@
       <Border x:Name="ProjectHierarchyPanel" Grid.Column="0" Grid.Row="0" Background="#19212B" BorderBrush="#2B3744" BorderThickness="0,0,1,0" Padding="12">
         <StackPanel Spacing="10">
           <TextBlock Text="{DynamicResource HeadingProject}" FontSize="12" FontWeight="Bold" Foreground="#8FA4B9" />
-          <TextBlock x:Name="ProjectNameText" Text="No project open" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <TextBlock x:Name="ProjectPathText" Text="Create a project or open an existing one." FontSize="11" Foreground="#8295A9" TextWrapping="Wrap" />
+          <TextBlock x:Name="ProjectNameText" Text="{DynamicResource NoProjectOpen}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock x:Name="ProjectPathText" Text="{DynamicResource StartProjectHint}" FontSize="11" Foreground="#8295A9" TextWrapping="Wrap" />
           <Border Height="1" Background="#2B3744" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingHierarchy}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
           <StackPanel Orientation="Horizontal" Spacing="6">
@@ -75,7 +75,7 @@
             <Button Content="{DynamicResource ButtonDelete}" Padding="8,5" Click="OnDeleteObjectClick" />
           </StackPanel>
           <ListBox x:Name="SceneHierarchyList" Height="190" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
-          <TextBlock x:Name="SceneObjectCountText" Text="0 objects" FontSize="10" Foreground="#8295A9" />
+          <TextBlock x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#8295A9" />
           <Border Height="1" Background="#2B3744" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingFiles}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
           <ListBox x:Name="ProjectFilesList" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" />
@@ -112,8 +112,8 @@
         <Border x:Name="ProjectWorkspace" IsVisible="False" Background="#111820" Padding="16">
           <Grid RowDefinitions="Auto,*">
             <DockPanel Margin="0,0,0,12">
-              <TextBlock x:Name="SceneTitleText" Text="Scene: Main" FontSize="14" FontWeight="SemiBold" />
-              <TextBlock Text="2D VIEWPORT" DockPanel.Dock="Right" FontSize="11" Foreground="#8295A9" />
+              <TextBlock x:Name="SceneTitleText" Text="{DynamicResource DefaultSceneTitle}" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Text="{DynamicResource ViewportTitle}" DockPanel.Dock="Right" FontSize="11" Foreground="#8295A9" />
             </DockPanel>
             <Border Grid.Row="1" Background="#151E28" BorderBrush="#2B3947" BorderThickness="1" CornerRadius="4">
               <Grid>
@@ -128,7 +128,7 @@
                   <Line StartPoint="750,0" EndPoint="750,700" Stroke="#263544" StrokeThickness="1" />
                 </Canvas>
                 <Canvas x:Name="SceneCanvas" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" />
-                <TextBlock x:Name="SceneEmptyText" Text="Add an object or import a sprite" FontSize="15" Foreground="#8295A9" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock x:Name="SceneEmptyText" Text="{DynamicResource EmptySceneHint}" FontSize="15" Foreground="#8295A9" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Grid>
             </Border>
           </Grid>
@@ -143,7 +143,7 @@
           <TextBlock Text="{DynamicResource LabelName}" FontSize="12" Foreground="#AAB9C8" />
           <TextBox x:Name="SelectedObjectNameInput" IsEnabled="False" />
           <Button x:Name="ApplyObjectNameButton" Content="{DynamicResource ButtonApplyName}" IsEnabled="False" Click="OnApplyObjectNameClick" />
-          <TextBlock x:Name="SelectedObjectIdText" Text="Nothing selected" FontSize="10" Foreground="#8295A9" TextWrapping="Wrap" />
+          <TextBlock x:Name="SelectedObjectIdText" Text="{DynamicResource NothingSelected}" FontSize="10" Foreground="#8295A9" TextWrapping="Wrap" />
           <Border Height="1" Background="#2B3744" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingTransform}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
@@ -171,9 +171,9 @@
           <Button x:Name="ApplyTransformButton" Content="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
           <Border Height="1" Background="#2B3744" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingSettings}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
-          <TextBlock Text="Format: forge-project" FontSize="12" />
-          <TextBlock Text="Scripting: C#" FontSize="12" />
-          <TextBlock Text="Target: Desktop" FontSize="12" />
+          <TextBlock Text="{DynamicResource ProjectFormat}" FontSize="12" />
+          <TextBlock Text="{DynamicResource ProjectScripting}" FontSize="12" />
+          <TextBlock Text="{DynamicResource ProjectTarget}" FontSize="12" />
         </StackPanel>
       </Border></ScrollViewer>
 
@@ -187,8 +187,8 @@
 
     <Border x:Name="StatusBarBorder" Grid.Row="3" Background="#202B37" Padding="10,6">
       <DockPanel>
-        <TextBlock x:Name="StatusText" Text="Ready — no project open" FontSize="11" Foreground="#AAB9C8" />
-        <TextBlock Text="M4 EDITOR SHELL" DockPanel.Dock="Right" FontSize="10" Foreground="#71869A" />
+        <TextBlock x:Name="StatusText" Text="{DynamicResource StatusReady}" FontSize="11" Foreground="#AAB9C8" />
+        <TextBlock Text="{DynamicResource EditorFooter}" DockPanel.Dock="Right" FontSize="10" Foreground="#71869A" />
       </DockPanel>
     </Border>
   </Grid>
