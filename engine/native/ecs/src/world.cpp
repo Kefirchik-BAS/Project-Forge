@@ -183,6 +183,154 @@ bool World::is_alive(const Entity entity) const noexcept {
     return find_slot(entity) != nullptr;
 }
 
+
+/// Queues a target component signature after validating entity and registry ownership.
+forge::core::Result<void> World::queue_set_components(
+    const Entity entity,
+    std::vector<const ComponentDescriptor*> target_descriptors,
+    const std::vector<ComponentInput>& added_components) {
+    if (!is_alive(entity)) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::NotFound, "ecs.world",
+             "Components cannot be queued for a stale or cross-world entity."});
+    }
+    for (const ComponentDescriptor* descriptor : target_descriptors) {
+        if (descriptor == nullptr) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+                 "Target component descriptors cannot be null."});
+        }
+        const auto registered = component_registry_.find(descriptor->id);
+        if (!registered || registered.value() != descriptor) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+                 "Every queued descriptor must belong to this World's registry."});
+        }
+    }
+    return command_buffer_.queue_set_components(
+        entity, std::move(target_descriptors), added_components);
+}
+
+/// Queues entity destruction for the next structural commit.
+forge::core::Result<void> World::queue_destroy_entity(const Entity entity) {
+    if (!is_alive(entity)) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::NotFound, "ecs.world",
+             "A destroy command requires a live entity from this World."});
+    }
+    return command_buffer_.queue_destroy_entity(entity);
+}
+
+/// Atomically applies all pending structural commands at a safe point.
+forge::core::Result<void> World::commit_commands() {
+    if (disposed_) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "Structural commands cannot be committed after World disposal."});
+    }
+    const auto& commands = command_buffer_.commands();
+    if (commands.empty()) return forge::core::Result<void>::success();
+
+    std::size_t reusable_destroy_count = 0;
+    for (std::size_t index = 0; index < commands.size(); ++index) {
+        const detail::StructuralCommand& command = commands[index];
+        if (!is_alive(command.entity)) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::NotFound, "ecs.world",
+                 "A queued command targets an entity that is no longer alive."});
+        }
+        if (command.kind == detail::StructuralCommand::Kind::DestroyEntity) {
+            const Slot* slot = find_slot(command.entity);
+            if (slot != nullptr && slot->generation != UINT32_MAX) ++reusable_destroy_count;
+        }
+        for (std::size_t other = index + 1; other < commands.size(); ++other) {
+            if (commands[index].entity != commands[other].entity) continue;
+            const bool current_destroy =
+                command.kind == detail::StructuralCommand::Kind::DestroyEntity;
+            const bool other_destroy =
+                commands[other].kind == detail::StructuralCommand::Kind::DestroyEntity;
+            if (current_destroy || other_destroy) {
+                return forge::core::Result<void>::failure(
+                    {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+                     "A batch cannot repeat destruction or mix destruction with component changes for one entity."});
+            }
+        }
+    }
+
+    if (reusable_destroy_count > free_indices_.max_size() - free_indices_.size()) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::ResourceExhausted, "ecs.world",
+             "The structural batch exceeds the entity index reuse capacity."});
+    }
+    try {
+        free_indices_.reserve(free_indices_.size() + reusable_destroy_count);
+    } catch (const std::bad_alloc&) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::OutOfMemory, "ecs.world",
+             "The World could not reserve entity slots for an atomic structural batch."});
+    }
+
+    auto staged_result = component_storage_.clone();
+    if (!staged_result) {
+        return forge::core::Result<void>::failure(staged_result.error());
+    }
+    std::unique_ptr<ArchetypeStorage> staged = std::move(staged_result).value();
+    for (const detail::StructuralCommand& command : commands) {
+        if (command.kind == detail::StructuralCommand::Kind::DestroyEntity) {
+            if (staged->contains(command.entity)) {
+                const auto removed = staged->erase(command.entity);
+                if (!removed) return removed;
+            }
+            continue;
+        }
+
+        std::vector<ComponentInput> inputs;
+        try {
+            inputs.reserve(command.added_components.size());
+            for (const detail::OwnedComponent& component : command.added_components) {
+                inputs.push_back({component.id(), component.data()});
+            }
+        } catch (const std::bad_alloc&) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::OutOfMemory, "ecs.world",
+                 "Preparing a queued component command exhausted memory."});
+        }
+        const auto applied = staged->set_components(
+            command.entity, command.target_descriptors, inputs);
+        if (!applied) return applied;
+    }
+
+    component_storage_.swap(*staged);
+    for (const detail::StructuralCommand& command : commands) {
+        if (command.kind != detail::StructuralCommand::Kind::DestroyEntity) continue;
+        Slot* slot = find_slot(command.entity);
+        if (slot == nullptr) continue;
+        if (slot->generation != UINT32_MAX) {
+            free_indices_.push_back(command.entity.index);
+            ++slot->generation;
+        } else {
+            slot->retired = true;
+        }
+        uuid_to_index_.erase(slot->uuid_key);
+        slot->uuid = forge::core::Uuid::nil();
+        slot->uuid_key.clear();
+        slot->alive = false;
+        --entity_count_;
+    }
+    command_buffer_.clear();
+    return forge::core::Result<void>::success();
+}
+
+/// Discards all pending structural commands and their owned component values.
+void World::clear_commands() noexcept {
+    command_buffer_.clear();
+}
+
+/// Returns the number of pending structural commands.
+std::size_t World::pending_command_count() const noexcept {
+    return command_buffer_.size();
+}
+
 /// Returns a bounded snapshot of matching generation-checked entity handles.
 forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& description) const {
     if (disposed_) {
