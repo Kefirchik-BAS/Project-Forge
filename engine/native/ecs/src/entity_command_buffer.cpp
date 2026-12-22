@@ -82,6 +82,49 @@ forge::core::Result<OwnedComponent> OwnedComponent::copy(
     return forge::core::Result<OwnedComponent>::success(std::move(owned));
 }
 
+/// Deserializes one payload into correctly aligned owned component memory.
+forge::core::Result<OwnedComponent> OwnedComponent::deserialize(
+    const ComponentDescriptor& descriptor, const std::vector<std::byte>& payload) {
+    if (descriptor.size == 0 || descriptor.alignment == 0 ||
+        (descriptor.alignment & (descriptor.alignment - 1U)) != 0 ||
+        descriptor.destroy == nullptr || descriptor.deserialize == nullptr ||
+        descriptor.serialize == nullptr) {
+        return forge::core::Result<OwnedComponent>::failure(
+            command_error(forge::core::ErrorCode::Unsupported,
+                          "The component type does not provide a complete serialization contract."));
+    }
+
+    void* allocation = nullptr;
+    try {
+        allocation = ::operator new(descriptor.size, std::align_val_t{descriptor.alignment});
+        const auto restored = descriptor.deserialize(
+            allocation, payload.data(), payload.size());
+        if (!restored) {
+            ::operator delete(allocation, std::align_val_t{descriptor.alignment});
+            return forge::core::Result<OwnedComponent>::failure(restored.error());
+        }
+    } catch (const std::bad_alloc&) {
+        if (allocation != nullptr) {
+            ::operator delete(allocation, std::align_val_t{descriptor.alignment});
+        }
+        return forge::core::Result<OwnedComponent>::failure(
+            command_error(forge::core::ErrorCode::OutOfMemory,
+                          "Deserializing a component exhausted memory."));
+    } catch (...) {
+        if (allocation != nullptr) {
+            ::operator delete(allocation, std::align_val_t{descriptor.alignment});
+        }
+        return forge::core::Result<OwnedComponent>::failure(
+            command_error(forge::core::ErrorCode::InternalError,
+                          "A component deserializer raised an unexpected exception."));
+    }
+
+    OwnedComponent owned;
+    owned.descriptor_ = &descriptor;
+    owned.data_ = allocation;
+    return forge::core::Result<OwnedComponent>::success(std::move(owned));
+}
+
 /// Returns the stable component type ID for this owned payload.
 ComponentTypeId OwnedComponent::id() const noexcept {
     return descriptor_ != nullptr ? descriptor_->id : ComponentTypeId{};
