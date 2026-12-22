@@ -357,7 +357,7 @@ struct SandboxedFileSystem::Impl {
     /// Opens every parent segment relative to the preceding verified directory handle.
     [[nodiscard]] PlatformResult<ParentAndName> open_parent(const ProjectPath& path) const {
         const std::string& value = path.value();
-        const auto root_copy = duplicate_root();
+        auto root_copy = duplicate_root();
         if (!root_copy) {
             return PlatformResult<ParentAndName>::failure(root_copy.error());
         }
