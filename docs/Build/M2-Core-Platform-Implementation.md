@@ -11,13 +11,13 @@ The first M2 slice implements and tests:
 
 - Platform.Contracts: an OS-independent monotonic clock interface.
 - Platform.Host: a system monotonic clock implementation.
-- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, and an initial aligned HeapAllocator with per-tag accounting.
+- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, initial aligned HeapAllocator with per-tag accounting, and a bounded priority-aware Job System.
 - Native unit tests registered through CTest, without an external test framework.
 
 ## 2. Explicit exclusions from this slice
 
 - No renderer, physics, audio, ECS, scene runtime, gameplay or Editor functionality.
-- No Job System, complete allocator suite (pools/arenas/frame allocators), transaction journal or C ABI implementation yet; these remain subsequent M2 increments.
+- No complete allocator suite (pools/arenas/frame allocators), transaction journal or C ABI implementation yet; these remain subsequent M2 increments.
 - No external library is admitted by this slice.
 - The system clock is the only Platform.Host service implemented initially; filesystem/window/process execution remain future slices with their own security contracts.
 
@@ -39,13 +39,14 @@ The first M2 slice implements and tests:
 5. Logger tests cover bounded capacity, dropped-record accounting and monotonic timestamps.
 6. Event Bus tests cover typed subscriptions, RAII removal, noncritical/critical exceptions, reentrancy rejection, bounded async queue, FIFO draining and competing-consumer ordering.
 7. HeapAllocator tests cover alignment, per-tag accounting, invalid requests and repeated-release rejection.
-8. Platform clock tests prove non-decreasing readings.
-9. Registry/contract dependency direction remains acyclic.
-10. Build manifest and artifact hashes continue to pass.
+8. JobSystem tests cover priority order, successful/failed dependencies, cooperative cancellation, pending limits, shutdown timeout recovery and bounded completed history.
+9. Platform clock tests prove non-decreasing readings.
+10. Registry/contract dependency direction remains acyclic.
+11. Build manifest and artifact hashes continue to pass.
 
 ## 5. Next increments
 
-- Add bounded Job System with cancellation, task dependencies and orderly shutdown.
+- Extend JobSystem with task groups, fairness policies and optional work-stealing only after profiling baselines.
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
 - Extend the initial HeapAllocator with allocation pools/arenas/frame allocators and richer diagnostics.
 - Add command/transaction primitives with journal/recovery tests.
@@ -65,7 +66,7 @@ The first M2 slice implements and tests:
 - Existing schema/semantic validation and managed .NET build/self-test also passed; build manifest and artifact hashes were verified.
 - CI artifact: [project-forge-m1-build-258.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50879051901/artifacts/17471609832); artifact ID `17470558608`; ZIP SHA-256 `30b22cb33bf36aa9d3d89d5bad588d66a85ba57bbac4ac6aa79f0e5d277ebcfc`.
 
-**Not verified:** local Windows 11 build on the owner's machine, non-Windows platform builds, production Engine Host integration, C ABI exports, GPU/runtime behavior, and unimplemented Core services (Job System, full allocator suite/pools/arenas, transaction journal and C ABI).
+**Not verified:** local Windows 11 build on the owner's machine, non-Windows platform builds, production Engine Host integration, C ABI exports, GPU/runtime behavior, and unimplemented Core services (full allocator suite/pools/arenas, transaction journal and C ABI).
 
 
 **Merged M1/M2 integration CI — PASS (run #280, 22 December 2026)**
@@ -87,3 +88,15 @@ The first M2 slice implements and tests:
 - M1 validator: 12 schemas, 102 offline refs, 163 fixtures and 11 validator unit tests passed.
 - Managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-291.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50957937941/artifacts/17504198304), ID `17504198304`, ZIP SHA-256 `80ce73d381d4ec3223c989d4405c44f7f9667682f0d3cc6c10f4d3489f8061f8`.
+
+
+**Windows CI — PASS (run #314, 22 December 2026)**
+
+- Source commit: `b1e17238219914f10cf91baf33a29b04b44c398f`.
+- JobSystem implements a bounded worker pool, High/Normal/Low priorities, dependency gating and failure propagation, cooperative cancellation, task exception isolation, timed waits/shutdown and bounded completed-job history.
+- Pending jobs are capped by configuration (default 1,024); completed history is capped (default 4,096) and does not prune records still referenced by waiting dependencies or active waiters.
+- Core tests cover priority order, successful and failed dependencies, cancellation, pending limit, shutdown timeout/retry and history expiry.
+- Native C++20 build passed; CTest 3/3 passed (native smoke, Core unit, Platform clock).
+- M1 validator: 12 schemas, 102 offline refs, 163 fixtures and 11 validator unit tests passed.
+- Managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-314.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50959668291/artifacts/17505063799), ID `17505063799`, ZIP SHA-256 `5dcd31b882c218ddb2cd939acaac6dfb6c48e4841a6c83ad6ac067b4e1cdf03d`.
