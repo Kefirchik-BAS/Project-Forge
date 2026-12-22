@@ -88,7 +88,9 @@ forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
     }
     for (const ComponentDescriptor* descriptor : target_descriptors) {
         if (descriptor == nullptr || !descriptor->id.is_valid() || descriptor->size == 0 ||
-            descriptor->alignment == 0 || descriptor->copy_construct == nullptr ||
+            descriptor->alignment == 0 ||
+            (descriptor->alignment & (descriptor->alignment - 1U)) != 0 ||
+            descriptor->copy_construct == nullptr ||
             descriptor->move_construct == nullptr || descriptor->destroy == nullptr) {
             return forge::core::Result<EntityStorageLocation>::failure(
                 storage_error(forge::core::ErrorCode::InvalidArgument,
