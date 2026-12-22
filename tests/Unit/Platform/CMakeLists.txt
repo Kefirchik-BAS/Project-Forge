@@ -37,3 +37,12 @@ target_link_libraries(forge_platform_sandboxed_filesystem_tests PRIVATE forge_pl
 target_compile_features(forge_platform_sandboxed_filesystem_tests PRIVATE cxx_std_20)
 
 add_test(NAME platform.sandboxed_filesystem COMMAND forge_platform_sandboxed_filesystem_tests)
+
+add_executable(forge_platform_file_transaction_journal_tests
+    file_transaction_journal_tests.cpp
+)
+
+target_link_libraries(forge_platform_file_transaction_journal_tests PRIVATE forge_platform_host)
+target_compile_features(forge_platform_file_transaction_journal_tests PRIVATE cxx_std_20)
+
+add_test(NAME platform.file_transaction_journal COMMAND forge_platform_file_transaction_journal_tests)
