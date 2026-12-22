@@ -133,6 +133,15 @@ Result<std::vector<RecoveryTransaction>> build_recovery_plan(
                 return Result<std::vector<RecoveryTransaction>>::failure(
                     invalid_history("CommandApplied is invalid in the current transaction phase."));
             }
+            for (const RecoveryCommand& prior : working.result.commands) {
+                if (prior.command_id == entry.command_id) {
+                    break;
+                }
+                if (!prior.applied) {
+                    return Result<std::vector<RecoveryTransaction>>::failure(
+                        invalid_history("CommandApplied records must follow the original command preparation order."));
+                }
+            }
             RecoveryCommand* command = find_command();
             if (command == nullptr || command->applied ||
                 command->command_type != entry.command_type ||
@@ -202,6 +211,17 @@ Result<std::vector<RecoveryTransaction>> build_recovery_plan(
                     command->schema_version != entry.command_schema_version) {
                     return Result<std::vector<RecoveryTransaction>>::failure(
                         invalid_history("Rollback record does not match one unique prepared command."));
+                }
+                for (auto prior = working.result.commands.rbegin();
+                     prior != working.result.commands.rend(); ++prior) {
+                    if (prior->rollback_recorded) {
+                        continue;
+                    }
+                    if (prior->command_id != entry.command_id) {
+                        return Result<std::vector<RecoveryTransaction>>::failure(
+                            invalid_history("Command rollback records must follow reverse preparation order."));
+                    }
+                    break;
                 }
                 command->rollback_recorded = true;
                 command->rollback_failed = entry.event == JournalEvent::CommandRollbackFailed;
