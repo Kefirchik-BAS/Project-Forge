@@ -1,0 +1,182 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+#include <forge/core/uuid.hpp>
+#include <forge/platform/host/sandboxed_file_system.hpp>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+
+/// Collects host filesystem integration assertions and prints concise diagnostics.
+class TestContext {
+public:
+    /// Records a failed assertion without aborting later independent checks.
+    void expect(bool condition, const char* message) {
+        if (!condition) {
+            ++failures_;
+            std::cerr << "FAILED: " << message << '\n';
+        }
+    }
+
+    /// Returns the number of failed assertions.
+    [[nodiscard]] int failures() const noexcept {
+        return failures_;
+    }
+
+private:
+    int failures_{0};
+};
+
+/// Parses one test path and records a failure if the contract unexpectedly rejects it.
+forge::platform::ProjectPath project_path(TestContext& context, const char* value) {
+    const auto parsed = forge::platform::ProjectPath::parse(value);
+    context.expect(parsed.has_value(), "A valid integration-test path parses.");
+    if (!parsed) {
+        return forge::platform::ProjectPath::parse("fallback.bin").path.value();
+    }
+    return *parsed.path;
+}
+
+/// Exercises the real Windows adapter using a temporary project root and handle-relative operations.
+void test_windows_filesystem(TestContext& context) {
+#ifdef _WIN32
+    const auto suffix = forge::core::Uuid::generate_v7().to_string();
+    const auto root = std::filesystem::temp_directory_path() / ("forge-root-" + suffix);
+    const auto outside = std::filesystem::temp_directory_path() / ("forge-outside-" + suffix);
+    std::error_code filesystem_error;
+    std::filesystem::create_directories(root, filesystem_error);
+    context.expect(!filesystem_error, "A temporary project root is created.");
+    if (filesystem_error) {
+        return;
+    }
+    std::filesystem::create_directories(outside, filesystem_error);
+    context.expect(!filesystem_error, "An outside directory is created.");
+    if (filesystem_error) {
+        std::filesystem::remove_all(root, filesystem_error);
+        return;
+    }
+
+    const auto secret_path = outside / "secret.txt";
+    {
+        std::ofstream secret(secret_path, std::ios::binary);
+        secret << "outside";
+    }
+
+    auto opened = forge::platform::host::SandboxedFileSystem::open(root);
+    context.expect(opened.has_value(), "The host filesystem opens a retained project-root capability.");
+    if (!opened) {
+        std::filesystem::remove_all(root, filesystem_error);
+        std::filesystem::remove_all(outside, filesystem_error);
+        return;
+    }
+    auto& filesystem = *opened.value();
+
+    const auto directory = project_path(context, "data");
+    const auto file = project_path(context, "data/journal.bin");
+    const auto created_directory = filesystem.create_directory(directory);
+    context.expect(created_directory.has_value(), "A project-relative directory is created.");
+    const auto duplicate_directory = filesystem.create_directory(directory);
+    context.expect(!duplicate_directory.has_value() &&
+                       duplicate_directory.error().code == forge::platform::PlatformErrorCode::AlreadyExists,
+                   "Duplicate directory creation returns AlreadyExists.");
+
+    const std::vector<std::uint8_t> first{0x01, 0x02, 0x03};
+    const auto first_write = filesystem.write_file_atomic(file, first);
+    context.expect(first_write.has_value(), "Atomic file replacement creates a project file.");
+
+    const auto too_small = filesystem.read_file(file, 2);
+    context.expect(!too_small.has_value() &&
+                       too_small.error().code == forge::platform::PlatformErrorCode::ResourceExhausted,
+                   "The host adapter enforces the caller's bounded read size.");
+
+    const std::vector<std::uint8_t> replacement{0x10, 0x20};
+    const auto replacement_write = filesystem.write_file_atomic(file, replacement);
+    context.expect(replacement_write.has_value(), "Atomic replacement overwrites an existing regular file.");
+
+    const std::vector<std::uint8_t> suffix{0x30, 0x40};
+    const auto appended = filesystem.append_file_durable(file, suffix);
+    context.expect(appended.has_value(), "Durable append flushes the file before returning.");
+
+    const auto contents = filesystem.read_file(file, 4);
+    context.expect(contents.has_value() &&
+                       contents.value() == std::vector<std::uint8_t>{0x10, 0x20, 0x30, 0x40},
+                   "Read, atomic replacement and append preserve exact byte order.");
+
+    const auto present = filesystem.exists(file);
+    context.expect(present.has_value() && present.value(),
+                   "The host adapter reports a regular project file as present.");
+
+    const auto listing = filesystem.enumerate_directory(directory, 1);
+    context.expect(listing.has_value() && listing.value().size() == 1 &&
+                       listing.value()[0].path.value() == "data/journal.bin",
+                   "Bounded directory enumeration returns project-relative child paths.");
+    const auto overflow = filesystem.enumerate_directory(directory, 0);
+    context.expect(!overflow.has_value() &&
+                       overflow.error().code == forge::platform::PlatformErrorCode::ResourceExhausted,
+                   "Directory enumeration rejects results above the caller's entry limit.");
+
+    const auto removed = filesystem.remove_file(file);
+    context.expect(removed.has_value(), "A regular project file can be removed by handle.");
+    const auto absent = filesystem.exists(file);
+    context.expect(absent.has_value() && !absent.value(),
+                   "The host adapter reports a removed file as absent.");
+
+    const auto missing = filesystem.remove_file(file);
+    context.expect(!missing.has_value() &&
+                       missing.error().code == forge::platform::PlatformErrorCode::NotFound,
+                   "Removing a missing file returns NotFound.");
+
+    const auto link_path = root / "escape";
+    const DWORD link_flags = SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
+    if (CreateSymbolicLinkW(link_path.c_str(), outside.c_str(), link_flags)) {
+        const auto escaped = project_path(context, "escape/secret.txt");
+        const auto read_escape = filesystem.read_file(escaped, 64);
+        context.expect(!read_escape.has_value() &&
+                           (read_escape.error().code == forge::platform::PlatformErrorCode::InvalidPath ||
+                            read_escape.error().code == forge::platform::PlatformErrorCode::AccessDenied),
+                       "A directory symlink cannot escape the retained project-root handle.");
+    } else {
+        const DWORD link_error = GetLastError();
+        if (link_error == ERROR_PRIVILEGE_NOT_HELD || link_error == ERROR_ACCESS_DENIED ||
+            link_error == ERROR_INVALID_PARAMETER) {
+            std::cout << "Symlink integration check skipped: runner policy does not permit symlink creation.\n";
+        } else {
+            context.expect(false, "A test symlink could not be created for the root-escape check.");
+        }
+    }
+
+    opened.value().reset();
+    std::filesystem::remove_all(root, filesystem_error);
+    std::filesystem::remove_all(outside, filesystem_error);
+#else
+    const auto opened = forge::platform::host::SandboxedFileSystem::open(std::filesystem::current_path());
+    context.expect(!opened.has_value() &&
+                       opened.error().code == forge::platform::PlatformErrorCode::UnsupportedCapability,
+                   "Non-Windows hosts report the Windows-only adapter as unsupported.");
+#endif
+}
+
+} // namespace
+
+/// Runs the host filesystem integration suite and returns non-zero on any failed assertion.
+int main() {
+    TestContext context;
+    test_windows_filesystem(context);
+
+    if (context.failures() != 0) {
+        std::cerr << "Project Forge sandboxed filesystem tests failed: " << context.failures() << '\n';
+        return 1;
+    }
+
+    std::cout << "Project Forge sandboxed filesystem tests: PASS\n";
+    return 0;
+}
