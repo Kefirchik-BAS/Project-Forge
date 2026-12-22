@@ -65,13 +65,17 @@ public:
     /// Registers a component type before it is used by this World.
     template <typename TComponent>
     [[nodiscard]] forge::core::Result<const ComponentDescriptor*> register_component(
-        ComponentTypeId id, std::uint32_t schema_version) {
+        ComponentTypeId id,
+        std::uint32_t schema_version,
+        const ComponentDescriptor::Serialize serialize = nullptr,
+        const ComponentDescriptor::Deserialize deserialize = nullptr) {
         if (state_ != WorldState::Created && state_ != WorldState::Configured) {
             return forge::core::Result<const ComponentDescriptor*>::failure(
                 {forge::core::ErrorCode::InvalidState, "ecs.world",
                  "Components can only be registered before the World starts running."});
         }
-        auto registered = component_registry_.register_component<TComponent>(id, schema_version);
+        auto registered = component_registry_.register_component<TComponent>(
+            id, schema_version, serialize, deserialize);
         if (registered && state_ == WorldState::Created) state_ = WorldState::Configured;
         return registered;
     }
