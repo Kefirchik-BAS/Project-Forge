@@ -51,7 +51,7 @@ public:
     /// Returns the variable-step duration supplied by the host in seconds.
     [[nodiscard]] double delta_seconds() const noexcept;
 
-    /// Returns the fixed-step ordinal for FixedUpdate, or zero for other phases.
+    /// Returns the fixed-step ordinal for FixedUpdate/PhysicsSync, or zero for variable-step phases.
     [[nodiscard]] std::uint64_t fixed_step_index() const noexcept;
 
     /// Returns a bounded entity snapshot after checking declared read access to every query term.
