@@ -278,6 +278,7 @@ void test_snapshot_safe_points(TestContext& test) {
 
     const auto snapshot = world.snapshot();
     test.expect(snapshot.has_value(), "Snapshot creation succeeds again after reaching a safe point.");
+    if (!snapshot) return;
     const auto nonempty_restore = snapshot ? world.restore_snapshot(snapshot.value())
                                            : forge::core::Result<void>::failure(
                                                  {forge::core::ErrorCode::InternalError,
