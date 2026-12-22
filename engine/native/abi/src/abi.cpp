@@ -249,8 +249,8 @@ extern "C" ForgeResult FORGE_CALL Forge_Initialize(
     try {
         std::u8string root_utf8;
         root_utf8.reserve(project_root.size());
-        for (const unsigned char character : project_root) {
-            root_utf8.push_back(static_cast<char8_t>(character));
+        for (const char character : project_root) {
+            root_utf8.push_back(static_cast<char8_t>(static_cast<unsigned char>(character)));
         }
         const std::filesystem::path native_root(root_utf8);
         auto filesystem = forge::platform::host::SandboxedFileSystem::open(native_root);
