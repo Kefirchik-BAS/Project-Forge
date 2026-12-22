@@ -1,6 +1,6 @@
 # M2 — Native Core foundation
 
-**Status:** In progress; first lifecycle slice committed, CI verification pending.  
+**Status:** In progress; first lifecycle slice committed, Windows CI verification passed.  
 **Base:** TDD 1.2, Native Core Specification, Module System Specification.  
 **Scope:** Begin the first real native module without admitting third-party runtime dependencies or freezing the Native ABI prematurely.
 
@@ -25,7 +25,8 @@
 ## 3. Verification
 
 - Source-level review completed for lifecycle transitions, reverse cleanup ordering, rollback and exception containment.
-- GitHub Actions result for this M2 commit: pending.
+- GitHub Actions Windows CI run #350 passed on commit `4be84c40e518433be1b91c6b1cf7397174ba420f`: native `forge_core` compiled with MSVC 19.44; lifecycle contract test and existing native build smoke test passed (2/2); managed build/self-test passed; schema/semantic validation and build-manifest artifact hash verification passed.
+- Independent Linux Release check passed with CMake 3.31.6 and GCC 14.2.0: native build succeeded and CTest passed (1/1). This supplements but does not replace Windows CI.
 - A clean local Windows 11 build remains an owner-machine check; the available Windows CI runner validates the Windows x64 toolchain path but is not a substitute for that check.
 
 ## 4. Next steps
