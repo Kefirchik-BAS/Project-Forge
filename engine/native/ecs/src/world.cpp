@@ -176,6 +176,90 @@ bool World::is_alive(const Entity entity) const noexcept {
     return find_slot(entity) != nullptr;
 }
 
+/// Returns a bounded snapshot of matching generation-checked entity handles.
+forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& description) const {
+    const std::size_t term_count =
+        description.required.size() + description.optional.size() + description.excluded.size();
+    if (term_count > EntityQuery::kMaximumTerms ||
+        description.max_results == 0 ||
+        description.max_results > EntityQuery::kMaximumResults) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "ecs.query",
+             "Query term count or result limit is outside the supported bounds."});
+    }
+
+    const auto validate_group = [](const std::vector<ComponentTypeId>& group) {
+        for (std::size_t index = 0; index < group.size(); ++index) {
+            if (!group[index].is_valid()) return false;
+            for (std::size_t other = index + 1; other < group.size(); ++other) {
+                if (group[index] == group[other]) return false;
+            }
+        }
+        return true;
+    };
+    if (!validate_group(description.required) ||
+        !validate_group(description.optional) ||
+        !validate_group(description.excluded)) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "ecs.query",
+             "Query groups must contain valid, unique component type IDs."});
+    }
+    const auto overlaps = [](const std::vector<ComponentTypeId>& left,
+                             const std::vector<ComponentTypeId>& right) {
+        for (const ComponentTypeId id : left) {
+            if (std::find(right.begin(), right.end(), id) != right.end()) return true;
+        }
+        return false;
+    };
+    if (overlaps(description.required, description.optional) ||
+        overlaps(description.required, description.excluded) ||
+        overlaps(description.optional, description.excluded)) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "ecs.query",
+             "Required, optional and excluded component groups must be disjoint."});
+    }
+
+    std::vector<Entity> matches;
+    try {
+        matches.reserve(std::min(entity_count_, description.max_results));
+        for (std::size_t index = 0; index < slots_.size(); ++index) {
+            const Slot& slot = slots_[index];
+            if (!slot.alive) continue;
+            const Entity entity{id_, static_cast<std::uint32_t>(index), slot.generation};
+
+            bool matches_required = true;
+            for (const ComponentTypeId id : description.required) {
+                if (component_storage_.component_data(entity, id) == nullptr) {
+                    matches_required = false;
+                    break;
+                }
+            }
+            if (!matches_required) continue;
+
+            bool matches_excluded = true;
+            for (const ComponentTypeId id : description.excluded) {
+                if (component_storage_.component_data(entity, id) != nullptr) {
+                    matches_excluded = false;
+                    break;
+                }
+            }
+            if (!matches_excluded) continue;
+
+            if (matches.size() >= description.max_results) {
+                return forge::core::Result<std::vector<Entity>>::failure(
+                    {forge::core::ErrorCode::ResourceExhausted, "ecs.query",
+                     "The query result exceeded its configured maximum result count."});
+            }
+            matches.push_back(entity);
+        }
+    } catch (const std::bad_alloc&) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            {forge::core::ErrorCode::OutOfMemory, "ecs.query",
+             "Allocating the bounded query snapshot exhausted memory."});
+    }
+    return forge::core::Result<std::vector<Entity>>::success(std::move(matches));
+}
+
 /// Returns the stable UUID for one live entity handle.
 forge::core::Result<forge::core::Uuid> World::get_uuid(const Entity entity) const {
     const Slot* slot = find_slot(entity);
