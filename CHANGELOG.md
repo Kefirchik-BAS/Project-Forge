@@ -458,3 +458,9 @@
 
 - Recovery planning now rejects out-of-order command application and rollback histories, with a positive reverse-order rollback test.
 - Windows CI run #619 passed CTest 13/13 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `f5a1985f3931e2c12c82de1c46e991b32027f2d22c98965fa18e4446983d3ac9`.
+
+### M2 — Core transaction recovery executor
+
+- Added a versioned recovery-command registry and journal-driven recovery executor with whole-journal inspection preflight, reverse-order rollback, durable per-command results and restart continuation.
+- FileTransactionJournal now permits rollback-only writes for recoverable interrupted transactions while blocking normal execution and new transactions.
+- Windows CI run #633 passed CTest 14/14 and the full validation/build/manifest pipeline. Artifact SHA-256: `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.

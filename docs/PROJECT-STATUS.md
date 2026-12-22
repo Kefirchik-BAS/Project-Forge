@@ -580,3 +580,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 
 - Recovery planning validates command application order and reverse-order rollback records; out-of-order histories are rejected and a valid multi-command rollback is covered.
 - Windows CI run #619 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `f5a1985f3931e2c12c82de1c46e991b32027f2d22c98965fa18e4446983d3ac9`.
+
+### 2026-12-22 — Core recovery executor
+
+- Added a versioned recovery-command factory registry and a journal-driven recovery executor.
+- Recovery preflights all transactions before side effects, rolls back eligible commands in reverse order, resumes already-started rollback phases and skips durable rollback results.
+- Missing factories or failed rollback operations are durably classified as inspection-required.
+- FileTransactionJournal now allows only recovery rollback records for reopened unresolved transactions; new transaction starts and normal command execution stay blocked until recovery completes.
+- Windows CI run #633 passed CTest 14/14 and the complete schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.

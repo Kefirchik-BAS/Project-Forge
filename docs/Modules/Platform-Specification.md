@@ -149,8 +149,22 @@ Platform.Host provides `FileTransactionJournal`, an adapter from the root-scoped
 - The default journal size limit is 64 MiB and can be reduced by the caller. The adapter tracks per-transaction sequence numbers, active transaction ownership and terminal states. It permits only one active transaction at a time, rejects duplicate/decreasing sequences and refuses appends after a terminal marker. A sequence gap is retained for diagnosis but immediately switches the adapter to inspection-only mode.
 - Opening an existing journal decodes the complete byte stream and validates transaction history with the side-effect-free recovery planner. A torn tail or structurally invalid history fails closed; sequence gaps remain visible as inspection-required recovery state.
 - Any uncertain durable-append failure poisons the adapter instance. It refuses further writes or reads rather than appending behind a potentially partial record; the caller must reopen and inspect the on-disk journal.
-- If opening an existing journal yields any `RequiresRollback` or `RequiresInspection` transaction, the adapter remains readable for recovery planning but rejects all new writes. A `TransactionRollbackFailed` marker also blocks subsequent writes in the current instance.
+- If opening an existing journal yields `RequiresRollback`, the adapter remains readable and permits only rollback-recovery records for that transaction; it blocks normal command execution and new transactions until all recoverable histories reach a terminal state. `RequiresInspection` histories remain read-only. A `TransactionRollbackFailed` marker blocks further writes for that transaction.
 - The adapter serializes calls made through one instance. The caller must ensure exclusive writer ownership of a journal path; separate instances/processes are not coordinated.
-- Windows CI run #596 passed adapter tests for multiple transactions, per-transaction sequence restart, reopen/replay, size limits, duplicate sequences, partial append poisoning and integration with TransactionManager. The adapter uses Platform.Contracts only and does not depend on Windows APIs directly.
+- Windows CI run #633 passed the file-backed adapter recovery-write tests and the Core recovery executor suite (CTest 14/14). The adapter uses Platform.Contracts only and does not depend on Windows APIs directly.
 
-This adapter supplies durable storage and validated journal reads, not automatic recovery execution. Command factories, backup resolution, recovery side effects and startup orchestration remain future work.
+This adapter supplies durable storage and validated journal reads. The Core recovery executor and versioned command-factory registry are now implemented as a standalone startup-recovery primitive; Engine startup wiring and application-specific backup resolution remain future work.
+
+### 12.5 Core transaction recovery executor
+
+Core now provides `RecoveryCommandRegistry`, `IRecoveryCommandFactory`, `IRecoveryCommand` and `RecoveryExecutor`.
+
+- Engine modules register factories by stable command type and exact schema version. Duplicate registrations are rejected.
+- A recovery command restores its operation state from the durable command payload and rollback data, then performs an idempotent rollback. Idempotence is required because a process may stop after the side effect but before its completion record becomes durable.
+- The executor reads and validates the complete journal first. If any transaction requires inspection, it refuses the entire recovery pass before performing any rollback side effects.
+- Recoverable transactions are rolled back in reverse preparation order. Already journaled rollback results are skipped; each new result is appended and flushed before moving to the preceding command.
+- Missing factories or failed restoration/rollback are recorded as `CommandRollbackFailed`, followed by a terminal `TransactionRollbackFailed`; the transaction then remains inspection-required.
+- The file-backed adapter reconstructs unresolved transaction ownership on open, allows only rollback-recovery events for `RequiresRollback` histories, and keeps normal command execution/new transaction creation blocked until recovery reaches a terminal state.
+- Windows CI run #633 passed CTest 14/14, including recovery ordering, repeated recovery pass, inspection preflight and missing-factory failure behavior. Artifact SHA-256: `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.
+
+Engine startup orchestration, application-specific recovery factories and backup resolution remain pending.

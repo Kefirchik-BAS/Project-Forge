@@ -376,3 +376,13 @@ The first M2 slice implements and tests:
 - Rollback records must unwind prepared commands in reverse order. Added rejection tests for out-of-order apply/rollback and a positive test for a complete reverse-order rollback.
 - Windows CI run #619 passed native C++20/MSVC build, CTest 13/13, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-619.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51104032608/artifacts/17567021194), artifact ID `17567021194`, ZIP SHA-256 `f5a1985f3931e2c12c82de1c46e991b32027f2d22c98965fa18e4446983d3ac9`.
+
+### Core recovery executor — Windows CI #633
+
+- Added `RecoveryCommandRegistry` with duplicate-safe registration by stable command type and schema version.
+- Added recovery command/factory contracts that restore command state from durable payloads and require idempotent rollback behavior.
+- Added `RecoveryExecutor`: it validates the complete journal before side effects, refuses histories requiring inspection, resumes partial rollbacks, skips already journaled rollback results and writes each recovery transition durably.
+- Missing factories and failed restore/rollback operations produce durable failure records and an inspection-required terminal state.
+- Updated `FileTransactionJournal` so reopening an interrupted transaction allows only rollback-recovery records; normal command execution and new transactions remain blocked until recovery is complete.
+- Windows CI run #633 passed native C++20/MSVC build, CTest 14/14, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-633.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51108646092/artifacts/17568981860), artifact ID `17568981860`, ZIP SHA-256 `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.
