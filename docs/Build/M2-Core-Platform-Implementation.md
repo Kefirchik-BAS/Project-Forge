@@ -343,3 +343,13 @@ The first M2 slice implements and tests:
 - Aligned the Platform filesystem contract, Windows Host implementation and contract probe around bounded atomic replacement and bounded durable append. Both operations now enforce their configured maximum resulting file size.
 - Windows CI run #582 passed native C++20/MSVC build, CTest 12/12, 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed .NET 10 smoke test, build-manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-582.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51098921823/artifacts/17565150243), artifact ID `17565150243`, ZIP SHA-256 `df3dedaa29f409e1a489245a6b419ce7cef6d7bf2383420412764a451ea6ca63`.
+
+### File-backed transaction journal adapter — Windows CI #596
+
+- Added `Platform.Host::FileTransactionJournal`, adapting the root-scoped `IFileSystem` contract to Core's `ITransactionJournal` interface without leaking host paths or native handles into Core.
+- Records are encoded and staged in memory by `append`; `flush` persists the staged bytes through the filesystem's durable append boundary. Default journal size is bounded to 64 MiB and is caller-configurable.
+- Existing journals are decoded and validated with the recovery planner on open. Torn tails and invalid histories fail closed; duplicate/decreasing per-transaction sequences and appends after terminal records are rejected. Sequence gaps remain inspection-required.
+- An uncertain durable append poisons the adapter instance so it cannot append behind a potentially partial record. The adapter serializes its own calls; exclusive writer ownership of the path remains a caller responsibility.
+- Tests cover multiple transactions sharing one journal, independent sequence spaces, reopen/replay, torn-tail rejection, partial append poisoning, size bounds, duplicate sequences and a real TransactionManager commit through the adapter.
+- Windows CI run #596 passed native C++20/MSVC build and CTest 13/13, plus all schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-596.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51101027232/artifacts/17565821743), artifact ID `17565821743`, ZIP SHA-256 `17b04fd8aa62ad13acc5ff3fb9111753c4842b446c746d1d3cb8dc086fa3c70e`.
