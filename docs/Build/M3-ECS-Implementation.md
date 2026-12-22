@@ -58,7 +58,9 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 - [x] Add system phase and declared read/write access metadata; scheduler remains sequential.
 - [x] Add a frame-level runner that sequences PreUpdate, bounded FixedUpdate/PhysicsSync steps, Update, Animation, PostUpdate and RenderPrep.
 - [x] Add pause/resume and single-step integration between World lifecycle and fixed-step timing.
-- [ ] Add cancellation metadata and scheduler diagnostics/metrics.
+- [x] Add cooperative cancellation tokens with pre-callback and post-callback checks; cancelled callbacks roll back their commands without quarantine.
+- [x] Add bounded scheduler counters for phases, callbacks, failures, cancellations, quarantines and committed commands, plus phase timing snapshots.
+- [x] Add cancellation metadata and scheduler diagnostics/metrics.
 - [ ] Add serialization descriptors for stable UUID/type/schema data without pointers or backend objects.
 
 ## Invariants
@@ -76,8 +78,8 @@ Implement the first independent World/ECS runtime layer on top of the verified M
 ## Verification
 
 - C++20 unit tests cover stale/cross-world handles, UUID stability, component lifetime operations, archetype transitions, canonical signatures, chunk growth, relocation, structural failure atomicity, query filters, scheduler access declarations, phase barriers, quarantine and World lifecycle transitions.
-- Windows 2022 and Ubuntu 24.04 CI run **#879** passed; both platforms built the native modules and passed **19/19 CTest tests**, including `ecs.frame_runner`. Managed ABI smoke and build-manifest/hash verification also passed.
-- Verified commit: `45663654e97dde488a5e6e78b0f8176920c0c6bb`.
+- Windows 2022 and Ubuntu 24.04 CI run **#890** passed; both platforms built the native modules and passed **19/19 CTest tests**, including cancellation/diagnostics coverage in `ecs.system_scheduler` and cancellation reporting in `ecs.frame_runner`. Managed ABI smoke and build-manifest/hash verification also passed.
+- Verified commit: `16d48d30cfee649ddec50f8cc0ad9b94844a6f94`.
 - No ECS feature is considered complete from compile success alone; behavior and invariant tests are required.
 
 ## Out of scope for this first M3 slice
