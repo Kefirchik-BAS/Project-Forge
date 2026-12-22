@@ -17,7 +17,7 @@ The first M2 slice implements and tests:
 ## 2. Explicit exclusions from this slice
 
 - No renderer, physics, audio, ECS, scene runtime, gameplay or Editor functionality.
-- Pool and frame allocators, transaction journal and C ABI implementation remain subsequent M2 increments; the first fixed-capacity arena is now implemented.
+- Frame-lifetime allocator, transaction journal and C ABI implementation remain subsequent M2 increments; fixed-capacity arena and fixed-size pool allocators are now implemented.
 - No external library is admitted by this slice.
 - The system clock is the only Platform.Host service implemented initially; filesystem/window/process execution remain future slices with their own security contracts.
 
@@ -48,7 +48,7 @@ The first M2 slice implements and tests:
 
 - Extend JobSystem with task groups, fairness policies and optional work-stealing only after profiling baselines.
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
-- Add fixed-size PoolAllocator and frame-lifetime allocator variants with explicit lifetime/reset contracts and stress tests.
+- Add a frame-lifetime allocator with explicit frame-boundary reset, double-buffer safety and stress tests.
 - Extend allocator diagnostics with allocation-site metadata only after measuring the cost.
 - Add command/transaction primitives with journal/recovery tests.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy.
@@ -112,4 +112,16 @@ The first M2 slice implements and tests:
 - M1 validator passed: 12 schemas, 102 offline references, 163 fixtures (97 schema-pass, 54 schema-fail, 12 semantic-negative), 22 authoritative modules and zero third-party engine packages.
 - All 11 validator unit tests passed; managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-325.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50962038420/artifacts/17505848737), artifact ID `17505848737`, ZIP SHA-256 `d6160621ac52a5f13a29a90950888496da89c4f30acb0fe4a34eaa95686947dd`.
+- This verifies the Windows Server 2022 CI runner. A clean local Windows 11 owner-machine build remains pending.
+
+
+**Windows CI — PASS (run #351, 22 December 2026)**
+
+- Source commit: `d9ca54bef26a23ffea22509c68e22cd7169c51af`.
+- Added fixed-size PoolAllocator with preallocated slot metadata, aligned fixed-capacity storage, ownership-checked release, double-free/foreign-pointer rejection and per-tag accounting.
+- Core tests cover pool creation validation, per-slot alignment, size/tag validation, exhaustion, accounting, repeated/foreign release, exact slot reuse and complete release.
+- Native C++20 build passed; CTest 3/3 passed, including the expanded ArenaAllocator and PoolAllocator tests.
+- M1 validator passed: 12 schemas, 102 offline references, 163 fixtures (97 schema-pass, 54 schema-fail, 12 semantic-negative), 22 authoritative modules and zero third-party engine packages.
+- All 11 validator unit tests passed; managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-351.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50962866289/artifacts/17508065009), artifact ID `17508065009`, ZIP SHA-256 `a0b9c7df9a8aa9420a6710bf3afed3316b07614ed76b35482b6ed90f2b78b908`.
 - This verifies the Windows Server 2022 CI runner. A clean local Windows 11 owner-machine build remains pending.
