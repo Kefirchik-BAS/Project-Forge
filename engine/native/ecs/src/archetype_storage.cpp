@@ -15,11 +15,11 @@ namespace {
 
 /// Compares two descriptor lists after canonical sorting by stable component ID.
 [[nodiscard]] bool same_signature(
-    const std::vector<const ComponentDescriptor*>& left,
+    const std::vector<ComponentTypeId>& left,
     const std::vector<const ComponentDescriptor*>& right) noexcept {
     if (left.size() != right.size()) return false;
     for (std::size_t index = 0; index < left.size(); ++index) {
-        if (left[index]->id != right[index]->id) return false;
+        if (left[index] != right[index]->id) return false;
     }
     return true;
 }
@@ -45,7 +45,7 @@ std::size_t ArchetypeStorage::EntityHash::operator()(const Entity& entity) const
 forge::core::Result<std::size_t> ArchetypeStorage::find_or_create_archetype(
     const std::vector<const ComponentDescriptor*>& descriptors) {
     for (std::size_t index = 0; index < archetypes_.size(); ++index) {
-        if (same_signature(archetypes_[index]->signature_descriptors_, descriptors)) {
+        if (same_signature(archetypes_[index]->signature(), descriptors)) {
             return forge::core::Result<std::size_t>::success(index);
         }
     }
@@ -111,7 +111,7 @@ forge::core::Result<EntityLocation> ArchetypeStorage::set_components(
     const bool is_migration = existing != locations_.end();
     const StoredLocation source_location = is_migration ? existing->second : StoredLocation{};
     if (is_migration &&
-        same_signature(archetypes_[source_location.archetype_index]->signature_descriptors_,
+        same_signature(archetypes_[source_location.archetype_index]->signature(),
                        target_descriptors)) {
         return forge::core::Result<EntityLocation>::success(source_location.row);
     }
