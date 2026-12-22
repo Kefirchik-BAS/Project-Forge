@@ -136,15 +136,18 @@ namespace detail {
         equals_ascii_case_insensitive("CONIN$") || equals_ascii_case_insensitive("CONOUT$")) {
         return true;
     }
-    if (base.size() == 4 &&
-        ((base[0] == 'C' || base[0] == 'c') &&
-         (base[1] == 'O' || base[1] == 'o') &&
-         (base[2] == 'M' || base[2] == 'm') ||
-         (base[0] == 'L' || base[0] == 'l') &&
-         (base[1] == 'P' || base[1] == 'p') &&
-         (base[2] == 'T' || base[2] == 't')) &&
-        base[3] >= '1' && base[3] <= '9') {
-        return true;
+    if (base.size() == 4) {
+        const bool communications_port =
+            (base[0] == 'C' || base[0] == 'c') &&
+            (base[1] == 'O' || base[1] == 'o') &&
+            (base[2] == 'M' || base[2] == 'm');
+        const bool printer_port =
+            (base[0] == 'L' || base[0] == 'l') &&
+            (base[1] == 'P' || base[1] == 'p') &&
+            (base[2] == 'T' || base[2] == 't');
+        if ((communications_port || printer_port) && base[3] >= '1' && base[3] <= '9') {
+            return true;
+        }
     }
     return false;
 }
