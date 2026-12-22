@@ -62,7 +62,7 @@ jobs:
         run: |
           cmake -S . -B out/build/windows-bench -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_BUILD_BENCHMARKS=ON
           cmake --build out/build/windows-bench --config Release --target forge_ecs_benchmarks --parallel 2
-          & .\out\build\windows-bench\benchmarks\native\ecs\Release\forge_ecs_benchmarks.exe --entities 1000 --samples 3 --iterations 5
+          & .\out\build\windows-bench\benchmarks\native\ecs\Release\forge_ecs_benchmarks.exe --entities 10000 --samples 3 --iterations 5
 
       - name: Verify build manifest schema and artifact hashes
         shell: pwsh
@@ -107,7 +107,7 @@ jobs:
         run: |
           cmake -S . -B out/build/linux-bench -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_BUILD_BENCHMARKS=ON
           cmake --build out/build/linux-bench --config Release --target forge_ecs_benchmarks --parallel 2
-          ./out/build/linux-bench/benchmarks/native/ecs/forge_ecs_benchmarks --entities 1000 --samples 3 --iterations 5
+          ./out/build/linux-bench/benchmarks/native/ecs/forge_ecs_benchmarks --entities 10000 --samples 3 --iterations 5
       - name: Build managed smoke probe
         run: dotnet build tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release
       - name: Set native ABI library path
