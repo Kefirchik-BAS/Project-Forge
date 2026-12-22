@@ -156,6 +156,7 @@ void test_rollback_failed(TestContext& context) {
         failed_command,
         transaction_record(transaction_id, 7, forge::core::JournalEvent::TransactionRollbackFailed)
     };
+    entries.back().error_code = forge::core::ErrorCode::IoError;
 
     const auto plan = forge::core::build_recovery_plan(entries);
     context.expect(plan.has_value() && plan.value().size() == 1,
