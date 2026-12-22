@@ -248,7 +248,7 @@ Windows CI run #431 passed 6/6 CTest targets on the M2 branch: native smoke, Cor
 - The caller initializes `struct_size`; undersized structures return `FORGE_BUFFER_TOO_SMALL` without mutation. Larger caller structures receive only the known ABI prefix, preserving extension bytes.
 - ABI version is 1.0; the engine version is derived from the root CMake project version.
 - Forge_Initialize, Forge_Shutdown and Forge_GetEngineState are implemented. Initialize creates a single root-scoped filesystem capability and starts EngineHost only after journal recovery succeeds; Shutdown stops modules and releases the host. World, scene, entity, component, frame and async-operation functions remain declarations without exported definitions.
-- Windows CI run #701 passed C11/C++ ABI conformance and the EngineHost suite. No shared native DLL or managed P/Invoke bridge is claimed complete.
+- Windows CI run #701 passed C11/C++ ABI conformance and the EngineHost suite. The standalone forge_abi shared library is built on Windows and Linux, and the .NET 10 BuildProbe uses source-generated Cdecl P/Invoke to verify ABI version, Engine initialization, READY state, shutdown idempotency, stale-handle rejection and thread-local error retrieval. The full managed game/runtime wrapper remains future work.
 
 
 ### Fixed-step simulation scheduler — initial implementation contract

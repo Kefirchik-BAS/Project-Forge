@@ -77,3 +77,9 @@ Run #269 verifies commit a6a35f2b65586f73b7f766635c27fdc6d18d415f. A clean local
 2. Admit actual engine packages only after source, license, archive contents, hash and clean integration build review.
 3. Add installer/release packaging and signing only when there is a real distributable runtime; signing requires an owner-controlled certificate.
 4. Expand native/managed unit and integration test projects as the first engine modules are implemented; add coverage tools only after dependency provenance review.
+
+### Native ABI artifact extension — Windows CI #710
+
+- The Windows build manifest now contains three hash-verified artifacts: native build smoke executable, managed BuildProbe assembly and shared forge_abi.dll.
+- The manifest schema, positive fixture, PowerShell verifier and Python verifier were updated together. Windows CI #710 passed schema/semantic validation, CTest 16/16, managed/native P/Invoke smoke and three-artifact manifest verification.
+- Artifact ZIP SHA-256: c0be5b1d5fd2edd045f0871b75e368bede2233a3411cb360f3221c5f707f6c4a.

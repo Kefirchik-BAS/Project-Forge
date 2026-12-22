@@ -444,3 +444,12 @@ The first M2 slice implements and tests:
 - Added an Ubuntu 24.04 job to the primary CI workflow. Extended the hash-locked dependency file with the verified CPython 3.13 Linux rpds-py wheel SHA-256 7868b85224291c6cb6759f9b5adb9745f486d226f62b16a614dd5a2a5ab2b35b.
 - Windows 2022 and Ubuntu 24.04 CI run #701 both passed CTest 16/16, schema/semantic validation and the managed .NET 10 smoke test. Windows build manifest and artifact hashes also passed.
 - Windows artifact [project-forge-m1-build-701.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51124952017/artifacts/17576575470), artifact ID 17576575470, ZIP SHA-256 f10cfcb045498dd10374ae3739ff246b68f11565acbe49dbaa2a575d50b3e729.
+
+### Shared Native ABI and managed P/Invoke bootstrap — Windows/Linux CI #710
+
+- Kept the static forge_abi target for native contract tests and added a shared forge_abi library for runtime interop. Core, Platform.Host and EngineHost static dependencies are built position-independent for shared linking; Windows exports use the explicit FORGE_BUILDING_ENGINE macro and non-ABI C++ symbols remain hidden in the shared target.
+- Added a .NET 10 source-generated Cdecl P/Invoke smoke probe. It loads the exact library path supplied by the build, verifies ABI 1.0, initializes a root-scoped Engine session, checks READY state, verifies idempotent shutdown, rejects stale handles and reads the thread-local diagnostic.
+- The Windows build pipeline now packages forge_abi.dll as a third build artifact. Build manifest schema, fixtures, PowerShell verification and Python verification all require and hash the native DLL.
+- Windows 2022 and Ubuntu 24.04 CI run #710 passed CTest 16/16 and the managed/native ABI lifecycle smoke on both platforms. Windows build manifest verification passed with 3 artifacts.
+- Artifact [project-forge-m1-build-710.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51129516141/artifacts/17577646374), artifact ID 17577646374, ZIP SHA-256 c0be5b1d5fd2edd045f0871b75e368bede2233a3411cb360f3221c5f707f6c4a.
+- World, scene, entity, component, rendering and asynchronous operation ABI functions remain declarations without exported definitions; the full managed runtime is not claimed complete.

@@ -504,3 +504,10 @@
 - Added Linux root-capability filesystem operations using descriptor-relative traversal, no-follow opens, hard-link rejection, atomic replacement, durable append and bounded enumeration.
 - Added POSIX sandbox integration tests and Ubuntu 24.04 CI alongside Windows 2022.
 - Windows and Linux CI run #701 passed CTest 16/16; the Windows artifact SHA-256 is f10cfcb045498dd10374ae3739ff246b68f11565acbe49dbaa2a575d50b3e729.
+
+### M2 — Shared ABI and managed interop bootstrap
+
+- Added a shared forge_abi DLL/SO while retaining the static library for native tests.
+- Added a .NET 10 source-generated Cdecl P/Invoke smoke test for ABI version, Engine initialize/state/shutdown, idempotency, stale-handle rejection and thread-local error retrieval.
+- Packaged forge_abi.dll as a third Windows build artifact and added size/SHA-256 verification to the build manifest pipeline.
+- Windows 2022 and Ubuntu 24.04 CI #710 passed CTest 16/16 and the managed/native ABI smoke; Windows manifest verification passed for all three artifacts. ZIP SHA-256: c0be5b1d5fd2edd045f0871b75e368bede2233a3411cb360f3221c5f707f6c4a.

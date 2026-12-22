@@ -77,8 +77,8 @@ https://github.com/Kefirchik-BAS/Project-Forge
 - **Native Core:** typed Result/Error, UUIDv7, bounded Logger, lifecycle/event/job systems, allocators, fixed-step scheduler, transaction manager, FJNL v1 codec, recovery planner, command factory registry and recovery executor.
 - **Platform:** root-scoped filesystem contracts; Windows handle-relative and Linux descriptor-relative sandbox adapters; durable file-backed transaction journal. macOS/BSD adapters, async filesystem facade and file watcher remain pending.
 - **EngineHost:** startup recovery before module activation; static dependency-aware ModuleManager with deterministic start and reverse shutdown. Dynamic registry loading, IPC and child-process supervision remain pending.
-- **Native ABI:** C11/C++20 ABI 1.0 header; currently implemented functions are GetApiVersion, GetLastError, GetDiagnosticId, Initialize, Shutdown and GetEngineState. World, scene, entity, component, rendering and async-operation exports are declarations only. Shared DLL/.so packaging and managed P/Invoke remain pending.
+- **Native ABI:** C11/C++20 ABI 1.0 header; currently implemented functions are GetApiVersion, GetLastError, GetDiagnosticId, Initialize, Shutdown and GetEngineState. World, scene, entity, component, rendering and async-operation exports remain declarations only. The shared forge_abi DLL/.so and .NET 10 source-generated P/Invoke lifecycle smoke are implemented and CI-verified.
 
 **Verified CI:** Windows 2022 and Ubuntu 24.04 run #704 passed 16/16 CTest targets on both platforms, 12 schemas, 102 offline refs, 163 fixtures, 11 semantic validator tests and the managed .NET 10 smoke probe. Windows build manifest and artifact hashes passed.
 
-**Still ahead:** shared native library and managed interop, dynamic module registry/IPC/process supervision, then ECS, renderer, physics, audio, input, editor and playable runtime.
+**Still ahead:** dynamic module registry loading, IPC/process supervision, macOS/BSD filesystem hosts, then ECS, renderer, physics, audio, input, editor and playable runtime. The managed interop work is currently a tested bootstrap probe, not the full game scripting runtime.

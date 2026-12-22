@@ -15,7 +15,7 @@
 | Module system | Partial implementation | Static in-process ModuleManager validates semantic-version dependencies, starts topologically and shuts down in reverse order; dynamic registry loading, IPC and child-process supervision remain pending |
 | Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
 | Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
-| Native ABI / IPC | Draft ABI 1.0 + implemented subset | C11 header and C++ layout tests pass on Windows/Linux. Six functions are implemented: version, thread diagnostics and Engine session lifecycle. World/scene/entity/component/render/async exports remain declarations only; shared library and managed P/Invoke pending; IPC remains contract-only |
+| Native ABI / IPC | Draft ABI 1.0 + implemented subset | C11 header and C++ layout tests pass on Windows/Linux. Six functions are implemented: version, thread diagnostics and Engine session lifecycle. Shared forge_abi DLL/.so and .NET 10 source-generated P/Invoke lifecycle smoke pass on both platforms; world/scene/entity/component/render/async exports remain declarations only; IPC remains contract-only |
 | Security | Windows/Linux sandbox verified | Windows handle-relative and Linux descriptor-relative root-scoped filesystem adapters reject symlink escapes and hard-link aliases; macOS/BSD enforcement and plugin/process isolation remain pending |
 | Build/dependencies | Dual-platform CI verified | Windows 2022 and Ubuntu 24.04 CI #704 pass native CTest 16/16, schema/semantic validation and managed .NET 10 smoke; Windows manifest/hash checks pass. Owner Windows 11 clean-build check remains pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
@@ -50,7 +50,7 @@
 
 TDD 1.2 approval (OD-009) and implementation authorization (OD-010) were received on 21 December 2026. The current M2 slice is CI-verified on Windows 2022 and Ubuntu 24.04. Completed: Core runtime foundations, bounded job/allocator systems, transaction manager, FJNL codec, recovery planner and executor; Windows/Linux sandbox filesystem; durable file-backed transaction journal; EngineHost startup recovery and static ModuleManager; initial Native ABI session lifecycle. Both platforms passed CTest 16/16 in CI #704, with schema/semantic validation and managed smoke. The local Windows 11 clean-build check remains an owner-machine gate.
 
-**Next engineering priorities:** build the ABI as a shared native library and add a managed P/Invoke bootstrap for the implemented ABI subset; then implement dynamic module registry ingestion and the process/IPC lifecycle. macOS/BSD filesystem hosts, async filesystem facade and file watcher remain pending. The project is not yet a playable engine: ECS, renderer, physics, audio, input, Editor and gameplay systems are still future work.
+**Next engineering priorities:** implement dynamic module registry ingestion and the process/IPC lifecycle. The shared native ABI library and source-generated .NET 10 P/Invoke bootstrap are now implemented and CI-verified. macOS/BSD filesystem hosts, async filesystem facade and file watcher remain pending. The project is not yet a playable engine: ECS, renderer, physics, audio, input, Editor and gameplay systems are still future work.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
