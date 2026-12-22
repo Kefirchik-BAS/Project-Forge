@@ -342,6 +342,7 @@ Result<JobSnapshot> JobSystem::wait(JobId id, std::chrono::milliseconds timeout)
 
     const auto completed_job = state_->jobs.find(id);
     if (completed_job == state_->jobs.end()) {
+        release_waiter();
         return Result<JobSnapshot>::failure(
             Error{ErrorCode::NotFound, "core.jobs",
                   "The completed job has expired from the bounded history window."});
