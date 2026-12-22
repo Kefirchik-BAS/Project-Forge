@@ -626,3 +626,9 @@
 - Added Russian-first localization with English switching from both the welcome screen and editor Settings; the preference is stored outside project files.
 - Added the supplied Project Forge icon to the application window and welcome screen.
 - Improved dark-theme hover/pressed/disabled contrast, fixed viewport hit testing and made the inspector vertically scrollable.
+
+
+### Native ECS runtime preview
+- Added a separate runtime preview window that reads Transform2D and Sprite2D state back from the native ECS World through the ABI.
+- The preview draws a lightweight 2D grid, project-local sprites, transforms and object placeholders; it updates from the fixed-step runtime loop and closes cleanly when the runtime stops.
+- This is an Avalonia-backed presentation surface over native ECS state, not yet the final renderer backend.

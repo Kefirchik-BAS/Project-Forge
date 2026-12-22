@@ -705,3 +705,10 @@ TDD 1.2 approval (OD-009) and implementation authorization (OD-010) were receive
 - Integrated the supplied Project Forge icon into the application window and welcome screen.
 - Improved hover, pressed, disabled and selected control contrast; fixed intermittent viewport selection using reverse render-order hit testing and explicit inspector synchronization.
 - Wrapped the inspector in a vertical ScrollViewer and collapsed editor-only grid columns/rows on the welcome screen.
+
+
+### 2026-12-23 — Native ECS runtime preview
+- Added native ABI readback for Transform2D and optional Sprite2D state and retained stable scene UUID-to-entity handles in the managed runtime bridge.
+- Run Preview now opens a separate 2D runtime window and draws the current native ECS World state, including validated project-local PNG/JPEG assets, transforms and placeholders for entities without sprites.
+- Runtime preview textures are bounded and cached for the window lifetime, and the cache is disposed when the preview closes.
+- The preview is currently rendered by Avalonia from native ECS snapshots; the future engine renderer backend remains a separate milestone.
