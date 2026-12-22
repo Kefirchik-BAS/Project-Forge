@@ -76,3 +76,6 @@ https://github.com/Kefirchik-BAS/Project-Forge
 
 
 **Journal codec:** FJNL v1 framing, CRC-32 validation and torn-tail detection are implemented in Native Core and passed Windows CI run #489 (CTest 8/8). Durable file-backed storage and startup recovery remain the next work.
+
+
+**Recovery planning:** Native Core can now classify decoded journal histories as committed, rolled back, requiring rollback or requiring inspection. The planner passed Windows CI run #507 (CTest 9/9); file-backed storage and recovery execution remain future work.
