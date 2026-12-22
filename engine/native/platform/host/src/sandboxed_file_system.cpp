@@ -1,7 +1,9 @@
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <winternl.h>
+#endif
 
 #include <forge/core/uuid.hpp>
 #include <forge/platform/host/sandboxed_file_system.hpp>
@@ -19,6 +21,16 @@
 
 namespace forge::platform::host {
 namespace {
+
+/// Builds a platform-neutral error while retaining a safe native diagnostic code.
+[[nodiscard]] PlatformError make_error(
+    const PlatformErrorCode code,
+    const std::uint32_t native_code,
+    const std::string_view message) {
+    return PlatformError{code, native_code, {}, std::string(message)};
+}
+
+#ifdef _WIN32
 
 constexpr ULONG kFileOpen = 0x00000001UL;
 constexpr ULONG kFileCreate = 0x00000002UL;
@@ -103,14 +115,6 @@ public:
 private:
     HANDLE handle_{INVALID_HANDLE_VALUE};
 };
-
-/// Builds a platform-neutral error while retaining the originating Windows status code.
-[[nodiscard]] PlatformError make_error(
-    const PlatformErrorCode code,
-    const std::uint32_t native_code,
-    const std::string_view message) {
-    return PlatformError{code, native_code, {}, std::string(message)};
-}
 
 /// Maps a native NT status to the stable Platform error categories.
 [[nodiscard]] PlatformError map_nt_error(const NTSTATUS status, const std::string_view operation) {
@@ -226,9 +230,12 @@ void discard_temporary_file(const HANDLE handle) noexcept {
         handle, FileDispositionInfo, &disposition, sizeof(disposition));
 }
 
+#endif // _WIN32
+
 } // namespace
 
 struct SandboxedFileSystem::Impl {
+#ifdef _WIN32
     struct ParentAndName {
         ScopedHandle parent;
         std::wstring name;
@@ -388,6 +395,7 @@ struct SandboxedFileSystem::Impl {
         }
         return directory;
     }
+#endif // _WIN32
 };
 
 SandboxedFileSystem::SandboxedFileSystem(std::unique_ptr<Impl> implementation)
