@@ -19,3 +19,12 @@ target_link_libraries(forge_platform_path_tests PRIVATE forge_platform_contracts
 target_compile_features(forge_platform_path_tests PRIVATE cxx_std_20)
 
 add_test(NAME platform.project_paths COMMAND forge_platform_path_tests)
+
+add_executable(forge_platform_filesystem_contract_tests
+    filesystem_contract_tests.cpp
+)
+
+target_link_libraries(forge_platform_filesystem_contract_tests PRIVATE forge_platform_contracts)
+target_compile_features(forge_platform_filesystem_contract_tests PRIVATE cxx_std_20)
+
+add_test(NAME platform.filesystem_contracts COMMAND forge_platform_filesystem_contract_tests)
