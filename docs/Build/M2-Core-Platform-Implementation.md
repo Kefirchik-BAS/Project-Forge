@@ -38,9 +38,10 @@ The first M2 slice implements and tests:
 4. Lifecycle tests cover successful order, failed initialization rollback, reverse shutdown and idempotent shutdown.
 5. Logger tests cover bounded capacity, dropped-record accounting and monotonic timestamps.
 6. Event Bus tests cover typed subscriptions, RAII removal, noncritical/critical exceptions, reentrancy rejection, bounded async queue and FIFO draining.
-7. Platform clock tests prove non-decreasing readings.
-8. Registry/contract dependency direction remains acyclic.
-9. Build manifest and artifact hashes continue to pass.
+7. HeapAllocator tests cover alignment, per-tag accounting, invalid requests and repeated-release rejection.
+8. Platform clock tests prove non-decreasing readings.
+9. Registry/contract dependency direction remains acyclic.
+10. Build manifest and artifact hashes continue to pass.
 
 ## 5. Next increments
 
