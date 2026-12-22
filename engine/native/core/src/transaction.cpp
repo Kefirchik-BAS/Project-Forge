@@ -122,6 +122,10 @@ Result<void> TransactionManager::rollback(
     }
 
     if (rollback_failed) {
+        {
+            std::lock_guard lock(state_mutex_);
+            indeterminate_ = true;
+        }
         return Result<void>::failure(Error{
             ErrorCode::InternalError,
             "core.transaction.rollback",
