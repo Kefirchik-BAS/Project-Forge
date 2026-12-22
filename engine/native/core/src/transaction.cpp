@@ -148,7 +148,9 @@ Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
     }
 
     std::vector<Uuid> command_ids;
+    std::vector<std::vector<std::uint8_t>> command_payloads;
     command_ids.reserve(commands.size());
+    command_payloads.reserve(commands.size());
 
     for (const ICommand* command : commands) {
         if (command == nullptr) {
@@ -169,7 +171,25 @@ Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
         if (!validation) {
             return Result<Uuid>::failure(validation.error());
         }
+
+        Result<std::vector<std::uint8_t>> payload =
+            Result<std::vector<std::uint8_t>>::failure(transaction_error(
+                ErrorCode::InternalError, "Command payload serialization did not run."));
+        try {
+            payload = command->serialize_payload();
+        } catch (...) {
+            return Result<Uuid>::failure(command_exception("payload serialization"));
+        }
+        if (!payload) {
+            return Result<Uuid>::failure(payload.error());
+        }
+        if (payload.value().size() > kMaximumCommandPayloadBytes) {
+            return Result<Uuid>::failure(transaction_error(
+                ErrorCode::ResourceExhausted, "Command payload exceeds the configured one-megabyte limit."));
+        }
+
         command_ids.push_back(Uuid::generate_v7());
+        command_payloads.push_back(std::move(payload).value());
     }
 
     const Uuid transaction_id = Uuid::generate_v7();
@@ -201,6 +221,33 @@ Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
         }
 
         ++prepared_count;
+
+        Result<std::vector<std::uint8_t>> rollback_data =
+            Result<std::vector<std::uint8_t>>::failure(transaction_error(
+                ErrorCode::InternalError, "Rollback data serialization did not run."));
+        try {
+            rollback_data = commands[index]->serialize_rollback_data();
+        } catch (...) {
+            const Error serialization_error = command_exception("rollback-data serialization");
+            const auto rollback_result = rollback(
+                transaction_id, commands, command_ids, prepared_count, sequence, serialization_error);
+            return Result<Uuid>::failure(
+                rollback_result ? serialization_error : rollback_result.error());
+        }
+        if (!rollback_data) {
+            const auto rollback_result = rollback(
+                transaction_id, commands, command_ids, prepared_count, sequence, rollback_data.error());
+            return Result<Uuid>::failure(
+                rollback_result ? rollback_data.error() : rollback_result.error());
+        }
+        if (rollback_data.value().size() > kMaximumCommandPayloadBytes) {
+            const Error size_error = transaction_error(
+                ErrorCode::ResourceExhausted, "Command rollback data exceeds the one-megabyte limit.");
+            const auto rollback_result = rollback(
+                transaction_id, commands, command_ids, prepared_count, sequence, size_error);
+            return Result<Uuid>::failure(rollback_result ? size_error : rollback_result.error());
+        }
+
         JournalEntry entry{};
         entry.transaction_id = transaction_id;
         entry.command_id = command_ids[index];
@@ -208,6 +255,8 @@ Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
         entry.command_schema_version = commands[index]->schema_version();
         entry.event = JournalEvent::CommandPrepared;
         entry.diagnostic_id = Uuid::generate_v7();
+        entry.command_payload = command_payloads[index];
+        entry.rollback_data = std::move(rollback_data).value();
         const auto prepared_record = persist(std::move(entry), sequence);
         if (!prepared_record) {
             const auto rollback_result = rollback(
