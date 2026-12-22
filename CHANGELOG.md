@@ -352,3 +352,10 @@
 - Windows CI run #390 passed the frame-lifetime allocator tests and added C11 header compatibility plus C++ x64 ABI layout tests.
 - CTest 5/5 passed; the complete schema/semantic/managed/build-manifest pipeline passed.
 - The ABI remains a public header/layout contract; exported function implementations are not claimed.
+
+### M2 — FrameAllocator and provisional Native ABI contract
+- Added frame-scoped allocations over ArenaAllocator with begin/end frame lifecycle, next-frame reclamation, monotonic frame index and typed state errors.
+- Added a provisional C-compatible Native ABI header with proposed function declarations, fixed-width handles/result codes and versioned POD structs.
+- Added C11 and C++20 ABI conformance tests covering x64 sizes, alignments, field offsets and permanent draft result values.
+- Windows CI run #390 passed CTest 5/5, including FrameAllocator, ABI layout and C11 header tests; schema/semantic validation, managed smoke and build-manifest SHA-256 checks also passed.
+- No ABI function bodies or managed bridge are implemented yet; the ABI remains a proposed draft.
