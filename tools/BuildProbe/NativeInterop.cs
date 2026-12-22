@@ -22,6 +22,14 @@ internal static class NativeInteropSmoke
             return 10;
         }
 
+        string? projectRoot = null;
+        IntPtr rootPointer = IntPtr.Zero;
+        IntPtr entityUuidPointer = IntPtr.Zero;
+        IntPtr outputUuidPointer = IntPtr.Zero;
+        ulong engine = 0;
+        ulong world = 0;
+        ulong entity = 0;
+
         try
         {
             NativeLibrary.SetDllImportResolver(typeof(ForgeNative).Assembly, ResolveNativeLibrary);
@@ -35,78 +43,158 @@ internal static class NativeInteropSmoke
                 throw new InvalidOperationException($"Forge_GetApiVersion failed or returned an unsupported ABI major: {versionResult}/{version.AbiMajor}.");
             }
 
-            var projectRoot = Path.Combine(Path.GetTempPath(), "forge-managed-interop-" + Guid.NewGuid().ToString("N"));
+            projectRoot = Path.Combine(Path.GetTempPath(), "forge-managed-interop-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(projectRoot);
             var rootBytes = Encoding.UTF8.GetBytes(projectRoot);
-            var rootPointer = Marshal.AllocHGlobal(rootBytes.Length);
-            ulong engine = 0;
-            try
+            rootPointer = Marshal.AllocHGlobal(rootBytes.Length);
+            Marshal.Copy(rootBytes, 0, rootPointer, rootBytes.Length);
+
+            var config = new ForgeHostConfig
             {
-                Marshal.Copy(rootBytes, 0, rootPointer, rootBytes.Length);
-                var config = new ForgeHostConfig
-                {
-                    StructSize = (uint)Marshal.SizeOf<ForgeHostConfig>(),
-                    Flags = 0,
-                    ProjectRootUtf8 = rootPointer,
-                    ProjectRootLength = (uint)rootBytes.Length,
-                    DiagnosticsPathUtf8 = IntPtr.Zero,
-                    DiagnosticsPathLength = 0
-                };
+                StructSize = (uint)Marshal.SizeOf<ForgeHostConfig>(),
+                Flags = 0,
+                ProjectRootUtf8 = rootPointer,
+                ProjectRootLength = (uint)rootBytes.Length,
+                DiagnosticsPathUtf8 = IntPtr.Zero,
+                DiagnosticsPathLength = 0
+            };
 
-                var initializeResult = ForgeNative.Initialize(ref config, out engine);
-                if (initializeResult != 0 || engine == 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Forge_Initialize failed ({initializeResult}): {ReadLastError()}");
-                }
-
-                var stateResult = ForgeNative.GetEngineState(engine, out var state);
-                if (stateResult != 0 || state != 2)
-                {
-                    throw new InvalidOperationException($"Engine did not reach READY state: result={stateResult}, state={state}.");
-                }
-
-                var staleEngine = engine;
-                var shutdownResult = ForgeNative.Shutdown(staleEngine);
-                if (shutdownResult != 0)
-                {
-                    throw new InvalidOperationException($"Forge_Shutdown failed ({shutdownResult}): {ReadLastError()}");
-                }
-                engine = 0;
-
-                var repeatedShutdownResult = ForgeNative.Shutdown(staleEngine);
-                if (repeatedShutdownResult != 0)
-                {
-                    throw new InvalidOperationException($"Repeated Forge_Shutdown was not idempotent: {repeatedShutdownResult}.");
-                }
-
-                var staleStateResult = ForgeNative.GetEngineState(staleEngine, out _);
-                if (staleStateResult != 4)
-                {
-                    throw new InvalidOperationException($"A stale Engine handle was not rejected: {staleStateResult}.");
-                }
-                if (!ReadLastError().Contains("Forge_GetEngineState", StringComparison.Ordinal))
-                {
-                    throw new InvalidOperationException("The ABI did not preserve the thread-local diagnostic for the stale-handle failure.");
-                }
-
-                Console.WriteLine($"Project Forge managed/native ABI smoke test: PASS (ABI {version.AbiMajor}.{version.AbiMinor}, Engine {version.EngineMajor}.{version.EngineMinor}.{version.EnginePatch}).");
-                return 0;
-            }
-            finally
+            var initializeResult = ForgeNative.Initialize(ref config, out engine);
+            if (initializeResult != 0 || engine == 0)
             {
-                if (engine != 0)
-                {
-                    _ = ForgeNative.Shutdown(engine);
-                }
-                Marshal.FreeHGlobal(rootPointer);
-                Directory.Delete(projectRoot, recursive: true);
+                throw new InvalidOperationException(
+                    $"Forge_Initialize failed ({initializeResult}): {ReadLastError()}");
             }
+
+            var stateResult = ForgeNative.GetEngineState(engine, out var state);
+            if (stateResult != 0 || state != 2)
+            {
+                throw new InvalidOperationException($"Engine did not reach READY state: result={stateResult}, state={state}.");
+            }
+
+            var worldConfig = new ForgeWorldConfig
+            {
+                StructSize = (uint)Marshal.SizeOf<ForgeWorldConfig>(),
+                WorldKind = 1,
+                FixedDeltaSeconds = 1.0 / 60.0,
+                MaxSubsteps = 4,
+                TimeScale = 1.0,
+                Flags = 0
+            };
+            CheckResult(ForgeNative.CreateWorld(engine, ref worldConfig, out world), "Forge_CreateWorld");
+            if (world == 0)
+            {
+                throw new InvalidOperationException("Forge_CreateWorld returned a null World handle.");
+            }
+
+            var expectedEntityId = Guid.NewGuid();
+            var entityUuidBytes = Convert.FromHexString(expectedEntityId.ToString("N"));
+            entityUuidPointer = Marshal.AllocHGlobal(16);
+            Marshal.Copy(entityUuidBytes, 0, entityUuidPointer, 16);
+            CheckResult(ForgeNative.CreateEntity(engine, world, entityUuidPointer, out entity), "Forge_CreateEntity");
+
+            outputUuidPointer = Marshal.AllocHGlobal(16);
+            CheckResult(ForgeNative.GetEntityUuid(engine, world, entity, outputUuidPointer), "Forge_GetEntityUuid");
+            var actualUuidBytes = new byte[16];
+            Marshal.Copy(outputUuidPointer, actualUuidBytes, 0, actualUuidBytes.Length);
+            var actualEntityId = Guid.ParseExact(Convert.ToHexString(actualUuidBytes), "N");
+            if (actualEntityId != expectedEntityId)
+            {
+                throw new InvalidOperationException($"Entity UUID round-trip mismatch. Expected {expectedEntityId}, got {actualEntityId}.");
+            }
+
+            var update = new ForgeUpdateResult
+            {
+                StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
+            };
+            CheckResult(ForgeNative.UpdateWorld(engine, world, 0.1, ref update), "Forge_UpdateWorld");
+            if (update.StepsExecuted == 0 || update.StepsExecuted > worldConfig.MaxSubsteps)
+            {
+                throw new InvalidOperationException($"Forge_UpdateWorld returned an invalid fixed-step count: {update.StepsExecuted}.");
+            }
+
+            CheckResult(ForgeNative.SetWorldPaused(engine, world, 1), "Forge_SetWorldPaused(true)");
+            CheckResult(ForgeNative.StepWorld(engine, world), "Forge_StepWorld");
+            CheckResult(ForgeNative.SetWorldPaused(engine, world, 0), "Forge_SetWorldPaused(false)");
+            CheckResult(ForgeNative.DestroyEntity(engine, world, entity), "Forge_DestroyEntity");
+            entity = 0;
+
+            var staleEntityResult = ForgeNative.GetEntityUuid(engine, world, 1, outputUuidPointer);
+            if (staleEntityResult != 4)
+            {
+                throw new InvalidOperationException($"Destroyed entity handle was not rejected: {staleEntityResult}.");
+            }
+
+            CheckResult(ForgeNative.DestroyWorld(engine, world), "Forge_DestroyWorld");
+            world = 0;
+
+            update.StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>();
+            var staleWorldResult = ForgeNative.UpdateWorld(engine, 1, 0.016, ref update);
+            if (staleWorldResult != 4)
+            {
+                throw new InvalidOperationException($"Destroyed World handle was not rejected: {staleWorldResult}.");
+            }
+
+            var staleEngine = engine;
+            CheckResult(ForgeNative.Shutdown(staleEngine), "Forge_Shutdown");
+            engine = 0;
+
+            var repeatedShutdownResult = ForgeNative.Shutdown(staleEngine);
+            if (repeatedShutdownResult != 0)
+            {
+                throw new InvalidOperationException($"Repeated Forge_Shutdown was not idempotent: {repeatedShutdownResult}.");
+            }
+
+            var staleStateResult = ForgeNative.GetEngineState(staleEngine, out _);
+            if (staleStateResult != 4)
+            {
+                throw new InvalidOperationException($"A stale Engine handle was not rejected: {staleStateResult}.");
+            }
+            if (!ReadLastError().Contains("Forge_GetEngineState", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The ABI did not preserve the thread-local diagnostic for the stale-handle failure.");
+            }
+
+            Console.WriteLine($"Project Forge managed/native ABI smoke test: PASS (ABI {version.AbiMajor}.{version.AbiMinor}, Engine {version.EngineMajor}.{version.EngineMinor}.{version.EnginePatch}, ECS World/entity lifecycle).");
+            return 0;
         }
         catch (Exception exception)
         {
             Console.Error.WriteLine($"Project Forge managed/native ABI smoke test: FAIL: {exception.Message}");
             return 20;
+        }
+        finally
+        {
+            if (entity != 0 && world != 0 && engine != 0)
+            {
+                _ = ForgeNative.DestroyEntity(engine, world, entity);
+            }
+            if (world != 0 && engine != 0)
+            {
+                _ = ForgeNative.DestroyWorld(engine, world);
+            }
+            if (engine != 0)
+            {
+                _ = ForgeNative.Shutdown(engine);
+            }
+            if (outputUuidPointer != IntPtr.Zero) Marshal.FreeHGlobal(outputUuidPointer);
+            if (entityUuidPointer != IntPtr.Zero) Marshal.FreeHGlobal(entityUuidPointer);
+            if (rootPointer != IntPtr.Zero) Marshal.FreeHGlobal(rootPointer);
+            if (projectRoot is not null && Directory.Exists(projectRoot))
+            {
+                Directory.Delete(projectRoot, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Throws a diagnostic exception when a native ABI operation does not return FORGE_OK.
+    /// </summary>
+    private static void CheckResult(uint result, string operation)
+    {
+        if (result != 0)
+        {
+            throw new InvalidOperationException($"{operation} failed ({result}): {ReadLastError()}");
         }
     }
 
@@ -184,6 +272,35 @@ internal struct ForgeHostConfig
 }
 
 /// <summary>
+/// Mirrors the fixed-width native World creation configuration.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeWorldConfig
+{
+    internal uint StructSize;
+    internal uint WorldKind;
+    internal double FixedDeltaSeconds;
+    internal uint MaxSubsteps;
+    internal double TimeScale;
+    internal uint Flags;
+}
+
+/// <summary>
+/// Mirrors the fixed-width result returned by one native World update.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeUpdateResult
+{
+    internal uint StructSize;
+    internal uint StepsExecuted;
+    internal byte BacklogClamped;
+    internal byte Reserved0;
+    internal byte Reserved1;
+    internal byte Reserved2;
+    internal double InterpolationAlpha;
+}
+
+/// <summary>
 /// Declares source-generated Cdecl imports for the implemented native ABI functions.
 /// </summary>
 internal static partial class ForgeNative
@@ -212,4 +329,44 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi", EntryPoint = "Forge_GetLastError")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint GetLastError(IntPtr buffer, ulong capacity, out ulong requiredBytes);
+
+    /// <summary>Creates a fixed-step ECS World.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_CreateWorld")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint CreateWorld(ulong engine, ref ForgeWorldConfig config, out ulong world);
+
+    /// <summary>Destroys an ECS World.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_DestroyWorld")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint DestroyWorld(ulong engine, ulong world);
+
+    /// <summary>Advances a World using its bounded fixed-step runner.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_UpdateWorld")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint UpdateWorld(ulong engine, ulong world, double frameDeltaSeconds, ref ForgeUpdateResult result);
+
+    /// <summary>Pauses or resumes a World.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_SetWorldPaused")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint SetWorldPaused(ulong engine, ulong world, byte paused);
+
+    /// <summary>Executes one fixed step while the World is paused.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_StepWorld")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint StepWorld(ulong engine, ulong world);
+
+    /// <summary>Creates an ECS entity with a supplied UUID.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_CreateEntity")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint CreateEntity(ulong engine, ulong world, IntPtr entityUuidOrNull, out ulong entity);
+
+    /// <summary>Destroys one ECS entity.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_DestroyEntity")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint DestroyEntity(ulong engine, ulong world, ulong entity);
+
+    /// <summary>Retrieves an entity's stable UUID.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetEntityUuid")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetEntityUuid(ulong engine, ulong world, ulong entity, IntPtr outEntityUuid);
 }
