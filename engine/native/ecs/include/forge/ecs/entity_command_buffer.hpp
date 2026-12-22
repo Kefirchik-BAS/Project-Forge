@@ -54,6 +54,7 @@ struct StructuralCommand {
 class EntityCommandBuffer final {
 public:
     static constexpr std::size_t kMaximumCommands = 4096;
+    static constexpr std::size_t kMaximumComponentsPerCommand = 256;
 
     /// Copies new component values and queues a target component signature.
     [[nodiscard]] forge::core::Result<void> queue_set_components(
