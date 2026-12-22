@@ -558,3 +558,12 @@
 - Added explicit World states and validated Created/Configured/Running/Paused/Stopping/Disposed transitions. Setup-only registration, creation and immediate structural changes are rejected once the World starts; runtime structural work uses queued commands and Running-only commit barriers.
 - System phase execution now requires a Running World.
 - Windows 2022 and Ubuntu 24.04 CI #847 passed native build and CTest 18/18 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
+
+
+### 2026-12-22 — M3 ECS-04 deterministic frame runner
+
+- Added `WorldFrameRunner` on top of Core `FixedStepScheduler`, with explicit PreUpdate, repeated FixedUpdate/PhysicsSync pairs, Update, Animation, PostUpdate and RenderPrep sequencing.
+- Added bounded fixed-step catch-up, interpolation/dropped-time reporting, one-World binding and callback failure reporting while continuing healthy later phases.
+- Integrated World pause/resume with fixed-step clock pause and a paused single-step path that returns the World to Paused.
+- Added dedicated tests for phase order, fixed-step ordinals, interpolation, pause/resume, single-step, cross-World rejection and quarantined system failures.
+- Windows 2022 and Ubuntu 24.04 CI #860 passed CTest 19/19 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
