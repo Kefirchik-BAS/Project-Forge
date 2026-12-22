@@ -33,5 +33,15 @@ target_include_directories(forge_abi_header_c_test
 )
 
 target_compile_features(forge_abi_header_c_test PRIVATE c_std_11)
+target_link_libraries(forge_abi_header_c_test PRIVATE forge_core)
 
 add_test(NAME core.abi.c_header COMMAND forge_abi_header_c_test)
+
+add_executable(forge_abi_version_tests
+    abi_version_tests.cpp
+)
+
+target_link_libraries(forge_abi_version_tests PRIVATE forge_core)
+target_compile_features(forge_abi_version_tests PRIVATE cxx_std_20)
+
+add_test(NAME core.abi.version_query COMMAND forge_abi_version_tests)
