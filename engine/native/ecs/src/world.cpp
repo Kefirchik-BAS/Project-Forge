@@ -1,0 +1,205 @@
+#include <forge/ecs/world.hpp>
+
+#include <new>
+
+namespace forge::ecs {
+
+/// Creates a World with a process-unique UUIDv7 identity.
+World::World()
+    : id_{forge::core::Uuid::generate_v7()} {}
+
+/// Returns the immutable UUID-backed identity of this World.
+WorldId World::id() const noexcept {
+    return id_;
+}
+
+/// Creates an entity with a newly generated UUIDv7 identity.
+forge::core::Result<Entity> World::create_entity() {
+    return create_entity(forge::core::Uuid::generate_v7());
+}
+
+/// Creates an entity using a caller-supplied stable UUID, rejecting nil or duplicate identities.
+forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_uuid) {
+    if (disposed_) {
+        return forge::core::Result<Entity>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "Entities cannot be created after the World is disposed."});
+    }
+    if (entity_uuid.is_nil()) {
+        return forge::core::Result<Entity>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+             "Entity UUID cannot be nil."});
+    }
+
+    std::uint32_t index = 0;
+    bool reused_slot = false;
+    try {
+        const std::string uuid_key = entity_uuid.to_string();
+        if (uuid_to_index_.contains(uuid_key)) {
+            return forge::core::Result<Entity>::failure(
+                {forge::core::ErrorCode::AlreadyExists, "ecs.world",
+                 "The stable entity UUID already exists in this World."});
+        }
+
+        if (!free_indices_.empty()) {
+            index = free_indices_.back();
+            free_indices_.pop_back();
+            reused_slot = true;
+        } else {
+            if (slots_.size() >= static_cast<std::size_t>(UINT32_MAX)) {
+                return forge::core::Result<Entity>::failure(
+                    {forge::core::ErrorCode::ResourceExhausted, "ecs.world",
+                     "The World exhausted its 32-bit entity index space."});
+            }
+            index = static_cast<std::uint32_t>(slots_.size());
+            slots_.emplace_back();
+        }
+
+        Slot& slot = slots_[index];
+        slot.uuid_key = uuid_key;
+        const auto [uuid_it, inserted] = uuid_to_index_.emplace(slot.uuid_key, index);
+        (void)uuid_it;
+        if (!inserted) {
+            slot.uuid_key.clear();
+            if (reused_slot) free_indices_.push_back(index);
+            else slots_.pop_back();
+            return forge::core::Result<Entity>::failure(
+                {forge::core::ErrorCode::AlreadyExists, "ecs.world",
+                 "The stable entity UUID already exists in this World."});
+        }
+
+        slot.uuid = entity_uuid;
+        slot.alive = true;
+        ++entity_count_;
+        return forge::core::Result<Entity>::success(Entity{id_, index, slot.generation});
+    } catch (const std::bad_alloc&) {
+        if (reused_slot) {
+            Slot& slot = slots_[index];
+            if (!slot.uuid_key.empty()) {
+                uuid_to_index_.erase(slot.uuid_key);
+                slot.uuid_key.clear();
+            }
+            free_indices_.push_back(index);
+        } else if (slots_.size() == static_cast<std::size_t>(index) + 1U) {
+            slots_.pop_back();
+        }
+        return forge::core::Result<Entity>::failure(
+            {forge::core::ErrorCode::OutOfMemory, "ecs.world",
+             "Entity creation exhausted memory."});
+    }
+}
+
+/// Destroys one live entity and advances its generation before its slot can be reused.
+forge::core::Result<void> World::destroy_entity(const Entity entity) {
+    if (disposed_) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "Entities cannot be destroyed after the World is disposed."});
+    }
+    if (entity.world_id != id_) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "ecs.world",
+             "The entity handle belongs to another World."});
+    }
+    Slot* slot = find_slot(entity);
+    if (slot == nullptr) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::NotFound, "ecs.world",
+             "The entity handle is stale or no longer alive."});
+    }
+
+    if (slot->generation != UINT32_MAX) {
+        try {
+            free_indices_.push_back(entity.index);
+        } catch (const std::bad_alloc&) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::OutOfMemory, "ecs.world",
+                 "Entity destruction could not reserve its reusable index."});
+        }
+    }
+
+    uuid_to_index_.erase(slot->uuid_key);
+    slot->uuid = forge::core::Uuid::nil();
+    slot->uuid_key.clear();
+    slot->alive = false;
+    if (slot->generation == UINT32_MAX) {
+        slot->retired = true;
+    } else {
+        ++slot->generation;
+    }
+    --entity_count_;
+    return forge::core::Result<void>::success();
+}
+
+/// Reports whether the handle belongs to this live World and matches an active generation.
+bool World::is_alive(const Entity entity) const noexcept {
+    return find_slot(entity) != nullptr;
+}
+
+/// Returns the stable UUID for one live entity handle.
+forge::core::Result<forge::core::Uuid> World::get_uuid(const Entity entity) const {
+    const Slot* slot = find_slot(entity);
+    if (slot == nullptr) {
+        return forge::core::Result<forge::core::Uuid>::failure(
+            {forge::core::ErrorCode::NotFound, "ecs.world",
+             "The entity handle is stale, cross-world or no longer alive."});
+    }
+    return forge::core::Result<forge::core::Uuid>::success(slot->uuid);
+}
+
+/// Invalidates all current entity handles and prevents further entity creation.
+forge::core::Result<void> World::dispose() {
+    if (disposed_) {
+        return forge::core::Result<void>::success();
+    }
+    uuid_to_index_.clear();
+    free_indices_.clear();
+    for (Slot& slot : slots_) {
+        slot.alive = false;
+        slot.uuid = forge::core::Uuid::nil();
+        slot.uuid_key.clear();
+        if (slot.generation != UINT32_MAX) {
+            ++slot.generation;
+        }
+        slot.retired = true;
+    }
+    entity_count_ = 0;
+    disposed_ = true;
+    return forge::core::Result<void>::success();
+}
+
+/// Reports whether the World has entered its terminal Disposed state.
+bool World::is_disposed() const noexcept {
+    return disposed_;
+}
+
+/// Returns the number of currently live entities.
+std::size_t World::entity_count() const noexcept {
+    return entity_count_;
+}
+
+/// Returns a mutable slot only when the entity belongs to this World and matches a live generation.
+World::Slot* World::find_slot(const Entity entity) noexcept {
+    if (disposed_ || entity.world_id != id_ || entity.index >= slots_.size()) {
+        return nullptr;
+    }
+    Slot& slot = slots_[entity.index];
+    if (!slot.alive || slot.generation != entity.generation) {
+        return nullptr;
+    }
+    return &slot;
+}
+
+/// Returns a const slot only when the entity belongs to this World and matches a live generation.
+const World::Slot* World::find_slot(const Entity entity) const noexcept {
+    if (disposed_ || entity.world_id != id_ || entity.index >= slots_.size()) {
+        return nullptr;
+    }
+    const Slot& slot = slots_[entity.index];
+    if (!slot.alive || slot.generation != entity.generation) {
+        return nullptr;
+    }
+    return &slot;
+}
+
+} // namespace forge::ecs

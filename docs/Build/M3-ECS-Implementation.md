@@ -1,6 +1,6 @@
 # M3 ECS Implementation Plan
 
-**Status:** Draft implementation plan  
+**Status:** ECS-01 identity and component registration implemented; ECS-02 archetype/chunk storage next  
 **Base:** implementation/m2-core-platform  
 **Architecture source:** docs/Modules/ECS-Specification.md and ADR-0011
 

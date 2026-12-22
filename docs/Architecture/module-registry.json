@@ -118,7 +118,7 @@
       "external_contracts": [],
       "specification": "docs/Modules/ECS-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "Implementation status: ECS-01 provides UUID-backed World identity, generation-checked Entity handles, stable Entity UUIDs and a schema-versioned ComponentRegistry. Archetype/chunk storage, queries, command buffers and system scheduling remain in the next M3 slices."
       ],
       "process_role": null
     },

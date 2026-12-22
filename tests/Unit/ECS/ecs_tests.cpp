@@ -1,0 +1,130 @@
+#include <forge/ecs/component_registry.hpp>
+#include <forge/ecs/world.hpp>
+
+#include <iostream>
+
+namespace {
+
+/// Collects ECS assertions and reports concise diagnostics without aborting independent cases.
+class TestContext {
+public:
+    /// Records a failed assertion and prints its stable diagnostic label.
+    void expect(const bool condition, const char* message) {
+        if (!condition) {
+            ++failures_;
+            std::cerr << "FAILED: " << message << '\n';
+        }
+    }
+
+    /// Returns the number of failed assertions collected by this process.
+    [[nodiscard]] int failures() const noexcept { return failures_; }
+
+private:
+    int failures_{0};
+};
+
+struct Position { float x; float y; };
+struct Velocity { float x; float y; };
+
+/// Verifies world identity, UUID identity, generation reuse and stale/cross-world rejection.
+void test_entity_identity(TestContext& context) {
+    forge::ecs::World first_world;
+    forge::ecs::World second_world;
+    const auto first = first_world.create_entity();
+    context.expect(first.has_value() && first.value().is_valid(),
+                   "A newly created entity has a valid world/index/generation handle.");
+    if (!first) return;
+
+    context.expect(first_world.is_alive(first.value()), "The creating World recognizes its entity handle.");
+    context.expect(!second_world.is_alive(first.value()), "A different World rejects a cross-world entity handle.");
+    const auto uuid = first_world.get_uuid(first.value());
+    context.expect(uuid.has_value() && !uuid.value().is_nil(),
+                   "Each entity has a stable non-nil UUID independent of its runtime handle.");
+
+    context.expect(first_world.destroy_entity(first.value()).has_value(), "A live entity can be destroyed.");
+    context.expect(!first_world.is_alive(first.value()), "Destroying an entity invalidates its prior generation handle.");
+    const auto stale_destroy = first_world.destroy_entity(first.value());
+    context.expect(!stale_destroy && stale_destroy.error().code == forge::core::ErrorCode::NotFound,
+                   "A stale entity cannot be destroyed a second time.");
+
+    const auto reused = first_world.create_entity();
+    context.expect(reused.has_value(), "A destroyed entity slot can be reused.");
+    if (reused) {
+        context.expect(reused.value().index == first.value().index, "The World reuses the most recently freed entity slot.");
+        context.expect(reused.value().generation != first.value().generation,
+                       "Slot reuse advances generation and cannot revive an old handle.");
+        context.expect(first_world.is_alive(reused.value()) && !first_world.is_alive(first.value()),
+                       "Only the new generation remains alive.");
+    }
+    context.expect(first_world.entity_count() == 1, "World entity accounting remains correct across create/destroy/reuse.");
+}
+
+/// Verifies caller-supplied UUID uniqueness and terminal World disposal.
+void test_world_uuid_and_disposal(TestContext& context) {
+    forge::ecs::World world;
+    const auto stable_uuid = forge::core::Uuid::generate_v7();
+    const auto entity = world.create_entity(stable_uuid);
+    context.expect(entity.has_value(), "A World can restore an entity using a supplied stable UUID.");
+    const auto duplicate = world.create_entity(stable_uuid);
+    context.expect(!duplicate && duplicate.error().code == forge::core::ErrorCode::AlreadyExists,
+                   "Duplicate stable entity UUIDs are rejected.");
+    context.expect(!world.create_entity(forge::core::Uuid::nil()), "Nil UUIDs cannot identify live entities.");
+
+    const auto disposed = world.dispose();
+    context.expect(disposed.has_value() && world.is_disposed(), "World disposal enters the terminal state.");
+    context.expect(!entity || !world.is_alive(entity.value()), "World disposal invalidates every outstanding entity handle.");
+    context.expect(!world.create_entity(), "Disposed Worlds reject new entity creation.");
+    context.expect(world.dispose().has_value(), "World disposal is idempotent.");
+}
+
+/// Verifies stable component IDs, schema metadata and duplicate-registration rejection.
+void test_component_registry(TestContext& context) {
+    forge::ecs::ComponentRegistry registry;
+    const auto position = registry.register_component<Position>({1001}, 1);
+    context.expect(position.has_value(), "A component type registers with an explicit stable ID and schema.");
+    if (position) {
+        context.expect(position.value()->id.value == 1001 &&
+                           position.value()->schema_version == 1 &&
+                           position.value()->size == sizeof(Position) &&
+                           position.value()->alignment == alignof(Position),
+                       "Component metadata exposes stable identity, schema, size and alignment.");
+    }
+
+    const auto by_id = registry.find({1001});
+    const auto by_type = registry.find<Position>();
+    context.expect(by_id.has_value() && by_type.has_value() && by_id.value() == by_type.value(),
+                   "Component descriptors can be resolved by stable ID and C++ type.");
+
+    const auto duplicate_id = registry.register_component<Velocity>({1001}, 1);
+    context.expect(!duplicate_id && duplicate_id.error().code == forge::core::ErrorCode::AlreadyExists,
+                   "A stable component ID cannot be assigned to a second C++ type.");
+    const auto duplicate_type = registry.register_component<Position>({1002}, 1);
+    context.expect(!duplicate_type && duplicate_type.error().code == forge::core::ErrorCode::AlreadyExists,
+                   "A C++ component type cannot be registered under multiple stable IDs.");
+    const auto invalid_id = registry.register_component<Velocity>({0}, 1);
+    context.expect(!invalid_id && invalid_id.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "Zero component IDs are rejected.");
+    const auto invalid_schema = registry.register_component<Velocity>({1003}, 0);
+    context.expect(!invalid_schema && invalid_schema.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "Zero component schema versions are rejected.");
+    const auto missing = registry.find({9999});
+    context.expect(!missing && missing.error().code == forge::core::ErrorCode::NotFound,
+                   "Unknown component IDs return a typed not-found result.");
+    context.expect(registry.size() == 1, "Rejected registrations do not mutate the registry.");
+}
+
+} // namespace
+
+/// Runs the isolated ECS identity and component-registration test suite.
+int main() {
+    TestContext context;
+    test_entity_identity(context);
+    test_world_uuid_and_disposal(context);
+    test_component_registry(context);
+    if (context.failures() != 0) {
+        std::cerr << "Project Forge ECS tests: FAIL (" << context.failures() << " failures)\n";
+        return 1;
+    }
+    std::cout << "Project Forge ECS tests: PASS\n";
+    return 0;
+}
