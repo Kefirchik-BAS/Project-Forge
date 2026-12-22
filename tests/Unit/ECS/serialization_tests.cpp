@@ -289,6 +289,14 @@ void test_snapshot_safe_points(TestContext& test) {
                     nonempty_restore.error().code == forge::core::ErrorCode::InvalidState,
                 "Snapshot restore rejects a non-empty destination World.");
 
+    forge::ecs::World callback_world;
+    const auto callback_position = register_position(callback_world);
+    const auto callback_started = callback_world.start();
+    const auto empty_snapshot = callback_world.snapshot();
+    test.expect(callback_position && callback_started && empty_snapshot &&
+                    empty_snapshot.value().entities.empty(),
+                "An empty Running World can be snapshotted before system execution.");
+
     bool callback_snapshot_rejected = false;
     bool callback_restore_rejected = false;
     forge::ecs::SystemScheduler scheduler;
@@ -296,8 +304,8 @@ void test_snapshot_safe_points(TestContext& test) {
     unsafe_serialization.name = "UnsafeSerialization";
     unsafe_serialization.phase = forge::ecs::SystemPhase::Update;
     unsafe_serialization.execute = [&](forge::ecs::SystemContext&) {
-        const auto inside_snapshot = world.snapshot();
-        const auto inside_restore = world.restore_snapshot(snapshot.value());
+        const auto inside_snapshot = callback_world.snapshot();
+        const auto inside_restore = callback_world.restore_snapshot(snapshot.value());
         callback_snapshot_rejected = !inside_snapshot &&
             inside_snapshot.error().code == forge::core::ErrorCode::InvalidState;
         callback_restore_rejected = !inside_restore &&
@@ -306,9 +314,12 @@ void test_snapshot_safe_points(TestContext& test) {
     };
     test.expect(scheduler.add_system(std::move(unsafe_serialization)).has_value(),
                 "A system callback can register for serialization safe-point validation.");
-    const auto phase = scheduler.run_phase(world, forge::ecs::SystemPhase::Update, 0.016);
-    test.expect(phase && callback_snapshot_rejected && callback_restore_rejected,
-                "World snapshot and restore APIs reject calls from inside system callbacks.");
+    const auto phase = scheduler.run_phase(
+        callback_world, forge::ecs::SystemPhase::Update, 0.016);
+    test.expect(phase && callback_snapshot_rejected && callback_restore_rejected &&
+                    callback_world.entity_count() == 0 &&
+                    callback_world.pending_command_count() == 0,
+                "World snapshot and restore APIs reject calls from inside callbacks without creating partial entities.");
 }
 
 } // namespace
