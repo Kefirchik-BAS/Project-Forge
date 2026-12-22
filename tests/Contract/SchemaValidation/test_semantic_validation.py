@@ -10,6 +10,7 @@ from tools.validation.validate_schemas import (
     ValidationFailure,
     find_dependency_cycles,
     load_json_file,
+    safe_repository_path,
     validate_dependency_manifest,
     validate_graph,
     validate_ipc_sequence,
@@ -224,6 +225,25 @@ class SemanticValidationTests(unittest.TestCase):
             diagnostics = validate_dependency_manifest(manifest, root)
             self.assertEqual(3, len(diagnostics))
             self.assertEqual({"SEM-DEP-001"}, {item["rule_id"] for item in diagnostics})
+
+    def test_repository_path_rejects_symlink_components(self) -> None:
+        """Reject symbolic links even when their targets remain inside the repository root."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            temporary_root = Path(temporary_directory)
+            root = temporary_root / "repository"
+            root.mkdir()
+            (root / "docs").mkdir()
+            (root / "docs/spec.md").write_text("specification", encoding="utf-8")
+            self.assertEqual((True, ""), safe_repository_path("docs/spec.md", root))
+            self.assertFalse(safe_repository_path("../outside.md", root)[0])
+
+            link = root / "linked-docs"
+            try:
+                link.symlink_to(root / "docs", target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("The current Windows runner does not permit symbolic-link creation.")
+
+            self.assertFalse(safe_repository_path("linked-docs/spec.md", root)[0])
 
     def test_valid_module_registry(self) -> None:
         """Accept a valid reusable-library registry with an existing repository-relative specification."""

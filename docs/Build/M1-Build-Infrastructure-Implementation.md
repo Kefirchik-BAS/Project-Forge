@@ -59,7 +59,19 @@ The build script passes executable arguments as arrays, checks each exit code an
 
 **Not verified:** a clean local Windows 11 build on the owner's machine, engine runtime behavior, integration of third-party engine libraries, migration execution, installer/release packaging or code signing.
 
-## 5. Next M1 tasks
+## 5. Post-run hardening after CI run #165
+
+The following changes were committed after run #165 and are verified by Windows CI run #269:
+
+- Repository-relative path validation rejects symbolic links and Windows junction/reparse points at every path component, including links that resolve back inside the repository.
+- Module registry specification references are restricted to existing Markdown files under docs/.
+- Unit tests cover valid paths, traversal rejection and symbolic-link rejection.
+- Windows CI run #269 passed all 11 semantic validator unit tests; the symlink test executed successfully on the Windows runner (not skipped).
+- The complete native/managed build and artifact verification pipeline also passed.
+
+Run #269 verifies commit a6a35f2b65586f73b7f766635c27fdc6d18d415f. A clean local Windows 11 owner-machine build remains pending.
+
+## 6. Next M1 tasks
 
 1. Confirm a clean local Windows 11 build using the documented doctor/build commands; this requires the owner's Windows machine.
 2. Admit actual engine packages only after source, license, archive contents, hash and clean integration build review.
