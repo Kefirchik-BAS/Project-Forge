@@ -178,6 +178,11 @@ bool World::is_alive(const Entity entity) const noexcept {
 
 /// Returns a bounded snapshot of matching generation-checked entity handles.
 forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& description) const {
+    if (disposed_) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.query",
+             "Queries cannot run after the World is disposed."});
+    }
     const std::size_t term_count =
         description.required.size() + description.optional.size() + description.excluded.size();
     if (term_count > EntityQuery::kMaximumTerms ||
@@ -217,6 +222,19 @@ forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& descrip
         return forge::core::Result<std::vector<Entity>>::failure(
             {forge::core::ErrorCode::InvalidArgument, "ecs.query",
              "Required, optional and excluded component groups must be disjoint."});
+    }
+    const auto validate_registered = [this](const std::vector<ComponentTypeId>& group) {
+        for (const ComponentTypeId id : group) {
+            if (!component_registry_.find(id)) return false;
+        }
+        return true;
+    };
+    if (!validate_registered(description.required) ||
+        !validate_registered(description.optional) ||
+        !validate_registered(description.excluded)) {
+        return forge::core::Result<std::vector<Entity>>::failure(
+            {forge::core::ErrorCode::NotFound, "ecs.query",
+             "Every query term must refer to a component registered by this World."});
     }
 
     std::vector<Entity> matches;
