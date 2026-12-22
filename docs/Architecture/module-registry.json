@@ -756,7 +756,8 @@
       ],
       "specification": "docs/Modules/Engine-Host-Specification.md",
       "notes": [
-        "Process composition root; owns process/session lifecycle, not domain module state."
+        "Process composition root; owns process/session lifecycle, not domain module state.",
+        "Initial native bootstrap implemented: opens the durable project journal and completes Core recovery before exposing TransactionManager; full process lifecycle, IPC, module activation and process supervision remain future work."
       ],
       "process_role": "engine_host"
     }

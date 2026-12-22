@@ -169,3 +169,15 @@ Engine Host is ready only when:
 - Renderer viewport embedding and GPU device recovery require platform validation.
 - OS-level peer authentication and child-process containment require per-platform security tests.
 - Exact IPC operation payload schemas are frozen in the API contract phase after TDD approval.
+
+## 15. Initial native bootstrap implementation
+
+The first native Engine Host slice is implemented as the `forge_engine_host` library. It is intentionally narrower than the complete process-host specification above and does not claim that IPC, process supervision, module discovery or runtime module activation are complete.
+
+- `EngineHost::start` opens the root-scoped Platform.Host transaction journal and runs Core recovery before constructing the host's `TransactionManager`.
+- The returned host owns the file-backed journal and transaction manager. The caller-owned `IFileSystem` capability and recovery registry must outlive the host.
+- If the journal is malformed, requires manual inspection, or a required recovery factory is unavailable, startup returns a typed error and no ready host is exposed.
+- A clean startup, startup recovery, missing-factory fail-closed behavior and post-recovery transaction execution are covered by the `engine_host.startup` CTest.
+- Windows CI run #653 passed CTest 15/15, including the Engine Host bootstrap tests.
+
+Still pending: process lifecycle and shutdown orchestration, runtime mode selection, module registry loading/activation, IPC endpoints and authentication, child-process supervision, and integration of the remaining runtime modules.

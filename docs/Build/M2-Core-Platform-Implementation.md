@@ -403,3 +403,13 @@ The first M2 slice implements and tests:
 - Added file-backed integration coverage showing a missing factory can be registered later and the same opened journal can then recover successfully.
 - Windows CI run #645 passed native C++20/MSVC build and CTest 14/14, plus schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-645.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51111219466/artifacts/17568997790), artifact ID `17568997790`, ZIP SHA-256 `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.
+
+### Engine Host startup bootstrap — Windows CI #653
+
+- Added the initial `forge_engine_host` native library and registered it in the root CMake dependency graph after Core and Platform.Host.
+- `EngineHost::start` opens the project journal, runs recovery and only constructs/exposes its TransactionManager after recovery succeeds.
+- The host owns the journal and transaction manager; the caller retains ownership of the filesystem capability and recovery registry, which must outlive the host.
+- Startup returns a typed failure without exposing a ready host when recovery requires inspection or a command factory is unavailable.
+- Added clean-start, interrupted-journal recovery, missing-factory fail-closed and post-recovery transaction tests.
+- Windows CI run #653 passed native C++20/MSVC build and CTest 15/15, plus schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-653.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51112503584/artifacts/17569941648), artifact ID `17569941648`, ZIP SHA-256 `afee99463d9ebb583206bcbba4a65e07d6ef6bf7acdb661f43ece3b719a61d7f`.

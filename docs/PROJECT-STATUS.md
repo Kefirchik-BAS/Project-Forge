@@ -602,3 +602,12 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Recovery tests now prove that missing factories or restore failures in any transaction prevent all rollback side effects across the journal.
 - File-backed integration proves recovery can be retried on the same opened journal after registering the missing factory.
 - Windows CI run #645 passed CTest 14/14 and the complete validation/build/manifest pipeline. Artifact SHA-256: `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.
+
+### 2026-12-22 — Engine Host startup bootstrap
+
+- Added the first native `forge_engine_host` bootstrap library.
+- EngineHost opens the durable project journal and completes safe recovery before exposing its TransactionManager.
+- Startup fails closed when journal validation or recovery fails; the caller-owned filesystem capability and recovery registry must outlive the host.
+- Added tests for fresh startup, recovery-before-ready, missing-factory startup failure and transaction execution after recovery.
+- Windows CI run #653 passed CTest 15/15 and the complete validation/build/manifest pipeline. Artifact SHA-256: `afee99463d9ebb583206bcbba4a65e07d6ef6bf7acdb661f43ece3b719a61d7f`.
+- Full process lifecycle, module activation, IPC, process supervision and runtime modules remain unimplemented.

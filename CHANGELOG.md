@@ -476,3 +476,9 @@
 
 - Added cross-transaction preflight tests, restore-failure tests and file-journal retry coverage after registering a missing recovery factory.
 - Windows CI run #645 passed CTest 14/14 and the full validation/build/manifest pipeline. Artifact SHA-256: `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.
+
+### M2 — Engine Host startup bootstrap
+
+- Added the first native EngineHost bootstrap: project journal open, recovery-before-ready and TransactionManager ownership.
+- Added startup tests for clean projects, interrupted transactions, missing recovery factories and post-recovery execution.
+- Windows CI run #653 passed CTest 15/15 and the full validation/build/manifest pipeline. Artifact SHA-256: `afee99463d9ebb583206bcbba4a65e07d6ef6bf7acdb661f43ece3b719a61d7f`.
