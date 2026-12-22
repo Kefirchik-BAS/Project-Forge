@@ -359,3 +359,10 @@
 - Added C11 and C++20 ABI conformance tests covering x64 sizes, alignments, field offsets and permanent draft result values.
 - Windows CI run #390 passed CTest 5/5, including FrameAllocator, ABI layout and C11 header tests; schema/semantic validation, managed smoke and build-manifest SHA-256 checks also passed.
 - No ABI function bodies or managed bridge are implemented yet; the ABI remains a proposed draft.
+
+### M2 — Native ABI result mapping and version query
+- Added a constexpr mapping from all Core ErrorCode categories to the draft ForgeResult contract.
+- Appended FORGE_UNSUPPORTED = 16 to the result-code catalog.
+- Implemented process-independent Forge_GetApiVersion with caller-size validation and forward-compatible prefix writes.
+- Added C11 and C++ tests for version values, null/undersized outputs, preservation of trailing caller data and Core error mapping.
+- Windows CI run #411 passed CTest 6/6, schema/semantic validation, managed smoke and build-manifest SHA-256 verification.
