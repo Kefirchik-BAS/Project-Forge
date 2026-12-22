@@ -82,3 +82,6 @@ https://github.com/Kefirchik-BAS/Project-Forge
 
 
 **Platform contracts:** normalized project-relative paths and a root-scoped filesystem interface now exist in Platform.Contracts. Path traversal, Windows device paths and contract tests passed Windows CI run #523 (CTest 11/11). Production Host-side filesystem and handle-level symlink/reparse checks remain the next step.
+
+
+**Windows Host filesystem:** a root-scoped handle-relative adapter now implements bounded reads, atomic replacement, durable append, directory operations and bounded enumeration. Reparse-point and hard-link escape tests passed Windows CI run #554 (CTest 12/12). POSIX Host support remains future work.
