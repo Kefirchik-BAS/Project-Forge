@@ -240,9 +240,19 @@ The first M2 slice implements and tests:
 - Durable file-backed journal storage, checksums/framing, torn-tail handling and startup recovery execution are not yet implemented.
 
 
-### Commit durability ambiguity — implementation awaiting CI
+### Commit durability ambiguity — implementation and verification complete
 
 - A final commit marker append followed by a failed durability flush is not treated as an ordinary rollback case: the marker may already be durable.
 - The manager now leaves the applied state untouched, reports an indeterminate outcome, exposes `is_indeterminate()` and rejects further transactions until startup recovery resolves the journal.
 - Earlier append/flush failures continue to trigger reverse rollback. Journal append failures are required to be atomic and not expose partial records.
 - Added a regression test that injects failure specifically on the final commit flush and verifies there are no contradictory rollback records.
+
+
+**Windows CI — PASS (run #475, 22 December 2026)**
+
+- Source commit: `881107626a026e2867db25245cf9e931400d825c`.
+- CTest: 7/7 passed, including transaction commit/rollback, injected journal flush failure, rollback failure, command payload persistence, re-entrant rejection and indeterminate commit handling.
+- Native C++20/MSVC build, C11 ABI checks, Core and Platform tests passed.
+- Schema/semantic validation, managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-475.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51080985622/artifacts/17555738137), artifact ID `17555738137`, ZIP SHA-256 `bb6fc25a4d1126b6a704cbe5c8da5389c1d2070a7d7ebb3a78efb2b99a7e7611`.
+- Windows Server 2022 x64 only; local Windows 11 owner-machine build and non-Windows builds remain pending.
