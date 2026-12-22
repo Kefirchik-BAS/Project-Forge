@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
+cmake_policy(SET CMP0091 NEW)
 
 project(ProjectForge
     VERSION 0.1.0
@@ -17,6 +18,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(MSVC)
+    # Link the static MSVC runtime so the editor's native ABI DLL does not require
+    # separately installed VCRUNTIME140/MSVCP140 redistributables.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "MSVC runtime library" FORCE)
     add_compile_options(/W4 /WX)
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
 else()
