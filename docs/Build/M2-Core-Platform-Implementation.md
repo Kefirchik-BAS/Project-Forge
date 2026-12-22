@@ -1,6 +1,6 @@
 # M2 — Native Core and Platform Foundation
 
-**Status:** In progress; FrameAllocator, Native ABI result mapping, version query and thread-local diagnostics verified in Windows CI run #431  
+**Status:** In progress; FrameAllocator, fixed-step scheduler, Native ABI diagnostics and UUIDv7 verified in Windows CI run #446; command/transaction journal primitives implemented and awaiting CI verification  
 **Authorization:** Covered by owner authorization OD-010 (21 December 2026).  
 **Base:** M1 build/validation infrastructure, latest M1 Windows PR CI run #274.  
 **Scope:** Implement the first real native engine services without importing third-party runtime dependencies.
@@ -11,13 +11,13 @@ The first M2 slice implements and tests:
 
 - Platform.Contracts: an OS-independent monotonic clock interface.
 - Platform.Host: a system monotonic clock implementation.
-- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, aligned HeapAllocator, fixed-capacity ArenaAllocator, fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, bounded priority-aware Job System, and a fixed-step simulation scheduler.
+- Core: typed errors/results, UUID parsing/formatting and UUIDv7 generation, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, aligned HeapAllocator, fixed-capacity ArenaAllocator, fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, bounded priority-aware Job System, fixed-step simulation scheduler, and journaled command transactions with reverse rollback.
 - Native unit tests registered through CTest, without an external test framework.
 
 ## 2. Explicit exclusions from this slice
 
 - No renderer, physics, audio, ECS, scene runtime, gameplay or Editor functionality.
-- Transaction journal and engine-session C ABI implementation remain subsequent M2 increments. The provisional C-compatible header, Core-to-ForgeResult mapping, Forge_GetApiVersion, thread-local Forge_GetLastError and Forge_GetDiagnosticId are implemented and tested; engine-session ABI functions and the managed P/Invoke bridge remain future work.
+- The first command/transaction primitives are now implemented; durable file-backed journal storage, checksum/framing, torn-tail handling, startup recovery execution and command factory registration remain future increments. The provisional C-compatible header, Core-to-ForgeResult mapping, Forge_GetApiVersion, thread-local Forge_GetLastError and Forge_GetDiagnosticId are implemented and tested; engine-session ABI functions and the managed P/Invoke bridge remain future work.
 - No external library is admitted by this slice.
 - The system clock is the only Platform.Host service implemented initially; filesystem/window/process execution remain future slices with their own security contracts.
 
@@ -48,9 +48,9 @@ The first M2 slice implements and tests:
 
 - Extend JobSystem with task groups, fairness policies and optional work-stealing only after profiling baselines.
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
-- Add command/transaction primitives with journal/recovery tests.
+- Extend the transaction journal with durable Platform.Host storage, record framing/checksums, torn-tail recovery and a startup recovery plan.
 - Extend allocator diagnostics with allocation-site metadata only after measuring the cost.
-- Add Platform filesystem/path services with root scoping and symlink/reparse-point policy.
+- Add Platform filesystem/path services with root scoping and symlink/reparse-point policy, then bind the journal storage adapter to that sandboxed filesystem.
 - Implement the remaining Native C ABI functions and managed interop only after their internal Core contracts and handle/session lifetime rules are tested.
 
 ## 6. Verification record
@@ -228,3 +228,13 @@ The first M2 slice implements and tests:
 
 - `FixedStepScheduler` is included in the Core unit suite. Run #431 passed its partial-tick, hitch-clamp, bounded catch-up, dropped-time, pause/single-step, time-scale and invalid-input cases.
 - CTest remained 6/6; the scheduler is a deterministic accumulator driven by caller-supplied monotonic frame deltas, not a platform clock implementation.
+
+
+### Command and transaction primitives — implementation pending CI
+
+- Added `ICommand` with stable type/schema identity, validation, versioned payload serialization, prepare, rollback-data serialization, execute and rollback contracts.
+- Added `ITransactionJournal` append/flush/read interface and bounded journal records with transaction/command UUIDs, per-transaction sequence, state, diagnostic ID, typed error, command payload and opaque rollback data.
+- Added a serialized `TransactionManager` with command-count and 1 MiB per-payload limits. It validates the full batch before mutation, flushes each journal transition, rejects concurrent/re-entrant execution and rolls every prepared command back in reverse order.
+- A failed flush consumes the appended record's sequence number to prevent sequence reuse. Rollback failures are explicitly recorded and returned as incomplete transactions.
+- Added isolated unit coverage for commit, reverse rollback, journal flush failure, rollback failure, command/rollback payload persistence, validation limits and re-entrant rejection.
+- Durable file-backed journal storage, checksums/framing, torn-tail handling and startup recovery execution are not yet implemented.
