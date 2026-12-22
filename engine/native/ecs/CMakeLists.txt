@@ -2,6 +2,7 @@ add_library(forge_ecs STATIC
     src/world.cpp
     src/component_registry.cpp
     src/component_chunk.cpp
+    src/archetype.cpp
 )
 
 target_include_directories(forge_ecs
