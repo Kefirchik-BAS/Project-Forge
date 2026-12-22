@@ -79,6 +79,7 @@ typedef uint64_t ForgeBufferToken;
 #define FORGE_RESOURCE_EXHAUSTED    ((ForgeResult)13)
 #define FORGE_CONFLICT              ((ForgeResult)14)
 #define FORGE_INTERNAL_ERROR        ((ForgeResult)15)
+#define FORGE_UNSUPPORTED           ((ForgeResult)16)
 ```
 
 Numeric values are permanent and never reused. Additional codes are appended; meanings are never changed. Human-readable messages are diagnostic text, not machine contracts.
