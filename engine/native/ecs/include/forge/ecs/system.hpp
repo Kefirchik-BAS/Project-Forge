@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace forge::ecs {
@@ -39,6 +40,8 @@ struct ComponentAccess {
 /// A copyable cooperative cancellation view shared by a system and its host.
 class CancellationToken final {
 public:
+    CancellationToken() noexcept = default;
+
     /// Reports whether the associated cancellation source has been signaled.
     [[nodiscard]] bool is_cancelled() const noexcept {
         return state_ != nullptr && state_->load(std::memory_order_acquire);
