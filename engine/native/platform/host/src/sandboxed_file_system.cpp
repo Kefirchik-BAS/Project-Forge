@@ -562,8 +562,6 @@ struct SandboxedFileSystem::Impl {
         return PlatformResult<OpenedDirectory>::success(
             OpenedDirectory{std::move(directory).value(), std::move(ancestors)});
     }
-#endif // _WIN32
-
 #else
     struct ParentAndName {
         ScopedFd parent;
