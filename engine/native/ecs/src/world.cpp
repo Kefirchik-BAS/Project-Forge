@@ -33,6 +33,7 @@ forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_
 
     std::uint32_t index = 0;
     bool reused_slot = false;
+    bool new_slot_created = false;
     try {
         const std::string uuid_key = entity_uuid.to_string();
         if (uuid_to_index_.contains(uuid_key)) {
@@ -53,6 +54,7 @@ forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_
             }
             index = static_cast<std::uint32_t>(slots_.size());
             slots_.emplace_back();
+            new_slot_created = true;
         }
 
         Slot& slot = slots_[index];
@@ -80,7 +82,7 @@ forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_
                 slot.uuid_key.clear();
             }
             free_indices_.push_back(index);
-        } else if (slots_.size() == static_cast<std::size_t>(index) + 1U) {
+        } else if (new_slot_created) {
             slots_.pop_back();
         }
         return forge::core::Result<Entity>::failure(
