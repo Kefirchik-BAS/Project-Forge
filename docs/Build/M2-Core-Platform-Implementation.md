@@ -276,7 +276,7 @@ The first M2 slice implements and tests:
 - Artifact [project-forge-m1-build-489.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51082034039/artifacts/17557111682), artifact ID `17557111682`, ZIP SHA-256 `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
 
 
-### Side-effect-free transaction recovery planner — implementation awaiting CI
+### Side-effect-free transaction recovery planner — implementation and verification complete
 
 - Added recovery-plan models for commands and transactions, retaining command payloads, rollback data, applied state and rollback outcome.
 - Added journal-state analysis with per-transaction sequence continuity, command identity/schema matching, legal phase ordering and terminal-state validation.
@@ -286,8 +286,17 @@ The first M2 slice implements and tests:
 - The planner is side-effect-free. File-backed storage, command factories, backup resolution and startup recovery execution remain future work.
 
 
-### Recovery planner edge-case hardening — awaiting CI
+### Recovery planner edge-case hardening — verified in Windows CI #507
 
 - A command can be prepared in memory even when its prepare journal record is absent (for example, atomic append failure or rollback-data serialization failure).
 - The planner now preserves an orphan rollback record as an incomplete command identity and forces RequiresInspection instead of rejecting the whole journal or attempting unsafe automatic replay.
 - Added a regression test for missing durable prepare data.
+
+
+**Windows CI — PASS (run #507, 22 December 2026)**
+
+- Source commit: `1be38049da4141c159e4819c41ca4ff239151652`.
+- CTest: 9/9 passed, including committed/interrupted/rolled-back/failed recovery histories, sequence validation and orphan rollback records without durable prepare data.
+- Native C++20/MSVC build, Core/Platform, C11 ABI checks, journal codec and transaction tests passed.
+- Schema/semantic validation, managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-507.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51084353565/artifacts/17557297560), artifact ID `17557297560`, ZIP SHA-256 `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
