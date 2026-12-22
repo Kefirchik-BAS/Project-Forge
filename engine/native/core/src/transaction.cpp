@@ -36,12 +36,13 @@ Result<void> TransactionManager::persist(JournalEntry entry, std::uint64_t& sequ
         return Result<void>::failure(appended.error());
     }
 
+    // The append order is authoritative even when the durability flush fails.
+    // Never reuse a sequence number for a record that may already be visible to recovery.
+    ++sequence;
     const auto flushed = journal_.flush();
     if (!flushed) {
         return Result<void>::failure(flushed.error());
     }
-
-    ++sequence;
     return Result<void>::success();
 }
 
@@ -159,7 +160,12 @@ Result<Uuid> TransactionManager::execute(std::vector<ICommand*> commands) {
             return Result<Uuid>::failure(
                 transaction_error(ErrorCode::InvalidArgument, "Command type or schema version is invalid."));
         }
-        const auto validation = command->validate();
+        Result<void> validation = Result<void>::success();
+        try {
+            validation = command->validate();
+        } catch (...) {
+            validation = Result<void>::failure(command_exception("validation"));
+        }
         if (!validation) {
             return Result<Uuid>::failure(validation.error());
         }
