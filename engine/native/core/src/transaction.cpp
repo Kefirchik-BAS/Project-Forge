@@ -31,7 +31,13 @@ TransactionManager::TransactionManager(
 
 Result<void> TransactionManager::persist(JournalEntry entry, std::uint64_t& sequence) {
     entry.sequence = sequence;
-    const auto appended = journal_.append(entry);
+    Result<void> appended = Result<void>::success();
+    try {
+        appended = journal_.append(entry);
+    } catch (...) {
+        return Result<void>::failure(Error{
+            ErrorCode::IoError, "core.transaction.journal", "Journal append threw an exception."});
+    }
     if (!appended) {
         return Result<void>::failure(appended.error());
     }
@@ -39,7 +45,13 @@ Result<void> TransactionManager::persist(JournalEntry entry, std::uint64_t& sequ
     // The append order is authoritative even when the durability flush fails.
     // Never reuse a sequence number for a record that may already be visible to recovery.
     ++sequence;
-    const auto flushed = journal_.flush();
+    Result<void> flushed = Result<void>::success();
+    try {
+        flushed = journal_.flush();
+    } catch (...) {
+        return Result<void>::failure(Error{
+            ErrorCode::IoError, "core.transaction.journal", "Journal flush threw an exception."});
+    }
     if (!flushed) {
         return Result<void>::failure(flushed.error());
     }
