@@ -492,8 +492,20 @@ forge::core::Result<void> World::commit_commands() {
                 {forge::core::ErrorCode::OutOfMemory, "ecs.world",
                  "Preparing a queued component command exhausted memory."});
         }
-        const auto applied = staged->set_components(
-            command.entity, command.target_descriptors, inputs);
+        forge::core::Result<void> applied = [&]() {
+            try {
+                return staged->set_components(
+                    command.entity, command.target_descriptors, inputs);
+            } catch (const std::bad_alloc&) {
+                return forge::core::Result<void>::failure(
+                    {forge::core::ErrorCode::OutOfMemory, "ecs.world",
+                     "Copying a queued target signature exhausted memory."});
+            } catch (...) {
+                return forge::core::Result<void>::failure(
+                    {forge::core::ErrorCode::InternalError, "ecs.world",
+                     "Applying a queued structural command raised an unexpected exception."});
+            }
+        }();
         if (!applied) return applied;
     }
 
