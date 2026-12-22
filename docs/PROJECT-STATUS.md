@@ -41,3 +41,12 @@
 - The viewport now renders imported images instead of placeholder rectangles and preserves image aspect ratio while applying the object's 2D scale and rotation.
 - Added safe relative asset-path validation, file-size and decoded-dimension limits, missing-image placeholders and a bounded per-window bitmap cache.
 - Next: connect the viewport to the engine resource system and add asset-browser thumbnails/drag-and-drop.
+
+### 2026-12-23 — Native ECS runtime preview bridge
+
+- Implemented native ABI World creation/destruction, bounded fixed-step updates, pause/resume/step and entity create/destroy/UUID lookup.
+- ABI World handles and entity handles are scoped and stale/cross-World entity handles are rejected.
+- The managed interop smoke probe now exercises Engine → World → Entity UUID round-trip → fixed-step update → pause/step/resume → destruction.
+- The editor Run Preview action now starts EngineHost, creates an ECS World, mirrors the scene's stable entity UUIDs, and drives fixed-step updates from an Avalonia timer. Pause/resume and Stop are wired to native lifecycle calls.
+- Runtime preview intentionally reports that rendering and Transform/Sprite component transfer are not connected yet; the editor viewport remains the visible scene view.
+- The editor project copies the native ABI library into build/publish output when available; the source launch script builds only the native ABI target when missing.

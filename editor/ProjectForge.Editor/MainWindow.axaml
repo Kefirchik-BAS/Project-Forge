@@ -50,8 +50,9 @@
         <Button Content="Save" Click="OnSaveProjectClick" />
         <Button Content="Import Sprite" Click="OnImportSpriteClick" />
         <Border Width="1" Background="#425263" Margin="6,2" />
-        <Button Content="Run preview" Click="OnRunClick" />
-        <Button Content="Stop" Click="OnStopClick" />
+        <Button x:Name="RunPreviewButton" Content="Run preview" IsEnabled="False" Click="OnRunClick" />
+        <Button x:Name="PauseRuntimeButton" Content="Pause" IsEnabled="False" Click="OnPauseRuntimeClick" />
+        <Button x:Name="StopRuntimeButton" Content="Stop" IsEnabled="False" Click="OnStopClick" />
         <TextBlock Text="PROJECT FORGE  •  EDITOR PREVIEW" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#8295A9" />
       </StackPanel>
     </Border>

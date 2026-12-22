@@ -2,6 +2,18 @@ $ErrorActionPreference = "Stop"
 
 # Resolve the repository root so the script can be launched from any working directory.
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
+$nativeManifest = Join-Path $repositoryRoot "out\build\windows-msvc\forge_abi_shared_path.txt"
+if (-not (Test-Path $nativeManifest)) {
+    Write-Host "Building the native Forge ABI library (no test suite run)..."
+    & cmake --preset windows-msvc
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & cmake --build --preset windows-msvc --config Release --target forge_abi_shared
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+if (-not (Test-Path $nativeManifest)) {
+    throw "Native Forge ABI library was not produced. Install CMake and the Visual Studio C++ build tools."
+}
+
 $editorProject = Join-Path $repositoryRoot "editor\ProjectForge.Editor\ProjectForge.Editor.csproj"
 
 # Stop early with an actionable message when the .NET SDK is unavailable.

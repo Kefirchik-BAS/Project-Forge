@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace ProjectForge.Editor;
+
+/// <summary>
+/// Owns one native EngineHost session and the ECS World used by the editor runtime preview.
+/// </summary>
+internal sealed class EngineRuntimeService : IDisposable
+{
+    private ulong _engine;
+    private ulong _world;
+    private bool _disposed;
+
+    /// <summary>
+    /// Installs the native library resolver before the first ABI call.
+    /// </summary>
+    static EngineRuntimeService()
+    {
+        NativeLibrary.SetDllImportResolver(typeof(ForgeNative).Assembly, ResolveNativeLibrary);
+    }
+
+    /// <summary>
+    /// Starts the native EngineHost, creates a 2D World and mirrors the supplied scene entity UUIDs.
+    /// </summary>
+    public EngineRuntimeService(string projectDirectory, IEnumerable<Guid> entityIds)
+    {
+        try
+        {
+            var root = Path.GetFullPath(projectDirectory);
+            if (!Directory.Exists(root))
+            {
+                throw new DirectoryNotFoundException($"Project directory does not exist: {root}");
+            }
+
+            var rootBytes = Encoding.UTF8.GetBytes(root);
+            var rootPointer = Marshal.AllocHGlobal(rootBytes.Length);
+            try
+            {
+                Marshal.Copy(rootBytes, 0, rootPointer, rootBytes.Length);
+                var hostConfig = new ForgeHostConfig
+                {
+                    StructSize = (uint)Marshal.SizeOf<ForgeHostConfig>(),
+                    Flags = 0,
+                    ProjectRootUtf8 = rootPointer,
+                    ProjectRootLength = (uint)rootBytes.Length,
+                    DiagnosticsPathUtf8 = IntPtr.Zero,
+                    DiagnosticsPathLength = 0
+                };
+
+                var initializeResult = ForgeNative.Initialize(ref hostConfig, out _engine);
+                ThrowIfFailed(initializeResult, "Forge_Initialize");
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(rootPointer);
+            }
+
+            var worldConfig = new ForgeWorldConfig
+            {
+                StructSize = (uint)Marshal.SizeOf<ForgeWorldConfig>(),
+                WorldKind = 1,
+                FixedDeltaSeconds = 1.0 / 60.0,
+                MaxSubsteps = 5,
+                TimeScale = 1.0,
+                Flags = 0
+            };
+            ThrowIfFailed(ForgeNative.CreateWorld(_engine, ref worldConfig, out _world), "Forge_CreateWorld");
+
+            foreach (var entityId in entityIds.Distinct())
+            {
+                var uuidBytes = Convert.FromHexString(entityId.ToString("N"));
+                var uuidPointer = Marshal.AllocHGlobal(16);
+                try
+                {
+                    Marshal.Copy(uuidBytes, 0, uuidPointer, 16);
+                    ThrowIfFailed(
+                        ForgeNative.CreateEntity(_engine, _world, uuidPointer, out _),
+                        $"Forge_CreateEntity({entityId})");
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(uuidPointer);
+                }
+            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Advances the native World by one measured frame delta and returns fixed-step statistics.
+    /// </summary>
+    public ForgeUpdateResult Update(double frameDeltaSeconds)
+    {
+        ThrowIfDisposed();
+        var result = new ForgeUpdateResult
+        {
+            StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
+        };
+        ThrowIfFailed(
+            ForgeNative.UpdateWorld(_engine, _world, frameDeltaSeconds, ref result),
+            "Forge_UpdateWorld");
+        return result;
+    }
+
+    /// <summary>
+    /// Pauses or resumes the native World without discarding its current state.
+    /// </summary>
+    public void SetPaused(bool paused)
+    {
+        ThrowIfDisposed();
+        ThrowIfFailed(
+            ForgeNative.SetWorldPaused(_engine, _world, paused ? (byte)1 : (byte)0),
+            "Forge_SetWorldPaused");
+    }
+
+    /// <summary>
+    /// Executes one fixed simulation step while the World is paused.
+    /// </summary>
+    public void Step()
+    {
+        ThrowIfDisposed();
+        ThrowIfFailed(ForgeNative.StepWorld(_engine, _world), "Forge_StepWorld");
+    }
+
+    /// <summary>
+    /// Destroys the native World and shuts down the EngineHost session exactly once.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_world != 0 && _engine != 0)
+        {
+            _ = ForgeNative.DestroyWorld(_engine, _world);
+            _world = 0;
+        }
+
+        if (_engine != 0)
+        {
+            _ = ForgeNative.Shutdown(_engine);
+            _engine = 0;
+        }
+    }
+
+    /// <summary>
+    /// Rejects calls after disposal before entering the native ABI.
+    /// </summary>
+    private void ThrowIfDisposed()
+    {
+        if (_disposed || _engine == 0 || _world == 0)
+        {
+            throw new ObjectDisposedException(nameof(EngineRuntimeService));
+        }
+    }
+
+    /// <summary>
+    /// Converts a non-success ABI result into an exception containing the native thread-local diagnostic.
+    /// </summary>
+    private static void ThrowIfFailed(uint result, string operation)
+    {
+        if (result != 0)
+        {
+            throw new InvalidOperationException($"{operation} failed ({result}): {ReadLastError()}");
+        }
+    }
+
+    /// <summary>
+    /// Copies the calling thread's last ABI error into a managed string.
+    /// </summary>
+    private static string ReadLastError()
+    {
+        var query = ForgeNative.GetLastError(IntPtr.Zero, 0, out var requiredBytes);
+        if (query != 6 || requiredBytes == 0 || requiredBytes > 64 * 1024)
+        {
+            return "No bounded native error text is available.";
+        }
+
+        var buffer = Marshal.AllocHGlobal(checked((int)requiredBytes));
+        try
+        {
+            var result = ForgeNative.GetLastError(buffer, requiredBytes, out _);
+            return result == 0
+                ? Marshal.PtrToStringUTF8(buffer) ?? "Native error text is empty."
+                : "Native error text could not be copied.";
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    /// <summary>
+    /// Resolves forge_abi from the published app directory, an explicit environment path or a local native build manifest.
+    /// </summary>
+    private static IntPtr ResolveNativeLibrary(
+        string libraryName,
+        Assembly assembly,
+        DllImportSearchPath? searchPath)
+    {
+        if (!string.Equals(libraryName, "forge_abi", StringComparison.Ordinal))
+        {
+            return IntPtr.Zero;
+        }
+
+        var explicitPath = Environment.GetEnvironmentVariable("FORGE_ABI_LIBRARY_PATH");
+        if (!string.IsNullOrWhiteSpace(explicitPath) && File.Exists(explicitPath))
+        {
+            return NativeLibrary.Load(explicitPath);
+        }
+
+        var libraryFileName = OperatingSystem.IsWindows()
+            ? "forge_abi.dll"
+            : OperatingSystem.IsMacOS() ? "libforge_abi.dylib" : "libforge_abi.so";
+        var packagedPath = Path.Combine(AppContext.BaseDirectory, libraryFileName);
+        if (File.Exists(packagedPath))
+        {
+            return NativeLibrary.Load(packagedPath);
+        }
+
+        var repositoryRoot = FindRepositoryRoot();
+        if (repositoryRoot is not null)
+        {
+            var manifests = new[]
+            {
+                Path.Combine(repositoryRoot, "out", "build", "windows-msvc", "forge_abi_shared_path.txt"),
+                Path.Combine(repositoryRoot, "out", "build", "linux-gcc", "forge_abi_shared_path.txt")
+            };
+            foreach (var manifest in manifests)
+            {
+                if (!File.Exists(manifest))
+                {
+                    continue;
+                }
+
+                var nativePath = File.ReadAllText(manifest).Trim();
+                if (File.Exists(nativePath))
+                {
+                    return NativeLibrary.Load(nativePath);
+                }
+            }
+        }
+
+        throw new DllNotFoundException(
+            $"Could not locate {libraryFileName}. Download the self-contained editor package or build forge_abi_shared with scripts/run-editor.ps1.");
+    }
+
+    /// <summary>
+    /// Walks upward from the app base directory to locate a Project Forge source checkout.
+    /// </summary>
+    private static string? FindRepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "CMakeLists.txt")) &&
+                Directory.Exists(Path.Combine(directory.FullName, "engine", "native", "abi")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        return null;
+    }
+}
+
+/// <summary>
+/// Mirrors the fixed-width public ABI version structure.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeApiVersion
+{
+    internal uint StructSize;
+    internal uint AbiMajor;
+    internal uint AbiMinor;
+    internal uint EngineMajor;
+    internal uint EngineMinor;
+    internal uint EnginePatch;
+}
+
+/// <summary>
+/// Mirrors the borrowed UTF-8 EngineHost configuration structure.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeHostConfig
+{
+    internal uint StructSize;
+    internal uint Flags;
+    internal IntPtr ProjectRootUtf8;
+    internal uint ProjectRootLength;
+    internal IntPtr DiagnosticsPathUtf8;
+    internal uint DiagnosticsPathLength;
+}
+
+/// <summary>
+/// Mirrors the fixed-width native World creation configuration.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeWorldConfig
+{
+    internal uint StructSize;
+    internal uint WorldKind;
+    internal double FixedDeltaSeconds;
+    internal uint MaxSubsteps;
+    internal double TimeScale;
+    internal uint Flags;
+}
+
+/// <summary>
+/// Mirrors the fixed-width result returned by one native World update.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeUpdateResult
+{
+    internal uint StructSize;
+    internal uint StepsExecuted;
+    internal byte BacklogClamped;
+    internal byte Reserved0;
+    internal byte Reserved1;
+    internal byte Reserved2;
+    internal double InterpolationAlpha;
+}
+
+/// <summary>
+/// Declares source-generated Cdecl imports for the native Forge ABI.
+/// </summary>
+internal static partial class ForgeNative
+{
+    /// <summary>Initializes an EngineHost session.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_Initialize")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint Initialize(ref ForgeHostConfig config, out ulong engine);
+
+    /// <summary>Shuts down an EngineHost session.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_Shutdown")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint Shutdown(ulong engine);
+
+    /// <summary>Creates a fixed-step ECS World.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_CreateWorld")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint CreateWorld(ulong engine, ref ForgeWorldConfig config, out ulong world);
+
+    /// <summary>Destroys an ECS World.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_DestroyWorld")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint DestroyWorld(ulong engine, ulong world);
+
+    /// <summary>Advances a World using its bounded fixed-step runner.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_UpdateWorld")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint UpdateWorld(ulong engine, ulong world, double frameDeltaSeconds, ref ForgeUpdateResult result);
+
+    /// <summary>Pauses or resumes a World.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_SetWorldPaused")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint SetWorldPaused(ulong engine, ulong world, byte paused);
+
+    /// <summary>Executes one fixed step while the World is paused.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_StepWorld")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint StepWorld(ulong engine, ulong world);
+
+    /// <summary>Creates an ECS entity with a supplied UUID.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_CreateEntity")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint CreateEntity(ulong engine, ulong world, IntPtr entityUuidOrNull, out ulong entity);
+
+    /// <summary>Destroys one ECS entity.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_DestroyEntity")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint DestroyEntity(ulong engine, ulong world, ulong entity);
+
+    /// <summary>Copies an entity's stable UUID.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetEntityUuid")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetEntityUuid(ulong engine, ulong world, ulong entity, IntPtr outEntityUuid);
+
+    /// <summary>Queries the native thread's last error text.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetLastError")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetLastError(IntPtr buffer, ulong capacity, out ulong requiredBytes);
+}

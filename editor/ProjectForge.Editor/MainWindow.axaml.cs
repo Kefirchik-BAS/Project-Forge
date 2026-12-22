@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -11,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 
 namespace ProjectForge.Editor;
 
@@ -28,6 +30,14 @@ public partial class MainWindow : Window
     private ForgeTransform2D _dragStartTransform = ForgeTransform2D.Default;
     private readonly Dictionary<string, Bitmap> _spriteBitmaps = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _invalidSpriteAssets = new(StringComparer.OrdinalIgnoreCase);
+    private EngineRuntimeService? _runtimeService;
+    private DispatcherTimer? _runtimeTimer;
+    private readonly Stopwatch _runtimeClock = new();
+    private double _lastRuntimeTimestamp;
+    private double _lastRuntimeStatusTimestamp;
+    private long _runtimeFrameCount;
+    private long _runtimeFixedStepCount;
+    private bool _runtimePaused;
 
     /// <summary>
     /// Initializes the editor window and its initial project-less state.
@@ -139,6 +149,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnCloseProjectClick(object? sender, RoutedEventArgs e)
     {
+        StopRuntime();
         SceneCanvas.Children.Clear();
         ClearSpriteCache();
         _currentProject = null;
@@ -160,30 +171,168 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnExitClick(object? sender, RoutedEventArgs e)
     {
+        StopRuntime();
         Close();
     }
 
     /// <summary>
-    /// Reports that runtime preview is not yet connected instead of pretending to launch a game.
+    /// Creates an EngineHost session, mirrors scene entity identities into an ECS World and starts the fixed-step loop.
     /// </summary>
     private void OnRunClick(object? sender, RoutedEventArgs e)
     {
-        if (_currentProject is null)
+        if (_currentProject is null || _currentScene is null)
         {
             SetStatus("Open a project before starting preview.");
             return;
         }
+        if (_runtimeService is not null)
+        {
+            SetStatus("The runtime is already active.");
+            return;
+        }
 
-        SetStatus("Runtime preview is not connected yet.");
-        Log("Preview requested. Engine runtime integration is the next milestone.");
+        try
+        {
+            var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath)
+                ?? throw new InvalidDataException("The project directory could not be resolved.");
+            _runtimeService = new EngineRuntimeService(
+                projectDirectory,
+                _currentScene.Entities.Select(entity => entity.Id));
+
+            _runtimeClock.Restart();
+            _lastRuntimeTimestamp = 0;
+            _lastRuntimeStatusTimestamp = 0;
+            _runtimeFrameCount = 0;
+            _runtimeFixedStepCount = 0;
+            _runtimePaused = false;
+            _runtimeTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(16)
+            };
+            _runtimeTimer.Tick += OnRuntimeTick;
+            _runtimeTimer.Start();
+
+            RunPreviewButton.IsEnabled = false;
+            PauseRuntimeButton.IsEnabled = true;
+            PauseRuntimeButton.Content = "Pause";
+            StopRuntimeButton.IsEnabled = true;
+            SetStatus($"ECS simulation running with {_currentScene.Entities.Length} scene object(s). Rendering is not connected yet.");
+            Log($"Started native ECS runtime for project: {_currentProject.Name}");
+        }
+        catch (Exception exception)
+        {
+            StopRuntime();
+            ReportError("Could not start runtime preview", exception);
+        }
     }
 
     /// <summary>
-    /// Reports that there is no active runtime session to stop yet.
+    /// Pauses or resumes the active native ECS simulation.
+    /// </summary>
+    private void OnPauseRuntimeClick(object? sender, RoutedEventArgs e)
+    {
+        if (_runtimeService is null || _runtimeTimer is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!_runtimePaused)
+            {
+                _runtimeService.SetPaused(true);
+                _runtimeTimer.Stop();
+                _runtimePaused = true;
+                PauseRuntimeButton.Content = "Resume";
+                SetStatus("Runtime paused.");
+                Log("Paused native ECS runtime.");
+            }
+            else
+            {
+                _runtimeService.SetPaused(false);
+                _lastRuntimeTimestamp = _runtimeClock.Elapsed.TotalSeconds;
+                _runtimeTimer.Start();
+                _runtimePaused = false;
+                PauseRuntimeButton.Content = "Pause";
+                SetStatus("Runtime resumed.");
+                Log("Resumed native ECS runtime.");
+            }
+        }
+        catch (Exception exception)
+        {
+            StopRuntime();
+            ReportError("Could not change runtime pause state", exception);
+        }
+    }
+
+    /// <summary>
+    /// Stops and disposes the active native runtime session.
     /// </summary>
     private void OnStopClick(object? sender, RoutedEventArgs e)
     {
-        SetStatus("No runtime session is active.");
+        if (_runtimeService is null)
+        {
+            SetStatus("No runtime session is active.");
+            return;
+        }
+
+        StopRuntime();
+        SetStatus("Runtime stopped.");
+        Log("Stopped native ECS runtime.");
+    }
+
+    /// <summary>
+    /// Advances the native World from the UI timer and refreshes bounded runtime statistics.
+    /// </summary>
+    private void OnRuntimeTick(object? sender, EventArgs e)
+    {
+        if (_runtimeService is null || _runtimePaused)
+        {
+            return;
+        }
+
+        var elapsed = _runtimeClock.Elapsed.TotalSeconds;
+        var frameDelta = Math.Max(0, elapsed - _lastRuntimeTimestamp);
+        _lastRuntimeTimestamp = elapsed;
+
+        try
+        {
+            var update = _runtimeService.Update(frameDelta);
+            _runtimeFrameCount++;
+            _runtimeFixedStepCount += update.StepsExecuted;
+            if (elapsed - _lastRuntimeStatusTimestamp >= 1.0)
+            {
+                SetStatus($"ECS runtime active — frames: {_runtimeFrameCount}, fixed steps: {_runtimeFixedStepCount}");
+                _lastRuntimeStatusTimestamp = elapsed;
+            }
+        }
+        catch (Exception exception)
+        {
+            StopRuntime();
+            ReportError("Native runtime update failed", exception);
+        }
+    }
+
+    /// <summary>
+    /// Stops the timer, disposes native resources and restores project-dependent toolbar state.
+    /// </summary>
+    private void StopRuntime()
+    {
+        if (_runtimeTimer is not null)
+        {
+            _runtimeTimer.Stop();
+            _runtimeTimer.Tick -= OnRuntimeTick;
+            _runtimeTimer = null;
+        }
+
+        _runtimeService?.Dispose();
+        _runtimeService = null;
+        _runtimeClock.Reset();
+        _runtimePaused = false;
+        PauseRuntimeButton.Content = "Pause";
+        PauseRuntimeButton.IsEnabled = false;
+        StopRuntimeButton.IsEnabled = false;
+        RunPreviewButton.IsEnabled = _currentProject is not null;
     }
 
     /// <summary>
@@ -572,6 +721,7 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task ShowProjectAsync(ForgeProjectManifest project)
     {
+        StopRuntime();
         SceneCanvas.Children.Clear();
         ClearSpriteCache();
         var scene = await _projectService.LoadMainSceneAsync(project);
@@ -585,6 +735,7 @@ public partial class MainWindow : Window
         SceneTitleText.Text = $"Scene: {scene.Name}";
         ProjectFilesList.ItemsSource = BuildProjectFileList(project);
         ProjectNameInput.Text = project.Name;
+        RunPreviewButton.IsEnabled = true;
         RefreshHierarchy();
         SetStatus($"Project open: {project.Name}");
     }
@@ -769,6 +920,7 @@ public partial class MainWindow : Window
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
+        StopRuntime();
         SceneCanvas.Children.Clear();
         ClearSpriteCache();
         base.OnClosed(e);
