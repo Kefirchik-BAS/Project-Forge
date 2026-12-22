@@ -590,8 +590,14 @@ PlatformResult<std::vector<std::uint8_t>> SandboxedFileSystem::read_file(
 
 PlatformResult<void> SandboxedFileSystem::write_file_atomic(
     const ProjectPath& path,
-    const std::span<const std::uint8_t> bytes) {
+    const std::span<const std::uint8_t> bytes,
+    const std::uint64_t max_file_bytes) {
 #ifdef _WIN32
+    if (static_cast<std::uint64_t>(bytes.size()) > max_file_bytes) {
+        return PlatformResult<void>::failure(
+            make_error(PlatformErrorCode::ResourceExhausted, ERROR_FILE_TOO_LARGE,
+                       "Atomic replacement would exceed the configured file size limit."));
+    }
     auto parent = implementation_->open_parent(path);
     if (!parent) {
         return PlatformResult<void>::failure(parent.error());
@@ -675,6 +681,7 @@ PlatformResult<void> SandboxedFileSystem::write_file_atomic(
 #else
     (void)path;
     (void)bytes;
+    (void)max_file_bytes;
     return PlatformResult<void>::failure(
         make_error(PlatformErrorCode::UnsupportedCapability, 0, "Filesystem host is not available on this platform."));
 #endif
