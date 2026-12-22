@@ -175,6 +175,7 @@ Result<std::vector<RecoveryTransaction>> build_recovery_plan(
                     invalid_history("TransactionRollingBack is duplicated or carries command data."));
             }
             working.rolling_back = true;
+            working.result.rollback_started = true;
             break;
 
         case JournalEvent::CommandRolledBack:
@@ -187,6 +188,7 @@ Result<std::vector<RecoveryTransaction>> build_recovery_plan(
             if (!working.rolling_back) {
                 // A failed append/flush of TransactionRollingBack can leave valid rollback records without its marker.
                 working.rolling_back = true;
+                working.result.rollback_started = true;
                 working.requires_inspection = true;
             }
             RecoveryCommand* command = find_command();
