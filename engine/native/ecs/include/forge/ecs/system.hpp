@@ -3,9 +3,11 @@
 #include <forge/core/result.hpp>
 #include <forge/ecs/world.hpp>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -34,6 +36,61 @@ struct ComponentAccess {
     ComponentAccessMode mode{ComponentAccessMode::Read};
 };
 
+/// A copyable cooperative cancellation view shared by a system and its host.
+class CancellationToken final {
+public:
+    /// Reports whether the associated cancellation source has been signaled.
+    [[nodiscard]] bool is_cancelled() const noexcept {
+        return state_ != nullptr && state_->load(std::memory_order_acquire);
+    }
+
+private:
+    friend class CancellationSource;
+
+    /// Shares one atomic cancellation flag with the owning source.
+    explicit CancellationToken(std::shared_ptr<const std::atomic_bool> state) noexcept
+        : state_(std::move(state)) {}
+
+    std::shared_ptr<const std::atomic_bool> state_;
+};
+
+/// Owns a thread-safe cancellation flag that can be reset and reused by a system host.
+class CancellationSource final {
+public:
+    CancellationSource()
+        : state_(std::make_shared<std::atomic_bool>(false)) {}
+
+    /// Returns a token that observes this source until all shared owners are released.
+    [[nodiscard]] CancellationToken token() const noexcept {
+        return CancellationToken(state_);
+    }
+
+    /// Signals cancellation to all tokens currently observing this source.
+    void cancel() noexcept {
+        state_->store(true, std::memory_order_release);
+    }
+
+    /// Clears the cancellation flag before a later system invocation.
+    void reset() noexcept {
+        state_->store(false, std::memory_order_release);
+    }
+
+private:
+    std::shared_ptr<std::atomic_bool> state_;
+};
+
+/// Aggregated bounded counters and timing for scheduler activity.
+struct SystemSchedulerDiagnostics {
+    std::uint64_t phases_executed{0};
+    std::uint64_t callbacks_executed{0};
+    std::uint64_t callbacks_failed{0};
+    std::uint64_t callbacks_cancelled{0};
+    std::uint64_t systems_quarantined{0};
+    std::uint64_t commands_committed{0};
+    double last_phase_duration_ms{0.0};
+    double total_phase_duration_ms{0.0};
+};
+
 /// Provides callback-scoped access to one World without exposing its storage layout.
 class SystemContext final {
 public:
@@ -53,6 +110,9 @@ public:
 
     /// Returns the fixed-step ordinal for FixedUpdate/PhysicsSync, or zero for variable-step phases.
     [[nodiscard]] std::uint64_t fixed_step_index() const noexcept;
+
+    /// Reports whether the host has requested cooperative cancellation for this system.
+    [[nodiscard]] bool is_cancelled() const noexcept;
 
     /// Returns a bounded entity snapshot after checking declared read access to every query term.
     [[nodiscard]] forge::core::Result<std::vector<Entity>> query(
@@ -100,7 +160,8 @@ private:
     SystemContext(World& world, SystemPhase phase, double delta_seconds,
                   std::uint64_t fixed_step_index,
                   const std::vector<ComponentAccess>& access,
-                  bool may_change_structure) noexcept;
+                  bool may_change_structure,
+                  CancellationToken cancellation) noexcept;
 
     /// Reports whether a component is declared for read or write access.
     [[nodiscard]] bool can_read(ComponentTypeId id) const noexcept;
@@ -114,6 +175,7 @@ private:
     std::uint64_t fixed_step_index_;
     const std::vector<ComponentAccess>* access_;
     bool may_change_structure_;
+    CancellationToken cancellation_;
 };
 
 /// Describes one named system and its immutable access contract.
@@ -123,6 +185,7 @@ struct SystemDescriptor {
     std::vector<ComponentAccess> access;
     bool may_change_structure{false};
     std::function<forge::core::Result<void>(SystemContext&)> execute;
+    CancellationToken cancellation;
 };
 
 /// Runs systems sequentially with declared access validation and one structural barrier per phase.
@@ -149,6 +212,12 @@ public:
     /// Returns the number of registered systems, including quarantined systems.
     [[nodiscard]] std::size_t system_count() const noexcept;
 
+    /// Returns a snapshot of bounded execution counters and phase timing.
+    [[nodiscard]] SystemSchedulerDiagnostics diagnostics() const noexcept;
+
+    /// Resets accumulated diagnostics when no phase is executing.
+    void reset_diagnostics() noexcept;
+
 private:
     struct Entry {
         SystemDescriptor descriptor;
@@ -156,6 +225,7 @@ private:
     };
 
     std::vector<Entry> systems_;
+    SystemSchedulerDiagnostics diagnostics_{};
     bool executing_{false};
 };
 
