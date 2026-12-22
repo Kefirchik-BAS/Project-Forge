@@ -378,3 +378,9 @@
 - Forge_GetApiVersion failures now populate the calling thread's diagnostic context; successful calls and expected size queries do not clear it.
 - Added C11 and C++ tests for error text, buffer sizing, UUID layout, stable repeated IDs and cross-thread isolation.
 - Windows CI run #431 passed CTest 6/6, schema/semantic validation, managed smoke and build-manifest SHA-256 verification.
+
+
+### M2 — FixedStepScheduler
+- Added fixed-step accumulator with hitch clamping, bounded catch-up, dropped backlog accounting, interpolation alpha, pause/single-step and time scaling.
+- Added regression coverage for tick accumulation, hitch limits, pause, single-step, scaling and invalid frame deltas.
+- Windows CI run #431 passed CTest 6/6 including the scheduler suite, thread-local ABI diagnostics and the complete schema/semantic/managed/artifact pipeline.
