@@ -193,16 +193,22 @@ void test_orphan_rollback_record(TestContext& context) {
     }
 }
 
-/// Verifies impossible sequence gaps are rejected instead of producing an unsafe plan.
-void test_invalid_sequence(TestContext& context) {
+/// Verifies sequence gaps remain visible but disable automatic recovery.
+void test_sequence_gap_requires_inspection(TestContext& context) {
     const auto transaction_id = forge::core::Uuid::generate_v7();
     std::vector<forge::core::JournalEntry> entries{
         transaction_record(transaction_id, 1, forge::core::JournalEvent::TransactionStarted),
         transaction_record(transaction_id, 3, forge::core::JournalEvent::TransactionPrepared)
     };
     const auto plan = forge::core::build_recovery_plan(entries);
-    context.expect(!plan.has_value() && plan.error().code == forge::core::ErrorCode::IoError,
-                   "A transaction sequence gap is rejected as corrupt journal history.");
+    context.expect(plan.has_value() && plan.value().size() == 1,
+                   "A sequence gap is retained as an inspectable transaction history.");
+    if (plan && !plan.value().empty()) {
+        context.expect(plan.value()[0].disposition == forge::core::RecoveryDisposition::RequiresInspection,
+                       "A sequence gap disables automatic rollback and requires manual inspection.");
+        context.expect(plan.value()[0].last_sequence == 3,
+                       "The recovery plan retains the last observed sequence after a gap.");
+    }
 }
 
 } // namespace
