@@ -118,6 +118,25 @@ void test_windows_filesystem(TestContext& context) {
     context.expect(present.has_value() && present.value(),
                    "The host adapter reports a regular project file as present.");
 
+    const auto hard_link_path = root / "data" / "alias.bin";
+    if (CreateHardLinkW(hard_link_path.c_str(), (root / "data" / "journal.bin").c_str(), nullptr)) {
+        const auto hard_link_read = filesystem.read_file(file, 4);
+        context.expect(!hard_link_read.has_value() &&
+                           hard_link_read.error().code == forge::platform::PlatformErrorCode::AccessDenied,
+                       "Files with hard-link aliases are rejected at the root boundary.");
+        const auto hard_link_project_path = project_path(context, "data/alias.bin");
+        const auto hard_link_remove = filesystem.remove_file(hard_link_project_path);
+        context.expect(!hard_link_remove.has_value() &&
+                           hard_link_remove.error().code == forge::platform::PlatformErrorCode::AccessDenied,
+                       "The adapter does not mutate files with hard-link aliases.");
+        std::filesystem::remove(hard_link_path, filesystem_error);
+        const auto restored_read = filesystem.read_file(file, 4);
+        context.expect(restored_read.has_value(),
+                       "Removing the external alias restores safe access to the project file.");
+    } else {
+        std::cout << "Hard-link integration check skipped: runner filesystem does not support hard links.\n";
+    }
+
     const auto listing = filesystem.enumerate_directory(directory, 1);
     context.expect(listing.has_value() && listing.value().size() == 1 &&
                        listing.value()[0].path.value() == "data/journal.bin",
