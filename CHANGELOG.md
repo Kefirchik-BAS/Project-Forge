@@ -420,3 +420,10 @@
 - Added PlatformResult/PlatformError and root-scoped IFileSystem contract for bounded reads, atomic replacement, durable append, exists, directory creation, file removal and bounded enumeration.
 - Added project path and filesystem contract tests; Windows CI run #523 passed CTest 11/11.
 - Production Host filesystem, handle-level root/symlink/reparse checks and file-backed journal adapter remain future work.
+
+
+### M2 — Windows Host sandboxed filesystem
+- Added a retained-root, handle-relative Windows filesystem adapter with reparse-point rejection, ancestor pinning and hard-link checks.
+- Added bounded read, atomic replacement, durable append, exists, create-directory, remove and bounded enumeration operations.
+- Added Windows integration tests for symlink/hard-link escape prevention and filesystem behavior.
+- Windows CI run #554 passed CTest 12/12; artifact SHA-256: `cd74393c120bc009b9e82aa37a0d8bb3374bff59f6d8afb3892fe01038e660e0`.
