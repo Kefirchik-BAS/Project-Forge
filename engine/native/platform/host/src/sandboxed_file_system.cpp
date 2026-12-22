@@ -42,7 +42,8 @@ constexpr ULONG kFileDirectory = 0x00000001UL;
 constexpr ULONG kFileNonDirectory = 0x00000040UL;
 constexpr ULONG kFileSynchronousIoNonAlert = 0x00000020UL;
 constexpr ULONG kFileOpenReparsePoint = 0x00200000UL;
-// Denying FILE_SHARE_DELETE keeps the root, traversed directories and open files from being moved outside the capability while in use.\nconstexpr ULONG kShareNoDelete = FILE_SHARE_READ | FILE_SHARE_WRITE;
+// Denying FILE_SHARE_DELETE keeps the root, traversed directories and open files from being moved outside the capability while in use.
+constexpr ULONG kShareNoDelete = FILE_SHARE_READ | FILE_SHARE_WRITE;
 
 constexpr NTSTATUS kStatusObjectNameNotFound = static_cast<NTSTATUS>(0xC0000034L);
 constexpr NTSTATUS kStatusObjectPathNotFound = static_cast<NTSTATUS>(0xC000003AL);
