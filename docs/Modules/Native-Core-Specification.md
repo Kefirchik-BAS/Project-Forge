@@ -218,3 +218,14 @@ Windows CI run #314 passed Core and Platform CTest suites on the merged M1/M2 br
 - Deallocation accepts only the exact start address of a currently allocated slot owned by this pool. Foreign, interior and repeated pointers return NotFound.
 - Allocation and release are serialized. Pool metadata is preallocated, so releasing a slot does not allocate memory.
 - Active-byte statistics count requested payload sizes rather than full slot strides; successful allocation counters and historical peaks are cumulative.
+
+
+### Frame Allocator — initial contract
+
+- FrameAllocator owns one fixed-capacity ArenaAllocator and requires an explicit begin_frame/end_frame lifecycle.
+- Allocation is accepted only while a frame is open. Nested begin_frame, unmatched end_frame and allocation outside a frame return InvalidState.
+- end_frame closes further allocation but does not invalidate pointers. The next begin_frame resets the backing arena and invalidates all pointers from the previous frame.
+- Frame index starts at one on the first successful begin_frame and never wraps; reaching uint64 maximum returns ResourceExhausted.
+- Individual deallocation is unsupported; frame memory is reclaimed as a whole at the next begin_frame.
+- Metadata operations are synchronized. Callers must still ensure frame-boundary synchronization before using pointers that may be invalidated by the next begin_frame.
+- The initial implementation is single-arena; multi-buffered GPU frames-in-flight allocation is a later optimization, not claimed here.
