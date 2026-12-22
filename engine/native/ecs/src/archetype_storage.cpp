@@ -128,6 +128,11 @@ forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
     if (is_migration &&
         same_signature(archetypes_[source_location.archetype_index]->signature(),
                        target_descriptors)) {
+        if (!added_components.empty()) {
+            return forge::core::Result<EntityStorageLocation>::failure(
+                storage_error(forge::core::ErrorCode::InvalidArgument,
+                              "An unchanged signature does not accept replacement component inputs."));
+        }
         return forge::core::Result<EntityStorageLocation>::success(source_location);
     }
 
@@ -214,7 +219,7 @@ forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
     }
     update_moved_entity(source_location.archetype_index, removed.value(), source_location.row);
     existing->second = EntityStorageLocation{target_index.value(), inserted.value()};
-    return forge::core::Result<EntityStorageLocation>::success(inserted.value());
+    return forge::core::Result<EntityStorageLocation>::success({target_index.value(), inserted.value()});
 }
 
 /// Removes an entity and repairs the location of any row compacted into its place.
