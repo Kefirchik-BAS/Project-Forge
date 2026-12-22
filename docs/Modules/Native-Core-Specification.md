@@ -238,3 +238,13 @@ Windows CI run #314 passed Core and Platform CTest suites on the merged M1/M2 br
 - Windows x64 tests assert pointer width, struct size/alignment, every field offset for ABI data structs, and fixed result/state constants.
 - This is a compile-time layout and language-compatibility gate only. No exported function implementation, Engine session, handle validation or managed interop runtime is claimed.
 - Windows CI run #390 passed both the C11 header test and C++ ABI layout test.
+
+
+### Native ABI — first process-independent query
+
+- Implemented `Forge_GetApiVersion` in the Native Core static library. It does not require an Engine session.
+- The caller initializes `struct_size`; undersized structures return `FORGE_BUFFER_TOO_SMALL` without mutation. Larger caller structures receive only the known ABI prefix, preserving extension bytes.
+- ABI version is 1.0; initial engine version is derived from the root CMake project version (0.1.0 at this stage).
+- A C++ runtime test covers null output, undersized output, exact version values and trailing extension preservation. Compile-time checks verify every Core ErrorCode to ForgeResult mapping.
+- Windows CI run #411 passed the version query test and C11/C++ ABI conformance tests.
+- This is the only implemented ABI function at this stage; all other header declarations remain declarations without exported definitions.
