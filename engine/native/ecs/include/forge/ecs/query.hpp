@@ -12,6 +12,7 @@ namespace forge::ecs {
 struct EntityQuery {
     static constexpr std::size_t kMaximumTerms = 256;
     static constexpr std::size_t kMaximumResults = 1'000'000;
+    static constexpr std::size_t kMaximumScannedEntities = 10'000'000;
     static constexpr std::size_t kDefaultMaximumResults = 100'000;
 
     std::vector<ComponentTypeId> required;
