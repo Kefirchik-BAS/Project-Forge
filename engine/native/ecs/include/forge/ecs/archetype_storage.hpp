@@ -16,6 +16,15 @@ struct ComponentInput {
     const void* value{nullptr};
 };
 
+/// Identifies an entity's archetype and its dense chunk/row coordinates.
+struct EntityStorageLocation {
+    std::size_t archetype_index{0};
+    EntityLocation row{};
+
+    /// Compares the complete archetype and row location.
+    [[nodiscard]] bool operator==(const EntityStorageLocation&) const noexcept = default;
+};
+
 /// Owns archetypes and the entity-to-row index required for structural changes.
 class ArchetypeStorage final {
 public:
@@ -27,7 +36,7 @@ public:
     ///
     /// Descriptors are canonicalized by stable ID. Values are required only for newly added
     /// component types; existing component values are copied from the source archetype.
-    [[nodiscard]] forge::core::Result<EntityLocation> set_components(
+    [[nodiscard]] forge::core::Result<EntityStorageLocation> set_components(
         Entity entity,
         std::vector<const ComponentDescriptor*> target_descriptors,
         const std::vector<ComponentInput>& added_components = {});
@@ -39,7 +48,7 @@ public:
     [[nodiscard]] bool contains(Entity entity) const noexcept;
 
     /// Returns the current archetype/chunk/row location, or a typed not-found error.
-    [[nodiscard]] forge::core::Result<EntityLocation> location(Entity entity) const;
+    [[nodiscard]] forge::core::Result<EntityStorageLocation> location(Entity entity) const;
 
     /// Returns a component address for an entity, or null when the entity/type is absent.
     [[nodiscard]] const void* component_data(Entity entity, ComponentTypeId id) const noexcept;
@@ -56,11 +65,6 @@ private:
         [[nodiscard]] std::size_t operator()(const Entity& entity) const noexcept;
     };
 
-    struct StoredLocation {
-        std::size_t archetype_index{0};
-        EntityLocation row{};
-    };
-
     /// Finds an archetype by its canonical signature or appends a newly allocated archetype.
     [[nodiscard]] forge::core::Result<std::size_t> find_or_create_archetype(
         const std::vector<const ComponentDescriptor*>& descriptors);
@@ -72,7 +76,7 @@ private:
         EntityLocation destination) noexcept;
 
     std::vector<std::unique_ptr<Archetype>> archetypes_;
-    std::unordered_map<Entity, StoredLocation, EntityHash> locations_;
+    std::unordered_map<Entity, EntityStorageLocation, EntityHash> locations_;
 };
 
 } // namespace forge::ecs
