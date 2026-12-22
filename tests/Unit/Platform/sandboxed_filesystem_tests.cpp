@@ -50,7 +50,7 @@ forge::platform::ProjectPath project_path(TestContext& context, const char* valu
 }
 
 /// Exercises the real Windows adapter using a temporary project root and handle-relative operations.
-void test_windows_filesystem(TestContext& context) {
+[[maybe_unused]] void test_windows_filesystem(TestContext& context) {
 #ifdef _WIN32
     const auto suffix = forge::core::Uuid::generate_v7().to_string();
     const auto root = std::filesystem::temp_directory_path() / ("forge-root-" + suffix);
@@ -196,7 +196,7 @@ void test_windows_filesystem(TestContext& context) {
 }
 
 
-void test_posix_filesystem(TestContext& context) {
+[[maybe_unused]] void test_posix_filesystem(TestContext& context) {
 #if defined(__linux__)
     const auto suffix = forge::core::Uuid::generate_v7().to_string();
     const auto root = std::filesystem::temp_directory_path() / ("forge-root-" + suffix);
