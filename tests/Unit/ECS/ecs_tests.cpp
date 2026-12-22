@@ -183,13 +183,13 @@ void test_component_chunk(TestContext& context) {
                    "Chunk component types register before storage allocation.");
     if (!position || !velocity) return;
 
-    auto duplicate_signature = forge::ecs::ComponentChunk::create(
+    auto duplicate_signature = forge::ecs::detail::ComponentChunk::create(
         {position.value(), position.value()}, 2);
     context.expect(!duplicate_signature &&
                        duplicate_signature.error().code == forge::core::ErrorCode::AlreadyExists,
                    "A chunk rejects duplicate component IDs in its signature.");
 
-    auto created = forge::ecs::ComponentChunk::create(
+    auto created = forge::ecs::detail::ComponentChunk::create(
         {position.value(), velocity.value()}, 2);
     context.expect(created.has_value(), "A chunk allocates aligned columns for its archetype signature.");
     if (!created) return;
@@ -249,7 +249,7 @@ void test_component_chunk_lifetimes(TestContext& context) {
     {
         TrackedComponent source{77};
         {
-            auto created = forge::ecs::ComponentChunk::create({tracked.value()}, 1);
+            auto created = forge::ecs::detail::ComponentChunk::create({tracked.value()}, 1);
             context.expect(created.has_value(), "A tracked component chunk can be allocated.");
             if (!created) return;
             const forge::ecs::Entity entity{{forge::core::Uuid::generate_v7()}, 3, 1};
@@ -277,7 +277,7 @@ void test_archetype(TestContext& context) {
                    "Archetype component descriptors register successfully.");
     if (!position || !velocity) return;
 
-    auto created = forge::ecs::Archetype::create({velocity.value(), position.value()}, 2);
+    auto created = forge::ecs::detail::Archetype::create({velocity.value(), position.value()}, 2);
     context.expect(created.has_value(), "An archetype accepts an unordered descriptor list.");
     if (!created) return;
     auto& archetype = *created.value();
@@ -298,9 +298,9 @@ void test_archetype(TestContext& context) {
     context.expect(l1 && l2 && l3 && archetype.chunk_count() == 2 && archetype.size() == 3,
                    "Appending beyond chunk capacity allocates a second chunk automatically.");
     if (!l1 || !l2 || !l3) return;
-    context.expect(l1.value() == forge::ecs::EntityLocation{0, 0} &&
-                       l2.value() == forge::ecs::EntityLocation{0, 1} &&
-                       l3.value() == forge::ecs::EntityLocation{1, 0},
+    context.expect(l1.value() == forge::ecs::detail::EntityLocation{0, 0} &&
+                       l2.value() == forge::ecs::detail::EntityLocation{0, 1} &&
+                       l3.value() == forge::ecs::detail::EntityLocation{1, 0},
                    "Entity locations identify dense rows across allocated chunks.");
     context.expect(archetype.entity_at(l3.value()) == e3,
                    "Entity lookup resolves the expected handle in a later chunk.");
@@ -316,7 +316,7 @@ void test_archetype(TestContext& context) {
     const auto erased = archetype.erase(l1.value());
     context.expect(erased && erased.value().entity_moved &&
                        erased.value().moved_entity == e2 &&
-                       erased.value().moved_from == forge::ecs::EntityLocation{0, 1},
+                       erased.value().moved_from == forge::ecs::detail::EntityLocation{0, 1},
                    "Erase reports the entity compacted from the last row into the removed location.");
     context.expect(archetype.entity_at({0, 0}) == e2 && archetype.size() == 2,
                    "Archetype compaction preserves dense entity storage and live counts.");
@@ -324,7 +324,7 @@ void test_archetype(TestContext& context) {
     context.expect(!invalid_erase && invalid_erase.error().code == forge::core::ErrorCode::NotFound,
                    "Invalid chunk coordinates are rejected without changing archetype state.");
 
-    auto duplicate_signature = forge::ecs::Archetype::create(
+    auto duplicate_signature = forge::ecs::detail::Archetype::create(
         {position.value(), position.value()}, 2);
     context.expect(!duplicate_signature &&
                        duplicate_signature.error().code == forge::core::ErrorCode::AlreadyExists,
@@ -349,27 +349,26 @@ void test_archetype_storage(TestContext& context) {
     const forge::ecs::Entity first{{forge::core::Uuid::generate_v7()}, 20, 1};
     const forge::ecs::Entity second{{forge::core::Uuid::generate_v7()}, 21, 1};
 
-    const auto first_location = storage.set_components(
+    const auto first_inserted = storage.set_components(
         first, {position.value()}, {{position.value()->id, &first_position}});
-    const auto second_location = storage.set_components(
+    const auto second_inserted = storage.set_components(
         second, {position.value()}, {{position.value()->id, &second_position}});
-    context.expect(first_location && second_location && storage.size() == 2 &&
+    context.expect(first_inserted && second_inserted && storage.size() == 2 &&
                        storage.archetype_count() == 1,
                    "Entities with equal signatures share one archetype.");
-    if (!first_location || !second_location) return;
+    if (!first_inserted || !second_inserted) return;
 
     const auto added = storage.set_components(
         first, {velocity.value(), position.value()}, {{velocity.value()->id, &first_velocity}});
-    context.expect(added && storage.archetype_count() == 2 &&
-                       added.value().archetype_index == 1,
+    context.expect(added && storage.archetype_count() == 2,
                    "Adding a component migrates an entity to a new canonical archetype.");
     const auto* preserved = static_cast<const Position*>(storage.component_data(first, position.value()->id));
     const auto* added_velocity = static_cast<const Velocity*>(storage.component_data(first, velocity.value()->id));
     context.expect(preserved && preserved->x == 1.0F && added_velocity && added_velocity->y == 6.0F,
                    "Migration preserves existing values and copies the newly supplied component.");
-    const auto second_after_move = storage.location(second);
-    context.expect(second_after_move &&
-                       second_after_move.value().row == forge::ecs::EntityLocation{0, 0},
+    const auto* second_position_after_move =
+        static_cast<const Position*>(storage.component_data(second, position.value()->id));
+    context.expect(second_position_after_move && second_position_after_move->x == 3.0F,
                    "Source archetype swap-remove updates the location of the compacted entity.");
 
     ThrowingComponent::fail_copy = true;
