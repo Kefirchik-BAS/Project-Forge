@@ -251,6 +251,30 @@ void test_rollback_command_order(TestContext& context) {
                    "A rollback marker for an earlier command cannot precede later commands.");
 }
 
+
+/// Verifies a valid multi-command rollback follows reverse preparation order.
+void test_rolled_back_multiple_commands_reverse_order(TestContext& context) {
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto first_id = forge::core::Uuid::generate_v7();
+    const auto second_id = forge::core::Uuid::generate_v7();
+    std::vector<forge::core::JournalEntry> entries{
+        transaction_record(transaction_id, 1, forge::core::JournalEvent::TransactionStarted),
+        command_record(transaction_id, first_id, 2, forge::core::JournalEvent::CommandPrepared),
+        command_record(transaction_id, second_id, 3, forge::core::JournalEvent::CommandPrepared),
+        transaction_record(transaction_id, 4, forge::core::JournalEvent::TransactionPrepared),
+        command_record(transaction_id, first_id, 5, forge::core::JournalEvent::CommandApplied),
+        command_record(transaction_id, second_id, 6, forge::core::JournalEvent::CommandApplied),
+        transaction_record(transaction_id, 7, forge::core::JournalEvent::TransactionRollingBack),
+        command_record(transaction_id, second_id, 8, forge::core::JournalEvent::CommandRolledBack),
+        command_record(transaction_id, first_id, 9, forge::core::JournalEvent::CommandRolledBack),
+        transaction_record(transaction_id, 10, forge::core::JournalEvent::TransactionRolledBack)
+    };
+    const auto plan = forge::core::build_recovery_plan(entries);
+    context.expect(plan.has_value() && plan.value().size() == 1 &&
+                       plan.value()[0].disposition == forge::core::RecoveryDisposition::RolledBack,
+                   "A complete multi-command reverse-order rollback is accepted.");
+}
+
 } // namespace
 
 /// Runs the isolated recovery-plan suite and returns non-zero when an assertion fails.
@@ -264,6 +288,7 @@ int main() {
     test_sequence_gap_requires_inspection(context);
     test_applied_command_order(context);
     test_rollback_command_order(context);
+    test_rolled_back_multiple_commands_reverse_order(context);
 
     if (context.failures() != 0) {
         std::cerr << "Project Forge recovery-plan tests failed: " << context.failures() << '\n';
