@@ -384,3 +384,10 @@
 - Added fixed-step accumulator with hitch clamping, bounded catch-up, dropped backlog accounting, interpolation alpha, pause/single-step and time scaling.
 - Added regression coverage for tick accumulation, hitch limits, pause, single-step, scaling and invalid frame deltas.
 - Windows CI run #431 passed CTest 6/6 including the scheduler suite, thread-local ABI diagnostics and the complete schema/semantic/managed/artifact pipeline.
+
+
+### M2 — Native Core command and transaction primitives
+- Added versioned command validation/serialization and opaque rollback-data contracts.
+- Added append/flush/read transaction journal interface and a bounded transaction manager with per-phase durability flushes and reverse-order rollback.
+- Added tests for commit, execution and journal failures, rollback failure, payload persistence and re-entrant execution.
+- Durable file-backed journal, checksums and startup recovery remain future work.
