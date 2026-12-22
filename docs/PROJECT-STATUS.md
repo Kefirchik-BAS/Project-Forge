@@ -617,3 +617,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - EngineHost now maps exceptions from recovery validation/execution to typed startup errors.
 - Documented that the filesystem capability and recovery registry are caller-owned dependencies that must outlive EngineHost.
 - Windows CI run #656 passed CTest 15/15 and the complete validation/build/manifest pipeline. Artifact SHA-256: `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.
+
+### 2026-12-22 — Engine Host module lifecycle manager
+
+- Added static module registration, semantic-version dependency validation and deterministic topological startup.
+- Added reverse-order shutdown and rollback when module initialization fails.
+- EngineHost now performs journal recovery before activating supplied modules and does not return ready until all module startup succeeds.
+- Windows CI run #669 passed CTest 16/16 and the full schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `d5baa0ce378fbc529f3745574ae1c73278e77e816264c485c9b04d98179e3ece`.
+- Dynamic module loading, JSON registry ingestion, IPC endpoints, process supervision and full process lifecycle remain pending.

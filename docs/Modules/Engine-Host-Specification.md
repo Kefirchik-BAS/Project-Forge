@@ -188,3 +188,17 @@ Still pending: process lifecycle and shutdown orchestration, runtime mode select
 - The API documentation explicitly states that the caller-owned filesystem capability must outlive the returned EngineHost.
 - Windows CI run #656 passed native C++20/MSVC build, CTest 15/15, schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-656.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51113147734/artifacts/17570151727), artifact ID `17570151727`, ZIP SHA-256 `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.
+
+### Module lifecycle and dependency manager — Windows CI #669
+
+The native Engine Host now includes a static module lifecycle manager.
+
+- Module instances are registered with stable IDs, semantic versions and explicit dependencies.
+- In-process dependencies are validated before initialization. Exact and caret version ranges are supported; missing modules, invalid ranges, incompatible versions and dependency cycles fail before any module starts.
+- IPC dependencies are not resolved as local modules and do not impose an in-process startup edge.
+- Modules start in deterministic topological order. If initialization fails, the failing module is cleaned up and previously started modules shut down in reverse order.
+- Normal shutdown also runs in reverse dependency order and continues after individual shutdown failures.
+- `EngineHost::start` now performs journal recovery first, registers and starts the supplied module instances, and returns a ready host only after all module initialization succeeds. The host stops modules when its lifetime ends.
+- The manager operates on statically supplied module instances. Loading module descriptors from the validated JSON registry, dynamic library discovery, IPC endpoint creation and process supervision remain future work.
+- Windows CI run #669 passed CTest 16/16, including dependency ordering, version mismatch, missing dependency, cycle detection, startup rollback, IPC dependency handling and EngineHost recovery-before-module-startup.
+

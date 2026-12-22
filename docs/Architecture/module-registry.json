@@ -757,7 +757,8 @@
       "specification": "docs/Modules/Engine-Host-Specification.md",
       "notes": [
         "Process composition root; owns process/session lifecycle, not domain module state.",
-        "Initial native bootstrap implemented: opens the durable project journal and completes Core recovery before exposing TransactionManager; full process lifecycle, IPC, module activation and process supervision remain future work."
+        "Initial native bootstrap implemented: opens the durable project journal and completes Core recovery before exposing TransactionManager; full process lifecycle, IPC, module activation and process supervision remain future work.",
+        "Static ModuleManager implemented: validates in-process semantic-version dependencies, starts modules in deterministic topological order, rolls back failed startup and shuts down in reverse order. EngineHost activates supplied module instances after journal recovery. Dynamic registry loading, IPC and process supervision remain pending."
       ],
       "process_role": "engine_host"
     }

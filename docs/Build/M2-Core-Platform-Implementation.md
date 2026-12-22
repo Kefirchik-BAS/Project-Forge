@@ -420,3 +420,12 @@ The first M2 slice implements and tests:
 - Documented the lifetime contract: the caller-owned filesystem capability and recovery registry must outlive the host.
 - Windows CI run #656 passed native C++20/MSVC build and CTest 15/15, plus schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-656.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51113147734/artifacts/17570151727), artifact ID `17570151727`, ZIP SHA-256 `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.
+
+### Engine Host module lifecycle manager — Windows CI #669
+
+- Added `ModuleManager` with stable module IDs, semantic versions, in-process and IPC dependency modes, deterministic topological ordering and lifecycle state reporting.
+- Exact and caret version ranges are validated before initialization. Missing in-process dependencies, malformed ranges, incompatible versions, duplicate dependencies/IDs and cycles are rejected without starting modules.
+- Module initialization failure triggers cleanup of the failing module and reverse-order rollback of already started modules. Normal shutdown also proceeds in reverse order.
+- Integrated ModuleManager into EngineHost: journal recovery completes first, then supplied module instances are registered and started. EngineHost is returned only after module startup succeeds; its manager shuts modules down when the host is destroyed.
+- Windows CI run #669 passed native C++20/MSVC build, CTest 16/16, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-669.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51115446786/artifacts/17570547795), artifact ID `17570547795`, ZIP SHA-256 `d5baa0ce378fbc529f3745574ae1c73278e77e816264c485c9b04d98179e3ece`.

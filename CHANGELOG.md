@@ -487,3 +487,9 @@
 
 - EngineHost now contains recovery startup exceptions and returns typed errors; documented caller-owned dependency lifetimes.
 - Windows CI run #656 passed CTest 15/15 and the full validation/build/manifest pipeline. Artifact SHA-256: `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.
+
+### M2 — Engine Host module lifecycle manager
+
+- Added static module dependency resolution, semantic-version checks, deterministic startup, reverse shutdown and rollback on initialization failure.
+- EngineHost now starts supplied modules only after transaction journal recovery succeeds.
+- Windows CI run #669 passed CTest 16/16 and the full validation/build/manifest pipeline. Artifact SHA-256: `d5baa0ce378fbc529f3745574ae1c73278e77e816264c485c9b04d98179e3ece`.
