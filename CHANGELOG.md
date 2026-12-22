@@ -567,3 +567,14 @@
 - Integrated World pause/resume with fixed-step clock pause and a paused single-step path that returns the World to Paused.
 - Added dedicated tests for phase order, fixed-step ordinals, interpolation, pause/resume, single-step, cross-World rejection and quarantined system failures.
 - Windows 2022 and Ubuntu 24.04 CI #860 passed CTest 19/19 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
+
+
+### 2026-12-22 — M3 ECS-03 deferred entity creation and identity reservations
+
+- Added bounded create commands with owned initial component values and UUID-indexed slot reservations.
+- Reserved Entity handles remain non-alive, non-query-visible and excluded from entity counts until the atomic storage commit succeeds.
+- Failed structural commits preserve reservations and the complete pending batch for retry; clearing commands, stopping the World or rolling back a failed system callback cancels reservations and advances generations before slot reuse.
+- Enforced complete initial component values for every component in a new entity's target signature and declared write access for system-created component data.
+- Added tests for duplicate UUID reservations, incomplete initial values, failed commit/retry, componentless creation, command clearing, slot-generation reuse, stop invalidation and system callback rollback.
+- Hardened staged structural application so allocation/copy exceptions are returned as errors without exposing partial live state.
+- Windows 2022 and Ubuntu 24.04 CI #879 passed CTest 19/19 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
