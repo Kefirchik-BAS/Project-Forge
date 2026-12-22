@@ -201,6 +201,36 @@ void test_recover_interrupted_transaction(TestContext& context) {
                    "A second recovery pass skips the already rolled-back transaction.");
 }
 
+
+/// Verifies a restarted recovery pass skips commands with already durable rollback records.
+void test_resume_partial_rollback(TestContext& context) {
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto first_id = forge::core::Uuid::generate_v7();
+    const auto second_id = forge::core::Uuid::generate_v7();
+    MemoryJournal journal;
+    for (const auto& entry : std::vector<forge::core::JournalEntry>{
+             transaction_record(transaction_id, 1, forge::core::JournalEvent::TransactionStarted),
+             command_record(transaction_id, first_id, 2, forge::core::JournalEvent::CommandPrepared, 10),
+             command_record(transaction_id, second_id, 3, forge::core::JournalEvent::CommandPrepared, 20),
+             transaction_record(transaction_id, 4, forge::core::JournalEvent::TransactionPrepared),
+             command_record(transaction_id, first_id, 5, forge::core::JournalEvent::CommandApplied, 0),
+             transaction_record(transaction_id, 6, forge::core::JournalEvent::TransactionRollingBack),
+             command_record(transaction_id, second_id, 7, forge::core::JournalEvent::CommandRolledBack, 0)}) {
+        (void)journal.append(entry);
+    }
+
+    auto order = std::make_shared<std::vector<std::uint8_t>>();
+    forge::core::RecoveryCommandRegistry registry;
+    (void)registry.register_factory(std::make_shared<TestRecoveryFactory>(order));
+    const auto recovered = forge::core::RecoveryExecutor::recover(journal, registry);
+    context.expect(recovered.has_value(), "A partially completed rollback resumes successfully.");
+    context.expect(*order == std::vector<std::uint8_t>{10},
+                   "A command with a durable rollback marker is not executed a second time.");
+    context.expect(journal.entries().size() == 9 &&
+                       journal.entries().back().event == forge::core::JournalEvent::TransactionRolledBack,
+                   "The resumed recovery appends only the remaining command result and terminal marker.");
+}
+
 /// Verifies histories requiring inspection are rejected before any recovery marker or side effect.
 void test_inspection_preflight(TestContext& context) {
     const auto transaction_id = forge::core::Uuid::generate_v7();
@@ -255,6 +285,7 @@ void test_missing_factory_is_inspection_required(TestContext& context) {
 int main() {
     TestContext context;
     test_recover_interrupted_transaction(context);
+    test_resume_partial_rollback(context);
     test_inspection_preflight(context);
     test_missing_factory_is_inspection_required(context);
 
