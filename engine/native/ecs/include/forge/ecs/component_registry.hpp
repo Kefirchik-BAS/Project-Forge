@@ -5,7 +5,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <typeindex>\n#include <new>\n#include <utility>
+#include <typeindex>
+#include <new>
+#include <utility>
 #include <type_traits>
 #include <unordered_map>
 
