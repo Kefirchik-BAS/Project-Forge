@@ -61,9 +61,6 @@ public:
     /// Returns a mutable component address valid only until the next structural change in this storage.
     [[nodiscard]] void* component_data(Entity entity, ComponentTypeId id) noexcept;
 
-    /// Returns a mutable component address valid only until the next structural change in this storage.
-    [[nodiscard]] void* component_data(Entity entity, ComponentTypeId id) noexcept;
-
     /// Returns a component address valid only until the next structural change in this storage.
     [[nodiscard]] const void* component_data(Entity entity, ComponentTypeId id) const noexcept;
 
