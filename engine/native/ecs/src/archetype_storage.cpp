@@ -90,7 +90,7 @@ forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
         if (descriptor == nullptr || !descriptor->id.is_valid() || descriptor->size == 0 ||
             descriptor->alignment == 0 || descriptor->copy_construct == nullptr ||
             descriptor->move_construct == nullptr || descriptor->destroy == nullptr) {
-            return forge::core::Result<EntityLocation>::failure(
+            return forge::core::Result<EntityStorageLocation>::failure(
                 storage_error(forge::core::ErrorCode::InvalidArgument,
                               "Target signatures require complete registered component descriptors."));
         }
@@ -116,7 +116,7 @@ forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
               });
     for (std::size_t index = 1; index < target_descriptors.size(); ++index) {
         if (target_descriptors[index - 1]->id == target_descriptors[index]->id) {
-            return forge::core::Result<EntityLocation>::failure(
+            return forge::core::Result<EntityStorageLocation>::failure(
                 storage_error(forge::core::ErrorCode::AlreadyExists,
                               "Target signatures cannot contain duplicate component IDs."));
         }
@@ -124,11 +124,11 @@ forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
 
     const auto existing = locations_.find(entity);
     const bool is_migration = existing != locations_.end();
-    const StoredLocation source_location = is_migration ? existing->second : StoredLocation{};
+    const EntityStorageLocation source_location = is_migration ? existing->second : EntityStorageLocation{};
     if (is_migration &&
         same_signature(archetypes_[source_location.archetype_index]->signature(),
                        target_descriptors)) {
-        return forge::core::Result<EntityLocation>::success(source_location.row);
+        return forge::core::Result<EntityStorageLocation>::success(source_location);
     }
 
     std::vector<const void*> target_values;
@@ -144,7 +144,7 @@ forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
                 for (const ComponentInput& input : added_components) {
                     if (input.id == descriptor->id) {
                         if (input.value == nullptr) {
-                            return forge::core::Result<EntityLocation>::failure(
+                            return forge::core::Result<EntityStorageLocation>::failure(
                                 storage_error(forge::core::ErrorCode::InvalidArgument,
                                               "New component values cannot be null."));
                         }
@@ -155,14 +155,14 @@ forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
             } else {
                 for (const ComponentInput& input : added_components) {
                     if (input.id == descriptor->id) {
-                        return forge::core::Result<EntityLocation>::failure(
+                        return forge::core::Result<EntityStorageLocation>::failure(
                             storage_error(forge::core::ErrorCode::InvalidArgument,
                                           "Values may only be supplied for newly added component types."));
                     }
                 }
             }
             if (value == nullptr) {
-                return forge::core::Result<EntityLocation>::failure(
+                return forge::core::Result<EntityStorageLocation>::failure(
                     storage_error(forge::core::ErrorCode::InvalidArgument,
                                   "A value is required for every component newly added to the entity."));
             }
@@ -175,46 +175,46 @@ forge::core::Result<EntityStorageLocation> ArchetypeStorage::set_components(
                     return item->id.value < id;
                 });
             if (descriptor == target_descriptors.end() || (*descriptor)->id != input.id) {
-                return forge::core::Result<EntityLocation>::failure(
+                return forge::core::Result<EntityStorageLocation>::failure(
                     storage_error(forge::core::ErrorCode::InvalidArgument,
                                   "An added component value is not present in the target signature."));
             }
         }
     } catch (const std::bad_alloc&) {
-        return forge::core::Result<EntityLocation>::failure(
+        return forge::core::Result<EntityStorageLocation>::failure(
             storage_error(forge::core::ErrorCode::OutOfMemory,
                           "Preparing structural component values exhausted memory."));
     }
 
     auto target_index = find_or_create_archetype(target_descriptors);
     if (!target_index) {
-        return forge::core::Result<EntityLocation>::failure(target_index.error());
+        return forge::core::Result<EntityStorageLocation>::failure(target_index.error());
     }
     auto inserted = archetypes_[target_index.value()]->append(entity, target_values);
     if (!inserted) {
-        return forge::core::Result<EntityLocation>::failure(inserted.error());
+        return forge::core::Result<EntityStorageLocation>::failure(inserted.error());
     }
 
     if (!is_migration) {
         try {
-            locations_.emplace(entity, StoredLocation{target_index.value(), inserted.value()});
+            locations_.emplace(entity, EntityStorageLocation{target_index.value(), inserted.value()});
         } catch (const std::bad_alloc&) {
             (void)archetypes_[target_index.value()]->erase(inserted.value());
-            return forge::core::Result<EntityLocation>::failure(
+            return forge::core::Result<EntityStorageLocation>::failure(
                 storage_error(forge::core::ErrorCode::OutOfMemory,
                               "Indexing a newly inserted entity exhausted memory."));
         }
-        return forge::core::Result<EntityLocation>::success(inserted.value());
+        return forge::core::Result<EntityStorageLocation>::success({target_index.value(), inserted.value()});
     }
 
     auto removed = archetypes_[source_location.archetype_index]->erase(source_location.row);
     if (!removed) {
         (void)archetypes_[target_index.value()]->erase(inserted.value());
-        return forge::core::Result<EntityLocation>::failure(removed.error());
+        return forge::core::Result<EntityStorageLocation>::failure(removed.error());
     }
     update_moved_entity(source_location.archetype_index, removed.value(), source_location.row);
-    existing->second = StoredLocation{target_index.value(), inserted.value()};
-    return forge::core::Result<EntityLocation>::success(inserted.value());
+    existing->second = EntityStorageLocation{target_index.value(), inserted.value()};
+    return forge::core::Result<EntityStorageLocation>::success(inserted.value());
 }
 
 /// Removes an entity and repairs the location of any row compacted into its place.
@@ -225,7 +225,7 @@ forge::core::Result<void> ArchetypeStorage::erase(const Entity entity) {
             storage_error(forge::core::ErrorCode::NotFound,
                           "The entity is not indexed by this archetype storage."));
     }
-    const StoredLocation stored = found->second;
+    const EntityStorageLocation stored = found->second;
     auto removed = archetypes_[stored.archetype_index]->erase(stored.row);
     if (!removed) {
         return forge::core::Result<void>::failure(removed.error());
@@ -244,11 +244,11 @@ bool ArchetypeStorage::contains(const Entity entity) const noexcept {
 forge::core::Result<EntityStorageLocation> ArchetypeStorage::location(const Entity entity) const {
     const auto found = locations_.find(entity);
     if (found == locations_.end()) {
-        return forge::core::Result<EntityLocation>::failure(
+        return forge::core::Result<EntityStorageLocation>::failure(
             storage_error(forge::core::ErrorCode::NotFound,
                           "The entity is not indexed by this archetype storage."));
     }
-    return forge::core::Result<EntityLocation>::success(found->second.row);
+    return forge::core::Result<EntityStorageLocation>::success(found->second);
 }
 
 /// Returns a component address for an entity, or null when the entity/type is absent.
