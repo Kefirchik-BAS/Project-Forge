@@ -765,6 +765,11 @@ forge::core::Result<WorldSnapshot> World::snapshot() const {
             {forge::core::ErrorCode::InvalidState, "ecs.serialization",
              "A stopping, disposed or failed World cannot be snapshotted."});
     }
+    if (pending_command_count() != 0) {
+        return forge::core::Result<WorldSnapshot>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.serialization",
+             "A World snapshot requires a structural safe point with no pending commands."});
+    }
     if (entity_count_ > WorldSnapshot::kMaximumEntities) {
         return forge::core::Result<WorldSnapshot>::failure(
             {forge::core::ErrorCode::ResourceExhausted, "ecs.serialization",
