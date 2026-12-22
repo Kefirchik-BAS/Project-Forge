@@ -204,6 +204,26 @@ private:
     return PlatformResult<std::string>::success(std::move(output));
 }
 
+/// Resolves a canonical extended-length path from a pinned directory handle.
+[[nodiscard]] PlatformResult<std::wstring> final_path_from_handle(const HANDLE handle) {
+    constexpr DWORD flags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
+    const DWORD required = GetFinalPathNameByHandleW(handle, nullptr, 0, flags);
+    if (required == 0) {
+        return PlatformResult<std::wstring>::failure(
+            map_win_error(GetLastError(), "Pinned directory path query failed."));
+    }
+
+    std::wstring output(static_cast<std::size_t>(required), L'\\0');
+    const DWORD written = GetFinalPathNameByHandleW(
+        handle, output.data(), required, flags);
+    if (written == 0 || written >= required) {
+        return PlatformResult<std::wstring>::failure(
+            map_win_error(GetLastError(), "Pinned directory path query failed."));
+    }
+    output.resize(static_cast<std::size_t>(written));
+    return PlatformResult<std::wstring>::success(std::move(output));
+}
+
 /// Writes all supplied bytes to a synchronous Windows file handle.
 [[nodiscard]] PlatformResult<void> write_all(
     const HANDLE handle,
@@ -243,6 +263,12 @@ struct SandboxedFileSystem::Impl {
     struct ParentAndName {
         ScopedHandle parent;
         std::wstring name;
+        std::vector<ScopedHandle> ancestors;
+    };
+
+    struct OpenedDirectory {
+        ScopedHandle directory;
+        std::vector<ScopedHandle> ancestors;
     };
 
     ScopedHandle root_handle;
@@ -362,6 +388,7 @@ struct SandboxedFileSystem::Impl {
             return PlatformResult<ParentAndName>::failure(root_copy.error());
         }
         ScopedHandle current = std::move(root_copy).value();
+        std::vector<ScopedHandle> ancestors;
 
         std::size_t segment_start = 0;
         std::size_t separator = value.find('/');
@@ -386,6 +413,7 @@ struct SandboxedFileSystem::Impl {
                 return PlatformResult<ParentAndName>::failure(verified.error());
             }
 
+            ancestors.push_back(std::move(current));
             current = std::move(next).value();
             segment_start = separator + 1U;
             separator = value.find('/', segment_start);
@@ -398,14 +426,14 @@ struct SandboxedFileSystem::Impl {
         }
 
         return PlatformResult<ParentAndName>::success(
-            ParentAndName{std::move(current), std::move(wide_name).value()});
+            ParentAndName{std::move(current), std::move(wide_name).value(), std::move(ancestors)});
     }
 
-    /// Opens the target directory through verified handle-relative parent traversal.
-    [[nodiscard]] PlatformResult<ScopedHandle> open_directory(const ProjectPath& path) const {
+    /// Opens the target directory and keeps every ancestor pinned against rename/reparse replacement.
+    [[nodiscard]] PlatformResult<OpenedDirectory> open_directory(const ProjectPath& path) const {
         auto parent = open_parent(path);
         if (!parent) {
-            return PlatformResult<ScopedHandle>::failure(parent.error());
+            return PlatformResult<OpenedDirectory>::failure(parent.error());
         }
 
         auto directory = open_child(
@@ -415,14 +443,19 @@ struct SandboxedFileSystem::Impl {
             kFileOpen,
             kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
         if (!directory) {
-            return directory;
+            return PlatformResult<OpenedDirectory>::failure(directory.error());
         }
 
         const auto verified = verify_handle(directory.value().get(), true);
         if (!verified) {
-            return PlatformResult<ScopedHandle>::failure(verified.error());
+            return PlatformResult<OpenedDirectory>::failure(verified.error());
         }
-        return directory;
+
+        auto parent_state = std::move(parent).value();
+        auto ancestors = std::move(parent_state.ancestors);
+        ancestors.push_back(std::move(parent_state.parent));
+        return PlatformResult<OpenedDirectory>::success(
+            OpenedDirectory{std::move(directory).value(), std::move(ancestors)});
     }
 #endif // _WIN32
 };
@@ -591,15 +624,37 @@ PlatformResult<void> SandboxedFileSystem::write_file_atomic(
         return PlatformResult<void>::failure(error);
     }
 
-    // Include the complete structure plus the UTF-16 name storage; Windows validates the full native buffer size.
-    const std::size_t rename_bytes =
-        sizeof(FILE_RENAME_INFO) + parent.value().name.size() * sizeof(wchar_t);
+    // Win32 SetFileInformationByHandle rejects non-null RootDirectory on supported systems.
+    // Keep the entire ancestor chain pinned without FILE_SHARE_DELETE and rename to the handle's
+    // canonical extended-length path; the pinned directory cannot be swapped for a reparse point.
+    const auto parent_path = final_path_from_handle(parent.value().parent.get());
+    if (!parent_path) {
+        const auto error = parent_path.error();
+        discard_temporary_file(temporary.value().get());
+        return PlatformResult<void>::failure(error);
+    }
+    std::wstring destination_path = parent_path.value();
+    if (destination_path.empty() ||
+        (destination_path.back() != L'\\' && destination_path.back() != L'/')) {
+        destination_path.push_back(L'\\');
+    }
+    destination_path.append(parent.value().name);
+
+    const std::size_t destination_bytes = destination_path.size() * sizeof(wchar_t);
+    if (destination_bytes > std::numeric_limits<DWORD>::max()) {
+        discard_temporary_file(temporary.value().get());
+        return PlatformResult<void>::failure(
+            make_error(PlatformErrorCode::ResourceExhausted, ERROR_BUFFER_OVERFLOW,
+                       "Atomic destination path exceeds the native rename limit."));
+    }
+
+    const std::size_t rename_bytes = sizeof(FILE_RENAME_INFO) + destination_bytes;
     std::vector<std::uint8_t> rename_buffer(rename_bytes);
     auto* rename_info = reinterpret_cast<FILE_RENAME_INFO*>(rename_buffer.data());
     rename_info->ReplaceIfExists = TRUE;
-    rename_info->RootDirectory = parent.value().parent.get();
-    rename_info->FileNameLength = static_cast<DWORD>(parent.value().name.size() * sizeof(wchar_t));
-    std::memcpy(rename_info->FileName, parent.value().name.data(), rename_info->FileNameLength);
+    rename_info->RootDirectory = nullptr;
+    rename_info->FileNameLength = static_cast<DWORD>(destination_bytes);
+    std::memcpy(rename_info->FileName, destination_path.data(), destination_bytes);
 
     if (!SetFileInformationByHandle(
             temporary.value().get(),
@@ -767,7 +822,7 @@ PlatformResult<std::vector<FileEntry>> SandboxedFileSystem::enumerate_directory(
     std::vector<std::uint8_t> buffer(64U * 1024U);
     for (;;) {
         if (!GetFileInformationByHandleEx(
-                directory.value().get(),
+                directory.value().directory.get(),
                 FileIdBothDirectoryInfo,
                 buffer.data(),
                 static_cast<DWORD>(buffer.size()))) {
