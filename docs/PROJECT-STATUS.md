@@ -3,8 +3,8 @@
 **Версия статуса:** 1.0  
 **Последнее обновление:** 21 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
-**Текущая фаза:** M1 — build infrastructure implementation  
-**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). Сейчас добавлена только build-инфраструктура и smoke probes; игровой движок ещё не реализован.
+**Текущая фаза:** M2 — Native Core foundation  
+**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M1 build infrastructure проходит Windows CI; M2 добавил первый provisional Native Core lifecycle slice. Полноценный runtime/editor/gameplay ещё не реализованы.
 
 ## 1. Краткое состояние
 
@@ -17,10 +17,10 @@
 | Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
 | Native ABI / IPC | Draft + schemas | Контракты описаны; implementation tests ещё нет |
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
-| Build/dependencies | M1 bootstrap in progress | CMake/.NET presets, PowerShell diagnostics/build script and Windows CI workflow added; dependency lock remains pending provenance review |
+| Build/dependencies | M1 CI verified; owner-machine check pending | CMake/.NET presets, PowerShell diagnostics/build script, offline validator and build-manifest hash verification pass Windows CI; clean local Windows 11 check and runtime dependency admission remain open |
 | UX | Draft | Режимы и рабочие процессы описаны |
 | Testing strategy | M1 CI bootstrap | Windows CI run #165 passed at commit d16305b1d94bb61fff3e61f5958af251ee07dc23: native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixture outcomes, 10 semantic rules, 10 validator unit tests and build-manifest/artifact hash verification. Symlink/reparse hardening passed PR CI run #269 with 11 validator unit tests; full engine tests remain future tasks |
-| Code implementation | M1 infrastructure only | Build probes and automation exist; no engine runtime, editor or game features are claimed |
+| Code implementation | M2 Core lifecycle slice | Provisional lifecycle controller and contract tests added; full Core services, ABI, Engine Host, Editor and game features are not yet claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -46,11 +46,11 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: M1 — Windows x64 build infrastructure.**
+**Текущий workstream: M2 — Native Core foundation.**
 
-TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 now includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Windows CI run #269 passed on commit a6a35f2b65586f73b7f766635c27fdc6d18d415f, including path-hardening and all 11 validator unit tests. A clean local Windows 11 build remains pending.
+TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Draft PR #1 records Windows CI run #274 as passed. A clean local Windows 11 build remains pending. M2 begins the real Native Core with a provisional lifecycle controller and contract tests on branch `implementation/m2-native-core-foundation`; CI verification is pending.
 
-DOC-03 cross-document consistency pass is complete at the documentation level. DOC-02 module governance baseline is also complete. Implementation is authorized and underway: the current focus is hardening M1 build/validation infrastructure, then moving to the first real native/managed engine foundation only after build, dependency and test gates are reliable.
+DOC-03 cross-document consistency pass is complete at the documentation level. DOC-02 module governance baseline is also complete. Implementation is authorized and underway: M1 CI gates are established; M2 is beginning with a dependency-free Native Core lifecycle slice. Runtime dependency admission remains blocked on source, license, archive, hash and clean integration review.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
