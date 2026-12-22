@@ -26,6 +26,7 @@ struct ArchetypeEraseResult {
 };
 
 /// Owns a canonical component signature and grows a dense collection of fixed-capacity chunks.
+/// All supplied ComponentDescriptor objects must outlive this archetype.
 ///
 /// ComponentDescriptor objects must outlive the Archetype. Component values passed to append()
 /// must follow the signature order exposed by signature().
