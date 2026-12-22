@@ -4,7 +4,7 @@
 
 Главная цель проекта — предоставить единое, понятное рабочее пространство, в котором начинающий пользователь сможет создавать игры визуальными инструментами и с помощью ИИ, а опытный разработчик получит доступ к C# и расширяемой архитектуре.
 
-> **Текущий статус:** документационная база TDD 1.2 утверждена. M1 build infrastructure прошла Windows CI; локальная проверка на Windows 11 владельца ещё ожидается. M2: Native Core/Platform и JobSystem прошли Windows CI run #314 (3/3 CTest). Игровые функции, ECS, renderer, Editor и runtime ещё не реализованы.
+> **Текущий статус:** документационная база TDD 1.2 утверждена. M1 build infrastructure прошла Windows CI; локальная проверка на Windows 11 владельца ещё ожидается. M2: Native Core/Platform, FrameAllocator and provisional C ABI header прошли Windows CI run #390 (5/5 CTest). Игровые функции, ECS, renderer, Editor и runtime ещё не реализованы.
 
 ## Принципы проекта
 
