@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-namespace forge::ecs {
+namespace forge::ecs::detail {
 
 /// Stores one bounded dense row range for a single archetype signature.
 /// All supplied ComponentDescriptor objects must outlive this chunk.
@@ -74,4 +74,4 @@ private:
     std::vector<Column> columns_;
 };
 
-} // namespace forge::ecs
+} // namespace forge::ecs::detail
