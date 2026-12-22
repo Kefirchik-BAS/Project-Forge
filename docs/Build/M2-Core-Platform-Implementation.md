@@ -318,3 +318,19 @@ The first M2 slice implements and tests:
 - Native C++20/MSVC build, Core/Platform, ABI, transaction, journal codec and recovery planner tests passed.
 - Schema/semantic validation, managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-523.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51086276550/artifacts/17558227548), artifact ID `17558227548`, ZIP SHA-256 `87739b417dfea7e4cf304f714ff95ac8715a3f526d49a14a7a5a5c8c8413b3d5`.
+
+
+### Windows Host sandboxed filesystem — implementation and verification complete
+
+- Added `SandboxedFileSystem` using a retained project-root handle and handle-relative component traversal.
+- Rejects reparse-point traversal and hard-linked regular files; keeps root and ancestor directory handles pinned without delete sharing while each operation runs.
+- Implements bounded reads, same-directory atomic replacement using a canonical extended-length destination derived from the pinned parent handle, durable append with `FlushFileBuffers`, exists, directory creation, file removal and bounded direct-child enumeration.
+- Non-Windows hosts explicitly return UnsupportedCapability; POSIX adapter is not yet implemented.
+
+**Windows CI — PASS (run #554, 22 December 2026)**
+
+- Source commit: `98049087c794e0b6a4b931a8cbb78c9952db4894`.
+- CTest: 12/12 passed, including Windows filesystem operations, hard-link rejection and symlink-escape rejection.
+- Native C++20/MSVC build, Core/Platform, ABI, transaction, journal codec and recovery tests passed.
+- Schema/semantic validation, managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-554.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51093064133/artifacts/17562250825), artifact ID `17562250825`, ZIP SHA-256 `cd74393c120bc009b9e82aa37a0d8bb3374bff59f6d8afb3892fe01038e660e0`.
