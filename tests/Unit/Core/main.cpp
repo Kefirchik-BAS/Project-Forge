@@ -1,5 +1,6 @@
 #include <forge/core/event_bus.hpp>
 #include <forge/core/lifecycle.hpp>
+#include <forge/core/job_system.hpp>
 #include <forge/core/memory.hpp>
 #include <forge/core/logger.hpp>
 #include <forge/core/result.hpp>
@@ -7,6 +8,7 @@
 
 #include <forge/platform/clock.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -455,6 +457,267 @@ void test_memory_allocator(TestContext& context) {
                    "HeapAllocator counts failed allocation requests.");
 }
 
+/// Verifies priority ordering, dependency completion and propagation of failed prerequisites.
+void test_job_system_priority_and_dependencies(TestContext& context) {
+    forge::core::JobSystem jobs({1, 16});
+    context.expect(jobs.start().has_value(), "JobSystem starts its configured worker pool.");
+
+    std::mutex gate_mutex;
+    std::condition_variable gate_changed;
+    bool blocker_started = false;
+    bool release_blocker = false;
+    auto blocker = jobs.submit(
+        forge::core::JobOptions{"priority.blocker", forge::core::JobPriority::Normal, {}, true},
+        [&](const forge::core::CancellationToken&) {
+            std::unique_lock<std::mutex> lock(gate_mutex);
+            blocker_started = true;
+            gate_changed.notify_all();
+            gate_changed.wait(lock, [&release_blocker]() {
+                return release_blocker;
+            });
+            return forge::core::Result<void>::success();
+        });
+    context.expect(blocker.has_value(), "JobSystem accepts the initial blocking task.");
+
+    {
+        std::unique_lock<std::mutex> lock(gate_mutex);
+        const bool started = gate_changed.wait_for(
+            lock, std::chrono::milliseconds(2000), [&blocker_started]() {
+                return blocker_started;
+            });
+        context.expect(started, "The single worker starts the blocking task before priority tasks are queued.");
+    }
+
+    std::mutex order_mutex;
+    std::vector<int> execution_order;
+    const auto submit_priority = [&](std::string name, forge::core::JobPriority priority, int marker) {
+        return jobs.submit(
+            forge::core::JobOptions{std::move(name), priority, {}, true},
+            [&order_mutex, &execution_order, marker](const forge::core::CancellationToken&) {
+                std::lock_guard<std::mutex> lock(order_mutex);
+                execution_order.push_back(marker);
+                return forge::core::Result<void>::success();
+            });
+    };
+
+    auto low = submit_priority("priority.low", forge::core::JobPriority::Low, 1);
+    auto normal = submit_priority("priority.normal", forge::core::JobPriority::Normal, 2);
+    auto high = submit_priority("priority.high", forge::core::JobPriority::High, 3);
+    context.expect(low.has_value() && normal.has_value() && high.has_value(),
+                   "JobSystem accepts tasks at all three priorities.");
+
+    {
+        std::lock_guard<std::mutex> lock(gate_mutex);
+        release_blocker = true;
+    }
+    gate_changed.notify_all();
+
+    if (blocker) {
+        context.expect(jobs.wait(blocker.value(), std::chrono::milliseconds(2000)).has_value(),
+                       "The blocking task reaches a terminal state.");
+    }
+    if (low && normal && high) {
+        const auto low_done = jobs.wait(low.value(), std::chrono::milliseconds(2000));
+        const auto normal_done = jobs.wait(normal.value(), std::chrono::milliseconds(2000));
+        const auto high_done = jobs.wait(high.value(), std::chrono::milliseconds(2000));
+        context.expect(low_done.has_value() && normal_done.has_value() && high_done.has_value(),
+                       "All priority tasks reach terminal states.");
+        context.expect(low_done && low_done.value().status == forge::core::JobStatus::Succeeded &&
+                       normal_done && normal_done.value().status == forge::core::JobStatus::Succeeded &&
+                       high_done && high_done.value().status == forge::core::JobStatus::Succeeded,
+                       "Successful priority tasks report Succeeded.");
+    }
+    context.expect(execution_order == std::vector<int>{3, 2, 1},
+                   "The worker selects High, then Normal, then Low ready work.");
+
+    std::atomic<bool> prerequisite_finished{false};
+    auto prerequisite = jobs.submit(
+        forge::core::JobOptions{"dependency.prerequisite", forge::core::JobPriority::Normal, {}, true},
+        [&prerequisite_finished](const forge::core::CancellationToken&) {
+            prerequisite_finished.store(true, std::memory_order_release);
+            return forge::core::Result<void>::success();
+        });
+    context.expect(prerequisite.has_value(), "JobSystem accepts a prerequisite task.");
+
+    bool dependent_observed_prerequisite = false;
+    forge::core::Result<forge::core::JobId> dependent =
+        forge::core::Result<forge::core::JobId>::failure(
+            forge::core::Error{forge::core::ErrorCode::InternalError, "test", "dependent was not submitted"});
+    if (prerequisite) {
+        dependent = jobs.submit(
+            forge::core::JobOptions{
+                "dependency.dependent",
+                forge::core::JobPriority::Normal,
+                {prerequisite.value()},
+                true
+            },
+            [&prerequisite_finished, &dependent_observed_prerequisite](
+                const forge::core::CancellationToken&) {
+                dependent_observed_prerequisite =
+                    prerequisite_finished.load(std::memory_order_acquire);
+                return forge::core::Result<void>::success();
+            });
+    }
+    context.expect(dependent.has_value(), "JobSystem accepts a task with a known dependency.");
+    if (dependent) {
+        const auto completed = jobs.wait(dependent.value(), std::chrono::milliseconds(2000));
+        context.expect(completed.has_value() &&
+                       completed.value().status == forge::core::JobStatus::Succeeded,
+                       "A dependent task runs after its prerequisite succeeds.");
+        context.expect(dependent_observed_prerequisite,
+                       "A dependent task observes its prerequisite's completed state.");
+    }
+
+    auto failing = jobs.submit(
+        forge::core::JobOptions{"dependency.failure", forge::core::JobPriority::Normal, {}, true},
+        [](const forge::core::CancellationToken&) {
+            return forge::core::Result<void>::failure(
+                forge::core::Error{forge::core::ErrorCode::IoError, "test", "simulated job failure"});
+        });
+    context.expect(failing.has_value(), "JobSystem accepts a task used to test failed dependencies.");
+
+    std::atomic<bool> failed_dependent_ran{false};
+    forge::core::Result<forge::core::JobId> skipped =
+        forge::core::Result<forge::core::JobId>::failure(
+            forge::core::Error{forge::core::ErrorCode::InternalError, "test", "dependent was not submitted"});
+    if (failing) {
+        skipped = jobs.submit(
+            forge::core::JobOptions{
+                "dependency.skipped",
+                forge::core::JobPriority::Normal,
+                {failing.value()},
+                true
+            },
+            [&failed_dependent_ran](const forge::core::CancellationToken&) {
+                failed_dependent_ran.store(true, std::memory_order_release);
+                return forge::core::Result<void>::success();
+            });
+    }
+    context.expect(skipped.has_value(), "JobSystem accepts a dependent task before or after its prerequisite fails.");
+    if (skipped) {
+        const auto skipped_result = jobs.wait(skipped.value(), std::chrono::milliseconds(2000));
+        context.expect(skipped_result.has_value() &&
+                       skipped_result.value().status == forge::core::JobStatus::Cancelled,
+                       "A task with a failed prerequisite is cancelled without execution.");
+        context.expect(skipped_result && skipped_result.value().error.has_value() &&
+                       skipped_result.value().error->code == forge::core::ErrorCode::DependencyFailed,
+                       "Failed prerequisites produce the stable DependencyFailed error.");
+    }
+    context.expect(!failed_dependent_ran.load(std::memory_order_acquire),
+                   "A dependent task never runs after its prerequisite fails.");
+
+    context.expect(jobs.shutdown(std::chrono::milliseconds(2000)).has_value(),
+                   "JobSystem shuts down after all priority and dependency tasks complete.");
+}
+
+/// Verifies cooperative cancellation, pending-job bounds and shutdown timeout recovery.
+void test_job_system_cancellation_and_shutdown(TestContext& context) {
+    forge::core::JobSystem jobs({1, 2});
+    context.expect(jobs.start().has_value(), "JobSystem starts for cancellation tests.");
+
+    std::atomic<bool> running_started{false};
+    auto running = jobs.submit(
+        forge::core::JobOptions{"cancel.running", forge::core::JobPriority::Normal, {}, true},
+        [&running_started](const forge::core::CancellationToken& token) {
+            running_started.store(true, std::memory_order_release);
+            while (!token.is_cancelled()) {
+                std::this_thread::yield();
+            }
+            return forge::core::Result<void>::failure(
+                forge::core::Error{forge::core::ErrorCode::Cancelled, "test", "cooperative cancellation observed"});
+        });
+    context.expect(running.has_value(), "JobSystem accepts a cooperative running task.");
+
+    const auto start_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2000);
+    while (!running_started.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < start_deadline) {
+        std::this_thread::yield();
+    }
+    context.expect(running_started.load(std::memory_order_acquire),
+                   "The worker starts the cooperative cancellation task.");
+
+    auto queued = jobs.submit(
+        forge::core::JobOptions{"cancel.queued", forge::core::JobPriority::Low, {}, true},
+        [](const forge::core::CancellationToken&) {
+            return forge::core::Result<void>::success();
+        });
+    auto overflow = jobs.submit(
+        forge::core::JobOptions{"cancel.overflow", forge::core::JobPriority::Low, {}, true},
+        [](const forge::core::CancellationToken&) {
+            return forge::core::Result<void>::success();
+        });
+    context.expect(queued.has_value(), "JobSystem accepts a queued task within its pending limit.");
+    context.expect(!overflow.has_value() && overflow.error().code == forge::core::ErrorCode::QueueFull,
+                   "JobSystem rejects work when its total pending-job limit is reached.");
+
+    if (queued) {
+        context.expect(jobs.cancel(queued.value()).has_value(),
+                       "JobSystem cancels a task before it enters the worker queue.");
+        const auto queued_result = jobs.wait(queued.value(), std::chrono::milliseconds(2000));
+        context.expect(queued_result.has_value() &&
+                       queued_result.value().status == forge::core::JobStatus::Cancelled,
+                       "A cancelled queued task reaches the Cancelled state.");
+    }
+    if (running) {
+        context.expect(jobs.cancel(running.value()).has_value(),
+                       "JobSystem requests cancellation of a running cooperative task.");
+        const auto running_result = jobs.wait(running.value(), std::chrono::milliseconds(2000));
+        context.expect(running_result.has_value() &&
+                       running_result.value().status == forge::core::JobStatus::Cancelled,
+                       "A running task observes cancellation and reaches the Cancelled state.");
+    }
+    context.expect(jobs.pending_count() == 0,
+                   "Cancelled tasks are removed from the pending-job count.");
+    context.expect(jobs.shutdown(std::chrono::milliseconds(2000)).has_value(),
+                   "JobSystem shuts down after cooperative cancellation.");
+
+    forge::core::JobSystem timeout_jobs({1, 4});
+    context.expect(timeout_jobs.start().has_value(), "A second JobSystem starts for shutdown-timeout tests.");
+    std::mutex gate_mutex;
+    std::condition_variable gate_changed;
+    bool blocking_started = false;
+    bool release_blocking = false;
+    auto blocking = timeout_jobs.submit(
+        forge::core::JobOptions{"shutdown.non_cancellable", forge::core::JobPriority::Normal, {}, false},
+        [&](const forge::core::CancellationToken&) {
+            std::unique_lock<std::mutex> lock(gate_mutex);
+            blocking_started = true;
+            gate_changed.notify_all();
+            gate_changed.wait(lock, [&release_blocking]() {
+                return release_blocking;
+            });
+            return forge::core::Result<void>::success();
+        });
+    context.expect(blocking.has_value(), "JobSystem accepts an explicitly non-cancellable task.");
+
+    {
+        std::unique_lock<std::mutex> lock(gate_mutex);
+        const bool started = gate_changed.wait_for(
+            lock, std::chrono::milliseconds(2000), [&blocking_started]() {
+                return blocking_started;
+            });
+        context.expect(started, "The non-cancellable task starts before shutdown is requested.");
+    }
+
+    const auto timed_out = timeout_jobs.shutdown(std::chrono::milliseconds(10));
+    context.expect(!timed_out.has_value() && timed_out.error().code == forge::core::ErrorCode::Timeout,
+                   "Shutdown reports Timeout while a non-cancellable task is still running.");
+    {
+        std::lock_guard<std::mutex> lock(gate_mutex);
+        release_blocking = true;
+    }
+    gate_changed.notify_all();
+
+    if (blocking) {
+        const auto completed = timeout_jobs.wait(blocking.value(), std::chrono::milliseconds(2000));
+        context.expect(completed.has_value() &&
+                       completed.value().status == forge::core::JobStatus::Succeeded,
+                       "The non-cancellable task can finish after a shutdown timeout.");
+    }
+    context.expect(timeout_jobs.shutdown(std::chrono::milliseconds(2000)).has_value(),
+                   "A timed-out shutdown can be called again and complete worker joining.");
+}
+
 /// Verifies bounded log retention, dropped-record accounting and monotonic timestamps.
 void test_logger(TestContext& context) {
     FakeClock clock;
@@ -503,6 +766,8 @@ int run_core_tests() {
     test_lifecycle_cleanup_failure(context);
     test_event_bus(context);
     test_event_bus_concurrent_drain(context);
+    test_job_system_priority_and_dependencies(context);
+    test_job_system_cancellation_and_shutdown(context);
     test_memory_allocator(context);
     test_logger(context);
 
