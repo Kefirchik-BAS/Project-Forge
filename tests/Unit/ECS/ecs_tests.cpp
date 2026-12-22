@@ -412,6 +412,21 @@ void test_world_component_storage(TestContext& context) {
                        world.component_entity_count() == 1,
                    "World exposes typed component access backed by archetype storage.");
 
+    forge::ecs::ComponentRegistry foreign_registry;
+    const auto foreign_descriptor = foreign_registry.register_component<Position>({6001}, 1);
+    const auto foreign_update = world.set_components(
+        entity.value(), {foreign_descriptor.value()}, {{foreign_descriptor.value()->id, &initial}});
+    context.expect(!foreign_update &&
+                       foreign_update.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "World rejects component descriptors owned by another registry.");
+    forge::ecs::World other_world;
+    const auto foreign_entity = other_world.create_entity();
+    const auto cross_world_update = world.set_components(
+        foreign_entity.value(), {position.value()}, {{position.value()->id, &initial}});
+    context.expect(!cross_world_update &&
+                       cross_world_update.error().code == forge::core::ErrorCode::NotFound,
+                   "World rejects structural changes for cross-world entity handles.");
+
     context.expect(world.destroy_entity(entity.value()).has_value() &&
                        world.component_entity_count() == 0,
                    "Destroying an entity removes its component row before its handle is recycled.");
