@@ -530,3 +530,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Recovery dispositions: Committed, RolledBack, RequiresRollback and RequiresInspection.
 - Orphan rollback records without durable prepare data are preserved as incomplete identities and force manual inspection.
 - CTest 9/9 passed. Artifact SHA-256: `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
+
+
+### Platform path and filesystem contracts — verified in Windows CI #523
+
+- Added validated normalized ProjectPath values with traversal, absolute/device path, invalid UTF-8, reserved-name and length rejection.
+- Added Core-independent PlatformResult/PlatformError and root-scoped IFileSystem contract for bounded reads, atomic writes, durable append, exists, directory creation, file removal and bounded enumeration.
+- Contract tests use an in-memory probe only; production Host filesystem and handle-level symlink/reparse protection are not yet implemented.
+- CTest 11/11 passed. Artifact SHA-256: `87739b417dfea7e4cf304f714ff95ac8715a3f526d49a14a7a5a5c8c8413b3d5`.
