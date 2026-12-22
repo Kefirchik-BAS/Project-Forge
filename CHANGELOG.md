@@ -313,3 +313,11 @@
 - Native C++20 build and all 3 CTest targets passed (build smoke, Core unit including HeapAllocator, Platform clock); managed .NET build/self-test passed.
 - Build manifest and both smoke artifacts passed size/SHA-256 verification.
 - Artifact ID `17505121849`, ZIP SHA-256 `e847c75778cdf534504de41438e3534edbee5f50db5c1558772d87e526f28565`.
+
+
+### M2 CI run #291 — EventBus concurrency hardening
+- Windows CI passed at commit `75c939a7d7b498e1f445c8ed6dd13e9c9e33ae07`.
+- EventBus returns typed allocation failures, bounds event type names and refuses subscription-ID reuse after exhaustion.
+- Added a competing-drain regression test proving a second consumer cannot pop a later event while an earlier callback is active.
+- Native build and CTest 3/3 passed; M1 schema/semantic validation (12 schemas, 102 refs, 163 fixtures, 11 validator tests), managed build/self-test and artifact integrity all passed.
+- Artifact ID `17504198304`, ZIP SHA-256 `80ce73d381d4ec3223c989d4405c44f7f9667682f0d3cc6c10f4d3489f8061f8`.
