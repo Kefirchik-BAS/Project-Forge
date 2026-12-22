@@ -20,7 +20,7 @@
 | Build/dependencies | M1 CI verified | Windows x64 build, validation, artifact manifest/hash checks and CI are passing; owner Windows 11 clean-build check and runtime dependency admission remain pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
 | Testing strategy | M1 + M2 CI | Windows CI run #274 passed M1: 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, native/managed smoke and build-manifest hash verification. M2 run #242 passed 3/3 CTest targets (native smoke, Core unit, Platform clock), with the same M1 validation and managed smoke; broader engine tests remain future tasks |
-| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, initial aligned HeapAllocator with tag accounting, typed sync/async EventBus and Platform monotonic clock are implemented and tested; no ECS, renderer, Engine Host, Editor or game features are claimed |
+| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, initial aligned HeapAllocator with tag accounting, typed sync/async EventBus, initial aligned HeapAllocator with tag accounting and Platform monotonic clock are implemented and tested; no ECS, renderer, Engine Host, Editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
