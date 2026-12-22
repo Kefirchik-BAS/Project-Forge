@@ -243,6 +243,9 @@ Result<JobId> JobSystem::submit(JobOptions options, Task task) {
         }
 
         ++state_->next_id;
+        if (failed_dependency) {
+            prune_completed_locked(*state_);
+        }
         if (!failed_dependency && !waiting_for_dependency) {
             ++state_->pending_jobs;
             state_->work_changed.notify_one();
@@ -287,6 +290,7 @@ Result<void> JobSystem::cancel(JobId id) {
         job.task = {};
         --state_->pending_jobs;
         refresh_waiting_locked(*state_);
+        prune_completed_locked(*state_);
         state_->state_changed.notify_all();
     }
     return Result<void>::success();
@@ -372,6 +376,7 @@ Result<void> JobSystem::shutdown(std::chrono::milliseconds timeout) {
             for (auto& queue : state_->ready_queues) {
                 queue.clear();
             }
+            prune_completed_locked(*state_);
             state_->state_changed.notify_all();
         }
         state_->work_changed.notify_all();
@@ -520,6 +525,7 @@ void JobSystem::worker_loop(const std::shared_ptr<State>& state) {
                 }
                 --state->pending_jobs;
                 refresh_waiting_locked(*state);
+                prune_completed_locked(*state);
             }
             state->state_changed.notify_all();
         }
