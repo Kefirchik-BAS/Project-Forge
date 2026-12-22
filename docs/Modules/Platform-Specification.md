@@ -149,6 +149,7 @@ Platform.Host provides `FileTransactionJournal`, an adapter from the root-scoped
 - The default journal size limit is 64 MiB and can be reduced by the caller. The adapter tracks per-transaction sequence numbers and terminal states, rejects duplicate/decreasing sequences and refuses appends after a terminal marker.
 - Opening an existing journal decodes the complete byte stream and validates transaction history with the side-effect-free recovery planner. A torn tail or structurally invalid history fails closed; sequence gaps remain visible as inspection-required recovery state.
 - Any uncertain durable-append failure poisons the adapter instance. It refuses further writes or reads rather than appending behind a potentially partial record; the caller must reopen and inspect the on-disk journal.
+- If opening an existing journal yields any `RequiresRollback` or `RequiresInspection` transaction, the adapter remains readable for recovery planning but rejects all new writes. A `TransactionRollbackFailed` marker also blocks subsequent writes in the current instance.
 - The adapter serializes calls made through one instance. The caller must ensure exclusive writer ownership of a journal path; separate instances/processes are not coordinated.
 - Windows CI run #596 passed adapter tests for multiple transactions, per-transaction sequence restart, reopen/replay, size limits, duplicate sequences, partial append poisoning and integration with TransactionManager. The adapter uses Platform.Contracts only and does not depend on Windows APIs directly.
 
