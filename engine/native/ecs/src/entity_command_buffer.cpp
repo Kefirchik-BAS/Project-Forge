@@ -102,6 +102,12 @@ forge::core::Result<void> EntityCommandBuffer::queue_set_components(
             command_error(forge::core::ErrorCode::InvalidArgument,
                           "A structural command requires a valid entity handle."));
     }
+    if (target_descriptors.size() > kMaximumComponentsPerCommand ||
+        added_components.size() > kMaximumComponentsPerCommand) {
+        return forge::core::Result<void>::failure(
+            command_error(forge::core::ErrorCode::ResourceExhausted,
+                          "A structural command exceeds the component type limit."));
+    }
     if (commands_.size() >= kMaximumCommands) {
         return forge::core::Result<void>::failure(
             command_error(forge::core::ErrorCode::ResourceExhausted,
