@@ -1,5 +1,6 @@
 #include <forge/ecs/component_chunk.hpp>
 
+#include <algorithm>
 #include <limits>
 #include <new>
 #include <utility>
@@ -37,11 +38,21 @@ forge::core::Result<std::unique_ptr<ComponentChunk>> ComponentChunk::create(
         chunk->columns_.reserve(descriptors.size());
         for (const ComponentDescriptor* descriptor : descriptors) {
             if (descriptor == nullptr || descriptor->size == 0 ||
-                descriptor->alignment == 0 || descriptor->copy_construct == nullptr ||
-                descriptor->move_construct == nullptr || descriptor->destroy == nullptr) {
+                descriptor->alignment == 0 ||
+                (descriptor->alignment & (descriptor->alignment - 1U)) != 0 ||
+                descriptor->copy_construct == nullptr || descriptor->move_construct == nullptr ||
+                descriptor->destroy == nullptr) {
                 return forge::core::Result<std::unique_ptr<ComponentChunk>>::failure(
                     chunk_error(forge::core::ErrorCode::InvalidArgument,
                                 "A component chunk requires complete registered component operations."));
+            }
+            if (std::any_of(chunk->columns_.begin(), chunk->columns_.end(),
+                            [descriptor](const Column& column) {
+                                return column.descriptor->id == descriptor->id;
+                            })) {
+                return forge::core::Result<std::unique_ptr<ComponentChunk>>::failure(
+                    chunk_error(forge::core::ErrorCode::AlreadyExists,
+                                "A component chunk signature cannot contain duplicate component IDs."));
             }
             if (descriptor->size > std::numeric_limits<std::size_t>::max() / capacity) {
                 return forge::core::Result<std::unique_ptr<ComponentChunk>>::failure(
@@ -87,6 +98,13 @@ forge::core::Result<std::size_t> ComponentChunk::append(
         return forge::core::Result<std::size_t>::failure(
             chunk_error(forge::core::ErrorCode::InvalidArgument,
                         "A component chunk cannot store an invalid entity handle."));
+    }
+    for (std::size_t row = 0; row < size_; ++row) {
+        if (entities_[row] == entity) {
+            return forge::core::Result<std::size_t>::failure(
+                chunk_error(forge::core::ErrorCode::AlreadyExists,
+                            "An entity can occupy only one row in a component chunk."));
+        }
     }
     if (is_full()) {
         return forge::core::Result<std::size_t>::failure(
