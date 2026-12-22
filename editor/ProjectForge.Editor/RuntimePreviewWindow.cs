@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
@@ -86,7 +85,7 @@ internal sealed class RuntimePreviewWindow : Window
         var stroke = new SolidColorBrush(Color.Parse("#263544"));
         for (var x = width / 2 % spacing; x < width; x += spacing)
         {
-            _canvas.Children.Add(new Line
+            _canvas.Children.Add(new Avalonia.Controls.Shapes.Line
             {
                 StartPoint = new Point(x, 0),
                 EndPoint = new Point(x, height),
