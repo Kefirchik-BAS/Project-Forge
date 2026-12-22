@@ -498,3 +498,11 @@ DOC-03 cross-document consistency and DOC-02 module governance baselines are com
 - Implemented Forge_GetLastError and Forge_GetDiagnosticId with thread-local error context, required-buffer-size semantics and UUIDv7 diagnostic correlation IDs.
 - Windows CI run #431 passed CTest 6/6, including the expanded Core scheduler suite and C11/C++ ABI diagnostics tests; schema/semantic validation, managed smoke and artifact verification passed.
 - Artifact SHA-256: `94eede60c6aaf3748664304232351ccc62df00c0b446a52760de582593414c69`.
+
+
+### Native Core command/transaction slice — awaiting Windows CI
+
+- Added versioned command contracts, bounded serialized command and rollback payloads, and an append/flush/read journal interface.
+- TransactionManager validates a full batch before mutation, serializes execution, persists each state transition, and rolls prepared commands back in reverse order after command or journal failures.
+- Added tests for successful commit, reverse rollback, flush failure after mutation, rollback failure, payload persistence, size/command limits and re-entrant rejection.
+- File-backed durable journal, checksums, torn-tail handling and startup recovery execution remain unimplemented.
