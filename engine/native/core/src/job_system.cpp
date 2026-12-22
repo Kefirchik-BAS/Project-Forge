@@ -91,7 +91,7 @@ Result<void> JobSystem::start() {
                       "JobSystem is already started."});
         }
         state_->started = true;
-        state_->accepting = true;
+        state_->accepting = false;
         state_->stopping = false;
         state_->workers_alive = 0;
     }
@@ -147,6 +147,10 @@ Result<void> JobSystem::start() {
         }
     }
 
+    {
+        std::lock_guard<std::mutex> lock(state_->mutex);
+        state_->accepting = true;
+    }
     return Result<void>::success();
 }
 
