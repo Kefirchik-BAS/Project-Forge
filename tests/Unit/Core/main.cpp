@@ -8,11 +8,14 @@
 #include <forge/platform/clock.hpp>
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <iostream>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 struct TestEvent {
@@ -319,6 +322,86 @@ void test_event_bus(TestContext& context) {
                    "EventBus preserves FIFO order across multiple drain calls.");
 }
 
+/// Verifies that concurrent drain callers cannot dispatch later FIFO events ahead of an active callback.
+void test_event_bus_concurrent_drain(TestContext& context) {
+    FakeClock clock;
+    forge::core::Logger logger(clock);
+    forge::core::EventBus bus(logger, 4);
+
+    std::mutex gate_mutex;
+    std::condition_variable gate_changed;
+    bool first_callback_entered = false;
+    bool second_callback_entered = false;
+    bool release_first_callback = false;
+
+    std::mutex delivered_mutex;
+    std::vector<int> delivered;
+    auto subscription = bus.subscribe<TestEvent>(
+        [&](const TestEvent& event) {
+            if (event.value == 1) {
+                std::unique_lock<std::mutex> lock(gate_mutex);
+                first_callback_entered = true;
+                gate_changed.notify_all();
+                gate_changed.wait(lock, [&release_first_callback]() {
+                    return release_first_callback;
+                });
+            } else if (event.value == 2) {
+                std::lock_guard<std::mutex> lock(gate_mutex);
+                second_callback_entered = true;
+                gate_changed.notify_all();
+            }
+
+            std::lock_guard<std::mutex> lock(delivered_mutex);
+            delivered.push_back(event.value);
+        });
+    context.expect(subscription.has_value(), "EventBus registers a concurrent-drain subscriber.");
+    context.expect(bus.enqueue(TestEvent{1}).has_value(), "EventBus queues the first concurrency-test event.");
+    context.expect(bus.enqueue(TestEvent{2}).has_value(), "EventBus queues the second concurrency-test event.");
+
+    bool first_drain_succeeded = false;
+    bool second_drain_succeeded = false;
+    std::thread first_drain([&]() {
+        const auto result = bus.drain(1);
+        first_drain_succeeded = result.has_value() && result.value() == 1;
+    });
+
+    {
+        std::unique_lock<std::mutex> lock(gate_mutex);
+        gate_changed.wait(lock, [&first_callback_entered]() {
+            return first_callback_entered;
+        });
+    }
+
+    std::thread second_drain([&]() {
+        const auto result = bus.drain(1);
+        second_drain_succeeded = result.has_value() && result.value() == 1;
+    });
+
+    bool later_event_overtook = false;
+    {
+        std::unique_lock<std::mutex> lock(gate_mutex);
+        // Give the competing consumer a bounded opportunity to expose an ordering regression.
+        later_event_overtook = gate_changed.wait_for(
+            lock,
+            std::chrono::milliseconds(100),
+            [&second_callback_entered]() {
+                return second_callback_entered;
+            });
+        release_first_callback = true;
+    }
+    gate_changed.notify_all();
+
+    first_drain.join();
+    second_drain.join();
+
+    context.expect(!later_event_overtook,
+                   "A second drain cannot dispatch a later event while the first callback is active.");
+    context.expect(first_drain_succeeded && second_drain_succeeded,
+                   "Both serialized drain callers process exactly one queued event.");
+    context.expect(delivered == std::vector<int>{1, 2},
+                   "Concurrent drain callers preserve the queued FIFO delivery order.");
+}
+
 /// Verifies aligned heap allocation, per-tag accounting and rejection of invalid ownership requests.
 void test_memory_allocator(TestContext& context) {
     forge::core::HeapAllocator allocator;
@@ -408,6 +491,7 @@ int run_core_tests() {
     test_lifecycle_rollback(context);
     test_lifecycle_cleanup_failure(context);
     test_event_bus(context);
+    test_event_bus_concurrent_drain(context);
     test_memory_allocator(context);
     test_logger(context);
 
