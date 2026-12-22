@@ -38,9 +38,10 @@ public:
     /// Replaces a file through a same-directory temporary file and atomic replacement where supported.
     [[nodiscard]] virtual PlatformResult<void> write_file_atomic(
         const ProjectPath& path,
-        std::span<const std::uint8_t> bytes) = 0;
+        std::span<const std::uint8_t> bytes,
+        std::uint64_t max_file_bytes = UINT64_MAX) = 0;
 
-    /// Appends all bytes and flushes them to the implementation's documented durability boundary.
+    /// Appends all bytes only if the resulting file stays within max_file_bytes, then flushes the durability boundary.
     [[nodiscard]] virtual PlatformResult<void> append_file_durable(
         const ProjectPath& path,
         std::span<const std::uint8_t> bytes) = 0;
