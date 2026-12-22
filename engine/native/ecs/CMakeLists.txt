@@ -5,6 +5,7 @@ add_library(forge_ecs STATIC
     src/archetype.cpp
     src/archetype_storage.cpp
     src/entity_command_buffer.cpp
+    src/system_scheduler.cpp
 )
 
 target_include_directories(forge_ecs
