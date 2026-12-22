@@ -542,3 +542,6 @@
 
 
 - Integrated component registration and archetype storage into World. Added typed component reads, registry-validated structural updates, and component cleanup on entity destruction and World disposal.
+
+
+- Added bounded World query snapshots with required, optional and excluded component filters, registered-ID validation, duplicate/overlap checks, and explicit term/result limits. Query snapshots return generation-checked Entity handles and include live entities without components when filters allow them.
