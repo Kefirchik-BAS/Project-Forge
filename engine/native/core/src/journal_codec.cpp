@@ -4,13 +4,14 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace forge::core {
 namespace {
 
 constexpr std::array<std::uint8_t, 4> kMagic{'F', 'J', 'N', 'L'};
 constexpr std::uint16_t kFormatVersion = 1;
-constexpr std::size_t kFixedHeaderBytes = 92;
+constexpr std::size_t kFixedHeaderBytes = 90;
 constexpr std::size_t kChecksumBytes = 4;
 constexpr std::size_t kMaximumRecordBytes =
     kFixedHeaderBytes + kChecksumBytes + 128U + 2U * kMaximumCommandPayloadBytes;
@@ -161,9 +162,9 @@ Result<JournalDecodeResult> decode_journal_stream(const std::span<const std::uin
                 codec_error(ErrorCode::IoError, "Journal record checksum does not match."));
         }
 
-        const std::uint16_t type_size = read_little_endian<std::uint16_t>(complete_record, 84);
-        const std::uint32_t payload_size = read_little_endian<std::uint32_t>(complete_record, 86);
-        const std::uint32_t rollback_size = read_little_endian<std::uint32_t>(complete_record, 90);
+        const std::uint16_t type_size = read_little_endian<std::uint16_t>(complete_record, 80);
+        const std::uint32_t payload_size = read_little_endian<std::uint32_t>(complete_record, 82);
+        const std::uint32_t rollback_size = read_little_endian<std::uint32_t>(complete_record, 86);
         const std::uint64_t expected_size = static_cast<std::uint64_t>(kFixedHeaderBytes) +
             type_size + payload_size + rollback_size + kChecksumBytes;
         if (type_size > 128 || payload_size > kMaximumCommandPayloadBytes ||
@@ -190,42 +191,17 @@ Result<JournalDecodeResult> decode_journal_stream(const std::span<const std::uin
             command_bytes[index] = complete_record[36 + index];
             diagnostic_bytes[index] = complete_record[64 + index];
         }
-        const auto transaction_uuid = Uuid::parse(
-            std::string_view(reinterpret_cast<const char*>(complete_record.data() + 20), 36));
-        (void)transaction_uuid;
-
         // UUIDs are copied as fixed network-order bytes; no host GUID layout is involved.
-        entry.transaction_id = Uuid::nil();
-        entry.command_id = Uuid::nil();
-        entry.diagnostic_id = Uuid::nil();
+        entry.transaction_id = Uuid::from_bytes(transaction_bytes);
+        entry.command_id = Uuid::from_bytes(command_bytes);
+        entry.diagnostic_id = Uuid::from_bytes(diagnostic_bytes);
+        if (entry.transaction_id.is_nil()) {
+            return Result<JournalDecodeResult>::failure(
+                codec_error(ErrorCode::IoError, "Journal record contains a nil transaction UUID."));
+        }
         entry.command_schema_version = read_little_endian<std::uint32_t>(complete_record, 52);
         entry.event = static_cast<JournalEvent>(event_value);
         entry.error_code = static_cast<ErrorCode>(error_value);
-
-        // Reconstruct UUID values through canonical text to keep Uuid construction private.
-        const auto make_uuid = [](const std::array<std::uint8_t, 16>& value) {
-            constexpr char digits[] = "0123456789abcdef";
-            std::string text;
-            text.reserve(36);
-            for (std::size_t index = 0; index < value.size(); ++index) {
-                if (index == 4 || index == 6 || index == 8 || index == 10) {
-                    text.push_back('-');
-                }
-                text.push_back(digits[value[index] >> 4U]);
-                text.push_back(digits[value[index] & 0x0FU]);
-            }
-            return Uuid::parse(text);
-        };
-        const auto transaction_id = make_uuid(transaction_bytes);
-        const auto command_id = make_uuid(command_bytes);
-        const auto diagnostic_id = make_uuid(diagnostic_bytes);
-        if (!transaction_id || !command_id || !diagnostic_id || transaction_id.value().is_nil()) {
-            return Result<JournalDecodeResult>::failure(
-                codec_error(ErrorCode::IoError, "Journal record contains an invalid UUID."));
-        }
-        entry.transaction_id = transaction_id.value();
-        entry.command_id = command_id.value();
-        entry.diagnostic_id = diagnostic_id.value();
 
         std::size_t data_offset = kFixedHeaderBytes;
         entry.command_type.assign(
