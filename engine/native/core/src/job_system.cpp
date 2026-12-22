@@ -329,7 +329,13 @@ Result<JobSnapshot> JobSystem::wait(JobId id, std::chrono::milliseconds timeout)
                   "The job did not reach a terminal state before the wait timeout."});
     }
 
-    const JobRecord& job = state_->jobs.at(id);
+    const auto completed_job = state_->jobs.find(id);
+    if (completed_job == state_->jobs.end()) {
+        return Result<JobSnapshot>::failure(
+            Error{ErrorCode::NotFound, "core.jobs",
+                  "The completed job has expired from the bounded history window."});
+    }
+    const JobRecord& job = completed_job->second;
     return Result<JobSnapshot>::success(JobSnapshot{job.id, job.status, job.error});
 }
 
@@ -477,6 +483,7 @@ void JobSystem::worker_loop(const std::shared_ptr<State>& state) {
                 job.task = {};
                 --state->pending_jobs;
                 refresh_waiting_locked(*state);
+                prune_completed_locked(*state);
                 state->state_changed.notify_all();
                 continue;
             }
@@ -585,6 +592,53 @@ void JobSystem::refresh_waiting_locked(State& state) {
                 }
             }
         }
+    }
+    prune_completed_locked(state);
+}
+
+/// Removes the oldest terminal records that are not prerequisites of active waiting jobs.
+void JobSystem::prune_completed_locked(State& state) {
+    std::size_t completed_count = 0;
+    for (const auto& [id, job] : state.jobs) {
+        static_cast<void>(id);
+        if (is_terminal(job.status)) {
+            ++completed_count;
+        }
+    }
+
+    while (completed_count > state.config.max_completed_jobs) {
+        auto removable = state.jobs.end();
+        for (auto candidate = state.jobs.begin(); candidate != state.jobs.end(); ++candidate) {
+            if (!is_terminal(candidate->second.status)) {
+                continue;
+            }
+
+            bool referenced_by_waiting_job = false;
+            for (const auto& [dependent_id, dependent] : state.jobs) {
+                static_cast<void>(dependent_id);
+                if (dependent.status != JobStatus::WaitingDependencies) {
+                    continue;
+                }
+                if (std::find(
+                        dependent.options.dependencies.begin(),
+                        dependent.options.dependencies.end(),
+                        candidate->first) != dependent.options.dependencies.end()) {
+                    referenced_by_waiting_job = true;
+                    break;
+                }
+            }
+
+            if (!referenced_by_waiting_job) {
+                removable = candidate;
+                break;
+            }
+        }
+
+        if (removable == state.jobs.end()) {
+            break;
+        }
+        state.jobs.erase(removable);
+        --completed_count;
     }
 }
 
