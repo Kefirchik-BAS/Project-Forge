@@ -15,6 +15,76 @@ WorldId World::id() const noexcept {
     return id_;
 }
 
+/// Returns the current lifecycle state.
+WorldState World::state() const noexcept {
+    return state_;
+}
+
+/// Completes setup and transitions a newly created World to Configured.
+forge::core::Result<void> World::configure() {
+    if (state_ == WorldState::Created) {
+        state_ = WorldState::Configured;
+        return forge::core::Result<void>::success();
+    }
+    if (state_ == WorldState::Configured) return forge::core::Result<void>::success();
+    return forge::core::Result<void>::failure(
+        {forge::core::ErrorCode::InvalidState, "ecs.world",
+         "Only a newly created or already configured World can be configured."});
+}
+
+/// Starts a configured World.
+forge::core::Result<void> World::start() {
+    if (state_ != WorldState::Configured) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "A World must be Configured before it can start."});
+    }
+    state_ = WorldState::Running;
+    return forge::core::Result<void>::success();
+}
+
+/// Pauses a running World without discarding its state.
+forge::core::Result<void> World::pause() {
+    if (state_ != WorldState::Running) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "Only a Running World can be paused."});
+    }
+    state_ = WorldState::Paused;
+    return forge::core::Result<void>::success();
+}
+
+/// Resumes a paused World.
+forge::core::Result<void> World::resume() {
+    if (state_ != WorldState::Paused) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "Only a Paused World can resume."});
+    }
+    state_ = WorldState::Running;
+    return forge::core::Result<void>::success();
+}
+
+/// Stops the World, clears pending work and invalidates every entity handle.
+forge::core::Result<void> World::stop() {
+    if (state_ == WorldState::Disposed) return forge::core::Result<void>::success();
+    state_ = WorldState::Stopping;
+    command_buffer_.clear();
+    component_storage_.clear();
+    uuid_to_index_.clear();
+    free_indices_.clear();
+    for (Slot& slot : slots_) {
+        slot.alive = false;
+        slot.uuid = forge::core::Uuid::nil();
+        slot.uuid_key.clear();
+        if (slot.generation != UINT32_MAX) ++slot.generation;
+        slot.retired = true;
+    }
+    entity_count_ = 0;
+    state_ = WorldState::Disposed;
+    return forge::core::Result<void>::success();
+}
+
 /// Creates an entity with a newly generated UUIDv7 identity.
 forge::core::Result<Entity> World::create_entity() {
     return create_entity(forge::core::Uuid::generate_v7());
@@ -22,10 +92,10 @@ forge::core::Result<Entity> World::create_entity() {
 
 /// Creates an entity using a caller-supplied stable UUID, rejecting nil or duplicate identities.
 forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_uuid) {
-    if (disposed_) {
+    if (state_ != WorldState::Created && state_ != WorldState::Configured) {
         return forge::core::Result<Entity>::failure(
             {forge::core::ErrorCode::InvalidState, "ecs.world",
-             "Entities cannot be created after the World is disposed."});
+             "Entities can only be created before the World starts running."});
     }
     if (entity_uuid.is_nil()) {
         return forge::core::Result<Entity>::failure(
@@ -75,6 +145,7 @@ forge::core::Result<Entity> World::create_entity(const forge::core::Uuid entity_
         slot.uuid = entity_uuid;
         slot.alive = true;
         ++entity_count_;
+        state_ = WorldState::Configured;
         return forge::core::Result<Entity>::success(Entity{id_, index, slot.generation});
     } catch (const std::bad_alloc&) {
         if (reused_slot) {
@@ -98,6 +169,11 @@ forge::core::Result<void> World::set_components(
     const Entity entity,
     std::vector<const ComponentDescriptor*> target_descriptors,
     const std::vector<ComponentInput>& added_components) {
+    if (state_ != WorldState::Created && state_ != WorldState::Configured) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "Immediate component changes are only allowed during World setup."});
+    }
     if (!is_alive(entity)) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::NotFound, "ecs.world",
@@ -121,10 +197,10 @@ forge::core::Result<void> World::set_components(
 
 /// Destroys one live entity and advances its generation before its slot can be reused.
 forge::core::Result<void> World::destroy_entity(const Entity entity) {
-    if (disposed_) {
+    if (state_ != WorldState::Created && state_ != WorldState::Configured) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::InvalidState, "ecs.world",
-             "Entities cannot be destroyed after the World is disposed."});
+             "Immediate entity destruction is only allowed during World setup."});
     }
     if (entity.world_id != id_) {
         return forge::core::Result<void>::failure(
@@ -187,6 +263,11 @@ forge::core::Result<void> World::queue_set_components(
     const Entity entity,
     std::vector<const ComponentDescriptor*> target_descriptors,
     const std::vector<ComponentInput>& added_components) {
+    if (state_ != WorldState::Running && state_ != WorldState::Paused) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "Structural commands can only be queued by an active or paused World."});
+    }
     if (!is_alive(entity)) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::NotFound, "ecs.world",
@@ -211,6 +292,11 @@ forge::core::Result<void> World::queue_set_components(
 
 /// Queues entity destruction for the next structural commit.
 forge::core::Result<void> World::queue_destroy_entity(const Entity entity) {
+    if (state_ != WorldState::Running && state_ != WorldState::Paused) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidState, "ecs.world",
+             "Structural commands can only be queued by an active or paused World."});
+    }
     if (!is_alive(entity)) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::NotFound, "ecs.world",
@@ -221,10 +307,10 @@ forge::core::Result<void> World::queue_destroy_entity(const Entity entity) {
 
 /// Atomically applies all pending structural commands at a safe point.
 forge::core::Result<void> World::commit_commands() {
-    if (disposed_) {
+    if (state_ != WorldState::Running) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::InvalidState, "ecs.world",
-             "Structural commands cannot be committed after World disposal."});
+             "Structural command batches can only commit while the World is Running."});
     }
     const auto& commands = command_buffer_.commands();
     if (commands.empty()) return forge::core::Result<void>::success();
@@ -328,7 +414,8 @@ forge::core::Result<void> World::commit_commands() {
 
 /// Discards commands appended after a valid system checkpoint.
 forge::core::Result<void> World::discard_commands_from(const std::size_t checkpoint) {
-    if (disposed_ || checkpoint > command_buffer_.size()) {
+    if ((state_ != WorldState::Running && state_ != WorldState::Paused) ||
+        checkpoint > command_buffer_.size()) {
         return forge::core::Result<void>::failure(
             {forge::core::ErrorCode::InvalidArgument, "ecs.world",
              "The structural command checkpoint is invalid for this World."});
@@ -349,10 +436,11 @@ std::size_t World::pending_command_count() const noexcept {
 
 /// Returns a bounded snapshot of matching generation-checked entity handles.
 forge::core::Result<std::vector<Entity>> World::query(const EntityQuery& description) const {
-    if (disposed_) {
+    if (state_ == WorldState::Stopping || state_ == WorldState::Disposed ||
+        state_ == WorldState::Failed) {
         return forge::core::Result<std::vector<Entity>>::failure(
             {forge::core::ErrorCode::InvalidState, "ecs.query",
-             "Queries cannot run after the World is disposed."});
+             "Queries cannot run while the World is stopping, disposed or failed."});
     }
     const std::size_t term_count =
         description.required.size() + description.optional.size() + description.excluded.size();
@@ -505,32 +593,14 @@ forge::core::Result<forge::core::Uuid> World::get_uuid(const Entity entity) cons
     return forge::core::Result<forge::core::Uuid>::success(slot->uuid);
 }
 
-/// Invalidates all current entity handles and prevents further entity creation.
+/// Disposes the World using the same terminal cleanup path as stop().
 forge::core::Result<void> World::dispose() {
-    if (disposed_) {
-        return forge::core::Result<void>::success();
-    }
-    command_buffer_.clear();
-    component_storage_.clear();
-    uuid_to_index_.clear();
-    free_indices_.clear();
-    for (Slot& slot : slots_) {
-        slot.alive = false;
-        slot.uuid = forge::core::Uuid::nil();
-        slot.uuid_key.clear();
-        if (slot.generation != UINT32_MAX) {
-            ++slot.generation;
-        }
-        slot.retired = true;
-    }
-    entity_count_ = 0;
-    disposed_ = true;
-    return forge::core::Result<void>::success();
+    return stop();
 }
 
 /// Reports whether the World has entered its terminal Disposed state.
 bool World::is_disposed() const noexcept {
-    return disposed_;
+    return state_ == WorldState::Disposed;
 }
 
 /// Returns the number of currently live entities.
@@ -550,7 +620,9 @@ std::size_t World::component_entity_count() const noexcept {
 
 /// Returns a mutable slot only when the entity belongs to this World and matches a live generation.
 World::Slot* World::find_slot(const Entity entity) noexcept {
-    if (disposed_ || entity.world_id != id_ || entity.index >= slots_.size()) {
+    if (state_ == WorldState::Stopping || state_ == WorldState::Disposed ||
+        state_ == WorldState::Failed || entity.world_id != id_ ||
+        entity.index >= slots_.size()) {
         return nullptr;
     }
     Slot& slot = slots_[entity.index];
