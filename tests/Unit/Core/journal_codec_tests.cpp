@@ -98,6 +98,23 @@ void test_stream_and_truncated_tail(TestContext& context) {
                        "Decoded stream order matches the encoded journal sequence.");
     }
 
+    const auto duplicate_sequence = forge::core::encode_journal_entry(make_entry(1));
+    if (duplicate_sequence) {
+        std::vector<std::uint8_t> invalid_order = first.value();
+        invalid_order.insert(invalid_order.end(), duplicate_sequence.value().begin(),
+                             duplicate_sequence.value().end());
+        const auto rejected_order = forge::core::decode_journal_stream(invalid_order);
+        context.expect(!rejected_order,
+                       "A journal stream with duplicate or decreasing sequence numbers is rejected.");
+    }
+
+    auto reserved_bytes = first.value();
+    reserved_bytes[57] = 0x01U;
+    const auto rejected_reserved = forge::core::decode_journal_stream(reserved_bytes);
+    context.expect(!rejected_reserved &&
+                       rejected_reserved.error().code == forge::core::ErrorCode::Unsupported,
+                   "Nonzero reserved v1 bytes are rejected instead of silently ignored.");
+
     std::vector<std::uint8_t> torn = first.value();
     torn.insert(torn.end(), second.value().begin(), second.value().begin() + 20);
     const auto recovered = forge::core::decode_journal_stream(torn);
