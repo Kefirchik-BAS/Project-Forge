@@ -55,6 +55,9 @@ public:
     /// Returns whether an entity currently has a row in this storage.
     [[nodiscard]] bool contains(Entity entity) const noexcept;
 
+    /// Returns the canonical component signature for one live entity.
+    [[nodiscard]] forge::core::Result<std::vector<ComponentTypeId>> component_types(Entity entity) const;
+
     /// Returns a component address valid only until the next structural change in this storage.
     [[nodiscard]] const void* component_data(Entity entity, ComponentTypeId id) const noexcept;
 
