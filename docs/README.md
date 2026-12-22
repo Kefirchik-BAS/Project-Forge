@@ -57,7 +57,7 @@
 | Dependency Inventory | Initial | Кандидаты зависимостей, лицензии, происхождение и lock policy |
 | Owner Decisions Register | Open | Только продуктовые решения, требующие владельца проекта |
 
-## Управление проектом
+- [Журнал M2 — Native Core foundation](Modules/M2-Native-Core-Implementation.md)\n\n## Управление проектом
 
 - [Текущий статус проекта](PROJECT-STATUS.md)
 - [История изменений](../CHANGELOG.md)
