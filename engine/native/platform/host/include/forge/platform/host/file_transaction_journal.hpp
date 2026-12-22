@@ -14,7 +14,7 @@
 namespace forge::platform::host {
 
 /// Adapts the root-scoped Platform filesystem to Core's append/flush transaction journal contract.
-/// The filesystem capability must outlive this adapter; the journal path must have one process-wide writer.
+/// The filesystem capability must outlive this adapter. Use one adapter instance as the exclusive writer for a journal path; this class does not coordinate separate instances or processes.
 class FileTransactionJournal final : public forge::core::ITransactionJournal {
 public:
     /// Sets the default maximum encoded journal size to 64 MiB.
