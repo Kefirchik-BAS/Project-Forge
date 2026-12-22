@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -8,7 +9,7 @@ using System.Threading.Tasks;
 namespace ProjectForge.Editor;
 
 /// <summary>
-/// Creates, opens and saves the on-disk Forge project format.
+/// Creates, opens and saves the on-disk Forge project and starter scene formats.
 /// </summary>
 public sealed class ProjectService
 {
@@ -19,7 +20,7 @@ public sealed class ProjectService
     };
 
     /// <summary>
-    /// Creates a new project directory, manifest and starter scene without overwriting existing files.
+    /// Creates a new project in a staging directory and publishes it only after both documents are written.
     /// </summary>
     public async Task<ForgeProjectManifest> CreateAsync(string parentDirectory, string projectName)
     {
@@ -37,33 +38,53 @@ public sealed class ProjectService
             throw new IOException($"The project folder is not empty: {projectDirectory}");
         }
 
-        Directory.CreateDirectory(projectDirectory);
-        Directory.CreateDirectory(Path.Combine(projectDirectory, "Assets"));
-        Directory.CreateDirectory(Path.Combine(projectDirectory, "Scenes"));
-        Directory.CreateDirectory(Path.Combine(projectDirectory, "Scripts"));
-        Directory.CreateDirectory(Path.Combine(projectDirectory, "Settings"));
+        var stagingDirectory = Path.Combine(parent, $".{projectName}.forge-create-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stagingDirectory);
 
-        var sceneId = Guid.NewGuid();
-        var project = new ForgeProjectManifest
+        try
         {
-            ProjectId = Guid.NewGuid(),
-            Name = projectName,
-            DefaultScene = sceneId,
-            ProjectFilePath = Path.Combine(projectDirectory, "Project.forgeproj")
-        };
+            Directory.CreateDirectory(Path.Combine(stagingDirectory, "Assets"));
+            Directory.CreateDirectory(Path.Combine(stagingDirectory, "Scenes"));
+            Directory.CreateDirectory(Path.Combine(stagingDirectory, "Scripts"));
+            Directory.CreateDirectory(Path.Combine(stagingDirectory, "Settings"));
 
-        var scene = new ForgeSceneManifest
+            var sceneId = Guid.NewGuid();
+            var project = new ForgeProjectManifest
+            {
+                ProjectId = Guid.NewGuid(),
+                Name = projectName,
+                DefaultScene = sceneId,
+                ProjectFilePath = Path.Combine(projectDirectory, "Project.forgeproj")
+            };
+
+            var scene = new ForgeSceneManifest
+            {
+                SceneId = sceneId,
+                Name = "Main"
+            };
+
+            await WriteJsonAtomicallyAsync(Path.Combine(stagingDirectory, "Project.forgeproj"), project);
+            await WriteJsonAtomicallyAsync(
+                Path.Combine(stagingDirectory, "Scenes", "Main.forgeScene"),
+                scene);
+
+            if (Directory.Exists(projectDirectory))
+            {
+                Directory.Delete(projectDirectory);
+            }
+
+            Directory.Move(stagingDirectory, projectDirectory);
+            return project;
+        }
+        catch
         {
-            SceneId = sceneId,
-            Name = "Main"
-        };
+            if (Directory.Exists(stagingDirectory))
+            {
+                Directory.Delete(stagingDirectory, true);
+            }
 
-        await WriteJsonAtomicallyAsync(project.ProjectFilePath, project);
-        await WriteJsonAtomicallyAsync(
-            Path.Combine(projectDirectory, "Scenes", "Main.forgeScene"),
-            scene);
-
-        return project;
+            throw;
+        }
     }
 
     /// <summary>
@@ -89,6 +110,37 @@ public sealed class ProjectService
     }
 
     /// <summary>
+    /// Loads the project's initial scene and verifies its identity against the project manifest.
+    /// </summary>
+    public async Task<ForgeSceneManifest> LoadMainSceneAsync(ForgeProjectManifest project)
+    {
+        ValidateManifest(project);
+
+        var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)
+            ?? throw new InvalidDataException("The project manifest has no parent directory.");
+        var scenePath = Path.Combine(projectDirectory, "Scenes", "Main.forgeScene");
+        if (!File.Exists(scenePath))
+        {
+            throw new FileNotFoundException("The project's Main scene is missing.", scenePath);
+        }
+
+        await using var stream = File.OpenRead(scenePath);
+        var scene = await JsonSerializer.DeserializeAsync<ForgeSceneManifest>(stream, JsonOptions);
+        if (scene is null ||
+            scene.Format != "forge-scene" ||
+            scene.SchemaVersion != 1 ||
+            scene.SceneId == Guid.Empty ||
+            project.DefaultScene != scene.SceneId ||
+            scene.Entities is null)
+        {
+            throw new InvalidDataException("The Main scene is invalid or does not match the project manifest.");
+        }
+
+        ValidateSceneEntities(scene.Entities);
+        return scene with { SceneFilePath = scenePath };
+    }
+
+    /// <summary>
     /// Saves the current project manifest using a temporary file and atomic replacement.
     /// </summary>
     public Task SaveAsync(ForgeProjectManifest project)
@@ -100,6 +152,24 @@ public sealed class ProjectService
         }
 
         return WriteJsonAtomicallyAsync(project.ProjectFilePath, project);
+    }
+
+    /// <summary>
+    /// Saves the scene only when its stable identifier matches the project's default scene.
+    /// </summary>
+    public Task SaveMainSceneAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
+    {
+        ValidateManifest(project);
+        if (scene.SceneId == Guid.Empty || scene.SceneId != project.DefaultScene)
+        {
+            throw new InvalidDataException("The scene identifier does not match the project's default scene.");
+        }
+
+        ValidateSceneEntities(scene.Entities);
+        var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)
+            ?? throw new InvalidDataException("The project manifest has no parent directory.");
+        var scenePath = Path.Combine(projectDirectory, "Scenes", "Main.forgeScene");
+        return WriteJsonAtomicallyAsync(scenePath, scene with { SceneFilePath = "" });
     }
 
     /// <summary>
@@ -127,10 +197,47 @@ public sealed class ProjectService
             project.ProjectId == Guid.Empty ||
             string.IsNullOrWhiteSpace(project.Name) ||
             string.IsNullOrWhiteSpace(project.EngineVersionRange) ||
+            project.AssetRoots is null ||
             project.AssetRoots.Length == 0 ||
-            project.Scripting.Language != "CSharp")
+            project.Scripting is null ||
+            project.Scripting.Language != "CSharp" ||
+            project.BuildProfiles is null ||
+            project.BuildProfiles.Length == 0 ||
+            string.IsNullOrWhiteSpace(project.ProjectFilePath))
         {
             throw new InvalidDataException("The selected file is not a supported Forge project manifest.");
+        }
+    }
+
+    /// <summary>
+    /// Validates entity identity, names, component collections and parent references before persistence.
+    /// </summary>
+    private static void ValidateSceneEntities(ForgeSceneEntity[] entities)
+    {
+        if (entities is null)
+        {
+            throw new InvalidDataException("The scene entity collection is missing.");
+        }
+
+        var ids = new HashSet<Guid>();
+        foreach (var entity in entities)
+        {
+            if (entity is null ||
+                entity.Id == Guid.Empty ||
+                string.IsNullOrWhiteSpace(entity.Name) ||
+                entity.Components is null ||
+                !ids.Add(entity.Id))
+            {
+                throw new InvalidDataException("The scene contains an invalid or duplicate entity.");
+            }
+        }
+
+        foreach (var entity in entities)
+        {
+            if (entity.ParentId.HasValue && !ids.Contains(entity.ParentId.Value))
+            {
+                throw new InvalidDataException($"Entity '{entity.Name}' references a parent that does not exist.");
+            }
         }
     }
 
@@ -144,9 +251,19 @@ public sealed class ProjectService
         Directory.CreateDirectory(directory);
 
         var temporaryPath = destinationPath + ".tmp";
-        var json = JsonSerializer.Serialize(value, JsonOptions);
-        await File.WriteAllTextAsync(temporaryPath, json);
-        File.Move(temporaryPath, destinationPath, true);
+        try
+        {
+            var json = JsonSerializer.Serialize(value, JsonOptions);
+            await File.WriteAllTextAsync(temporaryPath, json);
+            File.Move(temporaryPath, destinationPath, true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                File.Delete(temporaryPath);
+            }
+        }
     }
 }
 
@@ -203,7 +320,48 @@ public sealed record ForgeSceneManifest
     /// <summary>Gets the scene display name.</summary>
     public string Name { get; init; } = "Main";
     /// <summary>Gets scene-level settings.</summary>
-    public object Settings { get; init; } = new { };
-    /// <summary>Gets the initial scene entity collection.</summary>
-    public object[] Entities { get; init; } = [];
+    public Dictionary<string, object?> Settings { get; init; } = new();
+    /// <summary>Gets the scene entities.</summary>
+    public ForgeSceneEntity[] Entities { get; init; } = [];
+    /// <summary>Gets the absolute scene path; this editor-only field is not serialized.</summary>
+    [JsonIgnore]
+    public string SceneFilePath { get; init; } = "";
+}
+
+/// <summary>
+/// Represents one persistent object in a scene hierarchy.
+/// </summary>
+public sealed record ForgeSceneEntity
+{
+    /// <summary>Gets the persistent entity identifier.</summary>
+    public Guid Id { get; init; }
+    /// <summary>Gets the object name shown in the hierarchy.</summary>
+    public string Name { get; init; } = "Object";
+    /// <summary>Gets the optional parent entity identifier.</summary>
+    public Guid? ParentId { get; init; }
+    /// <summary>Gets whether the object is enabled in the scene.</summary>
+    public bool Enabled { get; init; } = true;
+    /// <summary>Gets the serialized component collection.</summary>
+    public ForgeSceneComponent[] Components { get; init; } = [];
+
+    /// <summary>
+    /// Returns the object name for display in the hierarchy list.
+    /// </summary>
+    public override string ToString()
+    {
+        return Name;
+    }
+}
+
+/// <summary>
+/// Represents a versioned component payload attached to a scene entity.
+/// </summary>
+public sealed record ForgeSceneComponent
+{
+    /// <summary>Gets the stable component type identifier.</summary>
+    public string TypeId { get; init; } = "";
+    /// <summary>Gets the component schema version.</summary>
+    public int SchemaVersion { get; init; } = 1;
+    /// <summary>Gets the component's JSON data fields.</summary>
+    public Dictionary<string, object?> Data { get; init; } = new();
 }

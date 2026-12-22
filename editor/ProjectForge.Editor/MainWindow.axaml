@@ -62,6 +62,14 @@
           <TextBlock x:Name="ProjectNameText" Text="No project open" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock x:Name="ProjectPathText" Text="Create a project or open an existing one." FontSize="11" Foreground="#8295A9" TextWrapping="Wrap" />
           <Border Height="1" Background="#2B3744" Margin="0,5" />
+          <TextBlock Text="HIERARCHY" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Content="+ Object" Padding="8,5" Click="OnAddObjectClick" />
+            <Button Content="Delete" Padding="8,5" Click="OnDeleteObjectClick" />
+          </StackPanel>
+          <ListBox x:Name="SceneHierarchyList" Height="190" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
+          <TextBlock x:Name="SceneObjectCountText" Text="0 objects" FontSize="10" Foreground="#8295A9" />
+          <Border Height="1" Background="#2B3744" Margin="0,5" />
           <TextBlock Text="FILES" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
           <ListBox x:Name="ProjectFilesList" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" />
         </StackPanel>
@@ -101,7 +109,7 @@
                 </Canvas>
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
                   <TextBlock Text="Scene viewport" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                  <TextBlock Text="The scene document is ready. Rendering and object editing are the next vertical slice." FontSize="12" Foreground="#8295A9" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" />
+                  <TextBlock Text="Objects can now be created, renamed and saved. Visual rendering is the next step." FontSize="12" Foreground="#8295A9" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" />
                 </StackPanel>
               </Grid>
             </Border>
@@ -112,8 +120,11 @@
       <Border Grid.Column="2" Grid.Row="0" Background="#19212B" BorderBrush="#2B3744" BorderThickness="1,0,0,0" Padding="12">
         <StackPanel Spacing="10">
           <TextBlock Text="INSPECTOR" FontSize="12" FontWeight="Bold" Foreground="#8FA4B9" />
-          <TextBlock Text="Nothing selected" FontSize="15" FontWeight="SemiBold" />
-          <TextBlock Text="Select an object in the scene hierarchy to inspect its properties. The inspector will become active when scene editing is connected." FontSize="12" Foreground="#8295A9" TextWrapping="Wrap" />
+          <TextBlock Text="OBJECT" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          <TextBlock Text="Name" FontSize="12" Foreground="#AAB9C8" />
+          <TextBox x:Name="SelectedObjectNameInput" IsEnabled="False" />
+          <Button x:Name="ApplyObjectNameButton" Content="Apply name" IsEnabled="False" Click="OnApplyObjectNameClick" />
+          <TextBlock x:Name="SelectedObjectIdText" Text="Nothing selected" FontSize="10" Foreground="#8295A9" TextWrapping="Wrap" />
           <Border Height="1" Background="#2B3744" Margin="0,5" />
           <TextBlock Text="PROJECT SETTINGS" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
           <TextBlock Text="Format: forge-project" FontSize="12" />

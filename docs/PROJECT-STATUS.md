@@ -8,3 +8,12 @@
 - Added explicit status/output messages for operations that are not implemented yet; the Run Preview action does not claim to start a runtime that is not connected.
 - Avalonia 12.2.2 is pinned as an integration candidate. Its official source, release provenance and MIT license were checked; NuGet archive hashes, transitive dependency review and package signature inspection remain release gates.
 - Next: connect the viewport to the scene document and implement the first editable scene object, then wire the existing ECS/EngineHost through a minimal runtime session.
+
+### 2026-12-23 — Editable scene hierarchy
+
+- Connected the editor hierarchy panel to the project's `Main.forgeScene` document.
+- Added create, select, rename and delete operations for scene objects; deleting a parent detaches its direct children rather than leaving invalid references.
+- Added scene loading and saving with stable entity IDs, parent references, enabled state and versioned component payloads.
+- Added scene validation for duplicate/empty IDs, missing parents and invalid component collections.
+- New project creation now stages the full directory and publishes it only after the project manifest and starter scene have been written.
+- The next vertical slice is basic transform components and a visible 2D scene representation, followed by connecting the runtime preview to EngineHost.

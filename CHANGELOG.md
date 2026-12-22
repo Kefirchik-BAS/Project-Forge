@@ -4,10 +4,12 @@
 
 ## [Unreleased] — 2026-12-23
 
-### M4 — first desktop editor shell
+### M4 — first desktop editor shell and editable scene hierarchy
 - Added an Avalonia desktop editor application with a welcome screen, project workspace, project/inspector/output panels and a scene viewport placeholder.
 - Added creation of a new Forge project, including the versioned project manifest, starter folder structure and empty Main scene.
 - Added open/save/close project workflows using platform file and folder pickers.
 - Added explicit runtime-preview status so the UI does not claim that a game has launched before EngineHost runtime integration exists.
+- Added scene hierarchy object creation, selection, rename and deletion with persistent scene save/load and stable entity identifiers.
+- Added scene document validation and staged new-project creation.
 - Pinned Avalonia UI packages to 12.2.2 as an integration candidate; release archive hashes and transitive dependency review remain pending.
 

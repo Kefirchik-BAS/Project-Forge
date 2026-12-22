@@ -8,12 +8,14 @@ using Avalonia.Platform.Storage;
 namespace ProjectForge.Editor;
 
 /// <summary>
-/// Coordinates the first usable editor shell and its project file workflows.
+/// Coordinates the first usable editor shell, scene hierarchy and project file workflows.
 /// </summary>
 public partial class MainWindow : Window
 {
     private readonly ProjectService _projectService = new();
     private ForgeProjectManifest? _currentProject;
+    private ForgeSceneManifest? _currentScene;
+    private Guid? _selectedEntityId;
 
     /// <summary>
     /// Initializes the editor window and its initial project-less state.
@@ -51,7 +53,7 @@ public partial class MainWindow : Window
             }
 
             var project = await _projectService.CreateAsync(parent.Path.LocalPath, projectName);
-            ShowProject(project);
+            await ShowProjectAsync(project);
             Log($"Created project: {project.Name}");
         }
         catch (Exception exception)
@@ -87,7 +89,7 @@ public partial class MainWindow : Window
             }
 
             var project = await _projectService.OpenAsync(selected.Path.LocalPath);
-            ShowProject(project);
+            await ShowProjectAsync(project);
             Log($"Opened project: {project.Name}");
         }
         catch (Exception exception)
@@ -97,11 +99,11 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Saves the active project manifest without changing the project identity or scene data.
+    /// Saves the active project manifest and its current scene document.
     /// </summary>
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
     {
-        if (_currentProject is null)
+        if (_currentProject is null || _currentScene is null)
         {
             SetStatus("There is no project to save.");
             return;
@@ -110,8 +112,9 @@ public partial class MainWindow : Window
         try
         {
             await _projectService.SaveAsync(_currentProject);
+            await _projectService.SaveMainSceneAsync(_currentProject, _currentScene);
             SetStatus($"Saved {_currentProject.Name}");
-            Log($"Saved project manifest: {_currentProject.ProjectFilePath}");
+            Log($"Saved project and scene: {_currentProject.ProjectFilePath}");
         }
         catch (Exception exception)
         {
@@ -125,11 +128,14 @@ public partial class MainWindow : Window
     private void OnCloseProjectClick(object? sender, RoutedEventArgs e)
     {
         _currentProject = null;
+        _currentScene = null;
+        _selectedEntityId = null;
         WelcomePanel.IsVisible = true;
         ProjectWorkspace.IsVisible = false;
         ProjectNameText.Text = "No project open";
         ProjectPathText.Text = "Create a project or open an existing one.";
         ProjectFilesList.ItemsSource = Array.Empty<string>();
+        RefreshHierarchy();
         SetStatus("Project closed.");
         Log("Project closed.");
     }
@@ -166,16 +172,125 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Switches the workspace from the welcome screen to the active project view.
+    /// Adds a new empty object to the active scene and selects it in the hierarchy.
     /// </summary>
-    private void ShowProject(ForgeProjectManifest project)
+    private void OnAddObjectClick(object? sender, RoutedEventArgs e)
     {
+        if (_currentScene is null)
+        {
+            SetStatus("Open a project before adding scene objects.");
+            return;
+        }
+
+        var entity = new ForgeSceneEntity
+        {
+            Id = Guid.NewGuid(),
+            Name = $"Object {_currentScene.Entities.Length + 1}"
+        };
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities.Append(entity).ToArray()
+        };
+
+        RefreshHierarchy(entity.Id);
+        Log($"Added scene object: {entity.Name}");
+        SetStatus($"Added {entity.Name}. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Deletes the selected object and detaches its direct children from the removed parent.
+    /// </summary>
+    private void OnDeleteObjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || !_selectedEntityId.HasValue)
+        {
+            SetStatus("Select an object to delete.");
+            return;
+        }
+
+        var removedId = _selectedEntityId.Value;
+        var removed = _currentScene.Entities.FirstOrDefault(entity => entity.Id == removedId);
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Where(entity => entity.Id != removedId)
+                .Select(entity => entity.ParentId == removedId ? entity with { ParentId = null } : entity)
+                .ToArray()
+        };
+
+        _selectedEntityId = null;
+        RefreshHierarchy();
+        Log($"Deleted scene object: {removed?.Name ?? removedId.ToString()}");
+        SetStatus("Object deleted. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Applies the edited name to the selected scene object.
+    /// </summary>
+    private void OnApplyObjectNameClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || !_selectedEntityId.HasValue)
+        {
+            SetStatus("Select an object before editing its name.");
+            return;
+        }
+
+        var newName = SelectedObjectNameInput.Text?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(newName) || newName.Length > 128)
+        {
+            SetStatus("Object names must contain between 1 and 128 characters.");
+            return;
+        }
+
+        var selectedId = _selectedEntityId.Value;
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Select(entity => entity.Id == selectedId ? entity with { Name = newName } : entity)
+                .ToArray()
+        };
+
+        RefreshHierarchy(selectedId);
+        Log($"Renamed scene object to: {newName}");
+        SetStatus("Object name changed. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Updates the inspector whenever the selected hierarchy object changes.
+    /// </summary>
+    private void OnHierarchySelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (SceneHierarchyList.SelectedItem is not ForgeSceneEntity entity)
+        {
+            _selectedEntityId = null;
+            SelectedObjectNameInput.Text = "";
+            SelectedObjectNameInput.IsEnabled = false;
+            ApplyObjectNameButton.IsEnabled = false;
+            SelectedObjectIdText.Text = "Nothing selected";
+            return;
+        }
+
+        _selectedEntityId = entity.Id;
+        SelectedObjectNameInput.Text = entity.Name;
+        SelectedObjectNameInput.IsEnabled = true;
+        ApplyObjectNameButton.IsEnabled = true;
+        SelectedObjectIdText.Text = entity.Id.ToString();
+    }
+
+    /// <summary>
+    /// Loads the project's Main scene and switches the UI to the active project workspace.
+    /// </summary>
+    private async Task ShowProjectAsync(ForgeProjectManifest project)
+    {
+        var scene = await _projectService.LoadMainSceneAsync(project);
         _currentProject = project;
+        _currentScene = scene;
+        _selectedEntityId = null;
         WelcomePanel.IsVisible = false;
         ProjectWorkspace.IsVisible = true;
         ProjectNameText.Text = project.Name;
         ProjectPathText.Text = project.ProjectFilePath;
-        SceneTitleText.Text = $"Scene: {project.Name} / Main";
+        SceneTitleText.Text = $"Scene: {scene.Name}";
         ProjectFilesList.ItemsSource = new[]
         {
             "Assets/",
@@ -186,7 +301,26 @@ public partial class MainWindow : Window
             "Project.forgeproj"
         };
         ProjectNameInput.Text = project.Name;
+        RefreshHierarchy();
         SetStatus($"Project open: {project.Name}");
+    }
+
+    /// <summary>
+    /// Refreshes the hierarchy list and optionally restores selection by stable entity identifier.
+    /// </summary>
+    private void RefreshHierarchy(Guid? selectedEntityId = null)
+    {
+        SceneHierarchyList.ItemsSource = _currentScene?.Entities ?? [];
+        SceneHierarchyList.SelectedItem = selectedEntityId.HasValue
+            ? _currentScene?.Entities.FirstOrDefault(entity => entity.Id == selectedEntityId.Value)
+            : null;
+
+        var objectCount = _currentScene?.Entities.Length ?? 0;
+        SceneObjectCountText.Text = $"{objectCount} object(s)";
+        if (_currentScene is not null)
+        {
+            SceneTitleText.Text = $"Scene: {_currentScene.Name} ({objectCount} objects)";
+        }
     }
 
     /// <summary>
