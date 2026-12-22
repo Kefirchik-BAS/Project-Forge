@@ -9,10 +9,11 @@ namespace forge::ecs {
 forge::core::Result<const ComponentDescriptor*> ComponentRegistry::register_descriptor(
     ComponentDescriptor descriptor) {
     if (!descriptor.id.is_valid() || descriptor.schema_version == 0 ||
-        descriptor.size == 0 || descriptor.alignment == 0) {
+        descriptor.size == 0 || descriptor.alignment == 0 ||
+        ((descriptor.serialize == nullptr) != (descriptor.deserialize == nullptr))) {
         return forge::core::Result<const ComponentDescriptor*>::failure(
             {forge::core::ErrorCode::InvalidArgument, "ecs.component_registry",
-             "Component ID, schema version, size and alignment must all be non-zero."});
+             "Component ID, schema version, size and alignment must be non-zero; serialization callbacks must be supplied as a pair."});
     }
     if (descriptors_.contains(descriptor.id.value) || types_.contains(descriptor.cpp_type)) {
         return forge::core::Result<const ComponentDescriptor*>::failure(
