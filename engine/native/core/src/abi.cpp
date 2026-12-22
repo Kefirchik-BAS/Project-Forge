@@ -1,12 +1,10 @@
 #include <forge/abi/forge_abi.h>
+#include <forge/core/uuid.hpp>
 
-#include <array>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <atomic>
-#include <chrono>
 #include <cstring>
-#include <random>
 #include <string>
 #include <string_view>
 
@@ -22,56 +20,13 @@ namespace
 
     thread_local ThreadDiagnosticState thread_diagnostic_state;
 
-    /// @brief Seeds the process-local diagnostic sequence without making it a security token.
-    /// @return A process-varying initial sequence value.
-    std::uint64_t initial_diagnostic_sequence() noexcept
-    {
-        try
-        {
-            std::random_device random;
-            return (static_cast<std::uint64_t>(random()) << 32U) |
-                   static_cast<std::uint64_t>(random());
-        }
-        catch (...)
-        {
-            return static_cast<std::uint64_t>(
-                std::chrono::steady_clock::now().time_since_epoch().count());
-        }
-    }
-
-    std::atomic<std::uint64_t> next_diagnostic_sequence{initial_diagnostic_sequence()};
-
-    /// @brief Creates a time-ordered RFC 9562 UUIDv7 correlation identifier.
-    /// @return A unique-in-process diagnostic identifier; it is not an authentication token.
+    /// @brief Converts the Core UUIDv7 value into the fixed-width public ABI representation.
+    /// @return A UUIDv7 correlation identifier; it is not an authentication token.
     ForgeUuid make_diagnostic_id() noexcept
     {
         ForgeUuid identifier{};
-        const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
-        const std::uint64_t timestamp_ms = timestamp < 0
-            ? 0
-            : static_cast<std::uint64_t>(timestamp) & 0x0000FFFFFFFFFFFFULL;
-        const std::uint64_t sequence = next_diagnostic_sequence.fetch_add(
-            1, std::memory_order_relaxed);
-
-        for (std::size_t index = 0; index < 6; ++index)
-        {
-            identifier.bytes[5 - index] = static_cast<std::uint8_t>(
-                timestamp_ms >> (index * 8U));
-        }
-
-        // UUIDv7 uses 12 rand_a bits and 62 rand_b bits after the 48-bit timestamp.
-        // A monotonic process sequence fills the lower 64 bits for correlation uniqueness.
-        identifier.bytes[6] = static_cast<std::uint8_t>(0x70U | ((sequence >> 60U) & 0x0FU));
-        identifier.bytes[7] = static_cast<std::uint8_t>(sequence >> 52U);
-        identifier.bytes[8] = 0x80U;
-        identifier.bytes[9] = static_cast<std::uint8_t>((sequence >> 48U) & 0x0FU);
-        identifier.bytes[10] = static_cast<std::uint8_t>(sequence >> 40U);
-        identifier.bytes[11] = static_cast<std::uint8_t>(sequence >> 32U);
-        identifier.bytes[12] = static_cast<std::uint8_t>(sequence >> 24U);
-        identifier.bytes[13] = static_cast<std::uint8_t>(sequence >> 16U);
-        identifier.bytes[14] = static_cast<std::uint8_t>(sequence >> 8U);
-        identifier.bytes[15] = static_cast<std::uint8_t>(sequence);
+        const forge::core::Uuid generated = forge::core::Uuid::generate_v7();
+        std::copy(generated.bytes().begin(), generated.bytes().end(), identifier.bytes);
         return identifier;
     }
 
