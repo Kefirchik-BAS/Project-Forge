@@ -11,6 +11,7 @@
 namespace forge::ecs {
 
 /// Stores one bounded dense row range for a single archetype signature.
+/// All supplied ComponentDescriptor objects must outlive this chunk.
 class ComponentChunk final {
 public:
     static constexpr std::size_t kDefaultCapacity = 64;
