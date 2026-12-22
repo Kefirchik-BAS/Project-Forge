@@ -138,20 +138,23 @@ forge::core::Result<void> World::destroy_entity(const Entity entity) {
              "The entity handle is stale or no longer alive."});
     }
 
-    if (component_storage_.contains(entity)) {
-        const auto removed_components = component_storage_.erase(entity);
-        if (!removed_components) {
-            return removed_components;
-        }
-    }
-
+    bool reusable_index_reserved = false;
     if (slot->generation != UINT32_MAX) {
         try {
             free_indices_.push_back(entity.index);
+            reusable_index_reserved = true;
         } catch (const std::bad_alloc&) {
             return forge::core::Result<void>::failure(
                 {forge::core::ErrorCode::OutOfMemory, "ecs.world",
                  "Entity destruction could not reserve its reusable index."});
+        }
+    }
+
+    if (component_storage_.contains(entity)) {
+        const auto removed_components = component_storage_.erase(entity);
+        if (!removed_components) {
+            if (reusable_index_reserved) free_indices_.pop_back();
+            return removed_components;
         }
     }
 
