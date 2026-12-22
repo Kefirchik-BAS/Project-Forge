@@ -99,20 +99,37 @@ def load_json_file(path: Path, root: Path) -> object:
 
 
 def safe_repository_path(raw_path: object, root: Path) -> tuple[bool, str]:
-    """Resolve a canonical repository-relative file path without allowing traversal or symlink escape."""
+    """Resolve a canonical repository-relative path while rejecting symlink and reparse components."""
     if not isinstance(raw_path, str) or not raw_path:
         return False, "path is empty or is not a string"
-    if "\\" in raw_path or ":" in raw_path or raw_path.startswith("/"):
+    if "\\\\" in raw_path or ":" in raw_path or raw_path.startswith("/"):
         return False, "path is not canonical repository-relative POSIX syntax"
 
     segments = raw_path.split("/")
     if any(segment in ("", ".", "..") for segment in segments):
         return False, "path contains an empty, current-directory or traversal segment"
 
-    candidate = root.joinpath(*segments)
     try:
+        repository_root = root.resolve(strict=True)
+        candidate = repository_root
+        for segment in segments:
+            candidate = candidate / segment
+            # Reject aliases even when they resolve back inside the repository.
+            if candidate.is_symlink():
+                return False, "path contains a symbolic link"
+            is_junction = getattr(candidate, "is_junction", lambda: False)
+            if is_junction():
+                return False, "path contains a Windows junction"
+            if not candidate.exists():
+                return False, "target file does not exist"
+            # Windows reparse points include more than ordinary symbolic links.
+            file_attributes = getattr(candidate.lstat(), "st_file_attributes", 0)
+            reparse_flag = getattr(__import__("stat"), "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+            if file_attributes & reparse_flag:
+                return False, "path contains a Windows reparse point"
+
         resolved = candidate.resolve(strict=True)
-        resolved.relative_to(root.resolve())
+        resolved.relative_to(repository_root)
     except FileNotFoundError:
         return False, "target file does not exist"
     except (OSError, RuntimeError, ValueError):
