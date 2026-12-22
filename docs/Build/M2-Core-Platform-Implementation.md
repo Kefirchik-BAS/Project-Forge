@@ -1,6 +1,6 @@
 # M2 — Native Core and Platform Foundation
 
-**Status:** In progress; FrameAllocator, fixed-step scheduler, Native ABI diagnostics and UUIDv7 verified in Windows CI run #446; command/transaction journal primitives implemented and awaiting CI verification  
+**Status:** In progress; FrameAllocator, fixed-step scheduler, Native ABI diagnostics and UUIDv7 verified in Windows CI run #446; command/transaction journal primitives implemented and verified by Windows CI run #465  
 **Authorization:** Covered by owner authorization OD-010 (21 December 2026).  
 **Base:** M1 build/validation infrastructure, latest M1 Windows PR CI run #274.  
 **Scope:** Implement the first real native engine services without importing third-party runtime dependencies.
@@ -238,3 +238,11 @@ The first M2 slice implements and tests:
 - A failed flush consumes the appended record's sequence number to prevent sequence reuse. Rollback failures are explicitly recorded and returned as incomplete transactions.
 - Added isolated unit coverage for commit, reverse rollback, journal flush failure, rollback failure, command/rollback payload persistence, validation limits and re-entrant rejection.
 - Durable file-backed journal storage, checksums/framing, torn-tail handling and startup recovery execution are not yet implemented.
+
+
+### Commit durability ambiguity — implementation awaiting CI
+
+- A final commit marker append followed by a failed durability flush is not treated as an ordinary rollback case: the marker may already be durable.
+- The manager now leaves the applied state untouched, reports an indeterminate outcome, exposes `is_indeterminate()` and rejects further transactions until startup recovery resolves the journal.
+- Earlier append/flush failures continue to trigger reverse rollback. Journal append failures are required to be atomic and not expose partial records.
+- Added a regression test that injects failure specifically on the final commit flush and verifies there are no contradictory rollback records.
