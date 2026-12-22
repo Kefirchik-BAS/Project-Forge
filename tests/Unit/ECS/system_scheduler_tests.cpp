@@ -332,6 +332,117 @@ void test_scheduler_access_validation(TestContext& test) {
                 "Deferred entity creation enforces write declarations for every initial component.");
 }
 
+/// Verifies cooperative cancellation, command rollback and bounded scheduler diagnostics.
+void test_cancellation_and_diagnostics(TestContext& test) {
+    forge::ecs::World world;
+    const auto position = world.register_component<Position>({9301}, 1);
+    test.expect(position && world.start().has_value(),
+                "Cancellation fixture registers its component and starts the World.");
+    if (!position) return;
+
+    forge::ecs::CancellationSource pre_cancel_source;
+    forge::ecs::SystemScheduler pre_cancel_scheduler;
+    bool pre_cancel_callback_ran = false;
+    forge::ecs::SystemDescriptor pre_cancelled;
+    pre_cancelled.name = "PreCancelledSystem";
+    pre_cancelled.phase = forge::ecs::SystemPhase::PreUpdate;
+    pre_cancelled.cancellation = pre_cancel_source.token();
+    pre_cancelled.execute = [&](forge::ecs::SystemContext& context) {
+        pre_cancel_callback_ran = true;
+        test.expect(!context.is_cancelled(),
+                    "A callback that starts is not already cancelled.");
+        return forge::core::Result<void>::success();
+    };
+    test.expect(pre_cancel_scheduler.add_system(std::move(pre_cancelled)).has_value(),
+                "A system can register with a shared cancellation token.");
+
+    pre_cancel_source.cancel();
+    const auto skipped_phase = pre_cancel_scheduler.run_phase(
+        world, forge::ecs::SystemPhase::PreUpdate, 0.0);
+    const auto skipped_diagnostics = pre_cancel_scheduler.diagnostics();
+    test.expect(!skipped_phase &&
+                    skipped_phase.error().subsystem == "ecs.system.cancelled" &&
+                    !pre_cancel_callback_ran &&
+                    pre_cancel_scheduler.is_enabled("PreCancelledSystem") &&
+                    skipped_diagnostics.callbacks_cancelled == 1 &&
+                    skipped_diagnostics.callbacks_executed == 0 &&
+                    skipped_diagnostics.systems_quarantined == 0,
+                "A pre-cancelled system is skipped without quarantine and is counted in diagnostics.");
+
+    pre_cancel_source.reset();
+    const auto resumed_phase = pre_cancel_scheduler.run_phase(
+        world, forge::ecs::SystemPhase::PreUpdate, 0.0);
+    test.expect(resumed_phase.has_value() && pre_cancel_callback_ran,
+                "Resetting the cancellation source permits a later system invocation.");
+
+    forge::ecs::CancellationSource cooperative_source;
+    forge::ecs::SystemScheduler cooperative_scheduler;
+    bool cancel_on_first_callback = true;
+    forge::ecs::Entity cancelled_entity{};
+    forge::ecs::SystemDescriptor cooperative;
+    cooperative.name = "CooperativeSystem";
+    cooperative.phase = forge::ecs::SystemPhase::Update;
+    cooperative.access = {{position.value()->id, forge::ecs::ComponentAccessMode::Write}};
+    cooperative.may_change_structure = true;
+    cooperative.cancellation = cooperative_source.token();
+    cooperative.execute = [&](forge::ecs::SystemContext& context) {
+        Position initial{7.0F, 8.0F};
+        const auto created = context.queue_create_entity(
+            {position.value()}, {{position.value()->id, &initial}});
+        if (!created) return forge::core::Result<void>::failure(created.error());
+        cancelled_entity = created.value();
+        if (cancel_on_first_callback) {
+            cooperative_source.cancel();
+            test.expect(context.is_cancelled(),
+                        "SystemContext observes a cancellation request made during its callback.");
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::Cancelled, "test.system",
+                 "Injected cooperative cancellation."});
+        }
+        return forge::core::Result<void>::success();
+    };
+    test.expect(cooperative_scheduler.add_system(std::move(cooperative)).has_value(),
+                "A structural system can register with a cooperative cancellation source.");
+
+    const auto cancelled_phase = cooperative_scheduler.run_phase(
+        world, forge::ecs::SystemPhase::Update, 0.016);
+    const auto cancelled_diagnostics = cooperative_scheduler.diagnostics();
+    test.expect(!cancelled_phase &&
+                    cancelled_phase.error().subsystem == "ecs.system.cancelled" &&
+                    !world.is_alive(cancelled_entity) &&
+                    world.entity_count() == 0 &&
+                    world.pending_command_count() == 0 &&
+                    cooperative_scheduler.is_enabled("CooperativeSystem") &&
+                    cancelled_diagnostics.callbacks_cancelled == 1 &&
+                    cancelled_diagnostics.callbacks_failed == 0 &&
+                    cancelled_diagnostics.systems_quarantined == 0,
+                "Cancellation rolls back callback-local creation without quarantining the system.");
+
+    cooperative_source.reset();
+    cancel_on_first_callback = false;
+    const auto completed_phase = cooperative_scheduler.run_phase(
+        world, forge::ecs::SystemPhase::Update, 0.016);
+    const auto committed_position = world.get_component<Position>(cancelled_entity);
+    const auto diagnostics = cooperative_scheduler.diagnostics();
+    test.expect(completed_phase.has_value() && world.is_alive(cancelled_entity) &&
+                    committed_position && committed_position.value()->x == 7.0F &&
+                    diagnostics.phases_executed == 2 &&
+                    diagnostics.callbacks_executed == 2 &&
+                    diagnostics.callbacks_cancelled == 1 &&
+                    diagnostics.callbacks_failed == 0 &&
+                    diagnostics.systems_quarantined == 0 &&
+                    diagnostics.commands_committed == 1 &&
+                    diagnostics.last_phase_duration_ms >= 0.0,
+                "A reset cancellation source permits a later atomic commit and diagnostics record the result.");
+
+    cooperative_scheduler.reset_diagnostics();
+    const auto reset_diagnostics = cooperative_scheduler.diagnostics();
+    test.expect(reset_diagnostics.phases_executed == 0 &&
+                    reset_diagnostics.callbacks_executed == 0 &&
+                    reset_diagnostics.commands_committed == 0,
+                "Scheduler diagnostics can be reset between measurement windows.");
+}
+
 } // namespace
 
 /// Runs the standalone ECS system scheduler test suite.
@@ -339,6 +450,7 @@ int main() {
     TestContext test;
     test_scheduler_barrier_and_quarantine(test);
     test_scheduler_access_validation(test);
+    test_cancellation_and_diagnostics(test);
     if (test.failures() != 0) {
         std::cerr << "Project Forge ECS system tests: FAIL ("
                   << test.failures() << " failures)\n";
