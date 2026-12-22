@@ -197,12 +197,17 @@ forge::core::Result<void> SystemScheduler::add_system(SystemDescriptor descripto
 forge::core::Result<void> SystemScheduler::run_phase(
     World& world, const SystemPhase phase, const double delta_seconds,
     const std::uint64_t fixed_step_index) {
-    if (executing_ || world.state() != WorldState::Running || !valid_phase(phase) ||
-        !std::isfinite(delta_seconds) || delta_seconds < 0.0 ||
-        (phase != SystemPhase::FixedUpdate && fixed_step_index != 0)) {
+    if (executing_ || world.state() != WorldState::Running) {
         return forge::core::Result<void>::failure(
-            system_error(forge::core::ErrorCode::InvalidArgument,
-                         "The World must be Running and phase metadata valid before systems can execute."));
+            {forge::core::ErrorCode::InvalidState, "ecs.scheduler",
+             "The scheduler is already executing or the World is not Running."});
+    }
+    if (!valid_phase(phase) || !std::isfinite(delta_seconds) || delta_seconds < 0.0 ||
+        ((phase != SystemPhase::FixedUpdate && phase != SystemPhase::PhysicsSync) &&
+         fixed_step_index != 0)) {
+        return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "ecs.scheduler",
+             "The phase value, delta or fixed-step metadata is invalid."});
     }
 
     executing_ = true;
@@ -236,7 +241,10 @@ forge::core::Result<void> SystemScheduler::run_phase(
             entry.enabled = false;
             if (!callback_failed) {
                 callback_failed = true;
-                first_failure = result.error();
+                first_failure = forge::core::Error{
+                    result.error().code,
+                    "ecs.system.callback",
+                    "System '" + entry.descriptor.name + "' failed: " + result.error().message};
                 if (!rollback) first_failure.message += " System command rollback also failed.";
             }
         }
