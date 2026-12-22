@@ -90,6 +90,24 @@ void test_component_registry(TestContext& context) {
                        "Component metadata exposes stable identity, schema, size and alignment.");
     }
 
+    if (position) {
+        alignas(Position) unsigned char source_storage[sizeof(Position)]{};
+        alignas(Position) unsigned char copy_storage[sizeof(Position)]{};
+        alignas(Position) unsigned char move_storage[sizeof(Position)]{};
+        auto* source = ::new (source_storage) Position{3.0F, 4.0F};
+        position.value()->copy_construct(copy_storage, source);
+        const auto* copied = reinterpret_cast<const Position*>(copy_storage);
+        context.expect(copied->x == 3.0F && copied->y == 4.0F,
+                       "Registered copy operation constructs a component in caller-provided aligned storage.");
+        position.value()->move_construct(move_storage, copy_storage);
+        const auto* moved = reinterpret_cast<const Position*>(move_storage);
+        context.expect(moved->x == 3.0F && moved->y == 4.0F,
+                       "Registered noexcept move operation transfers a component into aligned storage.");
+        position.value()->destroy(move_storage);
+        position.value()->destroy(copy_storage);
+        position.value()->destroy(source);
+    }
+
     const auto by_id = registry.find({1001});
     const auto by_type = registry.find<Position>();
     context.expect(by_id.has_value() && by_type.has_value() && by_id.value() == by_type.value(),
