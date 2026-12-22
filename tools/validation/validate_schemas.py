@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import re
+import stat
 import sys
 from pathlib import Path
 from urllib.parse import urljoin
@@ -124,7 +125,7 @@ def safe_repository_path(raw_path: object, root: Path) -> tuple[bool, str]:
                 return False, "target file does not exist"
             # Windows reparse points include more than ordinary symbolic links.
             file_attributes = getattr(candidate.lstat(), "st_file_attributes", 0)
-            reparse_flag = getattr(__import__("stat"), "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+            reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
             if file_attributes & reparse_flag:
                 return False, "path contains a Windows reparse point"
 
