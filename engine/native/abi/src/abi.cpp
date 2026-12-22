@@ -521,7 +521,7 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateWorld(
 
         const ForgeWorldHandle handle = session->next_world_handle.fetch_add(1);
         if (handle == 0 || handle == UINT64_MAX) {
-            _ = world_session->world->stop();
+            static_cast<void>(world_session->world->stop());
             set_thread_error("Forge_CreateWorld: world handle space is exhausted.");
             return FORGE_RESOURCE_EXHAUSTED;
         }
@@ -529,7 +529,7 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateWorld(
         {
             std::lock_guard lock(session->worlds_mutex);
             if (session->state.load() != FORGE_ENGINE_STATE_READY) {
-                _ = world_session->world->stop();
+                static_cast<void>(world_session->world->stop());
                 set_thread_error("Forge_CreateWorld: Engine began shutting down during World creation.");
                 return FORGE_INVALID_STATE;
             }
