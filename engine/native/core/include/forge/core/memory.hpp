@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 
@@ -60,6 +61,59 @@ public:
 
     /// Returns a thread-safe snapshot of allocator usage counters.
     [[nodiscard]] virtual MemoryStats stats() const = 0;
+};
+
+/// Provides a fixed-capacity, thread-safe bump arena for scoped and frame-lifetime allocations.
+class ArenaAllocator final : public IAllocator {
+public:
+    /// Creates an aligned arena buffer and returns a typed error if its capacity or alignment is invalid.
+    [[nodiscard]] static Result<std::unique_ptr<ArenaAllocator>> create(
+        std::size_t capacity,
+        std::size_t maximum_alignment = 4096);
+
+    /// Releases the arena's backing storage; all outstanding pointers become invalid.
+    ~ArenaAllocator() override;
+
+    /// Prevents copying arena storage and its allocation cursor.
+    ArenaAllocator(const ArenaAllocator&) = delete;
+
+    /// Prevents copy assignment of arena storage and its allocation cursor.
+    ArenaAllocator& operator=(const ArenaAllocator&) = delete;
+
+    /// Allocates aligned storage from the arena without supporting individual block release.
+    [[nodiscard]] Result<void*> allocate(
+        std::size_t size,
+        std::size_t alignment,
+        MemoryTag tag) override;
+
+    /// Rejects individual deallocation because arena memory is reclaimed as one scope.
+    [[nodiscard]] Result<void> deallocate(void* pointer) override;
+
+    /// Returns a thread-safe snapshot of aggregate and per-tag arena usage.
+    [[nodiscard]] MemoryStats stats() const override;
+
+    /// Resets the allocation cursor and invalidates every pointer returned by this arena.
+    [[nodiscard]] Result<void> reset();
+
+    /// Returns the immutable capacity of the arena backing buffer.
+    [[nodiscard]] std::size_t capacity() const noexcept;
+
+    /// Returns the current cursor offset, including alignment padding.
+    [[nodiscard]] std::size_t used() const;
+
+private:
+    /// Binds an already allocated backing buffer to the arena allocator.
+    ArenaAllocator(void* storage, std::size_t capacity, std::size_t maximum_alignment) noexcept;
+
+    /// Increments the failed allocation counter while the arena mutex is held.
+    void record_failed_allocation_locked() noexcept;
+
+    void* storage_{nullptr};
+    std::size_t capacity_{0};
+    std::size_t maximum_alignment_{0};
+    mutable std::mutex mutex_;
+    std::size_t offset_{0};
+    MemoryStats stats_{};
 };
 
 /// Provides a thread-safe aligned heap allocator with ownership validation and per-tag accounting.
