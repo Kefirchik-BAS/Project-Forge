@@ -413,3 +413,10 @@
 - Added recovery classifications for committed, rolled back, interrupted and incomplete/unsafe histories.
 - Added safe handling for rollback records whose prepare record was not durably written; these histories require inspection.
 - Windows CI run #507 passed CTest 9/9. Artifact SHA-256: `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
+
+
+### M2 — Platform path and filesystem contracts
+- Added normalized UTF-8 ProjectPath with traversal, absolute/UNC/device path, reserved-name, invalid-character and length checks.
+- Added PlatformResult/PlatformError and root-scoped IFileSystem contract for bounded reads, atomic replacement, durable append, exists, directory creation, file removal and bounded enumeration.
+- Added project path and filesystem contract tests; Windows CI run #523 passed CTest 11/11.
+- Production Host filesystem, handle-level root/symlink/reparse checks and file-backed journal adapter remain future work.
