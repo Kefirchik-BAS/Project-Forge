@@ -1,6 +1,7 @@
 #include <forge/platform/host/file_transaction_journal.hpp>
 #include <forge/core/recovery.hpp>
 #include <forge/core/journal_codec.hpp>
+#include <forge/core/recovery_executor.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -180,6 +181,64 @@ forge::platform::ProjectPath journal_path(TestContext& context) {
     const auto fallback = forge::platform::ProjectPath::parse("fallback.fjnl");
     return *fallback.path;
 }
+
+
+/// Restores a prior integer value from a file-journal recovery payload.
+class FileJournalRecoveryCommand final : public forge::core::IRecoveryCommand {
+public:
+    /// Retains the state modified by the interrupted operation.
+    explicit FileJournalRecoveryCommand(int& state) : state_(state) {}
+
+    /// Restores the serialized prior integer value.
+    [[nodiscard]] forge::core::Result<void> restore(
+        const std::span<const std::uint8_t> command_payload,
+        const std::span<const std::uint8_t> rollback_data) override {
+        if (command_payload.size() != 1 || rollback_data.size() != 1) {
+            return forge::core::Result<void>::failure(
+                {forge::core::ErrorCode::InvalidArgument, "test.file_recovery", "Invalid recovery payload."});
+        }
+        prior_value_ = rollback_data[0];
+        return forge::core::Result<void>::success();
+    }
+
+    /// Reapplies the prior state; repeated invocation is safe.
+    [[nodiscard]] forge::core::Result<void> rollback() noexcept override {
+        state_ = prior_value_;
+        return forge::core::Result<void>::success();
+    }
+
+private:
+    int& state_;
+    int prior_value_{0};
+};
+
+/// Creates recovery command instances bound to the simulated interrupted application state.
+class FileJournalRecoveryFactory final : public forge::core::IRecoveryCommandFactory {
+public:
+    /// Retains the state that must be restored by recovery.
+    explicit FileJournalRecoveryFactory(int& state) : state_(state) {}
+
+    /// Returns the stable command type in the seeded journal.
+    [[nodiscard]] std::string_view command_type() const noexcept override {
+        return "test.write";
+    }
+
+    /// Returns the schema version in the seeded journal.
+    [[nodiscard]] std::uint32_t schema_version() const noexcept override {
+        return 1;
+    }
+
+    /// Creates a fresh recovery command for the journal record.
+    [[nodiscard]] forge::core::Result<std::unique_ptr<forge::core::IRecoveryCommand>> create() const override {
+        std::unique_ptr<forge::core::IRecoveryCommand> command =
+            std::make_unique<FileJournalRecoveryCommand>(state_);
+        return forge::core::Result<std::unique_ptr<forge::core::IRecoveryCommand>>::success(
+            std::move(command));
+    }
+
+private:
+    int& state_;
+};
 
 /// Verifies append/flush/reopen behavior and independent transaction sequence spaces.
 void test_multiple_transactions_round_trip(TestContext& context) {
@@ -437,6 +496,63 @@ void test_reopened_journal_allows_recovery_writes(TestContext& context) {
         "New transactions are unblocked after all unresolved history is rolled back.");
 }
 
+
+/// Verifies RecoveryExecutor can recover an opened file journal and then unblock new transactions.
+void test_recovery_executor_file_journal_integration(TestContext& context) {
+    MemoryFileSystem filesystem;
+    const auto path = journal_path(context);
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto command_id = forge::core::Uuid::generate_v7();
+    std::vector<forge::core::JournalEntry> interrupted{
+        transaction_record(transaction_id, 1, forge::core::JournalEvent::TransactionStarted),
+        command_record(transaction_id, command_id, 2, forge::core::JournalEvent::CommandPrepared),
+        transaction_record(transaction_id, 3, forge::core::JournalEvent::TransactionPrepared),
+        command_record(transaction_id, command_id, 4, forge::core::JournalEvent::CommandApplied)
+    };
+    interrupted[1].command_payload = {0x01};
+    interrupted[1].rollback_data = {42};
+    std::vector<std::uint8_t> bytes;
+    for (const auto& entry : interrupted) {
+        const auto encoded = forge::core::encode_journal_entry(entry);
+        context.expect(encoded.has_value(), "The interrupted file-journal history encodes.");
+        if (!encoded) {
+            return;
+        }
+        bytes.insert(bytes.end(), encoded.value().begin(), encoded.value().end());
+    }
+    filesystem.seed(std::move(bytes));
+
+    auto opened = forge::platform::host::FileTransactionJournal::open(filesystem, path);
+    context.expect(opened.has_value(), "The interrupted file journal opens for recovery.");
+    if (!opened) {
+        return;
+    }
+
+    int state = 99;
+    forge::core::RecoveryCommandRegistry registry;
+    const auto registered = registry.register_factory(
+        std::make_shared<FileJournalRecoveryFactory>(state));
+    context.expect(registered.has_value(), "The file-journal recovery factory registers.");
+    const auto recovered = forge::core::RecoveryExecutor::recover(*opened.value(), registry);
+    context.expect(recovered.has_value() && state == 42,
+                   "RecoveryExecutor restores the prior state through the file-backed adapter.");
+
+    const auto records = opened.value()->read_all();
+    context.expect(records.has_value() && records.value().size() == 7,
+                   "The file-backed adapter exposes the complete recovered transaction history.");
+    if (records) {
+        const auto plan = forge::core::build_recovery_plan(records.value());
+        context.expect(plan.has_value() && plan.value().size() == 1 &&
+                           plan.value()[0].disposition == forge::core::RecoveryDisposition::RolledBack,
+                       "The file-backed history is terminally classified as rolled back.");
+    }
+
+    const auto next_id = forge::core::Uuid::generate_v7();
+    context.expect(opened.value()->append(transaction_record(
+        next_id, 1, forge::core::JournalEvent::TransactionStarted)).has_value(),
+        "A new transaction can begin after file-journal recovery completes.");
+}
+
 /// Verifies one active transaction is allowed and sequence gaps force inspection-only mode.
 void test_active_transaction_and_gap_gating(TestContext& context) {
     MemoryFileSystem filesystem;
@@ -524,6 +640,7 @@ int main() {
     test_partial_append_failure(context);
     test_unresolved_history_blocks_new_writes(context);
     test_reopened_journal_allows_recovery_writes(context);
+    test_recovery_executor_file_journal_integration(context);
     test_active_transaction_and_gap_gating(context);
     test_size_limit_and_sequence_validation(context);
 
