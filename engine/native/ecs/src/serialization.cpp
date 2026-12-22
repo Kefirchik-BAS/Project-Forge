@@ -5,6 +5,7 @@
 #include <new>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 namespace forge::ecs {
 namespace {
@@ -133,14 +134,19 @@ void append_u64(std::vector<std::byte>& output, const std::uint64_t value) {
 
 } // namespace
 
-/// Encodes a validated snapshot with a fixed little-endian header and bounded payload lengths.
-forge::core::Result<std::vector<std::byte>> WorldSnapshot::encode() const {
+/// Validates format version, UUID uniqueness, component signatures and payload bounds.
+forge::core::Result<void> WorldSnapshot::validate() const {
     if (format_version != kCurrentFormatVersion) {
-        return forge::core::Result<std::vector<std::byte>>::failure(
+        return forge::core::Result<void>::failure(
             snapshot_error(forge::core::ErrorCode::Unsupported,
                            "The requested snapshot format version is not supported."));
     }
-    const auto valid = validate_snapshot_records(entities);
+    return validate_snapshot_records(entities);
+}
+
+/// Encodes a validated snapshot with a fixed little-endian header and bounded payload lengths.
+forge::core::Result<std::vector<std::byte>> WorldSnapshot::encode() const {
+    const auto valid = validate();
     if (!valid) {
         return forge::core::Result<std::vector<std::byte>>::failure(valid.error());
     }
