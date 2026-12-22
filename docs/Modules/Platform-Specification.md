@@ -134,3 +134,8 @@ These are contracts and path validation only. The Host adapter must still enforc
 Atomic replacement writes and flushes a same-directory temporary file, then renames it to a canonical extended-length destination path derived from the pinned parent handle. Durable append flushes the file handle before returning. Directory enumeration is bounded, non-recursive and omits reparse-point entries. Windows CI integration tests cover create/read/replace/append/remove/enumerate, bounded limits, symlink escape rejection and hard-link rejection.
 
 The current Host implementation is Windows-only; other hosts return UnsupportedCapability. POSIX handle-relative implementation, async facade, file watcher and file-backed transaction journal adapter remain future work.
+
+
+### 12.3 FJNL v1 stream validation hardening
+
+The FJNL v1 decoder enforces strictly increasing record sequence numbers across a decoded stream and rejects nonzero reserved bytes. Sequence gaps remain valid because a failed durability flush may leave uncertainty about whether an appended record reached stable storage; duplicate or decreasing sequence values are always invalid. The codec unit suite includes ordering and reserved-byte negative cases.
