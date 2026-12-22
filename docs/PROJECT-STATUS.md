@@ -3,24 +3,24 @@
 **Версия статуса:** 1.0  
 **Последнее обновление:** 22 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
-**Текущая фаза:** M2 — Native Core and Platform implementation  
-**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M1 build infrastructure and offline validation passed Windows CI run #274; in M2 the first Native Core/Platform slice is implemented (typed Result/Error, UUID, bounded logger, lifecycle, HeapAllocator, ArenaAllocator, PoolAllocator and FrameAllocator, typed EventBus, priority-aware JobSystem and monotonic clock). ECS, renderer, Editor и gameplay пока не реализованы.
+**Текущая фаза:** M2 — Native Core, Platform and EngineHost bootstrap  
+**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M2 Native Core/Platform and initial EngineHost bootstrap are implemented on branch implementation/m2-core-platform. Windows 2022 and Ubuntu 24.04 CI run #704 passed CTest 16/16 on each platform, all schema/semantic validation and the managed .NET 10 smoke test. Local Windows 11 clean-build validation remains an owner-machine gate.
 
 ## 1. Краткое состояние
 
 | Область | Статус | Что это означает |
 |---|---|---|
 | Product vision and scope | Baseline | Основные продуктовые требования записаны в TDD |
-| Core architecture | Draft baseline | Архитектура описана, часть вопросов требует прототипов |
-| Module system | Draft baseline | Добавлена единая спецификация модульных границ |
+| Core architecture | M2 foundation | Native Core foundations, transaction journal/recovery and EngineHost startup contracts are implemented and CI-verified; full game subsystems remain future work |
+| Module system | Partial implementation | Static in-process ModuleManager validates semantic-version dependencies, starts topologically and shuts down in reverse order; dynamic registry loading, IPC and child-process supervision remain pending |
 | Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
 | Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
-| Native ABI / IPC | Draft + schemas + layout tests | C11 header compatibility and Windows x64 C++ ABI layout assertions pass; Forge_GetApiVersion, Forge_GetLastError and Forge_GetDiagnosticId are implemented and tested; remaining Engine/World exports and managed bridge are not implemented; IPC remains contract-only |
-| Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
-| Build/dependencies | M1 CI verified | Windows x64 build, validation, artifact manifest/hash checks and CI are passing; owner Windows 11 clean-build check and runtime dependency admission remain pending |
+| Native ABI / IPC | Draft ABI 1.0 + implemented subset | C11 header and C++ layout tests pass on Windows/Linux. Six functions are implemented: version, thread diagnostics and Engine session lifecycle. World/scene/entity/component/render/async exports remain declarations only; shared library and managed P/Invoke pending; IPC remains contract-only |
+| Security | Windows/Linux sandbox verified | Windows handle-relative and Linux descriptor-relative root-scoped filesystem adapters reject symlink escapes and hard-link aliases; macOS/BSD enforcement and plugin/process isolation remain pending |
+| Build/dependencies | Dual-platform CI verified | Windows 2022 and Ubuntu 24.04 CI #704 pass native CTest 16/16, schema/semantic validation and managed .NET 10 smoke; Windows manifest/hash checks pass. Owner Windows 11 clean-build check remains pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | M1 + M2 CI | Windows CI run #274 passed M1: 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests, native/managed smoke and build-manifest hash verification. M2 Windows CI run #411 passed 6/6 CTest targets (native smoke, Core unit including all four allocators/EventBus/JobSystem, C11 ABI header, C++ ABI layout, Forge_GetApiVersion runtime test, Platform clock), with 12 schemas, 102 refs, 163 fixtures, 11 validator unit tests, managed smoke and artifact hash verification; broader engine tests remain future tasks |
-| Code implementation | M2 first native slice | Core Result/Error, UUID, bounded/truncation-aware logger, lifecycle manager, aligned HeapAllocator, fixed-capacity ArenaAllocator and fixed-size PoolAllocator and frame-scoped FrameAllocator with per-tag accounting, typed sync/async EventBus with concurrent-drain ordering and typed allocation failures, bounded priority-aware JobSystem, and Platform monotonic clock are implemented and tested; FixedStepScheduler implements bounded fixed ticks, hitch clamping, pause/single-step and time scale; C11 ABI header and C++ x64 layout checks pass; Forge_GetApiVersion, Forge_GetLastError and Forge_GetDiagnosticId are implemented and tested, while remaining ABI exports and managed interop are not implemented; no ECS, renderer, Engine Host, Editor or game features are claimed |
+| Testing strategy | Windows + Linux CI | Run #704 passed 16/16 CTest targets on each platform, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests and managed smoke; build manifest and artifact SHA-256 verified on Windows |
+| Code implementation | M2 Core/Platform/EngineHost slice | Core includes Error/Result, UUIDv7, logger, lifecycle, EventBus, JobSystem, allocators, FixedStepScheduler, transactions, FJNL codec, recovery planner/registry/executor. Platform includes Windows/Linux sandbox filesystem and durable file journal. EngineHost performs startup recovery and dependency-aware static module lifecycle. ECS, renderer, physics, audio, input, Editor and gameplay are not implemented |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -46,11 +46,11 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: M2 — Native Core and Platform foundation.**
+**Текущий workstream: M2 — Native Core, Platform and EngineHost bootstrap.**
 
-TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both received on 21 December 2026. M1 build infrastructure and validation are CI-verified (PR run #269 and subsequent PR run #274); the local Windows 11 clean-build check remains an owner-machine gate. M2 first slice is implemented on branch `implementation/m2-core-platform`; Windows CI run #325 passed the current M1/M2 build and all three CTest targets, including the ArenaAllocator tests; runs #323, #314, #291 and #280 verified earlier integration stages. The current focus is validating the frame-lifetime allocator and then adding Core transactions and scoped Platform services in small, testable increments.
+TDD 1.2 approval (OD-009) and implementation authorization (OD-010) were received on 21 December 2026. The current M2 slice is CI-verified on Windows 2022 and Ubuntu 24.04. Completed: Core runtime foundations, bounded job/allocator systems, transaction manager, FJNL codec, recovery planner and executor; Windows/Linux sandbox filesystem; durable file-backed transaction journal; EngineHost startup recovery and static ModuleManager; initial Native ABI session lifecycle. Both platforms passed CTest 16/16 in CI #704, with schema/semantic validation and managed smoke. The local Windows 11 clean-build check remains an owner-machine gate.
 
-DOC-03 cross-document consistency and DOC-02 module governance baselines are complete. The project remains far from a playable engine: transaction journal, filesystem/window/process services, ECS, renderer, physics, Engine Host, Editor and gameplay systems are still future work.
+**Next engineering priorities:** build the ABI as a shared native library and add a managed P/Invoke bootstrap for the implemented ABI subset; then implement dynamic module registry ingestion and the process/IPC lifecycle. macOS/BSD filesystem hosts, async filesystem facade and file watcher remain pending. The project is not yet a playable engine: ECS, renderer, physics, audio, input, Editor and gameplay systems are still future work.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.

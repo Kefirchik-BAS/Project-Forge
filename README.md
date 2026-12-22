@@ -4,7 +4,7 @@
 
 Главная цель проекта — предоставить единое, понятное рабочее пространство, в котором начинающий пользователь сможет создавать игры визуальными инструментами и с помощью ИИ, а опытный разработчик получит доступ к C# и расширяемой архитектуре.
 
-> **Текущий статус:** документационная база TDD 1.2 утверждена. M1 build infrastructure прошла Windows CI; локальная проверка на Windows 11 владельца ещё ожидается. M2: Native Core/Platform, FrameAllocator, C ABI header, error mapping and Forge_GetApiVersion и thread-local diagnostics прошли Windows CI run #431 (6/6 CTest). Игровые функции, ECS, renderer, Editor и runtime ещё не реализованы.
+> **Текущий статус (22.12.2026):** M2 Native Core/Platform и начальный EngineHost bootstrap реализованы. Windows 2022 и Ubuntu 24.04 CI run #704 прошли CTest 16/16 на каждой платформе, schema/semantic validation и managed .NET 10 smoke. Реализованы Windows/Linux sandbox filesystem, durable transaction journal и recovery executor. Локальная чистая сборка на Windows 11 владельца ещё ожидается. ECS, renderer, physics, Editor и игровой runtime пока не реализованы.
 
 ## Принципы проекта
 
@@ -72,16 +72,13 @@
 https://github.com/Kefirchik-BAS/Project-Forge
 
 
-**Current M2 work:** Native Core now has an initial journaled command/transaction manager with bounded serialized command and rollback payloads, flush-before-advance semantics and reverse-order rollback. This slice passed Windows CI run #475 (CTest 7/7); durable file-backed journal/recovery remains the next step.
+## M2 implementation snapshot — 22 December 2026
 
+- **Native Core:** typed Result/Error, UUIDv7, bounded Logger, lifecycle/event/job systems, allocators, fixed-step scheduler, transaction manager, FJNL v1 codec, recovery planner, command factory registry and recovery executor.
+- **Platform:** root-scoped filesystem contracts; Windows handle-relative and Linux descriptor-relative sandbox adapters; durable file-backed transaction journal. macOS/BSD adapters, async filesystem facade and file watcher remain pending.
+- **EngineHost:** startup recovery before module activation; static dependency-aware ModuleManager with deterministic start and reverse shutdown. Dynamic registry loading, IPC and child-process supervision remain pending.
+- **Native ABI:** C11/C++20 ABI 1.0 header; currently implemented functions are GetApiVersion, GetLastError, GetDiagnosticId, Initialize, Shutdown and GetEngineState. World, scene, entity, component, rendering and async-operation exports are declarations only. Shared DLL/.so packaging and managed P/Invoke remain pending.
 
-**Journal codec:** FJNL v1 framing, CRC-32 validation and torn-tail detection are implemented in Native Core and passed Windows CI run #489 (CTest 8/8). Durable file-backed storage and startup recovery remain the next work.
+**Verified CI:** Windows 2022 and Ubuntu 24.04 run #704 passed 16/16 CTest targets on both platforms, 12 schemas, 102 offline refs, 163 fixtures, 11 semantic validator tests and the managed .NET 10 smoke probe. Windows build manifest and artifact hashes passed.
 
-
-**Recovery planning:** Native Core can now classify decoded journal histories as committed, rolled back, requiring rollback or requiring inspection. The planner passed Windows CI run #507 (CTest 9/9); file-backed storage and recovery execution remain future work.
-
-
-**Platform contracts:** normalized project-relative paths and a root-scoped filesystem interface now exist in Platform.Contracts. Path traversal, Windows device paths and contract tests passed Windows CI run #523 (CTest 11/11). Production Host-side filesystem and handle-level symlink/reparse checks remain the next step.
-
-
-**Windows Host filesystem:** a root-scoped handle-relative adapter now implements bounded reads, atomic replacement, durable append, directory operations and bounded enumeration. Reparse-point and hard-link escape tests passed Windows CI run #554 (CTest 12/12). POSIX Host support remains future work.
+**Still ahead:** shared native library and managed interop, dynamic module registry/IPC/process supervision, then ECS, renderer, physics, audio, input, editor and playable runtime.
