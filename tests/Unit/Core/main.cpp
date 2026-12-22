@@ -457,6 +457,101 @@ void test_memory_allocator(TestContext& context) {
                    "HeapAllocator counts failed allocation requests.");
 }
 
+
+/// Verifies fixed-capacity arena alignment, accounting, exhaustion and reset semantics.
+void test_arena_allocator(TestContext& context) {
+    auto invalid_capacity = forge::core::ArenaAllocator::create(0, 64);
+    auto invalid_maximum_alignment = forge::core::ArenaAllocator::create(128, 3);
+    context.expect(!invalid_capacity.has_value() &&
+                   invalid_capacity.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "ArenaAllocator rejects a zero-byte backing capacity.");
+    context.expect(!invalid_maximum_alignment.has_value() &&
+                   invalid_maximum_alignment.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "ArenaAllocator rejects a non-power-of-two maximum alignment.");
+
+    auto created = forge::core::ArenaAllocator::create(256, 64);
+    context.expect(created.has_value(), "ArenaAllocator creates a fixed-capacity aligned backing buffer.");
+    if (!created) {
+        return;
+    }
+
+    auto& arena = *created.value();
+    context.expect(arena.capacity() == 256, "ArenaAllocator reports its immutable backing capacity.");
+
+    auto first = arena.allocate(13, 16, forge::core::MemoryTag::Core);
+    auto second = arena.allocate(24, 32, forge::core::MemoryTag::Temporary);
+    context.expect(first.has_value() && second.has_value(),
+                   "ArenaAllocator accepts valid requests within its capacity.");
+    if (first && second) {
+        context.expect(reinterpret_cast<std::uintptr_t>(first.value()) % 16 == 0,
+                       "ArenaAllocator honors the first requested alignment.");
+        context.expect(reinterpret_cast<std::uintptr_t>(second.value()) % 32 == 0,
+                       "ArenaAllocator honors alignment after an unaligned-sized allocation.");
+        context.expect(first.value() != second.value(),
+                       "ArenaAllocator returns distinct storage for consecutive allocations.");
+    }
+
+    const auto allocated = arena.stats();
+    context.expect(allocated.active_bytes == 37,
+                   "ArenaAllocator accounts requested bytes without counting alignment padding.");
+    context.expect(allocated.allocation_count == 2,
+                   "ArenaAllocator counts successful allocations.");
+    context.expect(allocated.by_tag[static_cast<std::size_t>(forge::core::MemoryTag::Core)].active_bytes == 13,
+                   "ArenaAllocator tracks active bytes for the Core tag.");
+    context.expect(allocated.by_tag[static_cast<std::size_t>(forge::core::MemoryTag::Temporary)].active_bytes == 24,
+                   "ArenaAllocator tracks active bytes for the Temporary tag.");
+    context.expect(arena.used() >= allocated.active_bytes,
+                   "ArenaAllocator used cursor includes alignment padding.");
+
+    const auto individual_release = first ? arena.deallocate(first.value())
+                                          : forge::core::Result<void>::failure(
+                                                forge::core::Error{forge::core::ErrorCode::NotFound,
+                                                                   "test", "allocation unavailable"});
+    context.expect(!individual_release.has_value() &&
+                   individual_release.error().code == forge::core::ErrorCode::Unsupported,
+                   "ArenaAllocator rejects individual deallocation explicitly.");
+
+    const auto zero_size = arena.allocate(0, 16, forge::core::MemoryTag::Core);
+    const auto invalid_alignment = arena.allocate(8, 3, forge::core::MemoryTag::Core);
+    const auto unsupported_alignment = arena.allocate(8, 128, forge::core::MemoryTag::Core);
+    const auto invalid_tag = arena.allocate(8, 16, forge::core::MemoryTag::Count);
+    const auto exhausted = arena.allocate(512, 16, forge::core::MemoryTag::Core);
+    context.expect(!zero_size.has_value() && zero_size.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "ArenaAllocator rejects zero-sized allocations.");
+    context.expect(!invalid_alignment.has_value() &&
+                   invalid_alignment.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "ArenaAllocator rejects non-power-of-two alignment.");
+    context.expect(!unsupported_alignment.has_value() &&
+                   unsupported_alignment.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "ArenaAllocator rejects alignment above its configured maximum.");
+    context.expect(!invalid_tag.has_value() && invalid_tag.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "ArenaAllocator rejects unknown memory tags.");
+    context.expect(!exhausted.has_value() && exhausted.error().code == forge::core::ErrorCode::OutOfMemory,
+                   "ArenaAllocator reports capacity exhaustion without corrupting existing allocations.");
+
+    const auto failed_stats = arena.stats();
+    context.expect(failed_stats.failed_allocation_count == 5,
+                   "ArenaAllocator counts invalid and out-of-capacity allocation requests.");
+
+    context.expect(arena.reset().has_value(), "ArenaAllocator resets its allocation scope.");
+    const auto reset_stats = arena.stats();
+    context.expect(arena.used() == 0 && reset_stats.active_bytes == 0,
+                   "ArenaAllocator reset reclaims the cursor and active-byte accounting.");
+    context.expect(reset_stats.by_tag[static_cast<std::size_t>(forge::core::MemoryTag::Core)].active_bytes == 0 &&
+                   reset_stats.by_tag[static_cast<std::size_t>(forge::core::MemoryTag::Temporary)].active_bytes == 0,
+                   "ArenaAllocator reset clears every per-tag active-byte counter.");
+    context.expect(reset_stats.allocation_count == 2 && reset_stats.peak_bytes == 37,
+                   "ArenaAllocator reset preserves lifetime allocation count and historical peak.");
+
+    auto after_reset = arena.allocate(200, 64, forge::core::MemoryTag::Renderer);
+    context.expect(after_reset.has_value(),
+                   "ArenaAllocator can reuse the full backing capacity after reset.");
+    if (after_reset) {
+        context.expect(reinterpret_cast<std::uintptr_t>(after_reset.value()) % 64 == 0,
+                       "ArenaAllocator preserves maximum alignment after reset.");
+    }
+}
+
 /// Verifies priority ordering, dependency completion and propagation of failed prerequisites.
 void test_job_system_priority_and_dependencies(TestContext& context) {
     forge::core::JobSystem jobs({1, 16});
@@ -818,6 +913,7 @@ int run_core_tests() {
     test_job_system_bounded_history(context);
     test_job_system_cancellation_and_shutdown(context);
     test_memory_allocator(context);
+    test_arena_allocator(context);
     test_logger(context);
 
     if (context.failures() != 0) {
