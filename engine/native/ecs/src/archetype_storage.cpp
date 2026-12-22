@@ -1,10 +1,18 @@
 #include <forge/ecs/archetype_storage.hpp>
+#include <forge/ecs/archetype.hpp>
 
 #include <algorithm>
 #include <new>
 #include <utility>
 
 namespace forge::ecs {
+
+/// Constructs an empty archetype registry and entity-location index.
+ArchetypeStorage::ArchetypeStorage() = default;
+
+/// Releases archetypes before the component descriptors owned by the caller are destroyed.
+ArchetypeStorage::~ArchetypeStorage() = default;
+
 namespace {
 
 /// Creates a stable typed error for entity-to-archetype storage operations.
@@ -67,12 +75,14 @@ forge::core::Result<std::size_t> ArchetypeStorage::find_or_create_archetype(
 /// Updates the indexed location for an entity moved by swap-remove compaction.
 void ArchetypeStorage::update_moved_entity(
     const std::size_t archetype_index,
-    const detail::ArchetypeEraseResult& erase_result,
-    const detail::EntityLocation destination) noexcept {
-    if (!erase_result.entity_moved) return;
-    const auto moved = locations_.find(erase_result.moved_entity);
+    const bool entity_moved,
+    const Entity moved_entity,
+    const std::size_t chunk_index,
+    const std::size_t row) noexcept {
+    if (!entity_moved) return;
+    const auto moved = locations_.find(moved_entity);
     if (moved != locations_.end()) {
-        moved->second = StoredLocation{archetype_index, destination};
+        moved->second = StoredLocation{archetype_index, chunk_index, row};
     }
 }
 
@@ -145,7 +155,7 @@ forge::core::Result<void> ArchetypeStorage::set_components(
             const void* value = nullptr;
             if (is_migration) {
                 value = archetypes_[source_location.archetype_index]->component_data(
-                    descriptor->id, source_location.row);
+                    descriptor->id, detail::EntityLocation{source_location.chunk_index, source_location.row});
             }
             if (value == nullptr) {
                 for (const ComponentInput& input : added_components) {
@@ -204,7 +214,7 @@ forge::core::Result<void> ArchetypeStorage::set_components(
 
     if (!is_migration) {
         try {
-            locations_.emplace(entity, StoredLocation{target_index.value(), inserted.value()});
+            locations_.emplace(entity, StoredLocation{target_index.value(), inserted.value().chunk_index, inserted.value().row});
         } catch (const std::bad_alloc&) {
             (void)archetypes_[target_index.value()]->erase(inserted.value());
             return forge::core::Result<void>::failure(
@@ -214,14 +224,14 @@ forge::core::Result<void> ArchetypeStorage::set_components(
         return forge::core::Result<void>::success();
     }
 
-    auto removed = archetypes_[source_location.archetype_index]->erase(source_location.row);
+    auto removed = archetypes_[source_location.archetype_index]->erase(detail::EntityLocation{source_location.chunk_index, source_location.row});
     if (!removed) {
         (void)archetypes_[target_index.value()]->erase(inserted.value());
         return forge::core::Result<void>::failure(removed.error());
     }
-    update_moved_entity(source_location.archetype_index, removed.value(), source_location.row);
-    existing->second = StoredLocation{target_index.value(), inserted.value()};
-    return forge::core::Result<void>::success({target_index.value(), inserted.value()});
+    update_moved_entity(source_location.archetype_index, removed.value().entity_moved,\n                        removed.value().moved_entity, source_location.chunk_index, source_location.row);
+    existing->second = StoredLocation{target_index.value(), inserted.value().chunk_index, inserted.value().row};
+    return forge::core::Result<void>::success();
 }
 
 /// Removes an entity and repairs the location of any row compacted into its place.
@@ -233,11 +243,11 @@ forge::core::Result<void> ArchetypeStorage::erase(const Entity entity) {
                           "The entity is not indexed by this archetype storage."));
     }
     const StoredLocation stored = found->second;
-    auto removed = archetypes_[stored.archetype_index]->erase(stored.row);
+    auto removed = archetypes_[stored.archetype_index]->erase(detail::EntityLocation{stored.chunk_index, stored.row});
     if (!removed) {
         return forge::core::Result<void>::failure(removed.error());
     }
-    update_moved_entity(stored.archetype_index, removed.value(), stored.row);
+    update_moved_entity(stored.archetype_index, removed.value().entity_moved,\n                        removed.value().moved_entity, stored.chunk_index, stored.row);
     locations_.erase(found);
     return forge::core::Result<void>::success();
 }
@@ -252,7 +262,7 @@ const void* ArchetypeStorage::component_data(
     const Entity entity, const ComponentTypeId id) const noexcept {
     const auto found = locations_.find(entity);
     if (found == locations_.end()) return nullptr;
-    return archetypes_[found->second.archetype_index]->component_data(id, found->second.row);
+    return archetypes_[found->second.archetype_index]->component_data(id, detail::EntityLocation{found->second.chunk_index, found->second.row});
 }
 
 /// Returns the number of entities currently stored.
