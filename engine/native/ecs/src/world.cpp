@@ -467,6 +467,9 @@ forge::core::Result<std::vector<ComponentTypeId>> World::component_type_ids(
             {forge::core::ErrorCode::NotFound, "ecs.world",
              "Component signature lookup requires a live entity from this World."});
     }
+    if (!component_storage_.contains(entity)) {
+        return forge::core::Result<std::vector<ComponentTypeId>>::success({});
+    }
     return component_storage_.component_types(entity);
 }
 
