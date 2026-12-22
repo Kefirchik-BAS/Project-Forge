@@ -185,6 +185,11 @@ std::size_t Archetype::chunk_count() const noexcept {
     return chunks_.size();
 }
 
+/// Returns the live row count for one chunk, or zero when the chunk index is invalid.
+std::size_t Archetype::chunk_size(const std::size_t chunk_index) const noexcept {
+    return chunk_index < chunks_.size() ? chunks_[chunk_index]->size() : 0;
+}
+
 /// Returns the total number of live entities across all chunks.
 std::size_t Archetype::size() const noexcept {
     return size_;
