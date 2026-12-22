@@ -1,3 +1,4 @@
+#include <forge/ecs/archetype.hpp>
 #include <forge/ecs/component_chunk.hpp>
 #include <forge/ecs/component_registry.hpp>
 #include <forge/ecs/world.hpp>
@@ -234,6 +235,70 @@ void test_component_chunk_lifetimes(TestContext& context) {
                    "All tracked component instances are released exactly once.");
 }
 
+
+/// Verifies canonical archetype signatures, automatic chunk growth and erase relocation reporting.
+void test_archetype(TestContext& context) {
+    forge::ecs::ComponentRegistry registry;
+    const auto position = registry.register_component<Position>({4001}, 1);
+    const auto velocity = registry.register_component<Velocity>({4002}, 1);
+    context.expect(position.has_value() && velocity.has_value(),
+                   "Archetype component descriptors register successfully.");
+    if (!position || !velocity) return;
+
+    auto created = forge::ecs::Archetype::create({velocity.value(), position.value()}, 2);
+    context.expect(created.has_value(), "An archetype accepts an unordered descriptor list.");
+    if (!created) return;
+    auto& archetype = *created.value();
+    context.expect(archetype.signature().size() == 2 &&
+                       archetype.signature()[0].value == 4001 &&
+                       archetype.signature()[1].value == 4002,
+                   "Archetype signatures are sorted by stable component ID.");
+
+    Position p1{1.0F, 2.0F}, p2{3.0F, 4.0F}, p3{5.0F, 6.0F};
+    Velocity v1{7.0F, 8.0F}, v2{9.0F, 10.0F}, v3{11.0F, 12.0F};
+    const forge::ecs::Entity e1{{forge::core::Uuid::generate_v7()}, 10, 1};
+    const forge::ecs::Entity e2{{forge::core::Uuid::generate_v7()}, 11, 1};
+    const forge::ecs::Entity e3{{forge::core::Uuid::generate_v7()}, 12, 1};
+
+    const auto l1 = archetype.append(e1, {&p1, &v1});
+    const auto l2 = archetype.append(e2, {&p2, &v2});
+    const auto l3 = archetype.append(e3, {&p3, &v3});
+    context.expect(l1 && l2 && l3 && archetype.chunk_count() == 2 && archetype.size() == 3,
+                   "Appending beyond chunk capacity allocates a second chunk automatically.");
+    if (!l1 || !l2 || !l3) return;
+    context.expect(l1.value() == forge::ecs::EntityLocation{0, 0} &&
+                       l2.value() == forge::ecs::EntityLocation{0, 1} &&
+                       l3.value() == forge::ecs::EntityLocation{1, 0},
+                   "Entity locations identify dense rows across allocated chunks.");
+    context.expect(archetype.entity_at(l3.value()) == e3,
+                   "Entity lookup resolves the expected handle in a later chunk.");
+
+    const auto duplicate = archetype.append(e1, {&p1, &v1});
+    context.expect(!duplicate && duplicate.error().code == forge::core::ErrorCode::AlreadyExists,
+                   "An entity cannot be inserted twice into one archetype.");
+    const auto wrong_values = archetype.append(
+        forge::ecs::Entity{{forge::core::Uuid::generate_v7()}, 13, 1}, {&p1});
+    context.expect(!wrong_values && wrong_values.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "An append with a mismatched signature value count is rejected.");
+
+    const auto erased = archetype.erase(l1.value());
+    context.expect(erased && erased.value().entity_moved &&
+                       erased.value().moved_entity == e2 &&
+                       erased.value().moved_from == forge::ecs::EntityLocation{0, 1},
+                   "Erase reports the entity compacted from the last row into the removed location.");
+    context.expect(archetype.entity_at({0, 0}) == e2 && archetype.size() == 2,
+                   "Archetype compaction preserves dense entity storage and live counts.");
+    const auto invalid_erase = archetype.erase({9, 0});
+    context.expect(!invalid_erase && invalid_erase.error().code == forge::core::ErrorCode::NotFound,
+                   "Invalid chunk coordinates are rejected without changing archetype state.");
+
+    auto duplicate_signature = forge::ecs::Archetype::create(
+        {position.value(), position.value()}, 2);
+    context.expect(!duplicate_signature &&
+                       duplicate_signature.error().code == forge::core::ErrorCode::AlreadyExists,
+                   "Duplicate component IDs are rejected in archetype signatures.");
+}
+
 } // namespace
 
 /// Runs the isolated ECS identity, component-registration and chunk-storage test suite.
@@ -244,6 +309,7 @@ int main() {
     test_component_registry(context);
     test_component_chunk(context);
     test_component_chunk_lifetimes(context);
+    test_archetype(context);
     if (context.failures() != 0) {
         std::cerr << "Project Forge ECS tests: FAIL (" << context.failures() << " failures)\n";
         return 1;
