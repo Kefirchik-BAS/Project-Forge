@@ -5,6 +5,7 @@
     <ApplicationTitle>Project Forge</ApplicationTitle>
     <AssemblyName>ProjectForge.Editor</AssemblyName>
     <RootNamespace>ProjectForge.Editor</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
