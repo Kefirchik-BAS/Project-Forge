@@ -11,13 +11,13 @@ The first M2 slice implements and tests:
 
 - Platform.Contracts: an OS-independent monotonic clock interface.
 - Platform.Host: a system monotonic clock implementation.
-- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, initial aligned HeapAllocator with per-tag accounting, and a bounded priority-aware Job System.
+- Core: typed errors/results, UUID parsing/formatting, bounded structured logging, lifecycle orchestration with reverse-order rollback, typed Event Bus with synchronous/deferred delivery, aligned HeapAllocator and fixed-capacity ArenaAllocator with per-tag accounting, and a bounded priority-aware Job System.
 - Native unit tests registered through CTest, without an external test framework.
 
 ## 2. Explicit exclusions from this slice
 
 - No renderer, physics, audio, ECS, scene runtime, gameplay or Editor functionality.
-- No complete allocator suite (pools/arenas/frame allocators), transaction journal or C ABI implementation yet; these remain subsequent M2 increments.
+- Pool and frame allocators, transaction journal and C ABI implementation remain subsequent M2 increments; the first fixed-capacity arena is now implemented.
 - No external library is admitted by this slice.
 - The system clock is the only Platform.Host service implemented initially; filesystem/window/process execution remain future slices with their own security contracts.
 
@@ -48,7 +48,8 @@ The first M2 slice implements and tests:
 
 - Extend JobSystem with task groups, fairness policies and optional work-stealing only after profiling baselines.
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
-- Extend the initial HeapAllocator with allocation pools/arenas/frame allocators and richer diagnostics.
+- Add fixed-size PoolAllocator and frame-lifetime allocator variants with explicit lifetime/reset contracts and stress tests.
+- Extend allocator diagnostics with allocation-site metadata only after measuring the cost.
 - Add command/transaction primitives with journal/recovery tests.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy.
 - Add Native C ABI wrappers only after the internal Core contracts are tested.
@@ -100,3 +101,15 @@ The first M2 slice implements and tests:
 - M1 validator: 12 schemas, 102 offline refs, 163 fixtures and 11 validator unit tests passed.
 - Managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-314.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50959668291/artifacts/17505063799), ID `17505063799`, ZIP SHA-256 `5dcd31b882c218ddb2cd939acaac6dfb6c48e4841a6c83ad6ac067b4e1cdf03d`.
+
+
+**Windows CI — PASS (run #325, 22 December 2026)**
+
+- Source commit: `a15d1cde53f4d0d65a9f6fa11b6614f316f8a4a4`.
+- Added fixed-capacity, thread-safe ArenaAllocator with checked aligned allocation, bounded backing storage, per-tag accounting, explicit unsupported individual deallocation and scope reset.
+- Core tests cover capacity/alignment validation, alignment after non-aligned allocation sizes, accounting, invalid tags/requests, exhaustion, reset and reuse.
+- Native C++20 build passed; CTest 3/3 passed, including the expanded Core unit suite.
+- M1 validator passed: 12 schemas, 102 offline references, 163 fixtures (97 schema-pass, 54 schema-fail, 12 semantic-negative), 22 authoritative modules and zero third-party engine packages.
+- All 11 validator unit tests passed; managed .NET build/self-test and build-manifest source/size/SHA-256 verification passed.
+- Artifact [project-forge-m1-build-325.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/50962038420/artifacts/17505848737), artifact ID `17505848737`, ZIP SHA-256 `d6160621ac52a5f13a29a90950888496da89c4f30acb0fe4a34eaa95686947dd`.
+- This verifies the Windows Server 2022 CI runner. A clean local Windows 11 owner-machine build remains pending.
