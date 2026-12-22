@@ -48,7 +48,7 @@ The first M2 slice implements and tests:
 
 - Extend JobSystem with task groups, fairness policies and optional work-stealing only after profiling baselines.
 - Extend Event Bus with producer/consumer stress, shutdown lifetime and performance tests; cross-process event serialization remains a separate contract.
-- Extend the transaction journal with durable Platform.Host storage, record framing/checksums, torn-tail recovery and a startup recovery plan.
+- Implement the Platform.Host file-backed journal adapter over the scoped filesystem, then add startup recovery planning/execution and command factory registration.
 - Extend allocator diagnostics with allocation-site metadata only after measuring the cost.
 - Add Platform filesystem/path services with root scoping and symlink/reparse-point policy, then bind the journal storage adapter to that sandboxed filesystem.
 - Implement the remaining Native C ABI functions and managed interop only after their internal Core contracts and handle/session lifetime rules are tested.
@@ -256,3 +256,12 @@ The first M2 slice implements and tests:
 - Schema/semantic validation, managed .NET 10 build/self-test and build-manifest source/size/SHA-256 verification passed.
 - Artifact [project-forge-m1-build-475.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51080985622/artifacts/17555738137), artifact ID `17555738137`, ZIP SHA-256 `bb6fc25a4d1126b6a704cbe5c8da5389c1d2070a7d7ebb3a78efb2b99a7e7611`.
 - Windows Server 2022 x64 only; local Windows 11 owner-machine build and non-Windows builds remain pending.
+
+
+### FJNL v1 binary journal codec — implementation awaiting CI
+
+- Added a portable little-endian, length-framed record format with fixed network-order UUID fields and CRC-32.
+- Added strict format/version/length/event/error/UUID validation and 1 MiB command/rollback payload limits.
+- Decoder preserves complete preceding records and reports a truncated final tail with the exact valid prefix; checksum corruption in a complete record is a hard error.
+- Added isolated tests for round-trip, multi-record order, torn-tail handling, CRC corruption and payload bounds.
+- This is a codec only; the durable file-backed adapter and startup recovery executor remain future work.
