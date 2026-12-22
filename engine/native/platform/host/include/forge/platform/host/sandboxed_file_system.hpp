@@ -31,7 +31,8 @@ public:
     /// Appends bytes to one regular file and flushes the file handle before returning.
     [[nodiscard]] PlatformResult<void> append_file_durable(
         const ProjectPath& path,
-        std::span<const std::uint8_t> bytes) override;
+        std::span<const std::uint8_t> bytes,
+        std::uint64_t max_file_bytes = UINT64_MAX) override;
 
     /// Checks for a regular file or directory without following a final reparse point.
     [[nodiscard]] PlatformResult<bool> exists(const ProjectPath& path) const override;
