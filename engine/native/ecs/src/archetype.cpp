@@ -175,6 +175,11 @@ const std::vector<ComponentTypeId>& Archetype::signature() const noexcept {
     return signature_;
 }
 
+/// Returns the canonical descriptor sequence used by every chunk in this archetype.
+const std::vector<const ComponentDescriptor*>& Archetype::descriptors() const noexcept {
+    return descriptors_;
+}
+
 /// Returns the number of allocated chunks, including empty chunks.
 std::size_t Archetype::chunk_count() const noexcept {
     return chunks_.size();
