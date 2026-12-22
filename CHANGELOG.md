@@ -406,3 +406,10 @@
 - Added strict format, size, event, error and UUID validation; incomplete final records are reported separately from complete-record corruption.
 - Added codec round-trip, multi-record, torn-tail, CRC and payload-bound tests.
 - Windows CI run #489 passed CTest 8/8; artifact SHA-256: `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
+
+
+### M2 — Transaction recovery planner
+- Added a side-effect-free recovery planner that validates journal ordering, command identity/schema and terminal states.
+- Added recovery classifications for committed, rolled back, interrupted and incomplete/unsafe histories.
+- Added safe handling for rollback records whose prepare record was not durably written; these histories require inspection.
+- Windows CI run #507 passed CTest 9/9. Artifact SHA-256: `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
