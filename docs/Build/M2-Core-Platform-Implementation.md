@@ -353,3 +353,11 @@ The first M2 slice implements and tests:
 - Tests cover multiple transactions sharing one journal, independent sequence spaces, reopen/replay, torn-tail rejection, partial append poisoning, size bounds, duplicate sequences and a real TransactionManager commit through the adapter.
 - Windows CI run #596 passed native C++20/MSVC build and CTest 13/13, plus all schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
 - Artifact [project-forge-m1-build-596.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51101027232/artifacts/17565821743), artifact ID `17565821743`, ZIP SHA-256 `17b04fd8aa62ad13acc5ff3fb9111753c4842b446c746d1d3cb8dc086fa3c70e`.
+
+### File journal recovery gate — Windows CI #604
+
+- Hardened `FileTransactionJournal` so opening a journal with any `RequiresRollback` or `RequiresInspection` transaction allows read-only inspection but rejects new writes. A durable `TransactionRollbackFailed` marker also blocks further writes in the current instance.
+- This prevents a restarted process or a second TransactionManager from starting fresh work on top of unresolved transaction history before startup recovery is implemented.
+- Expanded tests to cover interrupted-history read access, write blocking after reopen and multiple valid transactions with independent sequence spaces.
+- Windows CI run #604 passed native C++20/MSVC build and CTest 13/13, plus schema/semantic validation, managed .NET 10 smoke, manifest verification and artifact upload.
+- Artifact [project-forge-m1-build-604.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51102296016/artifacts/17564573095), artifact ID `17564573095`, ZIP SHA-256 `16775537762c72cd58a40a1179e5a2856452b6e1fcfa37666bc77948ed767f0a`.
