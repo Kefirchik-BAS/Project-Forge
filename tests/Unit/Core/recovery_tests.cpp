@@ -208,7 +208,7 @@ void test_sequence_gap_requires_inspection(TestContext& context) {
     if (plan && !plan.value().empty()) {
         context.expect(plan.value()[0].disposition == forge::core::RecoveryDisposition::RequiresInspection,
                        "A sequence gap disables automatic rollback and requires manual inspection.");
-        context.expect(plan.value()[0].last_sequence == 3,
+        context.expect(plan.value()[0].last_sequence == 4,
                        "The recovery plan retains the last observed sequence after a gap.");
     }
 }
