@@ -382,6 +382,61 @@ void test_unresolved_history_blocks_new_writes(TestContext& context) {
 }
 
 
+
+/// Verifies reopened interrupted transactions accept only rollback recovery records.
+void test_reopened_journal_allows_recovery_writes(TestContext& context) {
+    MemoryFileSystem filesystem;
+    const auto path = journal_path(context);
+    const auto transaction_id = forge::core::Uuid::generate_v7();
+    const auto command_id = forge::core::Uuid::generate_v7();
+    const std::vector<forge::core::JournalEntry> interrupted{
+        transaction_record(transaction_id, 1, forge::core::JournalEvent::TransactionStarted),
+        command_record(transaction_id, command_id, 2, forge::core::JournalEvent::CommandPrepared),
+        transaction_record(transaction_id, 3, forge::core::JournalEvent::TransactionPrepared),
+        command_record(transaction_id, command_id, 4, forge::core::JournalEvent::CommandApplied)
+    };
+    std::vector<std::uint8_t> bytes;
+    for (const auto& entry : interrupted) {
+        const auto encoded = forge::core::encode_journal_entry(entry);
+        context.expect(encoded.has_value(), "An interrupted transaction record encodes for recovery testing.");
+        if (!encoded) {
+            return;
+        }
+        bytes.insert(bytes.end(), encoded.value().begin(), encoded.value().end());
+    }
+    filesystem.seed(std::move(bytes));
+
+    auto opened = forge::platform::host::FileTransactionJournal::open(filesystem, path);
+    context.expect(opened.has_value(), "An interrupted journal reopens for recovery.");
+    if (!opened) {
+        return;
+    }
+    auto& journal = *opened.value();
+
+    const auto forbidden = journal.append(command_record(
+        transaction_id, command_id, 5, forge::core::JournalEvent::CommandApplied));
+    context.expect(!forbidden.has_value() && forbidden.error().code == forge::core::ErrorCode::InvalidState,
+                   "A reopened transaction cannot resume normal command execution.");
+
+    context.expect(journal.append(transaction_record(
+        transaction_id, 5, forge::core::JournalEvent::TransactionRollingBack)).has_value(),
+        "A reopened transaction may append its rollback-start marker.");
+    context.expect(journal.flush().has_value(), "The rollback-start marker becomes durable.");
+    context.expect(journal.append(command_record(
+        transaction_id, command_id, 6, forge::core::JournalEvent::CommandRolledBack)).has_value(),
+        "A reopened transaction may append its command rollback result.");
+    context.expect(journal.flush().has_value(), "The command rollback result becomes durable.");
+    context.expect(journal.append(transaction_record(
+        transaction_id, 7, forge::core::JournalEvent::TransactionRolledBack)).has_value(),
+        "A reopened transaction may append its terminal rollback marker.");
+    context.expect(journal.flush().has_value(), "The terminal rollback marker becomes durable.");
+
+    const auto next_id = forge::core::Uuid::generate_v7();
+    context.expect(journal.append(transaction_record(
+        next_id, 1, forge::core::JournalEvent::TransactionStarted)).has_value(),
+        "New transactions are unblocked after all unresolved history is rolled back.");
+}
+
 /// Verifies one active transaction is allowed and sequence gaps force inspection-only mode.
 void test_active_transaction_and_gap_gating(TestContext& context) {
     MemoryFileSystem filesystem;
@@ -468,6 +523,7 @@ int main() {
     test_transaction_manager_integration(context);
     test_partial_append_failure(context);
     test_unresolved_history_blocks_new_writes(context);
+    test_reopened_journal_allows_recovery_writes(context);
     test_active_transaction_and_gap_gating(context);
     test_size_limit_and_sequence_validation(context);
 
