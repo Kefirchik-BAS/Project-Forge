@@ -63,6 +63,9 @@ public:
     /// Returns the sorted component type IDs defining this archetype.
     [[nodiscard]] const std::vector<ComponentTypeId>& signature() const noexcept;
 
+    /// Returns the canonical descriptor sequence used by every chunk in this archetype.
+    [[nodiscard]] const std::vector<const ComponentDescriptor*>& descriptors() const noexcept;
+
     /// Returns the number of allocated chunks, including empty chunks.
     [[nodiscard]] std::size_t chunk_count() const noexcept;
 
