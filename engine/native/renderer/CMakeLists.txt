@@ -30,6 +30,7 @@ elseif(UNIX AND NOT APPLE)
 endif()
 set_target_properties(forge_renderer_smoke PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/renderer-smoke"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/renderer-smoke"
 )
 add_custom_command(TARGET forge_renderer_smoke POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
