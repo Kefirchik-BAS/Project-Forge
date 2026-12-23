@@ -74,6 +74,14 @@ internal static class EditorLocalization
         _language = language == "en" ? "en" : "ru"; var app = Application.Current; if (app is null) return;
         var values = new Dictionary<string, (string Ru, string En)>
         {
+            ["MenuEdit"] = ("Правка", "Edit"),
+            ["MenuUndo"] = ("Отменить    Ctrl+Z", "Undo    Ctrl+Z"),
+            ["MenuRedo"] = ("Повторить    Ctrl+Y", "Redo    Ctrl+Y"),
+            ["MenuDuplicate"] = ("Дублировать объект    Ctrl+D", "Duplicate object    Ctrl+D"),
+            ["CopySuffix"] = (" (копия)", " (copy)"),
+            ["Undone"] = ("Изменение отменено", "Edit undone"),
+            ["Redone"] = ("Изменение повторено", "Edit redone"),
+            ["Duplicated"] = ("Копия объекта создана", "Object duplicated"),
             ["MenuFile"] = ("Файл", "File"), ["MenuNew"] = ("Создать проект…", "New project…"), ["MenuOpen"] = ("Открыть проект…", "Open project…"), ["MenuSave"] = ("Сохранить проект", "Save project"), ["MenuClose"] = ("Закрыть проект", "Close project"), ["MenuExit"] = ("Выход", "Exit"), ["MenuSettings"] = ("Настройки", "Settings"),
             ["ButtonFitView"] = ("Вписать всё", "Fit all"), ["ButtonNew"] = ("Новый проект", "New project"), ["ButtonOpen"] = ("Открыть", "Open"), ["ButtonSave"] = ("Сохранить", "Save"), ["ButtonImport"] = ("Импорт спрайта", "Import sprite"), ["ButtonRun"] = ("Запуск", "Run"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonResume"] = ("Продолжить", "Resume"), ["ButtonStep"] = ("Шаг", "Step"), ["ButtonStop"] = ("Остановить", "Stop"),
             ["WelcomeSubtitle"] = ("Создавайте игры, сцены и интерактивные миры в Project Forge.", "Create games, scenes and interactive worlds with Project Forge."), ["LabelLanguage"] = ("Язык:", "Language:"), ["HeadingCreate"] = ("Новый проект", "New project"), ["ButtonCreate"] = ("Создать новый проект", "Create new project"), ["ButtonOpenProject"] = ("Открыть существующий проект", "Open existing project"), ["HeadingRecent"] = ("Недавно открытые проекты", "Recent projects"), ["ButtonOpenRecent"] = ("Открыть", "Open"), ["ButtonRemoveRecent"] = ("Убрать из списка", "Remove from list"), ["ButtonDeleteProject"] = ("Удалить с диска", "Delete from disk"),

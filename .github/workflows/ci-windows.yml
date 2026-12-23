@@ -58,6 +58,9 @@ jobs:
         shell: pwsh
         run: .\scripts\build.ps1 -Configuration Release -Clean
 
+      - name: Проверка отмены, повтора и изоляции истории проектов
+        run: dotnet run --project tests/EditorHistory/EditorHistory.csproj --configuration Release
+
       - name: Сборка редактора
         run: dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj --configuration Release
 
@@ -113,6 +116,9 @@ jobs:
         run: cmake --build out/build/linux-gcc --config Release --parallel 2
       - name: Тестирование нативных модулей
         run: ctest --test-dir out/build/linux-gcc --build-config Release --output-on-failure
+      - name: Проверка отмены, повтора и изоляции истории проектов
+        run: dotnet run --project tests/EditorHistory/EditorHistory.csproj --configuration Release
+
       - name: Сборка редактора
         run: dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj --configuration Release
       - name: Сборка тестового приложения .NET
