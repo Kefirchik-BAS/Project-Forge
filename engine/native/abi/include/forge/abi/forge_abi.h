@@ -28,6 +28,7 @@ typedef uint64_t ForgeEntityHandle;
 typedef uint64_t ForgeOperationId;
 typedef uint64_t ForgeComponentTypeId;
 typedef uint64_t ForgeBufferToken;
+typedef uint64_t ForgeTextureHandle;
 
 #define FORGE_OK                       ((ForgeResult)0)
 #define FORGE_INVALID_ARGUMENT         ((ForgeResult)1)
@@ -52,6 +53,14 @@ typedef uint64_t ForgeBufferToken;
 #define FORGE_ENGINE_STATE_SHUTTING_DOWN ((uint32_t)3)
 #define FORGE_ENGINE_STATE_SHUTDOWN     ((uint32_t)4)
 #define FORGE_ENGINE_STATE_FAILED       ((uint32_t)5)
+
+#define FORGE_WORLD_KIND_2D              ((uint32_t)1)
+#define FORGE_WORLD_KIND_3D              ((uint32_t)2)
+
+#define FORGE_RENDER_SURFACE_VSYNC        ((uint32_t)1)
+
+#define FORGE_COMPONENT_TYPE_TRANSFORM2D ((uint64_t)0x4652470000000001ULL)
+#define FORGE_COMPONENT_TYPE_SPRITE2D    ((uint64_t)0x4652470000000002ULL)
 
 #define FORGE_OPERATION_QUEUED          ((uint32_t)1)
 #define FORGE_OPERATION_RUNNING         ((uint32_t)2)
@@ -97,6 +106,41 @@ typedef struct ForgeWorldConfig
     double time_scale;
     uint32_t flags;
 } ForgeWorldConfig;
+
+/// @brief Native window surface used to initialize the optional graphics backend.
+typedef struct ForgeRenderSurface
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    void* native_display_handle;
+    void* native_window_handle;
+    uint32_t width;
+    uint32_t height;
+    uint32_t clear_color_rgba;
+} ForgeRenderSurface;
+
+/// @brief Versioned descriptor for a tightly packed RGBA8 texture upload.
+typedef struct ForgeTexture2DDesc
+{
+    uint32_t struct_size;
+    uint32_t width;
+    uint32_t height;
+    uint32_t format;
+    uint32_t flags;
+} ForgeTexture2DDesc;
+
+#define FORGE_TEXTURE_FORMAT_RGBA8 ((uint32_t)1)
+
+/// @brief Fixed-width transform data stored by the native ECS runtime.
+typedef struct ForgeTransform2D
+{
+    uint32_t struct_size;
+    double position_x;
+    double position_y;
+    double rotation_degrees;
+    double scale_x;
+    double scale_y;
+} ForgeTransform2D;
 
 /// @brief Fixed-step result returned by a world update.
 typedef struct ForgeUpdateResult
@@ -172,6 +216,32 @@ FORGE_API ForgeResult FORGE_CALL Forge_UpdateWorld(
     double frame_delta_seconds,
     ForgeUpdateResult* out_result);
 
+/// @brief Replaces an entity's native forge.transform2d component at a World safe point.
+FORGE_API ForgeResult FORGE_CALL Forge_SetEntityTransform2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgeTransform2D* transform);
+
+/// @brief Reads an entity's native forge.transform2d component.
+FORGE_API ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgeTransform2D* out_transform);
+
+/// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
+FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const char* asset_path_utf8, uint32_t asset_path_length);
+
+/// @brief Copies an entity's sprite asset path; required_bytes receives its UTF-8 byte length.
+FORGE_API ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    char* buffer, uint32_t capacity, uint32_t* required_bytes);
+
+/// @brief Pauses or resumes a World without discarding its simulation state.
+FORGE_API ForgeResult FORGE_CALL Forge_SetWorldPaused(
+    ForgeEngineHandle engine,
+    ForgeWorldHandle world,
+    uint8_t paused);
+
 /// @brief Advances exactly one fixed simulation step for controlled stepping and tests.
 FORGE_API ForgeResult FORGE_CALL Forge_StepWorld(
     ForgeEngineHandle engine,
@@ -232,15 +302,49 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetComponentData(
     const uint8_t* input_data,
     uint64_t input_size_bytes);
 
-/// @brief Begins an explicit render frame on the Engine thread.
+/// @brief Uploads caller-owned tightly packed RGBA8 pixels into an opaque GPU texture.
+FORGE_API ForgeResult FORGE_CALL Forge_CreateTexture2D(
+    ForgeEngineHandle engine,
+    const ForgeTexture2DDesc* desc,
+    const uint8_t* pixels,
+    uint64_t pixel_bytes,
+    ForgeTextureHandle* out_texture);
+
+/// @brief Releases one GPU texture owned by the Engine renderer.
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyTexture2D(
+    ForgeEngineHandle engine,
+    ForgeTextureHandle texture);
+
+/// @brief Creates the renderer for a caller-owned native window surface.
+FORGE_API ForgeResult FORGE_CALL Forge_CreateRenderer(
+    ForgeEngineHandle engine,
+    const ForgeRenderSurface* surface);
+
+/// @brief Releases the renderer while keeping the Engine session alive.
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyRenderer(ForgeEngineHandle engine);
+
+/// @brief Resizes the active renderer backbuffer after the native window changes size.
+FORGE_API ForgeResult FORGE_CALL Forge_ResizeRenderer(
+    ForgeEngineHandle engine,
+    uint32_t width,
+    uint32_t height);
+
+/// @brief Copies the selected renderer backend name using a bounded UTF-8 buffer.
+FORGE_API ForgeResult FORGE_CALL Forge_GetRendererBackend(
+    ForgeEngineHandle engine,
+    char* buffer_utf8,
+    uint32_t capacity_bytes,
+    uint32_t* out_required_bytes);
+
+/// @brief Begins an explicit render frame on the graphics API owner thread.
 FORGE_API ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
 
-/// @brief Renders the selected world on the Render thread.
+/// @brief Submits the selected world's diagnostic frame on the graphics API owner thread.
 FORGE_API ForgeResult FORGE_CALL Forge_RenderFrame(
     ForgeEngineHandle engine,
     ForgeWorldHandle world);
 
-/// @brief Ends the active render frame on the Engine thread.
+/// @brief Ends the active render frame on the graphics API owner thread.
 FORGE_API ForgeResult FORGE_CALL Forge_EndFrame(ForgeEngineHandle engine);
 
 /// @brief Returns the current state and progress of an asynchronous operation.

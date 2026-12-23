@@ -1,0 +1,88 @@
+add_library(forge_renderer STATIC
+    src/bgfx_renderer.cpp
+)
+
+target_include_directories(forge_renderer
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(forge_renderer
+    PUBLIC
+        bgfx
+)
+
+target_compile_features(forge_renderer PUBLIC cxx_std_20)
+target_compile_definitions(forge_renderer PUBLIC FORGE_RENDERER_HAS_BGFX=1)
+
+set_target_properties(forge_renderer PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# A real native-window smoke executable validates device creation, frame submission, resize and teardown.
+add_executable(forge_renderer_smoke tests/renderer_smoke.cpp)
+target_compile_features(forge_renderer_smoke PRIVATE cxx_std_20)
+target_link_libraries(forge_renderer_smoke PRIVATE forge_abi_shared)
+if(WIN32)
+    target_compile_definitions(forge_renderer_smoke PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(forge_renderer_smoke PRIVATE user32)
+elseif(UNIX AND NOT APPLE)
+    find_package(X11 REQUIRED)
+    target_link_libraries(forge_renderer_smoke PRIVATE X11::X11)
+endif()
+set_target_properties(forge_renderer_smoke PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/renderer-smoke"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/renderer-smoke"
+)
+add_custom_command(TARGET forge_renderer_smoke POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:forge_abi_shared>
+        $<TARGET_FILE_DIR:forge_renderer_smoke>
+)
+
+# Build the project-owned sprite shaders for the active native backend.
+# Shader compilation is opt-in and happens at build time, never in the runtime process.
+if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
+    if(WIN32)
+        set(FORGE_SHADER_PLATFORM windows)
+        set(FORGE_SHADER_PROFILE s_5_0)
+    elseif(UNIX AND NOT APPLE)
+        set(FORGE_SHADER_PLATFORM linux)
+        set(FORGE_SHADER_PROFILE 330)
+    else()
+        message(FATAL_ERROR "Forge sprite shaders are not configured for this platform.")
+    endif()
+
+    set(FORGE_RENDERER_SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/forge-renderer-shaders")
+    set(FORGE_RENDERER_SHADER_INPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+    set(FORGE_RENDERER_SHADER_INCLUDE_DIR "${FORGE_BGFX_SOURCE_DIR}/src")
+
+    set(FORGE_RENDERER_SHADER_OUTPUTS)
+    foreach(shader_stage IN ITEMS vertex fragment)
+        if(shader_stage STREQUAL "vertex")
+            set(shader_source "${FORGE_RENDERER_SHADER_INPUT_DIR}/vs_sprite.sc")
+            set(shader_output "${FORGE_RENDERER_SHADER_OUTPUT_DIR}/vs_sprite.bin")
+        else()
+            set(shader_source "${FORGE_RENDERER_SHADER_INPUT_DIR}/fs_sprite.sc")
+            set(shader_output "${FORGE_RENDERER_SHADER_OUTPUT_DIR}/fs_sprite.bin")
+        endif()
+
+        add_custom_command(
+            OUTPUT "${shader_output}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${FORGE_RENDERER_SHADER_OUTPUT_DIR}"
+            COMMAND $<TARGET_FILE:shaderc>
+                --platform ${FORGE_SHADER_PLATFORM}
+                --type ${shader_stage}
+                --varyingdef "${FORGE_RENDERER_SHADER_INPUT_DIR}/varying.def.sc"
+                -i "${FORGE_RENDERER_SHADER_INCLUDE_DIR}"
+                -f "${shader_source}"
+                -o "${shader_output}"
+                -p ${FORGE_SHADER_PROFILE}
+            DEPENDS shaderc "${shader_source}" "${FORGE_RENDERER_SHADER_INPUT_DIR}/varying.def.sc"
+            COMMENT "Compiling Forge ${shader_stage} sprite shader for ${FORGE_SHADER_PLATFORM}"
+            VERBATIM
+        )
+        list(APPEND FORGE_RENDERER_SHADER_OUTPUTS "${shader_output}")
+    endforeach()
+
+    add_custom_target(forge_renderer_shaders DEPENDS ${FORGE_RENDERER_SHADER_OUTPUTS})
+    add_dependencies(forge_renderer forge_renderer_shaders)
+endif()

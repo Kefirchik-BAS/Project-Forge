@@ -167,3 +167,15 @@ Security:
 ## 16. Error and recovery model
 
 Stable renderer diagnostic categories include backend unavailable, device creation failed, surface lost, device lost, unsupported capability, shader artifact invalid, resource upload failed, GPU budget exceeded and frame submission failed. Recoverable surface/device loss triggers bounded recreation and resource rehydration from validated CPU-side descriptors; non-recoverable device failure transitions the renderer to Failed and reports affected resources. A failed resource creation never publishes a partially initialized handle. The last valid frame may be retained only as a presentation fallback, not as evidence that rendering remains operational.
+
+## 17. Implementation snapshot — 2026-12-23
+
+The first native backend foundation is present in `engine/native/renderer`:
+- Backend-neutral `Renderer` interface with a private bgfx implementation.
+- Native surface validation, Windows Direct3D 11 selection and an initial Linux X11 surface adapter.
+- Device/swap-chain initialization, resize, frame begin/end and owner-thread validation.
+- Opaque Engine-scoped RGBA8 texture handles with bounded CPU pixel upload (256 MiB maximum), owner-thread enforcement, process-unique identifiers that are never reused after device recreation, stale-handle rejection and explicit release; renderer teardown releases any remaining textures.
+- ABI 1.2 exposes renderer create/destroy/resize/backend query, explicit frame lifecycle calls and opaque RGBA8 texture create/destroy. The Windows Editor now hosts a child HWND through Avalonia `NativeControlHost` and exposes a GPU-diagnostics toggle in Runtime Preview; it is available only in an explicitly bgfx-enabled development build (`run-editor.ps1 -EnableNativeRenderer`).
+- Current `Forge_RenderFrame` emits only a native bgfx debug-text diagnostic overlay with backend name and ECS entity count.
+
+Not implemented yet: a dedicated render thread/scheduler, GPU buffer handles, shader compilation/cache, camera transforms, SpriteBatch, texture-backed sprite submission, render graph, device-loss recovery, GPU timing and pixel-readback validation. The native-window smoke test now passes on Windows 2022 using the D3D11 backend and on Ubuntu 24.04 using OpenGL 4.3 under Xvfb/Mesa software rendering. It verifies device/swap-chain creation, backend query, diagnostic frame submission, resize and teardown; it does not perform pixel readback or measure physical-GPU performance. The Avalonia Windows child-HWND viewport is compile-verified but still needs a manual interactive check. Linux has an X11 backend and smoke surface, but no Avalonia X11 display-handle adapter yet. A successful source build is not runtime device or pixel-output verification.

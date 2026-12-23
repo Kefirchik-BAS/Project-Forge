@@ -1,0 +1,334 @@
+#include <forge/abi/forge_abi.h>
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#if defined(_WIN32)
+    #include <windows.h>
+#else
+    #include <X11/Xlib.h>
+#endif
+
+namespace {
+
+/// Reads the native thread-local diagnostic message after an ABI operation fails.
+std::string read_last_error() {
+    std::uint64_t required_bytes = 0;
+    const ForgeResult query = Forge_GetLastError(nullptr, 0, &required_bytes);
+    if (query != FORGE_BUFFER_TOO_SMALL || required_bytes == 0 || required_bytes > 65536) {
+        return "Native diagnostic text is unavailable.";
+    }
+
+    std::vector<char> buffer(static_cast<std::size_t>(required_bytes), '\0');
+    if (Forge_GetLastError(buffer.data(), required_bytes, &required_bytes) != FORGE_OK) {
+        return "Native diagnostic text could not be copied.";
+    }
+    return std::string(buffer.data());
+}
+
+/// Reports one failed ABI call and preserves its native diagnostic text.
+bool expect_ok(const ForgeResult result, const char* operation) {
+    if (result == FORGE_OK) {
+        return true;
+    }
+    std::cerr << operation << " failed (" << static_cast<std::uint32_t>(result)
+              << "): " << read_last_error() << '\n';
+    return false;
+}
+
+/// Creates a unique temporary project root for the Engine Host sandbox.
+std::filesystem::path create_project_root() {
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto path = std::filesystem::temp_directory_path() /
+        ("forge-renderer-smoke-" + std::to_string(stamp));
+    std::filesystem::create_directories(path);
+    return path;
+}
+
+#if defined(_WIN32)
+/// Creates a hidden top-level HWND for the D3D11 swap-chain smoke test.
+HWND create_native_window() {
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
+    constexpr wchar_t class_name[] = L"ForgeRendererSmokeWindow";
+    WNDCLASSW window_class{};
+    window_class.lpfnWndProc = DefWindowProcW;
+    window_class.hInstance = instance;
+    window_class.lpszClassName = class_name;
+    if (RegisterClassW(&window_class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return nullptr;
+    }
+
+    return CreateWindowExW(
+        0,
+        class_name,
+        L"Project Forge renderer smoke",
+        WS_OVERLAPPEDWINDOW,
+        0, 0, 320, 240,
+        nullptr,
+        nullptr,
+        instance,
+        nullptr);
+}
+#endif
+
+} // namespace
+
+/// Exercises Engine, World, native device creation, one diagnostic frame, resize and teardown.
+int main() {
+    std::filesystem::path project_root;
+    ForgeEngineHandle engine = 0;
+    ForgeWorldHandle world = 0;
+    bool renderer_created = false;
+    ForgeTextureHandle texture = 0;
+
+#if defined(_WIN32)
+    HWND native_window = nullptr;
+#else
+    Display* display = nullptr;
+    Window native_window = 0;
+#endif
+
+    int exit_code = 1;
+    try {
+        project_root = create_project_root();
+        const auto root_utf8 = project_root.u8string();
+        const std::string root_bytes(
+            reinterpret_cast<const char*>(root_utf8.data()),
+            root_utf8.size());
+
+        const ForgeHostConfig host_config{
+            static_cast<std::uint32_t>(sizeof(ForgeHostConfig)),
+            0,
+            root_bytes.c_str(),
+            static_cast<std::uint32_t>(root_bytes.size()),
+            nullptr,
+            0
+        };
+        if (!expect_ok(Forge_Initialize(&host_config, &engine), "Forge_Initialize")) {
+            throw std::runtime_error("Engine initialization failed.");
+        }
+
+        const ForgeWorldConfig world_config{
+            static_cast<std::uint32_t>(sizeof(ForgeWorldConfig)),
+            FORGE_WORLD_KIND_2D,
+            1.0 / 60.0,
+            4,
+            1.0,
+            0
+        };
+        if (!expect_ok(Forge_CreateWorld(engine, &world_config, &world), "Forge_CreateWorld")) {
+            throw std::runtime_error("World creation failed.");
+        }
+
+        ForgeRenderSurface surface{};
+        surface.struct_size = static_cast<std::uint32_t>(sizeof(ForgeRenderSurface));
+        surface.flags = 0;
+        surface.width = 320;
+        surface.height = 240;
+        surface.clear_color_rgba = 0x151E28FFU;
+
+#if defined(_WIN32)
+        native_window = create_native_window();
+        if (native_window == nullptr) {
+            std::cerr << "Could not create the hidden Win32 renderer HWND.\n";
+            throw std::runtime_error("Win32 surface creation failed.");
+        }
+        surface.native_display_handle = nullptr;
+        surface.native_window_handle = native_window;
+#else
+        if (XInitThreads() == 0) {
+            std::cerr << "XInitThreads failed.\n";
+            throw std::runtime_error("X11 thread initialization failed.");
+        }
+        display = XOpenDisplay(nullptr);
+        if (display == nullptr) {
+            std::cerr << "XOpenDisplay failed; run this test under Xvfb or an X11 session.\n";
+            throw std::runtime_error("X11 display connection failed.");
+        }
+        native_window = XCreateSimpleWindow(
+            display,
+            DefaultRootWindow(display),
+            0, 0, 320, 240,
+            0,
+            BlackPixel(display, DefaultScreen(display)),
+            BlackPixel(display, DefaultScreen(display)));
+        if (native_window == 0) {
+            throw std::runtime_error("X11 child window creation failed.");
+        }
+        XMapWindow(display, native_window);
+        XSync(display, False);
+        surface.native_display_handle = display;
+        surface.native_window_handle =
+            reinterpret_cast<void*>(static_cast<std::uintptr_t>(native_window));
+#endif
+
+        if (!expect_ok(Forge_CreateRenderer(engine, &surface), "Forge_CreateRenderer")) {
+            throw std::runtime_error("Native graphics device creation failed.");
+        }
+        renderer_created = true;
+
+        std::uint32_t backend_required_bytes = 0;
+        const ForgeResult backend_query = Forge_GetRendererBackend(
+            engine, nullptr, 0, &backend_required_bytes);
+        if (backend_query != FORGE_BUFFER_TOO_SMALL ||
+            backend_required_bytes == 0 || backend_required_bytes > 256) {
+            std::cerr << "Forge_GetRendererBackend size query returned an invalid result.\n";
+            throw std::runtime_error("Backend name size query failed.");
+        }
+        std::vector<char> backend_name(backend_required_bytes, '\0');
+        if (!expect_ok(
+                Forge_GetRendererBackend(
+                    engine,
+                    backend_name.data(),
+                    backend_required_bytes,
+                    &backend_required_bytes),
+                "Forge_GetRendererBackend")) {
+            throw std::runtime_error("Backend name read failed.");
+        }
+
+        const std::uint8_t rgba_pixels[16] = {
+            255, 0, 0, 255, 0, 255, 0, 255,
+            0, 0, 255, 255, 255, 255, 255, 255
+        };
+        const ForgeTexture2DDesc texture_desc{
+            static_cast<std::uint32_t>(sizeof(ForgeTexture2DDesc)),
+            2,
+            2,
+            FORGE_TEXTURE_FORMAT_RGBA8,
+            0
+        };
+        ForgeTexture2DDesc oversized_texture_desc = texture_desc;
+        oversized_texture_desc.width = 16385;
+        ForgeTextureHandle invalid_texture = 99;
+        if (Forge_CreateTexture2D(engine, &oversized_texture_desc, rgba_pixels, sizeof(rgba_pixels), &invalid_texture) !=
+                FORGE_INVALID_ARGUMENT || invalid_texture != 0) {
+            throw std::runtime_error("Oversized texture dimensions were not rejected safely.");
+        }
+        invalid_texture = 99;
+        if (Forge_CreateTexture2D(engine, &texture_desc, rgba_pixels, sizeof(rgba_pixels) - 1, &invalid_texture) !=
+                FORGE_INVALID_ARGUMENT || invalid_texture != 0) {
+            throw std::runtime_error("Mismatched RGBA8 pixel byte count was not rejected.");
+        }
+        if (!expect_ok(
+                Forge_CreateTexture2D(engine, &texture_desc, rgba_pixels, sizeof(rgba_pixels), &texture),
+                "Forge_CreateTexture2D") || texture == 0) {
+            throw std::runtime_error("RGBA8 GPU texture upload failed.");
+        }
+
+        const auto render_one_frame = [&]() {
+            if (!expect_ok(Forge_BeginFrame(engine), "Forge_BeginFrame")) {
+                return false;
+            }
+            ForgeTextureHandle forbidden_texture = 0;
+            if (Forge_CreateTexture2D(
+                    engine, &texture_desc, rgba_pixels, sizeof(rgba_pixels), &forbidden_texture) !=
+                    FORGE_INVALID_STATE || forbidden_texture != 0) {
+                std::cerr << "Texture upload during an active frame was not rejected.\\n";
+                return false;
+            }
+            return expect_ok(Forge_RenderFrame(engine, world), "Forge_RenderFrame") &&
+                expect_ok(Forge_EndFrame(engine), "Forge_EndFrame");
+        };
+        if (!render_one_frame()) {
+            throw std::runtime_error("Initial native diagnostic frame failed.");
+        }
+
+        if (!expect_ok(Forge_ResizeRenderer(engine, 480, 320), "Forge_ResizeRenderer")) {
+            throw std::runtime_error("Native swap-chain resize failed.");
+        }
+        if (!render_one_frame()) {
+            throw std::runtime_error("Post-resize native diagnostic frame failed.");
+        }
+
+        const ForgeTextureHandle released_texture = texture;
+        if (!expect_ok(Forge_DestroyTexture2D(engine, texture), "Forge_DestroyTexture2D")) {
+            throw std::runtime_error("GPU texture release failed.");
+        }
+        const ForgeResult stale_texture_result = Forge_DestroyTexture2D(engine, released_texture);
+        if (stale_texture_result != FORGE_NOT_FOUND) {
+            throw std::runtime_error("Released texture handle was not rejected as stale.");
+        }
+        texture = 0;
+
+        if (!expect_ok(Forge_DestroyRenderer(engine), "Forge_DestroyRenderer")) {
+            throw std::runtime_error("Native graphics device teardown failed.");
+        }
+        renderer_created = false;
+
+        // Recreating the device must never recycle a previously released public texture identifier.
+        if (!expect_ok(Forge_CreateRenderer(engine, &surface), "Forge_CreateRenderer(recreate)")) {
+            throw std::runtime_error("Renderer recreation failed.");
+        }
+        renderer_created = true;
+        if (!expect_ok(
+                Forge_CreateTexture2D(engine, &texture_desc, rgba_pixels, sizeof(rgba_pixels), &texture),
+                "Forge_CreateTexture2D(recreated renderer)") ||
+            texture == 0 || texture == released_texture) {
+            throw std::runtime_error("Texture identifiers were reused after renderer recreation.");
+        }
+        if (Forge_DestroyTexture2D(engine, released_texture) != FORGE_NOT_FOUND) {
+            throw std::runtime_error("A previous renderer's texture handle became valid again.");
+        }
+        if (!expect_ok(Forge_DestroyTexture2D(engine, texture), "Forge_DestroyTexture2D(recreated renderer)")) {
+            throw std::runtime_error("Recreated renderer texture release failed.");
+        }
+        texture = 0;
+        if (!expect_ok(Forge_DestroyRenderer(engine), "Forge_DestroyRenderer(recreated renderer)")) {
+            throw std::runtime_error("Recreated renderer teardown failed.");
+        }
+        renderer_created = false;
+
+        if (!expect_ok(Forge_DestroyWorld(engine, world), "Forge_DestroyWorld")) {
+            throw std::runtime_error("World teardown failed.");
+        }
+        world = 0;
+        if (!expect_ok(Forge_Shutdown(engine), "Forge_Shutdown")) {
+            throw std::runtime_error("Engine shutdown failed.");
+        }
+        engine = 0;
+
+        std::cout << "Forge native renderer smoke passed. Backend: " << backend_name.data() << '\n';
+        exit_code = 0;
+    }
+    catch (const std::exception& exception) {
+        std::cerr << "Forge renderer smoke aborted: " << exception.what() << '\n';
+    }
+
+    if (texture != 0 && engine != 0) {
+        static_cast<void>(Forge_DestroyTexture2D(engine, texture));
+    }
+    if (renderer_created && engine != 0) {
+        static_cast<void>(Forge_DestroyRenderer(engine));
+    }
+    if (world != 0 && engine != 0) {
+        static_cast<void>(Forge_DestroyWorld(engine, world));
+    }
+    if (engine != 0) {
+        static_cast<void>(Forge_Shutdown(engine));
+    }
+
+#if defined(_WIN32)
+    if (native_window != nullptr) {
+        static_cast<void>(DestroyWindow(native_window));
+        static_cast<void>(UnregisterClassW(L"ForgeRendererSmokeWindow", GetModuleHandleW(nullptr)));
+    }
+#else
+    if (display != nullptr) {
+        if (native_window != 0) {
+            XDestroyWindow(display, native_window);
+        }
+        XCloseDisplay(display);
+    }
+#endif
+
+    if (!project_root.empty()) {
+        std::error_code cleanup_error;
+        std::filesystem::remove_all(project_root, cleanup_error);
+    }
+    return exit_code;
+}

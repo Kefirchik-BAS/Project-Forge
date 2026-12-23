@@ -375,6 +375,15 @@ forge::core::Result<std::vector<ComponentTypeId>> ArchetypeStorage::component_ty
     }
 }
 
+/// Returns a mutable component address for an entity, or null when the entity/type is absent.
+void* ArchetypeStorage::component_data(
+    const Entity entity, const ComponentTypeId id) noexcept {
+    const auto found = locations_.find(entity);
+    if (found == locations_.end()) return nullptr;
+    return archetypes_[found->second.archetype_index]->component_data(
+        id, detail::EntityLocation{found->second.chunk_index, found->second.row});
+}
+
 /// Returns a component address for an entity, or null when the entity/type is absent.
 const void* ArchetypeStorage::component_data(
     const Entity entity, const ComponentTypeId id) const noexcept {

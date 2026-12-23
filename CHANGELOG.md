@@ -2,6 +2,19 @@
 
 Все заметные изменения Project Forge фиксируются здесь. Формат ориентирован на Keep a Changelog; версия продукта будет объявлена после появления первого полноценного проверенного вертикального среза.
 
+## [Unreleased] — 2026-12-23
+
+- Added ABI 1.2 opaque ForgeTextureHandle resources and calls to upload tightly packed RGBA8 pixel buffers and release textures. Uploads are bounded to 256 MiB, validated for dimensions/byte count, restricted to the renderer owner thread and outside active frames; renderer teardown releases outstanding textures. Native renderer smoke now uploads and destroys a 2×2 RGBA8 texture, checks invalid bounds/byte counts, rejects uploads during active frames, rejects stale handles, and verifies that texture identifiers are not reused after device recreation. Sprite shaders, batching and pixel output are still pending.
+
+### Renderer foundation
+- Added ABI 1.1 renderer surface create/destroy/resize/backend query and explicit frame lifecycle exports. The renderer can be released independently while keeping its Engine session alive. `Forge_RenderFrame` currently submits a native debug overlay with backend and ECS entity count; sprite rendering remains pending.
+- Renderer calls are serialized by the Engine session and constrained to the graphics API owner thread; renderer destruction and Engine shutdown refuse cross-thread device release. Renderer API exceptions are contained at the C ABI boundary.
+- Updated C/C++ ABI layout and version tests for `ForgeRenderSurface` and ABI minor 1.
+- Added a backend-neutral native `Renderer` interface and a private bgfx implementation with bounded native surface validation, device/swap-chain initialization, resize, frame begin/end and thread-affinity checks.
+- Windows renderer initialization explicitly selects Direct3D 11 per the renderer compatibility policy; Linux prototype currently requires an X11 display/window pair.
+- Added an opt-in Windows 2022 / Ubuntu 24.04 workflow that builds and runs `forge_renderer_smoke` against native HWND/X11 surfaces. Run #51241793577 passed on both platforms at commit `40446fa75d824ee76bcf32c8447fbefe4f6f11cf`.
+- The bgfx-enabled shared ABI target now builds successfully on Windows 2022 and Ubuntu 24.04. Runtime Preview includes an optional Windows `NativeControlHost` child-HWND GPU-diagnostics view, while the Avalonia 2D preview remains the default/fallback. The GPU mode can be enabled with `scripts/run-editor.ps1 -EnableNativeRenderer` and automatically falls back when the optional backend is absent. Added a native-window runtime smoke executable that creates the device/swap chain, submits a diagnostic frame, resizes and tears down. It passes on Windows 2022 (D3D11) and Ubuntu 24.04 (OpenGL 4.3 under Xvfb/Mesa software rendering). Pixel readback, physical-GPU performance and the sprite/texture pipeline remain unverified.
+
 ## [Unreleased] — 2026-12-21
 
 ### M2 — first Native Core and Platform slice
@@ -513,12 +526,11 @@
 - Windows 2022 and Ubuntu 24.04 CI #710 passed CTest 16/16 and the managed/native ABI smoke; Windows manifest verification passed for all three artifacts. ZIP SHA-256: c0be5b1d5fd2edd045f0871b75e368bede2233a3411cb360f3221c5f707f6c4a.
 
 
-### M2 — Module process-role enforcement (verification pending)
+### M2 — Module process-role enforcement
 
 - Native ModuleManager descriptors now carry consumer/provider process-role metadata.
 - Registration rejects process-boundary mismatches before initialization and keeps IPC dependencies outside the in-process dependency graph.
 - Added tests for valid Editor-to-AssetWorker IPC and invalid cross-role in-process, same-role IPC and reusable-library IPC declarations.
-- CI verification is pending; this change is not included in the previously successful run #710.
 
 
 ### 2026-12-22 — M3 ECS-02 component lifetime metadata
@@ -609,3 +621,54 @@
 - Snapshot and restore are rejected during system callbacks or while structural commands are pending.
 - Added round-trip, corruption, duplicate-record, unsupported-serializer, schema mismatch, unknown-component rollback and safe-point tests.
 - Windows 2022 and Ubuntu 24.04 CI #919 passed CTest 20/20 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
+
+## [Unreleased] — 2026-12-23
+
+### M4 — first desktop editor shell and editable scene hierarchy
+- Added an Avalonia desktop editor application with a welcome screen, project workspace, project/inspector/output panels and a scene viewport placeholder.
+- Added creation of a new Forge project, including the versioned project manifest, starter folder structure and empty Main scene.
+- Added open/save/close project workflows using platform file and folder pickers.
+- Added explicit runtime-preview status so the UI does not claim that a game has launched before EngineHost runtime integration exists.
+- Added scene hierarchy object creation, selection, rename and deletion with persistent scene save/load and stable entity identifiers.
+- Added the versioned 2D transform component, inspector editing for position/rotation/scale and a viewport that visualizes transformed scene objects.
+- Added viewport click selection/deselection, drag-to-move, staggered initial object placement and stricter transform/component validation.
+- Added an Enabled inspector toggle with a distinct disabled-object viewport state.
+- Added PNG/JPEG import into project Assets/Sprites and real sprite display in the 2D viewport through a versioned sprite component.
+- Connected the native ABI to ECS World lifecycle, fixed-step updates, pause/resume/step and entity UUID operations; wired Run/Pause/Stop preview controls in the desktop editor.
+- Registered native Transform2D and Sprite2D ECS components with stable IDs and versioned serializers. Run Preview now transfers scene positions, rotations, scales and validated sprite asset paths into the native World.
+- Added scene document validation and staged new-project creation.
+- Added a self-contained Windows x64 editor publish artifact to the CI workflow.
+- Pinned Avalonia UI packages to 12.2.2 as an integration candidate; release archive hashes and transitive dependency review remain pending.
+
+### Editor usability update
+- Initial launch now shows only the centered project launcher; editor panels appear only after opening a project.
+- Added persistent recent projects with open, remove-from-list and separately confirmed permanent deletion actions.
+- Added Russian-first localization with English switching from both the welcome screen and editor Settings; the preference is stored outside project files.
+- Added the supplied Project Forge icon to the application window and welcome screen.
+- Improved dark-theme hover/pressed/disabled contrast, fixed viewport hit testing and made the inspector vertically scrollable.
+
+
+### Native ECS runtime preview
+- Added a separate runtime preview window that reads Transform2D and Sprite2D state back from the native ECS World through the ABI.
+- The preview draws a lightweight 2D grid, project-local sprites, transforms and object placeholders; it updates from the fixed-step runtime loop and closes cleanly when the runtime stops.
+- This is an Avalonia-backed presentation surface over native ECS state, not yet the final renderer backend.
+
+
+### 2026-12-23 — Viewport navigation and editor shortcuts
+
+- Added mouse-wheel zoom anchored to the cursor, middle-button camera panning and Fit All.
+- Replaced the fixed decorative grid with a camera-aware world grid and origin axes.
+- Hit testing now accounts for camera zoom and object rotation; object dragging converts screen-space deltas into world coordinates.
+- Added Ctrl+S, Ctrl+O, Ctrl+N, F, Delete and Escape shortcuts.
+- CI run #51193903250 passed Windows 2022 and Ubuntu 24.04; the Windows self-contained x64 editor package was published.
+
+
+### 2026-12-23 — Runtime preview navigation and single-step controls
+
+- Added single-step execution while the native ECS World is paused, with immediate state refresh in the preview.
+- Added F5 / Shift+F5 / F6 runtime shortcuts and localized Pause/Resume labels.
+- Added independent zoom, pan, camera-aware grid and Fit All controls to the runtime preview window.
+
+### Renderer build integration
+
+- Keep WGSL disabled with an explicit unsupported-target result in shaderc. Enable shader compilation on both CI platforms.

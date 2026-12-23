@@ -1,0 +1,1452 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Collections.ObjectModel;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using Avalonia.Platform;
+using Avalonia.Threading;
+
+namespace ProjectForge.Editor;
+
+/// <summary>
+/// Coordinates the editor shell, editable scene hierarchy and basic 2D scene presentation.
+/// </summary>
+public partial class MainWindow : Window
+{
+    private readonly ProjectService _projectService = new();
+    private ForgeProjectManifest? _currentProject;
+    private ForgeSceneManifest? _currentScene;
+    private Guid? _selectedEntityId;
+    private Guid? _dragEntityId;
+    private Point _dragStartPointer;
+    private ForgeTransform2D _dragStartTransform = ForgeTransform2D.Default;
+    private readonly Dictionary<string, Bitmap> _spriteBitmaps = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _invalidSpriteAssets = new(StringComparer.OrdinalIgnoreCase);
+    private EngineRuntimeService? _runtimeService;
+    private RuntimePreviewWindow? _runtimePreview;
+    private DispatcherTimer? _runtimeTimer;
+    private readonly Stopwatch _runtimeClock = new();
+    private double _lastRuntimeTimestamp;
+    private double _lastRuntimeStatusTimestamp;
+    private long _runtimeFrameCount;
+    private long _runtimeFixedStepCount;
+    private bool _runtimePaused;
+    private bool _refreshingHierarchy;
+    private bool _changingLanguage;
+    private readonly RecentProjectsService _recentProjects = new();
+    private readonly ObservableCollection<RecentProjectEntry> _recentProjectItems = new();
+    private double _cameraZoom = 1.0;
+    private Point _cameraOffset = new(0, 0);
+    private bool _isPanning;
+    private Point _panStartPointer;
+    private Point _panStartOffset;
+
+    /// <summary>
+    /// Initializes the editor window and its initial project-less state.
+    /// </summary>
+    public MainWindow()
+    {
+        InitializeComponent();
+        Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")));
+        EditorLocalization.Apply(EditorPreferences.LoadLanguage());
+        _changingLanguage = true;
+        WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;
+        _changingLanguage = false;
+        RecentProjectsList.ItemsSource = _recentProjectItems;
+        RefreshRecentProjects();
+        SetProjectOpenState(false);
+        Log("Project Forge editor started.");
+    }
+
+    /// <summary>
+    /// Prompts for a project name and parent folder, then creates the starter project.
+    /// </summary>
+    private async void OnNewProjectClick(object? sender, RoutedEventArgs e)
+    {
+        var projectName = ProjectNameInput.Text?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(projectName))
+        {
+            SetStatus("Enter a project name first.");
+            return;
+        }
+
+        try
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Choose where to create the project",
+                AllowMultiple = false
+            });
+
+            var parent = folders.FirstOrDefault();
+            if (parent is null)
+            {
+                return;
+            }
+
+            var project = await _projectService.CreateAsync(parent.Path.LocalPath, projectName);
+            await ShowProjectAsync(project);
+            _recentProjects.Add(project.Name, project.ProjectFilePath);
+            RefreshRecentProjects();
+            Log($"Created project: {project.Name}");
+        }
+        catch (Exception exception)
+        {
+            ReportError("Could not create project", exception);
+        }
+    }
+
+    /// <summary>
+    /// Opens a .forgeproj manifest selected through the platform file picker.
+    /// </summary>
+    private async void OnOpenProjectClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open Forge project",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("Forge project")
+                    {
+                        Patterns = ["*.forgeproj"]
+                    }
+                ]
+            });
+
+            var selected = files.FirstOrDefault();
+            if (selected is null)
+            {
+                return;
+            }
+
+            var project = await _projectService.OpenAsync(selected.Path.LocalPath);
+            await ShowProjectAsync(project);
+            _recentProjects.Add(project.Name, project.ProjectFilePath);
+            RefreshRecentProjects();
+            Log($"Opened project: {project.Name}");
+        }
+        catch (Exception exception)
+        {
+            ReportError("Could not open project", exception);
+        }
+    }
+
+    /// <summary>
+    /// Saves the active project manifest and its current scene document.
+    /// </summary>
+    private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentProject is null || _currentScene is null)
+        {
+            SetStatus("There is no project to save.");
+            return;
+        }
+
+        try
+        {
+            await _projectService.SaveAsync(_currentProject);
+            await _projectService.SaveMainSceneAsync(_currentProject, _currentScene);
+            SetStatus($"Saved {_currentProject.Name}");
+            Log($"Saved project and scene: {_currentProject.ProjectFilePath}");
+        }
+        catch (Exception exception)
+        {
+            ReportError("Could not save project", exception);
+        }
+    }
+
+    /// <summary>
+    /// Returns the editor to its project-less welcome state.
+    /// </summary>
+    private void OnCloseProjectClick(object? sender, RoutedEventArgs e)
+    {
+        StopRuntime();
+        SceneCanvas.Children.Clear();
+        ClearSpriteCache();
+        _currentProject = null;
+        _currentScene = null;
+        _selectedEntityId = null;
+        _dragEntityId = null;
+        SetProjectOpenState(false);
+        ProjectNameText.Text = EditorLocalization.Get("NoProjectOpen");
+        ProjectPathText.Text = EditorLocalization.Get("StartProjectHint");
+        RunPreviewButton.IsEnabled = false;
+        ProjectFilesList.ItemsSource = Array.Empty<string>();
+        RefreshHierarchy();
+        SetStatus("Project closed.");
+        Log("Project closed.");
+    }
+
+    /// <summary>Handles language changes on the welcome screen.</summary>
+    private void OnLanguageSelectionChanged(object? sender, SelectionChangedEventArgs e) { if (_changingLanguage || WelcomeLanguageSelector.SelectedItem is not ComboBoxItem item || item.Tag is not string language) return; ApplyLanguage(language); }
+    /// <summary>Switches the interface to Russian from Settings.</summary>
+    private void OnRussianLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("ru");
+    /// <summary>Switches the interface to English from Settings.</summary>
+    private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
+    /// <summary>Applies and persists a language choice independently of the active project.</summary>
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); }
+    /// <summary>Shows only the project launcher until a project is opened.</summary>
+    private void SetProjectOpenState(bool open)
+    {
+        WelcomePanel.IsVisible = !open;
+        ProjectWorkspace.IsVisible = open;
+        MenuBarBorder.IsVisible = open;
+        ToolbarBorder.IsVisible = open;
+        ProjectHierarchyPanel.IsVisible = open;
+        InspectorScrollViewer.IsVisible = open;
+        OutputPanelBorder.IsVisible = open;
+        StatusBarBorder.IsVisible = open;
+        EditorLayoutGrid.ColumnDefinitions[0].Width = open ? new GridLength(235) : new GridLength(0);
+        EditorLayoutGrid.ColumnDefinitions[2].Width = open ? new GridLength(270) : new GridLength(0);
+        EditorLayoutGrid.RowDefinitions[1].Height = open ? new GridLength(175) : new GridLength(0);
+    }
+    /// <summary>Reloads the persisted recent-project list.</summary>
+    private void RefreshRecentProjects() { _recentProjectItems.Clear(); foreach (var item in _recentProjects.Load()) _recentProjectItems.Add(item); }
+    /// <summary>Opens the currently selected recent project.</summary>
+    private async Task OpenRecentProjectAsync() { if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await _projectService.OpenAsync(recent.ProjectFilePath); await ShowProjectAsync(project); _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
+    /// <summary>Opens a recent project using the welcome screen button.</summary>
+    private async void OnOpenRecentProjectClick(object? sender, RoutedEventArgs e) => await OpenRecentProjectAsync();
+    /// <summary>Opens a recent project when its list item is double-clicked.</summary>
+    private async void OnRecentProjectDoubleClick(object? sender, Avalonia.Input.TappedEventArgs e) => await OpenRecentProjectAsync();
+    /// <summary>Removes a recent shortcut without deleting project files.</summary>
+    private void OnRemoveRecentProjectClick(object? sender, RoutedEventArgs e) { if (RecentProjectsList.SelectedItem is RecentProjectEntry item) { _recentProjects.Remove(item.ProjectFilePath); RefreshRecentProjects(); } }
+    /// <summary>Confirms and permanently deletes the selected project directory.</summary>
+    private async void OnDeleteRecentProjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (RecentProjectsList.SelectedItem is not RecentProjectEntry item) return;
+        var dialog = new Window { Title = EditorLocalization.Get("DeleteProjectTitle"), Width = 430, Height = 175, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = new SolidColorBrush(Color.Parse("#19212B")) };
+        var stack = new StackPanel { Margin = new Thickness(18), Spacing = 14 };
+        stack.Children.Add(new TextBlock { Text = EditorLocalization.Format("DeleteProjectMessage", item.Name), TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = Brushes.White });
+        var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Spacing = 8 };
+        var cancel = new Button { Content = EditorLocalization.Get("Cancel"), MinWidth = 90 };
+        var remove = new Button { Content = EditorLocalization.Get("DeletePermanently"), MinWidth = 130, Background = new SolidColorBrush(Color.Parse("#7B3030")) };
+        cancel.Click += (_, _) => dialog.Close(false); remove.Click += (_, _) => dialog.Close(true);
+        row.Children.Add(cancel); row.Children.Add(remove); stack.Children.Add(row); dialog.Content = stack;
+        if (await dialog.ShowDialog<bool>(this) != true) return;
+        try
+        {
+            var manifest = Path.GetFullPath(item.ProjectFilePath);
+            if (!string.Equals(Path.GetFileName(manifest), "Project.forgeproj", StringComparison.OrdinalIgnoreCase) || !File.Exists(manifest)) throw new InvalidDataException(EditorLocalization.Get("UnsafeProjectPath"));
+            var directory = Path.GetDirectoryName(manifest)!;
+            if (string.IsNullOrWhiteSpace(directory) || directory == Path.GetPathRoot(directory)) throw new InvalidDataException(EditorLocalization.Get("UnsafeProjectPath"));
+            Directory.Delete(directory, true); _recentProjects.Remove(manifest); RefreshRecentProjects();
+        }
+        catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotDeleteProject"), exception); }
+    }
+
+    /// <summary>
+    /// Closes the desktop application.
+    /// </summary>
+    private void OnExitClick(object? sender, RoutedEventArgs e)
+    {
+        StopRuntime();
+        Close();
+    }
+
+    /// <summary>
+    /// Creates an EngineHost session, mirrors scene entity identities into an ECS World and starts the fixed-step loop.
+    /// </summary>
+    private void OnRunClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentProject is null || _currentScene is null)
+        {
+            SetStatus("Open a project before starting preview.");
+            return;
+        }
+        if (_runtimeService is not null)
+        {
+            SetStatus("The runtime is already active.");
+            return;
+        }
+
+        try
+        {
+            var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath)
+                ?? throw new InvalidDataException("The project directory could not be resolved.");
+            _runtimeService = new EngineRuntimeService(
+                projectDirectory,
+                _currentScene.Entities);
+            _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService);
+            _runtimePreview.Show(this);
+            _runtimePreview.Render(_runtimeService.CaptureSnapshot());
+
+            _runtimeClock.Restart();
+            _lastRuntimeTimestamp = 0;
+            _lastRuntimeStatusTimestamp = 0;
+            _runtimeFrameCount = 0;
+            _runtimeFixedStepCount = 0;
+            _runtimePaused = false;
+            _runtimeTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(16)
+            };
+            _runtimeTimer.Tick += OnRuntimeTick;
+            _runtimeTimer.Start();
+
+            RunPreviewButton.IsEnabled = false;
+            PauseRuntimeButton.IsEnabled = true;
+            PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
+            StepRuntimeButton.IsEnabled = false;
+            StopRuntimeButton.IsEnabled = true;
+            SetStatus($"Native ECS runtime preview is open — {_currentScene.Entities.Length} scene object(s).");
+            Log($"Started native ECS runtime for project: {_currentProject.Name}");
+        }
+        catch (Exception exception)
+        {
+            StopRuntime();
+            ReportError("Could not start runtime preview", exception);
+        }
+    }
+
+    /// <summary>
+    /// Pauses or resumes the active native ECS simulation.
+    /// </summary>
+    private void OnPauseRuntimeClick(object? sender, RoutedEventArgs e)
+    {
+        if (_runtimeService is null || _runtimeTimer is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!_runtimePaused)
+            {
+                _runtimeService.SetPaused(true);
+                _runtimeTimer.Stop();
+                _runtimePaused = true;
+                PauseRuntimeButton.Content = EditorLocalization.Get("ButtonResume");
+                StepRuntimeButton.IsEnabled = true;
+                SetStatus("Runtime paused.");
+                Log("Paused native ECS runtime.");
+            }
+            else
+            {
+                _runtimeService.SetPaused(false);
+                _lastRuntimeTimestamp = _runtimeClock.Elapsed.TotalSeconds;
+                _runtimeTimer.Start();
+                _runtimePaused = false;
+                PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
+                StepRuntimeButton.IsEnabled = false;
+                SetStatus("Runtime resumed.");
+                Log("Resumed native ECS runtime.");
+            }
+        }
+        catch (Exception exception)
+        {
+            StopRuntime();
+            ReportError("Could not change runtime pause state", exception);
+        }
+    }
+
+    /// <summary>
+    /// Executes one fixed simulation step while the native World is paused and refreshes the preview.
+    /// </summary>
+    private void OnStepRuntimeClick(object? sender, RoutedEventArgs e)
+    {
+        if (_runtimeService is null || !_runtimePaused)
+        {
+            return;
+        }
+
+        try
+        {
+            _runtimeService.Step();
+            _runtimeFixedStepCount++;
+            if (_runtimePreview?.IsNativeRendererVisible == true)
+            {
+                _runtimeService.RenderNativeFrame();
+            }
+            _runtimePreview?.Render(_runtimeService.CaptureSnapshot());
+            SetStatus("Runtime advanced by one fixed step.");
+            Log("Executed one paused native ECS fixed step.");
+        }
+        catch (Exception exception)
+        {
+            StopRuntime();
+            ReportError("Could not step native runtime", exception);
+        }
+    }
+
+    /// <summary>
+    /// Stops and disposes the active native runtime session.
+    /// </summary>
+    private void OnStopClick(object? sender, RoutedEventArgs e)
+    {
+        if (_runtimeService is null)
+        {
+            SetStatus("No runtime session is active.");
+            return;
+        }
+
+        StopRuntime();
+        SetStatus("Runtime stopped.");
+        Log("Stopped native ECS runtime.");
+    }
+
+    /// <summary>
+    /// Advances the native World from the UI timer and refreshes bounded runtime statistics.
+    /// </summary>
+    private void OnRuntimeTick(object? sender, EventArgs e)
+    {
+        if (_runtimeService is null || _runtimePaused)
+        {
+            return;
+        }
+
+        var elapsed = _runtimeClock.Elapsed.TotalSeconds;
+        var frameDelta = Math.Max(0, elapsed - _lastRuntimeTimestamp);
+        _lastRuntimeTimestamp = elapsed;
+
+        try
+        {
+            var update = _runtimeService.Update(frameDelta);
+            if (_runtimePreview?.IsNativeRendererVisible == true)
+            {
+                _runtimeService.RenderNativeFrame();
+            }
+            if (_runtimePreview?.IsVisible == true)
+            {
+                _runtimePreview.Render(_runtimeService.CaptureSnapshot());
+            }
+            _runtimeFrameCount++;
+            _runtimeFixedStepCount += update.StepsExecuted;
+            if (elapsed - _lastRuntimeStatusTimestamp >= 1.0)
+            {
+                SetStatus($"ECS runtime active — frames: {_runtimeFrameCount}, fixed steps: {_runtimeFixedStepCount}");
+                _lastRuntimeStatusTimestamp = elapsed;
+            }
+        }
+        catch (Exception exception)
+        {
+            StopRuntime();
+            ReportError("Native runtime update failed", exception);
+        }
+    }
+
+    /// <summary>
+    /// Stops the timer, disposes native resources and restores project-dependent toolbar state.
+    /// </summary>
+    private void StopRuntime()
+    {
+        if (_runtimeTimer is not null)
+        {
+            _runtimeTimer.Stop();
+            _runtimeTimer.Tick -= OnRuntimeTick;
+            _runtimeTimer = null;
+        }
+
+        _runtimePreview?.Close();
+        _runtimePreview = null;
+        _runtimeService?.Dispose();
+        _runtimeService = null;
+        _runtimeClock.Reset();
+        _runtimePaused = false;
+        PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
+        PauseRuntimeButton.IsEnabled = false;
+        StepRuntimeButton.IsEnabled = false;
+        StopRuntimeButton.IsEnabled = false;
+        RunPreviewButton.IsEnabled = _currentProject is not null;
+    }
+
+    /// <summary>
+    /// Adds a new empty object with a default 2D transform to the active scene.
+    /// </summary>
+    private void OnAddObjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null)
+        {
+            SetStatus("Open a project before adding scene objects.");
+            return;
+        }
+
+        var entity = CreateSceneEntity($"Object {_currentScene.Entities.Length + 1}");
+
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities.Append(entity).ToArray()
+        };
+
+        RefreshHierarchy(entity.Id);
+        Log($"Added scene object: {entity.Name}");
+        SetStatus($"Added {entity.Name}. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Imports a PNG or JPEG image into the project and attaches it to the selected scene object.
+    /// </summary>
+    private async void OnImportSpriteClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentProject is null || _currentScene is null)
+        {
+            SetStatus("Open a project before importing a sprite.");
+            return;
+        }
+
+        string? copiedAssetPath = null;
+        var copiedNewFile = false;
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import a sprite image",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("PNG and JPEG images")
+                    {
+                        Patterns = ["*.png", "*.jpg", "*.jpeg"]
+                    }
+                ]
+            });
+
+            var selected = files.FirstOrDefault();
+            if (selected is null)
+            {
+                return;
+            }
+
+            var sourcePath = selected.Path.LocalPath;
+            var sourceInfo = new FileInfo(sourcePath);
+            if (!sourceInfo.Exists || sourceInfo.Length <= 0 || sourceInfo.Length > 32L * 1024 * 1024)
+            {
+                throw new InvalidDataException("Sprite files must be non-empty and no larger than 32 MB.");
+            }
+
+            var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath)
+                ?? throw new InvalidDataException("The project directory could not be resolved.");
+            var spriteDirectory = Path.Combine(projectDirectory, "Assets", "Sprites");
+            Directory.CreateDirectory(spriteDirectory);
+
+            var destinationPath = GetUniqueAssetPath(spriteDirectory, Path.GetFileName(sourcePath), sourcePath);
+            if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(destinationPath), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(sourcePath, destinationPath, false);
+                copiedNewFile = true;
+            }
+
+            copiedAssetPath = Path.GetRelativePath(projectDirectory, destinationPath)
+                .Replace(Path.DirectorySeparatorChar, '/');
+
+            var bitmap = new Bitmap(destinationPath);
+            if (bitmap.PixelSize.Width <= 0 ||
+                bitmap.PixelSize.Height <= 0 ||
+                bitmap.PixelSize.Width > 8192 ||
+                bitmap.PixelSize.Height > 8192 ||
+                (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
+            {
+                bitmap.Dispose();
+                throw new InvalidDataException("Sprite dimensions exceed the editor limit of 8192 × 8192 pixels and 64 million pixels total.");
+            }
+
+            if (_spriteBitmaps.Remove(copiedAssetPath, out var previousBitmap))
+            {
+                previousBitmap.Dispose();
+            }
+
+            _invalidSpriteAssets.Remove(copiedAssetPath);
+            _spriteBitmaps[copiedAssetPath] = bitmap;
+
+            var selectedEntity = _currentScene.Entities.FirstOrDefault(entity => entity.Id == _selectedEntityId);
+            if (selectedEntity is null)
+            {
+                selectedEntity = CreateSceneEntity(Path.GetFileNameWithoutExtension(destinationPath));
+                _currentScene = _currentScene with
+                {
+                    Entities = _currentScene.Entities.Append(selectedEntity).ToArray()
+                };
+            }
+
+            var selectedId = selectedEntity.Id;
+            _currentScene = _currentScene with
+            {
+                Entities = _currentScene.Entities
+                    .Select(entity => entity.Id == selectedId
+                        ? ForgeSceneSprite2D.Write(entity, copiedAssetPath)
+                        : entity)
+                    .ToArray()
+            };
+
+            RefreshHierarchy(selectedId);
+            Log($"Imported sprite: {copiedAssetPath}");
+            SetStatus("Sprite imported. Save the project to persist the scene reference.");
+        }
+        catch (Exception exception)
+        {
+            if (copiedNewFile && copiedAssetPath is not null)
+            {
+                var projectDirectory = _currentProject is null
+                    ? null
+                    : Path.GetDirectoryName(_currentProject.ProjectFilePath);
+                if (!string.IsNullOrWhiteSpace(projectDirectory))
+                {
+                    var failedPath = Path.Combine(projectDirectory, copiedAssetPath.Replace('/', Path.DirectorySeparatorChar));
+                    if (File.Exists(failedPath))
+                    {
+                        File.Delete(failedPath);
+                    }
+                }
+            }
+
+            ReportError("Could not import sprite", exception);
+        }
+    }
+
+    /// <summary>
+    /// Deletes the selected object and detaches its direct children from the removed parent.
+    /// </summary>
+    private void OnDeleteObjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || !_selectedEntityId.HasValue)
+        {
+            SetStatus("Select an object to delete.");
+            return;
+        }
+
+        var removedId = _selectedEntityId.Value;
+        var removed = _currentScene.Entities.FirstOrDefault(entity => entity.Id == removedId);
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Where(entity => entity.Id != removedId)
+                .Select(entity => entity.ParentId == removedId ? entity with { ParentId = null } : entity)
+                .ToArray()
+        };
+
+        _selectedEntityId = null;
+        _dragEntityId = null;
+        RefreshHierarchy();
+        Log($"Deleted scene object: {removed?.Name ?? removedId.ToString()}");
+        SetStatus("Object deleted. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Applies the edited name to the selected scene object.
+    /// </summary>
+    private void OnApplyObjectNameClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || !_selectedEntityId.HasValue)
+        {
+            SetStatus("Select an object before editing its name.");
+            return;
+        }
+
+        var newName = SelectedObjectNameInput.Text?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(newName) || newName.Length > 128)
+        {
+            SetStatus("Object names must contain between 1 and 128 characters.");
+            return;
+        }
+
+        var selectedId = _selectedEntityId.Value;
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Select(entity => entity.Id == selectedId ? entity with { Name = newName } : entity)
+                .ToArray()
+        };
+
+        RefreshHierarchy(selectedId);
+        Log($"Renamed scene object to: {newName}");
+        SetStatus("Object name changed. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Toggles the enabled state of the selected scene object.
+    /// </summary>
+    private void OnObjectEnabledClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || !_selectedEntityId.HasValue)
+        {
+            return;
+        }
+
+        var selectedId = _selectedEntityId.Value;
+        var enabled = ObjectEnabledInput.IsChecked ?? true;
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Select(entity => entity.Id == selectedId ? entity with { Enabled = enabled } : entity)
+                .ToArray()
+        };
+
+        RenderScene();
+        Log($"Object {(enabled ? "enabled" : "disabled")}: {selectedId}");
+        SetStatus("Object state changed. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Parses and applies the inspector's position, rotation and scale values to the selected object.
+    /// </summary>
+    private void OnApplyTransformClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || !_selectedEntityId.HasValue)
+        {
+            SetStatus("Select an object before editing its transform.");
+            return;
+        }
+
+        if (!TryReadTransformInputs(out var transform))
+        {
+            SetStatus("Enter valid numeric transform values. Scale must be greater than zero and at most 10.");
+            return;
+        }
+
+        var selectedId = _selectedEntityId.Value;
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Select(entity => entity.Id == selectedId
+                    ? ForgeSceneTransform2D.Write(entity, transform)
+                    : entity)
+                .ToArray()
+        };
+
+        RefreshHierarchy(selectedId);
+        Log($"Updated 2D transform for object {selectedId}.");
+        SetStatus("Transform updated. Save the project to persist the change.");
+    }
+
+    /// <summary>
+    /// Updates the inspector whenever the selected hierarchy object changes.
+    /// </summary>
+    private void OnHierarchySelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingHierarchy) return;
+        if (SceneHierarchyList.SelectedItem is not ForgeSceneEntity entity)
+        {
+            ClearSelectedEntityInspector();
+            RenderScene();
+            return;
+        }
+        _selectedEntityId = entity.Id;
+        UpdateSelectedEntityInspector(entity);
+        RenderScene();
+    }
+
+    /// <summary>Synchronizes every inspector control with one selected scene entity.</summary>
+    private void UpdateSelectedEntityInspector(ForgeSceneEntity entity)
+    {
+        SelectedObjectNameInput.Text = entity.Name;
+        SelectedObjectNameInput.IsEnabled = true;
+        ApplyObjectNameButton.IsEnabled = true;
+        ObjectEnabledInput.IsEnabled = true;
+        ObjectEnabledInput.IsChecked = entity.Enabled;
+        SelectedObjectIdText.Text = entity.Id.ToString();
+        UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
+    }
+
+    /// <summary>Clears inspector fields and disables editing when no object is selected.</summary>
+    private void ClearSelectedEntityInspector()
+    {
+        _selectedEntityId = null;
+        SelectedObjectNameInput.Text = "";
+        SelectedObjectNameInput.IsEnabled = false;
+        ApplyObjectNameButton.IsEnabled = false;
+        ObjectEnabledInput.IsEnabled = false;
+        ObjectEnabledInput.IsChecked = true;
+        SelectedObjectIdText.Text = EditorLocalization.Get("NothingSelected");
+        SetTransformInspectorEnabled(false);
+    }
+
+    /// <summary>
+    /// Selects and begins dragging the scene object represented by a clicked viewport marker.
+    /// </summary>
+    private void OnSceneMarkerPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Border marker ||
+            marker.Tag is not Guid entityId ||
+            _currentScene is null ||
+            !e.GetCurrentPoint(SceneCanvas).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        var entity = _currentScene.Entities.FirstOrDefault(candidate => candidate.Id == entityId);
+        if (entity is null)
+        {
+            return;
+        }
+
+        SceneHierarchyList.SelectedItem = entity;
+        _dragEntityId = entityId;
+        _dragStartPointer = e.GetPosition(SceneCanvas);
+        _dragStartTransform = ForgeSceneTransform2D.Read(entity);
+        e.Pointer.Capture(SceneCanvas);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Clears the current object selection when the user clicks empty viewport space.
+    /// </summary>
+    private void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_currentScene is null) return;
+        var properties = e.GetCurrentPoint(SceneCanvas).Properties;
+        if (properties.IsMiddleButtonPressed)
+        {
+            _isPanning = true;
+            _panStartPointer = e.GetPosition(SceneCanvas);
+            _panStartOffset = _cameraOffset;
+            e.Pointer.Capture(SceneCanvas);
+            e.Handled = true;
+            return;
+        }
+        if (!properties.IsLeftButtonPressed) return;
+        var point = e.GetPosition(SceneCanvas);
+        var entity = _currentScene.Entities.Reverse().FirstOrDefault(item => IsPointInsideEntityMarker(item, point));
+        if (entity is null)
+        {
+            SceneHierarchyList.SelectedItem = null;
+            e.Handled = true;
+            return;
+        }
+        SceneHierarchyList.SelectedItem = entity;
+        _selectedEntityId = entity.Id;
+        UpdateSelectedEntityInspector(entity);
+        _dragEntityId = entity.Id;
+        _dragStartPointer = point;
+        _dragStartTransform = ForgeSceneTransform2D.Read(entity);
+        e.Pointer.Capture(SceneCanvas);
+        e.Handled = true;
+    }
+
+    /// <summary>Hit-tests scene markers in reverse render order, including imported sprites.</summary>
+    private bool IsPointInsideEntityMarker(ForgeSceneEntity entity, Point point)
+    {
+        var transform = ForgeSceneTransform2D.Read(entity);
+        var path = ForgeSceneSprite2D.ReadAssetPath(entity);
+        var bitmap = path is null ? null : GetSpriteBitmap(path);
+        var ratio = bitmap is null ? 64.0 / 36.0 : bitmap.PixelSize.Width / (double)bitmap.PixelSize.Height;
+        var width = Math.Clamp((bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio))) * transform.ScaleX, 16, 320);
+        var height = Math.Clamp((bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio))) * transform.ScaleY, 16, 320);
+        width *= _cameraZoom;
+        height *= _cameraZoom;
+        var centerX = SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom;
+        var centerY = SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom;
+        var radians = -transform.RotationDegrees * Math.PI / 180.0;
+        var dx = point.X - centerX;
+        var dy = point.Y - centerY;
+        var localX = dx * Math.Cos(radians) - dy * Math.Sin(radians);
+        var localY = dx * Math.Sin(radians) + dy * Math.Cos(radians);
+        const double padding = 5;
+        return Math.Abs(localX) <= width / 2 + padding && Math.Abs(localY) <= height / 2 + padding;
+    }
+
+    /// <summary>
+    /// Moves the currently dragged object while preserving its original transform as the drag baseline.
+    /// </summary>
+    private void OnSceneCanvasPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_isPanning)
+        {
+            _cameraOffset = _panStartOffset + (e.GetPosition(SceneCanvas) - _panStartPointer);
+            RenderScene();
+            e.Handled = true;
+            return;
+        }
+        if (!_dragEntityId.HasValue || _currentScene is null)
+        {
+            return;
+        }
+
+        var pointer = e.GetPosition(SceneCanvas);
+        var delta = pointer - _dragStartPointer;
+        var transform = _dragStartTransform with
+        {
+            PositionX = Math.Clamp(_dragStartTransform.PositionX + delta.X / _cameraZoom, -10000, 10000),
+            PositionY = Math.Clamp(_dragStartTransform.PositionY + delta.Y / _cameraZoom, -10000, 10000)
+        };
+        var draggedId = _dragEntityId.Value;
+        _currentScene = _currentScene with
+        {
+            Entities = _currentScene.Entities
+                .Select(entity => entity.Id == draggedId
+                    ? ForgeSceneTransform2D.Write(entity, transform)
+                    : entity)
+                .ToArray()
+        };
+
+        UpdateTransformInspector(transform);
+        RenderScene();
+        SetStatus("Object moved. Save the project to persist the change.");
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Ends the active viewport drag and releases pointer capture.
+    /// </summary>
+    private void OnSceneCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_isPanning)
+        {
+            _isPanning = false;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            return;
+        }
+        if (!_dragEntityId.HasValue)
+        {
+            return;
+        }
+
+        _dragEntityId = null;
+        e.Pointer.Capture(null);
+        SetStatus("Object position updated. Save the project to persist the change.");
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Re-renders scene markers after the viewport receives a new size.
+    /// </summary>
+    private void OnSceneCanvasSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        RenderScene();
+    }
+
+    /// <summary>
+    /// Zooms around the mouse position so the world point under the cursor remains stationary.
+    /// </summary>
+    private void OnSceneCanvasPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0) return;
+        var pointer = e.GetPosition(SceneCanvas);
+        var center = new Point(SceneCanvas.Bounds.Width / 2, SceneCanvas.Bounds.Height / 2);
+        var worldX = (pointer.X - center.X - _cameraOffset.X) / _cameraZoom;
+        var worldY = (pointer.Y - center.Y - _cameraOffset.Y) / _cameraZoom;
+        var nextZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), 0.15, 4.0);
+        _cameraZoom = nextZoom;
+        _cameraOffset = new Point(
+            pointer.X - center.X - worldX * nextZoom,
+            pointer.Y - center.Y - worldY * nextZoom);
+        RenderScene();
+        SetStatus(EditorLocalization.Format("ViewportZoom", _cameraZoom * 100));
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Fits all scene entities inside the viewport with a comfortable margin.
+    /// </summary>
+    private void OnFitViewClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is null || _currentScene.Entities.Length == 0)
+        {
+            _cameraZoom = 1.0;
+            _cameraOffset = new Point(0, 0);
+            RenderScene();
+            return;
+        }
+
+        var bounds = _currentScene.Entities.Select(entity =>
+        {
+            var transform = ForgeSceneTransform2D.Read(entity);
+            return (X: transform.PositionX, Y: transform.PositionY);
+        }).ToArray();
+        var minX = bounds.Min(point => point.X);
+        var maxX = bounds.Max(point => point.X);
+        var minY = bounds.Min(point => point.Y);
+        var maxY = bounds.Max(point => point.Y);
+        var spanX = Math.Max(128, maxX - minX + 128);
+        var spanY = Math.Max(128, maxY - minY + 128);
+        _cameraZoom = Math.Clamp(
+            Math.Min((SceneCanvas.Bounds.Width - 64) / spanX, (SceneCanvas.Bounds.Height - 64) / spanY),
+            0.15, 4.0);
+        _cameraOffset = new Point(
+            -(minX + maxX) * 0.5 * _cameraZoom,
+            -(minY + maxY) * 0.5 * _cameraZoom);
+        RenderScene();
+        SetStatus(EditorLocalization.Format("ViewportZoom", _cameraZoom * 100));
+    }
+
+    /// <summary>
+    /// Loads the project's Main scene and switches the UI to the active project workspace.
+    /// </summary>
+    private async Task ShowProjectAsync(ForgeProjectManifest project)
+    {
+        StopRuntime();
+        SceneCanvas.Children.Clear();
+        ClearSpriteCache();
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        _currentProject = project;
+        _currentScene = scene;
+        _selectedEntityId = null;
+        _cameraZoom = 1.0;
+        _cameraOffset = new Point(0, 0);
+        SetProjectOpenState(true);
+        ProjectNameText.Text = project.Name;
+        ProjectPathText.Text = project.ProjectFilePath;
+        SceneTitleText.Text = EditorLocalization.Format("SceneTitle", scene.Name);
+        ProjectFilesList.ItemsSource = BuildProjectFileList(project);
+        ProjectNameInput.Text = project.Name;
+        RunPreviewButton.IsEnabled = true;
+        RefreshHierarchy();
+        SetStatus($"Project open: {project.Name}");
+    }
+
+    /// <summary>
+    /// Refreshes the hierarchy list and optionally restores selection by stable entity identifier.
+    /// </summary>
+    private void RefreshHierarchy(Guid? selectedEntityId = null)
+    {
+        _refreshingHierarchy = true;
+        try
+        {
+            SceneHierarchyList.ItemsSource = _currentScene?.Entities ?? [];
+            SceneHierarchyList.SelectedItem = selectedEntityId.HasValue
+                ? _currentScene?.Entities.FirstOrDefault(entity => entity.Id == selectedEntityId.Value) : null;
+        }
+        finally { _refreshingHierarchy = false; }
+        var selected = selectedEntityId.HasValue ? _currentScene?.Entities.FirstOrDefault(entity => entity.Id == selectedEntityId.Value) : null;
+        if (selected is null) ClearSelectedEntityInspector();
+        else { _selectedEntityId = selected.Id; UpdateSelectedEntityInspector(selected); }
+        var objectCount = _currentScene?.Entities.Length ?? 0;
+        SceneObjectCountText.Text = EditorLocalization.Format("ObjectCount", objectCount);
+        if (_currentScene is not null)
+        {
+            SceneTitleText.Text = EditorLocalization.Format("SceneTitleWithCount", _currentScene.Name, objectCount);
+        }
+
+        RenderScene();
+    }
+
+    /// <summary>
+    /// Creates a scene object with a staggered initial position and an identity 2D transform.
+    /// </summary>
+    private ForgeSceneEntity CreateSceneEntity(string name)
+    {
+        var objectIndex = _currentScene?.Entities.Length ?? 0;
+        var transform = new ForgeTransform2D(
+            (objectIndex % 4) * 96 - 144,
+            (objectIndex / 4) * 72 - 72,
+            0,
+            1,
+            1);
+
+        return ForgeSceneTransform2D.Write(new ForgeSceneEntity
+        {
+            Id = Guid.NewGuid(),
+            Name = name
+        }, transform);
+    }
+
+    /// <summary>
+    /// Builds the project file list and includes imported sprite files when present.
+    /// </summary>
+    private static string[] BuildProjectFileList(ForgeProjectManifest project)
+    {
+        var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)
+            ?? throw new InvalidDataException("The project directory could not be resolved.");
+        var files = new List<string>
+        {
+            "Assets/",
+            "  Sprites/",
+            "Scenes/",
+            "  Main.forgeScene",
+            "Scripts/",
+            "Settings/",
+            "Project.forgeproj"
+        };
+
+        var spriteDirectory = Path.Combine(projectDirectory, "Assets", "Sprites");
+        if (Directory.Exists(spriteDirectory))
+        {
+            files.AddRange(Directory.EnumerateFiles(spriteDirectory)
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+                .Select(path => "    " + Path.GetFileName(path)));
+        }
+
+        return files.ToArray();
+    }
+
+    /// <summary>
+    /// Chooses a non-conflicting destination name while preserving the original image extension.
+    /// </summary>
+    private static string GetUniqueAssetPath(string directory, string fileName, string sourcePath)
+    {
+        var destination = Path.Combine(directory, fileName);
+        if (!File.Exists(destination) ||
+            string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
+        {
+            return destination;
+        }
+
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        var extension = Path.GetExtension(fileName);
+        for (var index = 1; index < 10000; index++)
+        {
+            destination = Path.Combine(directory, $"{name}_{index}{extension}");
+            if (!File.Exists(destination))
+            {
+                return destination;
+            }
+        }
+
+        throw new IOException("A unique sprite filename could not be generated.");
+    }
+
+    /// <summary>
+    /// Loads and caches a project-local sprite bitmap after checking its path and resource limits.
+    /// </summary>
+    private Bitmap? GetSpriteBitmap(string assetPath)
+    {
+        if (_currentProject is null || !ForgeSceneSprite2D.IsValidAssetPath(assetPath))
+        {
+            return null;
+        }
+
+        if (_spriteBitmaps.TryGetValue(assetPath, out var cachedBitmap))
+        {
+            return cachedBitmap;
+        }
+
+        if (_invalidSpriteAssets.Contains(assetPath))
+        {
+            return null;
+        }
+
+        var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath);
+        if (string.IsNullOrWhiteSpace(projectDirectory))
+        {
+            return null;
+        }
+
+        var fullPath = Path.GetFullPath(Path.Combine(
+            projectDirectory,
+            assetPath.Replace('/', Path.DirectorySeparatorChar)));
+        var projectPrefix = Path.GetFullPath(projectDirectory).TrimEnd(Path.DirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        if (!fullPath.StartsWith(projectPrefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var fileInfo = new FileInfo(fullPath);
+            if (fileInfo.Length <= 0 || fileInfo.Length > 32L * 1024 * 1024)
+            {
+                throw new InvalidDataException("The sprite file is empty or exceeds 32 MB.");
+            }
+
+            var bitmap = new Bitmap(fullPath);
+            if (bitmap.PixelSize.Width <= 0 ||
+                bitmap.PixelSize.Height <= 0 ||
+                bitmap.PixelSize.Width > 8192 ||
+                bitmap.PixelSize.Height > 8192 ||
+                (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
+            {
+                bitmap.Dispose();
+                throw new InvalidDataException("The sprite dimensions exceed the editor's decoding limits.");
+            }
+
+            _spriteBitmaps[assetPath] = bitmap;
+            return bitmap;
+        }
+        catch (Exception exception)
+        {
+            _invalidSpriteAssets.Add(assetPath);
+            Log($"Could not load sprite '{assetPath}': {exception.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Disposes cached image resources when a project is closed or replaced.
+    /// </summary>
+    private void ClearSpriteCache()
+    {
+        foreach (var bitmap in _spriteBitmaps.Values)
+        {
+            bitmap.Dispose();
+        }
+
+        _spriteBitmaps.Clear();
+        _invalidSpriteAssets.Clear();
+    }
+
+    /// <summary>
+    /// Releases cached sprite bitmaps when the editor window closes.
+    /// </summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        StopRuntime();
+        SceneCanvas.Children.Clear();
+        ClearSpriteCache();
+        base.OnClosed(e);
+    }
+
+    /// <summary>
+    /// Parses the inspector values using invariant decimal notation and enforces safe transform bounds.
+    /// </summary>
+    private bool TryReadTransformInputs(out ForgeTransform2D transform)
+    {
+        transform = ForgeTransform2D.Default;
+        if (!double.TryParse(TransformXInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ||
+            !double.TryParse(TransformYInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) ||
+            !double.TryParse(TransformRotationInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var rotation) ||
+            !double.TryParse(TransformScaleXInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var scaleX) ||
+            !double.TryParse(TransformScaleYInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var scaleY))
+        {
+            return false;
+        }
+
+        if (!double.IsFinite(x) || !double.IsFinite(y) || Math.Abs(x) > 10000 || Math.Abs(y) > 10000 ||
+            !double.IsFinite(rotation) || !double.IsFinite(scaleX) || !double.IsFinite(scaleY) ||
+            scaleX <= 0 || scaleY <= 0 || scaleX > 10 || scaleY > 10)
+        {
+            return false;
+        }
+
+        transform = new ForgeTransform2D(x, y, rotation, scaleX, scaleY);
+        return true;
+    }
+
+    /// <summary>
+    /// Updates the inspector transform fields and their enabled state for the current selection.
+    /// </summary>
+    private void UpdateTransformInspector(ForgeTransform2D transform)
+    {
+        TransformXInput.Text = transform.PositionX.ToString("0.##", CultureInfo.InvariantCulture);
+        TransformYInput.Text = transform.PositionY.ToString("0.##", CultureInfo.InvariantCulture);
+        TransformRotationInput.Text = transform.RotationDegrees.ToString("0.##", CultureInfo.InvariantCulture);
+        TransformScaleXInput.Text = transform.ScaleX.ToString("0.##", CultureInfo.InvariantCulture);
+        TransformScaleYInput.Text = transform.ScaleY.ToString("0.##", CultureInfo.InvariantCulture);
+        SetTransformInspectorEnabled(true);
+    }
+
+    /// <summary>
+    /// Enables or disables all transform inputs as one inspector group.
+    /// </summary>
+    private void SetTransformInspectorEnabled(bool enabled)
+    {
+        TransformXInput.IsEnabled = enabled;
+        TransformYInput.IsEnabled = enabled;
+        TransformRotationInput.IsEnabled = enabled;
+        TransformScaleXInput.IsEnabled = enabled;
+        TransformScaleYInput.IsEnabled = enabled;
+        ApplyTransformButton.IsEnabled = enabled;
+    }
+
+    /// <summary>
+    /// Creates either the imported sprite image or a labeled placeholder for a scene object.
+    /// </summary>
+    private Control CreateSceneMarkerContent(ForgeSceneEntity entity)
+    {
+        var assetPath = ForgeSceneSprite2D.ReadAssetPath(entity);
+        var bitmap = assetPath is null ? null : GetSpriteBitmap(assetPath);
+        if (bitmap is not null)
+        {
+            return new Image
+            {
+                Source = bitmap,
+                Stretch = Stretch.Uniform,
+                Margin = new Thickness(2),
+                IsHitTestVisible = false
+            };
+        }
+
+        return new TextBlock
+        {
+            Text = assetPath is null ? entity.Name : $"{entity.Name}\nMissing sprite",
+            FontSize = 10,
+            Foreground = new SolidColorBrush(Color.Parse(assetPath is null ? "#FFFFFF" : "#FFD18A")),
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            Margin = new Thickness(3),
+            IsHitTestVisible = false
+        };
+    }
+
+    /// <summary>
+    /// Draws scene objects as transformable markers around the viewport origin.
+    /// </summary>
+    private void RenderScene()
+    {
+        SceneCanvas.Children.Clear();
+        RenderSceneGrid();
+        var entities = _currentScene?.Entities ?? [];
+        SceneEmptyText.IsVisible = entities.Length == 0;
+        if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0)
+        {
+            return;
+        }
+
+        foreach (var entity in entities)
+        {
+            var transform = ForgeSceneTransform2D.Read(entity);
+            var spritePath = ForgeSceneSprite2D.ReadAssetPath(entity);
+            var spriteBitmap = spritePath is null ? null : GetSpriteBitmap(spritePath);
+            var aspectRatio = spriteBitmap is null
+                ? 64.0 / 36.0
+                : spriteBitmap.PixelSize.Width / (double)spriteBitmap.PixelSize.Height;
+            var baseWidth = spriteBitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, aspectRatio));
+            var baseHeight = spriteBitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / aspectRatio));
+            var markerWidth = Math.Clamp(baseWidth * transform.ScaleX * _cameraZoom, 8, 640);
+            var markerHeight = Math.Clamp(baseHeight * transform.ScaleY * _cameraZoom, 8, 640);
+            var selected = entity.Id == _selectedEntityId;
+            var marker = new Border
+            {
+                Width = markerWidth,
+                Height = markerHeight,
+                Background = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#3A4652" : selected ? "#B56B2C" : "#28617E")),
+                BorderBrush = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#7C8B99" : selected ? "#FFD18A" : "#72B7E8")),
+                Opacity = entity.Enabled ? 1.0 : 0.55,
+                BorderThickness = new Thickness(2),
+                CornerRadius = new CornerRadius(5),
+                RenderTransform = new RotateTransform(transform.RotationDegrees),
+                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                Tag = entity.Id,
+                Child = CreateSceneMarkerContent(entity)
+            };
+
+            Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - markerWidth / 2);
+            Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - markerHeight / 2);
+            SceneCanvas.Children.Add(marker);
+        }
+    }
+
+    /// <summary>
+    /// Draws a camera-aware world grid with stronger origin axes and adaptive spacing.
+    /// </summary>
+    private void RenderSceneGrid()
+    {
+        SceneGridCanvas.Children.Clear();
+        var width = SceneGridCanvas.Bounds.Width;
+        var height = SceneGridCanvas.Bounds.Height;
+        if (width <= 0 || height <= 0) return;
+
+        const double worldSpacing = 80;
+        var spacing = worldSpacing * _cameraZoom;
+        var originX = width / 2 + _cameraOffset.X;
+        var originY = height / 2 + _cameraOffset.Y;
+        var firstX = originX - Math.Ceiling(originX / spacing) * spacing;
+        var firstY = originY - Math.Ceiling(originY / spacing) * spacing;
+        var minorStroke = new SolidColorBrush(Color.Parse("#263544"));
+        var axisStroke = new SolidColorBrush(Color.Parse("#4A687F"));
+
+        for (var x = firstX; x <= width; x += spacing)
+        {
+            if (x < 0) continue;
+            var isAxis = Math.Abs(x - originX) < 0.5;
+            SceneGridCanvas.Children.Add(new Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = new Point(x, 0),
+                EndPoint = new Point(x, height),
+                Stroke = isAxis ? axisStroke : minorStroke,
+                StrokeThickness = isAxis ? 1.5 : 1
+            });
+        }
+        for (var y = firstY; y <= height; y += spacing)
+        {
+            if (y < 0) continue;
+            var isAxis = Math.Abs(y - originY) < 0.5;
+            SceneGridCanvas.Children.Add(new Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = new Point(0, y),
+                EndPoint = new Point(width, y),
+                Stroke = isAxis ? axisStroke : minorStroke,
+                StrokeThickness = isAxis ? 1.5 : 1
+            });
+        }
+    }
+
+    /// <summary>
+    /// Handles common editor shortcuts without intercepting text editing keystrokes.
+    /// </summary>
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        var control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        if (control && e.Key == Key.S)
+        {
+            OnSaveProjectClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (control && e.Key == Key.O)
+        {
+            OnOpenProjectClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (control && e.Key == Key.N)
+        {
+            OnNewProjectClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (e.Source is TextBox) return;
+        if (e.Key == Key.F5 && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _runtimeService is not null)
+        {
+            OnStopClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F5 && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _runtimeService is null && _currentProject is not null)
+        {
+            OnRunClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F6 && _runtimePaused)
+        {
+            OnStepRuntimeClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F && _currentProject is not null)
+        {
+            OnFitViewClick(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && _selectedEntityId.HasValue)
+        {
+            OnDeleteObjectClick(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _selectedEntityId.HasValue)
+        {
+            SceneHierarchyList.SelectedItem = null;
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Appends a timestamped message to the output panel.
+    /// </summary>
+    private void Log(string message)
+    {
+        OutputTextBox.Text += $"[{DateTime.Now:HH:mm:ss}] {EditorLocalization.Translate(message)}{Environment.NewLine}";
+    }
+
+    /// <summary>
+    /// Updates the editor status bar with the latest user-visible operation state.
+    /// </summary>
+    private void SetStatus(string message)
+    {
+        StatusText.Text = EditorLocalization.Translate(message);
+    }
+
+    /// <summary>
+    /// Displays an operation failure in the status bar and output panel.
+    /// </summary>
+    private void ReportError(string operation, Exception exception)
+    {
+        SetStatus($"{EditorLocalization.Translate(operation)}: {exception.Message}");
+        Log($"ERROR — {EditorLocalization.Translate(operation)}: {exception.Message}");
+    }
+}

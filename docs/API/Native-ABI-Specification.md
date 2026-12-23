@@ -1,6 +1,6 @@
 # Native ABI Specification
 
-**Статус:** Draft 1.0  
+**Статус:** Draft 1.2  
 **Область:** граница Native C++ ↔ Managed .NET и внутренний bridge Engine Host.
 
 ## 1. Цели и ограничения
@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.2.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -42,6 +42,7 @@ C ABI booleans use uint8_t with values 0 or 1.
     typedef uint64_t ForgeWorldHandle;
     typedef uint64_t ForgeEntityHandle;
     typedef uint64_t ForgeOperationId;
+    typedef uint64_t ForgeTextureHandle;
 
     typedef struct ForgeUuid {
         uint8_t bytes[16];
@@ -64,6 +65,14 @@ C ABI booleans use uint8_t with values 0 or 1.
         const char* diagnostics_path_utf8;
         uint32_t diagnostics_path_length;
     } ForgeHostConfig;
+
+    typedef struct ForgeTexture2DDesc {
+        uint32_t struct_size;
+        uint32_t width;
+        uint32_t height;
+        uint32_t format; /* 1 = RGBA8 */
+        uint32_t flags;  /* must be 0 */
+    } ForgeTexture2DDesc;
 
     typedef struct ForgeBuffer {
         uint32_t struct_size;
@@ -117,6 +126,19 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - Forge_UpdateWorld(engine, world, double frame_delta_seconds, ForgeUpdateResult* out_result) — accumulates elapsed time, performs bounded fixed simulation steps and reports executed steps/backlog clamping/interpolation alpha.
 - Forge_StepWorld(engine, world) — advances exactly one fixed simulation step for controlled stepping and deterministic tests.
 
+### Transform and sprite components
+- Forge_SetEntityTransform2D / Forge_GetEntityTransform2D
+- Forge_SetEntitySprite2D / Forge_GetEntitySprite2D
+- Forge_SetWorldPaused
+
+Transform values are finite position, rotation and scale data. Sprite references are normalized project-relative PNG/JPEG paths under Assets/Sprites. Pausing a World preserves its simulation state.
+
+### Graphics resources
+- Forge_CreateTexture2D(engine, descriptor, RGBA8 pixels, byte_count, out_texture)
+- Forge_DestroyTexture2D(engine, texture)
+
+Texture handles are opaque, Engine-scoped uint64 identifiers. The first supported format is tightly packed RGBA8; uploads are capped at 256 MiB and 16384 pixels per dimension, require the graphics API owner thread and must occur between frames. The caller retains ownership of the input pixel buffer; the renderer copies it before returning. Releasing an unknown or stale handle returns NOT_FOUND. Engine renderer teardown releases any remaining texture resources.
+
 ### Scene
 - Forge_LoadScene(engine, world, const ForgeUuid* scene_asset_id, flags, ForgeOperationId* out_operation_id) — asynchronous; returns an operation ID.
 - Forge_SaveScene(engine, world, destination_utf8, destination_length, ForgeOperationId* out_operation_id) — asynchronous; destination is a normalized project-relative virtual path.
@@ -132,7 +154,11 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 
 Component data crosses ABI as versioned serialized payload, not a pointer to native component memory. High-frequency runtime operations use dedicated typed functions only after profiling.
 
-### Runtime loop
+### Renderer surface and runtime loop
+- Forge_CreateRenderer(engine, ForgeRenderSurface* surface) — binds a caller-owned native window surface when bgfx is enabled.
+- Forge_DestroyRenderer(engine) — releases the graphics device while retaining the Engine session.
+- Forge_ResizeRenderer(engine, width, height)
+- Forge_GetRendererBackend(engine, buffer, capacity, required_bytes)
 - Forge_BeginFrame(engine)
 - Forge_RenderFrame(engine, world)
 - Forge_EndFrame(engine)
@@ -143,7 +169,7 @@ Component data crosses ABI as versioned serialized payload, not a pointer to nat
 - Forge_CancelOperation(engine, ForgeOperationId operation_id)
 - Forge_GetDiagnosticReport(engine, diagnostic_id, out_utf8_json_buffer)
 
-The [Native ABI Function Catalog](Native-ABI-Function-Catalog.md) is the authoritative proposed signature inventory for ABI 1.0, including exact C declarations, numeric result codes, struct layouts, thread affinity and operation/buffer lifetime. This overview must remain semantically aligned with that catalog; neither document is frozen until cross-document review, contract tests and TDD approval.
+The [Native ABI Function Catalog](Native-ABI-Function-Catalog.md) is the authoritative proposed signature inventory for ABI 1.1, including exact C declarations, numeric result codes, struct layouts, thread affinity and operation/buffer lifetime. This overview must remain semantically aligned with that catalog; neither document is frozen until cross-document review, contract tests and TDD approval.
 
 ## 7. Buffer ownership
 
@@ -193,6 +219,6 @@ Concurrency safety is documented separately as ThreadSafe, SerializedByEngine or
 
 ## 11. Implemented ABI surface
 
-The public header and standalone forge_abi bridge are implemented as a draft ABI 1.0 slice. The following functions currently have exported definitions and runtime tests: Forge_GetApiVersion, Forge_GetLastError, Forge_GetDiagnosticId, Forge_Initialize, Forge_Shutdown and Forge_GetEngineState. Forge_Initialize creates one active Engine session per process, opens the root-scoped Platform.Host filesystem and completes EngineHost journal recovery before returning a ready handle. Forge_Shutdown is idempotent and stops EngineHost modules before releasing the session.
+The public header and standalone forge_abi bridge are implemented as a draft ABI 1.1 slice. The following functions currently have exported definitions and runtime tests: Forge_GetApiVersion, Forge_GetLastError, Forge_GetDiagnosticId, Forge_Initialize, Forge_Shutdown and Forge_GetEngineState. Forge_Initialize creates one active Engine session per process, opens the root-scoped Platform.Host filesystem and completes EngineHost journal recovery before returning a ready handle. Forge_Shutdown is idempotent and stops EngineHost modules before releasing the session.
 
-World, scene, entity, component, frame, operation and Forge-owned diagnostic-buffer functions are declared in the public header but do not yet have exported definitions. The standalone forge_abi bridge is built as both a static test library and a shared native library (DLL on Windows, SO on Linux). The .NET 10 BuildProbe uses source-generated Cdecl P/Invoke to verify version query, Engine initialization, READY state, idempotent shutdown, stale-handle rejection and thread-local diagnostics. The complete managed game/runtime wrapper remains pending. Windows and Linux C/C++ ABI layout tests pass; macOS/BSD host support remains pending.
+World, scene, entity, component, operation and Forge-owned diagnostic-buffer functions have differing implementation coverage; frame functions now have exported definitions. Optional renderer initialization, resize and backend query are implemented behind the opt-in bgfx build flag. In builds without bgfx, renderer calls return FORGE_UNSUPPORTED. The standalone forge_abi bridge is built as both a static test library and a shared native library (DLL on Windows, SO on Linux). The .NET 10 BuildProbe uses source-generated Cdecl P/Invoke to verify version query, Engine initialization, READY state, idempotent shutdown, stale-handle rejection and thread-local diagnostics. The complete managed game/runtime wrapper remains pending. Windows and Linux C/C++ ABI layout tests pass; macOS/BSD host support remains pending.

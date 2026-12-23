@@ -16,6 +16,17 @@ int main(void)
                    "ForgeHostConfig layout changed");
     _Static_assert(offsetof(ForgeHostConfig, project_root_utf8) == 8, "Project path offset changed");
     _Static_assert(offsetof(ForgeHostConfig, diagnostics_path_utf8) == 24, "Diagnostics path offset changed");
+    _Static_assert(sizeof(ForgeTextureHandle) == 8 && _Alignof(ForgeTextureHandle) == 8,
+                   "ForgeTextureHandle layout changed");
+    _Static_assert(sizeof(ForgeTexture2DDesc) == 20 && _Alignof(ForgeTexture2DDesc) == 4,
+                   "ForgeTexture2DDesc layout changed");
+    _Static_assert(offsetof(ForgeTexture2DDesc, width) == 4, "Texture width offset changed");
+    _Static_assert(offsetof(ForgeTexture2DDesc, flags) == 16, "Texture flags offset changed");
+    _Static_assert(FORGE_TEXTURE_FORMAT_RGBA8 == 1, "RGBA8 format value is permanent");
+    _Static_assert(sizeof(ForgeRenderSurface) == 40 && _Alignof(ForgeRenderSurface) == 8,
+                   "ForgeRenderSurface layout changed");
+    _Static_assert(offsetof(ForgeRenderSurface, native_display_handle) == 8, "Render display offset changed");
+    _Static_assert(offsetof(ForgeRenderSurface, native_window_handle) == 16, "Render window offset changed");
     _Static_assert(sizeof(ForgeWorldConfig) == 40 && _Alignof(ForgeWorldConfig) == 8,
                    "ForgeWorldConfig layout changed");
     _Static_assert(sizeof(ForgeUpdateResult) == 24 && _Alignof(ForgeUpdateResult) == 8,
@@ -37,7 +48,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 0 ||
+    if (version.abi_major != 1 || version.abi_minor != 2 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

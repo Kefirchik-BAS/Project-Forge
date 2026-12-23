@@ -1,22 +1,32 @@
 #include <forge/abi/forge_abi.h>
 #include <forge/abi/abi_mapping.hpp>
 #include <forge/core/uuid.hpp>
+#include <forge/core/time.hpp>
+#include <forge/ecs/frame_runner.hpp>
 #include <forge/engine_host/engine_host.hpp>
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    #include <forge/renderer/renderer.hpp>
+#endif
+#include "runtime_components.hpp"
 #include <forge/platform/host/sandboxed_file_system.hpp>
 #include <forge/platform/project_path.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <new>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -29,17 +39,69 @@ struct ThreadDiagnosticState {
 
 thread_local ThreadDiagnosticState thread_diagnostic_state;
 
-/// Owns the root-scoped filesystem and recovered EngineHost for one public ABI session.
+/// Owns the ECS world, scheduler and fixed-step runner for one public ABI world handle.
+struct WorldSession {
+    std::unique_ptr<forge::ecs::World> world;
+    forge::ecs::SystemScheduler scheduler;
+    std::unique_ptr<forge::ecs::WorldFrameRunner> runner;
+    std::unordered_map<ForgeEntityHandle, forge::ecs::Entity> entities;
+    const forge::ecs::ComponentDescriptor* transform2d_descriptor{nullptr};
+    const forge::ecs::ComponentDescriptor* sprite2d_descriptor{nullptr};
+    std::mutex mutex;
+    std::uint32_t world_kind{FORGE_WORLD_KIND_2D};
+};
+
+/// Owns the root-scoped filesystem, EngineHost and runtime worlds for one public ABI session.
 struct EngineSession {
     std::unique_ptr<forge::platform::host::SandboxedFileSystem> filesystem;
     std::unique_ptr<forge::engine_host::EngineHost> host;
     std::atomic<std::uint32_t> state{FORGE_ENGINE_STATE_INITIALIZING};
+    std::mutex worlds_mutex;
+    std::unordered_map<ForgeWorldHandle, std::shared_ptr<WorldSession>> worlds;
+    std::atomic<std::uint64_t> next_world_handle{1};
+    std::atomic<std::uint64_t> next_entity_handle{1};
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::mutex renderer_mutex;
+    std::unique_ptr<forge::renderer::Renderer> renderer;
+    bool render_frame_active{false};
+#endif
 };
 
 std::mutex session_mutex;
 std::unordered_map<ForgeEngineHandle, std::shared_ptr<EngineSession>> sessions;
 std::atomic<std::uint64_t> next_engine_handle{1};
 bool initialization_in_progress{false};
+
+/// Records a thread-local diagnostic before returning a failed ABI result.
+void set_thread_error(std::string_view message) noexcept;
+
+/// Finds one world while retaining shared ownership across concurrent ABI calls.
+[[nodiscard]] std::shared_ptr<WorldSession> find_world(
+    const std::shared_ptr<EngineSession>& session,
+    const ForgeWorldHandle handle) {
+    if (!session || handle == 0) return {};
+    std::lock_guard lock(session->worlds_mutex);
+    const auto found = session->worlds.find(handle);
+    return found == session->worlds.end() ? std::shared_ptr<WorldSession>{} : found->second;
+}
+
+/// Converts a caller-owned UUID byte array into the canonical Core UUID representation.
+[[nodiscard]] forge::core::Uuid uuid_from_abi(const ForgeUuid& identifier) noexcept {
+    std::array<std::uint8_t, 16> bytes{};
+    std::copy(std::begin(identifier.bytes), std::end(identifier.bytes), bytes.begin());
+    return forge::core::Uuid::from_bytes(bytes);
+}
+
+/// Copies a canonical Core UUID into the public ABI byte representation.
+void uuid_to_abi(const forge::core::Uuid& source, ForgeUuid& destination) noexcept {
+    std::copy(source.bytes().begin(), source.bytes().end(), destination.bytes);
+}
+
+/// Converts a native ECS error into a thread-local diagnostic and stable ABI result.
+[[nodiscard]] ForgeResult return_ecs_error(const forge::core::Error& error) noexcept {
+    set_thread_error(error.message);
+    return forge::core::to_abi_result(error.code);
+}
 
 /// Converts a Core UUIDv7 value into the fixed-width public ABI representation.
 [[nodiscard]] ForgeUuid make_diagnostic_id() noexcept {
@@ -138,7 +200,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        0,
+        2,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -317,6 +379,14 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
         return FORGE_INVALID_HANDLE;
     }
 
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::unique_lock renderer_lock(session->renderer_mutex);
+    if (session->renderer && !session->renderer->is_owner_thread()) {
+        set_thread_error("Forge_Shutdown: renderer must be shut down from its graphics API owner thread.");
+        return FORGE_INVALID_STATE;
+    }
+#endif
+
     std::uint32_t expected = FORGE_ENGINE_STATE_READY;
     if (!session->state.compare_exchange_strong(expected, FORGE_ENGINE_STATE_SHUTTING_DOWN)) {
         if (expected == FORGE_ENGINE_STATE_SHUTTING_DOWN ||
@@ -328,9 +398,48 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
     }
 
     forge::core::Result<void> stopped = forge::core::Result<void>::success();
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    if (session->renderer && session->render_frame_active) {
+        std::string renderer_error;
+        if (!session->renderer->end_frame(renderer_error)) {
+            stopped = forge::core::Result<void>::failure(forge::core::Error{
+                forge::core::ErrorCode::InternalError,
+                "abi.shutdown.renderer",
+                renderer_error});
+        }
+        session->render_frame_active = false;
+    }
+    session->renderer.reset();
+    renderer_lock.unlock();
+#endif
     try {
+        std::vector<std::shared_ptr<WorldSession>> worlds;
+        {
+            std::lock_guard lock(session->worlds_mutex);
+            worlds.reserve(session->worlds.size());
+            for (const auto& entry : session->worlds) {
+                worlds.push_back(entry.second);
+            }
+            session->worlds.clear();
+        }
+        for (const auto& world_session : worlds) {
+            std::lock_guard world_lock(world_session->mutex);
+            if (world_session->world) {
+                const auto world_stopped = world_session->world->stop();
+                if (!world_stopped && stopped) {
+                    stopped = world_stopped;
+                }
+            }
+            world_session->entities.clear();
+            world_session->runner.reset();
+            world_session->world.reset();
+        }
+
         if (session->host) {
-            stopped = session->host->modules().stop_all();
+            const auto modules_stopped = session->host->modules().stop_all();
+            if (!modules_stopped && stopped) {
+                stopped = modules_stopped;
+            }
         }
     } catch (const std::bad_alloc&) {
         stopped = forge::core::Result<void>::failure(forge::core::Error{
@@ -383,3 +492,1021 @@ extern "C" ForgeResult FORGE_CALL Forge_GetEngineState(
     *out_state = state;
     return FORGE_OK;
 }
+
+/// Creates a configured 2D or 3D simulation World and its bounded fixed-step runner.
+extern "C" ForgeResult FORGE_CALL Forge_CreateWorld(
+    const ForgeEngineHandle engine,
+    const ForgeWorldConfig* config,
+    ForgeWorldHandle* out_world) {
+    if (out_world == nullptr || config == nullptr) {
+        set_thread_error("Forge_CreateWorld: config and out_world are required.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_world = 0;
+    if (config->struct_size < static_cast<std::uint32_t>(sizeof(ForgeWorldConfig))) {
+        set_thread_error("Forge_CreateWorld: ForgeWorldConfig is smaller than the ABI structure.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    if ((config->world_kind != FORGE_WORLD_KIND_2D && config->world_kind != FORGE_WORLD_KIND_3D) ||
+        config->flags != 0 ||
+        !std::isfinite(config->fixed_delta_seconds) ||
+        config->fixed_delta_seconds <= 0.0 ||
+        config->fixed_delta_seconds > 1.0 ||
+        config->max_substeps == 0 ||
+        config->max_substeps > 64 ||
+        !std::isfinite(config->time_scale) ||
+        config->time_scale < 0.0 ||
+        config->time_scale > 10.0) {
+        set_thread_error("Forge_CreateWorld: world kind, fixed step, substep limit, time scale or flags are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateWorld: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    try {
+        auto world_session = std::make_shared<WorldSession>();
+        world_session->world_kind = config->world_kind;
+        world_session->world = std::make_unique<forge::ecs::World>();
+
+        const forge::core::FixedStepConfig fixed_config{
+            config->fixed_delta_seconds,
+            0.25,
+            config->max_substeps,
+            config->time_scale
+        };
+        auto runner = forge::ecs::WorldFrameRunner::create(
+            world_session->scheduler, fixed_config);
+        if (!runner) {
+            set_thread_error(runner.error().message);
+            return forge::core::to_abi_result(runner.error().code);
+        }
+        world_session->runner = std::make_unique<forge::ecs::WorldFrameRunner>(
+            std::move(runner).value());
+
+        const auto configured = world_session->world->configure();
+        if (!configured) return return_ecs_error(configured.error());
+        const auto components_registered = forge::abi::runtime::register_runtime_components(
+            *world_session->world,
+            world_session->transform2d_descriptor,
+            world_session->sprite2d_descriptor);
+        if (!components_registered) return return_ecs_error(components_registered.error());
+        const auto started = world_session->world->start();
+        if (!started) return return_ecs_error(started.error());
+
+        const ForgeWorldHandle handle = session->next_world_handle.fetch_add(1);
+        if (handle == 0 || handle == UINT64_MAX) {
+            static_cast<void>(world_session->world->stop());
+            set_thread_error("Forge_CreateWorld: world handle space is exhausted.");
+            return FORGE_RESOURCE_EXHAUSTED;
+        }
+
+        {
+            std::lock_guard lock(session->worlds_mutex);
+            if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+                static_cast<void>(world_session->world->stop());
+                set_thread_error("Forge_CreateWorld: Engine began shutting down during World creation.");
+                return FORGE_INVALID_STATE;
+            }
+            session->worlds.emplace(handle, std::move(world_session));
+        }
+
+        *out_world = handle;
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_CreateWorld: insufficient memory while creating a World.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_CreateWorld: unexpected exception while creating a World.");
+        return FORGE_INTERNAL_ERROR;
+    }
+}
+
+/// Stops a World and invalidates every entity handle owned by it.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyWorld(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY || world == 0) {
+        set_thread_error("Forge_DestroyWorld: Engine or World handle is invalid.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::shared_ptr<WorldSession> world_session;
+    {
+        std::lock_guard lock(session->worlds_mutex);
+        const auto found = session->worlds.find(world);
+        if (found == session->worlds.end()) {
+            set_thread_error("Forge_DestroyWorld: World handle was not found.");
+            return FORGE_INVALID_HANDLE;
+        }
+        world_session = found->second;
+        session->worlds.erase(found);
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (world_session->world) {
+        const auto stopped = world_session->world->stop();
+        if (!stopped) return return_ecs_error(stopped.error());
+    }
+    world_session->entities.clear();
+    world_session->runner.reset();
+    world_session->world.reset();
+    return FORGE_OK;
+}
+
+/// Advances a World by bounded fixed steps and returns the frame interpolation state.
+extern "C" ForgeResult FORGE_CALL Forge_UpdateWorld(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const double frame_delta_seconds,
+    ForgeUpdateResult* out_result) {
+    if (out_result == nullptr) {
+        set_thread_error("Forge_UpdateWorld: out_result is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (out_result->struct_size < static_cast<std::uint32_t>(sizeof(ForgeUpdateResult))) {
+        set_thread_error("Forge_UpdateWorld: output structure is smaller than ForgeUpdateResult.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    *out_result = ForgeUpdateResult{static_cast<std::uint32_t>(sizeof(ForgeUpdateResult)), 0, 0, {0, 0, 0}, 0.0};
+    if (!std::isfinite(frame_delta_seconds) || frame_delta_seconds < 0.0 || frame_delta_seconds > 60.0) {
+        set_thread_error("Forge_UpdateWorld: frame delta must be finite and between 0 and 60 seconds.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_UpdateWorld: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_UpdateWorld: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (!world_session->world || !world_session->runner) {
+        set_thread_error("Forge_UpdateWorld: World runtime has already been disposed.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const auto report = world_session->runner->run_frame(
+        *world_session->world, frame_delta_seconds);
+    if (!report) return return_ecs_error(report.error());
+
+    out_result->steps_executed = report.value().fixed_steps_executed;
+    out_result->backlog_clamped = static_cast<std::uint8_t>(
+        report.value().dropped_time_seconds > 0.0 ? 1U : 0U);
+    out_result->interpolation_alpha = report.value().interpolation_alpha;
+    return FORGE_OK;
+}
+
+/// Pauses or resumes a World without destroying its simulation state.
+extern "C" ForgeResult FORGE_CALL Forge_SetWorldPaused(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const std::uint8_t paused) {
+    if (paused > 1U) {
+        set_thread_error("Forge_SetWorldPaused: paused must be 0 or 1.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_SetWorldPaused: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_SetWorldPaused: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (!world_session->world || !world_session->runner) {
+        set_thread_error("Forge_SetWorldPaused: World runtime has already been disposed.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const auto state = world_session->world->state();
+    if (paused != 0U && state == forge::ecs::WorldState::Paused) return FORGE_OK;
+    if (paused == 0U && state == forge::ecs::WorldState::Running) return FORGE_OK;
+
+    const auto result = paused != 0U
+        ? world_session->runner->pause(*world_session->world)
+        : world_session->runner->resume(*world_session->world);
+    if (!result) return return_ecs_error(result.error());
+    return FORGE_OK;
+}
+
+/// Executes exactly one fixed simulation step and leaves the World paused.
+extern "C" ForgeResult FORGE_CALL Forge_StepWorld(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_StepWorld: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_StepWorld: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (!world_session->world || !world_session->runner) {
+        set_thread_error("Forge_StepWorld: World runtime has already been disposed.");
+        return FORGE_INVALID_HANDLE;
+    }
+    if (world_session->world->state() == forge::ecs::WorldState::Running) {
+        const auto paused = world_session->runner->pause(*world_session->world);
+        if (!paused) return return_ecs_error(paused.error());
+    }
+    const auto stepped = world_session->runner->step_once(*world_session->world);
+    if (!stepped) return return_ecs_error(stepped.error());
+    return FORGE_OK;
+}
+
+/// Creates a World entity with a supplied UUID or a generated UUID when the pointer is null.
+extern "C" ForgeResult FORGE_CALL Forge_CreateEntity(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const ForgeUuid* entity_uuid_or_null,
+    ForgeEntityHandle* out_entity) {
+    if (out_entity == nullptr) {
+        set_thread_error("Forge_CreateEntity: out_entity is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_entity = 0;
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateEntity: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_CreateEntity: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const ForgeEntityHandle public_handle = session->next_entity_handle.fetch_add(1);
+    if (public_handle == 0 || public_handle == UINT64_MAX) {
+        set_thread_error("Forge_CreateEntity: entity handle space is exhausted.");
+        return FORGE_RESOURCE_EXHAUSTED;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    if (!world_session->world ||
+        (world_session->world->state() != forge::ecs::WorldState::Running &&
+         world_session->world->state() != forge::ecs::WorldState::Paused)) {
+        set_thread_error("Forge_CreateEntity: World is not accepting structural changes.");
+        return FORGE_INVALID_STATE;
+    }
+
+    const forge::core::Uuid uuid = entity_uuid_or_null == nullptr
+        ? forge::core::Uuid::generate_v7()
+        : uuid_from_abi(*entity_uuid_or_null);
+    const forge::abi::runtime::Transform2DComponent default_transform{};
+    std::vector<const forge::ecs::ComponentDescriptor*> initial_descriptors{
+        world_session->transform2d_descriptor};
+    const std::vector<forge::ecs::ComponentInput> initial_components{
+        {world_session->transform2d_descriptor->id, &default_transform}};
+    const auto queued = world_session->world->queue_create_entity(
+        uuid, std::move(initial_descriptors), initial_components);
+    if (!queued) return return_ecs_error(queued.error());
+
+    const auto committed = world_session->world->commit_commands();
+    if (!committed) {
+        world_session->world->clear_commands();
+        return return_ecs_error(committed.error());
+    }
+
+    world_session->entities.emplace(public_handle, queued.value());
+    *out_entity = public_handle;
+    return FORGE_OK;
+}
+
+/// Destroys one entity and invalidates its public ABI handle.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyEntity(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const ForgeEntityHandle entity) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_DestroyEntity: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_DestroyEntity: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_DestroyEntity: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const auto queued = world_session->world->queue_destroy_entity(found->second);
+    if (!queued) return return_ecs_error(queued.error());
+    const auto committed = world_session->world->commit_commands();
+    if (!committed) {
+        world_session->world->clear_commands();
+        return return_ecs_error(committed.error());
+    }
+
+    world_session->entities.erase(found);
+    return FORGE_OK;
+}
+
+/// Returns the stable UUID associated with one public entity handle.
+extern "C" ForgeResult FORGE_CALL Forge_GetEntityUuid(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world,
+    const ForgeEntityHandle entity,
+    ForgeUuid* out_entity_uuid) {
+    if (out_entity_uuid == nullptr) {
+        set_thread_error("Forge_GetEntityUuid: out_entity_uuid is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_entity_uuid = ForgeUuid{};
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetEntityUuid: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_GetEntityUuid: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_GetEntityUuid: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+    const auto uuid = world_session->world->get_uuid(found->second);
+    if (!uuid) return return_ecs_error(uuid.error());
+    uuid_to_abi(uuid.value(), *out_entity_uuid);
+    return FORGE_OK;
+}
+
+/// Replaces an entity's Transform2D component at a World safe point.
+extern "C" ForgeResult FORGE_CALL Forge_SetEntityTransform2D(
+    const ForgeEngineHandle engine, const ForgeWorldHandle world,
+    const ForgeEntityHandle entity, const ForgeTransform2D* transform) {
+    if (transform == nullptr) {
+        set_thread_error("Forge_SetEntityTransform2D: transform is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (transform->struct_size < static_cast<std::uint32_t>(sizeof(ForgeTransform2D))) {
+        set_thread_error("Forge_SetEntityTransform2D: structure is smaller than ForgeTransform2D.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    const forge::abi::runtime::Transform2DComponent value{
+        transform->position_x, transform->position_y, transform->rotation_degrees,
+        transform->scale_x, transform->scale_y
+    };
+    if (!forge::abi::runtime::is_valid_transform2d(value)) {
+        set_thread_error("Forge_SetEntityTransform2D: transform values are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_SetEntityTransform2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_SetEntityTransform2D: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_SetEntityTransform2D: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto result = world_session->world->set_component(found->second, value);
+    if (!result) return return_ecs_error(result.error());
+    return FORGE_OK;
+}
+
+/// Reads an entity's Transform2D component.
+extern "C" ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
+    const ForgeEngineHandle engine, const ForgeWorldHandle world,
+    const ForgeEntityHandle entity, ForgeTransform2D* out_transform) {
+    if (out_transform == nullptr) {
+        set_thread_error("Forge_GetEntityTransform2D: out_transform is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (out_transform->struct_size < static_cast<std::uint32_t>(sizeof(ForgeTransform2D))) {
+        set_thread_error("Forge_GetEntityTransform2D: output structure is too small.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetEntityTransform2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_GetEntityTransform2D: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_GetEntityTransform2D: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto component = world_session->world->get_component<forge::abi::runtime::Transform2DComponent>(found->second);
+    if (!component) return return_ecs_error(component.error());
+    *out_transform = ForgeTransform2D{
+        static_cast<std::uint32_t>(sizeof(ForgeTransform2D)),
+        component.value()->position_x, component.value()->position_y,
+        component.value()->rotation_degrees, component.value()->scale_x,
+        component.value()->scale_y
+    };
+    return FORGE_OK;
+}
+
+/// Adds or replaces an entity's project-relative Sprite2D asset reference.
+extern "C" ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
+    const ForgeEngineHandle engine, const ForgeWorldHandle world,
+    const ForgeEntityHandle entity, const char* asset_path_utf8,
+    const std::uint32_t asset_path_length) {
+    if (asset_path_utf8 == nullptr || asset_path_length == 0 ||
+        asset_path_length > forge::abi::runtime::kMaximumSpritePathBytes) {
+        set_thread_error("Forge_SetEntitySprite2D: asset path pointer or length is invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    try {
+        const std::string asset_path(asset_path_utf8, asset_path_length);
+        if (!forge::abi::runtime::is_valid_sprite_asset_path(asset_path)) {
+            set_thread_error("Forge_SetEntitySprite2D: path must be a PNG/JPEG under Assets/Sprites without traversal segments.");
+            return FORGE_INVALID_ARGUMENT;
+        }
+        const auto session = find_session(engine);
+        if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+            set_thread_error("Forge_SetEntitySprite2D: Engine handle is invalid or not READY.");
+            return FORGE_INVALID_HANDLE;
+        }
+        const auto world_session = find_world(session, world);
+        if (!world_session) {
+            set_thread_error("Forge_SetEntitySprite2D: World handle was not found.");
+            return FORGE_INVALID_HANDLE;
+        }
+        std::lock_guard world_lock(world_session->mutex);
+        const auto found = world_session->entities.find(entity);
+        if (found == world_session->entities.end() || !world_session->world) {
+            set_thread_error("Forge_SetEntitySprite2D: Entity handle is invalid for this World.");
+            return FORGE_INVALID_HANDLE;
+        }
+
+        const forge::abi::runtime::Sprite2DComponent sprite{asset_path};
+        const auto has_sprite = world_session->world->has_component(
+            found->second, world_session->sprite2d_descriptor->id);
+        if (!has_sprite) return return_ecs_error(has_sprite.error());
+        if (has_sprite.value()) {
+            const auto updated = world_session->world->set_component(found->second, sprite);
+            if (!updated) return return_ecs_error(updated.error());
+            return FORGE_OK;
+        }
+        if (world_session->world->pending_command_count() != 0) {
+            set_thread_error("Forge_SetEntitySprite2D: World has pending structural commands.");
+            return FORGE_INVALID_STATE;
+        }
+
+        std::vector<const forge::ecs::ComponentDescriptor*> target_descriptors{
+            world_session->transform2d_descriptor, world_session->sprite2d_descriptor
+        };
+        const std::vector<forge::ecs::ComponentInput> added_components{
+            {world_session->sprite2d_descriptor->id, &sprite}
+        };
+        const auto queued = world_session->world->queue_set_components(
+            found->second, std::move(target_descriptors), added_components);
+        if (!queued) return return_ecs_error(queued.error());
+        const auto committed = world_session->world->commit_commands();
+        if (!committed) {
+            world_session->world->clear_commands();
+            return return_ecs_error(committed.error());
+        }
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_SetEntitySprite2D: insufficient memory while copying the asset path.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_SetEntitySprite2D: unexpected error while updating the component.");
+        return FORGE_INTERNAL_ERROR;
+    }
+}
+
+/// Copies an entity's Sprite2D asset path into a caller-provided UTF-8 buffer.
+extern "C" ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
+    const ForgeEngineHandle engine, const ForgeWorldHandle world,
+    const ForgeEntityHandle entity, char* buffer, const std::uint32_t capacity,
+    std::uint32_t* required_bytes) {
+    if (required_bytes == nullptr) {
+        set_thread_error("Forge_GetEntitySprite2D: required_bytes is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *required_bytes = 0;
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetEntitySprite2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_GetEntitySprite2D: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+    std::lock_guard world_lock(world_session->mutex);
+    const auto found = world_session->entities.find(entity);
+    if (found == world_session->entities.end() || !world_session->world) {
+        set_thread_error("Forge_GetEntitySprite2D: Entity handle is invalid for this World.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto component = world_session->world->get_component<forge::abi::runtime::Sprite2DComponent>(found->second);
+    if (!component) return return_ecs_error(component.error());
+    const auto& path = component.value()->asset_path;
+    *required_bytes = static_cast<std::uint32_t>(path.size());
+    if (buffer == nullptr || capacity < path.size()) {
+        set_thread_error("Forge_GetEntitySprite2D: output buffer is too small.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    std::copy(path.begin(), path.end(), buffer);
+    return FORGE_OK;
+}
+
+
+
+/// Uploads a validated RGBA8 pixel buffer and returns an opaque Engine-scoped texture handle.
+extern "C" ForgeResult FORGE_CALL Forge_CreateTexture2D(
+    const ForgeEngineHandle engine,
+    const ForgeTexture2DDesc* desc,
+    const std::uint8_t* pixels,
+    const std::uint64_t pixel_bytes,
+    ForgeTextureHandle* out_texture) {
+    if (out_texture == nullptr) {
+        set_thread_error("Forge_CreateTexture2D: out_texture is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_texture = 0;
+    if (desc == nullptr || desc->struct_size < static_cast<std::uint32_t>(sizeof(ForgeTexture2DDesc)) ||
+        desc->format != FORGE_TEXTURE_FORMAT_RGBA8 || desc->flags != 0 ||
+        desc->width == 0 || desc->height == 0 || desc->width > 16384 || desc->height > 16384 || pixels == nullptr) {
+        set_thread_error("Forge_CreateTexture2D: descriptor, format, flags, dimensions or pixels are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    const std::uint64_t expected_bytes =
+        static_cast<std::uint64_t>(desc->width) * static_cast<std::uint64_t>(desc->height) * 4ULL;
+    if (pixel_bytes != expected_bytes || pixel_bytes > 256ULL * 1024ULL * 1024ULL) {
+        set_thread_error("Forge_CreateTexture2D: RGBA8 pixel buffer size is invalid or exceeds 256 MiB.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateTexture2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+        std::lock_guard renderer_lock(session->renderer_mutex);
+        if (session->state.load() != FORGE_ENGINE_STATE_READY || !session->renderer) {
+            set_thread_error("Forge_CreateTexture2D: renderer is not available.");
+            return FORGE_INVALID_STATE;
+        }
+        if (!session->renderer->is_owner_thread()) {
+            set_thread_error("Forge_CreateTexture2D: call must run on the graphics API owner thread.");
+            return FORGE_INVALID_STATE;
+        }
+        if (session->render_frame_active) {
+            set_thread_error("Forge_CreateTexture2D: finish the active frame before uploading a texture.");
+            return FORGE_INVALID_STATE;
+        }
+        std::string renderer_error;
+        std::uint64_t texture = 0;
+        if (!session->renderer->create_texture_rgba8(
+                desc->width, desc->height, pixels, pixel_bytes, texture, renderer_error)) {
+            set_thread_error(renderer_error);
+            return FORGE_BACKEND_ERROR;
+        }
+        *out_texture = texture;
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_CreateTexture2D: insufficient memory while uploading the texture.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_CreateTexture2D: unexpected exception while uploading the texture.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    static_cast<void>(pixel_bytes);
+    set_thread_error("Forge_CreateTexture2D: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Releases one Engine-scoped texture handle without exposing backend resource identifiers.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyTexture2D(
+    const ForgeEngineHandle engine,
+    const ForgeTextureHandle texture) {
+    if (texture == 0) {
+        set_thread_error("Forge_DestroyTexture2D: texture handle is zero.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_DestroyTexture2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+        std::lock_guard renderer_lock(session->renderer_mutex);
+        if (session->state.load() != FORGE_ENGINE_STATE_READY || !session->renderer) {
+            set_thread_error("Forge_DestroyTexture2D: renderer is not available.");
+            return FORGE_INVALID_STATE;
+        }
+        if (!session->renderer->is_owner_thread()) {
+            set_thread_error("Forge_DestroyTexture2D: call must run on the graphics API owner thread.");
+            return FORGE_INVALID_STATE;
+        }
+        if (session->render_frame_active) {
+            set_thread_error("Forge_DestroyTexture2D: finish the active frame before releasing a texture.");
+            return FORGE_INVALID_STATE;
+        }
+        std::string renderer_error;
+        if (!session->renderer->destroy_texture(texture, renderer_error)) {
+            set_thread_error(renderer_error);
+            return FORGE_NOT_FOUND;
+        }
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_DestroyTexture2D: insufficient memory while releasing the texture.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_DestroyTexture2D: unexpected exception while releasing the texture.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    static_cast<void>(texture);
+    set_thread_error("Forge_DestroyTexture2D: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Creates the optional native renderer for a caller-owned platform window.
+extern "C" ForgeResult FORGE_CALL Forge_CreateRenderer(
+    const ForgeEngineHandle engine,
+    const ForgeRenderSurface* surface) {
+    if (surface == nullptr) {
+        set_thread_error("Forge_CreateRenderer: surface is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (surface->struct_size < static_cast<std::uint32_t>(sizeof(ForgeRenderSurface))) {
+        set_thread_error("Forge_CreateRenderer: surface structure is too small.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    if ((surface->flags & ~FORGE_RENDER_SURFACE_VSYNC) != 0 ||
+        surface->native_window_handle == nullptr ||
+        surface->width == 0 || surface->height == 0 ||
+        surface->width > 16384 || surface->height > 16384) {
+        set_thread_error("Forge_CreateRenderer: native surface flags, handle or dimensions are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateRenderer: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateRenderer: Engine began shutting down during renderer creation.");
+        return FORGE_INVALID_STATE;
+    }
+    if (session->renderer) {
+        set_thread_error("Forge_CreateRenderer: this Engine already owns a renderer.");
+        return FORGE_INVALID_STATE;
+    }
+
+    const forge::renderer::NativeRenderSurface native_surface{
+        surface->native_display_handle,
+        surface->native_window_handle,
+        surface->width,
+        surface->height,
+        (surface->flags & FORGE_RENDER_SURFACE_VSYNC) != 0,
+        surface->clear_color_rgba
+    };
+    std::string renderer_error;
+    auto renderer = forge::renderer::create_renderer(native_surface, renderer_error);
+    if (!renderer) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    session->renderer = std::move(renderer);
+    return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_CreateRenderer: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_CreateRenderer: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    set_thread_error("Forge_CreateRenderer: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+
+/// Releases the native graphics device without shutting down the Engine session.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyRenderer(const ForgeEngineHandle engine) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_DestroyRenderer: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_DestroyRenderer: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
+    if (!session->renderer) {
+        set_thread_error("Forge_DestroyRenderer: renderer has not been created.");
+        return FORGE_NOT_FOUND;
+    }
+    if (!session->renderer->is_owner_thread()) {
+        set_thread_error("Forge_DestroyRenderer: call must run on the graphics API owner thread.");
+        return FORGE_INVALID_STATE;
+    }
+    if (session->render_frame_active) {
+        set_thread_error("Forge_DestroyRenderer: finish the active frame before destroying the renderer.");
+        return FORGE_INVALID_STATE;
+    }
+    session->renderer.reset();
+    return FORGE_OK;
+#else
+    set_thread_error("Forge_DestroyRenderer: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Resizes the active renderer backbuffer after the native window changes size.
+extern "C" ForgeResult FORGE_CALL Forge_ResizeRenderer(
+    const ForgeEngineHandle engine,
+    const std::uint32_t width,
+    const std::uint32_t height) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_ResizeRenderer: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_ResizeRenderer: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
+    if (!session->renderer) {
+        set_thread_error("Forge_ResizeRenderer: renderer has not been created.");
+        return FORGE_INVALID_STATE;
+    }
+    std::string renderer_error;
+    if (!session->renderer->resize(width, height, renderer_error)) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_ResizeRenderer: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_ResizeRenderer: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    static_cast<void>(width);
+    static_cast<void>(height);
+    set_thread_error("Forge_ResizeRenderer: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Copies the selected renderer backend name using a bounded UTF-8 buffer.
+extern "C" ForgeResult FORGE_CALL Forge_GetRendererBackend(
+    const ForgeEngineHandle engine,
+    char* buffer_utf8,
+    const std::uint32_t capacity_bytes,
+    std::uint32_t* out_required_bytes) {
+    if (out_required_bytes == nullptr || (buffer_utf8 == nullptr && capacity_bytes != 0)) {
+        set_thread_error("Forge_GetRendererBackend: output arguments are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_required_bytes = 0;
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetRendererBackend: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetRendererBackend: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
+    if (!session->renderer) {
+        set_thread_error("Forge_GetRendererBackend: renderer has not been created.");
+        return FORGE_INVALID_STATE;
+    }
+    if (!session->renderer->is_owner_thread()) {
+        set_thread_error("Forge_GetRendererBackend: call must run on the graphics API owner thread.");
+        return FORGE_INVALID_STATE;
+    }
+    const char* backend = session->renderer->backend_name();
+    if (backend == nullptr) {
+        set_thread_error("Forge_GetRendererBackend: backend did not provide a diagnostic name.");
+        return FORGE_BACKEND_ERROR;
+    }
+    const auto required = static_cast<std::uint32_t>(std::strlen(backend) + 1U);
+    *out_required_bytes = required;
+    if (buffer_utf8 == nullptr || capacity_bytes < required) {
+        if (buffer_utf8 != nullptr && capacity_bytes > 0) buffer_utf8[0] = '\0';
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    std::memcpy(buffer_utf8, backend, required);
+    return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_GetRendererBackend: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_GetRendererBackend: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    set_thread_error("Forge_GetRendererBackend: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Begins an explicit render frame on the Engine thread.
+extern "C" ForgeResult FORGE_CALL Forge_BeginFrame(const ForgeEngineHandle engine) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_BeginFrame: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_BeginFrame: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
+    if (!session->renderer) {
+        set_thread_error("Forge_BeginFrame: renderer has not been created.");
+        return FORGE_INVALID_STATE;
+    }
+    if (session->render_frame_active) {
+        set_thread_error("Forge_BeginFrame: a render frame is already active.");
+        return FORGE_INVALID_STATE;
+    }
+    std::string renderer_error;
+    if (!session->renderer->begin_frame(renderer_error)) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    session->render_frame_active = true;
+    return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_BeginFrame: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_BeginFrame: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    set_thread_error("Forge_BeginFrame: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Renders a bounded native diagnostic overlay for the selected ECS World.
+extern "C" ForgeResult FORGE_CALL Forge_RenderFrame(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_RenderFrame: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_RenderFrame: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+    std::size_t entity_count = 0;
+    {
+        std::lock_guard world_lock(world_session->mutex);
+        if (!world_session->world) {
+            set_thread_error("Forge_RenderFrame: World is no longer available.");
+            return FORGE_INVALID_STATE;
+        }
+        entity_count = world_session->entities.size();
+    }
+
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_RenderFrame: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
+    if (!session->renderer || !session->render_frame_active) {
+        set_thread_error("Forge_RenderFrame: renderer frame has not been started.");
+        return FORGE_INVALID_STATE;
+    }
+
+    std::string renderer_error;
+    const auto draw_line = [&](const std::uint16_t y, const std::string_view line) {
+        return session->renderer->draw_debug_text(1, y, 0x0F, line, renderer_error);
+    };
+    const std::string entity_line = "ECS entities: " + std::to_string(entity_count);
+    if (!draw_line(1, "PROJECT FORGE / NATIVE RENDERER") ||
+        !draw_line(2, session->renderer->backend_name()) ||
+        !draw_line(3, entity_line) ||
+        !draw_line(4, "2D sprite pipeline: next implementation stage")) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_RenderFrame: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_RenderFrame: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    set_thread_error("Forge_RenderFrame: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Ends the active render frame on the Engine thread.
+extern "C" ForgeResult FORGE_CALL Forge_EndFrame(const ForgeEngineHandle engine) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_EndFrame: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_EndFrame: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
+    if (!session->renderer || !session->render_frame_active) {
+        set_thread_error("Forge_EndFrame: no renderer frame is active.");
+        return FORGE_INVALID_STATE;
+    }
+    std::string renderer_error;
+    if (!session->renderer->end_frame(renderer_error)) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    session->render_frame_active = false;
+    return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_EndFrame: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_EndFrame: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    set_thread_error("Forge_EndFrame: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+

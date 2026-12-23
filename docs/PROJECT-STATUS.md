@@ -1,27 +1,29 @@
 # Project Forge — Project Status
 
-**Версия статуса:** 1.0  
-**Последнее обновление:** 22 декабря 2026  
+**Версия статуса:** 2.1  
+**Последнее обновление:** 23 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
-**Текущая фаза:** M2 — Native Core, Platform and EngineHost bootstrap  
-**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M2 Native Core/Platform and initial EngineHost bootstrap are implemented on branch implementation/m2-core-platform. Windows 2022 and Ubuntu 24.04 CI run #710 passed CTest 16/16 on each platform, all schema/semantic validation and the managed .NET 10 ABI smoke test. Local Windows 11 clean-build validation remains an owner-machine gate.
+**Текущая фаза:** M4 — Desktop Editor and Native ECS Runtime Preview  
+**Текущая ветка:** `implementation/m4-editor-shell`  
+**Pull request:** https://github.com/Kefirchik-BAS/Project-Forge/pull/5
 
 ## 1. Краткое состояние
 
-| Область | Статус | Что это означает |
+| Область | Статус | Что уже работает |
 |---|---|---|
-| Product vision and scope | Baseline | Основные продуктовые требования записаны в TDD |
-| Core architecture | M2 foundation | Native Core foundations, transaction journal/recovery and EngineHost startup contracts are implemented and CI-verified; full game subsystems remain future work |
-| Module system | Partial implementation | Static in-process ModuleManager validates semantic-version dependencies, starts topologically and shuts down in reverse order; dynamic registry loading, IPC and child-process supervision remain pending |
-| Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
-| Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
-| Native ABI / IPC | Draft ABI 1.0 + implemented subset | C11 header and C++ layout tests pass on Windows/Linux. Six functions are implemented: version, thread diagnostics and Engine session lifecycle. Shared forge_abi DLL/.so and .NET 10 source-generated P/Invoke lifecycle smoke pass on both platforms; world/scene/entity/component/render/async exports remain declarations only; IPC remains contract-only |
-| Security | Windows/Linux sandbox verified | Windows handle-relative and Linux descriptor-relative root-scoped filesystem adapters reject symlink escapes and hard-link aliases; macOS/BSD enforcement and plugin/process isolation remain pending |
-| Build/dependencies | Dual-platform CI verified | Windows 2022 and Ubuntu 24.04 CI #704 pass native CTest 16/16, schema/semantic validation and managed .NET 10 smoke; Windows manifest/hash checks pass. Owner Windows 11 clean-build check remains pending |
-| UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | Windows + Linux CI | Run #710 passed 16/16 CTest targets on each platform, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests and managed ABI smoke; build manifest and artifact SHA-256 verified on Windows |
-| Code implementation | M2 Core/Platform/EngineHost slice | Core includes Error/Result, UUIDv7, logger, lifecycle, EventBus, JobSystem, allocators, FixedStepScheduler, transactions, FJNL codec, recovery planner/registry/executor. Platform includes Windows/Linux sandbox filesystem and durable file journal. EngineHost performs startup recovery and dependency-aware static module lifecycle. ECS, renderer, physics, audio, input, Editor and gameplay are not implemented |
-| Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
+| Native Core / Platform / EngineHost | Реализованная основа | Core runtime, транзакции и recovery, Windows/Linux sandbox filesystem, durable journal, EngineHost и static ModuleManager |
+| ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
+| Native ABI | Рабочий поднабор 1.2 | Shared DLL/.so; 27 of 35 declared ABI functions implemented, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
+| Desktop Editor | Первый рабочий вертикальный срез | Avalonia app, welcome screen, project create/open/save, recent projects, scene hierarchy, selection, rename/delete, inspector и 2D viewport |
+| Asset workflow | Базовая интеграция | PNG/JPEG import в Assets/Sprites, path validation, sprite component и отображение импортированных изображений |
+| Runtime preview | Рабочий прототип | Run/Pause/Resume/Stop, native ECS World и отдельное окно, отображающее native Transform2D/Sprite2D snapshots |
+| Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
+| Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
+| Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.2 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; native device/swap-chain/frame/resize/teardown and texture lifecycle/recreation smoke passes on Windows D3D11 and Linux OpenGL 4.3; opaque RGBA8 GPU texture create/destroy API, bounded upload and process-unique handle IDs are implemented; sprite shader/batching and pixel output remain pending |
+| Physics / Audio / Input / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
+| Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
+
+**Важное разграничение:** Avalonia 2D остаётся основным и резервным Runtime Preview. На Windows отдельный GPU Diagnostics режим может использовать bgfx через child HWND, если Editor собран с `-EnableNativeRenderer`; он показывает только нативный диагностический overlay (backend и число ECS entities), а не игровые спрайты. Native device/swap-chain creation, frame submission, resize and teardown now pass in CI on Windows 2022 (D3D11) and Ubuntu 24.04 (OpenGL 4.3 under Xvfb/Mesa software rendering). This does not yet verify pixel readback, physical-GPU behavior, performance or the Avalonia-hosted viewport on a user's machine.
 
 ## 2. Завершено в документационной фазе
 
@@ -46,11 +48,11 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: M2 — Native Core, Platform and EngineHost bootstrap.**
+**Текущий workstream:** превратить первый редакторский вертикальный срез в удобную рабочую среду и подготовить следующий крупный runtime-модуль без расширения тестовой инфраструктуры ради самой инфраструктуры.
 
-TDD 1.2 approval (OD-009) and implementation authorization (OD-010) were received on 21 December 2026. The current M2 slice is CI-verified on Windows 2022 and Ubuntu 24.04. Completed: Core runtime foundations, bounded job/allocator systems, transaction manager, FJNL codec, recovery planner and executor; Windows/Linux sandbox filesystem; durable file-backed transaction journal; EngineHost startup recovery and static ModuleManager; initial Native ABI session lifecycle. Both platforms passed CTest 16/16 in CI #704, with schema/semantic validation and managed smoke. The local Windows 11 clean-build check remains an owner-machine gate.
+В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Next engineering priorities:** implement dynamic module registry ingestion and the process/IPC lifecycle. The shared native ABI library and source-generated .NET 10 P/Invoke bootstrap are now implemented and CI-verified. macOS/BSD filesystem hosts, async filesystem facade and file watcher remain pending. The project is not yet a playable engine: ECS, renderer, physics, audio, input, Editor and gameplay systems are still future work.
+**Следующий продуктовый приоритет: перейти от диагностического кадра к настоящему 2D sprite pipeline. Следующий шаг — подключить воспроизводимую shader compilation pipeline и SpriteBatch (камера, alpha blending, z-order), сохранив CPU-side ECS и backend-neutral API. Перед интеграцией Editor отдельно проверить native child-HWND viewport на реальной Windows-сессии. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
@@ -111,9 +113,9 @@ TDD 1.2 approval (OD-009) and implementation authorization (OD-010) were receive
 
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
-| DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 24/24 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
+| DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 35/35 declarations match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
 | DOC-04 | Semantic validator and migration test coverage | P0 | Maintained offline schema/semantic/dependency validator and Windows CI integration are complete (run #165). Migration compatibility, upgrade/recovery and unknown-field-preservation execution tests remain release gates for the data-format milestones. |
-| DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
+| DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 35/35 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
 | M1 | Build and validation infrastructure | CI verified / owner check pending | Windows CI run #165 passed native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixtures, ten validator tests and both build-manifest/artifact integrity checks. A clean local Windows 11 build remains an owner-machine gate; release signing is deferred. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
@@ -638,3 +640,95 @@ TDD 1.2 approval (OD-009) and implementation authorization (OD-010) were receive
 - Added Ubuntu 24.04 to the primary CI workflow and pinned the Linux CPython 3.13 rpds-py wheel hash after verifying the exact wheel digest.
 - Windows 2022 and Ubuntu 24.04 CI run #701 both passed CTest 16/16 and the full schema/semantic/managed smoke pipeline. Windows artifact SHA-256: f10cfcb045498dd10374ae3739ff246b68f11565acbe49dbaa2a575d50b3e729.
 - macOS/BSD adapters, async facade and file watcher remain pending.
+
+### 2026-12-23 — First desktop Editor shell
+
+- Added the first Avalonia desktop application entry point and a working editor window layout with project, inspector, viewport placeholder, output and status panels.
+- Added project creation with a versioned `.forgeproj` manifest, standard project folders and an initial `.forgeScene` scene document.
+- Added project opening and saving through native platform file/folder pickers. Project writes use a sibling temporary file followed by replacement to avoid exposing partially written JSON.
+- Added explicit status/output messages for operations that are not implemented yet; the Run Preview action does not claim to start a runtime that is not connected.
+- Avalonia 12.2.2 is pinned as an integration candidate. Its official source, release provenance and MIT license were checked; NuGet archive hashes, transitive dependency review and package signature inspection remain release gates.
+- Next: connect the viewport to the scene document and implement the first editable scene object, then wire the existing ECS/EngineHost through a minimal runtime session.
+
+### 2026-12-23 — Editable scene hierarchy
+
+- Connected the editor hierarchy panel to the project's `Main.forgeScene` document.
+- Added create, select, rename and delete operations for scene objects; deleting a parent detaches its direct children rather than leaving invalid references.
+- Added scene loading and saving with stable entity IDs, parent references, enabled state and versioned component payloads.
+- Added scene validation for duplicate/empty IDs, missing parents and invalid component collections.
+- New project creation now stages the full directory and publishes it only after the project manifest and starter scene have been written.
+- The next vertical slice is basic transform components and a visible 2D scene representation, followed by connecting the runtime preview to EngineHost.
+
+- The Windows CI workflow now publishes a self-contained x64 editor package as a downloadable build artifact, so the first editor prototype can be tried without installing the .NET runtime separately.
+
+### 2026-12-23 — Basic 2D scene viewport and transforms
+
+- Added the versioned `forge.transform2d` scene component for position, rotation and scale.
+- Added inspector editing with invariant numeric parsing and bounded values; invalid/non-finite values and non-positive or excessive scales are rejected.
+- The viewport now draws scene objects as selectable 2D markers around a centered origin, reflecting position, rotation, scale and selection state.
+- Transform values are stored in the scene component payload and persist through the existing scene save/load path.
+- Next: replace placeholder markers with real sprite/texture rendering and connect viewport input for mouse selection and move/rotate/scale gizmos.
+
+- Added viewport mouse selection and click-empty-space deselection. New objects receive staggered default positions so they do not all overlap at the scene origin.
+- Scene loading now rejects duplicate component type IDs and non-finite/out-of-range transform values before rendering.
+
+- Added viewport drag-to-move for selected scene objects; the inspector updates live and the final position is saved through the existing scene document workflow.
+- Added an Enabled toggle to the object inspector and a distinct visual state for disabled objects in the viewport.
+
+### 2026-12-23 — Sprite import and viewport rendering
+
+- Added project-local sprite import for PNG/JPEG images into `Assets/Sprites`.
+- Imported images are attached to the selected scene object as a versioned `forge.sprite2d` component; when nothing is selected, the editor creates an object for the sprite.
+- The viewport now renders imported images instead of placeholder rectangles and preserves image aspect ratio while applying the object's 2D scale and rotation.
+- Added safe relative asset-path validation, file-size and decoded-dimension limits, missing-image placeholders and a bounded per-window bitmap cache.
+- Next: connect the viewport to the engine resource system and add asset-browser thumbnails/drag-and-drop.
+
+### 2026-12-23 — Native ECS runtime preview bridge
+
+- Implemented native ABI World creation/destruction, bounded fixed-step updates, pause/resume/step and entity create/destroy/UUID lookup.
+- ABI World handles and entity handles are scoped and stale/cross-World entity handles are rejected.
+- The managed interop smoke probe now exercises Engine → World → Entity UUID round-trip → fixed-step update → pause/step/resume → destruction.
+- The editor Run Preview action now starts EngineHost, creates an ECS World, mirrors the scene's stable entity UUIDs, and drives fixed-step updates from an Avalonia timer. Pause/resume and Stop are wired to native lifecycle calls.
+- Runtime preview intentionally reports that rendering and Transform/Sprite component transfer are not connected yet; the editor viewport remains the visible scene view.
+- The editor project copies the native ABI library into build/publish output when available; the source launch script builds only the native ABI target when missing.
+
+### 2026-12-23 — Native scene component transfer
+
+- Added safe-point, non-structural ECS component value replacement so runtime systems can update existing component data without changing archetype signatures.
+- Registered stable native forge.transform2d and forge.sprite2d component types in every runtime World, each with explicit versioned serializers.
+- Native entity creation now includes Transform2D; the ABI can read/write Transform2D and attach/read validated project-relative PNG/JPEG Sprite2D references.
+- Run Preview now transfers scene UUIDs, position, rotation, scale and sprite asset paths into the native ECS World. The renderer is still not connected.
+- Managed/native smoke coverage verifies Transform2D round-trip, Sprite2D path round-trip and path traversal rejection.
+
+### 2026-12-23 — Editor usability refinements
+- Reworked the first-run screen to hide all editor chrome and panels until a project is opened.
+- Added a persistent recent-project list and separate non-destructive removal and confirmed on-disk deletion actions.
+- Added Russian as the default UI language, English as an option, and persistent language selection on the welcome screen and in editor Settings.
+- Integrated the supplied Project Forge icon into the application window and welcome screen.
+- Improved hover, pressed, disabled and selected control contrast; fixed intermittent viewport selection using reverse render-order hit testing and explicit inspector synchronization.
+- Wrapped the inspector in a vertical ScrollViewer and collapsed editor-only grid columns/rows on the welcome screen.
+
+
+### 2026-12-23 — Native ECS runtime preview
+- Added native ABI readback for Transform2D and optional Sprite2D state and retained stable scene UUID-to-entity handles in the managed runtime bridge.
+- Run Preview now opens a separate 2D runtime window and draws the current native ECS World state, including validated project-local PNG/JPEG assets, transforms and placeholders for entities without sprites.
+- Runtime preview textures are bounded and cached for the window lifetime, and the cache is disposed when the preview closes.
+- The preview is currently rendered by Avalonia from native ECS snapshots; the future engine renderer backend remains a separate milestone.
+
+
+### 2026-12-23 — 2D viewport camera controls
+
+- Added mouse-wheel zoom anchored under the cursor, middle-button panning, and a Fit All command.
+- Scene hit testing now accounts for camera zoom and object rotation; dragging converts screen-space movement back into world coordinates.
+- Added Russian/English localization for the Fit All command and zoom feedback.
+
+- Replaced the fixed viewport grid with a camera-aware world grid; origin axes, pan and zoom now remain aligned with scene coordinates.
+- Added editor shortcuts: Ctrl+S, Ctrl+O, Ctrl+N, F (fit scene), Delete (remove selected object) and Escape (clear selection).
+
+
+### 2026-12-23 — Runtime preview controls
+
+- Added a single-step button for the native fixed-step World. It is enabled only while the runtime is paused and refreshes the separate preview immediately.
+- Added F5 (run), Shift+F5 (stop) and F6 (single-step) shortcuts.
+- Fixed Pause/Resume button labels so they remain localized after language changes.
+- Added zoom-around-cursor, middle-button panning, camera-aware grid and Fit All to the separate runtime preview window.
