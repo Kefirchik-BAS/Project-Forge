@@ -52,9 +52,12 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
     }
     g_renderer_active = true;
     bgfx::Init init{};
-    #if defined(_WIN32)
+#if defined(_WIN32)
     // The first Windows compatibility backend is explicitly Direct3D 11 per renderer policy.
     init.type = bgfx::RendererType::Direct3D11;
+#elif defined(__linux__)
+    // The initial Linux surface adapter is X11/GLX; OpenGL also runs on Mesa llvmpipe in headless CI.
+    init.type = bgfx::RendererType::OpenGL;
 #else
     init.type = bgfx::RendererType::Count;
 #endif
