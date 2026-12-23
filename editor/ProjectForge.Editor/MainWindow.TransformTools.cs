@@ -62,7 +62,7 @@ public partial class MainWindow
         {
             Width = 16, Height = 16, IsHitTestVisible = false,
             CornerRadius = new CornerRadius(rotation ? 8 : 2),
-            Background = new SolidColorBrush(Color.Parse(rotation ? "#FFD18A" : "#70DBEA")),
+            Background = new SolidColorBrush(Color.Parse(rotation ? "#FFAB74" : "#70DBEA")),
             BorderBrush = Brushes.Black, BorderThickness = new Thickness(2)
         };
         Canvas.SetLeft(handle, point.X - 8);

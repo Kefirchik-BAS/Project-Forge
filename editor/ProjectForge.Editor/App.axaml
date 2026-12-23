@@ -1,8 +1,92 @@
-<Application
+<Application RequestedThemeVariant="Dark"
     x:Class="ProjectForge.Editor.App"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Application.Resources>
+    <SolidColorBrush x:Key="ForgeAccent" Color="#FF925B"/>
+    <SolidColorBrush x:Key="ForgeCard" Color="#3A3E4B"/>
+    <SolidColorBrush x:Key="ForgeLine" Color="#474B59"/>
+    <SolidColorBrush x:Key="ForgePaper" Color="#303440"/>
+    <LinearGradientBrush x:Key="ForgeRail" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#1C2233" Offset="0"/>
+      <GradientStop Color="#182333" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="ForgeTop" StartPoint="0%,50%" EndPoint="100%,50%">
+      <GradientStop Color="#1B2231" Offset="0"/>
+      <GradientStop Color="#192331" Offset="0.58"/>
+      <GradientStop Color="#35252A" Offset="0.84"/>
+      <GradientStop Color="#1C2330" Offset="1"/>
+    </LinearGradientBrush>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <Style Selector="Window">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="#F2F3F7"/>
+      <Setter Property="Background" Value="{StaticResource ForgePaper}"/>
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="Padding" Value="11,6"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="Background" Value="#414653"/>
+      <Setter Property="Foreground" Value="#F6F6F8"/>
+      <Setter Property="BorderBrush" Value="#535764"/>
+    </Style>
+    <Style Selector="Button.nav">
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Padding" Value="10,9"/>
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="Foreground" Value="#221A1A"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#545969"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderBrush" Value="#FFAA79"/>
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#FFB184"/>
+      <Setter Property="Foreground" Value="#261A17"/>
+    </Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#88492D"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="#252A36"/>
+      <Setter Property="Foreground" Value="#F7F7FA"/>
+      <Setter Property="BorderBrush" Value="#505563"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="SelectionBrush" Value="#925034"/>
+      <Setter Property="SelectionForegroundBrush" Value="White"/>
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="MinHeight" Value="31"/>
+      <Setter Property="Padding" Value="9,5"/>
+      <Setter Property="CornerRadius" Value="5"/>
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#454C5D"/>
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#31394D"/>
+      <Setter Property="Foreground" Value="#FFA574"/>
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="BorderThickness" Value="3,0,0,0"/>
+    </Style>
+    <Style Selector="Border.card">
+      <Setter Property="CornerRadius" Value="7"/>
+      <Setter Property="Background" Value="{StaticResource ForgeCard}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeLine}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="16"/>
+    </Style>
   </Application.Styles>
 </Application>

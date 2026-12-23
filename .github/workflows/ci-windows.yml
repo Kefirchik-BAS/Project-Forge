@@ -69,10 +69,19 @@ jobs:
         run: |
           dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:FORGE_CAPTURE_WINDOWS = '1'
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
           if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Превышено время проверки окна' }
           Get-Content "$env:RUNNER_TEMP/window.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка проверки сцены $($p.ExitCode)" }
+
+      - name: Снимки стартового экрана и редактора Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-interface-${{ github.run_number }}
+          path: out/editor-views/*.png
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Упаковка редактора и проверка запуска главного окна Windows
         shell: pwsh
