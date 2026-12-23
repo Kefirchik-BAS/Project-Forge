@@ -1,0 +1,47 @@
+# bgfx dependency review
+
+**Review date:** 2026-12-23  
+**Decision:** Approved for an opt-in source integration prototype; not yet approved as a shipped runtime dependency.
+
+## Pinned upstream source
+
+| Project | Immutable revision | License |
+|---|---|---|
+| bgfx.cmake | `bde764cb5c705241fb9cb1bab22cc9e7327e61cb` (release `v1.178.9699-627`) | CC0-1.0 |
+| bgfx | `991098b5e9bd56d09c09c8d97ed144b098557d86` | BSD-2-Clause |
+| bx | `48c6256c69b6e365357ff5d7c05dbafe91ad7b9a` | BSD-2-Clause |
+| bimg | `8ac8ecf85671fb4923bf8e4ca53c1af38563298a` | BSD-2-Clause |
+
+The three transitive source revisions are pinned by the reviewed `bgfx.cmake` CMakeLists.txt itself. They are full commit IDs, not floating branches or tags.
+
+## Scope controls
+
+The opt-in integration disables:
+- bgfx tools, examples, tests and install targets;
+- bgfx video decoding and WebGPU;
+- bimg image decoding and image-format parsers;
+- WIC and stb_image integrations.
+
+Image decoding remains owned by Project Forge's asset pipeline. The renderer should receive validated, decoded pixel buffers rather than parse arbitrary user image files.
+
+## Build behavior
+
+- Normal builds remain unchanged and do not fetch bgfx.
+- Renderer dependency configuration is activated only with `-DFORGE_ENABLE_BGFX_RENDERER=ON`.
+- FetchContent uses the immutable `bgfx.cmake` commit above; its nested dependencies use the immutable commits listed above.
+- No prebuilt third-party binaries are downloaded or copied into editor release packages by this change.
+
+## Security and release status
+
+This is a source provenance and configuration review, not a malware scan or a complete audit of every transitive file. The upstream source repositories and license files were inspected at the pinned revisions. No archive or executable was downloaded or executed during this review.
+
+Before enabling this dependency in release builds:
+1. perform a clean Windows and Linux source build with the opt-in flag;
+2. inspect the resolved source tree and all bundled third-party notices;
+3. run dependency/license inventory and static analysis on the exact fetched source;
+4. verify the final editor/runtime package contains only required renderer binaries and license notices;
+5. add a small backend initialization/shutdown smoke application before wiring rendering into Engine Host.
+
+## Architecture boundary
+
+bgfx remains a private backend implementation. Project Forge public renderer APIs must expose opaque typed resource handles and must not expose bgfx handles, headers or types to gameplay/editor-facing APIs.

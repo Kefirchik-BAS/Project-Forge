@@ -35,6 +35,11 @@ add_subdirectory(engine/native/platform/host)
 add_subdirectory(engine/native/engine_host)
 add_subdirectory(engine/native/abi)
 
+option(FORGE_ENABLE_BGFX_RENDERER "Fetch and build the pinned bgfx renderer dependency" OFF)
+if(FORGE_ENABLE_BGFX_RENDERER)
+    include(cmake/ForgeBgfx.cmake)
+endif()
+
 option(FORGE_BUILD_BENCHMARKS "Build standalone Project Forge performance benchmarks" OFF)
 if(FORGE_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks/native/ecs)

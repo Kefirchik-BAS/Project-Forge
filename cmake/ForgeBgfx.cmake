@@ -1,0 +1,30 @@
+# Project Forge's pinned, opt-in bgfx dependency.
+#
+# The default editor/runtime build does not download or compile third-party code.
+# Enable explicitly with -DFORGE_ENABLE_BGFX_RENDERER=ON when preparing renderer work.
+
+include(FetchContent)
+
+# Disable optional tools, examples, tests, video and image decoders/parsers.
+# Project Forge owns asset decoding/import and only uploads validated pixel data.
+set(BGFX_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(BGFX_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(BGFX_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(BGFX_INSTALL OFF CACHE BOOL "" FORCE)
+set(BGFX_CUSTOM_TARGETS OFF CACHE BOOL "" FORCE)
+set(BGFX_CONFIG_VIDEO OFF CACHE BOOL "" FORCE)
+set(BGFX_CONFIG_RENDERER_WEBGPU OFF CACHE BOOL "" FORCE)
+set(BGFX_LIBRARY_TYPE STATIC CACHE STRING "" FORCE)
+set(BIMG_CONFIG_DECODE_ENABLE OFF CACHE BOOL "" FORCE)
+set(BIMG_CONFIG_PARSE_ENABLE OFF CACHE BOOL "" FORCE)
+set(BIMG_CONFIG_USE_WIC OFF CACHE BOOL "" FORCE)
+set(BIMG_CONFIG_USE_STB_IMAGE OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    forge_bgfx
+    GIT_REPOSITORY https://github.com/bkaradzic/bgfx.cmake.git
+    GIT_TAG bde764cb5c705241fb9cb1bab22cc9e7327e61cb
+    GIT_SHALLOW FALSE
+)
+
+FetchContent_MakeAvailable(forge_bgfx)
