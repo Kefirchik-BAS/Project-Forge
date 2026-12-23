@@ -1,0 +1,50 @@
+name: Renderer Dependency Build
+
+on:
+  push:
+    branches:
+      - "implementation/**"
+    paths:
+      - "CMakeLists.txt"
+      - "cmake/ForgeBgfx.cmake"
+      - ".github/workflows/renderer-dependency.yml"
+  pull_request:
+    paths:
+      - "CMakeLists.txt"
+      - "cmake/ForgeBgfx.cmake"
+      - ".github/workflows/renderer-dependency.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renderer-dependency-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-bgfx-windows:
+    name: bgfx source build / Windows 2022
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Configure pinned renderer source
+        run: cmake -S . -B out/renderer -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_ENABLE_BGFX_RENDERER=ON
+      - name: Build bgfx library
+        run: cmake --build out/renderer --config Release --target bgfx --parallel 2
+
+  build-bgfx-linux:
+    name: bgfx source build / Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install native graphics build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
+      - name: Configure pinned renderer source
+        run: cmake -S . -B out/renderer -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_ENABLE_BGFX_RENDERER=ON
+      - name: Build bgfx library
+        run: cmake --build out/renderer --config Release --target bgfx --parallel 2
