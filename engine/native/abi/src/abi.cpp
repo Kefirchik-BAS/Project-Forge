@@ -380,12 +380,10 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
     }
 
 #if defined(FORGE_RENDERER_HAS_BGFX)
-    {
-        std::lock_guard renderer_lock(session->renderer_mutex);
-        if (session->renderer && !session->renderer->is_owner_thread()) {
-            set_thread_error("Forge_Shutdown: renderer must be shut down from its graphics API owner thread.");
-            return FORGE_INVALID_STATE;
-        }
+    std::unique_lock renderer_lock(session->renderer_mutex);
+    if (session->renderer && !session->renderer->is_owner_thread()) {
+        set_thread_error("Forge_Shutdown: renderer must be shut down from its graphics API owner thread.");
+        return FORGE_INVALID_STATE;
     }
 #endif
 
@@ -401,20 +399,18 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
 
     forge::core::Result<void> stopped = forge::core::Result<void>::success();
 #if defined(FORGE_RENDERER_HAS_BGFX)
-    {
-        std::lock_guard renderer_lock(session->renderer_mutex);
-        if (session->renderer && session->render_frame_active) {
-            std::string renderer_error;
-            if (!session->renderer->end_frame(renderer_error)) {
-                stopped = forge::core::Result<void>::failure(forge::core::Error{
-                    forge::core::ErrorCode::InternalError,
-                    "abi.shutdown.renderer",
-                    renderer_error});
-            }
-            session->render_frame_active = false;
+    if (session->renderer && session->render_frame_active) {
+        std::string renderer_error;
+        if (!session->renderer->end_frame(renderer_error)) {
+            stopped = forge::core::Result<void>::failure(forge::core::Error{
+                forge::core::ErrorCode::InternalError,
+                "abi.shutdown.renderer",
+                renderer_error});
         }
-        session->renderer.reset();
+        session->render_frame_active = false;
     }
+    session->renderer.reset();
+    renderer_lock.unlock();
 #endif
     try {
         std::vector<std::shared_ptr<WorldSession>> worlds;

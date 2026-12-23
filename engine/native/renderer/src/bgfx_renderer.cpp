@@ -194,7 +194,7 @@ bool BgfxRenderer::draw_debug_text(
         error_message = "Debug text can only be queued while a renderer frame is active.";
         return false;
     }
-    if (x >= 256 || y >= 256 || text.size() > 512 || text.find('\\0') != std::string_view::npos) {
+    if (x >= 256 || y >= 256 || text.size() > 512 || text.find('\0') != std::string_view::npos) {
         error_message = "Debug text coordinates or line length are outside supported bounds.";
         return false;
     }
