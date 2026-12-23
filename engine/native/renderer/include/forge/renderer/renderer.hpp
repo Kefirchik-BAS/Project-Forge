@@ -37,6 +37,15 @@ public:
         std::uint16_t x, std::uint16_t y, std::uint8_t attribute,
         std::string_view text, std::string& error_message) = 0;
 
+    /// Uploads tightly packed RGBA8 pixels and returns a backend-neutral resource identifier.
+    [[nodiscard]] virtual bool create_texture_rgba8(
+        std::uint32_t width, std::uint32_t height, const std::uint8_t* pixels,
+        std::uint64_t pixel_bytes, std::uint64_t& out_texture, std::string& error_message) = 0;
+
+    /// Releases a texture created by this Renderer instance.
+    [[nodiscard]] virtual bool destroy_texture(
+        std::uint64_t texture, std::string& error_message) = 0;
+
     /// Returns whether the current caller owns the graphics API thread.
     [[nodiscard]] virtual bool is_owner_thread() const noexcept = 0;
 

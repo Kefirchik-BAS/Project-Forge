@@ -84,6 +84,7 @@ int main() {
     ForgeEngineHandle engine = 0;
     ForgeWorldHandle world = 0;
     bool renderer_created = false;
+    ForgeTextureHandle texture = 0;
 
 #if defined(_WIN32)
     HWND native_window = nullptr;
@@ -190,6 +191,23 @@ int main() {
             throw std::runtime_error("Backend name read failed.");
         }
 
+        const std::uint8_t rgba_pixels[16] = {
+            255, 0, 0, 255, 0, 255, 0, 255,
+            0, 0, 255, 255, 255, 255, 255, 255
+        };
+        const ForgeTexture2DDesc texture_desc{
+            static_cast<std::uint32_t>(sizeof(ForgeTexture2DDesc)),
+            2,
+            2,
+            FORGE_TEXTURE_FORMAT_RGBA8,
+            0
+        };
+        if (!expect_ok(
+                Forge_CreateTexture2D(engine, &texture_desc, rgba_pixels, sizeof(rgba_pixels), &texture),
+                "Forge_CreateTexture2D") || texture == 0) {
+            throw std::runtime_error("RGBA8 GPU texture upload failed.");
+        }
+
         const auto render_one_frame = [&]() {
             return expect_ok(Forge_BeginFrame(engine), "Forge_BeginFrame") &&
                 expect_ok(Forge_RenderFrame(engine, world), "Forge_RenderFrame") &&
@@ -205,6 +223,11 @@ int main() {
         if (!render_one_frame()) {
             throw std::runtime_error("Post-resize native diagnostic frame failed.");
         }
+
+        if (!expect_ok(Forge_DestroyTexture2D(engine, texture), "Forge_DestroyTexture2D")) {
+            throw std::runtime_error("GPU texture release failed.");
+        }
+        texture = 0;
 
         if (!expect_ok(Forge_DestroyRenderer(engine), "Forge_DestroyRenderer")) {
             throw std::runtime_error("Native graphics device teardown failed.");
@@ -227,6 +250,9 @@ int main() {
         std::cerr << "Forge renderer smoke aborted: " << exception.what() << '\n';
     }
 
+    if (texture != 0 && engine != 0) {
+        static_cast<void>(Forge_DestroyTexture2D(engine, texture));
+    }
     if (renderer_created && engine != 0) {
         static_cast<void>(Forge_DestroyRenderer(engine));
     }

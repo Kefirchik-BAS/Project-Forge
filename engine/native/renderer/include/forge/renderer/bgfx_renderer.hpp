@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <unordered_map>
 
 namespace forge::renderer {
 
@@ -38,6 +39,15 @@ public:
         std::uint16_t x, std::uint16_t y, std::uint8_t attribute,
         std::string_view text, std::string& error_message) override;
 
+    /// Uploads a bounded RGBA8 image into an opaque bgfx texture resource.
+    [[nodiscard]] bool create_texture_rgba8(
+        std::uint32_t width, std::uint32_t height, const std::uint8_t* pixels,
+        std::uint64_t pixel_bytes, std::uint64_t& out_texture, std::string& error_message) override;
+
+    /// Destroys one texture owned by this renderer after validating its opaque identifier.
+    [[nodiscard]] bool destroy_texture(
+        std::uint64_t texture, std::string& error_message) override;
+
     /// Returns whether the current caller owns the graphics API thread.
     [[nodiscard]] bool is_owner_thread() const noexcept override;
 
@@ -55,6 +65,8 @@ private:
     std::thread::id owner_thread_;
     bool frame_active_{false};
     bool initialized_{false};
+    std::uint64_t next_texture_id_{1};
+    std::unordered_map<std::uint64_t, std::uint16_t> textures_;
 };
 
 } // namespace forge::renderer

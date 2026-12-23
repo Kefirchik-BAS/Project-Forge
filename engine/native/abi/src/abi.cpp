@@ -1051,6 +1051,115 @@ extern "C" ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
 }
 
 
+
+/// Uploads a validated RGBA8 pixel buffer and returns an opaque Engine-scoped texture handle.
+extern "C" ForgeResult FORGE_CALL Forge_CreateTexture2D(
+    const ForgeEngineHandle engine,
+    const ForgeTexture2DDesc* desc,
+    const std::uint8_t* pixels,
+    const std::uint64_t pixel_bytes,
+    ForgeTextureHandle* out_texture) {
+    if (out_texture == nullptr) {
+        set_thread_error("Forge_CreateTexture2D: out_texture is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_texture = 0;
+    if (desc == nullptr || desc->struct_size < static_cast<std::uint32_t>(sizeof(ForgeTexture2DDesc)) ||
+        desc->format != FORGE_TEXTURE_FORMAT_RGBA8 || desc->flags != 0 ||
+        desc->width == 0 || desc->height == 0 || pixels == nullptr) {
+        set_thread_error("Forge_CreateTexture2D: descriptor, format, flags, dimensions or pixels are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    const std::uint64_t expected_bytes =
+        static_cast<std::uint64_t>(desc->width) * static_cast<std::uint64_t>(desc->height) * 4ULL;
+    if (pixel_bytes != expected_bytes || pixel_bytes > 256ULL * 1024ULL * 1024ULL) {
+        set_thread_error("Forge_CreateTexture2D: RGBA8 pixel buffer size is invalid or exceeds 256 MiB.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateTexture2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+        std::lock_guard renderer_lock(session->renderer_mutex);
+        if (session->state.load() != FORGE_ENGINE_STATE_READY || !session->renderer) {
+            set_thread_error("Forge_CreateTexture2D: renderer is not available.");
+            return FORGE_INVALID_STATE;
+        }
+        if (session->render_frame_active) {
+            set_thread_error("Forge_CreateTexture2D: finish the active frame before uploading a texture.");
+            return FORGE_INVALID_STATE;
+        }
+        std::string renderer_error;
+        std::uint64_t texture = 0;
+        if (!session->renderer->create_texture_rgba8(
+                desc->width, desc->height, pixels, pixel_bytes, texture, renderer_error)) {
+            set_thread_error(renderer_error);
+            return FORGE_BACKEND_ERROR;
+        }
+        *out_texture = texture;
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_CreateTexture2D: insufficient memory while uploading the texture.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_CreateTexture2D: unexpected exception while uploading the texture.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    static_cast<void>(pixel_bytes);
+    set_thread_error("Forge_CreateTexture2D: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Releases one Engine-scoped texture handle without exposing backend resource identifiers.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyTexture2D(
+    const ForgeEngineHandle engine,
+    const ForgeTextureHandle texture) {
+    if (texture == 0) {
+        set_thread_error("Forge_DestroyTexture2D: texture handle is zero.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_DestroyTexture2D: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+        std::lock_guard renderer_lock(session->renderer_mutex);
+        if (session->state.load() != FORGE_ENGINE_STATE_READY || !session->renderer) {
+            set_thread_error("Forge_DestroyTexture2D: renderer is not available.");
+            return FORGE_INVALID_STATE;
+        }
+        if (session->render_frame_active) {
+            set_thread_error("Forge_DestroyTexture2D: finish the active frame before releasing a texture.");
+            return FORGE_INVALID_STATE;
+        }
+        std::string renderer_error;
+        if (!session->renderer->destroy_texture(texture, renderer_error)) {
+            set_thread_error(renderer_error);
+            return FORGE_NOT_FOUND;
+        }
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_DestroyTexture2D: insufficient memory while releasing the texture.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_DestroyTexture2D: unexpected exception while releasing the texture.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    static_cast<void>(texture);
+    set_thread_error("Forge_DestroyTexture2D: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
 /// Creates the optional native renderer for a caller-owned platform window.
 extern "C" ForgeResult FORGE_CALL Forge_CreateRenderer(
     const ForgeEngineHandle engine,

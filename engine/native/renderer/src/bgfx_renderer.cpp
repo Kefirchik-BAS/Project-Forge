@@ -96,6 +96,13 @@ BgfxRenderer::~BgfxRenderer() {
         return;
     }
 
+    // Release all renderer-owned GPU textures before shutting down the process-wide device.
+    for (const auto& [identifier, native_index] : textures_) {
+        static_cast<void>(identifier);
+        bgfx::destroy(bgfx::TextureHandle{native_index});
+    }
+    textures_.clear();
+
     // Shutdown is performed before releasing the process-wide device slot.
     if (frame_active_) {
         bgfx::frame();
@@ -205,6 +212,94 @@ bool BgfxRenderer::draw_debug_text(
     bgfx::dbgTextPrintf(
         x, y, attribute, "%.*s",
         static_cast<int>(text.size()), text.data());
+    error_message.clear();
+    return true;
+}
+
+
+bool BgfxRenderer::create_texture_rgba8(
+    const std::uint32_t width,
+    const std::uint32_t height,
+    const std::uint8_t* pixels,
+    const std::uint64_t pixel_bytes,
+    std::uint64_t& out_texture,
+    std::string& error_message) {
+    out_texture = 0;
+    if (!check_owner_thread(error_message)) {
+        return false;
+    }
+    if (frame_active_) {
+        error_message = "Texture uploads are only allowed between renderer frames.";
+        return false;
+    }
+    if (pixels == nullptr || !is_valid_extent(width, height)) {
+        error_message = "Texture pixels or dimensions are invalid.";
+        return false;
+    }
+
+    constexpr std::uint64_t bytes_per_pixel = 4;
+    constexpr std::uint64_t maximum_texture_bytes = 256ULL * 1024ULL * 1024ULL;
+    const std::uint64_t expected_bytes =
+        static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * bytes_per_pixel;
+    if (expected_bytes != pixel_bytes || expected_bytes > maximum_texture_bytes ||
+        expected_bytes > std::numeric_limits<std::uint32_t>::max()) {
+        error_message = "RGBA8 texture byte count is invalid or exceeds the 256 MiB upload limit.";
+        return false;
+    }
+    if (next_texture_id_ == 0 || next_texture_id_ == std::numeric_limits<std::uint64_t>::max()) {
+        error_message = "Renderer texture identifier space is exhausted.";
+        return false;
+    }
+
+    const bgfx::Memory* memory = bgfx::copy(
+        pixels, static_cast<std::uint32_t>(expected_bytes));
+    if (memory == nullptr) {
+        error_message = "bgfx could not allocate memory for the texture upload.";
+        return false;
+    }
+    const bgfx::TextureHandle native_texture = bgfx::createTexture2D(
+        static_cast<std::uint16_t>(width),
+        static_cast<std::uint16_t>(height),
+        false,
+        1,
+        bgfx::TextureFormat::RGBA8,
+        BGFX_TEXTURE_NONE,
+        memory);
+    if (!bgfx::isValid(native_texture)) {
+        error_message = "bgfx rejected the RGBA8 texture resource.";
+        return false;
+    }
+
+    const std::uint64_t identifier = next_texture_id_++;
+    try {
+        textures_.emplace(identifier, native_texture.idx);
+    } catch (...) {
+        bgfx::destroy(native_texture);
+        throw;
+    }
+    out_texture = identifier;
+    error_message.clear();
+    return true;
+}
+
+bool BgfxRenderer::destroy_texture(
+    const std::uint64_t texture,
+    std::string& error_message) {
+    if (!check_owner_thread(error_message)) {
+        return false;
+    }
+    if (frame_active_) {
+        error_message = "Textures can only be released between renderer frames.";
+        return false;
+    }
+    const auto found = textures_.find(texture);
+    if (texture == 0 || found == textures_.end()) {
+        error_message = "Texture handle is invalid or has already been released.";
+        return false;
+    }
+    const bgfx::TextureHandle native_texture{found->second};
+    bgfx::destroy(native_texture);
+    textures_.erase(found);
     error_message.clear();
     return true;
 }

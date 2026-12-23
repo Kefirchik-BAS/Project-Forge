@@ -28,6 +28,7 @@ typedef uint64_t ForgeEntityHandle;
 typedef uint64_t ForgeOperationId;
 typedef uint64_t ForgeComponentTypeId;
 typedef uint64_t ForgeBufferToken;
+typedef uint64_t ForgeTextureHandle;
 
 #define FORGE_OK                       ((ForgeResult)0)
 #define FORGE_INVALID_ARGUMENT         ((ForgeResult)1)
@@ -117,6 +118,18 @@ typedef struct ForgeRenderSurface
     uint32_t height;
     uint32_t clear_color_rgba;
 } ForgeRenderSurface;
+
+/// @brief Versioned descriptor for a tightly packed RGBA8 texture upload.
+typedef struct ForgeTexture2DDesc
+{
+    uint32_t struct_size;
+    uint32_t width;
+    uint32_t height;
+    uint32_t format;
+    uint32_t flags;
+} ForgeTexture2DDesc;
+
+#define FORGE_TEXTURE_FORMAT_RGBA8 ((uint32_t)1)
 
 /// @brief Fixed-width transform data stored by the native ECS runtime.
 typedef struct ForgeTransform2D
