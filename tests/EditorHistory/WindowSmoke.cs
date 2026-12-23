@@ -22,6 +22,32 @@ public partial class MainWindow
             OnAddObjectClick(this, new RoutedEventArgs());
             var original = _selectedEntityId;
             if (!HasChanges || original is null || !UndoMenu.IsEnabled) throw new Exception("Add");
+            var objectA = _currentScene.Entities.Last();
+            var start = ForgeSceneTransform2D.Read(objectA);
+            _cameraZoom = 2;
+            var center = ScreenCenter(start);
+            BeginTransform(objectA, center, DragTool.Move);
+            PreviewTransform(center + new Vector(20, 10), false);
+            PreviewTransform(center + new Vector(40, 20), false);
+            FinishTransform(false);
+            if (ForgeSceneTransform2D.Read(_currentScene.Entities.Last()).PositionX != start.PositionX + 20)
+                throw new Exception("Zoomed movement");
+            MoveHistory(false);
+            if (ForgeSceneTransform2D.Read(_currentScene.Entities.Last()) != start) throw new Exception("Drag grouping");
+            var (turn, scale) = Handles(objectA);
+            if (PickTool(objectA, turn) != DragTool.Rotate || PickTool(objectA, scale) != DragTool.Scale)
+                throw new Exception("Handle selection");
+            BeginTransform(objectA, turn, DragTool.Rotate);
+            PreviewTransform(center + new Vector(40, 0), true);
+            if (ForgeSceneTransform2D.Read(_currentScene.Entities.Last()).RotationDegrees != 90)
+                throw new Exception("Rotation");
+            FinishTransform(true);
+            if (!RedoMenu.IsEnabled) throw new Exception("Cancelled gesture cleared redo");
+            BeginTransform(objectA, scale, DragTool.Scale);
+            PreviewTransform(new Point(2 * scale.X - center.X, 2 * scale.Y - center.Y), true);
+            if (ForgeSceneTransform2D.Read(_currentScene.Entities.Last()).ScaleX != 2)
+                throw new Exception("Scale");
+            FinishTransform(true);
             DuplicateSelection();
             if (_currentScene.Entities.Length != initial + 2 || _selectedEntityId == original ||
                 !_currentScene.Entities.Last().Name.EndsWith(" (копия)", StringComparison.Ordinal))

@@ -152,7 +152,7 @@ public partial class MainWindow : Window
     /// </summary>
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
     {
-        if (!_switching && !_confirming) await SaveCurrentAsync();
+        if (!_switching && !_confirming && !_dragEntityId.HasValue) await SaveCurrentAsync();
     }
 
     /// <summary>
@@ -757,40 +757,13 @@ public partial class MainWindow : Window
         SetTransformInspectorEnabled(false);
     }
 
-    /// <summary>
-    /// Selects and begins dragging the scene object represented by a clicked viewport marker.
-    /// </summary>
-    private void OnSceneMarkerPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (sender is not Border marker ||
-            marker.Tag is not Guid entityId ||
-            _currentScene is null ||
-            !e.GetCurrentPoint(SceneCanvas).Properties.IsLeftButtonPressed)
-        {
-            return;
-        }
-
-        var entity = _currentScene.Entities.FirstOrDefault(candidate => candidate.Id == entityId);
-        if (entity is null)
-        {
-            return;
-        }
-
-        SceneHierarchyList.SelectedItem = entity;
-        _dragRecorded = false;
-        _dragEntityId = entityId;
-        _dragStartPointer = e.GetPosition(SceneCanvas);
-        _dragStartTransform = ForgeSceneTransform2D.Read(entity);
-        e.Pointer.Capture(SceneCanvas);
-        e.Handled = true;
-    }
 
     /// <summary>
     /// Clears the current object selection when the user clicks empty viewport space.
     /// </summary>
     private void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_currentScene is null) return;
+        if (_currentScene is null || _dragEntityId.HasValue || _isPanning) return;
         var properties = e.GetCurrentPoint(SceneCanvas).Properties;
         if (properties.IsMiddleButtonPressed)
         {
@@ -803,7 +776,11 @@ public partial class MainWindow : Window
         }
         if (!properties.IsLeftButtonPressed) return;
         var point = e.GetPosition(SceneCanvas);
-        var entity = _currentScene.Entities.Reverse().FirstOrDefault(item => IsPointInsideEntityMarker(item, point));
+        var selected = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
+        var tool = selected is null ? DragTool.Move : PickTool(selected, point);
+        var entity = tool == DragTool.Move
+            ? _currentScene.Entities.Reverse().FirstOrDefault(item => IsPointInsideEntityMarker(item, point))
+            : selected;
         if (entity is null)
         {
             SceneHierarchyList.SelectedItem = null;
@@ -813,10 +790,8 @@ public partial class MainWindow : Window
         SceneHierarchyList.SelectedItem = entity;
         _selectedEntityId = entity.Id;
         UpdateSelectedEntityInspector(entity);
-        _dragRecorded = false;
-        _dragEntityId = entity.Id;
-        _dragStartPointer = point;
-        _dragStartTransform = ForgeSceneTransform2D.Read(entity);
+        BeginTransform(entity, point, tool);
+        _captured = e.Pointer;
         e.Pointer.Capture(SceneCanvas);
         e.Handled = true;
     }
@@ -825,15 +800,11 @@ public partial class MainWindow : Window
     private bool IsPointInsideEntityMarker(ForgeSceneEntity entity, Point point)
     {
         var transform = ForgeSceneTransform2D.Read(entity);
-        var path = ForgeSceneSprite2D.ReadAssetPath(entity);
-        var bitmap = path is null ? null : GetSpriteBitmap(path);
-        var ratio = bitmap is null ? 64.0 / 36.0 : bitmap.PixelSize.Width / (double)bitmap.PixelSize.Height;
-        var width = Math.Clamp((bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio))) * transform.ScaleX, 16, 320);
-        var height = Math.Clamp((bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio))) * transform.ScaleY, 16, 320);
-        width *= _cameraZoom;
-        height *= _cameraZoom;
-        var centerX = SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom;
-        var centerY = SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom;
+        var size = MarkerSize(entity, transform);
+        var width = size.Width;
+        var height = size.Height;
+        var centerX = ScreenCenter(transform).X;
+        var centerY = ScreenCenter(transform).Y;
         var radians = -transform.RotationDegrees * Math.PI / 180.0;
         var dx = point.X - centerX;
         var dy = point.Y - centerY;
@@ -860,32 +831,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var pointer = e.GetPosition(SceneCanvas);
-        var delta = pointer - _dragStartPointer;
-        var transform = _dragStartTransform with
-        {
-            PositionX = Math.Clamp(_dragStartTransform.PositionX + delta.X / _cameraZoom, -10000, 10000),
-            PositionY = Math.Clamp(_dragStartTransform.PositionY + delta.Y / _cameraZoom, -10000, 10000)
-        };
-        var draggedId = _dragEntityId.Value;
-        if (!_dragRecorded)
-        {
-            if (transform == _dragStartTransform) return;
-            RememberScene();
-            _dragRecorded = true;
-        }
-        _currentScene = _currentScene with
-        {
-            Entities = _currentScene.Entities
-                .Select(entity => entity.Id == draggedId
-                    ? ForgeSceneTransform2D.Write(entity, transform)
-                    : entity)
-                .ToArray()
-        };
+        PreviewTransform(e.GetPosition(SceneCanvas), e.KeyModifiers.HasFlag(KeyModifiers.Shift));
 
-        UpdateTransformInspector(transform);
-        RenderScene();
-        SetStatus("Object moved. Save the project to persist the change.");
         e.Handled = true;
     }
 
@@ -906,9 +853,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _dragEntityId = null;
-        e.Pointer.Capture(null);
-        SetStatus("Object position updated. Save the project to persist the change.");
+        FinishTransform(false);
         e.Handled = true;
     }
 
@@ -925,6 +870,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
+        if (_dragEntityId.HasValue) return;
         if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0) return;
         var pointer = e.GetPosition(SceneCanvas);
         var center = new Point(SceneCanvas.Bounds.Width / 2, SceneCanvas.Bounds.Height / 2);
@@ -1294,15 +1240,9 @@ public partial class MainWindow : Window
         foreach (var entity in entities)
         {
             var transform = ForgeSceneTransform2D.Read(entity);
-            var spritePath = ForgeSceneSprite2D.ReadAssetPath(entity);
-            var spriteBitmap = spritePath is null ? null : GetSpriteBitmap(spritePath);
-            var aspectRatio = spriteBitmap is null
-                ? 64.0 / 36.0
-                : spriteBitmap.PixelSize.Width / (double)spriteBitmap.PixelSize.Height;
-            var baseWidth = spriteBitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, aspectRatio));
-            var baseHeight = spriteBitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / aspectRatio));
-            var markerWidth = Math.Clamp(baseWidth * transform.ScaleX * _cameraZoom, 8, 640);
-            var markerHeight = Math.Clamp(baseHeight * transform.ScaleY * _cameraZoom, 8, 640);
+            var size = MarkerSize(entity, transform);
+            var markerWidth = size.Width;
+            var markerHeight = size.Height;
             var selected = entity.Id == _selectedEntityId;
             var marker = new Border
             {
@@ -1323,6 +1263,8 @@ public partial class MainWindow : Window
             Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - markerHeight / 2);
             SceneCanvas.Children.Add(marker);
         }
+        var active = entities.FirstOrDefault(item => item.Id == _selectedEntityId);
+        if (active is not null) DrawHandles(active);
     }
 
     /// <summary>
@@ -1375,6 +1317,12 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_dragEntityId.HasValue)
+        {
+            if (e.Key == Key.Escape) FinishTransform(true);
+            e.Handled = true;
+            return;
+        }
         var control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         if (control && e.Key == Key.S)
         {

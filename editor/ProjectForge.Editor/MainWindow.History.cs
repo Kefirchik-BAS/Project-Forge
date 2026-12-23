@@ -7,7 +7,6 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     private readonly EditHistory<(ForgeSceneManifest Scene, Guid? Selection)> _history = new();
-    private bool _dragRecorded;
 
     /// <summary>Stores the scene and selection before a single logical edit.</summary>
     private void RememberScene()
@@ -28,7 +27,7 @@ public partial class MainWindow
     private void ResetHistory()
     {
         _dragEntityId = null;
-        _dragRecorded = false;
+        _beforeDrag = null;
         _history.Clear();
         UpdateHistoryMenu();
     }
