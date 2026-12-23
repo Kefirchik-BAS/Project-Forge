@@ -95,7 +95,7 @@ public sealed partial class ProjectService
     private static string ScenePath(ForgeProjectManifest project, string fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName) || fileName != Path.GetFileName(fileName) ||
-            fileName.IndexOfAny(['/', '\', ':', '*', '?', '"', '<', '>', '|']) >= 0 ||
+            fileName.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) >= 0 ||
             !string.Equals(Path.GetExtension(fileName), SceneExtension, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Select a scene file directly inside the project's Scenes folder.", nameof(fileName));
         return Path.Combine(SceneDirectory(project), fileName);
