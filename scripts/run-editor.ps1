@@ -11,7 +11,7 @@ $configureNative = $EnableNativeRenderer -or -not (Test-Path $nativeManifest)
 
 if ($configureNative) {
     if ($EnableNativeRenderer) {
-        Write-Warning "Enabling the optional bgfx renderer downloads and builds pinned third-party sources. The CMake wrapper is unsigned and the full supply-chain audit is not complete; use this for development builds only."
+        Write-Warning "Enabling the optional bgfx renderer and shader compiler downloads and builds pinned third-party sources. The CMake wrapper is unsigned and the full supply-chain audit is not complete; use this for development builds only."
         & cmake --preset windows-msvc -DFORGE_ENABLE_BGFX_RENDERER=ON -DFORGE_ENABLE_BGFX_SHADER_COMPILER=ON
     }
     else {
