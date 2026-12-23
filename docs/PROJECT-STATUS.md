@@ -19,11 +19,11 @@
 | Runtime preview | Рабочий прототип | Run/Pause/Resume/Stop, native ECS World и отдельное окно, отображающее native Transform2D/Sprite2D snapshots |
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
 | Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
-| Renderer backend | Базовый backend и ABI diagnostic slice реализованы | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation и ABI 1.1 create/resize/backend/frame calls; native viewport embedding, EngineHost render scheduling, GPU resources и sprite pipeline ещё не подключены |
+| Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.1 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; actual GPU device smoke, GPU resources and sprite pipeline remain pending |
 | Physics / Audio / Input / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 
-**Важное разграничение:** отдельное окно Runtime Preview сейчас визуализирует данные, прочитанные из native ECS, средствами Avalonia. Это не следует считать готовым native renderer или полноценным игровым runtime. Native Transform2D/Sprite2D хранятся в ECS, но renderer backend, GPU resource lifecycle и финальный pipeline ещё не подключены.
+**Важное разграничение:** Avalonia 2D остаётся основным и резервным Runtime Preview. На Windows отдельный GPU Diagnostics режим может использовать bgfx через child HWND, если Editor собран с `-EnableNativeRenderer`; он показывает только нативный диагностический overlay (backend и число ECS entities), а не игровые спрайты. Сам факт успешной сборки не подтверждает, что D3D11 устройство и swap chain реально создаются на целевой машине.
 
 ## 2. Завершено в документационной фазе
 
@@ -52,7 +52,7 @@
 
 В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Следующий продуктовый приоритет:** подключить ABI 1.1 renderer surface к настоящей нативной viewport-поверхности Runtime Preview. Реализованы C ABI create/resize/backend query и frame begin/render/end; RenderFrame выводит диагностический текст (backend и число ECS entities), но пока не рисует игровые спрайты. Сборка `forge_abi_shared` с включённым bgfx прошла на Windows 2022 и Ubuntu 24.04 (renderer workflow #51240289816, commit `b2c8495ce3e905c486dde91623bb74865cdc4732`). Editor build, managed ABI smoke и self-contained Windows package также прошли (CI run #51240282077). Следующий вертикальный срез — Windows NativeControlHost/child HWND, вызов ABI из Editor и resize/present на живом окне. Затем — texture resource handles, shader pipeline и SpriteBatch. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper. Runtime Preview сохраняет Avalonia 2D как основной и резервный режим; на Windows может переключаться на нативную GPU-диагностику, если сборка создана с `-EnableNativeRenderer`. Native viewport компилируется на Windows/Linux, но реальный D3D11/X11 device creation и пиксельный вывод пока не проверены runtime-smoke тестом.
+**Следующий продуктовый приоритет: добавить и выполнить runtime GPU smoke test. На Windows создать скрытый HWND, инициализировать D3D11, вывести диагностический кадр, проверить resize и teardown; на Linux — проверить X11/OpenGL под Xvfb/Mesa. После подтверждения реального вывода переходить к GPU texture/buffer handles, shader pipeline и SpriteBatch. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.

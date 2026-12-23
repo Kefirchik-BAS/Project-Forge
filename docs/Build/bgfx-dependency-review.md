@@ -28,6 +28,16 @@ Image decoding remains owned by Project Forge's asset pipeline. The renderer sho
 
 The pinned source dependency, Project Forge `forge_renderer` module and `forge_abi_shared` with the bgfx-enabled ABI path were configured and built successfully by GitHub Actions on both **Windows Server 2022** and **Ubuntu 24.04** at Project Forge commit `b2c8495ce3e905c486dde91623bb74865cdc4732` (renderer workflow run #51240289816). The editor and managed ABI smoke also compile with the Windows native child-host adapter at that commit. This verifies source configuration and compilation on those CI images; it does not verify runtime device creation, rendering correctness, performance, or binary safety.
 
+## Development use
+
+The default editor build leaves bgfx disabled. To opt into the pinned development renderer on Windows:
+
+```powershell
+.\scripts\run-editor.ps1 -EnableNativeRenderer
+```
+
+This configures and builds the optional bgfx-enabled shared ABI before launching the editor. Runtime Preview then exposes a **GPU diagnostics** toggle backed by a Win32 child HWND. The mode currently clears the backbuffer and displays backend/ECS diagnostics only; it is not a game sprite renderer. The wrapper revision remains unsigned and the full supply-chain audit is incomplete, so this is a development-only opt-in, not a release approval.
+
 ## Build behavior
 
 - Normal builds remain unchanged and do not fetch bgfx.
