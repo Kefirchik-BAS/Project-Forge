@@ -65,10 +65,12 @@ if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
             set(shader_output "${FORGE_RENDERER_SHADER_OUTPUT_DIR}/fs_sprite.bin")
         endif()
 
+        set(shader_output "${shader_output}.h")
         add_custom_command(
             OUTPUT "${shader_output}"
             COMMAND ${CMAKE_COMMAND} -E make_directory "${FORGE_RENDERER_SHADER_OUTPUT_DIR}"
             COMMAND $<TARGET_FILE:shaderc>
+                --bin2c forge_sprite_${shader_stage}
                 --platform ${FORGE_SHADER_PLATFORM}
                 --type ${shader_stage}
                 --varyingdef "${FORGE_RENDERER_SHADER_INPUT_DIR}/varying.def.sc"
@@ -85,4 +87,8 @@ if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
 
     add_custom_target(forge_renderer_shaders DEPENDS ${FORGE_RENDERER_SHADER_OUTPUTS})
     add_dependencies(forge_renderer forge_renderer_shaders)
+    target_include_directories(forge_renderer PRIVATE "${FORGE_RENDERER_SHADER_OUTPUT_DIR}")
+    target_compile_definitions(forge_renderer PRIVATE FORGE_SPRITES=1)
+    target_compile_definitions(forge_renderer_smoke PRIVATE FORGE_SPRITES=1)
+    target_link_libraries(forge_renderer_smoke PRIVATE forge_renderer)
 endif()

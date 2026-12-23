@@ -1,5 +1,8 @@
 #include <forge/abi/forge_abi.h>
 
+#if defined(FORGE_SPRITES)
+#include <forge/renderer/renderer.hpp>
+#endif
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -292,6 +295,30 @@ int main() {
         }
         engine = 0;
 
+#if defined(FORGE_SPRITES)
+        // Exercise the C++ facade independently after the C ABI has released the device.
+        std::string diagnostic;
+        auto device = forge::renderer::create_renderer(
+            {surface.native_display_handle, surface.native_window_handle, 320, 240, false}, diagnostic);
+        if (!device) throw std::runtime_error(diagnostic);
+        std::uint64_t atlas = 0;
+        if (!device->create_texture_rgba8(2, 2, rgba_pixels, sizeof(rgba_pixels), atlas, diagnostic))
+            throw std::runtime_error(diagnostic);
+        forge::renderer::Sprite2D batch[] = {
+            {atlas, 20, 0, 64, 32, 45, 2, 0xFFFFFF80U},
+            {atlas, 0, 0, 96, 96, 0, -1, 0xFFFFFFFFU}
+        };
+        if (device->draw_sprites({}, batch, diagnostic)) throw std::runtime_error("Outside frame");
+        if (!device->begin_frame(diagnostic)) throw std::runtime_error(diagnostic);
+        if (device->draw_sprites({0, 0, 0}, batch, diagnostic)) throw std::runtime_error("Zero zoom");
+        batch[1].texture = 0;
+        if (device->draw_sprites({}, batch, diagnostic)) throw std::runtime_error("Invalid sprite");
+        batch[1].texture = atlas;
+        if (!device->draw_sprites({10, 0, 1.5F}, batch, diagnostic) || !device->end_frame(diagnostic))
+            throw std::runtime_error(diagnostic);
+        if (!device->destroy_texture(atlas, diagnostic)) throw std::runtime_error(diagnostic);
+        device.reset();
+#endif
         std::cout << "Forge native renderer smoke passed. Backend: " << backend_name.data() << '\n';
         exit_code = 0;
     }

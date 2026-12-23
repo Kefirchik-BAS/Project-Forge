@@ -2,6 +2,16 @@
 
 #include <bgfx/bgfx.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <numbers>
+#include <vector>
+#if defined(FORGE_SPRITES)
+#include "vs_sprite.bin.h"
+#include "fs_sprite.bin.h"
+#endif
 #include <atomic>
 #include <limits>
 #include <mutex>
@@ -120,6 +130,8 @@ BgfxRenderer::~BgfxRenderer() {
         bgfx::destroy(bgfx::TextureHandle{native_index});
     }
     textures_.clear();
+    if (program_ != 0xFFFFU) bgfx::destroy(bgfx::ProgramHandle{program_});
+    if (sampler_ != 0xFFFFU) bgfx::destroy(bgfx::UniformHandle{sampler_});
 
     // Shutdown is performed before releasing the process-wide device slot.
     if (frame_active_) {
@@ -192,6 +204,117 @@ bool BgfxRenderer::begin_frame(std::string& error_message) {
     frame_active_ = true;
     error_message.clear();
     return true;
+}
+
+bool BgfxRenderer::draw_sprites(const Camera2D& camera, std::span<const Sprite2D> sprites,
+    std::string& error_message) {
+    error_message.clear();
+    if (!check_owner_thread(error_message)) return false;
+    if (!frame_active_) {
+        error_message = "Sprites require an active frame.";
+        return false;
+    }
+#if !defined(FORGE_SPRITES)
+    (void)camera;
+    (void)sprites;
+    error_message = "Build with FORGE_ENABLE_BGFX_SHADER_COMPILER for sprites.";
+    return false;
+#else
+    if (sprites.size() > 4096 || !std::isfinite(camera.x) || !std::isfinite(camera.y) ||
+        !std::isfinite(camera.zoom) || camera.zoom <= 0) {
+        error_message = "Invalid camera or sprite count.";
+        return false;
+    }
+    if (sprites.empty()) return true;
+    for (const auto& s : sprites) {
+        if (!textures_.contains(s.texture) || !std::isfinite(s.x) || !std::isfinite(s.y) ||
+            !std::isfinite(s.width) || !std::isfinite(s.height) || !std::isfinite(s.degrees) ||
+            s.width <= 0 || s.height <= 0) {
+            error_message = "Invalid sprite geometry or texture.";
+            return false;
+        }
+    }
+    std::vector<Sprite2D> sorted(sprites.begin(), sprites.end());
+    std::stable_sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
+        return a.layer < b.layer;
+    });
+
+    struct Vertex { float x, y, z; std::uint8_t r, g, b, a; float u, v; };
+    static_assert(sizeof(Vertex) == 24);
+    std::vector<Vertex> vertices;
+    vertices.reserve(sorted.size() * 6);
+    constexpr std::array<int, 6> corners{0, 1, 2, 2, 1, 3};
+    for (const auto& s : sorted) {
+        const double angle = s.degrees * std::numbers::pi / 180.0;
+        const double cos_a = std::cos(angle), sin_a = std::sin(angle);
+        for (const int corner : corners) {
+            const float u = (corner & 1) ? 1.0F : 0.0F;
+            const float v = (corner & 2) ? 1.0F : 0.0F;
+            const double dx = (u - 0.5) * s.width, dy = (v - 0.5) * s.height;
+            const double x = (static_cast<double>(s.x) - camera.x + cos_a * dx - sin_a * dy)
+                * 2.0 * camera.zoom / surface_.width;
+            const double y = (static_cast<double>(s.y) - camera.y + sin_a * dx + cos_a * dy)
+                * -2.0 * camera.zoom / surface_.height;
+            if (std::abs(x) > std::numeric_limits<float>::max() || std::abs(y) > std::numeric_limits<float>::max()) {
+                error_message = "Sprite projection overflow.";
+                return false;
+            }
+            vertices.push_back({static_cast<float>(x), static_cast<float>(y), 0.0F,
+                static_cast<std::uint8_t>(s.rgba >> 24), static_cast<std::uint8_t>(s.rgba >> 16),
+                static_cast<std::uint8_t>(s.rgba >> 8), static_cast<std::uint8_t>(s.rgba), u, v});
+        }
+    }
+
+    if (program_ == 0xFFFFU) {
+        const auto vs = bgfx::createShader(bgfx::makeRef(forge_sprite_vertex, sizeof(forge_sprite_vertex)));
+        const auto fs = bgfx::createShader(bgfx::makeRef(forge_sprite_fragment, sizeof(forge_sprite_fragment)));
+        if (!bgfx::isValid(vs) || !bgfx::isValid(fs)) {
+            if (bgfx::isValid(vs)) bgfx::destroy(vs);
+            if (bgfx::isValid(fs)) bgfx::destroy(fs);
+            error_message = "Sprite shader creation failed.";
+            return false;
+        }
+        const auto program = bgfx::createProgram(vs, fs, true);
+        if (!bgfx::isValid(program)) {
+            error_message = "Sprite shader link failed.";
+            return false;
+        }
+        const auto sampler = bgfx::createUniform("s_texColor", bgfx::UniformType::Sampler);
+        if (!bgfx::isValid(sampler)) {
+            bgfx::destroy(program);
+            error_message = "Sprite sampler creation failed.";
+            return false;
+        }
+        program_ = program.idx;
+        sampler_ = sampler.idx;
+    }
+    bgfx::VertexLayout layout;
+    layout.begin()
+        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float).end();
+    const auto count = static_cast<std::uint32_t>(vertices.size());
+    if (bgfx::getAvailTransientVertexBuffer(count, layout) < count) {
+        error_message = "Sprite vertex buffer exhausted.";
+        return false;
+    }
+    bgfx::TransientVertexBuffer buffer{};
+    bgfx::allocTransientVertexBuffer(&buffer, count, layout);
+    std::memcpy(buffer.data, vertices.data(), vertices.size() * sizeof(Vertex));
+    bgfx::setViewMode(0, bgfx::ViewMode::Sequential);
+    // Merge only adjacent runs so overlapping, translucent layers keep their order.
+    for (std::size_t first = 0; first < sorted.size();) {
+        auto last = first + 1;
+        while (last < sorted.size() && sorted[last].texture == sorted[first].texture) ++last;
+        bgfx::setVertexBuffer(0, &buffer, static_cast<std::uint32_t>(first * 6),
+            static_cast<std::uint32_t>((last - first) * 6));
+        bgfx::setTexture(0, bgfx::UniformHandle{sampler_}, bgfx::TextureHandle{textures_.at(sorted[first].texture)});
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA);
+        bgfx::submit(0, bgfx::ProgramHandle{program_});
+        first = last;
+    }
+    return true;
+#endif
 }
 
 bool BgfxRenderer::end_frame(std::string& error_message) {

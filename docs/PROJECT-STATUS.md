@@ -53,7 +53,7 @@
 
 В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Следующий продуктовый приоритет: перейти от диагностического кадра к настоящему 2D sprite pipeline. Следующий шаг — подключить воспроизводимую shader compilation pipeline и SpriteBatch (камера, alpha blending, z-order), сохранив CPU-side ECS и backend-neutral API. Перед интеграцией Editor отдельно проверить native child-HWND viewport на реальной Windows-сессии. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
+**Следующий продуктовый приоритет: проверка пикселей нативного SpriteBatch и подключение через ABI. Перед интеграцией Editor отдельно проверить native child-HWND viewport на реальной Windows-сессии. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
