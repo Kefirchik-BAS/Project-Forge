@@ -202,6 +202,18 @@ int main() {
             FORGE_TEXTURE_FORMAT_RGBA8,
             0
         };
+        ForgeTexture2DDesc oversized_texture_desc = texture_desc;
+        oversized_texture_desc.width = 16385;
+        ForgeTextureHandle invalid_texture = 99;
+        if (Forge_CreateTexture2D(engine, &oversized_texture_desc, rgba_pixels, sizeof(rgba_pixels), &invalid_texture) !=
+                FORGE_INVALID_ARGUMENT || invalid_texture != 0) {
+            throw std::runtime_error("Oversized texture dimensions were not rejected safely.");
+        }
+        invalid_texture = 99;
+        if (Forge_CreateTexture2D(engine, &texture_desc, rgba_pixels, sizeof(rgba_pixels) - 1, &invalid_texture) !=
+                FORGE_INVALID_ARGUMENT || invalid_texture != 0) {
+            throw std::runtime_error("Mismatched RGBA8 pixel byte count was not rejected.");
+        }
         if (!expect_ok(
                 Forge_CreateTexture2D(engine, &texture_desc, rgba_pixels, sizeof(rgba_pixels), &texture),
                 "Forge_CreateTexture2D") || texture == 0) {
