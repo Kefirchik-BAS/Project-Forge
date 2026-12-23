@@ -50,6 +50,8 @@ if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
     get_target_property(forge_shaderc_sources shaderc SOURCES)
     list(FILTER forge_shaderc_sources EXCLUDE REGEX "shaderc_wgsl\\.cpp$")
     set_property(TARGET shaderc PROPERTY SOURCES "${forge_shaderc_sources}")
+    # The upstream dispatcher still references compileWgslShader without Tint.
+    target_sources(shaderc PRIVATE "${CMAKE_CURRENT_LIST_DIR}/shaderc_wgsl_disabled.cpp")
     get_target_property(forge_shaderc_links shaderc LINK_LIBRARIES)
     list(REMOVE_ITEM forge_shaderc_links tint)
     set_property(TARGET shaderc PROPERTY LINK_LIBRARIES "${forge_shaderc_links}")
@@ -62,6 +64,7 @@ if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
     if(NOT FORGE_BGFX_SOURCE_DIR OR NOT EXISTS "${FORGE_BGFX_SOURCE_DIR}/src/bgfx_shader.sh")
         message(FATAL_ERROR "Could not locate the pinned bgfx shader include directory.")
     endif()
+    target_include_directories(shaderc PRIVATE "${FORGE_BGFX_SOURCE_DIR}/tools/shaderc")
 endif()
 
 # bgfx/bx/bimg are static libraries linked into forge_abi_shared.

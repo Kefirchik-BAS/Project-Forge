@@ -99,6 +99,38 @@ namespace {
            candidate.patch == minimum.patch;
 }
 
+/// Reports whether a process role is one of the supported registry values.
+[[nodiscard]] bool valid_process_role(const ModuleProcessRole role) noexcept {
+    switch (role) {
+    case ModuleProcessRole::ReusableLibrary:
+    case ModuleProcessRole::EngineHost:
+    case ModuleProcessRole::Editor:
+    case ModuleProcessRole::BuildWorker:
+    case ModuleProcessRole::AssetWorker:
+    case ModuleProcessRole::AiWorker:
+    case ModuleProcessRole::PluginHost:
+        return true;
+    }
+    return false;
+}
+
+/// Checks that the dependency mode agrees with the consumer and provider process roles.
+[[nodiscard]] bool valid_dependency_boundary(
+    const ModuleProcessRole consumer,
+    const ModuleDependency& dependency) noexcept {
+    const ModuleProcessRole provider = dependency.target_process_role;
+    if (dependency.mode == ModuleDependencyMode::InProcess) {
+        return provider == ModuleProcessRole::ReusableLibrary ||
+               (consumer != ModuleProcessRole::ReusableLibrary && consumer == provider);
+    }
+    if (dependency.mode == ModuleDependencyMode::Ipc) {
+        return consumer != ModuleProcessRole::ReusableLibrary &&
+               provider != ModuleProcessRole::ReusableLibrary &&
+               consumer != provider;
+    }
+    return false;
+}
+
 /// Reports whether a dependency mode is one of the supported registry values.
 [[nodiscard]] bool valid_dependency_mode(const ModuleDependencyMode mode) noexcept {
     return mode == ModuleDependencyMode::InProcess || mode == ModuleDependencyMode::Ipc;
@@ -127,14 +159,21 @@ forge::core::Result<void> ModuleManager::register_module(
             return forge::core::Result<void>::failure(module_error(
                 forge::core::ErrorCode::InvalidArgument, "Module ID must contain between one and 128 bytes."));
         }
+        if (!valid_process_role(descriptor.process_role)) {
+            return forge::core::Result<void>::failure(module_error(
+                forge::core::ErrorCode::InvalidArgument, "Module declares an unsupported process role."));
+        }
 
         std::unordered_set<std::string> dependency_ids;
         for (const ModuleDependency& dependency : descriptor.dependencies) {
             if (dependency.module_id.empty() || dependency.module_id.size() > 128 ||
                 dependency.version_range.empty() || dependency.version_range.size() > 64 ||
-                !valid_dependency_mode(dependency.mode)) {
+                !valid_dependency_mode(dependency.mode) ||
+                !valid_process_role(dependency.target_process_role) ||
+                !valid_dependency_boundary(descriptor.process_role, dependency)) {
                 return forge::core::Result<void>::failure(module_error(
-                    forge::core::ErrorCode::InvalidArgument, "Module dependency metadata is invalid."));
+                    forge::core::ErrorCode::InvalidArgument,
+                    "Module dependency metadata conflicts with the declared process boundary."));
             }
             if (!dependency_ids.insert(dependency.module_id).second) {
                 return forge::core::Result<void>::failure(module_error(

@@ -526,6 +526,13 @@
 - Windows 2022 and Ubuntu 24.04 CI #710 passed CTest 16/16 and the managed/native ABI smoke; Windows manifest verification passed for all three artifacts. ZIP SHA-256: c0be5b1d5fd2edd045f0871b75e368bede2233a3411cb360f3221c5f707f6c4a.
 
 
+### M2 — Module process-role enforcement
+
+- Native ModuleManager descriptors now carry consumer/provider process-role metadata.
+- Registration rejects process-boundary mismatches before initialization and keeps IPC dependencies outside the in-process dependency graph.
+- Added tests for valid Editor-to-AssetWorker IPC and invalid cross-role in-process, same-role IPC and reusable-library IPC declarations.
+
+
 ### 2026-12-22 — M3 ECS-02 component lifetime metadata
 
 - Extended registered component descriptors with type-erased copy-construction, noexcept move-construction and destruction operations.
@@ -661,3 +668,7 @@
 - Added single-step execution while the native ECS World is paused, with immediate state refresh in the preview.
 - Added F5 / Shift+F5 / F6 runtime shortcuts and localized Pause/Resume labels.
 - Added independent zoom, pan, camera-aware grid and Fit All controls to the runtime preview window.
+
+### Renderer build integration
+
+- Keep WGSL disabled with an explicit unsupported-target result in shaderc. Enable shader compilation on both CI platforms.

@@ -453,3 +453,11 @@ The first M2 slice implements and tests:
 - Windows 2022 and Ubuntu 24.04 CI run #710 passed CTest 16/16 and the managed/native ABI lifecycle smoke on both platforms. Windows build manifest verification passed with 3 artifacts.
 - Artifact [project-forge-m1-build-710.zip](https://github.com/Kefirchik-BAS/Project-Forge/actions/runs/51129516141/artifacts/17577646374), artifact ID 17577646374, ZIP SHA-256 c0be5b1d5fd2edd045f0871b75e368bede2233a3411cb360f3221c5f707f6c4a.
 - World, scene, entity, component, rendering and asynchronous operation ABI functions remain declarations without exported definitions; the full managed runtime is not claimed complete.
+
+
+### Module process-role enforcement — implementation added, CI pending
+
+- Extended native module descriptors with an explicit process role and dependency metadata with the provider's process role.
+- Module registration now rejects invalid boundary combinations before activation: in-process edges may target reusable libraries or modules in the same process role; IPC edges must connect two distinct process roles; reusable libraries cannot own IPC edges.
+- Added regression coverage for valid cross-process IPC, cross-role in-process rejection, same-role IPC rejection and library-to-process IPC rejection.
+- Changes are on `implementation/m2-core-platform`. No CI run has yet been associated with these commits; compilation and CTest verification remain pending. The existing CI #710 result predates this change.

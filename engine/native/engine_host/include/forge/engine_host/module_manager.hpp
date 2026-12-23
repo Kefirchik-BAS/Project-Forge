@@ -17,17 +17,29 @@ struct ModuleVersion {
     std::uint32_t patch{0};
 };
 
+/// Identifies the process that owns a module's runtime state.
+enum class ModuleProcessRole : std::uint8_t {
+    ReusableLibrary,
+    EngineHost,
+    Editor,
+    BuildWorker,
+    AssetWorker,
+    AiWorker,
+    PluginHost
+};
+
 /// Distinguishes local module dependencies from dependencies reached through IPC.
 enum class ModuleDependencyMode : std::uint8_t {
     InProcess,
     Ipc
 };
 
-/// Declares one module dependency and its accepted semantic-version range.
+/// Declares one module dependency, its accepted version range and provider process role.
 struct ModuleDependency {
     std::string module_id;
     std::string version_range;
     ModuleDependencyMode mode{ModuleDependencyMode::InProcess};
+    ModuleProcessRole target_process_role{ModuleProcessRole::ReusableLibrary};
 };
 
 /// Describes a runtime module independently of its implementation or native handle.
@@ -35,6 +47,7 @@ struct ModuleDescriptor {
     std::string module_id;
     ModuleVersion version;
     std::vector<ModuleDependency> dependencies;
+    ModuleProcessRole process_role{ModuleProcessRole::ReusableLibrary};
 };
 
 /// Reports the lifecycle state of one registered module.

@@ -79,10 +79,22 @@ forge::engine_host::ModuleDescriptor descriptor(
 /// Creates one in-process dependency declaration using the requested version range.
 forge::engine_host::ModuleDependency in_process_dependency(
     std::string module_id,
-    std::string version_range) {
+    std::string version_range,
+    const forge::engine_host::ModuleProcessRole target_role =
+        forge::engine_host::ModuleProcessRole::ReusableLibrary) {
     return forge::engine_host::ModuleDependency{
         std::move(module_id), std::move(version_range),
-        forge::engine_host::ModuleDependencyMode::InProcess};
+        forge::engine_host::ModuleDependencyMode::InProcess, target_role};
+}
+
+/// Creates an IPC dependency with an explicit remote process role.
+forge::engine_host::ModuleDependency ipc_dependency(
+    std::string module_id,
+    std::string version_range,
+    const forge::engine_host::ModuleProcessRole target_role) {
+    return forge::engine_host::ModuleDependency{
+        std::move(module_id), std::move(version_range),
+        forge::engine_host::ModuleDependencyMode::Ipc, target_role};
 }
 
 /// Verifies dependency resolution produces deterministic startup and reverse shutdown order.
@@ -192,18 +204,55 @@ void test_startup_failure_rolls_back(TestContext& context) {
                    "Module states reflect successful rollback and the original startup failure.");
 }
 
-/// Verifies IPC dependencies do not require a local in-process module registration.
+/// Verifies valid IPC dependencies are kept outside the local in-process graph.
 void test_ipc_dependency(TestContext& context) {
     auto events = std::make_shared<std::vector<std::string>>();
     forge::engine_host::ModuleManager manager;
-    const forge::engine_host::ModuleDependency remote{
-        "forge.asset.pipeline", "^0.1.0", forge::engine_host::ModuleDependencyMode::Ipc};
-    (void)manager.register_module(std::make_unique<TestModule>(
-        descriptor("engine", {1, 0, 0}, {remote}), events));
+    const auto remote = ipc_dependency(
+        "forge.asset.pipeline", "^0.1.0", forge::engine_host::ModuleProcessRole::AssetWorker);
+    auto editor = descriptor("forge.editor", {1, 0, 0}, {remote});
+    editor.process_role = forge::engine_host::ModuleProcessRole::Editor;
+    (void)manager.register_module(std::make_unique<TestModule>(std::move(editor), events));
 
     context.expect(manager.start_all().has_value() &&
-                       *events == std::vector<std::string>{"init:engine"},
-                   "An IPC dependency is not incorrectly resolved as a local library.");
+                       *events == std::vector<std::string>{"init:forge.editor"},
+                   "A cross-process dependency is accepted only as an IPC edge.");
+}
+
+/// Verifies process-role mismatches are rejected before module activation.
+void test_invalid_process_boundaries(TestContext& context) {
+    auto events = std::make_shared<std::vector<std::string>>();
+
+    forge::engine_host::ModuleManager cross_role_in_process;
+    auto editor = descriptor("forge.editor", {1, 0, 0}, {
+        in_process_dependency("forge.engine.host", "^0.1.0",
+                               forge::engine_host::ModuleProcessRole::EngineHost)});
+    editor.process_role = forge::engine_host::ModuleProcessRole::Editor;
+    const auto rejected_in_process = cross_role_in_process.register_module(
+        std::make_unique<TestModule>(std::move(editor), events));
+    context.expect(!rejected_in_process.has_value() &&
+                       rejected_in_process.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "An in-process edge cannot cross process roles.");
+
+    forge::engine_host::ModuleManager same_role_ipc;
+    auto engine = descriptor("forge.engine.host", {1, 0, 0}, {
+        ipc_dependency("forge.engine.runtime", "^0.1.0",
+                       forge::engine_host::ModuleProcessRole::EngineHost)});
+    engine.process_role = forge::engine_host::ModuleProcessRole::EngineHost;
+    const auto rejected_same_role = same_role_ipc.register_module(
+        std::make_unique<TestModule>(std::move(engine), events));
+    context.expect(!rejected_same_role.has_value() &&
+                       rejected_same_role.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "An IPC edge cannot connect modules in the same process role.");
+
+    forge::engine_host::ModuleManager library_ipc;
+    const auto rejected_library = library_ipc.register_module(std::make_unique<TestModule>(
+        descriptor("forge.library", {1, 0, 0}, {
+            ipc_dependency("forge.worker", "^0.1.0",
+                           forge::engine_host::ModuleProcessRole::BuildWorker)}), events));
+    context.expect(!rejected_library.has_value() &&
+                       rejected_library.error().code == forge::core::ErrorCode::InvalidArgument,
+                   "A reusable library cannot own an IPC process boundary.");
 }
 
 /// Verifies duplicate module IDs are rejected before activation.
@@ -230,6 +279,7 @@ int main() {
     test_dependency_cycle(context);
     test_startup_failure_rolls_back(context);
     test_ipc_dependency(context);
+    test_invalid_process_boundaries(context);
     test_duplicate_module_id(context);
 
     if (context.failures() != 0) {
