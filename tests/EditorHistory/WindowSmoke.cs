@@ -150,6 +150,8 @@ public partial class MainWindow
             StopRuntime();
             if (Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") == "1")
             {
+                // The PNG assignment above changed the scene. Complete the save before returning home.
+                if (!await SaveCurrentAsync()) throw new Exception("Test scene save failed");
                 OnCloseProjectClick(this, new RoutedEventArgs());
                 if (!GpuCheckButton.IsVisible || _currentProject is not null) throw new Exception("GPU launcher unavailable");
                 StartGpuCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
