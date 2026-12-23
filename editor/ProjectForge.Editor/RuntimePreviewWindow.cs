@@ -109,7 +109,7 @@ internal sealed class RuntimePreviewWindow : Window
                 IsVisible = false
             };
             _nativeHost.SizeChanged += OnNativeHostSizeChanged;
-            _viewportGrid.Children.Add(_nativeHost);
+            // Attach only when the user explicitly requests GPU diagnostics.
         }
         Grid.SetRow(_viewportGrid, 1);
         layout.Children.Add(_viewportGrid);
@@ -170,6 +170,18 @@ internal sealed class RuntimePreviewWindow : Window
         }
 
         var showNative = !_nativeHost.IsVisible;
+        if (showNative && !_viewportGrid.Children.Contains(_nativeHost))
+        {
+            try
+            {
+                _viewportGrid.Children.Add(_nativeHost);
+            }
+            catch (Exception error)
+            {
+                ShowNativeRendererUnavailable(error.Message);
+                return;
+            }
+        }
         _nativeHost.IsVisible = showNative;
         _canvas.IsVisible = !showNative;
         _nativeRendererButton.Content = showNative
@@ -229,6 +241,7 @@ internal sealed class RuntimePreviewWindow : Window
     /// </summary>
     private void ShowNativeRendererUnavailable(string error)
     {
+        Console.Error.WriteLine($"GPU preview unavailable: {error}");
         _nativeRendererActive = false;
         Dispatcher.UIThread.Post(() =>
         {

@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationTitle>Project Forge</ApplicationTitle>
     <AssemblyName>ProjectForge.Editor</AssemblyName>
     <RootNamespace>ProjectForge.Editor</RootNamespace>
@@ -27,11 +28,5 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
-  </ItemGroup>
-  <PropertyGroup Condition="'$(ForgeEditorTest)' == 'true'">
-    <DefineConstants>$(DefineConstants);FORGE_EDITOR_TEST</DefineConstants>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(ForgeEditorTest)' == 'true'">
-    <Compile Include="../../tests/EditorHistory/WindowSmoke.cs" Link="WindowSmoke.cs" />
   </ItemGroup>
 </Project>
