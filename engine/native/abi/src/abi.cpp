@@ -317,7 +317,8 @@ extern "C" ForgeResult FORGE_CALL Forge_Initialize(
         const std::filesystem::path native_root(root_utf8);
         auto filesystem = forge::platform::host::SandboxedFileSystem::open(native_root);
         if (!filesystem) {
-            set_thread_error(filesystem.error().message);
+            const auto& error = filesystem.error();
+            set_thread_error(error.message + " (OS " + std::to_string(error.native_code) + ")");
             return map_platform_error(filesystem.error().code);
         }
 

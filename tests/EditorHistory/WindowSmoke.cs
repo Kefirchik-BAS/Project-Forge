@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -16,7 +18,7 @@ public partial class MainWindow
         {
             await Task.Delay(150);
             EditorLocalization.Apply("ru");
-            var project = await _projectService.CreateAsync(root.FullName, "Smoke");
+            var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
             var initial = _currentScene!.Entities.Length;
             OnAddObjectClick(this, new RoutedEventArgs());
@@ -71,6 +73,16 @@ public partial class MainWindow
             await ShowProjectAsync(project);
             if (_currentScene.Entities.Length != initial + 2 || HasChanges || UndoMenu.IsEnabled)
                 throw new Exception("Reload");
+            // Restrict only this disposable project's directory, never its files or the user's folders.
+            if (OperatingSystem.IsWindows())
+            {
+                var folder = new DirectoryInfo(Path.GetDirectoryName(project.ProjectFilePath)!);
+                using var identity = WindowsIdentity.GetCurrent();
+                var acl = folder.GetAccessControl();
+                acl.AddAccessRule(new FileSystemAccessRule(identity.User!,
+                    FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Deny));
+                folder.SetAccessControl(acl);
+            }
             OnRunClick(this, new RoutedEventArgs());
             var preview = _runtimePreview ?? throw new Exception("Runtime preview failed to open");
             await Task.Delay(450);

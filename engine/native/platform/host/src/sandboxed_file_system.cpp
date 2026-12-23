@@ -52,6 +52,9 @@ constexpr ULONG kFileNonDirectory = 0x00000040UL;
 constexpr ULONG kFileSynchronousIoNonAlert = 0x00000020UL;
 constexpr ULONG kFileOpenReparsePoint = 0x00200000UL;
 // Denying FILE_SHARE_DELETE keeps the root, traversed directories and open files from being moved outside the capability while in use.
+// Pin and inspect directories without asking for permission to mutate their children.
+// Relative opens and rename operations still undergo their own Windows access checks.
+constexpr DWORD kDirectoryAccess = FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE;
 constexpr ULONG kShareNoDelete = FILE_SHARE_READ | FILE_SHARE_WRITE;
 
 constexpr NTSTATUS kStatusObjectNameNotFound = static_cast<NTSTATUS>(0xC0000034L);
@@ -507,7 +510,7 @@ struct SandboxedFileSystem::Impl {
             auto next = open_child(
                 current.get(),
                 wide_segment.value(),
-                FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD | SYNCHRONIZE,
+                kDirectoryAccess,
                 kFileOpen,
                 kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
             if (!next) {
@@ -544,7 +547,7 @@ struct SandboxedFileSystem::Impl {
         auto directory = open_child(
             parent.value().parent.get(),
             parent.value().name,
-            FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD | SYNCHRONIZE,
+            kDirectoryAccess | FILE_LIST_DIRECTORY,
             kFileOpen,
             kFileDirectory | kFileOpenReparsePoint | kFileSynchronousIoNonAlert);
         if (!directory) {
@@ -646,7 +649,7 @@ PlatformResult<std::unique_ptr<SandboxedFileSystem>> SandboxedFileSystem::open(
 
     const HANDLE root = CreateFileW(
         canonical_root.c_str(),
-        FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD | SYNCHRONIZE,
+        kDirectoryAccess,
         kShareNoDelete,
         nullptr,
         OPEN_EXISTING,
