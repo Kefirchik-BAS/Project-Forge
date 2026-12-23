@@ -118,7 +118,7 @@
       "external_contracts": [],
       "specification": "docs/Modules/ECS-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "Implementation status: ECS-01 identity and schema-versioned component registration, ECS-02 archetype/chunk storage and failure-atomic migration, ECS-03 bounded queries, atomic structural command batches and sequential access-checked system scheduling, plus ECS-04 World lifecycle, fixed-step frame runner, cooperative cancellation, scheduler diagnostics and versioned pointer-free World snapshots are implemented and CI-verified on Windows 2022 and Ubuntu 24.04. Binary snapshot encode/decode and atomic restore reject unknown component types and schema mismatches; performance benchmarking, query optimization, schema migrations and parallel scheduling remain future work."
       ],
       "process_role": null
     },

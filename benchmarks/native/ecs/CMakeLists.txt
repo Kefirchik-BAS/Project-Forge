@@ -1,0 +1,3 @@
+add_executable(forge_ecs_benchmarks ecs_benchmarks.cpp)
+target_link_libraries(forge_ecs_benchmarks PRIVATE forge_ecs)
+target_compile_features(forge_ecs_benchmarks PRIVATE cxx_std_20)
