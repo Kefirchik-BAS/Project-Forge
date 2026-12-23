@@ -43,9 +43,8 @@ Entity ID не является указателем. Destroy увеличива
 ## 6. System scheduling
 
 - Systems объявляют read/write access к component types.
-- Scheduler строит dependency graph.
-- Конфликтующие системы не запускаются одновременно.
-- Read-only systems могут параллелиться при отсутствии скрытых side effects.
+- Первая реализация исполняет системы последовательно в порядке регистрации внутри каждой фазы и проверяет объявленный доступ во время callback.
+- Параллельное исполнение, dependency graph и автоматическое планирование конфликтов остаются будущим этапом; текущий scheduler не запускает системы одновременно.
 - Системы имеют phase: PreUpdate, FixedUpdate, Update, PostUpdate, Animation, PhysicsSync, RenderPrep.
 - Renderer/physics backend вызываются в своих фазах.
 
@@ -60,13 +59,13 @@ The baseline scheduler phases are ordered as follows within a simulation frame:
 6. `PostUpdate` — finalize gameplay state after simulation/animation;
 7. `RenderPrep` — prepare immutable render-facing snapshots.
 
-Between `FixedUpdate` and `PhysicsSync`, the Physics module performs its internal pre-step ECS-to-backend synchronization, executes the fixed physics step, and copies authoritative post-step state/contact results into the ECS-visible snapshot. `PhysicsSync` systems then consume those completed results; the phase is not a second physics simulation. Systems declare read/write component access before registration. A system callback receives a stack-only `SystemContext` containing WorldId, current phase, frame/fixed-step metadata, DeltaSeconds, CancellationToken and a stack-only EntityCommandBuffer. Typed EntityQuery snapshots return generation-checked Entity handles rather than native component pointers. The context, query enumerators and component views are callback-scoped and cannot be retained across callbacks, frames or awaits.
+Between `FixedUpdate` and `PhysicsSync`, the Physics module performs its internal pre-step ECS-to-backend synchronization, executes the fixed physics step, and copies authoritative post-step state/contact results into the ECS-visible snapshot. `PhysicsSync` systems then consume those completed results; the phase is not a second physics simulation. Systems declare read/write component access before registration. A system callback receives a non-copyable, callback-scoped `SystemContext` containing WorldId, current phase, frame/fixed-step metadata, DeltaSeconds and a cooperative `CancellationToken`. Structural operations are exposed through checked context methods and forwarded to the World-owned command buffer; the callback does not own or receive the buffer itself. Typed EntityQuery snapshots return generation-checked Entity handles rather than native component pointers. The context, query snapshots and component views are callback-scoped and must not be retained across callbacks, frames or awaits.
 
-The first release does not support concurrent invocation of one system instance or user-defined partitioned execution. Different systems may run in parallel only when declared read/write sets and service capabilities prove the schedule safe. Structural mutations are submitted through a world-owned command buffer and committed atomically at the end-of-phase barrier before the next phase starts. Mutations are not visible to other systems in the same phase.
+The first release is strictly sequential and does not support concurrent invocation of one system instance or user-defined partitioned execution. Declared read/write sets are validated at runtime, but they are not yet used to construct a parallel schedule. Structural mutations are submitted through a World-owned command buffer and committed atomically at the end-of-phase barrier before the next phase starts. Mutations are not visible to other systems in the same phase. Cooperative cancellation is checked before and after each callback; a cancelled callback rolls back only its own commands and is not quarantined. Hosts can inspect bounded scheduler counters and phase timing.
 
 ## 7. Structural changes
 
-Entity/component create/destroy во время query iteration выполняется через command buffer. Команды применяются в barrier point. При ошибке команда не должна оставлять частично повреждённую storage structure.
+Entity/component create/destroy во время query iteration выполняется через command buffer. Deferred entity creation reserves a UUID-backed slot, but the handle remains non-alive and invisible to queries until the atomic phase commit succeeds. Clearing commands, stopping the World or rolling back a callback cancels the reservation and advances its generation. Commands are applied at a barrier point. A failed batch must not leave partially modified storage or entity identity.
 
 ## 8. Thread safety
 
@@ -74,12 +73,13 @@ Entity/component create/destroy во время query iteration выполняе
 
 ## 9. Serialization
 
-Сериализуются:
+Первая реализация сериализации предоставляет pointer-free `WorldSnapshot` и бинарный codec `PFECS001` (format version 1):
 - entity UUID;
 - component type ID и schema version;
-- значения полей;
-- resource UUID references;
-- hierarchy/parent links.
+- opaque component payload, сформированный явным callback-serializer;
+- resource UUID references, если они включены в пользовательский payload.
+
+Каждый ComponentDescriptor может зарегистрировать парные serializer/deserializer callbacks. Raw object memory, padding и native pointers никогда не копируются в snapshot. Бинарные integer-поля codec записываются little-endian. Snapshot ограничен по числу entities/components и размеру payload. Snapshot разрешён только на structural safe point без pending commands. Restore выполняется только в пустой Running World и коммитится атомарно. Неизвестный component type и несовпадающая schema version отклоняются; автоматические schema migrations и сохранение unknown component types пока не поддерживаются.
 
 Не сериализуются:
 - указатели;
@@ -95,11 +95,11 @@ Editor получает snapshot/commands через Engine Host. Inspector не
 
 - stale entity ID rejected;
 - UUID сохраняется при save/load;
-- unknown component fields round-trip;
+- unknown component types and schema versions are rejected by explicit policy;
 - add/remove component во время system iteration безопасно;
 - system scheduler выявляет read/write conflicts;
 - PhysicsSync observes post-step transforms/contact results from the same fixed-step cycle;
-- parallel read-only query проходит race tests;
+- parallel read-only query проходит race tests (future work; current scheduler is sequential);
 - editor undo восстанавливает component value;
 - serialization не содержит native pointers.
 
@@ -117,7 +117,7 @@ World states: Created → Configured → Running → Paused → Stopping → Dis
 - Parallel systems declare read/write component access; conflicting schedules are rejected or serialized.
 - Track entity count, archetype count, chunk occupancy, query time, structural-change cost and scheduler wait time.
 
-Acceptance extension: benchmark spawn/despawn bursts, query iteration, component mutation and parallel read/write scheduling.
+Acceptance extension: benchmark spawn/despawn bursts, query iteration, component mutation and parallel read/write scheduling. The benchmark suite and optimization of componentless queries' bounded slot scan remain pending.
 ## 14. Scope
 
 In scope: entity identity, component registration/storage, archetype/chunk transitions, queries, system scheduling, structural command buffers, world snapshots and ECS serialization hooks.
@@ -127,7 +127,8 @@ Out of scope: scene document ownership, asset import/loading, renderer/physics b
 ## 15. Security boundary
 
 - Entity handles are type/generation/world checked; stale or cross-world handles fail safely.
-- Component type registration and serialized component payloads are validated before storage mutation.
+- Component type registration, serializer callback pairs, snapshot bounds and deserialized component payloads are validated before storage mutation.
+- Snapshot restore rejects unknown component types and schema mismatches without leaving partial entity reservations.
 - Query and command-buffer limits prevent unbounded allocations or unbounded structural work.
 - ECS does not execute component data as code and does not expose raw native pointers through Managed SDK.
 - User scripts interact through validated SDK operations; direct memory access is prohibited.
