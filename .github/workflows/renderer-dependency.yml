@@ -1,15 +1,6 @@
 name: Renderer Dependency Build
 
 on:
-  push:
-    branches:
-      - "implementation/**"
-    paths:
-      - "CMakeLists.txt"
-      - "cmake/ForgeBgfx.cmake"
-      - "engine/native/renderer/**"
-      - "engine/native/abi/**"
-      - ".github/workflows/renderer-dependency.yml"
   pull_request:
     paths:
       - "CMakeLists.txt"
