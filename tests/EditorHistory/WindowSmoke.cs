@@ -75,6 +75,22 @@ public partial class MainWindow
             if (_currentScene.Entities.Length != initial + 2 || _selectedEntityId == original ||
                 !_currentScene.Entities.Last().Name.EndsWith(" (копия)", StringComparison.Ordinal))
                 throw new Exception("Duplicate");
+            var copyId = _selectedEntityId;
+            var beforeSearch = _currentScene;
+            SceneHierarchySearch.Text = "КОПИЯ";
+            await Task.Delay(100);
+            if (SceneHierarchyList.Items.Count != 1 || _selectedEntityId != copyId ||
+                !ReferenceEquals(beforeSearch, _currentScene))
+                throw new Exception("Hierarchy search match");
+            SceneHierarchySearch.Text = "absent-test-name";
+            await Task.Delay(100);
+            if (SceneHierarchyList.Items.Count != 0 || _selectedEntityId is not null || SelectedObjectNameInput.IsEnabled)
+                throw new Exception("Hierarchy search selection");
+            RefreshHierarchy(copyId);
+            await Task.Delay(100);
+            if (!string.IsNullOrEmpty(SceneHierarchySearch.Text) || _selectedEntityId != copyId ||
+                SceneHierarchyList.Items.Count != beforeSearch.Entities.Length || !ReferenceEquals(beforeSearch, _currentScene))
+                throw new Exception("Hierarchy search selection reveal");
             MoveHistory(false);
             if (_selectedEntityId != original || !RedoMenu.IsEnabled) throw new Exception("Undo");
             MoveHistory(true);

@@ -71,6 +71,11 @@
             <Button x:Name="RaiseLayer" Content="{DynamicResource LayerUp}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
             <Button x:Name="LowerLayer" Grid.Column="1" Content="{DynamicResource LayerDown}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
           </Grid>
+          <TextBlock Text="{DynamicResource HierarchySearch}" FontSize="10" Foreground="#B3BAC9" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+            <TextBox x:Name="SceneHierarchySearch" AutomationProperties.Name="{DynamicResource HierarchySearch}" />
+            <Button Grid.Column="1" Content="×" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch" />
+          </Grid>
           <ListBox x:Name="SceneHierarchyList" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           <TextBlock x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
           <Border Height="1" Background="#363D50" Margin="0,5" />
