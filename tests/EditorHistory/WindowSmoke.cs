@@ -36,7 +36,8 @@ public partial class MainWindow
             MoveHistory(true);
             var pending = CanLeaveAsync();
             await Task.Delay(150);
-            var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+            if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+                throw new Exception("Desktop lifetime missing");
             var prompt = desktop.Windows.Single(window => window != this);
             if (prompt.Title != "Несохранённые изменения") throw new Exception("Localization");
             prompt.Close();
