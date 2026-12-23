@@ -19,6 +19,16 @@ internal static class EditorLocalization
     private static string _language = "ru";
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
+            ["PendingTitle"] = ("Несохранённые изменения", "Unsaved changes"),
+            ["PendingPrompt"] = ("Сохранить изменения сцены в проекте «{0}»?", "Save scene changes in “{0}”?"),
+            ["SkipSave"] = ("Не сохранять", "Discard"),
+            ["SaveNow"] = ("Сохранить", "Save"),
+            ["SavedProjectName"] = ("Проект «{0}» сохранён", "Saved “{0}”"),
+            ["SaveFailed"] = ("Не удалось сохранить проект", "Could not save project"),
+            ["CopySuffix"] = (" (копия)", " (copy)"),
+            ["Undone"] = ("Изменение отменено", "Edit undone"),
+            ["Redone"] = ("Изменение повторено", "Edit redone"),
+            ["Duplicated"] = ("Копия объекта создана", "Object duplicated"),
         ["NothingSelected"] = ("Ничего не выбрано", "Nothing selected"), ["DefaultProjectName"] = ("Моя первая игра", "My First Game"),
         ["DeleteProjectTitle"] = ("Удаление проекта", "Delete project"), ["DeleteProjectMessage"] = ("Проект «{0}» и все файлы в его папке будут безвозвратно удалены. Продолжить?", "Project “{0}” and all files in its folder will be permanently deleted. Continue?"),
         ["RuntimePreviewWindowTitle"] = ("Project Forge — Предпросмотр игры", "Project Forge — Runtime Preview"), ["RuntimePreviewHeader"] = ("ИГРОВОЙ ПРОЦЕСС ECS • ПРОСМОТР 2D", "NATIVE ECS RUNTIME • 2D PREVIEW"), ["RuntimePreviewGpuUnavailable"] = ("Нативный GPU-рендерер недоступен в этой сборке", "Native GPU renderer is unavailable in this build"), ["RuntimePreviewNativeRenderer"] = ("Нативный рендерер: {0}", "Native renderer: {0}"), ["ButtonGpuDiagnostics"] = ("GPU-диагностика", "GPU diagnostics"), ["Button2DPreview"] = ("Просмотр 2D", "2D preview"), ["ButtonFitView"] = ("Вписать всё", "Fit all"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonResume"] = ("Продолжить", "Resume"), ["ButtonStep"] = ("Шаг", "Step"), ["Cancel"] = ("Отмена", "Cancel"), ["DeletePermanently"] = ("Удалить навсегда", "Delete permanently"), ["UnsafeProjectPath"] = ("Путь проекта не прошёл проверку безопасности.", "The project path failed safety validation."), ["CouldNotDeleteProject"] = ("Не удалось удалить проект", "Could not delete project"), ["CouldNotOpenRecent"] = ("Не удалось открыть недавний проект", "Could not open recent project")
@@ -74,20 +84,10 @@ internal static class EditorLocalization
         _language = language == "en" ? "en" : "ru"; var app = Application.Current; if (app is null) return;
         var values = new Dictionary<string, (string Ru, string En)>
         {
-            ["PendingTitle"] = ("Несохранённые изменения", "Unsaved changes"),
-            ["PendingPrompt"] = ("Сохранить изменения сцены в проекте «{0}»?", "Save scene changes in “{0}”?"),
-            ["SkipSave"] = ("Не сохранять", "Discard"),
-            ["SaveNow"] = ("Сохранить", "Save"),
-            ["SavedProjectName"] = ("Проект «{0}» сохранён", "Saved “{0}”"),
-            ["SaveFailed"] = ("Не удалось сохранить проект", "Could not save project"),
             ["MenuEdit"] = ("Правка", "Edit"),
             ["MenuUndo"] = ("Отменить    Ctrl+Z", "Undo    Ctrl+Z"),
             ["MenuRedo"] = ("Повторить    Ctrl+Y", "Redo    Ctrl+Y"),
             ["MenuDuplicate"] = ("Дублировать объект    Ctrl+D", "Duplicate object    Ctrl+D"),
-            ["CopySuffix"] = (" (копия)", " (copy)"),
-            ["Undone"] = ("Изменение отменено", "Edit undone"),
-            ["Redone"] = ("Изменение повторено", "Edit redone"),
-            ["Duplicated"] = ("Копия объекта создана", "Object duplicated"),
             ["MenuFile"] = ("Файл", "File"), ["MenuNew"] = ("Создать проект…", "New project…"), ["MenuOpen"] = ("Открыть проект…", "Open project…"), ["MenuSave"] = ("Сохранить проект", "Save project"), ["MenuClose"] = ("Закрыть проект", "Close project"), ["MenuExit"] = ("Выход", "Exit"), ["MenuSettings"] = ("Настройки", "Settings"),
             ["ButtonFitView"] = ("Вписать всё", "Fit all"), ["ButtonNew"] = ("Новый проект", "New project"), ["ButtonOpen"] = ("Открыть", "Open"), ["ButtonSave"] = ("Сохранить", "Save"), ["ButtonImport"] = ("Импорт спрайта", "Import sprite"), ["ButtonRun"] = ("Запуск", "Run"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonResume"] = ("Продолжить", "Resume"), ["ButtonStep"] = ("Шаг", "Step"), ["ButtonStop"] = ("Остановить", "Stop"),
             ["WelcomeSubtitle"] = ("Создавайте игры, сцены и интерактивные миры в Project Forge.", "Create games, scenes and interactive worlds with Project Forge."), ["LabelLanguage"] = ("Язык:", "Language:"), ["HeadingCreate"] = ("Новый проект", "New project"), ["ButtonCreate"] = ("Создать новый проект", "Create new project"), ["ButtonOpenProject"] = ("Открыть существующий проект", "Open existing project"), ["HeadingRecent"] = ("Недавно открытые проекты", "Recent projects"), ["ButtonOpenRecent"] = ("Открыть", "Open"), ["ButtonRemoveRecent"] = ("Убрать из списка", "Remove from list"), ["ButtonDeleteProject"] = ("Удалить с диска", "Delete from disk"),

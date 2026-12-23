@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="WindowSmoke.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/EditHistory.cs" Link="EditHistory.cs" />
   </ItemGroup>
 </Project>

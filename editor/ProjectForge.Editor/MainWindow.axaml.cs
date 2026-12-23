@@ -58,6 +58,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Closing += OnEditorClosing;
+#if FORGE_EDITOR_TEST
+        Opened += RunSceneSmoke;
+#endif
         Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")));
         // Subscribe after XAML initialization and language restoration.
         WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;
