@@ -8,11 +8,13 @@ on:
       - "CMakeLists.txt"
       - "cmake/ForgeBgfx.cmake"
       - "engine/native/renderer/**"
+      - "engine/native/abi/**"
       - ".github/workflows/renderer-dependency.yml"
   pull_request:
     paths:
       - "CMakeLists.txt"
       - "engine/native/renderer/**"
+      - "engine/native/abi/**"
       - "cmake/ForgeBgfx.cmake"
       - ".github/workflows/renderer-dependency.yml"
   workflow_dispatch:
