@@ -64,6 +64,20 @@ jobs:
       - name: Подготовка автономной версии редактора для Windows
         run: dotnet publish editor/ProjectForge.Editor/ProjectForge.Editor.csproj --configuration Release --runtime win-x64 --self-contained true --output out/editor/windows-x64
 
+      - name: Проверка появления окна редактора
+        shell: pwsh
+        run: |
+          $p = Start-Process out/editor/windows-x64/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/editor.err"
+          try {
+            foreach ($i in 1..60) {
+              Start-Sleep -Milliseconds 500
+              $p.Refresh()
+              if ($p.HasExited) { Get-Content "$env:RUNNER_TEMP/editor.err"; throw "Код выхода $($p.ExitCode)" }
+              if ($p.MainWindowHandle -ne 0 -and $p.Responding) { break }
+            }
+            if (!$p.MainWindowHandle -or !$p.Responding) { throw "Окно не появилось" }
+          } finally { if (!$p.HasExited) { $p.Kill() } }
+
       - name: Загрузка пакета редактора Windows в артефакты
         uses: actions/upload-artifact@v4
         with:
