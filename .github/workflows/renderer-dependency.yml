@@ -37,7 +37,7 @@ jobs:
       - name: Build and run native renderer smoke test
         run: |
           cmake --build out/renderer --config Release --target forge_renderer_smoke --parallel 2
-          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 out/renderer/renderer-smoke/forge_renderer_smoke.exe
+          out/renderer/renderer-smoke/forge_renderer_smoke.exe
 
   build-bgfx-linux:
     name: Forge renderer build / Ubuntu 24.04
