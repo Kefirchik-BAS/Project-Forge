@@ -38,6 +38,9 @@ public:
         std::uint16_t x, std::uint16_t y, std::uint8_t attribute,
         std::string_view text, std::string& error_message) override;
 
+    /// Returns whether the current caller owns the graphics API thread.
+    [[nodiscard]] bool is_owner_thread() const noexcept override;
+
     /// Returns the renderer backend selected by bgfx for diagnostics.
     [[nodiscard]] const char* backend_name() const noexcept override;
 

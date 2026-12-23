@@ -37,6 +37,9 @@ public:
         std::uint16_t x, std::uint16_t y, std::uint8_t attribute,
         std::string_view text, std::string& error_message) = 0;
 
+    /// Returns whether the current caller owns the graphics API thread.
+    [[nodiscard]] virtual bool is_owner_thread() const noexcept = 0;
+
     /// Returns the selected backend name for diagnostics and editor status.
     [[nodiscard]] virtual const char* backend_name() const noexcept = 0;
 };

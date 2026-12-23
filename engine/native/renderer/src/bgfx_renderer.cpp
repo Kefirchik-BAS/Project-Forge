@@ -206,6 +206,10 @@ bool BgfxRenderer::draw_debug_text(
     return true;
 }
 
+bool BgfxRenderer::is_owner_thread() const noexcept {
+    return initialized_ && std::this_thread::get_id() == owner_thread_;
+}
+
 const char* BgfxRenderer::backend_name() const noexcept {
     if (!initialized_) {
         return "Unavailable";

@@ -379,6 +379,16 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
         return FORGE_INVALID_HANDLE;
     }
 
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    {
+        std::lock_guard renderer_lock(session->renderer_mutex);
+        if (session->renderer && !session->renderer->is_owner_thread()) {
+            set_thread_error("Forge_Shutdown: renderer must be shut down from its graphics API owner thread.");
+            return FORGE_INVALID_STATE;
+        }
+    }
+#endif
+
     std::uint32_t expected = FORGE_ENGINE_STATE_READY;
     if (!session->state.compare_exchange_strong(expected, FORGE_ENGINE_STATE_SHUTTING_DOWN)) {
         if (expected == FORGE_ENGINE_STATE_SHUTTING_DOWN ||
@@ -1073,6 +1083,10 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateRenderer(
 
 #if defined(FORGE_RENDERER_HAS_BGFX)
     std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateRenderer: Engine began shutting down during renderer creation.");
+        return FORGE_INVALID_STATE;
+    }
     if (session->renderer) {
         set_thread_error("Forge_CreateRenderer: this Engine already owns a renderer.");
         return FORGE_INVALID_STATE;
@@ -1112,6 +1126,10 @@ extern "C" ForgeResult FORGE_CALL Forge_ResizeRenderer(
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
     std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_ResizeRenderer: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
     if (!session->renderer) {
         set_thread_error("Forge_ResizeRenderer: renderer has not been created.");
         return FORGE_INVALID_STATE;
@@ -1148,6 +1166,10 @@ extern "C" ForgeResult FORGE_CALL Forge_GetRendererBackend(
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
     std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetRendererBackend: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
     if (!session->renderer) {
         set_thread_error("Forge_GetRendererBackend: renderer has not been created.");
         return FORGE_INVALID_STATE;
@@ -1176,6 +1198,10 @@ extern "C" ForgeResult FORGE_CALL Forge_BeginFrame(const ForgeEngineHandle engin
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
     std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_BeginFrame: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
     if (!session->renderer) {
         set_thread_error("Forge_BeginFrame: renderer has not been created.");
         return FORGE_INVALID_STATE;
@@ -1223,6 +1249,10 @@ extern "C" ForgeResult FORGE_CALL Forge_RenderFrame(
     }
 
     std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_RenderFrame: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
     if (!session->renderer || !session->render_frame_active) {
         set_thread_error("Forge_RenderFrame: renderer frame has not been started.");
         return FORGE_INVALID_STATE;
@@ -1256,6 +1286,10 @@ extern "C" ForgeResult FORGE_CALL Forge_EndFrame(const ForgeEngineHandle engine)
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
     std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_EndFrame: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
     if (!session->renderer || !session->render_frame_active) {
         set_thread_error("Forge_EndFrame: no renderer frame is active.");
         return FORGE_INVALID_STATE;
