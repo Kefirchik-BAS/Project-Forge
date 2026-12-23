@@ -340,7 +340,7 @@ FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
 | Function group | Contract |
 |---|---|
 | Version/diagnostics | `Forge_GetApiVersion` is process-independent and does not require Engine initialization. The caller sets `out_version->struct_size`; undersized output returns BUFFER_TOO_SMALL without modifying the structure, and a larger caller structure receives only the known prefix. ABI version is 1.2; initial engine version is 0.1.0. Last error text and diagnostic UUID are thread-local and persist until the next ABI failure on that thread; successful calls do not clear them. `Forge_GetLastError` reports required bytes including the trailing NUL; a null buffer with zero capacity is a size query and returns BUFFER_TOO_SMALL without replacing the stored error. `Forge_GetDiagnosticId` returns NOT_FOUND when the calling thread has no prior ABI error; diagnostic IDs use RFC 9562 UUIDv7 layout and are correlation identifiers, not security tokens. |
-| Engine lifecycle | `Forge_Initialize` creates one active Engine session per process. `Forge_Shutdown` is idempotent for that session. After shutdown, only API version, last error, diagnostic ID queries and repeated `Forge_Shutdown` are permitted; all other engine-bound calls return INVALID_STATE. |
+| Engine lifecycle | `Forge_Initialize` creates one active Engine session per process. `Forge_Shutdown` is idempotent for that session; when a renderer is active, shutdown must also be invoked from its graphics API owner thread. After shutdown, only API version, last error, diagnostic ID queries and repeated `Forge_Shutdown` are permitted; all other engine-bound calls return INVALID_STATE. |
 | World lifecycle | World configuration is validated before publication. SetWorldPaused toggles pause without discarding accumulated simulation state. Update rejects negative/non-finite delta; fixed-step work is bounded by max_substeps and reports whether backlog was clamped. Step advances exactly one fixed tick. |
 | Scene | Load/save are asynchronous and return an operation ID. The caller polls with `Forge_GetOperationInfo`; cancellation is cooperative. Scene save destination is a normalized project-relative virtual path. |
 | Transform2D/Sprite2D | Transform2D reads/writes finite position, rotation and scale values; Sprite2D accepts only validated project-relative PNG/JPEG paths under Assets/Sprites. Output path queries use an explicit required byte count and never write partial output. |
@@ -359,10 +359,9 @@ FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
 | GetApiVersion, GetLastError, GetDiagnosticId | AnyThread | ThreadSafe |
 | Initialize, Shutdown, GetEngineState | EngineThread | SerializedByEngine |
 | Create/DestroyWorld, UpdateWorld | EngineThread | SerializedByEngine |
-| StepWorld, SetWorldPaused, Create/DestroyEntity, GetEntityUuid, Get/SetEntityTransform2D, Get/SetEntitySprite2D | SimulationThread | WorldLocked |
+| StepWorld, SetWorldPaused, Create/DestroyEntity, GetEntityUuid, Get/SetEntityTransform2D, Get/SetEntitySprite2D, Get/SetComponentData | SimulationThread | WorldLocked |
 | Create/DestroyRenderer, ResizeRenderer, GetRendererBackend, BeginFrame, RenderFrame, EndFrame, Create/DestroyTexture2D | RenderThread | SerializedByEngine |
 | LoadScene, SaveScene, GetOperationInfo, CancelOperation, GetDiagnosticReport, ReleaseBuffer | EngineThread | SerializedByEngine |
-| RenderFrame, CreateTexture2D, DestroyTexture2D | RenderThread | SerializedByEngine |
 
 The Engine Host is responsible for dispatching work to the declared thread. Wrong-thread calls return INVALID_STATE and create a diagnostic. The ABI does not silently marshal calls or block an unrelated caller thread.
 
