@@ -34,14 +34,23 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
     }
 
 
+#if defined(__linux__)
+    // Linux currently supports X11 only; the platform layer must supply Display* and Window.
+    if (surface.display_handle == nullptr) {
+        error_message = "The initial Linux bgfx backend requires an X11 Display* handle.";
+        return {};
+    }
+#elif !defined(_WIN32)
+    error_message = "The bgfx native surface adapter is not implemented for this platform yet.";
+    return {};
+#endif
+
     std::unique_lock renderer_lock(g_renderer_mutex);
     if (g_renderer_active) {
         error_message = "Only one bgfx device may be active in the current process.";
         return {};
     }
     g_renderer_active = true;
-    bgfx::setPlatformData(platform_data);
-
     bgfx::Init init{};
     init.type = bgfx::RendererType::Count;
     init.reset = surface.vertical_sync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
