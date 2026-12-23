@@ -145,7 +145,7 @@ typedef struct ForgeWorldConfig {
     double fixed_delta_seconds;   /* finite, > 0 */
     uint32_t max_substeps;        /* bounded, > 0 */
     double time_scale;            /* finite, >= 0 */
-    uint32_t flags;               /* must be 0 in ABI 1.1 */
+    uint32_t flags;               /* must be 0 in ABI 1.2 */
 } ForgeWorldConfig;
 
 typedef struct ForgeUpdateResult {

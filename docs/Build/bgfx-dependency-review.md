@@ -26,7 +26,7 @@ Image decoding remains owned by Project Forge's asset pipeline. The renderer sho
 
 ## Build verification
 
-The pinned source dependency, Project Forge `forge_renderer` module and `forge_abi_shared` with the bgfx-enabled ABI path were configured and built successfully by GitHub Actions on both **Windows Server 2022** and **Ubuntu 24.04** at Project Forge commit `fb1348c260c9329a344c23463e4755379df8584d` (renderer workflow run #51347442345). The native-window runtime smoke passed on both platforms: D3D11 on Windows 2022 and OpenGL 4.3 on Ubuntu 24.04 under Xvfb/Mesa. It exercises device/swap-chain create, diagnostic frame, resize, RGBA8 texture upload/release, invalid upload bounds, active-frame rejection, stale-handle rejection, device recreation and teardown. It does not read pixels back or benchmark a physical GPU. This verifies source configuration, compilation and the listed native runtime lifecycle on those CI images. It does not verify pixel readback, sprite rendering correctness, physical-GPU performance or binary safety.
+The pinned source dependency, Project Forge `forge_renderer` module and `forge_abi_shared` with the bgfx-enabled ABI path were configured and built successfully by GitHub Actions on both **Windows Server 2022** and **Ubuntu 24.04** at Project Forge commit `7bdddfb455b43c61ea831b44b6ec52c3c41eec1d` (renderer workflow run #51348350831). The native-window runtime smoke passed on both platforms: D3D11 on Windows 2022 and OpenGL 4.3 on Ubuntu 24.04 under Xvfb/Mesa. It exercises device/swap-chain create, diagnostic frame, resize, RGBA8 texture upload/release, invalid upload bounds, active-frame rejection, stale-handle rejection, device recreation and teardown. It does not read pixels back or benchmark a physical GPU. This verifies source configuration, compilation and the listed native runtime lifecycle on those CI images. It does not verify pixel readback, sprite rendering correctness, physical-GPU performance or binary safety.
 
 ## Development use
 
@@ -47,7 +47,7 @@ This configures and builds the optional bgfx-enabled shared ABI before launching
 
 ## Security and release status
 
-This is a limited source provenance and configuration review, not a malware scan or a complete audit of every transitive file. The upstream source repositories and license files were inspected at the pinned revisions. GitHub commit-signature status was checked: the bgfx.cmake wrapper commit is unsigned; the bgfx, bx and bimg commits have valid GitHub signature verification. No archive or executable was downloaded or executed during this review.
+This is a limited source provenance and configuration review, not a malware scan or a complete audit of every transitive file. The upstream source repositories and license files were inspected at the pinned revisions. GitHub commit-signature status was checked: the bgfx.cmake wrapper commit is unsigned; the bgfx, bx and bimg commits have valid GitHub signature verification. No prebuilt third-party archive or executable was downloaded or executed during the source review; CI builds the pinned sources and runs the resulting Project Forge-owned smoke executable.
 
 Before enabling this dependency in release builds:
 1. retain the successful Windows and Linux source-build checks and repeat them when pinned revisions change;
