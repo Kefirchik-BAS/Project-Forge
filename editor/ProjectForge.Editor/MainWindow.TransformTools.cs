@@ -1,0 +1,161 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    private enum DragTool { Move, Rotate, Scale }
+    private DragTool _tool;
+    private ForgeSceneManifest? _beforeDrag;
+    private IPointer? _captured;
+    private Point _pivot;
+    private double _startRadius;
+
+    /// <summary>Uses the same screen dimensions for rendering, picking and transform handles.</summary>
+    private Size MarkerSize(ForgeSceneEntity entity, ForgeTransform2D transform)
+    {
+        var path = ForgeSceneSprite2D.ReadAssetPath(entity);
+        var bitmap = path is null ? null : GetSpriteBitmap(path);
+        var ratio = bitmap is null ? 1 : bitmap.PixelSize.Width / (double)bitmap.PixelSize.Height;
+        var width = bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio));
+        var height = bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio));
+        return new Size(Math.Clamp(width * transform.ScaleX * _cameraZoom, 8, 640),
+            Math.Clamp(height * transform.ScaleY * _cameraZoom, 8, 640));
+    }
+
+    /// <summary>Projects a world-space object center onto the viewport.</summary>
+    private Point ScreenCenter(ForgeTransform2D t) => new(
+        SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + t.PositionX * _cameraZoom,
+        SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + t.PositionY * _cameraZoom);
+
+    /// <summary>Positions handles outside the rotated marker with a fixed screen margin.</summary>
+    private (Point Turn, Point Scale) Handles(ForgeSceneEntity entity)
+    {
+        var t = ForgeSceneTransform2D.Read(entity);
+        var size = MarkerSize(entity, t);
+        var center = ScreenCenter(t);
+        var (sin, cos) = Math.SinCos(t.RotationDegrees * Math.PI / 180);
+        var y = size.Height / 2 + 19;
+        var x = size.Width / 2 + 12;
+        return (center + new Vector(y * sin, -y * cos),
+            center + new Vector(x * cos - (y - 7) * sin, x * sin + (y - 7) * cos));
+    }
+
+    /// <summary>Draws both handles above the scene without intercepting canvas events.</summary>
+    private void DrawHandles(ForgeSceneEntity entity)
+    {
+        var (turn, scale) = Handles(entity);
+        AddHandle(turn, true);
+        AddHandle(scale, false);
+    }
+
+    /// <summary>Creates a fixed-size high-contrast manipulation target.</summary>
+    private void AddHandle(Point point, bool rotation)
+    {
+        var handle = new Border
+        {
+            Width = 16, Height = 16, IsHitTestVisible = false,
+            CornerRadius = new CornerRadius(rotation ? 8 : 2),
+            Background = new SolidColorBrush(Color.Parse(rotation ? "#FFD18A" : "#70DBEA")),
+            BorderBrush = Brushes.Black, BorderThickness = new Thickness(2)
+        };
+        Canvas.SetLeft(handle, point.X - 8);
+        Canvas.SetTop(handle, point.Y - 8);
+        SceneCanvas.Children.Add(handle);
+    }
+
+    /// <summary>Prioritizes the selected object's controls over overlapping scene objects.</summary>
+    private DragTool PickTool(ForgeSceneEntity entity, Point pointer)
+    {
+        var (turn, scale) = Handles(entity);
+        if ((pointer - turn).Length <= 11) return DragTool.Rotate;
+        if ((pointer - scale).Length <= 11) return DragTool.Scale;
+        return DragTool.Move;
+    }
+
+    /// <summary>Captures one immutable baseline for all pointer samples in a gesture.</summary>
+    private void BeginTransform(ForgeSceneEntity entity, Point pointer, DragTool tool)
+    {
+        _tool = tool;
+        _beforeDrag = _currentScene;
+        _dragEntityId = entity.Id;
+        _dragStartPointer = pointer;
+        _dragStartTransform = ForgeSceneTransform2D.Read(entity);
+        _pivot = ScreenCenter(_dragStartTransform);
+        _startRadius = Math.Max(1, (pointer - _pivot).Length);
+    }
+
+    /// <summary>Computes translation, signed rotation or proportional scale from screen coordinates.</summary>
+    private ForgeTransform2D TransformAt(Point point, bool snap)
+    {
+        var t = _dragStartTransform;
+        if (point == _dragStartPointer) return t;
+        var delta = point - _dragStartPointer;
+        var arm = point - _pivot;
+        if (_tool == DragTool.Rotate)
+        {
+            var start = _dragStartPointer - _pivot;
+            var angle = Math.Atan2(start.X * arm.Y - start.Y * arm.X,
+                start.X * arm.X + start.Y * arm.Y) * 180 / Math.PI;
+            var degrees = t.RotationDegrees + angle;
+            return t with { RotationDegrees = snap ? Math.Round(degrees / 15) * 15 : degrees };
+        }
+        if (_tool == DragTool.Scale)
+        {
+            var ratio = arm.Length / _startRadius;
+            var limit = 10 / Math.Max(t.ScaleX, t.ScaleY);
+            var factor = Math.Min(limit, Math.Max(0.01, snap ? Math.Round(ratio * 10) / 10 : ratio));
+            return t with { ScaleX = t.ScaleX * factor, ScaleY = t.ScaleY * factor };
+        }
+        var x = t.PositionX + delta.X / _cameraZoom;
+        var y = t.PositionY + delta.Y / _cameraZoom;
+        return t with
+        {
+            PositionX = Math.Clamp(snap ? Math.Round(x / 16) * 16 : x, -10000, 10000),
+            PositionY = Math.Clamp(snap ? Math.Round(y / 16) * 16 : y, -10000, 10000)
+        };
+    }
+
+    /// <summary>Previews a drag without modifying the undo or redo stacks.</summary>
+    private void PreviewTransform(Point pointer, bool snap)
+    {
+        if (_beforeDrag is null) return;
+        var transform = TransformAt(pointer, snap);
+        _currentScene = transform == _dragStartTransform ? _beforeDrag : _beforeDrag with
+        {
+            Entities = _beforeDrag.Entities.Select(entity => entity.Id == _dragEntityId
+                ? ForgeSceneTransform2D.Write(entity, transform) : entity).ToArray()
+        };
+        UpdateTransformInspector(transform);
+        RenderScene();
+    }
+
+    /// <summary>Commits one undo entry or restores the original scene on cancellation.</summary>
+    private void FinishTransform(bool cancel)
+    {
+        if (_beforeDrag is null) return;
+        var baseline = _beforeDrag;
+        _beforeDrag = null;
+        var id = _dragEntityId;
+        _dragEntityId = null;
+        if (cancel) _currentScene = baseline;
+        else if (!ReferenceEquals(baseline, _currentScene))
+        {
+            _history.Record((baseline, id));
+            UpdateHistoryMenu();
+        }
+        _captured?.Capture(null);
+        _captured = null;
+        RefreshHierarchy(id);
+    }
+
+    /// <summary>Aborts an interrupted drag when another control takes the pointer.</summary>
+    private void OnViewportCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        _isPanning = false;
+        FinishTransform(true);
+    }
+}

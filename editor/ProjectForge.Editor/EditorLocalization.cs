@@ -84,6 +84,7 @@ internal static class EditorLocalization
         _language = language == "en" ? "en" : "ru"; var app = Application.Current; if (app is null) return;
         var values = new Dictionary<string, (string Ru, string En)>
         {
+            ["TransformHelp"] = ("● Поворот   ■ Масштаб   Shift — шаг   Esc — отмена", "● Rotate   ■ Scale   Shift — snap   Esc — cancel"),
             ["MenuEdit"] = ("Правка", "Edit"),
             ["MenuUndo"] = ("Отменить    Ctrl+Z", "Undo    Ctrl+Z"),
             ["MenuRedo"] = ("Повторить    Ctrl+Y", "Redo    Ctrl+Y"),
