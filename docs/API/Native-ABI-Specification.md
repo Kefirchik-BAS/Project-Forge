@@ -117,6 +117,13 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - Forge_UpdateWorld(engine, world, double frame_delta_seconds, ForgeUpdateResult* out_result) — accumulates elapsed time, performs bounded fixed simulation steps and reports executed steps/backlog clamping/interpolation alpha.
 - Forge_StepWorld(engine, world) — advances exactly one fixed simulation step for controlled stepping and deterministic tests.
 
+### Transform and sprite components
+- Forge_SetEntityTransform2D / Forge_GetEntityTransform2D
+- Forge_SetEntitySprite2D / Forge_GetEntitySprite2D
+- Forge_SetWorldPaused
+
+Transform values are finite position, rotation and scale data. Sprite references are normalized project-relative PNG/JPEG paths under Assets/Sprites. Pausing a World preserves its simulation state.
+
 ### Graphics resources
 - Forge_CreateTexture2D(engine, descriptor, RGBA8 pixels, byte_count, out_texture)
 - Forge_DestroyTexture2D(engine, texture)

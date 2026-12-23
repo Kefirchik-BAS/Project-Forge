@@ -1,6 +1,6 @@
 # Project Forge — Project Status
 
-**Версия статуса:** 1.8  
+**Версия статуса:** 1.9  
 **Последнее обновление:** 23 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M4 — Desktop Editor and Native ECS Runtime Preview  
@@ -113,9 +113,9 @@
 
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
-| DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 26/26 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
+| DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 35/35 declarations match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
 | DOC-04 | Semantic validator and migration test coverage | P0 | Maintained offline schema/semantic/dependency validator and Windows CI integration are complete (run #165). Migration compatibility, upgrade/recovery and unknown-field-preservation execution tests remain release gates for the data-format milestones. |
-| DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 26/26 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
+| DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 35/35 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
 | M1 | Build and validation infrastructure | CI verified / owner check pending | Windows CI run #165 passed native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixtures, ten validator tests and both build-manifest/artifact integrity checks. A clean local Windows 11 build remains an owner-machine gate; release signing is deferred. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |

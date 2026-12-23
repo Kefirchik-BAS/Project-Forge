@@ -110,6 +110,15 @@ typedef struct ForgeHostConfig {
     uint32_t diagnostics_path_length;
 } ForgeHostConfig;
 
+typedef struct ForgeTransform2D {
+    uint32_t struct_size;
+    double position_x;
+    double position_y;
+    double rotation_degrees;
+    double scale_x;
+    double scale_y;
+} ForgeTransform2D;
+
 typedef struct ForgeTexture2DDesc {
     uint32_t struct_size;
     uint32_t width;
@@ -260,6 +269,25 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetComponentData(
     const uint8_t* input_data,
     uint64_t input_size_bytes);
 
+FORGE_API ForgeResult FORGE_CALL Forge_SetEntityTransform2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgeTransform2D* transform);
+
+FORGE_API ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgeTransform2D* out_transform);
+
+FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const char* asset_path_utf8, uint32_t asset_path_length);
+
+FORGE_API ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    char* buffer, uint32_t capacity, uint32_t* required_bytes);
+
+FORGE_API ForgeResult FORGE_CALL Forge_SetWorldPaused(
+    ForgeEngineHandle engine, ForgeWorldHandle world, uint8_t paused);
+
 FORGE_API ForgeResult FORGE_CALL Forge_CreateTexture2D(
     ForgeEngineHandle engine,
     const ForgeTexture2DDesc* desc,
@@ -313,8 +341,9 @@ FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
 |---|---|
 | Version/diagnostics | `Forge_GetApiVersion` is process-independent and does not require Engine initialization. The caller sets `out_version->struct_size`; undersized output returns BUFFER_TOO_SMALL without modifying the structure, and a larger caller structure receives only the known prefix. ABI version is 1.2; initial engine version is 0.1.0. Last error text and diagnostic UUID are thread-local and persist until the next ABI failure on that thread; successful calls do not clear them. `Forge_GetLastError` reports required bytes including the trailing NUL; a null buffer with zero capacity is a size query and returns BUFFER_TOO_SMALL without replacing the stored error. `Forge_GetDiagnosticId` returns NOT_FOUND when the calling thread has no prior ABI error; diagnostic IDs use RFC 9562 UUIDv7 layout and are correlation identifiers, not security tokens. |
 | Engine lifecycle | `Forge_Initialize` creates one active Engine session per process. `Forge_Shutdown` is idempotent for that session. After shutdown, only API version, last error, diagnostic ID queries and repeated `Forge_Shutdown` are permitted; all other engine-bound calls return INVALID_STATE. |
-| World lifecycle | World configuration is validated before publication. Update rejects negative/non-finite delta; fixed-step work is bounded by max_substeps and reports whether backlog was clamped. Step advances exactly one fixed tick. |
+| World lifecycle | World configuration is validated before publication. SetWorldPaused toggles pause without discarding accumulated simulation state. Update rejects negative/non-finite delta; fixed-step work is bounded by max_substeps and reports whether backlog was clamped. Step advances exactly one fixed tick. |
 | Scene | Load/save are asynchronous and return an operation ID. The caller polls with `Forge_GetOperationInfo`; cancellation is cooperative. Scene save destination is a normalized project-relative virtual path. |
+| Transform2D/Sprite2D | Transform2D reads/writes finite position, rotation and scale values; Sprite2D accepts only validated project-relative PNG/JPEG paths under Assets/Sprites. Output path queries use an explicit required byte count and never write partial output. |
 | Entity | A null UUID asks the host to generate a stable UUID. A supplied duplicate UUID returns CONFLICT. Destroy invalidates the entity handle and all subsequent stale uses return INVALID_HANDLE. |
 | Component data | Payload is versioned serialized data, never native component memory. Size query uses null output and zero capacity. BUFFER_TOO_SMALL reports required bytes and writes no partial payload. Set validates component schema and payload size before mutation. |
 | Texture resources | CreateTexture2D accepts tightly packed caller-owned RGBA8 pixels and copies them before returning. Dimensions are 1..16384, upload size is capped at 256 MiB, and uploads/releases require the renderer owner thread between frames. Handles are opaque and Engine-scoped; stale/unknown release returns NOT_FOUND. Shutdown releases any remaining textures. |
@@ -329,8 +358,9 @@ FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
 |---|---|---|
 | GetApiVersion, GetLastError, GetDiagnosticId | AnyThread | ThreadSafe |
 | Initialize, Shutdown, GetEngineState | EngineThread | SerializedByEngine |
-| Create/DestroyWorld, UpdateWorld, BeginFrame, EndFrame | EngineThread | SerializedByEngine |
-| StepWorld, Create/DestroyEntity, Get/SetComponentData | SimulationThread | WorldLocked |
+| Create/DestroyWorld, UpdateWorld | EngineThread | SerializedByEngine |
+| StepWorld, SetWorldPaused, Create/DestroyEntity, GetEntityUuid, Get/SetEntityTransform2D, Get/SetEntitySprite2D | SimulationThread | WorldLocked |
+| Create/DestroyRenderer, ResizeRenderer, GetRendererBackend, BeginFrame, RenderFrame, EndFrame, Create/DestroyTexture2D | RenderThread | SerializedByEngine |
 | LoadScene, SaveScene, GetOperationInfo, CancelOperation, GetDiagnosticReport, ReleaseBuffer | EngineThread | SerializedByEngine |
 | RenderFrame, CreateTexture2D, DestroyTexture2D | RenderThread | SerializedByEngine |
 
@@ -378,6 +408,6 @@ This catalog is a proposed Draft 0.1.0 contract, not a released ABI. Before appr
 
 ## 11. Current implementation boundary
 
-The source-controlled C header is implemented at engine/native/abi/include/forge/abi/forge_abi.h and is compiled by both C11 and C++20 layout tests. The shared forge_abi library exports the implemented version/diagnostic, Engine lifecycle, World lifecycle/update, Entity lifecycle/UUID, Transform2D/Sprite2D component, renderer lifecycle/frame, and RGBA8 texture resource functions. Scene load/save operation tracking, generalized component serialization, diagnostic report buffers and the complete managed game/runtime wrapper remain pending. The catalog remains a draft contract, not a released stable SDK. The shared forge_abi library and a .NET 10 source-generated P/Invoke lifecycle smoke probe are implemented and CI-verified.
+The source-controlled C header is implemented at engine/native/abi/include/forge/abi/forge_abi.h and is compiled by both C11 and C++20 layout tests. The shared forge_abi library defines 27 of the 35 declared ABI functions: version/diagnostics, Engine lifecycle, World lifecycle/update/pause, Entity lifecycle/UUID, Transform2D/Sprite2D component access, renderer lifecycle/frame, and RGBA8 texture resource functions. Eight declared functions remain pending: LoadScene, SaveScene, GetComponentData, SetComponentData, GetOperationInfo, CancelOperation, GetDiagnosticReport and ReleaseBuffer. The complete managed game/runtime wrapper also remains pending. The catalog remains a draft contract, not a released stable SDK. The shared forge_abi library and a .NET 10 source-generated P/Invoke lifecycle smoke probe are implemented and CI-verified.
 
 Windows 2022 and Ubuntu 24.04 CI run #703 passed the native C/C++ ABI layout tests and all 16 native CTest targets on both platforms.
