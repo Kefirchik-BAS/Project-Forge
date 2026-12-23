@@ -1,4 +1,5 @@
-name: Windows CI
+name: Сборка и тесты Windows и Linux
+run-name: "Движок и редактор · ${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
 
 on:
   push:
@@ -24,46 +25,46 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - name: Check out source
+      - name: Получение исходного кода
         uses: actions/checkout@v4
 
-      - name: Install .NET 10 SDK
+      - name: Установка .NET 10 SDK
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
 
-      - name: Install Python 3.13
+      - name: Установка Python 3.13
         uses: actions/setup-python@v5
         with:
           python-version: "3.13.x"
 
-      - name: Install hash-locked validation tools
+      - name: Установка инструментов проверки с контролем хешей
         run: 'python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r requirements-ci.txt'
 
-      - name: Validate JSON Schemas, references, fixtures and module registry
+      - name: Проверка JSON-схем, ссылок, тестовых данных и реестра модулей
         run: python tools/validation/validate_schemas.py
 
-      - name: Run semantic validator unit tests
+      - name: Модульные тесты семантического валидатора
         run: python -m unittest discover -s tests/Contract/SchemaValidation -p "test_*.py" -v
 
-      - name: Show toolchain versions
+      - name: Вывод версий инструментов
         shell: pwsh
         run: |
           cmake --version
           dotnet --info
           python --version
 
-      - name: Run M1 build, diagnostics and smoke tests
+      - name: Сборка M1, диагностика и проверка запуска
         shell: pwsh
         run: .\scripts\build.ps1 -Configuration Release -Clean
 
-      - name: Build desktop editor
+      - name: Сборка редактора
         run: dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj --configuration Release
 
-      - name: Publish self-contained Windows editor
+      - name: Подготовка автономной версии редактора для Windows
         run: dotnet publish editor/ProjectForge.Editor/ProjectForge.Editor.csproj --configuration Release --runtime win-x64 --self-contained true --output out/editor/windows-x64
 
-      - name: Upload Windows editor package
+      - name: Загрузка пакета редактора Windows в артефакты
         uses: actions/upload-artifact@v4
         with:
           name: project-forge-editor-windows-x64-${{ github.run_number }}
@@ -71,11 +72,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Verify build manifest schema and artifact hashes
+      - name: Проверка схемы манифеста сборки и хешей артефактов
         shell: pwsh
         run: 'python tools/validation/validate_schemas.py --verify-build-manifest --expected-source-commit $env:GITHUB_SHA'
 
-      - name: Upload build manifest and smoke artifacts
+      - name: Загрузка манифеста и результатов проверки запуска
         uses: actions/upload-artifact@v4
         with:
           name: project-forge-m1-build-${{ github.run_number }}
@@ -89,33 +90,33 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out source
+      - name: Получение исходного кода
         uses: actions/checkout@v4
-      - name: Install .NET 10 SDK
+      - name: Установка .NET 10 SDK
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - name: Install Python 3.13
+      - name: Установка Python 3.13
         uses: actions/setup-python@v5
         with:
           python-version: "3.13.x"
-      - name: Install hash-locked validation tools
+      - name: Установка инструментов проверки с контролем хешей
         run: 'python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r requirements-ci.txt'
-      - name: Validate schemas and module registry
+      - name: Проверка схем и реестра модулей
         run: python tools/validation/validate_schemas.py
-      - name: Run semantic validator unit tests
+      - name: Модульные тесты семантического валидатора
         run: python -m unittest discover -s tests/Contract/SchemaValidation -p "test_*.py" -v
-      - name: Configure native build
+      - name: Настройка сборки нативных модулей
         run: cmake -S . -B out/build/linux-gcc -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-      - name: Build native modules
+      - name: Сборка нативных модулей
         run: cmake --build out/build/linux-gcc --config Release --parallel 2
-      - name: Run native tests
+      - name: Тестирование нативных модулей
         run: ctest --test-dir out/build/linux-gcc --build-config Release --output-on-failure
-      - name: Build desktop editor
+      - name: Сборка редактора
         run: dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj --configuration Release
-      - name: Build managed smoke probe
+      - name: Сборка тестового приложения .NET
         run: dotnet build tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release
-      - name: Set native ABI library path
+      - name: Настройка пути к нативной библиотеке ABI
         run: echo "FORGE_ABI_LIBRARY_PATH=$(cat out/build/linux-gcc/forge_abi_shared_path.txt)" >> "$GITHUB_ENV"
-      - name: Run managed smoke probe
+      - name: Проверка запуска приложения .NET
         run: dotnet run --project tools/BuildProbe/Forge.BuildProbe.csproj --configuration Release --no-build -- --interop-self-test

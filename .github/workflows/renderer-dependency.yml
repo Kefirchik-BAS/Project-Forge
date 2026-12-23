@@ -1,4 +1,5 @@
-name: Renderer Dependency Build
+name: Сборка и проверка рендерера
+run-name: "Рендерер · ${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
 
 on:
   pull_request:
@@ -24,11 +25,11 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
-      - name: Check out source
+      - name: Получение исходного кода
         uses: actions/checkout@v4
-      - name: Configure pinned renderer source
+      - name: Настройка сборки закреплённой версии bgfx
         run: cmake -S . -B out/renderer -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_ENABLE_BGFX_RENDERER=ON -DFORGE_ENABLE_BGFX_SHADER_COMPILER=ON
-      - name: Build and run native renderer smoke test
+      - name: Сборка и проверка запуска рендерера
         run: |
           cmake --build out/renderer --config Release --target forge_renderer_smoke --parallel 2
           out/renderer/renderer-smoke/forge_renderer_smoke.exe
@@ -38,13 +39,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - name: Check out source
+      - name: Получение исходного кода
         uses: actions/checkout@v4
-      - name: Install native graphics build dependencies
+      - name: Установка графических библиотек для сборки
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libgl1-mesa-dri xvfb
-      - name: Configure pinned renderer source
+      - name: Настройка сборки закреплённой версии bgfx
         run: cmake -S . -B out/renderer -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_ENABLE_BGFX_RENDERER=ON -DFORGE_ENABLE_BGFX_SHADER_COMPILER=ON
-      - name: Build and run native renderer smoke test
+      - name: Сборка и проверка запуска рендерера
         run: |
           cmake --build out/renderer --config Release --target forge_renderer_smoke --parallel 2
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 out/renderer/renderer-smoke/forge_renderer_smoke
