@@ -181,6 +181,7 @@ public partial class MainWindow : Window
         RunPreviewButton.IsEnabled = false;
         ProjectFilesList.ItemsSource = Array.Empty<string>();
         RefreshSpriteAssets();
+        RefreshSceneList();
         RefreshHierarchy();
         SetStatus("Project closed.");
         Log("Project closed.");
@@ -964,6 +965,8 @@ public partial class MainWindow : Window
         SceneTitleText.Text = EditorLocalization.Format("SceneTitle", scene.Name);
         ProjectFilesList.ItemsSource = BuildProjectFileList();
         RefreshSpriteAssets();
+        NewSceneNameInput.Text = "";
+        RefreshSceneList();
         ProjectNameInput.Text = project.Name;
         RunPreviewButton.IsEnabled = true;
         RefreshHierarchy();
@@ -1053,7 +1056,7 @@ public partial class MainWindow : Window
 
     /// <summary>Shows the standard project structure; sprite resources have their own interactive list.</summary>
     private static string[] BuildProjectFileList() =>
-        ["Assets/", "  Sprites/", "Scenes/", "  Main.forgeScene", "Scripts/", "Settings/", "Project.forgeproj"];
+        ["Assets/", "  Sprites/", "Scenes/", "Scripts/", "Settings/", "Project.forgeproj"];
 
     /// <summary>
     /// Chooses a non-conflicting destination name while preserving the original image extension.

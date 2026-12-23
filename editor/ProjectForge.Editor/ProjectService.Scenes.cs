@@ -1,0 +1,116 @@
+using System.Text.Json;
+
+namespace ProjectForge.Editor;
+
+public sealed partial class ProjectService
+{
+    private const string SceneExtension = ".forgeScene";
+
+    /// <summary>Lists direct scene files, excluding links and non-scene resources.</summary>
+    public string[] ListSceneFiles(ForgeProjectManifest project)
+    {
+        var folder = SceneDirectory(project);
+        return Directory.EnumerateFiles(folder)
+            .Where(file => string.Equals(Path.GetExtension(file), SceneExtension, StringComparison.OrdinalIgnoreCase) &&
+                           (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0)
+            .Select(file => Path.GetFileName(file))
+            .OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    /// <summary>Loads a direct scene file, validates entities, and enforces the reserved default scene identity.</summary>
+    public async Task<ForgeSceneManifest> LoadSceneAsync(ForgeProjectManifest project, string fileName)
+    {
+        var path = ScenePath(project, fileName);
+        if (!File.Exists(path)) throw new FileNotFoundException("The scene file is missing.", path);
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Scene files must not be symbolic links.");
+        await using var stream = File.OpenRead(path);
+        var scene = await JsonSerializer.DeserializeAsync<ForgeSceneManifest>(stream, JsonOptions);
+        if (scene is null || scene.Format != "forge-scene" || scene.SchemaVersion != 1 ||
+            scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name) ||
+            IsMain(fileName) != (scene.SceneId == project.DefaultScene))
+            throw new InvalidDataException("The scene is invalid or has an inconsistent default scene identity.");
+        ValidateSceneEntities(scene.Entities);
+        return scene with { SceneFilePath = path };
+    }
+
+    /// <summary>Creates a new, empty scene with a new UUID without replacing any existing file or the default scene.</summary>
+    public async Task<ForgeSceneManifest> CreateSceneAsync(ForgeProjectManifest project, string sceneName)
+    {
+        var name = sceneName.Trim();
+        ValidateProjectName(name);
+        if (name.EndsWith(".", StringComparison.Ordinal) ||
+            IsReservedWindowsName(name) ||
+            string.Equals(name, "Main", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose a non-reserved scene name.", nameof(sceneName));
+
+        var fileName = name + SceneExtension;
+        if (ListSceneFiles(project).Contains(fileName, StringComparer.OrdinalIgnoreCase))
+            throw new IOException("A scene with that file name already exists.");
+        var path = ScenePath(project, fileName);
+        var scene = new ForgeSceneManifest { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await JsonSerializer.SerializeAsync(stream, scene, JsonOptions);
+            // Do not replace a scene even if another editor created one concurrently.
+            File.Move(temporary, path, false);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+        return scene;
+    }
+
+    /// <summary>Saves the active scene to its validated original file; never redirects an additional scene to Main.</summary>
+    public async Task SaveSceneAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
+    {
+        var fileName = Path.GetFileName(scene.SceneFilePath);
+        var path = ScenePath(project, fileName);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!Path.GetFullPath(scene.SceneFilePath).Equals(path, comparison) ||
+            scene.Format != "forge-scene" || scene.SchemaVersion != 1 || string.IsNullOrWhiteSpace(scene.Name))
+            throw new InvalidDataException("The scene path or format is invalid.");
+        var existing = await LoadSceneAsync(project, fileName);
+        if (scene.SceneId != existing.SceneId)
+            throw new InvalidDataException("The scene identity changed on disk; saving would overwrite another scene.");
+        ValidateSceneEntities(scene.Entities);
+        await WriteJsonAtomicallyAsync(path, scene);
+    }
+
+    /// <summary>Returns the project-local real Scenes folder, rejecting redirected directories.</summary>
+    private static string SceneDirectory(ForgeProjectManifest project)
+    {
+        ValidateManifest(project);
+        var root = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
+        var directory = Path.Combine(root, "Scenes");
+        if (!Directory.Exists(directory) || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("The project Scenes folder is missing or redirected.");
+        return directory;
+    }
+
+    /// <summary>Only a single direct filename with the supported extension is permitted.</summary>
+    private static string ScenePath(ForgeProjectManifest project, string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName) || fileName != Path.GetFileName(fileName) ||
+            fileName.IndexOfAny(['/', '\', ':', '*', '?', '"', '<', '>', '|']) >= 0 ||
+            !string.Equals(Path.GetExtension(fileName), SceneExtension, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Select a scene file directly inside the project's Scenes folder.", nameof(fileName));
+        return Path.Combine(SceneDirectory(project), fileName);
+    }
+
+    /// <summary>Identifies the default scene filename consistently across supported platforms.</summary>
+    private static bool IsMain(string fileName) =>
+        string.Equals(fileName, "Main.forgeScene", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Rejects Windows device names even when a project is created on Linux.</summary>
+    private static bool IsReservedWindowsName(string name)
+    {
+        var stem = name.Split('.')[0].ToUpperInvariant();
+        return stem is "CON" or "PRN" or "AUX" or "NUL" ||
+            (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) ||
+             stem.StartsWith("LPT", StringComparison.Ordinal)) && stem[3] is >= '1' and <= '9');
+    }
+}

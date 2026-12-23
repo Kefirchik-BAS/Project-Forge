@@ -202,6 +202,41 @@ public partial class MainWindow
             await Task.Delay(350);
             if (_runtimePreview is null || _runtimeFrameCount == 0) throw new Exception("F5 restart");
             StopRuntime();
+            if (!await SaveCurrentAsync()) throw new Exception("Save before scene switch");
+            var mainId = _currentScene.SceneId;
+            var mainEntities = _currentScene.Entities.Select(item => item.Id).ToArray();
+            if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Вторая сцена")) ||
+                _currentScene.SceneId == mainId || _currentScene.Entities.Length != 0 || UndoMenu.IsEnabled)
+                throw new Exception("Create separate scene");
+            OnAddObjectClick(this, new RoutedEventArgs());
+            var secondId = _currentScene.SceneId;
+            var secondEntityId = _selectedEntityId;
+            if (!await SaveCurrentAsync()) throw new Exception("Save separate scene");
+            try
+            {
+                await _projectService.CreateSceneAsync(project, "Вторая сцена");
+                throw new Exception("Duplicate scene accepted");
+            }
+            catch (IOException) { }
+            try
+            {
+                await _projectService.LoadSceneAsync(project, "../Main.forgeScene");
+                throw new Exception("Scene path traversal accepted");
+            }
+            catch (ArgumentException) { }
+            if (!await SwitchSceneAsync(() => _projectService.LoadMainSceneAsync(project)) ||
+                _currentScene.SceneId != mainId || !_currentScene.Entities.Select(item => item.Id).SequenceEqual(mainEntities))
+                throw new Exception("Main scene was overwritten");
+            if (!await SwitchSceneAsync(() => _projectService.LoadSceneAsync(project, "Вторая сцена.forgeScene")) ||
+                _currentScene.SceneId != secondId || _currentScene.Entities.Single().Id != secondEntityId)
+                throw new Exception("Reload separate scene");
+            OnRunClick(this, new RoutedEventArgs());
+            await Task.Delay(350);
+            if (_runtimeService is null || _runtimeService.CaptureSnapshot().Single().Id != secondEntityId)
+                throw new Exception("Preview must use the active scene");
+            StopRuntime();
+            if (!await SwitchSceneAsync(() => _projectService.LoadMainSceneAsync(project)))
+                throw new Exception("Return to Main");
             if (Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") == "1")
             {
                 // The PNG assignment above changed the scene. Complete the save before returning home.
