@@ -26,6 +26,15 @@ int main()
     static_assert(offsetof(ForgeHostConfig, project_root_length) == 16);
     static_assert(offsetof(ForgeHostConfig, diagnostics_path_utf8) == 24);
     static_assert(offsetof(ForgeHostConfig, diagnostics_path_length) == 32);
+    static_assert(sizeof(ForgeRenderSurface) == 40 && alignof(ForgeRenderSurface) == 8);
+    static_assert(offsetof(ForgeRenderSurface, struct_size) == 0);
+    static_assert(offsetof(ForgeRenderSurface, flags) == 4);
+    static_assert(offsetof(ForgeRenderSurface, native_display_handle) == 8);
+    static_assert(offsetof(ForgeRenderSurface, native_window_handle) == 16);
+    static_assert(offsetof(ForgeRenderSurface, width) == 24);
+    static_assert(offsetof(ForgeRenderSurface, height) == 28);
+    static_assert(offsetof(ForgeRenderSurface, clear_color_rgba) == 32);
+    static_assert(FORGE_RENDER_SURFACE_VSYNC == 1);
     static_assert(sizeof(ForgeWorldConfig) == 40 && alignof(ForgeWorldConfig) == 8);
     static_assert(offsetof(ForgeWorldConfig, struct_size) == 0);
     static_assert(offsetof(ForgeWorldConfig, world_kind) == 4);

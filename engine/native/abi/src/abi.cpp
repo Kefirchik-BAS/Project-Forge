@@ -1170,7 +1170,15 @@ extern "C" ForgeResult FORGE_CALL Forge_GetRendererBackend(
         set_thread_error("Forge_GetRendererBackend: renderer has not been created.");
         return FORGE_INVALID_STATE;
     }
+    if (!session->renderer->is_owner_thread()) {
+        set_thread_error("Forge_GetRendererBackend: call must run on the graphics API owner thread.");
+        return FORGE_INVALID_STATE;
+    }
     const char* backend = session->renderer->backend_name();
+    if (backend == nullptr) {
+        set_thread_error("Forge_GetRendererBackend: backend did not provide a diagnostic name.");
+        return FORGE_BACKEND_ERROR;
+    }
     const auto required = static_cast<std::uint32_t>(std::strlen(backend) + 1U);
     *out_required_bytes = required;
     if (buffer_utf8 == nullptr || capacity_bytes < required) {

@@ -6,7 +6,7 @@
 
 ## 1. ABI conventions
 
-- ABI major/minor baseline: 1.0.
+- ABI major/minor baseline: 1.1 (additive renderer surface and frame functions).
 - Calling convention: C ABI, `cdecl` on Windows and platform C calling convention elsewhere.
 - All exported functions use `FORGE_API` and `FORGE_CALL`; declarations are inside an `extern "C"` guard when compiled as C++.
 - Every function returns `ForgeResult`; no exception crosses the boundary.
@@ -109,13 +109,23 @@ typedef struct ForgeHostConfig {
     uint32_t diagnostics_path_length;
 } ForgeHostConfig;
 
+typedef struct ForgeRenderSurface {
+    uint32_t struct_size;
+    uint32_t flags;               /* FORGE_RENDER_SURFACE_VSYNC */
+    void* native_display_handle;  /* X11 Display* on Linux; null on Windows */
+    void* native_window_handle;   /* HWND on Windows, X11 Window encoded as pointer on Linux */
+    uint32_t width;
+    uint32_t height;
+    uint32_t clear_color_rgba;
+} ForgeRenderSurface;
+
 typedef struct ForgeWorldConfig {
     uint32_t struct_size;
     uint32_t world_kind;          /* 1 = 2D, 2 = 3D */
     double fixed_delta_seconds;   /* finite, > 0 */
     uint32_t max_substeps;        /* bounded, > 0 */
     double time_scale;            /* finite, >= 0 */
-    uint32_t flags;               /* must be 0 in ABI 1.0 */
+    uint32_t flags;               /* must be 0 in ABI 1.1 */
 } ForgeWorldConfig;
 
 typedef struct ForgeUpdateResult {
@@ -239,6 +249,10 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetComponentData(
     const uint8_t* input_data,
     uint64_t input_size_bytes);
 
+FORGE_API ForgeResult FORGE_CALL Forge_CreateRenderer(ForgeEngineHandle engine, const ForgeRenderSurface* surface);
+FORGE_API ForgeResult FORGE_CALL Forge_ResizeRenderer(ForgeEngineHandle engine, uint32_t width, uint32_t height);
+FORGE_API ForgeResult FORGE_CALL Forge_GetRendererBackend(ForgeEngineHandle engine, char* buffer_utf8, uint32_t capacity_bytes, uint32_t* out_required_bytes);
+
 FORGE_API ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
 
 FORGE_API ForgeResult FORGE_CALL Forge_RenderFrame(
@@ -274,13 +288,13 @@ FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
 
 | Function group | Contract |
 |---|---|
-| Version/diagnostics | `Forge_GetApiVersion` is process-independent and does not require Engine initialization. The caller sets `out_version->struct_size`; undersized output returns BUFFER_TOO_SMALL without modifying the structure, and a larger caller structure receives only the known prefix. ABI version is 1.0; initial engine version is 0.1.0. Last error text and diagnostic UUID are thread-local and persist until the next ABI failure on that thread; successful calls do not clear them. `Forge_GetLastError` reports required bytes including the trailing NUL; a null buffer with zero capacity is a size query and returns BUFFER_TOO_SMALL without replacing the stored error. `Forge_GetDiagnosticId` returns NOT_FOUND when the calling thread has no prior ABI error; diagnostic IDs use RFC 9562 UUIDv7 layout and are correlation identifiers, not security tokens. |
+| Version/diagnostics | `Forge_GetApiVersion` is process-independent and does not require Engine initialization. The caller sets `out_version->struct_size`; undersized output returns BUFFER_TOO_SMALL without modifying the structure, and a larger caller structure receives only the known prefix. ABI version is 1.1; initial engine version is 0.1.0. Last error text and diagnostic UUID are thread-local and persist until the next ABI failure on that thread; successful calls do not clear them. `Forge_GetLastError` reports required bytes including the trailing NUL; a null buffer with zero capacity is a size query and returns BUFFER_TOO_SMALL without replacing the stored error. `Forge_GetDiagnosticId` returns NOT_FOUND when the calling thread has no prior ABI error; diagnostic IDs use RFC 9562 UUIDv7 layout and are correlation identifiers, not security tokens. |
 | Engine lifecycle | `Forge_Initialize` creates one active Engine session per process. `Forge_Shutdown` is idempotent for that session. After shutdown, only API version, last error, diagnostic ID queries and repeated `Forge_Shutdown` are permitted; all other engine-bound calls return INVALID_STATE. |
 | World lifecycle | World configuration is validated before publication. Update rejects negative/non-finite delta; fixed-step work is bounded by max_substeps and reports whether backlog was clamped. Step advances exactly one fixed tick. |
 | Scene | Load/save are asynchronous and return an operation ID. The caller polls with `Forge_GetOperationInfo`; cancellation is cooperative. Scene save destination is a normalized project-relative virtual path. |
 | Entity | A null UUID asks the host to generate a stable UUID. A supplied duplicate UUID returns CONFLICT. Destroy invalidates the entity handle and all subsequent stale uses return INVALID_HANDLE. |
 | Component data | Payload is versioned serialized data, never native component memory. Size query uses null output and zero capacity. BUFFER_TOO_SMALL reports required bytes and writes no partial payload. Set validates component schema and payload size before mutation. |
-| Frame | BeginFrame/RenderFrame/EndFrame must be called in that order for an explicit frame. Rendering uses the active renderer; headless mode returns a stable unsupported/capability result instead of attempting a GPU call. |
+| Frame | BeginFrame/RenderFrame/EndFrame must be called in that order for an explicit frame. Rendering uses the active renderer; renderer initialization is optional; builds without the bgfx backend return FORGE_UNSUPPORTED. When available, CreateRenderer binds a caller-owned native surface; ResizeRenderer updates its swap chain; BeginFrame/RenderFrame/EndFrame must run on the renderer owner thread. The current RenderFrame emits a native diagnostic overlay only; sprite drawing is not implemented yet. |
 | Diagnostics buffer | Diagnostic report is UTF-8 JSON owned by Forge. Its pointer remains valid until ReleaseBuffer or Shutdown. Caller must not free it with CRT/free/delete. |
 
 `Forge_LoadScene.flags` must be zero in ABI 1.0. Future behavior is added through negotiated flags or a new function; unknown flags are rejected.
