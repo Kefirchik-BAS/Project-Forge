@@ -2,10 +2,24 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
 namespace forge::renderer {
+
+/// Centered 2D view with positive Y down and zoom in pixels per world unit.
+struct Camera2D {
+    float x{}, y{}, zoom{1.0F};
+};
+
+/// Center-pivot quad with clockwise rotation, straight-alpha RGBA tint and stable layer order.
+struct Sprite2D {
+    std::uint64_t texture{};
+    float x{}, y{}, width{1.0F}, height{1.0F}, degrees{};
+    std::int32_t layer{};
+    std::uint32_t rgba{0xFFFFFFFFU};
+};
 
 /// Describes the native display and window surface owned by the platform/editor layer.
 struct NativeRenderSurface {
@@ -22,6 +36,10 @@ class Renderer {
 public:
     /// Releases the active graphics device and its resources.
     virtual ~Renderer() = default;
+
+    /// Submits one ordered batch of up to 4096 sprites within the active frame.
+    [[nodiscard]] virtual bool draw_sprites(const Camera2D& camera, std::span<const Sprite2D> sprites,
+        std::string& error_message) = 0;
 
     /// Resizes the active backbuffer to match the native window surface.
     [[nodiscard]] virtual bool resize(std::uint32_t width, std::uint32_t height, std::string& error_message) = 0;

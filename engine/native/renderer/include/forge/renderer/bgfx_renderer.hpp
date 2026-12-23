@@ -20,6 +20,10 @@ public:
     /// Releases the bgfx device and its process-wide ownership.
     ~BgfxRenderer() override;
 
+    /// Validates the complete batch before submitting any GPU work.
+    [[nodiscard]] bool draw_sprites(const Camera2D& camera, std::span<const Sprite2D> sprites,
+        std::string& error_message) override;
+
     BgfxRenderer(const BgfxRenderer&) = delete;
     BgfxRenderer& operator=(const BgfxRenderer&) = delete;
     BgfxRenderer(BgfxRenderer&&) = delete;
@@ -65,6 +69,8 @@ private:
     std::thread::id owner_thread_;
     bool frame_active_{false};
     bool initialized_{false};
+    std::uint16_t program_{0xFFFFU};
+    std::uint16_t sampler_{0xFFFFU};
     std::unordered_map<std::uint64_t, std::uint16_t> textures_;
 };
 
