@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using System.Runtime.InteropServices;
 
 namespace ProjectForge.Editor;
 
@@ -14,7 +13,7 @@ internal sealed partial class RuntimePreviewWindow
     internal bool UploadedImage => _gpuTextures.Keys.Any(path => path.Length > 0);
 
     /// <summary>Converts a decoded asset once to straight-alpha RGBA and caches its device handle.</summary>
-    private ulong TextureFor(string path, Bitmap? bitmap)
+    private unsafe ulong TextureFor(string path, Bitmap? bitmap)
     {
         if (_gpuTextures.TryGetValue(path, out var existing)) return existing;
         var size = bitmap?.PixelSize ?? new PixelSize(1, 1);
@@ -25,12 +24,20 @@ internal sealed partial class RuntimePreviewWindow
         if (bitmap is not null)
         {
             pixels = new byte[bytes];
-            using var staging = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Unpremul);
-            using var target = staging.Lock();
-            bitmap.CopyPixels(target, AlphaFormat.Unpremul);
-            var stride = size.Width * 4;
-            for (int row = 0; row < size.Height; row++)
-                Marshal.Copy(target.Address + row * target.RowBytes, pixels, row * stride, stride);
+            if (bitmap.Format != PixelFormat.Bgra8888 && bitmap.Format != PixelFormat.Rgba8888)
+                throw new NotSupportedException($"Unsupported pixel format: {bitmap.Format}");
+            fixed (byte* data = pixels)
+                bitmap.CopyPixels(new PixelRect(0, 0, size.Width, size.Height), (IntPtr)data, bytes, size.Width * 4);
+            var bgra = bitmap.Format == PixelFormat.Bgra8888;
+            var premultiplied = bitmap.AlphaFormat == AlphaFormat.Premul;
+            for (int i = 0; i < bytes; i += 4)
+            {
+                if (bgra) (pixels[i], pixels[i + 2]) = (pixels[i + 2], pixels[i]);
+                int alpha = pixels[i + 3];
+                if (!premultiplied || alpha == 0 || alpha == 255) continue;
+                for (int channel = i; channel < i + 3; channel++)
+                    pixels[channel] = (byte)Math.Min(255, (pixels[channel] * 255 + alpha / 2) / alpha);
+            }
         }
         var texture = _runtimeService.UploadSprite((uint)size.Width, (uint)size.Height, pixels);
         _gpuTextures.Add(path, texture);
