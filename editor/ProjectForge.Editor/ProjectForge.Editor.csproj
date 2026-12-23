@@ -29,4 +29,10 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+  <PropertyGroup Condition="'$(ForgeEditorTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);FORGE_EDITOR_TEST</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ForgeEditorTest)' == 'true'">
+    <Compile Include="../../tests/EditorHistory/WindowSmoke.cs" Link="WindowSmoke.cs" />
+  </ItemGroup>
 </Project>
