@@ -25,7 +25,7 @@ public partial class MainWindow : Window
 {
     private readonly ProjectService _projectService = new();
     private ForgeProjectManifest? _currentProject;
-    private ForgeSceneManifest? _currentScene;
+
     private Guid? _selectedEntityId;
     private Guid? _dragEntityId;
     private Point _dragStartPointer;
@@ -57,6 +57,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Closing += OnEditorClosing;
+#if FORGE_EDITOR_TEST
+        Opened += RunSceneSmoke;
+#endif
         Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")));
         // Subscribe after XAML initialization and language restoration.
         WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;
@@ -93,8 +97,8 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var project = await _projectService.CreateAsync(parent.Path.LocalPath, projectName);
-            await ShowProjectAsync(project);
+            var project = await SwitchAsync(() => _projectService.CreateAsync(parent.Path.LocalPath, projectName));
+            if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath);
             RefreshRecentProjects();
             Log($"Created project: {project.Name}");
@@ -131,8 +135,8 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var project = await _projectService.OpenAsync(selected.Path.LocalPath);
-            await ShowProjectAsync(project);
+            var project = await SwitchAsync(() => _projectService.OpenAsync(selected.Path.LocalPath));
+            if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath);
             RefreshRecentProjects();
             Log($"Opened project: {project.Name}");
@@ -148,35 +152,21 @@ public partial class MainWindow : Window
     /// </summary>
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
     {
-        if (_currentProject is null || _currentScene is null)
-        {
-            SetStatus("There is no project to save.");
-            return;
-        }
-
-        try
-        {
-            await _projectService.SaveAsync(_currentProject);
-            await _projectService.SaveMainSceneAsync(_currentProject, _currentScene);
-            SetStatus($"Saved {_currentProject.Name}");
-            Log($"Saved project and scene: {_currentProject.ProjectFilePath}");
-        }
-        catch (Exception exception)
-        {
-            ReportError("Could not save project", exception);
-        }
+        if (!_switching && !_confirming) await SaveCurrentAsync();
     }
 
     /// <summary>
     /// Returns the editor to its project-less welcome state.
     /// </summary>
-    private void OnCloseProjectClick(object? sender, RoutedEventArgs e)
+    private async void OnCloseProjectClick(object? sender, RoutedEventArgs e)
     {
+        if (!await CanLeaveAsync()) return;
         StopRuntime();
         SceneCanvas.Children.Clear();
         ClearSpriteCache();
         _currentProject = null;
         ResetHistory();
+        _savedScene = null;
         _currentScene = null;
         _selectedEntityId = null;
         _dragEntityId = null;
@@ -216,7 +206,7 @@ public partial class MainWindow : Window
     /// <summary>Reloads the persisted recent-project list.</summary>
     private void RefreshRecentProjects() { _recentProjectItems.Clear(); foreach (var item in _recentProjects.Load()) _recentProjectItems.Add(item); }
     /// <summary>Opens the currently selected recent project.</summary>
-    private async Task OpenRecentProjectAsync() { if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await _projectService.OpenAsync(recent.ProjectFilePath); await ShowProjectAsync(project); _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
+    private async Task OpenRecentProjectAsync() { if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await SwitchAsync(() => _projectService.OpenAsync(recent.ProjectFilePath)); if (project is null) return; _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
     /// <summary>Opens a recent project using the welcome screen button.</summary>
     private async void OnOpenRecentProjectClick(object? sender, RoutedEventArgs e) => await OpenRecentProjectAsync();
     /// <summary>Opens a recent project when its list item is double-clicked.</summary>
@@ -252,7 +242,6 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnExitClick(object? sender, RoutedEventArgs e)
     {
-        StopRuntime();
         Close();
     }
 
@@ -990,12 +979,13 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task ShowProjectAsync(ForgeProjectManifest project)
     {
+        var scene = await _projectService.LoadMainSceneAsync(project);
         StopRuntime();
         SceneCanvas.Children.Clear();
         ClearSpriteCache();
-        var scene = await _projectService.LoadMainSceneAsync(project);
         _currentProject = project;
         ResetHistory();
+        _savedScene = scene;
         _currentScene = scene;
         _selectedEntityId = null;
         _cameraZoom = 1.0;

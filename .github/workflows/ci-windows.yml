@@ -64,6 +64,16 @@ jobs:
       - name: Сборка редактора
         run: dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj --configuration Release
 
+      - name: Проверка правки и сохранения сцены в окне редактора
+        shell: pwsh
+        run: |
+          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
+          if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Превышено время проверки окна' }
+          Get-Content "$env:RUNNER_TEMP/window.err"
+          if ($p.ExitCode -ne 0) { throw "Ошибка проверки сцены $($p.ExitCode)" }
+
       - name: Упаковка редактора и проверка запуска главного окна Windows
         shell: pwsh
         run: ./scripts/package-editor.ps1
