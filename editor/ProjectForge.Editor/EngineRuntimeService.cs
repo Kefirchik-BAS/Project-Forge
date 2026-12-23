@@ -17,6 +17,14 @@ internal sealed class EngineRuntimeService : IDisposable
     private ulong _engine;
     private ulong _world;
     private bool _disposed;
+    private bool _rendererActive;
+    private string? _rendererBackendName;
+
+    /// <summary>Indicates whether the optional native GPU renderer is currently attached.</summary>
+    public bool RendererActive => _rendererActive;
+
+    /// <summary>Returns the active backend name for the runtime preview header.</summary>
+    public string? RendererBackendName => _rendererBackendName;
     private readonly Dictionary<Guid, ulong> _entityHandles = new();
 
     /// <summary>
@@ -150,6 +158,139 @@ internal sealed class EngineRuntimeService : IDisposable
     }
 
     /// <summary>
+    /// Creates a native renderer for the supplied child window, returning false when this build has no bgfx backend.
+    /// </summary>
+    public bool TryCreateRenderer(IntPtr nativeWindowHandle, int width, int height, out string errorMessage)
+    {
+        ThrowIfDisposed();
+        if (_rendererActive)
+        {
+            errorMessage = string.Empty;
+            return true;
+        }
+
+        var surface = new ForgeRenderSurface
+        {
+            StructSize = (uint)Marshal.SizeOf<ForgeRenderSurface>(),
+            Flags = 1,
+            NativeDisplayHandle = IntPtr.Zero,
+            NativeWindowHandle = nativeWindowHandle,
+            Width = (uint)Math.Clamp(width, 1, 16384),
+            Height = (uint)Math.Clamp(height, 1, 16384),
+            ClearColorRgba = 0x151E28FF
+        };
+
+        var result = ForgeNative.CreateRenderer(_engine, ref surface);
+        if (result == 16)
+        {
+            errorMessage = ReadLastError();
+            return false;
+        }
+        ThrowIfFailed(result, "Forge_CreateRenderer");
+
+        _rendererActive = true;
+        try
+        {
+            _rendererBackendName = ReadRendererBackendName();
+            errorMessage = string.Empty;
+            return true;
+        }
+        catch
+        {
+            _ = ForgeNative.DestroyRenderer(_engine);
+            _rendererActive = false;
+            _rendererBackendName = null;
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Resizes the active native renderer to match its Avalonia-hosted child window.
+    /// </summary>
+    public void ResizeRenderer(double width, double height)
+    {
+        ThrowIfDisposed();
+        if (!_rendererActive || !double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        var pixelWidth = (uint)Math.Clamp((int)Math.Ceiling(width), 1, 16384);
+        var pixelHeight = (uint)Math.Clamp((int)Math.Ceiling(height), 1, 16384);
+        ThrowIfFailed(
+            ForgeNative.ResizeRenderer(_engine, pixelWidth, pixelHeight),
+            "Forge_ResizeRenderer");
+    }
+
+    /// <summary>
+    /// Renders the native diagnostic overlay for the active ECS World and presents one bgfx frame.
+    /// </summary>
+    public void RenderNativeFrame()
+    {
+        ThrowIfDisposed();
+        if (!_rendererActive)
+        {
+            return;
+        }
+
+        ThrowIfFailed(ForgeNative.BeginFrame(_engine), "Forge_BeginFrame");
+        try
+        {
+            ThrowIfFailed(ForgeNative.RenderFrame(_engine, _world), "Forge_RenderFrame");
+        }
+        finally
+        {
+            ThrowIfFailed(ForgeNative.EndFrame(_engine), "Forge_EndFrame");
+        }
+    }
+
+    /// <summary>
+    /// Releases the native graphics device while leaving the ECS World and EngineHost session alive.
+    /// </summary>
+    public void DestroyRenderer()
+    {
+        if (!_rendererActive || _engine == 0)
+        {
+            return;
+        }
+
+        ThrowIfFailed(ForgeNative.DestroyRenderer(_engine), "Forge_DestroyRenderer");
+        _rendererActive = false;
+        _rendererBackendName = null;
+    }
+
+    /// <summary>
+    /// Reads the backend name using the ABI's bounded size-query pattern.
+    /// </summary>
+    private string ReadRendererBackendName()
+    {
+        var query = ForgeNative.GetRendererBackend(_engine, IntPtr.Zero, 0, out var requiredBytes);
+        if (query != 6 || requiredBytes == 0 || requiredBytes > 256)
+        {
+            ThrowIfFailed(query, "Forge_GetRendererBackend(size query)");
+            throw new InvalidDataException("Native renderer backend name length is invalid.");
+        }
+
+        var buffer = Marshal.AllocHGlobal(checked((int)requiredBytes));
+        try
+        {
+            ThrowIfFailed(
+                ForgeNative.GetRendererBackend(_engine, buffer, requiredBytes, out var actualBytes),
+                "Forge_GetRendererBackend");
+            if (actualBytes != requiredBytes)
+            {
+                throw new InvalidDataException("Native renderer backend name length changed during the read.");
+            }
+            return Marshal.PtrToStringUTF8(buffer, checked((int)actualBytes - 1))
+                ?? throw new InvalidDataException("Native renderer backend name is empty.");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    /// <summary>
     /// Reads the current Transform2D and optional Sprite2D values from the native ECS World.
     /// </summary>
     public IReadOnlyList<RuntimeEntitySnapshot> CaptureSnapshot()
@@ -244,6 +385,14 @@ internal sealed class EngineRuntimeService : IDisposable
         if (_disposed)
         {
             return;
+        }
+
+        if (_rendererActive && _engine != 0)
+        {
+            // Engine shutdown also owns renderer teardown if the native child host is closing concurrently.
+            _ = ForgeNative.DestroyRenderer(_engine);
+            _rendererActive = false;
+            _rendererBackendName = null;
         }
 
         _disposed = true;
@@ -381,6 +530,21 @@ internal sealed class EngineRuntimeService : IDisposable
 }
 
 /// <summary>
+/// Mirrors the platform-neutral ABI surface descriptor used to bind a native child window.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeRenderSurface
+{
+    internal uint StructSize;
+    internal uint Flags;
+    internal IntPtr NativeDisplayHandle;
+    internal IntPtr NativeWindowHandle;
+    internal uint Width;
+    internal uint Height;
+    internal uint ClearColorRgba;
+}
+
+/// <summary>
 /// Mirrors the fixed-width native forge.transform2d component structure.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -465,6 +629,41 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi", EntryPoint = "Forge_Shutdown")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint Shutdown(ulong engine);
+
+    /// <summary>Creates the optional native renderer for a caller-owned child window.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_CreateRenderer")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint CreateRenderer(ulong engine, ref ForgeRenderSurface surface);
+
+    /// <summary>Releases the native renderer while retaining the Engine session.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_DestroyRenderer")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint DestroyRenderer(ulong engine);
+
+    /// <summary>Resizes the native renderer backbuffer.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_ResizeRenderer")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint ResizeRenderer(ulong engine, uint width, uint height);
+
+    /// <summary>Queries the active renderer backend name.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetRendererBackend")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetRendererBackend(ulong engine, IntPtr buffer, uint capacityBytes, out uint requiredBytes);
+
+    /// <summary>Begins a native render frame.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_BeginFrame")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint BeginFrame(ulong engine);
+
+    /// <summary>Submits the selected World's native diagnostic frame.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_RenderFrame")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint RenderFrame(ulong engine, ulong world);
+
+    /// <summary>Ends and presents the active native frame.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_EndFrame")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint EndFrame(ulong engine);
 
     /// <summary>Creates a fixed-step ECS World.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_CreateWorld")]

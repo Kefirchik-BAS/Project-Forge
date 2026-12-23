@@ -279,7 +279,7 @@ public partial class MainWindow : Window
             _runtimeService = new EngineRuntimeService(
                 projectDirectory,
                 _currentScene.Entities);
-            _runtimePreview = new RuntimePreviewWindow(projectDirectory);
+            _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService);
             _runtimePreview.Show(this);
             _runtimePreview.Render(_runtimeService.CaptureSnapshot());
 
@@ -366,6 +366,10 @@ public partial class MainWindow : Window
         {
             _runtimeService.Step();
             _runtimeFixedStepCount++;
+            if (_runtimePreview?.IsNativeRendererVisible == true)
+            {
+                _runtimeService.RenderNativeFrame();
+            }
             _runtimePreview?.Render(_runtimeService.CaptureSnapshot());
             SetStatus("Runtime advanced by one fixed step.");
             Log("Executed one paused native ECS fixed step.");
@@ -410,6 +414,10 @@ public partial class MainWindow : Window
         try
         {
             var update = _runtimeService.Update(frameDelta);
+            if (_runtimePreview?.IsNativeRendererVisible == true)
+            {
+                _runtimeService.RenderNativeFrame();
+            }
             if (_runtimePreview?.IsVisible == true)
             {
                 _runtimePreview.Render(_runtimeService.CaptureSnapshot());

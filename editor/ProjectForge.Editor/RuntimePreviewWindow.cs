@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 
 namespace ProjectForge.Editor;
 
@@ -17,9 +18,14 @@ namespace ProjectForge.Editor;
 internal sealed class RuntimePreviewWindow : Window
 {
     private readonly string _projectDirectory;
+    private readonly EngineRuntimeService _runtimeService;
     private readonly Canvas _canvas;
     private readonly TextBlock _headerText;
     private readonly Button _fitButton;
+    private readonly Button _nativeRendererButton;
+    private readonly Grid _viewportGrid;
+    private readonly NativeRenderSurfaceHost? _nativeHost;
+    private bool _nativeRendererActive;
     private readonly Dictionary<string, Bitmap> _bitmaps = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _invalidAssets = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<RuntimeEntitySnapshot> _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
@@ -32,9 +38,10 @@ internal sealed class RuntimePreviewWindow : Window
     /// <summary>
     /// Creates a separate preview surface so the editor workspace remains available while the runtime runs.
     /// </summary>
-    public RuntimePreviewWindow(string projectDirectory)
+    public RuntimePreviewWindow(string projectDirectory, EngineRuntimeService runtimeService)
     {
         _projectDirectory = Path.GetFullPath(projectDirectory);
+        _runtimeService = runtimeService;
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         Width = 960;
         Height = 640;
@@ -59,6 +66,16 @@ internal sealed class RuntimePreviewWindow : Window
         _fitButton.Click += OnFitViewClick;
         DockPanel.SetDock(_fitButton, Dock.Right);
         header.Children.Add(_fitButton);
+        _nativeRendererButton = new Button
+        {
+            Content = EditorLocalization.Get("ButtonGpuDiagnostics"),
+            Padding = new Thickness(8, 3),
+            MinWidth = 112,
+            IsEnabled = OperatingSystem.IsWindows()
+        };
+        _nativeRendererButton.Click += OnNativeRendererClick;
+        DockPanel.SetDock(_nativeRendererButton, Dock.Right);
+        header.Children.Add(_nativeRendererButton);
         _headerText = new TextBlock
         {
             Text = EditorLocalization.Get("RuntimePreviewHeader"),
@@ -83,8 +100,19 @@ internal sealed class RuntimePreviewWindow : Window
         _canvas.PointerReleased += OnCanvasPointerReleased;
         _canvas.PointerWheelChanged += OnCanvasPointerWheelChanged;
         _canvas.SizeChanged += OnCanvasSizeChanged;
-        Grid.SetRow(_canvas, 1);
-        layout.Children.Add(_canvas);
+        _viewportGrid = new Grid();
+        _viewportGrid.Children.Add(_canvas);
+        if (OperatingSystem.IsWindows())
+        {
+            _nativeHost = new NativeRenderSurfaceHost(TryCreateNativeRenderer, DestroyNativeRenderer)
+            {
+                IsVisible = false
+            };
+            _nativeHost.SizeChanged += OnNativeHostSizeChanged;
+            _viewportGrid.Children.Add(_nativeHost);
+        }
+        Grid.SetRow(_viewportGrid, 1);
+        layout.Children.Add(_viewportGrid);
         Content = layout;
         ApplyLanguage();
     }
@@ -95,8 +123,13 @@ internal sealed class RuntimePreviewWindow : Window
     public void ApplyLanguage()
     {
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
-        _headerText.Text = EditorLocalization.Get("RuntimePreviewHeader");
+        _headerText.Text = _nativeRendererActive
+            ? EditorLocalization.Format("RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
+            : EditorLocalization.Get("RuntimePreviewHeader");
         _fitButton.Content = EditorLocalization.Get("ButtonFitView");
+        _nativeRendererButton.Content = _nativeHost?.IsVisible == true
+            ? EditorLocalization.Get("Button2DPreview")
+            : EditorLocalization.Get("ButtonGpuDiagnostics");
     }
 
     /// <summary>
@@ -105,7 +138,7 @@ internal sealed class RuntimePreviewWindow : Window
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
     {
         _lastSnapshot = entities.ToArray();
-        if (!IsVisible || _canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0)
+        if (IsNativeRendererVisible || !IsVisible || _canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0)
         {
             return;
         }
@@ -116,6 +149,94 @@ internal sealed class RuntimePreviewWindow : Window
         {
             DrawEntity(entity);
         }
+    }
+
+    /// <summary>
+    /// Indicates whether the native GPU diagnostic surface is currently visible.
+    /// </summary>
+    public bool IsNativeRendererVisible => _nativeRendererActive && _nativeHost?.IsVisible == true;
+
+    /// <summary>
+    /// Toggles between the Avalonia 2D preview and the optional native GPU diagnostic surface.
+    /// </summary>
+    private void OnNativeRendererClick(object? sender, RoutedEventArgs e)
+    {
+        if (_nativeHost is null)
+        {
+            return;
+        }
+
+        var showNative = !_nativeHost.IsVisible;
+        _nativeHost.IsVisible = showNative;
+        _canvas.IsVisible = !showNative;
+        _nativeRendererButton.Content = showNative
+            ? EditorLocalization.Get("Button2DPreview")
+            : EditorLocalization.Get("ButtonGpuDiagnostics");
+        _fitButton.IsEnabled = !showNative;
+        if (!showNative)
+        {
+            _headerText.Text = EditorLocalization.Get("RuntimePreviewHeader");
+            Render(_lastSnapshot);
+        }
+    }
+
+    /// <summary>
+    /// Creates the renderer on the native child HWND and falls back cleanly when bgfx is not enabled.
+    /// </summary>
+    private bool TryCreateNativeRenderer(IntPtr windowHandle)
+    {
+        var width = Math.Max(1, (int)Math.Ceiling(_nativeHost?.Bounds.Width ?? 640));
+        var height = Math.Max(1, (int)Math.Ceiling(_nativeHost?.Bounds.Height ?? 480));
+        if (!_runtimeService.TryCreateRenderer(windowHandle, width, height, out var error))
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_nativeHost is not null)
+                {
+                    _nativeHost.IsVisible = false;
+                }
+                _canvas.IsVisible = true;
+                _nativeRendererButton.IsEnabled = false;
+                _nativeRendererButton.Content = EditorLocalization.Get("ButtonGpuDiagnostics");
+                _fitButton.IsEnabled = true;
+                _headerText.Text = EditorLocalization.Get("RuntimePreviewGpuUnavailable");
+            });
+            return false;
+        }
+
+        _nativeRendererActive = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _headerText.Text = EditorLocalization.Format(
+                "RuntimePreviewNativeRenderer",
+                _runtimeService.RendererBackendName ?? "bgfx");
+            _nativeRendererButton.IsEnabled = true;
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// Releases the native graphics device when Avalonia destroys the child surface.
+    /// </summary>
+    private void DestroyNativeRenderer()
+    {
+        if (_runtimeService.RendererActive)
+        {
+            _runtimeService.DestroyRenderer();
+        }
+        _nativeRendererActive = false;
+    }
+
+    /// <summary>
+    /// Keeps the bgfx swap chain synchronized with the hosted child window's client area.
+    /// </summary>
+    private void OnNativeHostSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (!_nativeRendererActive || _nativeHost is null)
+        {
+            return;
+        }
+        _runtimeService.ResizeRenderer(_nativeHost.Bounds.Width, _nativeHost.Bounds.Height);
     }
 
     /// <summary>
@@ -362,6 +483,7 @@ internal sealed class RuntimePreviewWindow : Window
         _bitmaps.Clear();
         _invalidAssets.Clear();
         _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
+        DestroyNativeRenderer();
         base.OnClosed(e);
     }
 }

@@ -1,12 +1,25 @@
+param(
+    [switch]$EnableNativeRenderer
+)
+
 $ErrorActionPreference = "Stop"
 
 # Resolve the repository root so the script can be launched from any working directory.
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $nativeManifest = Join-Path $repositoryRoot "out\build\windows-msvc\forge_abi_shared_path.txt"
-if (-not (Test-Path $nativeManifest)) {
-    Write-Host "Building the native Forge ABI library (no test suite run)..."
-    & cmake --preset windows-msvc
+$configureNative = $EnableNativeRenderer -or -not (Test-Path $nativeManifest)
+
+if ($configureNative) {
+    if ($EnableNativeRenderer) {
+        Write-Warning "Enabling the optional bgfx renderer downloads and builds pinned third-party sources. The CMake wrapper is unsigned and the full supply-chain audit is not complete; use this for development builds only."
+        & cmake --preset windows-msvc -DFORGE_ENABLE_BGFX_RENDERER=ON
+    }
+    else {
+        Write-Host "Building the native Forge ABI library (no test suite run)..."
+        & cmake --preset windows-msvc -DFORGE_ENABLE_BGFX_RENDERER=OFF
+    }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     & cmake --build --preset windows-msvc --config Release --target forge_abi_shared
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
