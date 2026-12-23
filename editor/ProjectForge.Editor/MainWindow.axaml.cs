@@ -176,6 +176,7 @@ public partial class MainWindow : Window
         SceneCanvas.Children.Clear();
         ClearSpriteCache();
         _currentProject = null;
+        ResetHistory();
         _currentScene = null;
         _selectedEntityId = null;
         _dragEntityId = null;
@@ -474,6 +475,7 @@ public partial class MainWindow : Window
 
         var entity = CreateSceneEntity($"Object {_currentScene.Entities.Length + 1}");
 
+        RememberScene();
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities.Append(entity).ToArray()
@@ -559,6 +561,7 @@ public partial class MainWindow : Window
             _invalidSpriteAssets.Remove(copiedAssetPath);
             _spriteBitmaps[copiedAssetPath] = bitmap;
 
+            RememberScene();
             var selectedEntity = _currentScene.Entities.FirstOrDefault(entity => entity.Id == _selectedEntityId);
             if (selectedEntity is null)
             {
@@ -617,6 +620,7 @@ public partial class MainWindow : Window
 
         var removedId = _selectedEntityId.Value;
         var removed = _currentScene.Entities.FirstOrDefault(entity => entity.Id == removedId);
+        RememberScene();
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities
@@ -651,6 +655,7 @@ public partial class MainWindow : Window
         }
 
         var selectedId = _selectedEntityId.Value;
+        RememberScene();
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities
@@ -675,6 +680,7 @@ public partial class MainWindow : Window
 
         var selectedId = _selectedEntityId.Value;
         var enabled = ObjectEnabledInput.IsChecked ?? true;
+        RememberScene();
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities
@@ -705,6 +711,7 @@ public partial class MainWindow : Window
         }
 
         var selectedId = _selectedEntityId.Value;
+        RememberScene();
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities
@@ -781,6 +788,7 @@ public partial class MainWindow : Window
         }
 
         SceneHierarchyList.SelectedItem = entity;
+        _dragRecorded = false;
         _dragEntityId = entityId;
         _dragStartPointer = e.GetPosition(SceneCanvas);
         _dragStartTransform = ForgeSceneTransform2D.Read(entity);
@@ -816,6 +824,7 @@ public partial class MainWindow : Window
         SceneHierarchyList.SelectedItem = entity;
         _selectedEntityId = entity.Id;
         UpdateSelectedEntityInspector(entity);
+        _dragRecorded = false;
         _dragEntityId = entity.Id;
         _dragStartPointer = point;
         _dragStartTransform = ForgeSceneTransform2D.Read(entity);
@@ -870,6 +879,12 @@ public partial class MainWindow : Window
             PositionY = Math.Clamp(_dragStartTransform.PositionY + delta.Y / _cameraZoom, -10000, 10000)
         };
         var draggedId = _dragEntityId.Value;
+        if (!_dragRecorded)
+        {
+            if (transform == _dragStartTransform) return;
+            RememberScene();
+            _dragRecorded = true;
+        }
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities
@@ -980,6 +995,7 @@ public partial class MainWindow : Window
         ClearSpriteCache();
         var scene = await _projectService.LoadMainSceneAsync(project);
         _currentProject = project;
+        ResetHistory();
         _currentScene = scene;
         _selectedEntityId = null;
         _cameraZoom = 1.0;
@@ -1389,6 +1405,11 @@ public partial class MainWindow : Window
             return;
         }
         if (e.Source is TextBox) return;
+        if (_currentScene is not null && !_dragEntityId.HasValue && HandleEditShortcut(e))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.F5 && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _runtimeService is not null)
         {
             OnStopClick(this, new RoutedEventArgs());
