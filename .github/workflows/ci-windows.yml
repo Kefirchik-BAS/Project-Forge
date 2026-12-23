@@ -84,32 +84,6 @@ jobs:
           retention-days: 14
 
 
-  renderer-dependency:
-    name: Pinned bgfx source build
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Verify bgfx pinned source build')
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-2022
-            label: Windows 2022
-            packages: ""
-          - os: ubuntu-24.04
-            label: Ubuntu 24.04
-            packages: "libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev"
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-      - name: Install Linux graphics build dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.packages }}
-      - name: Configure pinned renderer source
-        run: cmake -S . -B out/renderer -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_ENABLE_BGFX_RENDERER=ON
-      - name: Build bgfx library
-        run: cmake --build out/renderer --config Release --target bgfx --parallel 2
-
   linux-build:
     name: Ubuntu 24.04 / x64
     runs-on: ubuntu-24.04
