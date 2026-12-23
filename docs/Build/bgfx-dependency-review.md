@@ -24,6 +24,10 @@ The opt-in integration disables:
 
 Image decoding remains owned by Project Forge's asset pipeline. The renderer should receive validated, decoded pixel buffers rather than parse arbitrary user image files.
 
+## Build verification
+
+The pinned source dependency was configured and built successfully by GitHub Actions on both **Windows Server 2022** and **Ubuntu 24.04**. Both the push-triggered and pull-request-triggered renderer workflow runs completed successfully at Project Forge commit `f7cea197890cab144c9fc197164ce6d2d2d9702f`. This verifies source configuration and compilation on those CI images; it does not verify runtime device creation, rendering correctness, performance, or binary safety.
+
 ## Build behavior
 
 - Normal builds remain unchanged and do not fetch bgfx.
@@ -36,7 +40,7 @@ Image decoding remains owned by Project Forge's asset pipeline. The renderer sho
 This is a limited source provenance and configuration review, not a malware scan or a complete audit of every transitive file. The upstream source repositories and license files were inspected at the pinned revisions. GitHub commit-signature status was checked: the bgfx.cmake wrapper commit is unsigned; the bgfx, bx and bimg commits have valid GitHub signature verification. No archive or executable was downloaded or executed during this review.
 
 Before enabling this dependency in release builds:
-1. perform a clean Windows and Linux source build with the opt-in flag;
+1. retain the successful Windows and Linux source-build checks and repeat them when pinned revisions change;
 2. inspect the resolved source tree and all bundled third-party notices;
 3. run dependency/license inventory and static analysis on the exact fetched source;
 4. verify the final editor/runtime package contains only required renderer binaries and license notices;
