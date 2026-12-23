@@ -44,7 +44,7 @@ public partial class MainWindow
             FinishTransform(true);
             if (!RedoMenu.IsEnabled) throw new Exception("Cancelled gesture cleared redo");
             BeginTransform(objectA, scale, DragTool.Scale);
-            PreviewTransform(center + (scale - center) * 2, true);
+            PreviewTransform(new Point(2 * scale.X - center.X, 2 * scale.Y - center.Y), true);
             if (ForgeSceneTransform2D.Read(_currentScene.Entities.Last()).ScaleX != 2)
                 throw new Exception("Scale");
             FinishTransform(true);

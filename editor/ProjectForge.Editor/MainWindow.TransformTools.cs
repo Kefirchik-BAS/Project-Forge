@@ -7,6 +7,9 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Measures a screen-space offset in Avalonia logical pixels.</summary>
+    private static double Distance(Point offset) => Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y);
+
     private enum DragTool { Move, Rotate, Scale }
     private DragTool _tool;
     private ForgeSceneManifest? _beforeDrag;
@@ -71,8 +74,8 @@ public partial class MainWindow
     private DragTool PickTool(ForgeSceneEntity entity, Point pointer)
     {
         var (turn, scale) = Handles(entity);
-        if ((pointer - turn).Length <= 11) return DragTool.Rotate;
-        if ((pointer - scale).Length <= 11) return DragTool.Scale;
+        if (Distance(pointer - turn) <= 11) return DragTool.Rotate;
+        if (Distance(pointer - scale) <= 11) return DragTool.Scale;
         return DragTool.Move;
     }
 
@@ -85,7 +88,7 @@ public partial class MainWindow
         _dragStartPointer = pointer;
         _dragStartTransform = ForgeSceneTransform2D.Read(entity);
         _pivot = ScreenCenter(_dragStartTransform);
-        _startRadius = Math.Max(1, (pointer - _pivot).Length);
+        _startRadius = Math.Max(1, Distance(pointer - _pivot));
     }
 
     /// <summary>Computes translation, signed rotation or proportional scale from screen coordinates.</summary>
@@ -105,7 +108,7 @@ public partial class MainWindow
         }
         if (_tool == DragTool.Scale)
         {
-            var ratio = arm.Length / _startRadius;
+            var ratio = Distance(arm) / _startRadius;
             var limit = 10 / Math.Max(t.ScaleX, t.ScaleY);
             var factor = Math.Min(limit, Math.Max(0.01, snap ? Math.Round(ratio * 10) / 10 : ratio));
             return t with { ScaleX = t.ScaleX * factor, ScaleY = t.ScaleY * factor };
