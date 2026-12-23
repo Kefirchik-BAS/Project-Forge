@@ -484,6 +484,15 @@ internal sealed class EngineRuntimeService : IDisposable
             return NativeLibrary.Load(packagedPath);
         }
 
+        if (OperatingSystem.IsWindows())
+        {
+            var enginePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Engine", libraryFileName));
+            if (File.Exists(enginePath))
+            {
+                return NativeLibrary.Load(enginePath);
+            }
+        }
+
         var repositoryRoot = FindRepositoryRoot();
         if (repositoryRoot is not null)
         {

@@ -672,3 +672,10 @@
 ### Renderer build integration
 
 - Keep WGSL disabled with an explicit unsupported-target result in shaderc. Enable shader compilation on both CI platforms.
+
+### Исправление запуска редактора Windows
+
+- Обработчик выбора языка подключается после загрузки окна. Прежняя версия падала в OnLanguageSelectionChanged при чтении XAML.
+- Распакуйте архив целиком и откройте Project Forge.exe. Editor содержит приложение и среду выполнения, Engine — библиотеку движка, Symbols — отладочные символы.
+- При исключении журнал сохраняется в %LOCALAPPDATA%\ProjectForge\Logs\editor.log.
+- Перед публикацией проверяется запуск из пути с кириллицей и пробелами и отклик главного окна.

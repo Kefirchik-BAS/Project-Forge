@@ -12,9 +12,28 @@ internal static class Program
     /// Starts the Avalonia desktop lifetime.
     /// </summary>
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        try
+        {
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            try
+            {
+                var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "ProjectForge", "Logs");
+                Directory.CreateDirectory(logs);
+                File.AppendAllText(Path.Combine(logs, "editor.log"), $"{DateTimeOffset.Now:O} {error}{Environment.NewLine}");
+            }
+            catch (Exception logError)
+            {
+                Console.Error.WriteLine(logError);
+            }
+            return 1;
+        }
     }
 
     /// <summary>
