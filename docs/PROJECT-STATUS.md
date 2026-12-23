@@ -1,6 +1,6 @@
 # Project Forge — Project Status
 
-**Версия статуса:** 1.9  
+**Версия статуса:** 2.0  
 **Последнее обновление:** 23 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M4 — Desktop Editor and Native ECS Runtime Preview  

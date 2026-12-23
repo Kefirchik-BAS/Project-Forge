@@ -1,6 +1,6 @@
 # Native ABI Specification
 
-**Статус:** Draft 1.1  
+**Статус:** Draft 1.2  
 **Область:** граница Native C++ ↔ Managed .NET и внутренний bridge Engine Host.
 
 ## 1. Цели и ограничения
@@ -42,6 +42,7 @@ C ABI booleans use uint8_t with values 0 or 1.
     typedef uint64_t ForgeWorldHandle;
     typedef uint64_t ForgeEntityHandle;
     typedef uint64_t ForgeOperationId;
+    typedef uint64_t ForgeTextureHandle;
 
     typedef struct ForgeUuid {
         uint8_t bytes[16];
@@ -64,6 +65,14 @@ C ABI booleans use uint8_t with values 0 or 1.
         const char* diagnostics_path_utf8;
         uint32_t diagnostics_path_length;
     } ForgeHostConfig;
+
+    typedef struct ForgeTexture2DDesc {
+        uint32_t struct_size;
+        uint32_t width;
+        uint32_t height;
+        uint32_t format; /* 1 = RGBA8 */
+        uint32_t flags;  /* must be 0 */
+    } ForgeTexture2DDesc;
 
     typedef struct ForgeBuffer {
         uint32_t struct_size;

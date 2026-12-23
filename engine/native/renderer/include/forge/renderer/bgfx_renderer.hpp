@@ -65,7 +65,6 @@ private:
     std::thread::id owner_thread_;
     bool frame_active_{false};
     bool initialized_{false};
-    std::uint64_t next_texture_id_{1};
     std::unordered_map<std::uint64_t, std::uint16_t> textures_;
 };
 

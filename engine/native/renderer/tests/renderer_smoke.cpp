@@ -245,10 +245,11 @@ int main() {
             throw std::runtime_error("Post-resize native diagnostic frame failed.");
         }
 
+        const ForgeTextureHandle released_texture = texture;
         if (!expect_ok(Forge_DestroyTexture2D(engine, texture), "Forge_DestroyTexture2D")) {
             throw std::runtime_error("GPU texture release failed.");
         }
-        const ForgeResult stale_texture_result = Forge_DestroyTexture2D(engine, texture);
+        const ForgeResult stale_texture_result = Forge_DestroyTexture2D(engine, released_texture);
         if (stale_texture_result != FORGE_NOT_FOUND) {
             throw std::runtime_error("Released texture handle was not rejected as stale.");
         }
@@ -256,6 +257,29 @@ int main() {
 
         if (!expect_ok(Forge_DestroyRenderer(engine), "Forge_DestroyRenderer")) {
             throw std::runtime_error("Native graphics device teardown failed.");
+        }
+        renderer_created = false;
+
+        // Recreating the device must never recycle a previously released public texture identifier.
+        if (!expect_ok(Forge_CreateRenderer(engine, &surface), "Forge_CreateRenderer(recreate)")) {
+            throw std::runtime_error("Renderer recreation failed.");
+        }
+        renderer_created = true;
+        if (!expect_ok(
+                Forge_CreateTexture2D(engine, &texture_desc, rgba_pixels, sizeof(rgba_pixels), &texture),
+                "Forge_CreateTexture2D(recreated renderer)") ||
+            texture == 0 || texture == released_texture) {
+            throw std::runtime_error("Texture identifiers were reused after renderer recreation.");
+        }
+        if (Forge_DestroyTexture2D(engine, released_texture) != FORGE_NOT_FOUND) {
+            throw std::runtime_error("A previous renderer's texture handle became valid again.");
+        }
+        if (!expect_ok(Forge_DestroyTexture2D(engine, texture), "Forge_DestroyTexture2D(recreated renderer)")) {
+            throw std::runtime_error("Recreated renderer texture release failed.");
+        }
+        texture = 0;
+        if (!expect_ok(Forge_DestroyRenderer(engine), "Forge_DestroyRenderer(recreated renderer)")) {
+            throw std::runtime_error("Recreated renderer teardown failed.");
         }
         renderer_created = false;
 

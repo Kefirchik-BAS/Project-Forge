@@ -2,6 +2,7 @@
 
 #include <bgfx/bgfx.h>
 
+#include <atomic>
 #include <limits>
 #include <mutex>
 #include <utility>
@@ -12,6 +13,23 @@ namespace {
 /// Serializes bgfx's process-wide singleton ownership across renderer instances.
 std::mutex g_renderer_mutex;
 bool g_renderer_active = false;
+std::atomic<std::uint64_t> g_next_texture_identifier{1};
+
+/// Allocates a process-unique texture identifier without wrapping or reusing stale handles.
+[[nodiscard]] bool allocate_texture_identifier(std::uint64_t& out_identifier) noexcept {
+    std::uint64_t candidate = g_next_texture_identifier.load(std::memory_order_relaxed);
+    while (candidate != 0 && candidate != std::numeric_limits<std::uint64_t>::max()) {
+        if (g_next_texture_identifier.compare_exchange_weak(
+                candidate,
+                candidate + 1,
+                std::memory_order_relaxed,
+                std::memory_order_relaxed)) {
+            out_identifier = candidate;
+            return true;
+        }
+    }
+    return false;
+}
 
 /// Validates dimensions before passing them to bgfx's backbuffer API.
 [[nodiscard]] bool is_valid_extent(const std::uint32_t width, const std::uint32_t height) noexcept {
@@ -246,8 +264,9 @@ bool BgfxRenderer::create_texture_rgba8(
         error_message = "RGBA8 texture byte count is invalid or exceeds the 256 MiB upload limit.";
         return false;
     }
-    if (next_texture_id_ == 0 || next_texture_id_ == std::numeric_limits<std::uint64_t>::max()) {
-        error_message = "Renderer texture identifier space is exhausted.";
+    std::uint64_t identifier = 0;
+    if (!allocate_texture_identifier(identifier)) {
+        error_message = "Process-wide renderer texture identifier space is exhausted.";
         return false;
     }
 
@@ -270,9 +289,14 @@ bool BgfxRenderer::create_texture_rgba8(
         return false;
     }
 
-    const std::uint64_t identifier = next_texture_id_++;
     try {
-        textures_.emplace(identifier, native_texture.idx);
+        const auto [entry, inserted] = textures_.emplace(identifier, native_texture.idx);
+        static_cast<void>(entry);
+        if (!inserted) {
+            bgfx::destroy(native_texture);
+            error_message = "Renderer texture identifier unexpectedly collided with a live resource.";
+            return false;
+        }
     } catch (...) {
         bgfx::destroy(native_texture);
         throw;
