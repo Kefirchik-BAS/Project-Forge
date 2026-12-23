@@ -74,6 +74,12 @@ internal static class EditorLocalization
         _language = language == "en" ? "en" : "ru"; var app = Application.Current; if (app is null) return;
         var values = new Dictionary<string, (string Ru, string En)>
         {
+            ["PendingTitle"] = ("Несохранённые изменения", "Unsaved changes"),
+            ["PendingPrompt"] = ("Сохранить изменения сцены в проекте «{0}»?", "Save scene changes in “{0}”?"),
+            ["SkipSave"] = ("Не сохранять", "Discard"),
+            ["SaveNow"] = ("Сохранить", "Save"),
+            ["SavedProjectName"] = ("Проект «{0}» сохранён", "Saved “{0}”"),
+            ["SaveFailed"] = ("Не удалось сохранить проект", "Could not save project"),
             ["MenuEdit"] = ("Правка", "Edit"),
             ["MenuUndo"] = ("Отменить    Ctrl+Z", "Undo    Ctrl+Z"),
             ["MenuRedo"] = ("Повторить    Ctrl+Y", "Redo    Ctrl+Y"),
