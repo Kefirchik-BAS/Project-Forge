@@ -294,6 +294,9 @@ FORGE_API ForgeResult FORGE_CALL Forge_CreateRenderer(
     ForgeEngineHandle engine,
     const ForgeRenderSurface* surface);
 
+/// @brief Releases the renderer while keeping the Engine session alive.
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyRenderer(ForgeEngineHandle engine);
+
 /// @brief Resizes the active renderer backbuffer after the native window changes size.
 FORGE_API ForgeResult FORGE_CALL Forge_ResizeRenderer(
     ForgeEngineHandle engine,

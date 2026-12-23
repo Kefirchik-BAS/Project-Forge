@@ -1,6 +1,6 @@
 # Project Forge — Project Status
 
-**Версия статуса:** 1.3  
+**Версия статуса:** 1.4  
 **Последнее обновление:** 23 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M4 — Desktop Editor and Native ECS Runtime Preview  
@@ -52,7 +52,7 @@
 
 В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Следующий продуктовый приоритет:** подключить ABI 1.1 renderer surface к настоящей нативной viewport-поверхности Runtime Preview. Реализованы C ABI create/resize/backend query и frame begin/render/end; RenderFrame выводит диагностический текст (backend и число ECS entities), но пока не рисует игровые спрайты. Следующий вертикальный срез — Windows NativeControlHost/child HWND, вызов ABI из Editor и resize/present на живом окне. Затем — texture resource handles, shader pipeline и SpriteBatch. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper. Текущий Runtime Preview по-прежнему рисуется Avalonia.
+**Следующий продуктовый приоритет:** подключить ABI 1.1 renderer surface к настоящей нативной viewport-поверхности Runtime Preview. Реализованы C ABI create/resize/backend query и frame begin/render/end; RenderFrame выводит диагностический текст (backend и число ECS entities), но пока не рисует игровые спрайты. Сборка `forge_abi_shared` с включённым bgfx прошла на Windows 2022 и Ubuntu 24.04 (renderer workflow #51238665653, commit `c2b8f5fcf1fd8710ddd7f2fbc9665a5754fc6713`). Следующий вертикальный срез — Windows NativeControlHost/child HWND, вызов ABI из Editor и resize/present на живом окне. Затем — texture resource handles, shader pipeline и SpriteBatch. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper. Текущий Runtime Preview по-прежнему рисуется Avalonia.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.

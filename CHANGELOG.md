@@ -5,13 +5,13 @@
 ## [Unreleased] — 2026-12-23
 
 ### Renderer foundation
-- Added ABI 1.1 renderer surface creation/resize/backend query and explicit frame lifecycle exports. `Forge_RenderFrame` currently submits a native debug overlay with backend and ECS entity count; sprite rendering remains pending.
-- Renderer calls are serialized by the Engine session and constrained to the graphics API owner thread; shutdown refuses cross-thread renderer destruction.
+- Added ABI 1.1 renderer surface create/destroy/resize/backend query and explicit frame lifecycle exports. The renderer can be released independently while keeping its Engine session alive. `Forge_RenderFrame` currently submits a native debug overlay with backend and ECS entity count; sprite rendering remains pending.
+- Renderer calls are serialized by the Engine session and constrained to the graphics API owner thread; renderer destruction and Engine shutdown refuse cross-thread device release. Renderer API exceptions are contained at the C ABI boundary.
 - Updated C/C++ ABI layout and version tests for `ForgeRenderSurface` and ABI minor 1.
 - Added a backend-neutral native `Renderer` interface and a private bgfx implementation with bounded native surface validation, device/swap-chain initialization, resize, frame begin/end and thread-affinity checks.
 - Windows renderer initialization explicitly selects Direct3D 11 per the renderer compatibility policy; Linux prototype currently requires an X11 display/window pair.
 - Added an opt-in Windows 2022 / Ubuntu 24.04 workflow that builds the actual `forge_renderer` target. Run #51236788993 passed on both platforms at commit `463c3d8a7e0aa124390ffbacf3ca058ec2c6c0c9`.
-- This is compile-time backend evidence only: no GPU device/surface smoke test, Engine Host integration, sprite/texture pipeline or release enablement is claimed.
+- The bgfx-enabled shared ABI target now builds successfully on Windows 2022 and Ubuntu 24.04. This is still compile-time evidence only: no GPU device/surface smoke test, Editor viewport embedding or sprite/texture pipeline is claimed.
 
 ## [Unreleased] — 2026-12-21
 

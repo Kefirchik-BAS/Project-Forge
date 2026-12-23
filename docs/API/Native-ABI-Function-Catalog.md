@@ -250,6 +250,7 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetComponentData(
     uint64_t input_size_bytes);
 
 FORGE_API ForgeResult FORGE_CALL Forge_CreateRenderer(ForgeEngineHandle engine, const ForgeRenderSurface* surface);
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyRenderer(ForgeEngineHandle engine);
 FORGE_API ForgeResult FORGE_CALL Forge_ResizeRenderer(ForgeEngineHandle engine, uint32_t width, uint32_t height);
 FORGE_API ForgeResult FORGE_CALL Forge_GetRendererBackend(ForgeEngineHandle engine, char* buffer_utf8, uint32_t capacity_bytes, uint32_t* out_required_bytes);
 

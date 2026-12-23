@@ -1078,6 +1078,7 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateRenderer(
     }
 
 #if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
     std::lock_guard renderer_lock(session->renderer_mutex);
     if (session->state.load() != FORGE_ENGINE_STATE_READY) {
         set_thread_error("Forge_CreateRenderer: Engine began shutting down during renderer creation.");
@@ -1104,8 +1105,49 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateRenderer(
     }
     session->renderer = std::move(renderer);
     return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_CreateRenderer: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_CreateRenderer: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
 #else
     set_thread_error("Forge_CreateRenderer: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+
+/// Releases the native graphics device without shutting down the Engine session.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyRenderer(const ForgeEngineHandle engine) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_DestroyRenderer: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_DestroyRenderer: Engine began shutting down.");
+        return FORGE_INVALID_STATE;
+    }
+    if (!session->renderer) {
+        set_thread_error("Forge_DestroyRenderer: renderer has not been created.");
+        return FORGE_NOT_FOUND;
+    }
+    if (!session->renderer->is_owner_thread()) {
+        set_thread_error("Forge_DestroyRenderer: call must run on the graphics API owner thread.");
+        return FORGE_INVALID_STATE;
+    }
+    if (session->render_frame_active) {
+        set_thread_error("Forge_DestroyRenderer: finish the active frame before destroying the renderer.");
+        return FORGE_INVALID_STATE;
+    }
+    session->renderer.reset();
+    return FORGE_OK;
+#else
+    set_thread_error("Forge_DestroyRenderer: this build does not include the optional bgfx renderer.");
     return FORGE_UNSUPPORTED;
 #endif
 }
@@ -1121,6 +1163,7 @@ extern "C" ForgeResult FORGE_CALL Forge_ResizeRenderer(
         return FORGE_INVALID_HANDLE;
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
     std::lock_guard renderer_lock(session->renderer_mutex);
     if (session->state.load() != FORGE_ENGINE_STATE_READY) {
         set_thread_error("Forge_ResizeRenderer: Engine began shutting down.");
@@ -1136,6 +1179,13 @@ extern "C" ForgeResult FORGE_CALL Forge_ResizeRenderer(
         return FORGE_BACKEND_ERROR;
     }
     return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_ResizeRenderer: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_ResizeRenderer: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
 #else
     static_cast<void>(width);
     static_cast<void>(height);
@@ -1161,6 +1211,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetRendererBackend(
         return FORGE_INVALID_HANDLE;
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
     std::lock_guard renderer_lock(session->renderer_mutex);
     if (session->state.load() != FORGE_ENGINE_STATE_READY) {
         set_thread_error("Forge_GetRendererBackend: Engine began shutting down.");
@@ -1187,6 +1238,13 @@ extern "C" ForgeResult FORGE_CALL Forge_GetRendererBackend(
     }
     std::memcpy(buffer_utf8, backend, required);
     return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_GetRendererBackend: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_GetRendererBackend: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
 #else
     set_thread_error("Forge_GetRendererBackend: this build does not include the optional bgfx renderer.");
     return FORGE_UNSUPPORTED;
@@ -1201,6 +1259,7 @@ extern "C" ForgeResult FORGE_CALL Forge_BeginFrame(const ForgeEngineHandle engin
         return FORGE_INVALID_HANDLE;
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
     std::lock_guard renderer_lock(session->renderer_mutex);
     if (session->state.load() != FORGE_ENGINE_STATE_READY) {
         set_thread_error("Forge_BeginFrame: Engine began shutting down.");
@@ -1221,6 +1280,13 @@ extern "C" ForgeResult FORGE_CALL Forge_BeginFrame(const ForgeEngineHandle engin
     }
     session->render_frame_active = true;
     return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_BeginFrame: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_BeginFrame: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
 #else
     set_thread_error("Forge_BeginFrame: this build does not include the optional bgfx renderer.");
     return FORGE_UNSUPPORTED;
@@ -1242,6 +1308,7 @@ extern "C" ForgeResult FORGE_CALL Forge_RenderFrame(
         return FORGE_INVALID_HANDLE;
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
     std::size_t entity_count = 0;
     {
         std::lock_guard world_lock(world_session->mutex);
@@ -1275,6 +1342,13 @@ extern "C" ForgeResult FORGE_CALL Forge_RenderFrame(
         return FORGE_BACKEND_ERROR;
     }
     return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_RenderFrame: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_RenderFrame: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
 #else
     set_thread_error("Forge_RenderFrame: this build does not include the optional bgfx renderer.");
     return FORGE_UNSUPPORTED;
@@ -1289,6 +1363,7 @@ extern "C" ForgeResult FORGE_CALL Forge_EndFrame(const ForgeEngineHandle engine)
         return FORGE_INVALID_HANDLE;
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
     std::lock_guard renderer_lock(session->renderer_mutex);
     if (session->state.load() != FORGE_ENGINE_STATE_READY) {
         set_thread_error("Forge_EndFrame: Engine began shutting down.");
@@ -1305,6 +1380,13 @@ extern "C" ForgeResult FORGE_CALL Forge_EndFrame(const ForgeEngineHandle engine)
     }
     session->render_frame_active = false;
     return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_EndFrame: insufficient memory while executing renderer API.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_EndFrame: unexpected exception while executing renderer API.");
+        return FORGE_INTERNAL_ERROR;
+    }
 #else
     set_thread_error("Forge_EndFrame: this build does not include the optional bgfx renderer.");
     return FORGE_UNSUPPORTED;

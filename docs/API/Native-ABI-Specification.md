@@ -134,6 +134,7 @@ Component data crosses ABI as versioned serialized payload, not a pointer to nat
 
 ### Renderer surface and runtime loop
 - Forge_CreateRenderer(engine, ForgeRenderSurface* surface) — binds a caller-owned native window surface when bgfx is enabled.
+- Forge_DestroyRenderer(engine) — releases the graphics device while retaining the Engine session.
 - Forge_ResizeRenderer(engine, width, height)
 - Forge_GetRendererBackend(engine, buffer, capacity, required_bytes)
 - Forge_BeginFrame(engine)
