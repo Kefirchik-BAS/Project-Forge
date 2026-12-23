@@ -290,7 +290,7 @@ public partial class MainWindow : Window
             PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
             StepRuntimeButton.IsEnabled = false;
             StopRuntimeButton.IsEnabled = true;
-            SetStatus($"Native ECS runtime preview is open — {_currentScene.Entities.Length} scene object(s).");
+            SetStatus($"{EditorLocalization.Get("PreviewActiveCount")} {_runtimeService.ActiveObjectCount}");
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
         catch (Exception exception)
@@ -669,7 +669,7 @@ public partial class MainWindow : Window
                 .ToArray()
         };
 
-        RenderScene();
+        RefreshHierarchy(selectedId);
         Log($"Object {(enabled ? "enabled" : "disabled")}: {selectedId}");
         SetStatus("Object state changed. Save the project to persist the change.");
     }
@@ -730,6 +730,7 @@ public partial class MainWindow : Window
         SelectedObjectNameInput.Text = entity.Name;
         SelectedObjectNameInput.IsEnabled = true;
         ApplyObjectNameButton.IsEnabled = true;
+        UpdateLayerButtons(entity.Id);
         ObjectEnabledInput.IsEnabled = true;
         ObjectEnabledInput.IsChecked = entity.Enabled;
         SelectedObjectIdText.Text = entity.Id.ToString();
@@ -743,6 +744,7 @@ public partial class MainWindow : Window
         SelectedObjectNameInput.Text = "";
         SelectedObjectNameInput.IsEnabled = false;
         ApplyObjectNameButton.IsEnabled = false;
+        UpdateLayerButtons(null);
         ObjectEnabledInput.IsEnabled = false;
         ObjectEnabledInput.IsChecked = true;
         SelectedObjectIdText.Text = EditorLocalization.Get("NothingSelected");
@@ -947,7 +949,7 @@ public partial class MainWindow : Window
         _refreshingHierarchy = true;
         try
         {
-            SceneHierarchyList.ItemsSource = _currentScene?.Entities ?? [];
+            SceneHierarchyList.ItemsSource = _currentScene?.Entities.Reverse().ToArray() ?? [];
             SceneHierarchyList.SelectedItem = selectedEntityId.HasValue
                 ? _currentScene?.Entities.FirstOrDefault(entity => entity.Id == selectedEntityId.Value) : null;
         }

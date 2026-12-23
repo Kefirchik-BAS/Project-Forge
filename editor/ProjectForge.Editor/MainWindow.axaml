@@ -50,6 +50,9 @@
           <MenuItem x:Name="RedoMenu" IsEnabled="False" Header="{DynamicResource MenuRedo}" Click="OnEditClick" />
           <Separator />
           <MenuItem Header="{DynamicResource MenuDuplicate}" Click="OnEditClick" />
+          <Separator />
+          <MenuItem x:Name="ToFront" Header="{DynamicResource BringFront}" IsEnabled="False" Click="OnLayerClick"/>
+          <MenuItem x:Name="ToBack" Header="{DynamicResource SendBack}" IsEnabled="False" Click="OnLayerClick"/>
         </MenuItem>
         <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
       </Menu>
@@ -82,6 +85,10 @@
             <Button Content="{DynamicResource ButtonAdd}" Padding="8,5" Click="OnAddObjectClick" />
             <Button Content="{DynamicResource ButtonDelete}" Padding="8,5" Click="OnDeleteObjectClick" />
           </StackPanel>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+            <Button x:Name="RaiseLayer" Content="{DynamicResource LayerUp}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
+            <Button x:Name="LowerLayer" Grid.Column="1" Content="{DynamicResource LayerDown}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
+          </Grid>
           <ListBox x:Name="SceneHierarchyList" Height="190" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           <TextBlock x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#8295A9" />
           <Border Height="1" Background="#2B3744" Margin="0,5" />

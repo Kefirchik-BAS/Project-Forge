@@ -25,7 +25,9 @@ internal sealed class EngineRuntimeService : IDisposable
 
     /// <summary>Returns the active backend name for the runtime preview header.</summary>
     public string? RendererBackendName => _rendererBackendName;
-    private readonly Dictionary<Guid, ulong> _entityHandles = new();
+    // Preserve painter order across both preview backends.
+    private readonly List<(Guid Key, ulong Value)> _entityHandles = new();
+    public int ActiveObjectCount => _entityHandles.Count;
 
     /// <summary>
     /// Installs the native library resolver before the first ABI call.
@@ -90,6 +92,7 @@ internal sealed class EngineRuntimeService : IDisposable
 
             foreach (var sceneEntity in sceneEntities)
             {
+                if (!sceneEntity.Enabled) continue;
                 var uuidBytes = Convert.FromHexString(sceneEntity.Id.ToString("N"));
                 var uuidPointer = Marshal.AllocHGlobal(16);
                 ulong entityHandle;
@@ -105,7 +108,7 @@ internal sealed class EngineRuntimeService : IDisposable
                     Marshal.FreeHGlobal(uuidPointer);
                 }
 
-                _entityHandles.Add(sceneEntity.Id, entityHandle);
+                _entityHandles.Add((sceneEntity.Id, entityHandle));
 
                 var sceneTransform = ForgeSceneTransform2D.Read(sceneEntity);
                 var nativeTransform = new ForgeAbiTransform2D
