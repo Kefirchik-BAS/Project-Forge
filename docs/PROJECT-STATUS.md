@@ -12,7 +12,7 @@
 |---|---|---|
 | Native Core / Platform / EngineHost | Реализованная основа | Core runtime, транзакции и recovery, Windows/Linux sandbox filesystem, durable journal, EngineHost и static ModuleManager |
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
-| Native ABI | Рабочий поднабор 1.2 | Shared DLL/.so; 27 of 35 declared ABI functions implemented, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
+| Native ABI | Рабочий поднабор 1.3 | Shared DLL/.so; Forge_DrawSprites added to the implemented subset, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
 | Правка сцены | Реализовано | 100 шагов отмены и повтора, дублирование выделенного объекта, восстановление выделения. История не сохраняется между сеансами. |
 | Desktop Editor | Первый рабочий вертикальный срез | Avalonia app, welcome screen, project create/open/save, recent projects, scene hierarchy, selection, rename/delete, inspector и 2D viewport |
 | Asset workflow | Базовая интеграция | PNG/JPEG import в Assets/Sprites, path validation, sprite component и отображение импортированных изображений |
@@ -20,7 +20,7 @@
 | Инструменты сцены | Реализовано | Перемещение, вращение и пропорциональный масштаб с привязкой по Shift, отмена жеста по Esc. |
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
 | Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
-| Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.2 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; native device/swap-chain/frame/resize/teardown and texture lifecycle/recreation smoke passes on Windows D3D11 and Linux OpenGL 4.3; opaque RGBA8 GPU texture create/destroy API, bounded upload and process-unique handle IDs are implemented; C++ SpriteBatch, embedded shaders and Linux X11 pixel checks passed. Editor sprite integration remains pending |
+| Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.2 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; native device/swap-chain/frame/resize/teardown and texture lifecycle/recreation smoke passes on Windows D3D11 and Linux OpenGL 4.3; opaque RGBA8 GPU texture create/destroy API, bounded upload and process-unique handle IDs are implemented; C++ SpriteBatch, embedded shaders and Linux X11 pixel checks passed. Diagnostic editor now submits ECS sprites through ABI 1.3 |
 | Physics / Audio / Input / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 
@@ -53,7 +53,7 @@
 
 В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Следующий продуктовый приоритет: подключение нативного SpriteBatch через ABI после проверки окна на физической видеокарте. Перед интеграцией Editor отдельно проверить native child-HWND viewport на реальной Windows-сессии. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
+**Следующий продуктовый приоритет: проверка изображения в диагностическом окне на физической видеокарте перед включением в штатную сборку. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.

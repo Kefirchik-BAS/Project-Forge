@@ -6,7 +6,7 @@
 
 ## 1. ABI conventions
 
-- ABI major/minor baseline: 1.2 (renderer lifecycle/frame functions and RGBA8 texture resources).
+- ABI major/minor baseline: 1.3 (renderer lifecycle, RGBA8 textures and sprite submission).
 - Calling convention: C ABI, `cdecl` on Windows and platform C calling convention elsewhere.
 - All exported functions use `FORGE_API` and `FORGE_CALL`; declarations are inside an `extern "C"` guard when compiled as C++.
 - Every function returns `ForgeResult`; no exception crosses the boundary.
@@ -410,3 +410,7 @@ This catalog is a proposed Draft 0.1.0 contract, not a released ABI. Before appr
 The source-controlled C header is implemented at engine/native/abi/include/forge/abi/forge_abi.h and is compiled by both C11 and C++20 layout tests. The shared forge_abi library defines 27 of the 35 declared ABI functions: version/diagnostics, Engine lifecycle, World lifecycle/update/pause, Entity lifecycle/UUID, Transform2D/Sprite2D component access, renderer lifecycle/frame, and RGBA8 texture resource functions. Eight declared functions remain pending: LoadScene, SaveScene, GetComponentData, SetComponentData, GetOperationInfo, CancelOperation, GetDiagnosticReport and ReleaseBuffer. The complete managed game/runtime wrapper also remains pending. The catalog remains a draft contract, not a released stable SDK. The shared forge_abi library and a .NET 10 source-generated P/Invoke lifecycle smoke probe are implemented and CI-verified.
 
 Windows 2022 and Ubuntu 24.04 CI run #703 passed the native C/C++ ABI layout tests and all 16 native CTest targets on both platforms.
+
+### Forge_DrawSprites (ABI 1.3)
+
+Вызывается между Forge_BeginFrame и Forge_EndFrame в потоке владельца. Камера задаётся центром и положительным масштабом. Массив ForgeSpriteDraw (40 байт на элемент, flags = 0) заимствуется на время вызова. Максимум 4096 элементов. Порядок внутри слоя стабилен, поворот в градусах по часовой стрелке, цвет 0xRRGGBBAA с непреумноженной альфой. Без bgfx возвращается FORGE_UNSUPPORTED.

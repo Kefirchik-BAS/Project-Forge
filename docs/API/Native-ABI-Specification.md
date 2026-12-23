@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.2.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.3.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -222,3 +222,7 @@ Concurrency safety is documented separately as ThreadSafe, SerializedByEngine or
 The public header and standalone forge_abi bridge are implemented as a draft ABI 1.1 slice. The following functions currently have exported definitions and runtime tests: Forge_GetApiVersion, Forge_GetLastError, Forge_GetDiagnosticId, Forge_Initialize, Forge_Shutdown and Forge_GetEngineState. Forge_Initialize creates one active Engine session per process, opens the root-scoped Platform.Host filesystem and completes EngineHost journal recovery before returning a ready handle. Forge_Shutdown is idempotent and stops EngineHost modules before releasing the session.
 
 World, scene, entity, component, operation and Forge-owned diagnostic-buffer functions have differing implementation coverage; frame functions now have exported definitions. Optional renderer initialization, resize and backend query are implemented behind the opt-in bgfx build flag. In builds without bgfx, renderer calls return FORGE_UNSUPPORTED. The standalone forge_abi bridge is built as both a static test library and a shared native library (DLL on Windows, SO on Linux). The .NET 10 BuildProbe uses source-generated Cdecl P/Invoke to verify version query, Engine initialization, READY state, idempotent shutdown, stale-handle rejection and thread-local diagnostics. The complete managed game/runtime wrapper remains pending. Windows and Linux C/C++ ABI layout tests pass; macOS/BSD host support remains pending.
+
+### Forge_DrawSprites (ABI 1.3)
+
+Вызывается между Forge_BeginFrame и Forge_EndFrame в потоке владельца. Камера задаётся центром и положительным масштабом. Массив ForgeSpriteDraw (40 байт на элемент, flags = 0) заимствуется на время вызова. Максимум 4096 элементов. Порядок внутри слоя стабилен, поворот в градусах по часовой стрелке, цвет 0xRRGGBBAA с непреумноженной альфой. Без bgfx возвращается FORGE_UNSUPPORTED.

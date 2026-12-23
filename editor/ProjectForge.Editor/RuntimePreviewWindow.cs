@@ -15,7 +15,7 @@ namespace ProjectForge.Editor;
 /// <summary>
 /// Presents the native ECS World state in a separate runtime preview window using the editor's 2D surface.
 /// </summary>
-internal sealed class RuntimePreviewWindow : Window
+internal sealed partial class RuntimePreviewWindow : Window
 {
     private readonly string _projectDirectory;
     private readonly EngineRuntimeService _runtimeService;
@@ -138,7 +138,12 @@ internal sealed class RuntimePreviewWindow : Window
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
     {
         _lastSnapshot = entities.ToArray();
-        if (IsNativeRendererVisible || !IsVisible || _canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0)
+        if (IsNativeRendererVisible)
+        {
+            RenderSprites();
+            return;
+        }
+        if (!IsVisible || _canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0)
         {
             return;
         }
@@ -276,6 +281,8 @@ internal sealed class RuntimePreviewWindow : Window
         }
         finally
         {
+            _gpuTextures.Clear();
+            _textureBytes = 0;
             _nativeRendererActive = false;
         }
     }

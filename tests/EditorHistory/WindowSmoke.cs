@@ -83,6 +83,15 @@ public partial class MainWindow
                     FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Deny));
                 folder.SetAccessControl(acl);
             }
+            const string asset = "Assets/Sprites/test.png";
+            var target = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, asset);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            using (var input = Avalonia.Platform.AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")))
+            using (var output = File.Create(target))
+                input.CopyTo(output);
+            var entities = _currentScene.Entities.ToArray();
+            entities[^1] = ForgeSceneSprite2D.Write(entities[^1], asset);
+            _currentScene = _currentScene with { Entities = entities };
             OnRunClick(this, new RoutedEventArgs());
             var preview = _runtimePreview ?? throw new Exception("Runtime preview failed to open");
             await Task.Delay(450);
@@ -93,6 +102,8 @@ public partial class MainWindow
                 await Task.Delay(1200);
                 if (!preview.IsNativeRendererVisible || _runtimeService?.RendererActive != true ||
                     _runtimeFrameCount == 0) throw new Exception("Native preview did not start");
+                if (!preview.UploadedImage || preview.SubmittedSprites != entities.Length)
+                    throw new Exception("Native sprite submission failed");
                 var frames = _runtimeFrameCount;
                 preview.Width += 80;
                 preview.Height += 45;

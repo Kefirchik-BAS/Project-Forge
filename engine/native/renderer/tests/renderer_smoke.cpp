@@ -235,6 +235,12 @@ int main() {
                 std::cerr << "Texture upload during an active frame was not rejected.\\n";
                 return false;
             }
+#if defined(FORGE_SPRITES)
+            const ForgeSpriteDraw sprite{texture, 0, 0, 64, 32, 30, 0, 0xFFFFFFFFU, 0};
+            if (Forge_DrawSprites(engine, 0, 0, 1, nullptr, 1) != FORGE_INVALID_ARGUMENT ||
+                Forge_DrawSprites(engine, 0, 0, 1, &sprite, 4097) != FORGE_INVALID_ARGUMENT ||
+                !expect_ok(Forge_DrawSprites(engine, 0, 0, 1, &sprite, 1), "Forge_DrawSprites")) return false;
+#endif
             return expect_ok(Forge_RenderFrame(engine, world), "Forge_RenderFrame") &&
                 expect_ok(Forge_EndFrame(engine), "Forge_EndFrame");
         };
