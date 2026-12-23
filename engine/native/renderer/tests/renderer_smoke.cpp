@@ -15,6 +15,7 @@
     #include <windows.h>
 #else
     #include <X11/Xlib.h>
+    #include <X11/Xutil.h>
 #endif
 
 namespace {
@@ -302,11 +303,12 @@ int main() {
             {surface.native_display_handle, surface.native_window_handle, 320, 240, false}, diagnostic);
         if (!device) throw std::runtime_error(diagnostic);
         std::uint64_t atlas = 0;
-        if (!device->create_texture_rgba8(2, 2, rgba_pixels, sizeof(rgba_pixels), atlas, diagnostic))
+        constexpr std::uint8_t white[] = {255, 255, 255, 255};
+        if (!device->create_texture_rgba8(1, 1, white, sizeof(white), atlas, diagnostic))
             throw std::runtime_error(diagnostic);
         forge::renderer::Sprite2D batch[] = {
-            {atlas, 20, 0, 64, 32, 45, 2, 0xFFFFFF80U},
-            {atlas, 0, 0, 96, 96, 0, -1, 0xFFFFFFFFU}
+            {atlas, 20, 0, 64, 32, 45, 2, 0x0000FF80U},
+            {atlas, 0, 0, 96, 96, 0, -1, 0xFF0000FFU}
         };
         if (device->draw_sprites({}, batch, diagnostic)) throw std::runtime_error("Outside frame");
         if (!device->begin_frame(diagnostic)) throw std::runtime_error(diagnostic);
@@ -316,6 +318,26 @@ int main() {
         batch[1].texture = atlas;
         if (!device->draw_sprites({10, 0, 1.5F}, batch, diagnostic) || !device->end_frame(diagnostic))
             throw std::runtime_error(diagnostic);
+#if defined(__linux__)
+        // Present identical frames to drain bgfx's asynchronous queue, then sample the actual X11 window.
+        for (int frame = 0; frame < 6; ++frame) {
+            if (!device->begin_frame(diagnostic) ||
+                !device->draw_sprites({10, 0, 1.5F}, batch, diagnostic) || !device->end_frame(diagnostic))
+                throw std::runtime_error(diagnostic);
+        }
+        XSync(display, False);
+        XImage* image = XGetImage(display, native_window, 0, 0, 320, 240, AllPlanes, ZPixmap);
+        if (!image) throw std::runtime_error("Unable to sample the rendered X11 window.");
+        const auto red = XGetPixel(image, 95, 120) & 0xFFFFFFUL;
+        const auto mixed = XGetPixel(image, 175, 120) & 0xFFFFFFUL;
+        const auto outside = XGetPixel(image, 226, 120) & 0xFFFFFFUL;
+        XDestroyImage(image);
+        std::cout << "Sprite pixels: " << std::hex << red << ' ' << mixed << ' ' << outside << std::dec << '\n';
+        if (red != 0xFF0000UL || outside != 0x151E28UL ||
+            (mixed & 0xFF00UL) != 0 || (mixed >> 16) < 125 || (mixed >> 16) > 129 ||
+            (mixed & 255UL) < 126 || (mixed & 255UL) > 130)
+            throw std::runtime_error("Sprite camera, blending or layer order mismatch.");
+#endif
         if (!device->destroy_texture(atlas, diagnostic)) throw std::runtime_error(diagnostic);
         device.reset();
 #endif
