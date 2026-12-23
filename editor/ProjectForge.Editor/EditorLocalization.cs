@@ -30,6 +30,8 @@ internal static class EditorLocalization
             ["Redone"] = ("Изменение повторено", "Edit redone"),
             ["Duplicated"] = ("Копия объекта создана", "Object duplicated"),
         ["PreviewAccessDenied"] = ("Нет доступа к проекту «{0}». Проверьте права на чтение папки и запись журнала проекта. {1}", "Access denied for project “{0}”. Check folder read access and project journal write access. {1}"),
+        ["PreviewStop"] = ("Стоп", "Stop"),
+        ["PreviewClosed"] = ("Предпросмотр остановлен", "Preview stopped"),
         ["PreviewActiveCount"] = ("Предпросмотр запущен. Активных объектов", "Preview running. Active objects"),
         ["NothingSelected"] = ("Ничего не выбрано", "Nothing selected"), ["DefaultProjectName"] = ("Моя первая игра", "My First Game"),
         ["DeleteProjectTitle"] = ("Удаление проекта", "Delete project"), ["DeleteProjectMessage"] = ("Проект «{0}» и все файлы в его папке будут безвозвратно удалены. Продолжить?", "Project “{0}” and all files in its folder will be permanently deleted. Continue?"),

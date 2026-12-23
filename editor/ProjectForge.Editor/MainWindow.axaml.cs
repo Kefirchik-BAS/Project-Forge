@@ -269,6 +269,9 @@ public partial class MainWindow : Window
                 projectDirectory,
                 _currentScene.Entities);
             _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService);
+            _runtimePreview.PauseRequested += OnPauseRuntimeClick;
+            _runtimePreview.StepRequested += OnStepRuntimeClick;
+            _runtimePreview.Closed += OnPreviewClosed;
             _runtimePreview.Show(this);
             _runtimePreview.Render(_runtimeService.CaptureSnapshot());
 
@@ -333,6 +336,7 @@ public partial class MainWindow : Window
                 SetStatus("Runtime resumed.");
                 Log("Resumed native ECS runtime.");
             }
+            _runtimePreview?.SetPlaybackState(_runtimePaused);
         }
         catch (Exception exception)
         {
@@ -418,6 +422,15 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Closing the owned preview ends the simulation and makes F5 available again.</summary>
+    private void OnPreviewClosed(object? sender, EventArgs args)
+    {
+        if (!ReferenceEquals(sender, _runtimePreview)) return;
+        _runtimePreview = null;
+        StopRuntime();
+        SetStatus(EditorLocalization.Get("PreviewClosed"));
+    }
+
     /// <summary>
     /// Stops the timer, disposes native resources and restores project-dependent toolbar state.
     /// </summary>
@@ -430,8 +443,15 @@ public partial class MainWindow : Window
             _runtimeTimer = null;
         }
 
-        _runtimePreview?.Close();
+        var preview = _runtimePreview;
         _runtimePreview = null;
+        if (preview is not null)
+        {
+            preview.Closed -= OnPreviewClosed;
+            preview.PauseRequested -= OnPauseRuntimeClick;
+            preview.StepRequested -= OnStepRuntimeClick;
+            preview.Close();
+        }
         _runtimeService?.Dispose();
         _runtimeService = null;
         _runtimeClock.Reset();
@@ -1351,6 +1371,12 @@ public partial class MainWindow : Window
         if (e.Key == Key.F5 && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _runtimeService is null && _currentProject is not null)
         {
             OnRunClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F7 && _runtimeService is not null)
+        {
+            OnPauseRuntimeClick(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }
