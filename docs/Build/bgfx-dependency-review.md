@@ -1,7 +1,7 @@
 # bgfx dependency review
 
 **Review date:** 2026-12-23  
-**Decision:** Approved for an opt-in source integration prototype; not yet approved as a shipped runtime dependency.
+**Decision:** Provisional opt-in prototype only. Not approved for normal builds or shipped runtime use until the unsigned CMake helper is independently reviewed.
 
 ## Pinned upstream source
 
@@ -12,7 +12,7 @@
 | bx | `48c6256c69b6e365357ff5d7c05dbafe91ad7b9a` | BSD-2-Clause |
 | bimg | `8ac8ecf85671fb4923bf8e4ca53c1af38563298a` | BSD-2-Clause |
 
-The three transitive source revisions are pinned by the reviewed `bgfx.cmake` CMakeLists.txt itself. They are full commit IDs, not floating branches or tags.
+The three transitive source revisions are pinned by the reviewed `bgfx.cmake` CMakeLists.txt itself. They are full commit IDs, not floating branches or tags. GitHub reports the selected `bgfx.cmake` helper commit as **unsigned**; GitHub reports valid signatures for the selected `bgfx`, `bx` and `bimg` commits. This means the helper's source provenance is pinned but not cryptographically authenticated by a verified commit signature.
 
 ## Scope controls
 
@@ -33,7 +33,7 @@ Image decoding remains owned by Project Forge's asset pipeline. The renderer sho
 
 ## Security and release status
 
-This is a source provenance and configuration review, not a malware scan or a complete audit of every transitive file. The upstream source repositories and license files were inspected at the pinned revisions. No archive or executable was downloaded or executed during this review.
+This is a limited source provenance and configuration review, not a malware scan or a complete audit of every transitive file. The upstream source repositories and license files were inspected at the pinned revisions. GitHub commit-signature status was checked: the bgfx.cmake wrapper commit is unsigned; the bgfx, bx and bimg commits have valid GitHub signature verification. No archive or executable was downloaded or executed during this review.
 
 Before enabling this dependency in release builds:
 1. perform a clean Windows and Linux source build with the opt-in flag;
