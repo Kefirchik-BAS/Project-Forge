@@ -231,7 +231,7 @@ internal sealed class EngineRuntimeService : IDisposable
     /// <summary>
     /// Renders the native diagnostic overlay for the active ECS World and presents one bgfx frame.
     /// </summary>
-    public void RenderNativeFrame()
+    public unsafe void RenderNativeFrame(float x, float y, float zoom, ForgeSpriteDraw[] batch, int count)
     {
         ThrowIfDisposed();
         if (!_rendererActive)
@@ -242,6 +242,11 @@ internal sealed class EngineRuntimeService : IDisposable
         ThrowIfFailed(ForgeNative.BeginFrame(_engine), "Forge_BeginFrame");
         try
         {
+            fixed (ForgeSpriteDraw* data = batch)
+            {
+                ThrowIfFailed(ForgeNative.DrawSprites(_engine, x, y, zoom, (IntPtr)data, checked((uint)count)),
+                    "Forge_DrawSprites");
+            }
             ThrowIfFailed(ForgeNative.RenderFrame(_engine, _world), "Forge_RenderFrame");
         }
         finally
@@ -251,8 +256,22 @@ internal sealed class EngineRuntimeService : IDisposable
     }
 
     /// <summary>
-    /// Releases the native graphics device while leaving the ECS World and EngineHost session alive.
+    /// Uploads a straight-alpha RGBA texture before opening the frame.
     /// </summary>
+    public unsafe ulong UploadSprite(uint width, uint height, byte[] rgba)
+    {
+        ThrowIfDisposed();
+        var desc = new ForgeTextureDesc { Size = (uint)sizeof(ForgeTextureDesc), Width = width,
+            Height = height, Format = 1, Flags = 0 };
+        fixed (byte* data = rgba)
+        {
+            ThrowIfFailed(ForgeNative.CreateTexture(_engine, ref desc, (IntPtr)data, (ulong)rgba.Length,
+                out var texture), "Forge_CreateTexture2D");
+            return texture;
+        }
+    }
+
+    /// <summary>Releases the device and all uploaded textures.</summary>
     public void DestroyRenderer()
     {
         if (!_rendererActive || _engine == 0)
@@ -670,6 +689,17 @@ internal static partial class ForgeNative
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint BeginFrame(ulong engine);
 
+    /// <summary>Uploads the pixels synchronously to a device-owned texture.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_CreateTexture2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint CreateTexture(ulong engine, ref ForgeTextureDesc desc, IntPtr pixels,
+        ulong bytes, out ulong handle);
+
+    /// <summary>Submits a borrowed array of sprite commands.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_DrawSprites")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint DrawSprites(ulong engine, float x, float y, float zoom, IntPtr sprites, uint count);
+
     /// <summary>Submits the selected World's native diagnostic frame.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_RenderFrame")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -750,3 +780,21 @@ internal static partial class ForgeNative
 /// Immutable scene object state read back from the native ECS World for runtime presentation.
 /// </summary>
 internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath);
+
+
+/// <summary>Native ABI 1.3 sprite command with a 40-byte stride.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeSpriteDraw
+{
+    internal ulong Texture;
+    internal float X, Y, Width, Height, Degrees;
+    internal int Layer;
+    internal uint Rgba, Flags;
+}
+
+/// <summary>Native RGBA8 upload descriptor.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeTextureDesc
+{
+    internal uint Size, Width, Height, Format, Flags;
+}

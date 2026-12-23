@@ -336,6 +336,21 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetRendererBackend(
     uint32_t capacity_bytes,
     uint32_t* out_required_bytes);
 
+/// @brief ABI 1.3 centered world-space sprite with straight-alpha RGBA tint.
+typedef struct ForgeSpriteDraw
+{
+    ForgeTextureHandle texture;
+    float x, y, width, height, degrees;
+    int32_t layer;
+    uint32_t rgba;
+    uint32_t flags;
+} ForgeSpriteDraw;
+
+/// @brief Submits up to 4096 sprites in the active frame. Input is borrowed for this call.
+FORGE_API ForgeResult FORGE_CALL Forge_DrawSprites(
+    ForgeEngineHandle engine, float camera_x, float camera_y, float zoom,
+    const ForgeSpriteDraw* sprites, uint32_t count);
+
 /// @brief Begins an explicit render frame on the graphics API owner thread.
 FORGE_API ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
 

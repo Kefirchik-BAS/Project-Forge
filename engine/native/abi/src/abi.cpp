@@ -200,7 +200,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        2,
+        3,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1411,6 +1411,60 @@ extern "C" ForgeResult FORGE_CALL Forge_BeginFrame(const ForgeEngineHandle engin
 #endif
 }
 
+/// Copies the caller's batch into backend-neutral commands before submitting it on the owner thread.
+extern "C" ForgeResult FORGE_CALL Forge_DrawSprites(
+    const ForgeEngineHandle engine, const float camera_x, const float camera_y, const float zoom,
+    const ForgeSpriteDraw* sprites, const std::uint32_t count) {
+    if (count > 4096U || (count != 0 && !sprites) || !std::isfinite(camera_x) ||
+        !std::isfinite(camera_y) || !std::isfinite(zoom) || zoom <= 0) {
+        set_thread_error("Forge_DrawSprites: invalid camera or batch.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+        const auto session = find_session(engine);
+        if (!session) {
+            set_thread_error("Forge_DrawSprites: invalid engine.");
+            return FORGE_INVALID_HANDLE;
+        }
+        std::lock_guard lock(session->renderer_mutex);
+        if (session->state.load() != FORGE_ENGINE_STATE_READY || !session->renderer ||
+            !session->render_frame_active || !session->renderer->is_owner_thread()) {
+            set_thread_error("Forge_DrawSprites: expected active frame on renderer thread.");
+            return FORGE_INVALID_STATE;
+        }
+        std::vector<forge::renderer::Sprite2D> batch;
+        batch.reserve(count);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto& s = sprites[i];
+            if (s.flags != 0 || !s.texture || !std::isfinite(s.x) || !std::isfinite(s.y) ||
+                !std::isfinite(s.degrees) || !std::isfinite(s.width) || !std::isfinite(s.height) ||
+                s.width <= 0 || s.height <= 0) {
+                set_thread_error("Forge_DrawSprites: invalid sprite.");
+                return FORGE_INVALID_ARGUMENT;
+            }
+            batch.push_back({s.texture, s.x, s.y, s.width, s.height, s.degrees, s.layer, s.rgba});
+        }
+        std::string error;
+        if (!session->renderer->draw_sprites({camera_x, camera_y, zoom}, batch, error)) {
+            set_thread_error(error);
+            return FORGE_BACKEND_ERROR;
+        }
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_DrawSprites: allocation failed.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_DrawSprites: unexpected failure.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    (void)engine;
+    set_thread_error("Forge_DrawSprites: renderer unavailable.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
 /// Renders a bounded native diagnostic overlay for the selected ECS World.
 extern "C" ForgeResult FORGE_CALL Forge_RenderFrame(
     const ForgeEngineHandle engine,
@@ -1455,7 +1509,7 @@ extern "C" ForgeResult FORGE_CALL Forge_RenderFrame(
     if (!draw_line(1, "PROJECT FORGE / NATIVE RENDERER") ||
         !draw_line(2, session->renderer->backend_name()) ||
         !draw_line(3, entity_line) ||
-        !draw_line(4, "2D sprite pipeline: next implementation stage")) {
+        !draw_line(4, "2D sprite pipeline")) {
         set_thread_error(renderer_error);
         return FORGE_BACKEND_ERROR;
     }
