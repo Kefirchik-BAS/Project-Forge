@@ -21,12 +21,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: renderer-dependency-${{ github.workflow }}-${{ github.ref }}
+  group: renderer-dependency-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   build-bgfx-windows:
-    name: bgfx source build / Windows 2022
+    name: Forge renderer build / Windows 2022
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
@@ -38,7 +38,7 @@ jobs:
         run: cmake --build out/renderer --config Release --target forge_renderer --parallel 2
 
   build-bgfx-linux:
-    name: bgfx source build / Ubuntu 24.04
+    name: Forge renderer build / Ubuntu 24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

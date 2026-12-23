@@ -1,0 +1,43 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+namespace forge::renderer {
+
+/// Describes the native display and window surface owned by the platform/editor layer.
+struct NativeRenderSurface {
+    void* display_handle{nullptr};
+    void* window_handle{nullptr};
+    std::uint32_t width{0};
+    std::uint32_t height{0};
+    bool vertical_sync{true};
+    std::uint32_t clear_color_rgba{0x151E28FFU};
+};
+
+/// Backend-neutral frame and surface operations exposed to Engine Host.
+class Renderer {
+public:
+    /// Releases the active graphics device and its resources.
+    virtual ~Renderer() = default;
+
+    /// Resizes the active backbuffer to match the native window surface.
+    [[nodiscard]] virtual bool resize(std::uint32_t width, std::uint32_t height, std::string& error_message) = 0;
+
+    /// Begins a frame and schedules the configured default view clear.
+    [[nodiscard]] virtual bool begin_frame(std::string& error_message) = 0;
+
+    /// Submits the active frame to the graphics backend.
+    [[nodiscard]] virtual bool end_frame(std::string& error_message) = 0;
+
+    /// Returns the selected backend name for diagnostics and editor status.
+    [[nodiscard]] virtual const char* backend_name() const noexcept = 0;
+};
+
+/// Creates the configured backend without exposing backend-specific types to Engine Host.
+[[nodiscard]] std::unique_ptr<Renderer> create_renderer(
+    const NativeRenderSurface& surface,
+    std::string& error_message);
+
+} // namespace forge::renderer

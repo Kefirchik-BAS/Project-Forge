@@ -52,7 +52,12 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
     }
     g_renderer_active = true;
     bgfx::Init init{};
+    #if defined(_WIN32)
+    // The first Windows compatibility backend is explicitly Direct3D 11 per renderer policy.
+    init.type = bgfx::RendererType::Direct3D11;
+#else
     init.type = bgfx::RendererType::Count;
+#endif
     init.reset = surface.vertical_sync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
     init.swapChain.nwh = surface.window_handle;
 #if defined(__linux__)
@@ -147,7 +152,10 @@ bool BgfxRenderer::begin_frame(std::string& error_message) {
         return false;
     }
 
-    bgfx::setViewRect(0, 0, 0, surface_.width, surface_.height);
+    bgfx::setViewRect(
+        0, 0, 0,
+        static_cast<std::uint16_t>(surface_.width),
+        static_cast<std::uint16_t>(surface_.height));
     bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, surface_.clear_color_rgba, 1.0F, 0);
     bgfx::touch(0);
     frame_active_ = true;
@@ -175,6 +183,13 @@ const char* BgfxRenderer::backend_name() const noexcept {
         return "Unavailable";
     }
     return bgfx::getRendererName(bgfx::getRendererType());
+}
+
+/// Creates the backend-neutral renderer facade using the pinned bgfx implementation.
+std::unique_ptr<Renderer> create_renderer(
+    const NativeRenderSurface& surface,
+    std::string& error_message) {
+    return BgfxRenderer::create(surface, error_message);
 }
 
 } // namespace forge::renderer
