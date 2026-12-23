@@ -13,6 +13,7 @@
 | Native Core / Platform / EngineHost | Реализованная основа | Core runtime, транзакции и recovery, Windows/Linux sandbox filesystem, durable journal, EngineHost и static ModuleManager |
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
 | Native ABI | Рабочий поднабор 1.3 | Shared DLL/.so; Forge_DrawSprites added to the implemented subset, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
+| Поиск в иерархии | Реализация на проверке | Фильтрация по имени, счётчик совпадений, сброс скрытого выделения; данные сцены не меняются. |
 | Правка сцены | Реализовано | 100 шагов отмены и повтора, дублирование выделенного объекта, восстановление выделения. История не сохраняется между сеансами. |
 | Порядок объектов | Реализовано | Передний план вверху списка, изменение порядка с отменой и сохранением, запуск только активных объектов в F5. |
 | Диагностика GPU | Отдельная сборка | Кнопка стартового экрана запускает проверочную сцену с тремя логотипами через Direct3D 11. |

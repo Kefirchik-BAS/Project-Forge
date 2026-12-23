@@ -127,6 +127,9 @@ internal static class EditorLocalization
             ["EditorFooter"] = ("РЕДАКТОР PROJECT FORGE", "PROJECT FORGE EDITOR"),
             ["SceneTitle"] = ("Сцена: {0}", "Scene: {0}"),
             ["SceneTitleWithCount"] = ("Сцена · {0}  ({1})", "Scene · {0}  ({1})"),
+            ["HierarchySearch"] = ("Поиск объектов", "Find objects"),
+            ["ClearHierarchySearch"] = ("Очистить поиск", "Clear search"),
+            ["FilteredObjectCount"] = ("Найдено · {0} из {1}", "Found · {0} of {1}"),
             ["ObjectCount"] = ("Объектов · {0}", "Objects · {0}"),
             ["HeadingProject"] = ("ПРОЕКТ", "PROJECT"), ["HeadingHierarchy"] = ("ИЕРАРХИЯ", "HIERARCHY"), ["ButtonAdd"] = ("+ Объект", "+ Object"), ["ButtonDelete"] = ("Удалить", "Delete"), ["HeadingFiles"] = ("ФАЙЛЫ", "FILES"), ["HeadingInspector"] = ("ИНСПЕКТОР", "INSPECTOR"), ["HeadingObject"] = ("ОБЪЕКТ", "OBJECT"), ["CheckEnabled"] = ("Активен", "Enabled"), ["LabelName"] = ("Имя", "Name"), ["ButtonApplyName"] = ("Применить имя", "Apply name"), ["HeadingTransform"] = ("ТРАНСФОРМАЦИЯ 2D", "TRANSFORM 2D"), ["LabelX"] = ("Позиция X", "Position X"), ["LabelY"] = ("Позиция Y", "Position Y"), ["LabelRotation"] = ("Поворот °", "Rotation °"), ["LabelScaleX"] = ("Масштаб X", "Scale X"), ["LabelScaleY"] = ("Масштаб Y", "Scale Y"), ["ButtonApplyTransform"] = ("Применить трансформацию", "Apply transform"), ["HeadingSettings"] = ("НАСТРОЙКИ ПРОЕКТА", "PROJECT SETTINGS"), ["HeadingOutput"] = ("ВЫВОД", "OUTPUT")
         };

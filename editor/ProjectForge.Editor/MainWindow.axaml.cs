@@ -68,6 +68,7 @@ public partial class MainWindow : Window
         // Subscribe after XAML initialization and language restoration.
         WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;
         WelcomeLanguageSelector.SelectionChanged += OnLanguageSelectionChanged;
+        SceneHierarchySearch.TextChanged += OnHierarchySearchChanged;
         RecentProjectsList.ItemsSource = _recentProjectItems;
         RefreshRecentProjects();
         SetProjectOpenState(false);
@@ -194,6 +195,7 @@ public partial class MainWindow : Window
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
+        SceneHierarchySearch.Text = "";
         WelcomePanel.IsVisible = !open;
         ProjectWorkspace.IsVisible = open;
         MenuBarBorder.IsVisible = open;
@@ -798,7 +800,11 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        SceneHierarchyList.SelectedItem = entity;
+        // A viewport pick must remain visible in the hierarchy even when a search is active.
+        if (!MatchesHierarchySearch(entity, SceneHierarchySearch.Text?.Trim() ?? ""))
+            RefreshHierarchy(entity.Id);
+        else
+            SceneHierarchyList.SelectedItem = entity;
         _selectedEntityId = entity.Id;
         UpdateSelectedEntityInspector(entity);
         BeginTransform(entity, point, tool);
@@ -959,29 +965,64 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Refreshes the hierarchy list and optionally restores selection by stable entity identifier.
+    /// Refreshes the hierarchy in front-to-back order, retaining the selected object by UUID.
+    /// User-entered filters clear an excluded selection; editor actions that select an
+    /// excluded object clear the filter instead. Search never changes scene data or history.
     /// </summary>
-    private void RefreshHierarchy(Guid? selectedEntityId = null)
+    private void RefreshHierarchy(Guid? selectedEntityId = null, bool preserveFilter = false)
     {
+        var all = _currentScene?.Entities ?? [];
+        var selected = selectedEntityId.HasValue
+            ? all.FirstOrDefault(entity => entity.Id == selectedEntityId.Value) : null;
+        var query = SceneHierarchySearch.Text?.Trim() ?? "";
         _refreshingHierarchy = true;
         try
         {
-            SceneHierarchyList.ItemsSource = _currentScene?.Entities.Reverse().ToArray() ?? [];
-            SceneHierarchyList.SelectedItem = selectedEntityId.HasValue
-                ? _currentScene?.Entities.FirstOrDefault(entity => entity.Id == selectedEntityId.Value) : null;
+            if (selected is not null && !MatchesHierarchySearch(selected, query))
+            {
+                if (preserveFilter) selected = null;
+                else
+                {
+                    SceneHierarchySearch.Text = "";
+                    query = "";
+                }
+            }
+
+            var visible = all.Reverse().Where(entity => MatchesHierarchySearch(entity, query)).ToArray();
+            SceneHierarchyList.ItemsSource = visible;
+            SceneHierarchyList.SelectedItem = selected;
+            SceneObjectCountText.Text = query.Length == 0
+                ? EditorLocalization.Format("ObjectCount", all.Length)
+                : EditorLocalization.Format("FilteredObjectCount", visible.Length, all.Length);
         }
         finally { _refreshingHierarchy = false; }
-        var selected = selectedEntityId.HasValue ? _currentScene?.Entities.FirstOrDefault(entity => entity.Id == selectedEntityId.Value) : null;
+
         if (selected is null) ClearSelectedEntityInspector();
         else { _selectedEntityId = selected.Id; UpdateSelectedEntityInspector(selected); }
-        var objectCount = _currentScene?.Entities.Length ?? 0;
-        SceneObjectCountText.Text = EditorLocalization.Format("ObjectCount", objectCount);
         if (_currentScene is not null)
         {
-            SceneTitleText.Text = EditorLocalization.Format("SceneTitleWithCount", _currentScene.Name, objectCount);
+            SceneTitleText.Text = EditorLocalization.Format("SceneTitleWithCount", _currentScene.Name, all.Length);
         }
 
         RenderScene();
+    }
+
+    /// <summary>Matches a trimmed name filter without case or language-dependent collation.</summary>
+    private static bool MatchesHierarchySearch(ForgeSceneEntity entity, string query) =>
+        entity.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Updates only the editor's visible hierarchy; excluded objects remain in the scene.</summary>
+    private void OnHierarchySearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (!_refreshingHierarchy)
+            RefreshHierarchy(_selectedEntityId, preserveFilter: true);
+    }
+
+    /// <summary>Restores the complete hierarchy and focuses the search field.</summary>
+    private void OnClearHierarchySearch(object? sender, RoutedEventArgs e)
+    {
+        SceneHierarchySearch.Text = "";
+        SceneHierarchySearch.Focus();
     }
 
     /// <summary>
