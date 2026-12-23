@@ -92,7 +92,7 @@
               <TextBlock Text="PROJECT FORGE" FontSize="28" FontWeight="Bold" Foreground="#F3F6FA" HorizontalAlignment="Center"/>
               <TextBlock Text="{DynamicResource WelcomeSubtitle}" FontSize="13" Foreground="#9EAFBF" TextWrapping="Wrap" TextAlignment="Center"/>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8"><TextBlock Text="{DynamicResource LabelLanguage}" VerticalAlignment="Center"/>
-                <ComboBox x:Name="WelcomeLanguageSelector" Width="140" SelectionChanged="OnLanguageSelectionChanged" SelectedIndex="0"><ComboBoxItem Content="Русский" Tag="ru"/><ComboBoxItem Content="English" Tag="en"/></ComboBox>
+                <ComboBox x:Name="WelcomeLanguageSelector" Width="140"><ComboBoxItem Content="Русский" Tag="ru"/><ComboBoxItem Content="English" Tag="en"/></ComboBox>
               </StackPanel>
               <Border Background="#19232E" BorderBrush="#354657" BorderThickness="1" CornerRadius="8" Padding="20"><StackPanel Spacing="12">
                 <TextBlock Text="{DynamicResource HeadingCreate}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>

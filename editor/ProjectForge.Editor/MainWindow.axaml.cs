@@ -58,10 +58,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")));
-        EditorLocalization.Apply(EditorPreferences.LoadLanguage());
-        _changingLanguage = true;
+        // Subscribe after XAML initialization and language restoration.
         WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;
-        _changingLanguage = false;
+        WelcomeLanguageSelector.SelectionChanged += OnLanguageSelectionChanged;
         RecentProjectsList.ItemsSource = _recentProjectItems;
         RefreshRecentProjects();
         SetProjectOpenState(false);
