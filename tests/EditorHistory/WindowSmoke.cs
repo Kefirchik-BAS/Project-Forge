@@ -71,6 +71,26 @@ public partial class MainWindow
             await ShowProjectAsync(project);
             if (_currentScene.Entities.Length != initial + 2 || HasChanges || UndoMenu.IsEnabled)
                 throw new Exception("Reload");
+            if (Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") == "1")
+            {
+                OnRunClick(this, new RoutedEventArgs());
+                var preview = _runtimePreview ?? throw new Exception("Runtime preview failed to open");
+                preview.ToggleNativePreview();
+                await Task.Delay(1200);
+                if (!preview.IsNativeRendererVisible || _runtimeService?.RendererActive != true ||
+                    _runtimeFrameCount == 0) throw new Exception("Native preview did not start");
+                var frames = _runtimeFrameCount;
+                preview.Width += 80;
+                preview.Height += 45;
+                await Task.Delay(600);
+                if (!preview.IsNativeRendererVisible || _runtimeFrameCount <= frames)
+                    throw new Exception("Native preview stalled on resize");
+                preview.ToggleNativePreview();
+                await Task.Delay(250);
+                if (preview.IsNativeRendererVisible || _runtimeService is null)
+                    throw new Exception("Failed to restore 2D preview");
+                StopRuntime();
+            }
             result = 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); }

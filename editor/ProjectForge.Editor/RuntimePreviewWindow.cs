@@ -159,7 +159,10 @@ internal sealed class RuntimePreviewWindow : Window
     /// <summary>
     /// Toggles between the Avalonia 2D preview and the optional native GPU diagnostic surface.
     /// </summary>
-    private void OnNativeRendererClick(object? sender, RoutedEventArgs e)
+    private void OnNativeRendererClick(object? sender, RoutedEventArgs e) => ToggleNativePreview();
+
+    /// <summary>Switches the active preview surface and synchronizes its toolbar.</summary>
+    internal void ToggleNativePreview()
     {
         if (_nativeHost is null)
         {

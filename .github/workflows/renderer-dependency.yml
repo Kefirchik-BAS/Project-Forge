@@ -34,6 +34,34 @@ jobs:
           cmake --build out/renderer --config Release --target forge_renderer_smoke --parallel 2
           out/renderer/renderer-smoke/forge_renderer_smoke.exe
 
+      - name: Установка .NET 10 SDK для проверки редактора
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Проверка окна Direct3D 11 в редакторе и возврата в 2D
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force out/build/windows-msvc/bin | Out-Null
+          Copy-Item out/renderer/renderer-smoke/forge_abi.dll out/build/windows-msvc/bin/forge_abi.dll
+          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
+          $env:FORGE_TEST_NATIVE_PREVIEW = '1'
+          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/gpu.err"
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Окно не отвечает' }
+          Get-Content "$env:RUNNER_TEMP/gpu.err"
+          if ($p.ExitCode -ne 0) { throw "Ошибка нативного предпросмотра $($p.ExitCode)" }
+      - name: Сборка диагностической версии редактора Windows
+        shell: pwsh
+        run: ./scripts/package-editor.ps1
+      - name: Публикация отдельного пакета диагностики GPU
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-gpu-diagnostics-windows-x64-${{ github.run_number }}
+          path: out/editor/windows-x64/
+          if-no-files-found: error
+          retention-days: 14
+
   build-bgfx-linux:
     name: Forge renderer build / Ubuntu 24.04
     runs-on: ubuntu-24.04

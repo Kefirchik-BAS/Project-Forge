@@ -24,7 +24,7 @@
 | Physics / Audio / Input / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 
-**Важное разграничение:** Avalonia 2D остаётся основным и резервным Runtime Preview. На Windows отдельный GPU Diagnostics режим может использовать bgfx через child HWND, если Editor собран с `-EnableNativeRenderer`; он показывает только нативный диагностический overlay (backend и число ECS entities), а не игровые спрайты. Native device/swap-chain creation, frame submission, resize and teardown now pass in CI on Windows 2022 (D3D11) and Ubuntu 24.04 (OpenGL 4.3 under Xvfb/Mesa software rendering). This does not yet verify pixel readback, physical-GPU behavior, performance or the Avalonia-hosted viewport on a user's machine.
+**Важное разграничение:** Avalonia 2D остаётся основным и резервным Runtime Preview. На Windows отдельный GPU Diagnostics режим может использовать bgfx через child HWND, если Editor собран с `-EnableNativeRenderer`; он показывает только нативный диагностический overlay (backend и число ECS entities), а не игровые спрайты. Native device/swap-chain creation, frame submission, resize and teardown now pass in CI on Windows 2022 (D3D11) and Ubuntu 24.04 (OpenGL 4.3 under Xvfb/Mesa software rendering). Linux X11 pixel readback verified FF0000, 7F0080 and 151E28. Physical GPU behavior and performance remain unverified.
 
 ## 2. Завершено в документационной фазе
 
@@ -53,7 +53,7 @@
 
 В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Следующий продуктовый приоритет: проверка пикселей нативного SpriteBatch и подключение через ABI. Перед интеграцией Editor отдельно проверить native child-HWND viewport на реальной Windows-сессии. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
+**Следующий продуктовый приоритет: подключение нативного SpriteBatch через ABI после проверки окна на физической видеокарте. Перед интеграцией Editor отдельно проверить native child-HWND viewport на реальной Windows-сессии. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
