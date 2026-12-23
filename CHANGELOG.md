@@ -11,7 +11,7 @@
 - Added a backend-neutral native `Renderer` interface and a private bgfx implementation with bounded native surface validation, device/swap-chain initialization, resize, frame begin/end and thread-affinity checks.
 - Windows renderer initialization explicitly selects Direct3D 11 per the renderer compatibility policy; Linux prototype currently requires an X11 display/window pair.
 - Added an opt-in Windows 2022 / Ubuntu 24.04 workflow that builds the actual `forge_renderer` target. Run #51236788993 passed on both platforms at commit `463c3d8a7e0aa124390ffbacf3ca058ec2c6c0c9`.
-- The bgfx-enabled shared ABI target now builds successfully on Windows 2022 and Ubuntu 24.04. This is still compile-time evidence only: no GPU device/surface smoke test, Editor viewport embedding or sprite/texture pipeline is claimed.
+- The bgfx-enabled shared ABI target now builds successfully on Windows 2022 and Ubuntu 24.04. Runtime Preview includes an optional Windows `NativeControlHost` child-HWND GPU-diagnostics view, while the Avalonia 2D preview remains the default/fallback. `run-editor.ps1 -EnableNativeRenderer` opts into the pinned development dependency. This is still compile-time evidence only: no runtime D3D11 device/surface smoke test or sprite/texture pipeline is claimed.
 
 ## [Unreleased] — 2026-12-21
 

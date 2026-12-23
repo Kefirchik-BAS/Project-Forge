@@ -26,7 +26,7 @@ Image decoding remains owned by Project Forge's asset pipeline. The renderer sho
 
 ## Build verification
 
-The pinned source dependency, Project Forge `forge_renderer` module and `forge_abi_shared` with the bgfx-enabled ABI path were configured and built successfully by GitHub Actions on both **Windows Server 2022** and **Ubuntu 24.04** at Project Forge commit `c2b8f5fcf1fd8710ddd7f2fbc9665a5754fc6713` (renderer workflow run #51238665653). This verifies source configuration and compilation on those CI images; it does not verify runtime device creation, rendering correctness, performance, or binary safety.
+The pinned source dependency, Project Forge `forge_renderer` module and `forge_abi_shared` with the bgfx-enabled ABI path were configured and built successfully by GitHub Actions on both **Windows Server 2022** and **Ubuntu 24.04** at Project Forge commit `b2c8495ce3e905c486dde91623bb74865cdc4732` (renderer workflow run #51240289816). The editor and managed ABI smoke also compile with the Windows native child-host adapter at that commit. This verifies source configuration and compilation on those CI images; it does not verify runtime device creation, rendering correctness, performance, or binary safety.
 
 ## Build behavior
 

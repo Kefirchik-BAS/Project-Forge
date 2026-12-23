@@ -123,7 +123,7 @@ internal sealed class RuntimePreviewWindow : Window
     public void ApplyLanguage()
     {
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
-        _headerText.Text = _nativeRendererActive
+        _headerText.Text = IsNativeRendererVisible
             ? EditorLocalization.Format("RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
             : EditorLocalization.Get("RuntimePreviewHeader");
         _fitButton.Content = EditorLocalization.Get("ButtonFitView");
@@ -173,7 +173,13 @@ internal sealed class RuntimePreviewWindow : Window
             ? EditorLocalization.Get("Button2DPreview")
             : EditorLocalization.Get("ButtonGpuDiagnostics");
         _fitButton.IsEnabled = !showNative;
-        if (!showNative)
+        if (showNative && _nativeRendererActive)
+        {
+            _headerText.Text = EditorLocalization.Format(
+                "RuntimePreviewNativeRenderer",
+                _runtimeService.RendererBackendName ?? "bgfx");
+        }
+        else if (!showNative)
         {
             _headerText.Text = EditorLocalization.Get("RuntimePreviewHeader");
             Render(_lastSnapshot);
@@ -187,32 +193,53 @@ internal sealed class RuntimePreviewWindow : Window
     {
         var width = Math.Max(1, (int)Math.Ceiling(_nativeHost?.Bounds.Width ?? 640));
         var height = Math.Max(1, (int)Math.Ceiling(_nativeHost?.Bounds.Height ?? 480));
-        if (!_runtimeService.TryCreateRenderer(windowHandle, width, height, out var error))
+        try
         {
-            Dispatcher.UIThread.Post(() =>
+            if (!_runtimeService.TryCreateRenderer(windowHandle, width, height, out var error))
             {
-                if (_nativeHost is not null)
-                {
-                    _nativeHost.IsVisible = false;
-                }
-                _canvas.IsVisible = true;
-                _nativeRendererButton.IsEnabled = false;
-                _nativeRendererButton.Content = EditorLocalization.Get("ButtonGpuDiagnostics");
-                _fitButton.IsEnabled = true;
-                _headerText.Text = EditorLocalization.Get("RuntimePreviewGpuUnavailable");
-            });
+                ShowNativeRendererUnavailable(error);
+                return false;
+            }
+        }
+        catch (Exception exception)
+        {
+            ShowNativeRendererUnavailable(exception.Message);
             return false;
         }
 
         _nativeRendererActive = true;
         Dispatcher.UIThread.Post(() =>
         {
-            _headerText.Text = EditorLocalization.Format(
-                "RuntimePreviewNativeRenderer",
-                _runtimeService.RendererBackendName ?? "bgfx");
+            if (IsNativeRendererVisible)
+            {
+                _headerText.Text = EditorLocalization.Format(
+                    "RuntimePreviewNativeRenderer",
+                    _runtimeService.RendererBackendName ?? "bgfx");
+            }
             _nativeRendererButton.IsEnabled = true;
         });
         return true;
+    }
+
+    /// <summary>
+    /// Restores the Avalonia preview and reports why the optional native surface could not be used.
+    /// </summary>
+    private void ShowNativeRendererUnavailable(string error)
+    {
+        _nativeRendererActive = false;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_nativeHost is not null)
+            {
+                _nativeHost.IsVisible = false;
+            }
+            _canvas.IsVisible = true;
+            _nativeRendererButton.IsEnabled = false;
+            _nativeRendererButton.Content = EditorLocalization.Get("ButtonGpuDiagnostics");
+            _fitButton.IsEnabled = true;
+            var unavailable = EditorLocalization.Get("RuntimePreviewGpuUnavailable");
+            _headerText.Text = string.IsNullOrWhiteSpace(error) ? unavailable : $"{unavailable}: {error}";
+        });
     }
 
     /// <summary>
@@ -220,11 +247,21 @@ internal sealed class RuntimePreviewWindow : Window
     /// </summary>
     private void DestroyNativeRenderer()
     {
-        if (_runtimeService.RendererActive)
+        try
         {
-            _runtimeService.DestroyRenderer();
+            if (_runtimeService.RendererActive)
+            {
+                _runtimeService.DestroyRenderer();
+            }
         }
-        _nativeRendererActive = false;
+        catch (Exception exception)
+        {
+            _headerText.Text = $"{EditorLocalization.Get("RuntimePreviewGpuUnavailable")}: {exception.Message}";
+        }
+        finally
+        {
+            _nativeRendererActive = false;
+        }
     }
 
     /// <summary>
@@ -236,7 +273,15 @@ internal sealed class RuntimePreviewWindow : Window
         {
             return;
         }
-        _runtimeService.ResizeRenderer(_nativeHost.Bounds.Width, _nativeHost.Bounds.Height);
+        try
+        {
+            _runtimeService.ResizeRenderer(_nativeHost.Bounds.Width, _nativeHost.Bounds.Height);
+        }
+        catch (Exception exception)
+        {
+            ShowNativeRendererUnavailable(exception.Message);
+            DestroyNativeRenderer();
+        }
     }
 
     /// <summary>
