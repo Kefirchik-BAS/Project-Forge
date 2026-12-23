@@ -142,9 +142,27 @@ public partial class MainWindow
             using (var input = Avalonia.Platform.AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")))
             using (var output = File.Create(target))
                 input.CopyTo(output);
-            var entities = _currentScene.Entities.ToArray();
-            entities[^1] = ForgeSceneSprite2D.Write(entities[^1], asset);
-            _currentScene = _currentScene with { Entities = entities };
+            var spriteEntity = _currentScene.Entities[^1].Id;
+            RefreshHierarchy(spriteEntity);
+            RefreshSpriteAssets(asset);
+            if (!AssignSpriteButton.IsEnabled || SpriteAssetsList.Items.Count != 1)
+                throw new Exception("Sprite resource listing");
+            OnAssignSpriteClick(this, new RoutedEventArgs());
+            if (ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities[^1]) != asset || !RemoveSpriteButton.IsEnabled)
+                throw new Exception("Existing sprite assignment");
+            OnRemoveSpriteClick(this, new RoutedEventArgs());
+            if (!File.Exists(target) || ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities[^1]) is not null ||
+                RemoveSpriteButton.IsEnabled)
+                throw new Exception("Remove sprite reference");
+            MoveHistory(false);
+            if (ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities[^1]) != asset)
+                throw new Exception("Undo sprite removal");
+            MoveHistory(false);
+            if (ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities[^1]) is not null)
+                throw new Exception("Undo sprite assignment");
+            MoveHistory(true);
+            if (ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities[^1]) != asset)
+                throw new Exception("Redo sprite assignment");
             OnRunClick(this, new RoutedEventArgs());
             var preview = _runtimePreview ?? throw new Exception("Runtime preview failed to open");
             await Task.Delay(450);

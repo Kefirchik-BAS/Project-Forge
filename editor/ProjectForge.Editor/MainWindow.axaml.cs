@@ -69,6 +69,7 @@ public partial class MainWindow : Window
         WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;
         WelcomeLanguageSelector.SelectionChanged += OnLanguageSelectionChanged;
         SceneHierarchySearch.TextChanged += OnHierarchySearchChanged;
+        SpriteAssetsList.SelectionChanged += OnSpriteAssetSelectionChanged;
         RecentProjectsList.ItemsSource = _recentProjectItems;
         RefreshRecentProjects();
         SetProjectOpenState(false);
@@ -179,6 +180,7 @@ public partial class MainWindow : Window
         ProjectPathText.Text = EditorLocalization.Get("StartProjectHint");
         RunPreviewButton.IsEnabled = false;
         ProjectFilesList.ItemsSource = Array.Empty<string>();
+        RefreshSpriteAssets();
         RefreshHierarchy();
         SetStatus("Project closed.");
         Log("Project closed.");
@@ -583,6 +585,7 @@ public partial class MainWindow : Window
             };
 
             RefreshHierarchy(selectedId);
+            RefreshSpriteAssets(copiedAssetPath);
             Log($"Imported sprite: {copiedAssetPath}");
             SetStatus("Sprite imported. Save the project to persist the scene reference.");
         }
@@ -754,6 +757,7 @@ public partial class MainWindow : Window
         ObjectEnabledInput.IsChecked = entity.Enabled;
         SelectedObjectIdText.Text = entity.Id.ToString();
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
+        UpdateSpriteInspector(entity);
     }
 
     /// <summary>Clears inspector fields and disables editing when no object is selected.</summary>
@@ -768,6 +772,7 @@ public partial class MainWindow : Window
         ObjectEnabledInput.IsChecked = true;
         SelectedObjectIdText.Text = EditorLocalization.Get("NothingSelected");
         SetTransformInspectorEnabled(false);
+        UpdateSpriteInspector(null);
     }
 
 
@@ -957,7 +962,8 @@ public partial class MainWindow : Window
         ProjectNameText.Text = project.Name;
         ProjectPathText.Text = project.ProjectFilePath;
         SceneTitleText.Text = EditorLocalization.Format("SceneTitle", scene.Name);
-        ProjectFilesList.ItemsSource = BuildProjectFileList(project);
+        ProjectFilesList.ItemsSource = BuildProjectFileList();
+        RefreshSpriteAssets();
         ProjectNameInput.Text = project.Name;
         RunPreviewButton.IsEnabled = true;
         RefreshHierarchy();
@@ -1045,34 +1051,9 @@ public partial class MainWindow : Window
         }, transform);
     }
 
-    /// <summary>
-    /// Builds the project file list and includes imported sprite files when present.
-    /// </summary>
-    private static string[] BuildProjectFileList(ForgeProjectManifest project)
-    {
-        var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)
-            ?? throw new InvalidDataException("The project directory could not be resolved.");
-        var files = new List<string>
-        {
-            "Assets/",
-            "  Sprites/",
-            "Scenes/",
-            "  Main.forgeScene",
-            "Scripts/",
-            "Settings/",
-            "Project.forgeproj"
-        };
-
-        var spriteDirectory = Path.Combine(projectDirectory, "Assets", "Sprites");
-        if (Directory.Exists(spriteDirectory))
-        {
-            files.AddRange(Directory.EnumerateFiles(spriteDirectory)
-                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-                .Select(path => "    " + Path.GetFileName(path)));
-        }
-
-        return files.ToArray();
-    }
+    /// <summary>Shows the standard project structure; sprite resources have their own interactive list.</summary>
+    private static string[] BuildProjectFileList() =>
+        ["Assets/", "  Sprites/", "Scenes/", "  Main.forgeScene", "Scripts/", "Settings/", "Project.forgeproj"];
 
     /// <summary>
     /// Chooses a non-conflicting destination name while preserving the original image extension.
