@@ -128,7 +128,12 @@ bool BgfxRenderer::resize(
 
     surface_.width = width;
     surface_.height = height;
-    bgfx::reset(width, height, surface_.vertical_sync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE);
+    bgfx::SwapChain swap_chain{};
+    swap_chain.nwh = surface_.window_handle;
+    swap_chain.ndt = surface_.display_handle;
+    swap_chain.width = width;
+    swap_chain.height = height;
+    bgfx::reset(surface_.vertical_sync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE, &swap_chain);
     error_message.clear();
     return true;
 }
