@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationTitle>Project Forge</ApplicationTitle>
     <AssemblyName>ProjectForge.Editor</AssemblyName>
     <RootNamespace>ProjectForge.Editor</RootNamespace>

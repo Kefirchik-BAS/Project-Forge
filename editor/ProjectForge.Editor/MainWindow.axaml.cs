@@ -1404,6 +1404,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ReportError(string operation, Exception exception)
     {
+        Console.Error.WriteLine($"{operation}: {exception}");
         SetStatus($"{EditorLocalization.Translate(operation)}: {exception.Message}");
         Log($"ERROR — {EditorLocalization.Translate(operation)}: {exception.Message}");
     }
