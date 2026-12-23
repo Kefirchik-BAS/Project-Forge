@@ -19,7 +19,7 @@ public partial class MainWindow
         using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(width, height));
         bitmap.Render(this);
         Directory.CreateDirectory("out/editor-views");
-        bitmap.Save($"out/editor-views/{name}.png");
+        bitmap.Save($"out/editor-views/{name}.png", new Avalonia.Media.Imaging.BitmapEncoderOptions());
         var png = Convert.ToBase64String(File.ReadAllBytes($"out/editor-views/{name}.png"));
         for (int i = 0; i < png.Length; i += 4096)
             Console.Error.WriteLine($"VIEW-{name} " + png.Substring(i, Math.Min(4096, png.Length - i)));
