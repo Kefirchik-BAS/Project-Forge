@@ -1,7 +1,6 @@
 #include <forge/renderer/bgfx_renderer.hpp>
 
 #include <bgfx/bgfx.h>
-#include <bgfx/platform.h>
 
 #include <limits>
 #include <mutex>
@@ -34,23 +33,6 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
         return {};
     }
 
-#if defined(_WIN32)
-    // Windows uses HWND as nwh; no separate native display handle is required.
-    bgfx::PlatformData platform_data{};
-    platform_data.nwh = surface.window_handle;
-#elif defined(__linux__)
-    // Linux currently supports X11 only; the platform layer must supply Display* and Window.
-    if (surface.display_handle == nullptr) {
-        error_message = "The initial Linux bgfx backend requires an X11 Display* handle.";
-        return {};
-    }
-    bgfx::PlatformData platform_data{};
-    platform_data.ndt = surface.display_handle;
-    platform_data.nwh = surface.window_handle;
-#else
-    error_message = "The bgfx native surface adapter is not implemented for this platform yet.";
-    return {};
-#endif
 
     std::unique_lock renderer_lock(g_renderer_mutex);
     if (g_renderer_active) {
@@ -62,9 +44,13 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
 
     bgfx::Init init{};
     init.type = bgfx::RendererType::Count;
-    init.resolution.width = surface.width;
-    init.resolution.height = surface.height;
-    init.resolution.reset = surface.vertical_sync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
+    init.reset = surface.vertical_sync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
+    init.swapChain.nwh = surface.window_handle;
+#if defined(__linux__)
+    init.swapChain.ndt = surface.display_handle;
+#endif
+    init.swapChain.width = surface.width;
+    init.swapChain.height = surface.height;
 
     if (!bgfx::init(init)) {
         g_renderer_active = false;
