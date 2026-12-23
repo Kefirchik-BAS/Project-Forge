@@ -53,7 +53,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         Height = 640;
         MinWidth = 480;
         MinHeight = 320;
-        Background = new SolidColorBrush(Color.Parse("#111820"));
+        Background = new SolidColorBrush(Color.Parse("#222734"));
 
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -93,12 +93,12 @@ internal sealed partial class RuntimePreviewWindow : Window
         header.Children.Add(_headerText);
         layout.Children.Add(new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#202B37")),
+            Background = new SolidColorBrush(Color.Parse("#222837")),
             Child = header
         });
         _canvas = new Canvas
         {
-            Background = new SolidColorBrush(Color.Parse("#151E28")),
+            Background = new SolidColorBrush(Color.Parse("#242834")),
             ClipToBounds = true
         };
         _canvas.PointerPressed += OnCanvasPointerPressed;
@@ -364,8 +364,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         var originY = height / 2 + _cameraOffset.Y;
         var firstX = originX - Math.Ceiling(originX / spacing) * spacing;
         var firstY = originY - Math.Ceiling(originY / spacing) * spacing;
-        var minorStroke = new SolidColorBrush(Color.Parse("#263544"));
-        var axisStroke = new SolidColorBrush(Color.Parse("#4A687F"));
+        var minorStroke = new SolidColorBrush(Color.Parse("#303543"));
+        var axisStroke = new SolidColorBrush(Color.Parse("#586172"));
         for (var x = firstX; x <= width; x += spacing)
         {
             if (x < 0) continue;
@@ -428,8 +428,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         {
             Width = width,
             Height = height,
-            Background = new SolidColorBrush(Color.Parse(bitmap is null ? "#28617E" : "#18232D")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#72B7E8")),
+            Background = new SolidColorBrush(Color.Parse(bitmap is null ? "#416074" : "#18232D")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#9AC1CD")),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(3),
             RenderTransform = new RotateTransform(transform.RotationDegrees),

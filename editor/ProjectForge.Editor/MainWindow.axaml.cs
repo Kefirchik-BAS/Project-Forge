@@ -190,7 +190,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); }
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(_selectedEntityId); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
@@ -207,7 +207,28 @@ public partial class MainWindow : Window
         EditorLayoutGrid.RowDefinitions[1].Height = open ? new GridLength(175) : new GridLength(0);
     }
     /// <summary>Reloads the persisted recent-project list.</summary>
-    private void RefreshRecentProjects() { _recentProjectItems.Clear(); foreach (var item in _recentProjects.Load()) _recentProjectItems.Add(item); }
+    private void RefreshRecentProjects()
+    {
+        _recentProjectItems.Clear();
+        foreach (var item in _recentProjects.Load()) _recentProjectItems.Add(item);
+        RecentEmpty.IsVisible = _recentProjectItems.Count == 0;
+    }
+
+    /// <summary>Focuses and selects the project name from the launcher sidebar.</summary>
+    private void OnFocusNew(object? sender, RoutedEventArgs args)
+    {
+        ProjectNameInput.Focus();
+        ProjectNameInput.SelectAll();
+    }
+
+    /// <summary>Moves keyboard focus to the most recently opened project.</summary>
+    private void OnFocusRecent(object? sender, RoutedEventArgs args)
+    {
+        if (_recentProjectItems.Count == 0) { OnOpenProjectClick(sender, args); return; }
+        RecentProjectsList.SelectedIndex = 0;
+        RecentProjectsList.Focus();
+        RecentProjectsList.ScrollIntoView(_recentProjectItems[0]);
+    }
     /// <summary>Opens the currently selected recent project.</summary>
     private async Task OpenRecentProjectAsync() { if (RecentProjectsList.SelectedItem is not RecentProjectEntry recent) return; try { var project = await SwitchAsync(() => _projectService.OpenAsync(recent.ProjectFilePath)); if (project is null) return; _recentProjects.Add(project.Name, project.ProjectFilePath); RefreshRecentProjects(); } catch (Exception exception) { ReportError(EditorLocalization.Get("CouldNotOpenRecent"), exception); RefreshRecentProjects(); } }
     /// <summary>Opens a recent project using the welcome screen button.</summary>
@@ -220,7 +241,7 @@ public partial class MainWindow : Window
     private async void OnDeleteRecentProjectClick(object? sender, RoutedEventArgs e)
     {
         if (RecentProjectsList.SelectedItem is not RecentProjectEntry item) return;
-        var dialog = new Window { Title = EditorLocalization.Get("DeleteProjectTitle"), Width = 430, Height = 175, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = new SolidColorBrush(Color.Parse("#19212B")) };
+        var dialog = new Window { Title = EditorLocalization.Get("DeleteProjectTitle"), Width = 430, Height = 175, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = new SolidColorBrush(Color.Parse("#303440")) };
         var stack = new StackPanel { Margin = new Thickness(18), Spacing = 14 };
         stack.Children.Add(new TextBlock { Text = EditorLocalization.Format("DeleteProjectMessage", item.Name), TextWrapping = Avalonia.Media.TextWrapping.Wrap, Foreground = Brushes.White });
         var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Spacing = 8 };
@@ -450,7 +471,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var entity = CreateSceneEntity($"Object {_currentScene.Entities.Length + 1}");
+        var entity = CreateSceneEntity(EditorLocalization.Format("NewEntity", _currentScene.Entities.Length + 1));
 
         RememberScene();
         _currentScene = _currentScene with
@@ -459,8 +480,8 @@ public partial class MainWindow : Window
         };
 
         RefreshHierarchy(entity.Id);
-        Log($"Added scene object: {entity.Name}");
-        SetStatus($"Added {entity.Name}. Save the project to persist the change.");
+        Log(EditorLocalization.Format("EntityAdded", entity.Name));
+        SetStatus(EditorLocalization.Format("EntityAdded", entity.Name));
     }
 
     /// <summary>
@@ -1203,7 +1224,7 @@ public partial class MainWindow : Window
         {
             Text = assetPath is null ? entity.Name : $"{entity.Name}\nMissing sprite",
             FontSize = 10,
-            Foreground = new SolidColorBrush(Color.Parse(assetPath is null ? "#FFFFFF" : "#FFD18A")),
+            Foreground = new SolidColorBrush(Color.Parse(assetPath is null ? "#FFFFFF" : "#FFAB74")),
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
@@ -1238,8 +1259,8 @@ public partial class MainWindow : Window
             {
                 Width = markerWidth,
                 Height = markerHeight,
-                Background = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#3A4652" : selected ? "#B56B2C" : "#28617E")),
-                BorderBrush = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#7C8B99" : selected ? "#FFD18A" : "#72B7E8")),
+                Background = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#484B56" : selected ? "#9B4F2C" : "#416074")),
+                BorderBrush = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#7C8B99" : selected ? "#FFAB74" : "#9AC1CD")),
                 Opacity = entity.Enabled ? 1.0 : 0.55,
                 BorderThickness = new Thickness(2),
                 CornerRadius = new CornerRadius(5),
@@ -1273,8 +1294,8 @@ public partial class MainWindow : Window
         var originY = height / 2 + _cameraOffset.Y;
         var firstX = originX - Math.Ceiling(originX / spacing) * spacing;
         var firstY = originY - Math.Ceiling(originY / spacing) * spacing;
-        var minorStroke = new SolidColorBrush(Color.Parse("#263544"));
-        var axisStroke = new SolidColorBrush(Color.Parse("#4A687F"));
+        var minorStroke = new SolidColorBrush(Color.Parse("#303543"));
+        var axisStroke = new SolidColorBrush(Color.Parse("#586172"));
 
         for (var x = firstX; x <= width; x += spacing)
         {

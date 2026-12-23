@@ -105,7 +105,7 @@ public partial class MainWindow
                 Title = EditorLocalization.Get("PendingTitle"), Width = 530,
                 SizeToContent = SizeToContent.Height, CanResize = false,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Background = new SolidColorBrush(Color.Parse("#19212B"))
+                Background = new SolidColorBrush(Color.Parse("#303440"))
             };
             var panel = new StackPanel { Margin = new Thickness(22), Spacing = 22 };
             panel.Children.Add(new TextBlock

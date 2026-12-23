@@ -33,6 +33,8 @@ internal static class EditorLocalization
         ["PreviewStop"] = ("Стоп", "Stop"),
         ["PreviewClosed"] = ("Предпросмотр остановлен", "Preview stopped"),
         ["PreviewActiveCount"] = ("Предпросмотр запущен. Активных объектов", "Preview running. Active objects"),
+        ["NewEntity"] = ("Объект {0}", "Object {0}"),
+        ["EntityAdded"] = ("Создан объект «{0}»", "Created object “{0}”"),
         ["NothingSelected"] = ("Ничего не выбрано", "Nothing selected"), ["DefaultProjectName"] = ("Моя первая игра", "My First Game"),
         ["DeleteProjectTitle"] = ("Удаление проекта", "Delete project"), ["DeleteProjectMessage"] = ("Проект «{0}» и все файлы в его папке будут безвозвратно удалены. Продолжить?", "Project “{0}” and all files in its folder will be permanently deleted. Continue?"),
         ["RuntimePreviewWindowTitle"] = ("Project Forge — Предпросмотр игры", "Project Forge — Runtime Preview"), ["RuntimePreviewHeader"] = ("ИГРОВОЙ ПРОЦЕСС ECS • ПРОСМОТР 2D", "NATIVE ECS RUNTIME • 2D PREVIEW"), ["RuntimePreviewGpuUnavailable"] = ("Нативный GPU-рендерер недоступен в этой сборке", "Native GPU renderer is unavailable in this build"), ["RuntimePreviewNativeRenderer"] = ("Нативный рендерер: {0}", "Native renderer: {0}"), ["ButtonGpuDiagnostics"] = ("GPU-диагностика", "GPU diagnostics"), ["Button2DPreview"] = ("Просмотр 2D", "2D preview"), ["ButtonFitView"] = ("Вписать всё", "Fit all"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonResume"] = ("Продолжить", "Resume"), ["ButtonStep"] = ("Шаг", "Step"), ["Cancel"] = ("Отмена", "Cancel"), ["DeletePermanently"] = ("Удалить навсегда", "Delete permanently"), ["UnsafeProjectPath"] = ("Путь проекта не прошёл проверку безопасности.", "The project path failed safety validation."), ["CouldNotDeleteProject"] = ("Не удалось удалить проект", "Could not delete project"), ["CouldNotOpenRecent"] = ("Не удалось открыть недавний проект", "Could not open recent project")
@@ -76,10 +78,16 @@ internal static class EditorLocalization
         return message;
     }
     /// <summary>Formats the viewport zoom status using the active interface language.</summary>
-    public static string Format(string key, double value) => key == "ViewportZoom" ? $"ViewportZoom|{value:0}" : key;
+    public static string Format(string key, double value) => key == "ViewportZoom" ? $"ViewportZoom|{value:0}" : Format(key, (object)value);
 
     /// <summary>Returns a localized dialog string.</summary>
-    public static string Get(string key) => Dialogs.TryGetValue(key, out var value) ? (_language == "en" ? value.En : value.Ru) : key;
+    public static string Get(string key)
+    {
+        if (Dialogs.TryGetValue(key, out var value)) return _language == "en" ? value.En : value.Ru;
+        if (Application.Current is { } app && app.Resources.TryGetResource(key, null, out var resource) && resource is string text)
+            return text;
+        return key;
+    }
     /// <summary>Formats a localized dialog string.</summary>
     public static string Format(string key, params object[] args) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get(key), args);
     /// <summary>Updates DynamicResource values for the active language.</summary>
@@ -95,6 +103,10 @@ internal static class EditorLocalization
             ["SendBack"] = ("На задний план", "Send to back"),
             ["CheckGpu"] = ("Проверить GPU", "Test GPU"),
             ["CheckGpuHint"] = ("Должны появиться три логотипа. Центральный крупнее, боковые наклонены.", "Expect three logos with a larger center and tilted sides."),
+            ["HomeLabel"] = ("Главная", "Home"),
+            ["WelcomeTitle"] = ("Добро пожаловать!", "Welcome!"),
+            ["RecentLabel"] = ("Недавние", "Recent"),
+            ["RecentEmptyHint"] = ("Здесь появятся проекты, которые вы откроете.", "Projects you open will appear here."),
             ["MenuEdit"] = ("Правка", "Edit"),
             ["MenuUndo"] = ("Отменить    Ctrl+Z", "Undo    Ctrl+Z"),
             ["MenuRedo"] = ("Повторить    Ctrl+Y", "Redo    Ctrl+Y"),
@@ -114,8 +126,8 @@ internal static class EditorLocalization
             ["StatusReady"] = ("Готово — проект не открыт", "Ready — no project open"),
             ["EditorFooter"] = ("РЕДАКТОР PROJECT FORGE", "PROJECT FORGE EDITOR"),
             ["SceneTitle"] = ("Сцена: {0}", "Scene: {0}"),
-            ["SceneTitleWithCount"] = ("Сцена: {0} ({1} объектов)", "Scene: {0} ({1} objects)"),
-            ["ObjectCount"] = ("{0} объектов", "{0} objects"),
+            ["SceneTitleWithCount"] = ("Сцена · {0}  ({1})", "Scene · {0}  ({1})"),
+            ["ObjectCount"] = ("Объектов · {0}", "Objects · {0}"),
             ["HeadingProject"] = ("ПРОЕКТ", "PROJECT"), ["HeadingHierarchy"] = ("ИЕРАРХИЯ", "HIERARCHY"), ["ButtonAdd"] = ("+ Объект", "+ Object"), ["ButtonDelete"] = ("Удалить", "Delete"), ["HeadingFiles"] = ("ФАЙЛЫ", "FILES"), ["HeadingInspector"] = ("ИНСПЕКТОР", "INSPECTOR"), ["HeadingObject"] = ("ОБЪЕКТ", "OBJECT"), ["CheckEnabled"] = ("Активен", "Enabled"), ["LabelName"] = ("Имя", "Name"), ["ButtonApplyName"] = ("Применить имя", "Apply name"), ["HeadingTransform"] = ("ТРАНСФОРМАЦИЯ 2D", "TRANSFORM 2D"), ["LabelX"] = ("Позиция X", "Position X"), ["LabelY"] = ("Позиция Y", "Position Y"), ["LabelRotation"] = ("Поворот °", "Rotation °"), ["LabelScaleX"] = ("Масштаб X", "Scale X"), ["LabelScaleY"] = ("Масштаб Y", "Scale Y"), ["ButtonApplyTransform"] = ("Применить трансформацию", "Apply transform"), ["HeadingSettings"] = ("НАСТРОЙКИ ПРОЕКТА", "PROJECT SETTINGS"), ["HeadingOutput"] = ("ВЫВОД", "OUTPUT")
         };
         foreach (var pair in values) app.Resources[pair.Key] = _language == "en" ? pair.Value.En : pair.Value.Ru;

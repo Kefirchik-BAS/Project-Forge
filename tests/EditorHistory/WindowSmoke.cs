@@ -10,6 +10,18 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Captures only the temporary test window on the dedicated Windows CI runner.</summary>
+    private void CaptureEditorView(string name)
+    {
+        if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") != "1") return;
+        var width = (int)Bounds.Width;
+        var height = (int)Bounds.Height;
+        using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(width, height));
+        bitmap.Render(this);
+        Directory.CreateDirectory("out/editor-views");
+        bitmap.Save($"out/editor-views/{name}.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+    }
+
     /// <summary>Exercises real window callbacks in an isolated test build and temporary project.</summary>
     private async void RunSceneSmoke(object? sender, EventArgs args)
     {
@@ -19,6 +31,7 @@ public partial class MainWindow
         {
             await Task.Delay(150);
             EditorLocalization.Apply("ru");
+            CaptureEditorView("home");
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
             var initial = _currentScene!.Entities.Length;
@@ -52,6 +65,13 @@ public partial class MainWindow
                 throw new Exception("Scale");
             FinishTransform(true);
             DuplicateSelection();
+            await Task.Delay(180);
+            _cameraZoom = 1;
+            RenderScene();
+            if (SceneTitleText.Text == "SceneTitleWithCount" || SceneObjectCountText.Text == "ObjectCount")
+                throw new Exception("Untranslated scene labels");
+            await Task.Delay(150);
+            CaptureEditorView("editor");
             if (_currentScene.Entities.Length != initial + 2 || _selectedEntityId == original ||
                 !_currentScene.Entities.Last().Name.EndsWith(" (копия)", StringComparison.Ordinal))
                 throw new Exception("Duplicate");

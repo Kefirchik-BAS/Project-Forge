@@ -7,36 +7,14 @@
     Height="900"
     MinWidth="1050"
     MinHeight="680"
-    Background="#11161D"
+    Background="{StaticResource ForgePaper}"
     KeyDown="OnWindowKeyDown">
-  <Window.Styles>
-    <Style Selector="TextBlock">
-      <Setter Property="Foreground" Value="#DCE5EF" />
-    </Style>
-    <Style Selector="Button">
-      <Setter Property="Padding" Value="12,7" />
-      <Setter Property="Background" Value="#293746" />
-      <Setter Property="Foreground" Value="#F3F6FA" />
-      <Setter Property="BorderBrush" Value="#3A4B5D" />
-      <Setter Property="BorderThickness" Value="1" />
-    </Style>
-    <Style Selector="Button:pointerover"><Setter Property="Background" Value="#45627C"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="BorderBrush" Value="#77C7F4"/></Style>
-    <Style Selector="Button:pressed"><Setter Property="Background" Value="#1B3449"/><Setter Property="Foreground" Value="#FFFFFF"/></Style>
-    <Style Selector="Button:disabled"><Setter Property="Background" Value="#202A34"/><Setter Property="Foreground" Value="#8998A7"/></Style>
-    <Style Selector="CheckBox"><Setter Property="Foreground" Value="#E5EDF5"/></Style>
-    <Style Selector="CheckBox:pointerover"><Setter Property="Foreground" Value="#FFFFFF"/></Style>
-    <Style Selector="ListBoxItem:pointerover"><Setter Property="Background" Value="#30465A"/><Setter Property="Foreground" Value="#FFFFFF"/></Style>
-    <Style Selector="ListBoxItem:selected"><Setter Property="Background" Value="#285574"/><Setter Property="Foreground" Value="#FFFFFF"/></Style>
-    <Style Selector="TextBox">
-      <Setter Property="Background" Value="#151D26" />
-      <Setter Property="Foreground" Value="#F3F6FA" />
-      <Setter Property="BorderBrush" Value="#3A4B5D" />
-    </Style>
-  </Window.Styles>
+
 
   <Grid RowDefinitions="Auto,Auto,*,Auto">
-    <Border x:Name="MenuBarBorder" Grid.Row="0" Background="#19212B" BorderBrush="#2B3744" BorderThickness="0,0,0,1">
-      <Menu Background="#19212B" Foreground="#E8EEF5">
+    <Border x:Name="MenuBarBorder" Grid.Row="0" Background="{StaticResource ForgeTop}" BorderBrush="#363D50" BorderThickness="0,0,0,1">
+      <DockPanel><StackPanel Orientation="Horizontal" Spacing="8" Margin="12,3,18,3"><Image Width="18" Height="18" Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png"/><TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12" Text="PROJECT FORGE"/></StackPanel>
+      <Menu Background="Transparent" Foreground="#E8EEF5">
         <MenuItem Header="{DynamicResource MenuFile}">
           <MenuItem Header="{DynamicResource MenuNew}" Click="OnNewProjectClick" />
           <MenuItem Header="{DynamicResource MenuOpen}" Click="OnOpenProjectClick" />
@@ -55,32 +33,36 @@
           <MenuItem x:Name="ToBack" Header="{DynamicResource SendBack}" IsEnabled="False" Click="OnLayerClick"/>
         </MenuItem>
         <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
-      </Menu>
+      </Menu></DockPanel>
     </Border>
 
-    <Border x:Name="ToolbarBorder" Grid.Row="1" Background="#202B37" Padding="10,7" BorderBrush="#2B3744" BorderThickness="0,0,0,1">
+    <Border x:Name="ToolbarBorder" Grid.Row="1" Background="#222837" Padding="10,7" BorderBrush="#363D50" BorderThickness="0,0,0,1">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <Button Content="{DynamicResource ButtonNew}" Click="OnNewProjectClick" />
         <Button Content="{DynamicResource ButtonOpen}" Click="OnOpenProjectClick" />
         <Button Content="{DynamicResource ButtonSave}" Click="OnSaveProjectClick" />
         <Button Content="{DynamicResource ButtonImport}" Click="OnImportSpriteClick" />
         <Border Width="1" Background="#425263" Margin="6,2" />
-        <Button x:Name="RunPreviewButton" Content="{DynamicResource ButtonRun}" IsEnabled="False" Click="OnRunClick" />
+        <Button Classes="primary" x:Name="RunPreviewButton" Content="{DynamicResource ButtonRun}" IsEnabled="False" Click="OnRunClick" />
         <Button x:Name="PauseRuntimeButton" Content="{DynamicResource ButtonPause}" IsEnabled="False" Click="OnPauseRuntimeClick" />
         <Button x:Name="StepRuntimeButton" Content="{DynamicResource ButtonStep}" IsEnabled="False" Click="OnStepRuntimeClick" />
         <Button x:Name="StopRuntimeButton" Content="{DynamicResource ButtonStop}" IsEnabled="False" Click="OnStopClick" />
-        <TextBlock Text="PROJECT FORGE  •  EDITOR PREVIEW" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#8295A9" />
       </StackPanel>
     </Border>
 
     <Grid x:Name="EditorLayoutGrid" Grid.Row="2" ColumnDefinitions="235,*,270" RowDefinitions="*,175">
-      <Border x:Name="ProjectHierarchyPanel" Grid.Column="0" Grid.Row="0" Background="#19212B" BorderBrush="#2B3744" BorderThickness="0,0,1,0" Padding="12">
-        <StackPanel Spacing="10">
-          <TextBlock Text="{DynamicResource HeadingProject}" FontSize="12" FontWeight="Bold" Foreground="#8FA4B9" />
+      <Border x:Name="ProjectHierarchyPanel" Grid.RowSpan="2" Grid.Column="0" Grid.Row="0" Background="{StaticResource ForgeRail}" Padding="10">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="8" Margin="0,0,5,0">
+          <Border Background="#2B3245" CornerRadius="5" Padding="10,8" BorderBrush="{StaticResource ForgeAccent}" BorderThickness="3,0,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <PathIcon Width="15" Height="15" Foreground="{StaticResource ForgeAccent}" Data="M2,2 H10 V10 H2 Z M13,2 H21 V10 H13 Z M2,13 H10 V21 H2 Z M13,13 H21 V21 H13 Z"/>
+              <TextBlock Text="{DynamicResource HeadingProject}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource ForgeAccent}"/>
+            </StackPanel>
+          </Border>
           <TextBlock x:Name="ProjectNameText" Text="{DynamicResource NoProjectOpen}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <TextBlock x:Name="ProjectPathText" Text="{DynamicResource StartProjectHint}" FontSize="11" Foreground="#8295A9" TextWrapping="Wrap" />
-          <Border Height="1" Background="#2B3744" Margin="0,5" />
-          <TextBlock Text="{DynamicResource HeadingHierarchy}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          <TextBlock x:Name="ProjectPathText" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{DynamicResource StartProjectHint}" FontSize="11" Foreground="#B3BAC9" TextWrapping="Wrap" />
+          <Border Height="1" Background="#363D50" Margin="0,5" />
+          <TextBlock Text="{DynamicResource HeadingHierarchy}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Button Content="{DynamicResource ButtonAdd}" Padding="8,5" Click="OnAddObjectClick" />
             <Button Content="{DynamicResource ButtonDelete}" Padding="8,5" Click="OnDeleteObjectClick" />
@@ -89,124 +71,175 @@
             <Button x:Name="RaiseLayer" Content="{DynamicResource LayerUp}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
             <Button x:Name="LowerLayer" Grid.Column="1" Content="{DynamicResource LayerDown}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
           </Grid>
-          <ListBox x:Name="SceneHierarchyList" Height="190" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
-          <TextBlock x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#8295A9" />
-          <Border Height="1" Background="#2B3744" Margin="0,5" />
-          <TextBlock Text="{DynamicResource HeadingFiles}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          <ListBox x:Name="SceneHierarchyList" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
+          <TextBlock x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
+          <Border Height="1" Background="#363D50" Margin="0,5" />
+          <TextBlock Text="{DynamicResource HeadingFiles}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <ListBox x:Name="ProjectFilesList" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" />
-        </StackPanel>
+        </StackPanel></ScrollViewer>
       </Border>
 
       <Grid Grid.Column="1" Grid.Row="0">
-        <Border x:Name="WelcomePanel" Background="#111820" Padding="24">
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="580" Spacing="15">
-              <Image Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png" Width="88" Height="88" Stretch="Uniform" HorizontalAlignment="Center"/>
-              <TextBlock Text="PROJECT FORGE" FontSize="28" FontWeight="Bold" Foreground="#F3F6FA" HorizontalAlignment="Center"/>
-              <TextBlock Text="{DynamicResource WelcomeSubtitle}" FontSize="13" Foreground="#9EAFBF" TextWrapping="Wrap" TextAlignment="Center"/>
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8"><TextBlock Text="{DynamicResource LabelLanguage}" VerticalAlignment="Center"/>
-                <ComboBox x:Name="WelcomeLanguageSelector" Width="140"><ComboBoxItem Content="Русский" Tag="ru"/><ComboBoxItem Content="English" Tag="en"/></ComboBox>
+        <Border x:Name="WelcomePanel" Background="{StaticResource ForgeRail}">
+          <Grid ColumnDefinitions="216,*">
+            <Grid Margin="12,20,12,16" RowDefinitions="Auto,*,Auto">
+              <StackPanel Spacing="5">
+                <StackPanel Orientation="Horizontal" Spacing="9" Margin="9,0,0,22">
+                  <Image Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png" Width="24" Height="24"/>
+                  <TextBlock Text="PROJECT FORGE" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Border Background="#2A3144" CornerRadius="5" Padding="0,8">
+                  <StackPanel Orientation="Horizontal" Spacing="11">
+                    <Border Background="{StaticResource ForgeAccent}" Width="3" Height="19" CornerRadius="2"/>
+                    <PathIcon Width="15" Height="15" Foreground="{StaticResource ForgeAccent}" Data="M2,11 L12,2 22,11 20,11 20,22 14,22 14,15 10,15 10,22 4,22 4,11 Z"/>
+                    <TextBlock Foreground="{StaticResource ForgeAccent}" Text="{DynamicResource HomeLabel}" FontWeight="SemiBold"/>
+                  </StackPanel>
+                </Border>
+                <Button Classes="nav" Click="OnFocusNew"><StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Width="15" Height="15" Data="M10,2 H14 V10 H22 V14 H14 V22 H10 V14 H2 V10 H10 Z"/><TextBlock Text="{DynamicResource HeadingCreate}"/></StackPanel></Button>
+                <Button Classes="nav" Click="OnOpenProjectClick"><StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Width="15" Height="15" Data="M2,5 H10 L12,7 H22 V10 H6 L3,19 V7 H2 Z M7,11 H24 L20,21 H4 Z"/><TextBlock Text="{DynamicResource ButtonOpen}"/></StackPanel></Button>
+                <Button Classes="nav" Click="OnFocusRecent"><StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Width="15" Height="15" Data="M4,3 H20 V6 H4 Z M4,10 H20 V13 H4 Z M4,17 H20 V20 H4 Z"/><TextBlock Text="{DynamicResource RecentLabel}"/></StackPanel></Button>
               </StackPanel>
-              <Border Background="#19232E" BorderBrush="#354657" BorderThickness="1" CornerRadius="8" Padding="20"><StackPanel Spacing="12">
-                <TextBlock Text="{DynamicResource HeadingCreate}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                <TextBox x:Name="ProjectNameInput" Text="Моя первая игра"/>
-                <Button Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="42" Click="OnNewProjectClick"/>
-                <Button Content="{DynamicResource ButtonOpenProject}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnOpenProjectClick"/>
-                <StackPanel x:Name="GpuCheckButton" IsVisible="False" Spacing="6">
+              <StackPanel Grid.Row="2" Spacing="8" Margin="7,0">
+                <TextBlock Text="{DynamicResource LabelLanguage}" Foreground="#C3C7D3"/>
+                <ComboBox x:Name="WelcomeLanguageSelector" HorizontalAlignment="Stretch"><ComboBoxItem Content="Русский" Tag="ru"/><ComboBoxItem Content="English" Tag="en"/></ComboBox>
+              </StackPanel>
+            </Grid>
+            <Border Grid.Column="1" Background="{StaticResource ForgePaper}" CornerRadius="10,0,0,10">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="18">
+                  <Border Height="222" CornerRadius="10,0,0,0">
+                    <Border.Background>
+                      <LinearGradientBrush StartPoint="50%,0%" EndPoint="50%,100%">
+                        <GradientStop Color="#262932" Offset="0"/>
+                        <GradientStop Color="#454443" Offset="0.52"/>
+                        <GradientStop Color="#2B2C32" Offset="1"/>
+                      </LinearGradientBrush>
+                    </Border.Background>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="18">
+                      <Image Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png" Width="82" Height="82"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="PROJECT" FontSize="16" LetterSpacing="5" Foreground="#BED6D5" FontWeight="SemiBold"/>
+                        <TextBlock Text="FORGE" FontSize="58" LetterSpacing="3" Foreground="#B0CBCD" FontWeight="Bold"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="{DynamicResource WelcomeTitle}" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <Grid Margin="22,0,22,22" MaxWidth="1080" ColumnDefinitions="*,1.12*" ColumnSpacing="12">
+                    <Border Classes="card">
+                      <StackPanel Spacing="12">
+                        <TextBlock Text="{DynamicResource HeadingCreate}" FontSize="16" FontWeight="SemiBold"/>
+                        <TextBox x:Name="ProjectNameInput" Text="Моя первая игра"/>
+                        <Button Classes="primary" Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnNewProjectClick"/>
+                        <Button Content="{DynamicResource ButtonOpenProject}" HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick"/>
+                        <StackPanel x:Name="GpuCheckButton" IsVisible="False" Spacing="6">
                   <Button x:Name="StartGpuCheck" Content="{DynamicResource CheckGpu}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnGpuCheckClick"/>
                   <TextBlock Text="{DynamicResource CheckGpuHint}" TextWrapping="Wrap" Foreground="#AFC6DB" FontSize="12"/>
                   <TextBlock x:Name="GpuCheckMessage" TextWrapping="Wrap" Foreground="#FFB296"/>
                 </StackPanel>
-              </StackPanel></Border>
-              <Border Background="#19232E" BorderBrush="#354657" BorderThickness="1" CornerRadius="8" Padding="16"><StackPanel Spacing="10">
-                <TextBlock Text="{DynamicResource HeadingRecent}" FontSize="15" FontWeight="SemiBold"/>
-                <ListBox x:Name="RecentProjectsList" MinHeight="65" MaxHeight="160" Background="#111820" BorderBrush="#354657" DoubleTapped="OnRecentProjectDoubleClick"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                  <Button Content="{DynamicResource ButtonOpen}" Click="OnOpenRecentProjectClick"/><Button Content="{DynamicResource ButtonRemoveRecent}" Click="OnRemoveRecentProjectClick"/><Button Content="{DynamicResource ButtonDeleteProject}" Click="OnDeleteRecentProjectClick"/>
+
+                      </StackPanel>
+                    </Border>
+                    <Border Classes="card" Grid.Column="1">
+                      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                        <TextBlock Text="{DynamicResource HeadingRecent}" FontSize="16" FontWeight="SemiBold"/>
+                        <ListBox Grid.Row="1" x:Name="RecentProjectsList" MinHeight="92" MaxHeight="212" Background="#2D313D" BorderThickness="0" DoubleTapped="OnRecentProjectDoubleClick"/>
+                        <TextBlock Grid.Row="1" x:Name="RecentEmpty" Foreground="#B6BDCB" Text="{DynamicResource RecentEmptyHint}" TextWrapping="Wrap" Margin="14" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        <WrapPanel Grid.Row="2">
+                          <Button Content="{DynamicResource ButtonOpen}" Click="OnOpenRecentProjectClick" Margin="0,2,6,2"/>
+                          <Button Content="{DynamicResource ButtonRemoveRecent}" Click="OnRemoveRecentProjectClick" Margin="0,2,6,2"/>
+                          <Button Content="{DynamicResource ButtonDelete}" Foreground="#FFB69E" Click="OnDeleteRecentProjectClick" Margin="0,2"/>
+                        </WrapPanel>
+                      </Grid>
+                    </Border>
+                  </Grid>
                 </StackPanel>
-              </StackPanel></Border>
-            </StackPanel>
-          </ScrollViewer>
+              </ScrollViewer>
+            </Border>
+          </Grid>
         </Border>
 
-        <Border x:Name="ProjectWorkspace" IsVisible="False" Background="#111820" Padding="16">
+        <Border x:Name="ProjectWorkspace" IsVisible="False" Background="{StaticResource ForgePaper}" Padding="12,10">
           <Grid RowDefinitions="Auto,*">
-            <DockPanel Margin="0,0,0,12">
-              <TextBlock x:Name="SceneTitleText" Text="{DynamicResource DefaultSceneTitle}" FontSize="14" FontWeight="SemiBold" />
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="{DynamicResource ViewportTitle}" FontSize="11" Foreground="#8295A9" VerticalAlignment="Center" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="0,0,0,12">
+              <TextBlock x:Name="SceneTitleText" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#FFA572" Text="{DynamicResource DefaultSceneTitle}" FontSize="14" FontWeight="SemiBold" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{DynamicResource ViewportTitle}" FontSize="11" Foreground="#B3BAC9" VerticalAlignment="Center" />
                 <Button Content="{DynamicResource ButtonFitView}" Padding="8,3" Click="OnFitViewClick" />
               </StackPanel>
-            </DockPanel>
-            <Border Grid.Row="1" Background="#151E28" BorderBrush="#2B3947" BorderThickness="1" CornerRadius="4">
+            </Grid>
+            <Border Grid.Row="1" Background="#242834" BorderBrush="#474C5A" BorderThickness="1" CornerRadius="7">
               <Grid>
                 <Canvas x:Name="SceneGridCanvas" IsHitTestVisible="False" />
                 <Canvas x:Name="SceneCanvas" PointerCaptureLost="OnViewportCaptureLost" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" PointerWheelChanged="OnSceneCanvasPointerWheelChanged" />
-                <Border IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="#E019212B" Padding="8,4" CornerRadius="4" Margin="8">
+                <Border IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="#E01B2130" Padding="8,4" CornerRadius="4" Margin="8">
                   <TextBlock Text="{DynamicResource TransformHelp}" FontSize="11" Foreground="#C5D1DE" TextWrapping="Wrap"/>
                 </Border>
-                <TextBlock x:Name="SceneEmptyText" Text="{DynamicResource EmptySceneHint}" FontSize="15" Foreground="#8295A9" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock x:Name="SceneEmptyText" Text="{DynamicResource EmptySceneHint}" FontSize="15" Foreground="#B3BAC9" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Grid>
             </Border>
           </Grid>
         </Border>
       </Grid>
 
-      <ScrollViewer x:Name="InspectorScrollViewer" Grid.Column="2" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="#19212B" BorderBrush="#2B3744" BorderThickness="1,0,0,0" Padding="12">
+      <ScrollViewer x:Name="InspectorScrollViewer" Grid.Column="2" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,12,10,12">
         <StackPanel Spacing="10">
-          <TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" Foreground="#8FA4B9" />
-          <TextBlock Text="{DynamicResource HeadingObject}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          <TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" Foreground="#C9CFDD" />
+          <Border Classes="card" Padding="12"><StackPanel Spacing="7">
+          <TextBlock Text="{DynamicResource HeadingObject}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <CheckBox x:Name="ObjectEnabledInput" Content="{DynamicResource CheckEnabled}" IsEnabled="False" IsChecked="True" Click="OnObjectEnabledClick" />
-          <TextBlock Text="{DynamicResource LabelName}" FontSize="12" Foreground="#AAB9C8" />
+          <TextBlock Text="{DynamicResource LabelName}" FontSize="12" Foreground="#D1D5DF" />
           <TextBox x:Name="SelectedObjectNameInput" IsEnabled="False" />
           <Button x:Name="ApplyObjectNameButton" Content="{DynamicResource ButtonApplyName}" IsEnabled="False" Click="OnApplyObjectNameClick" />
-          <TextBlock x:Name="SelectedObjectIdText" Text="{DynamicResource NothingSelected}" FontSize="10" Foreground="#8295A9" TextWrapping="Wrap" />
-          <Border Height="1" Background="#2B3744" Margin="0,5" />
-          <TextBlock Text="{DynamicResource HeadingTransform}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          <TextBlock x:Name="SelectedObjectIdText" Text="{DynamicResource NothingSelected}" FontSize="10" Foreground="#B3BAC9" TextWrapping="Wrap" />
+          </StackPanel></Border>
+          <Border Classes="card" Padding="12"><StackPanel Spacing="7">
+          <TextBlock Text="{DynamicResource HeadingTransform}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
             <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelX}" FontSize="11" Foreground="#AAB9C8" />
+              <TextBlock Text="{DynamicResource LabelX}" FontSize="11" Foreground="#D1D5DF" />
               <TextBox x:Name="TransformXInput" Text="0" IsEnabled="False" />
             </StackPanel>
             <StackPanel Grid.Row="0" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelY}" FontSize="11" Foreground="#AAB9C8" />
+              <TextBlock Text="{DynamicResource LabelY}" FontSize="11" Foreground="#D1D5DF" />
               <TextBox x:Name="TransformYInput" Text="0" IsEnabled="False" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelRotation}" FontSize="11" Foreground="#AAB9C8" />
+              <TextBlock Text="{DynamicResource LabelRotation}" FontSize="11" Foreground="#D1D5DF" />
               <TextBox x:Name="TransformRotationInput" Text="0" IsEnabled="False" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelScaleX}" FontSize="11" Foreground="#AAB9C8" />
+              <TextBlock Text="{DynamicResource LabelScaleX}" FontSize="11" Foreground="#D1D5DF" />
               <TextBox x:Name="TransformScaleXInput" Text="1" IsEnabled="False" />
             </StackPanel>
             <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
-              <TextBlock Text="{DynamicResource LabelScaleY}" FontSize="11" Foreground="#AAB9C8" />
+              <TextBlock Text="{DynamicResource LabelScaleY}" FontSize="11" Foreground="#D1D5DF" />
               <TextBox x:Name="TransformScaleYInput" Text="1" IsEnabled="False" />
             </StackPanel>
           </Grid>
           <Button x:Name="ApplyTransformButton" Content="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
-          <Border Height="1" Background="#2B3744" Margin="0,5" />
-          <TextBlock Text="{DynamicResource HeadingSettings}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" />
+          </StackPanel></Border>
+          <Border Classes="card" Padding="12"><StackPanel Spacing="7">
+          <TextBlock Text="{DynamicResource HeadingSettings}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <TextBlock Text="{DynamicResource ProjectFormat}" FontSize="12" />
           <TextBlock Text="{DynamicResource ProjectScripting}" FontSize="12" />
           <TextBlock Text="{DynamicResource ProjectTarget}" FontSize="12" />
+          </StackPanel></Border>
         </StackPanel>
       </Border></ScrollViewer>
 
-      <Border x:Name="OutputPanelBorder" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="3" Background="#151C25" BorderBrush="#2B3744" BorderThickness="0,1,0,0" Padding="10">
+      <Border x:Name="OutputPanelBorder" Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2" Background="#292D39" BorderBrush="#363D50" BorderThickness="0,1,0,0" Padding="10">
         <Grid RowDefinitions="Auto,*">
-          <TextBlock Text="{DynamicResource HeadingOutput}" FontSize="11" FontWeight="Bold" Foreground="#8FA4B9" Margin="0,0,0,6" />
-          <TextBox x:Name="OutputTextBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto" Background="#111820" BorderThickness="0" FontFamily="Consolas" FontSize="11" />
+          <TextBlock Text="{DynamicResource HeadingOutput}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" Margin="0,0,0,6" />
+          <TextBox x:Name="OutputTextBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto" Background="#222734" BorderThickness="0" FontFamily="Consolas" FontSize="11" />
         </Grid>
       </Border>
     </Grid>
 
-    <Border x:Name="StatusBarBorder" Grid.Row="3" Background="#202B37" Padding="10,6">
-      <DockPanel>
-        <TextBlock x:Name="StatusText" Text="{DynamicResource StatusReady}" FontSize="11" Foreground="#AAB9C8" />
-        <TextBlock Text="{DynamicResource EditorFooter}" DockPanel.Dock="Right" FontSize="10" Foreground="#71869A" />
-      </DockPanel>
+    <Border x:Name="StatusBarBorder" Grid.Row="3" Background="#222837" Padding="10,6">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis" Text="{DynamicResource StatusReady}" FontSize="11" Foreground="#D1D5DF" />
+        <TextBlock Text="{DynamicResource EditorFooter}" Grid.Column="1" FontSize="10" Foreground="#A6AFC0" />
+      </Grid>
     </Border>
   </Grid>
 </Window>
