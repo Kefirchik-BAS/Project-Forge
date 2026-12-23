@@ -26,7 +26,7 @@ Image decoding remains owned by Project Forge's asset pipeline. The renderer sho
 
 ## Build verification
 
-The pinned source dependency was configured and built successfully by GitHub Actions on both **Windows Server 2022** and **Ubuntu 24.04**. Both the push-triggered and pull-request-triggered renderer workflow runs completed successfully at Project Forge commit `f7cea197890cab144c9fc197164ce6d2d2d9702f`. This verifies source configuration and compilation on those CI images; it does not verify runtime device creation, rendering correctness, performance, or binary safety.
+The pinned source dependency and Project Forge `forge_renderer` module were configured and built successfully by GitHub Actions on both **Windows Server 2022** and **Ubuntu 24.04** at Project Forge commit `463c3d8a7e0aa124390ffbacf3ca058ec2c6c0c9` (renderer workflow run #51236788993). This verifies source configuration and compilation on those CI images; it does not verify runtime device creation, rendering correctness, performance, or binary safety.
 
 ## Build behavior
 
@@ -44,7 +44,7 @@ Before enabling this dependency in release builds:
 2. inspect the resolved source tree and all bundled third-party notices;
 3. run dependency/license inventory and static analysis on the exact fetched source;
 4. verify the final editor/runtime package contains only required renderer binaries and license notices;
-5. add a small backend initialization/shutdown smoke application before wiring rendering into Engine Host.
+5. add a native-window backend initialization/shutdown smoke test before enabling renderer initialization in release builds.
 
 ## Architecture boundary
 

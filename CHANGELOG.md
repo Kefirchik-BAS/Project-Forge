@@ -2,6 +2,14 @@
 
 Все заметные изменения Project Forge фиксируются здесь. Формат ориентирован на Keep a Changelog; версия продукта будет объявлена после появления первого полноценного проверенного вертикального среза.
 
+## [Unreleased] — 2026-12-23
+
+### Renderer foundation
+- Added a backend-neutral native `Renderer` interface and a private bgfx implementation with bounded native surface validation, device/swap-chain initialization, resize, frame begin/end and thread-affinity checks.
+- Windows renderer initialization explicitly selects Direct3D 11 per the renderer compatibility policy; Linux prototype currently requires an X11 display/window pair.
+- Added an opt-in Windows 2022 / Ubuntu 24.04 workflow that builds the actual `forge_renderer` target. Run #51236788993 passed on both platforms at commit `463c3d8a7e0aa124390ffbacf3ca058ec2c6c0c9`.
+- This is compile-time backend evidence only: no GPU device/surface smoke test, Engine Host integration, sprite/texture pipeline or release enablement is claimed.
+
 ## [Unreleased] — 2026-12-21
 
 ### M2 — first Native Core and Platform slice

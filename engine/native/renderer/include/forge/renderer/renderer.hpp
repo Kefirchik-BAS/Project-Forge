@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace forge::renderer {
 
@@ -30,6 +31,11 @@ public:
 
     /// Submits the active frame to the graphics backend.
     [[nodiscard]] virtual bool end_frame(std::string& error_message) = 0;
+
+    /// Queues one bounded debug-text line into the active frame for backend diagnostics.
+    [[nodiscard]] virtual bool draw_debug_text(
+        std::uint16_t x, std::uint16_t y, std::uint8_t attribute,
+        std::string_view text, std::string& error_message) = 0;
 
     /// Returns the selected backend name for diagnostics and editor status.
     [[nodiscard]] virtual const char* backend_name() const noexcept = 0;

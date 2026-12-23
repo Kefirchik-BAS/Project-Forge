@@ -56,6 +56,8 @@ typedef uint64_t ForgeBufferToken;
 #define FORGE_WORLD_KIND_2D              ((uint32_t)1)
 #define FORGE_WORLD_KIND_3D              ((uint32_t)2)
 
+#define FORGE_RENDER_SURFACE_VSYNC        ((uint32_t)1)
+
 #define FORGE_COMPONENT_TYPE_TRANSFORM2D ((uint64_t)0x4652470000000001ULL)
 #define FORGE_COMPONENT_TYPE_SPRITE2D    ((uint64_t)0x4652470000000002ULL)
 
@@ -103,6 +105,18 @@ typedef struct ForgeWorldConfig
     double time_scale;
     uint32_t flags;
 } ForgeWorldConfig;
+
+/// @brief Native window surface used to initialize the optional graphics backend.
+typedef struct ForgeRenderSurface
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    void* native_display_handle;
+    void* native_window_handle;
+    uint32_t width;
+    uint32_t height;
+    uint32_t clear_color_rgba;
+} ForgeRenderSurface;
 
 /// @brief Fixed-width transform data stored by the native ECS runtime.
 typedef struct ForgeTransform2D
@@ -274,6 +288,24 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetComponentData(
     ForgeComponentTypeId component_type_id,
     const uint8_t* input_data,
     uint64_t input_size_bytes);
+
+/// @brief Creates the renderer for a caller-owned native window surface.
+FORGE_API ForgeResult FORGE_CALL Forge_CreateRenderer(
+    ForgeEngineHandle engine,
+    const ForgeRenderSurface* surface);
+
+/// @brief Resizes the active renderer backbuffer after the native window changes size.
+FORGE_API ForgeResult FORGE_CALL Forge_ResizeRenderer(
+    ForgeEngineHandle engine,
+    uint32_t width,
+    uint32_t height);
+
+/// @brief Copies the selected renderer backend name using a bounded UTF-8 buffer.
+FORGE_API ForgeResult FORGE_CALL Forge_GetRendererBackend(
+    ForgeEngineHandle engine,
+    char* buffer_utf8,
+    uint32_t capacity_bytes,
+    uint32_t* out_required_bytes);
 
 /// @brief Begins an explicit render frame on the Engine thread.
 FORGE_API ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);

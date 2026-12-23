@@ -72,6 +72,8 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
         return {};
     }
 
+    bgfx::setDebug(BGFX_DEBUG_TEXT);
+
     try {
         auto renderer = std::unique_ptr<BgfxRenderer>(new BgfxRenderer(surface));
         renderer->initialized_ = true;
@@ -152,6 +154,7 @@ bool BgfxRenderer::begin_frame(std::string& error_message) {
         return false;
     }
 
+    bgfx::dbgTextClear(0x00, false);
     bgfx::setViewRect(
         0, 0, 0,
         static_cast<std::uint16_t>(surface_.width),
@@ -174,6 +177,31 @@ bool BgfxRenderer::end_frame(std::string& error_message) {
 
     bgfx::frame();
     frame_active_ = false;
+    error_message.clear();
+    return true;
+}
+
+bool BgfxRenderer::draw_debug_text(
+    const std::uint16_t x,
+    const std::uint16_t y,
+    const std::uint8_t attribute,
+    const std::string_view text,
+    std::string& error_message) {
+    if (!check_owner_thread(error_message)) {
+        return false;
+    }
+    if (!frame_active_) {
+        error_message = "Debug text can only be queued while a renderer frame is active.";
+        return false;
+    }
+    if (x >= 256 || y >= 256 || text.size() > 512 || text.find('\\0') != std::string_view::npos) {
+        error_message = "Debug text coordinates or line length are outside supported bounds.";
+        return false;
+    }
+
+    bgfx::dbgTextPrintf(
+        x, y, attribute, "%.*s",
+        static_cast<int>(text.size()), text.data());
     error_message.clear();
     return true;
 }

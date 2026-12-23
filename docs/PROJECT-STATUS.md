@@ -1,6 +1,6 @@
 # Project Forge — Project Status
 
-**Версия статуса:** 1.1  
+**Версия статуса:** 1.2  
 **Последнее обновление:** 23 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M4 — Desktop Editor and Native ECS Runtime Preview  
@@ -19,7 +19,7 @@
 | Runtime preview | Рабочий прототип | Run/Pause/Resume/Stop, native ECS World и отдельное окно, отображающее native Transform2D/Sprite2D snapshots |
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
 | Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
-| Renderer backend | Подготовлена зависимость; backend не реализован | Закреплённый bgfx source build прошёл на Windows 2022 и Ubuntu 24.04; runtime device/swap-chain, render thread и sprite pipeline ещё не реализованы |
+| Renderer backend | Реализован и собран базовый backend foundation | Backend-neutral Renderer facade и bgfx device/swap-chain/frame foundation собираются на Windows 2022 и Ubuntu 24.04; EngineHost/Editor integration, GPU resource lifecycle и sprite pipeline ещё не подключены |
 | Physics / Audio / Input / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 
@@ -52,7 +52,7 @@
 
 В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Следующий продуктовый приоритет:** native renderer vertical slice по существующей Renderer Specification. bgfx закреплён по immutable revisions, его исходники успешно собираются в отдельной opt-in CI workflow на Windows 2022 и Ubuntu 24.04. Интеграция остаётся выключенной в обычных сборках: wrapper commit unsigned, полный supply-chain audit не завершён, runtime backend ещё не создан. Текущий Runtime Preview по-прежнему рисуется Avalonia. Дополнительно обнаружено: Forge_BeginFrame / Forge_RenderFrame / Forge_EndFrame объявлены в C ABI, но определения в ABI implementation отсутствуют; их нужно реализовать вместе с управлением renderer lifecycle, а не оставлять фиктивными экспортами.
+**Следующий продуктовый приоритет:** подключить native renderer к C ABI и Runtime Preview. Реализованы backend-neutral Renderer facade и bgfx foundation: создание устройства/swap chain, resize, frame begin/end; сборка `forge_renderer` прошла на Windows 2022 и Ubuntu 24.04. Следующий вертикальный срез — renderer lifecycle через C ABI, нативная diagnostic frame и окно/поверхность в Runtime Preview. 2D texture/sprite pipeline, shader toolchain и GPU resource handles ещё не реализованы. Обычные сборки по-прежнему не загружают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper. Текущий Runtime Preview по-прежнему рисуется Avalonia.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.

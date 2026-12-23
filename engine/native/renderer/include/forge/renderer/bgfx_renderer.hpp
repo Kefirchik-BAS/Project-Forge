@@ -33,6 +33,11 @@ public:
     /// Submits the scheduled frame to bgfx and advances its internal frame index.
     [[nodiscard]] bool end_frame(std::string& error_message) override;
 
+    /// Queues one bounded debug-text line while a frame is active.
+    [[nodiscard]] bool draw_debug_text(
+        std::uint16_t x, std::uint16_t y, std::uint8_t attribute,
+        std::string_view text, std::string& error_message) override;
+
     /// Returns the renderer backend selected by bgfx for diagnostics.
     [[nodiscard]] const char* backend_name() const noexcept override;
 

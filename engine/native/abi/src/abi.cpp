@@ -4,6 +4,9 @@
 #include <forge/core/time.hpp>
 #include <forge/ecs/frame_runner.hpp>
 #include <forge/engine_host/engine_host.hpp>
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    #include <forge/renderer/renderer.hpp>
+#endif
 #include "runtime_components.hpp"
 #include <forge/platform/host/sandboxed_file_system.hpp>
 #include <forge/platform/project_path.hpp>
@@ -57,6 +60,11 @@ struct EngineSession {
     std::unordered_map<ForgeWorldHandle, std::shared_ptr<WorldSession>> worlds;
     std::atomic<std::uint64_t> next_world_handle{1};
     std::atomic<std::uint64_t> next_entity_handle{1};
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::mutex renderer_mutex;
+    std::unique_ptr<forge::renderer::Renderer> renderer;
+    bool render_frame_active{false};
+#endif
 };
 
 std::mutex session_mutex;
@@ -192,7 +200,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        0,
+        1,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -382,6 +390,22 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
     }
 
     forge::core::Result<void> stopped = forge::core::Result<void>::success();
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    {
+        std::lock_guard renderer_lock(session->renderer_mutex);
+        if (session->renderer && session->render_frame_active) {
+            std::string renderer_error;
+            if (!session->renderer->end_frame(renderer_error)) {
+                stopped = forge::core::Result<void>::failure(forge::core::Error{
+                    forge::core::ErrorCode::InternalError,
+                    "abi.shutdown.renderer",
+                    renderer_error});
+            }
+            session->render_frame_active = false;
+        }
+        session->renderer.reset();
+    }
+#endif
     try {
         std::vector<std::shared_ptr<WorldSession>> worlds;
         {
@@ -1019,3 +1043,233 @@ extern "C" ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
     std::copy(path.begin(), path.end(), buffer);
     return FORGE_OK;
 }
+
+
+/// Creates the optional native renderer for a caller-owned platform window.
+extern "C" ForgeResult FORGE_CALL Forge_CreateRenderer(
+    const ForgeEngineHandle engine,
+    const ForgeRenderSurface* surface) {
+    if (surface == nullptr) {
+        set_thread_error("Forge_CreateRenderer: surface is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (surface->struct_size < static_cast<std::uint32_t>(sizeof(ForgeRenderSurface))) {
+        set_thread_error("Forge_CreateRenderer: surface structure is too small.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    if ((surface->flags & ~FORGE_RENDER_SURFACE_VSYNC) != 0 ||
+        surface->native_window_handle == nullptr ||
+        surface->width == 0 || surface->height == 0 ||
+        surface->width > 16384 || surface->height > 16384) {
+        set_thread_error("Forge_CreateRenderer: native surface flags, handle or dimensions are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_CreateRenderer: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (session->renderer) {
+        set_thread_error("Forge_CreateRenderer: this Engine already owns a renderer.");
+        return FORGE_INVALID_STATE;
+    }
+
+    const forge::renderer::NativeRenderSurface native_surface{
+        surface->native_display_handle,
+        surface->native_window_handle,
+        surface->width,
+        surface->height,
+        (surface->flags & FORGE_RENDER_SURFACE_VSYNC) != 0,
+        surface->clear_color_rgba
+    };
+    std::string renderer_error;
+    auto renderer = forge::renderer::create_renderer(native_surface, renderer_error);
+    if (!renderer) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    session->renderer = std::move(renderer);
+    return FORGE_OK;
+#else
+    set_thread_error("Forge_CreateRenderer: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Resizes the active renderer backbuffer after the native window changes size.
+extern "C" ForgeResult FORGE_CALL Forge_ResizeRenderer(
+    const ForgeEngineHandle engine,
+    const std::uint32_t width,
+    const std::uint32_t height) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_ResizeRenderer: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (!session->renderer) {
+        set_thread_error("Forge_ResizeRenderer: renderer has not been created.");
+        return FORGE_INVALID_STATE;
+    }
+    std::string renderer_error;
+    if (!session->renderer->resize(width, height, renderer_error)) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    return FORGE_OK;
+#else
+    static_cast<void>(width);
+    static_cast<void>(height);
+    set_thread_error("Forge_ResizeRenderer: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Copies the selected renderer backend name using a bounded UTF-8 buffer.
+extern "C" ForgeResult FORGE_CALL Forge_GetRendererBackend(
+    const ForgeEngineHandle engine,
+    char* buffer_utf8,
+    const std::uint32_t capacity_bytes,
+    std::uint32_t* out_required_bytes) {
+    if (out_required_bytes == nullptr || (buffer_utf8 == nullptr && capacity_bytes != 0)) {
+        set_thread_error("Forge_GetRendererBackend: output arguments are invalid.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_required_bytes = 0;
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_GetRendererBackend: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (!session->renderer) {
+        set_thread_error("Forge_GetRendererBackend: renderer has not been created.");
+        return FORGE_INVALID_STATE;
+    }
+    const char* backend = session->renderer->backend_name();
+    const auto required = static_cast<std::uint32_t>(std::strlen(backend) + 1U);
+    *out_required_bytes = required;
+    if (buffer_utf8 == nullptr || capacity_bytes < required) {
+        if (buffer_utf8 != nullptr && capacity_bytes > 0) buffer_utf8[0] = '\0';
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    std::memcpy(buffer_utf8, backend, required);
+    return FORGE_OK;
+#else
+    set_thread_error("Forge_GetRendererBackend: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Begins an explicit render frame on the Engine thread.
+extern "C" ForgeResult FORGE_CALL Forge_BeginFrame(const ForgeEngineHandle engine) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_BeginFrame: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (!session->renderer) {
+        set_thread_error("Forge_BeginFrame: renderer has not been created.");
+        return FORGE_INVALID_STATE;
+    }
+    if (session->render_frame_active) {
+        set_thread_error("Forge_BeginFrame: a render frame is already active.");
+        return FORGE_INVALID_STATE;
+    }
+    std::string renderer_error;
+    if (!session->renderer->begin_frame(renderer_error)) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    session->render_frame_active = true;
+    return FORGE_OK;
+#else
+    set_thread_error("Forge_BeginFrame: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Renders a bounded native diagnostic overlay for the selected ECS World.
+extern "C" ForgeResult FORGE_CALL Forge_RenderFrame(
+    const ForgeEngineHandle engine,
+    const ForgeWorldHandle world) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_RenderFrame: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+    const auto world_session = find_world(session, world);
+    if (!world_session) {
+        set_thread_error("Forge_RenderFrame: World handle was not found.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::size_t entity_count = 0;
+    {
+        std::lock_guard world_lock(world_session->mutex);
+        if (!world_session->world) {
+            set_thread_error("Forge_RenderFrame: World is no longer available.");
+            return FORGE_INVALID_STATE;
+        }
+        entity_count = world_session->entities.size();
+    }
+
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (!session->renderer || !session->render_frame_active) {
+        set_thread_error("Forge_RenderFrame: renderer frame has not been started.");
+        return FORGE_INVALID_STATE;
+    }
+
+    std::string renderer_error;
+    const auto draw_line = [&](const std::uint16_t y, const std::string_view line) {
+        return session->renderer->draw_debug_text(1, y, 0x0F, line, renderer_error);
+    };
+    const std::string entity_line = "ECS entities: " + std::to_string(entity_count);
+    if (!draw_line(1, "PROJECT FORGE / NATIVE RENDERER") ||
+        !draw_line(2, session->renderer->backend_name()) ||
+        !draw_line(3, entity_line) ||
+        !draw_line(4, "2D sprite pipeline: next implementation stage")) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    return FORGE_OK;
+#else
+    set_thread_error("Forge_RenderFrame: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
+/// Ends the active render frame on the Engine thread.
+extern "C" ForgeResult FORGE_CALL Forge_EndFrame(const ForgeEngineHandle engine) {
+    const auto session = find_session(engine);
+    if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+        set_thread_error("Forge_EndFrame: Engine handle is invalid or not READY.");
+        return FORGE_INVALID_HANDLE;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    std::lock_guard renderer_lock(session->renderer_mutex);
+    if (!session->renderer || !session->render_frame_active) {
+        set_thread_error("Forge_EndFrame: no renderer frame is active.");
+        return FORGE_INVALID_STATE;
+    }
+    std::string renderer_error;
+    if (!session->renderer->end_frame(renderer_error)) {
+        set_thread_error(renderer_error);
+        return FORGE_BACKEND_ERROR;
+    }
+    session->render_frame_active = false;
+    return FORGE_OK;
+#else
+    set_thread_error("Forge_EndFrame: this build does not include the optional bgfx renderer.");
+    return FORGE_UNSUPPORTED;
+#endif
+}
+
