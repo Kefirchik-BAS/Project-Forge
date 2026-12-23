@@ -32,3 +32,16 @@ FetchContent_Declare(
 )
 
 FetchContent_MakeAvailable(forge_bgfx)
+
+# The parent project treats its own warnings as errors. Do not impose that policy
+# on independently maintained upstream sources: compilers can emit new warnings
+# for unchanged third-party code as toolchains evolve.
+foreach(forge_bgfx_target IN ITEMS bx bimg bgfx)
+    if(TARGET ${forge_bgfx_target})
+        if(MSVC)
+            target_compile_options(${forge_bgfx_target} PRIVATE /WX-)
+        elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+            target_compile_options(${forge_bgfx_target} PRIVATE -Wno-error)
+        endif()
+    endif()
+endforeach()
