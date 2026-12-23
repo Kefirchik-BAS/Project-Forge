@@ -1,8 +1,19 @@
 # Changelog
 
-Все заметные изменения Project Forge фиксируются здесь. Формат ориентирован на Keep a Changelog; версии продукта пока не объявляются, поскольку реализация ещё не началась.
+Все заметные изменения Project Forge фиксируются здесь. Формат ориентирован на Keep a Changelog; версия продукта будет объявлена после появления первого полноценного проверенного вертикального среза.
 
 ## [Unreleased] — 2026-12-21
+
+### M1 — build infrastructure and CI
+- Added reproducible Windows x64 bootstrap build using CMake, MSVC 2022 and .NET 10, with PowerShell prerequisite diagnostics and safe generated-output cleanup.
+- Added maintained offline Draft 2020-12 schema, semantic, module-registry and third-party dependency validation; Python CI packages are exact-version and SHA-256 locked.
+- Expanded validation to 12 schemas, 102 offline references and 163 fixtures (97 schema-pass, 54 schema-fail, 12 semantic-negative); all ten semantic rules are enforced and ten validator unit tests pass.
+- Replaced recursive dependency-cycle detection with deterministic iterative traversal; added tests for deep graphs, duplicate JSON keys, non-standard constants, unsafe paths and dependency cycles.
+- Added a build-manifest schema plus PowerShell/Python checks for source commit, expected artifact paths, file sizes and SHA-256 before artifact upload.
+- Hardened cleanup against repository escapes, symlinks and junctions.
+- Windows CI run #165 passed: native configure/build/CTest (1/1), managed build (0 warnings/0 errors), managed smoke test, manifest verification and artifact upload. This is build-infrastructure evidence only; no engine runtime feature is claimed.
+- CI artifact ZIP: `project-forge-m1-build-165.zip`; SHA-256 `3574f38d74c1c74fb61797521264bae6a441f3dff0ed81512bcec310bfd1e7f9`.
+- Local Windows 11 owner-machine build, real engine dependency admission, migration execution, installer packaging and code signing remain open.
 
 ### Documentation and architecture
 - Cross-checked module registry/matrix (22/22), Native ABI function inventory (24/24) and IPC command namespace/policy/schema mapping (31/31); this is static consistency evidence, not implementation testing (AUD-048).
@@ -237,5 +248,44 @@
 ## 2026-12-21 — TDD 1.2 documentation baseline approved
 
 - Recorded owner approval of the TDD 1.2 documentation baseline as OD-009.
-- Kept the implementation gate separate: no implementation authorization has been granted, and no engine code has been started.
-- Next owner decision required: explicit authorization to begin M1 build infrastructure.
+- Recorded the separate implementation authorization as OD-010; M1 is authorized to begin.
+
+
+## 2026-12-21 — M1 build infrastructure started
+
+- Added CMake C++20 bootstrap and Visual Studio 2022 x64 configure/build/test presets.
+- Added .NET 10 SDK selection and a dependency-free managed build probe.
+- Added native/managed smoke probes, PowerShell prerequisite diagnostics and a guarded build script.
+- Added Windows GitHub Actions CI for native configure/build/test and managed build/smoke test.
+- Added the M1 implementation log. Smoke probes are not engine functionality; CI and local clean-build results remain pending.
+
+
+### M1 verification — Windows CI run #21
+- Windows Server 2022 CI passed native CMake configure/build/CTest and .NET 10 build/self-test.
+- Build manifest records CMake 3.31.6 and .NET SDK 10.0.405, source commit `780118419a213656da676e0b3f6ce437a35d7129`, and SHA-256 for both smoke artifacts.
+- Downloaded CI artifact was independently checked against the manifest; both file hashes and sizes matched.
+- This verifies build infrastructure only. No engine feature or local Windows 11 owner-machine build is claimed.
+
+
+### M1 verification — Windows CI run #47
+- Added a maintained offline Draft 2020-12 schema and semantic validator, nine semantic-negative fixtures and four dependency-free unit tests.
+- Hash-locked CI validation packages and recorded PyPI provenance/license/hash review.
+- Windows CI passed: 10 schemas, 101 offline references, 156 fixtures (95 schema-pass, 52 schema-fail, 9 semantic-negative), 22 modules, 4 unit tests, native C++20 build/CTest and managed .NET 10 build/self-test.
+- Independently verified the uploaded artifact ZIP and both per-file SHA-256 hashes. The build remains infrastructure-only; engine runtime implementation is not claimed.
+
+
+### M1 verification — Windows CI run #82
+- Added a machine-readable third-party dependency manifest and strict schema; SEM-DEP-001 validates canonical IDs, duplicate IDs, resolved dependencies, cycles, HTTPS origins and safe license/patch paths. The current engine/runtime manifest remains intentionally empty.
+- Expanded the maintained validator to 11 Draft 2020-12 schemas, 102 offline references and 161 fixtures (96 schema-pass, 53 schema-fail, 12 semantic-negative) across ten semantic rule IDs.
+- Six dependency-free semantic/dependency validator unit tests passed; the 22-module registry and empty dependency manifest passed.
+- Windows CI run #82 passed native C++20 build/CTest and managed .NET 10 build/self-test. Artifact ZIP and both per-file SHA-256 hashes were independently verified.
+
+
+### M1 CI run #269 — path hardening verified
+- Windows PR CI passed at commit `a6a35f2b65586f73b7f766635c27fdc6d18d415f`.
+- 12 schemas and 102 offline references validated; all 163 fixture outcomes matched (97 schema-pass, 54 schema-fail, 12 semantic-negative).
+- All 11 validator unit tests passed, including an executed symbolic-link rejection test on the Windows runner.
+- Native CMake configure/build/CTest and managed .NET build/self-test passed.
+- Build manifest schema, expected source commit, artifact sizes and SHA-256 hashes passed verification.
+- Artifact `project-forge-m1-build-269.zip`, ID `17504820486`, size 8,715 bytes; ZIP SHA-256 `c1b78abca3a170e605883b39c2686b42c310aba7435023e11ef591aaea3689d7`.
+- Local Windows 11 owner-machine build remains the outstanding M1 acceptance check.

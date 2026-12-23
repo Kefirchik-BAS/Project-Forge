@@ -4,8 +4,8 @@
 
 | Документ | Статус | Назначение |
 |---|---|---|
-| TDD 1.2 | Draft / baseline | Общая архитектура, системные границы, технические решения и план |
-| TDD 1.2 Owner Review Package | Ready for owner review | Краткое резюме baseline, доказательства, открытые gates и отдельное approval-разрешение на реализацию |
+| TDD 1.2 | Approved baseline | Общая архитектура, системные границы, технические решения и план; owner approval OD-009 and implementation authorization OD-010 recorded |
+| TDD 1.2 Owner Review Package | Approved; implementation separately authorized | Зафиксированы OD-009/OD-010 и последующий M1 progress |
 | ADR register | Initial | Реестр принятых архитектурных решений |
 | Architecture Specification | Draft 1.0 | Процессы, границы модулей, IPC, запуск и отказоустойчивость |
 | Module System Specification | Draft 1.0 | Границы модулей, зависимости, lifecycle, ownership и совместимость |
@@ -27,7 +27,7 @@
 | Animation Specification | Draft 1.0 | Sprite/skeletal animation, state machines, blending and events |
 | Serialization and Migration Specification | Draft 1.0 | Schema validation, migration, atomic save and recovery |
 | Migration Test Matrix | Draft 0.1 | Migration fixture scenarios, rollback, recovery and release acceptance |
-| Semantic Validation Catalog | Draft 0.1 | Deterministic semantic invariants, fixture mapping and release gates |
+| Semantic Validation Catalog | Implemented / CI-enforced | Ten deterministic semantic rules, fixtures and maintained offline schema/semantic/dependency validator |
 | Managed Runtime Specification | Draft 1.0 | .NET hosting, C# SDK, загрузка сборок, отладка |
 | Managed Game SDK Specification | Draft 0.2 | Entity/Behaviour primary API, advanced ECS API and lifecycle contracts |
 | Renderer Specification | Draft 1.0 | bgfx backend, render graph, ресурсы, шейдеры |
@@ -48,9 +48,12 @@
 | UX Specification | Draft 1.0 | Режимы интерфейса, рабочие пространства, доступность |
 | Editor Module Specification | Draft 0.1.0 | Editor process lifecycle, state ownership, commands, Build Supervisor, diagnostics and acceptance |
 | Testing Specification | Draft 1.0 | Автоматические и ручные проверки, регрессии |
+| Test Strategy and Conventions | Baseline | Test layers, directory conventions, deterministic test rules and CI gates |
 | Security Specification | Draft 1.0 | Модель угроз, sandbox, права, секреты, аудит |
 | Platform Sandbox Matrix | Draft | Platform-specific sandbox requirements and release gates; not yet implemented |
 | Build Specification | Draft 1.0 | Компиляторы, профили сборки, упаковка и релизы |
+| M1 Build Infrastructure Log | In progress / CI verified | Windows x64 native/managed bootstrap, validation tooling, artifact manifests and build checks |
+| Build Manifest Schema | Draft 1.0 / CI-enforced | Machine-readable build manifest with artifact identity, sizes and hashes |
 | Dependency Inventory | Initial | Кандидаты зависимостей, лицензии, происхождение и lock policy |
 | Owner Decisions Register | Open | Только продуктовые решения, требующие владельца проекта |
 
@@ -72,9 +75,9 @@
 
 ## Что означает Draft
 
-Документы прошли структурный обзор и несколько циклов перекрёстной сверки ключевых границ (модули, Native ABI, IPC, Managed SDK/ECS/Physics, сериализация и sandbox-политики). Основные machine-readable schemas и fixture manifest опубликованы. До implementation approval остаётся явное согласование владельцем. Authoritative Draft 2020-12 schema-stage validation завершена; отдельная проверка semantic rules и migration execution остаётся implementation-stage work. Публичные API surfaces и Draft signatures описаны; окончательная signature freeze, compiler/API analyzer, contract tests, dependency lock и clean-build выполняются после разрешения на реализацию, до соответствующих стабильных релизов. Прототипные проверки выполняются только после разрешения на реализацию.
+Документы прошли структурный обзор и перекрёстную сверку ключевых границ. TDD 1.2 утверждён владельцем, и отдельное разрешение на реализацию получено (OD-009/OD-010). Реализация M1 идёт в feature branch. Authoritative Draft 2020-12 schema validation, semantic/dependency validation и Windows CI уже выполняются автоматически; migration execution, runtime integration and stable API contract tests остаются будущими release gates.
 
-**Ни один документ не является подтверждением реализованной или протестированной функции.** Код не начинается до отдельного согласования документации владельцем продукта.
+**Draft** по-прежнему означает, что соответствующий API или формат не объявлен стабильным. Документирование или CI-проверка контракта не равны реализации игровой функции. Код, который ещё не собран и не проверен, не обозначается как готовый.
 
 ## Machine-readable schemas
 
@@ -83,10 +86,12 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 - `docs/DataFormats/schemas/`: `forgeproj.schema.json`, `forgeScene.schema.json`, `forgePrefab.schema.json`, `forgeGraph.schema.json`.
 - `docs/API/schemas/`: `ipc-envelope.schema.json`, `ipc-error.schema.json`, `ipc-message-payloads.schema.json`, `ipc-command-arguments.schema.json`, `ipc-command-results.schema.json`.
 - `docs/Architecture/schemas/`: `module-registry.schema.json`.
+- `docs/Build/schemas/`: `build-manifest.schema.json`.
+- `third_party/`: `manifest.schema.json`.
 
-Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Все 10 схем прошли authoritative Draft 2020-12 metaschema validation; все 101 `$ref` разрешаются, а 152/152 ожидаемых schema-stage fixture outcomes подтверждены. Отдельная поддерживаемая semantic-validation suite и migration execution tests остаются незавершёнными.
+Схемы являются нормативным описанием структуры данных. Текстовые примеры в спецификациях не заменяют эти схемы. Windows CI run #165 подтвердил 12/12 Draft 2020-12 schemas, 102/102 offline `$ref`, 163 fixture outcomes (97 schema-pass, 54 schema-fail, 12 semantic-negative), 22-module registry and ten validator unit tests. После сборки тот же CI проверил build manifest, source commit и SHA-256 обоих артефактов. Migration execution tests остаются отдельным будущим gate.
 
-Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (152 cases: 95 schema-pass, 52 schema-fail, 5 semantic-fail; authoritative Draft 2020-12 schema-stage validation: 152/152 expected outcomes, zero mismatches; separate semantic-rule execution pending).
+Положительные и отрицательные структурные/семантические fixtures: [Schema Validation Fixtures](../tests/Contract/SchemaFixtures/fixtures.json) (163 cases: 97 schema-pass, 54 schema-fail, 12 semantic-fail; schema and named semantic expectations pass in Windows CI run #165).
 
 ## Правила документации
 
@@ -98,8 +103,28 @@ JSON Schema Draft 2020-12 распределены по каталогам со�
 6. Неизвестные параметры обозначаются явно. Предположения нельзя выдавать за проверенные факты.
 7. Изменения файлов проекта выполняются с историей Git и возможностью возврата к предыдущему состоянию.
 
+## Maintained validation tools
+
+- [Schema and semantic validator](../tools/validation/validate_schemas.py)
+- [Hash-locked CI validation dependencies and provenance](Build/Validation-Toolchain-Provenance.md)
+- [Semantic validator unit tests](../tests/Contract/SchemaValidation/test_semantic_validation.py)
+- [Third-party dependency manifest](../third_party/manifest.json)
+- [Third-party manifest schema](../third_party/manifest.schema.json)
+- [Third-party component admission policy](../third_party/README.md)
+
 ## Принцип версионирования
 
 - TDD 1.2 — текущая проектная базовая версия.
 - Изменения, меняющие публичные контракты или принятые архитектурные границы, требуют новой версии документа и/или ADR.
 - Исправления формулировок и уточнения без изменения поведения могут вноситься без повышения основной версии.
+
+
+## M1 implementation
+
+- [M1 build infrastructure implementation log](Build/M1-Build-Infrastructure-Implementation.md)
+- [Test strategy and conventions](../tests/README.md)
+- [Build manifest schema](Build/schemas/build-manifest.schema.json)
+- [CI validation toolchain provenance](Build/Validation-Toolchain-Provenance.md)
+- [Third-party dependency manifest](../third_party/manifest.json)
+- [Maintained offline schema and semantic validator](../tools/validation/validate_schemas.py)
+- [PowerShell build-manifest and artifact verifier](../scripts/verify-build-manifest.ps1)

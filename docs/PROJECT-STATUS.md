@@ -3,8 +3,8 @@
 **Версия статуса:** 1.0  
 **Последнее обновление:** 21 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
-**Текущая фаза:** TDD 1.2 approved; ожидание отдельного разрешения на реализацию  
-**Реализация кода:** Не начиналась; документационный baseline одобрен владельцем 21 декабря 2026. Начало M1 ожидает отдельного явного разрешения владельца.
+**Текущая фаза:** M1 — build infrastructure implementation  
+**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). Сейчас добавлена только build-инфраструктура и smoke probes; игровой движок ещё не реализован.
 
 ## 1. Краткое состояние
 
@@ -14,13 +14,13 @@
 | Core architecture | Draft baseline | Архитектура описана, часть вопросов требует прототипов |
 | Module system | Draft baseline | Добавлена единая спецификация модульных границ |
 | Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
-| Data formats | Draft + schemas | 10 Draft 2020-12 JSON Schemas validated; all 101 refs resolve; 152/152 fixture schema-stage expectations pass; semantic-rule execution remains pending |
+| Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
 | Native ABI / IPC | Draft + schemas | Контракты описаны; implementation tests ещё нет |
 | Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
-| Build/dependencies | Draft inventory | Кандидаты записаны; точные lock versions/hashes не зафиксированы |
+| Build/dependencies | M1 bootstrap in progress | CMake/.NET presets, PowerShell diagnostics/build script and Windows CI workflow added; dependency lock remains pending provenance review |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | Draft | Тестовые уровни и gates описаны; CI ещё не создан, latest GitHub push has no workflow runs/status checks |
-| Code implementation | Not started | Никакого рабочего кода движка пока нет |
+| Testing strategy | M1 CI bootstrap | Windows CI run #165 passed at commit d16305b1d94bb61fff3e61f5958af251ee07dc23: native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixture outcomes, 10 semantic rules, 10 validator unit tests and build-manifest/artifact hash verification. Symlink/reparse hardening passed PR CI run #269 with 11 validator unit tests; full engine tests remain future tasks |
+| Code implementation | M1 infrastructure only | Build probes and automation exist; no engine runtime, editor or game features are claimed |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -36,7 +36,7 @@
 - [x] JSON Schema для project, scene, prefab, graph, IPC envelope/error/common payloads/command arguments/command results и module registry добавлены.
 - [x] Dependency inventory и supply-chain review policy добавлены.
 - [x] Migration Test Matrix Draft 0.1 добавлена: определены 17 сценариев, fixture evidence и release gates; конкретные legacy migrations и executable tests не заявляются.
-- [x] Semantic Validation Catalog Draft 0.1 добавлен: 9 rule IDs, deterministic order, failure contract, fixture mapping and required test coverage; validator implementation remains pending.
+- [x] Semantic Validation Catalog defines 10 rule IDs; maintained schema/semantic/dependency validator is implemented at tools/validation/validate_schemas.py and runs in CI. Engine Host/runtime integration remains pending.
 - [x] Owner Decisions Register создан.
 - [x] Cross-document audit report создан и дополнен.
 - [x] Главный README связан с TDD, аудитом и owner decisions.
@@ -46,13 +46,11 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: DOC-07 — record owner approval and implementation authorization gate.**
+**Текущий workstream: M1 — Windows x64 build infrastructure.**
 
-Owner approved the TDD 1.2 documentation baseline on 21 December 2026 (OD-009). This approval does not authorize implementation. M1 remains blocked until a separate explicit owner authorization is received.
+TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 now includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Windows CI run #269 passed on commit a6a35f2b65586f73b7f766635c27fdc6d18d415f, including path-hardening and all 11 validator unit tests. A clean local Windows 11 build remains pending.
 
-DOC-03 cross-document consistency pass is complete at the documentation level. Current inventories and active status statements are synchronized; historical audit snapshots are retained. The next task is packaging the review evidence and explicit approval gate, not implementation.
-
-DOC-02 (Module system and engineering governance) завершил основной baseline: модульные границы, реестр, зависимости, process modes и правила документации функций зафиксированы. Дальше проверяется их согласованность со всеми остальными спецификациями.
+DOC-03 cross-document consistency pass is complete at the documentation level. DOC-02 module governance baseline is also complete. Implementation is authorized and underway: the current focus is hardening M1 build/validation infrastructure, then moving to the first real native/managed engine foundation only after build, dependency and test gates are reliable.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
@@ -84,9 +82,9 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Создать отдельную Scene Module Specification; Scene Data Formats больше не используются как единственный паспорт Scene module.
 - [x] Добавить Build Worker → Asset Worker IPC dependency и расположить asset cook после запуска headless Engine Host/Resource Manager.
 - [x] Уточнить Visual Logic Graph schema: функции, события, параметры и exposed parameters; определить offline `$ref` and format-assertion requirements.
-- [x] Создать machine-readable schema fixture set: 152 structural/semantic cases, including 62 IPC command-result fixtures and 2 accepted-operation metadata fixtures.
-- [x] Статически проверить все 10 JSON Schema files: valid JSON, 10 unique `$id`, Draft 2020-12 declarations, 101 resolvable local/relative `$ref` and fixture schema paths.
-- [x] Выполнить authoritative Draft 2020-12 validation: 10/10 schemas pass metaschema checks; 101/101 refs resolve; 95 positive fixtures accepted, 52 negative fixtures rejected, 5 semantic fixtures accepted at schema layer; 152/152 expected schema-stage outcomes, zero mismatches. Separate semantic-rule execution remains pending.
+- [x] Создать machine-readable schema fixture set: 163 structural/semantic cases, including 62 IPC command-result fixtures, 2 accepted-operation metadata fixtures and 9 additional semantic/dependency fixtures.
+- [x] Статически и authoritative Draft 2020-12 проверить все 12 JSON Schema files: 12 unique `$id`, 102 resolvable offline `$ref` and all fixture schema paths.
+- [x] Выполнить authoritative Draft 2020-12 validation: 12/12 schemas pass metaschema checks; 102/102 refs resolve; 97 positive fixtures accepted, 54 negative fixtures rejected and 12 semantic fixtures accepted at schema layer; all 163 schema-stage expectations match. Maintained semantic validation rejects all twelve semantic-negative fixtures; Windows CI run #165 passed.
 - [x] Ужесточить Module Registry schema для canonical IDs/SemVer и описать safe repository-relative specification path checks.
 - [x] Добавить module passport metadata в registry: stable ID, contract version, status, kind, execution boundary, explicit process_role, dependencies, external contracts and specification path.
 - [x] Исправить over-escaped regular expressions в Module Registry JSON Schema; positive/negative smoke checks для canonical module IDs и SemVer patterns passed.
@@ -98,14 +96,14 @@ DOC-02 (Module system and engineering governance) завершил основн�
 - [x] Зафиксировать устранение DOC-03 finding AUD-044: primary SDK direction, advanced ECS system lifecycle/access declarations and Behaviour teardown semantics aligned across documents.
 - [x] Согласовать IPC Protocol schema inventory с фактически опубликованными common payload и command argument schemas; убрать устаревшее утверждение, что common message payload schemas ещё предстоит создать.
 - [x] Согласовать Native ABI overview с точными сигнатурами Function Catalog: diagnostic UUID, update result, async scene operations, nullable entity UUID и component buffer sizing.
-- [x] Повторно проверить все 10 schema files: 10 unique $id and 101 resolvable local/relative $ref; fixture manifest contains 152 unique IDs, all schema paths and schema_ref fragments resolve.
+- [x] Повторно проверить все 12 schema files: 12 unique $id and 102 resolvable offline $ref; fixture manifest contains 163 unique IDs, all schema paths and schema_ref fragments resolve.
 - [x] Сверить Module API Contract Matrix с машинно-читаемым registry: все 22 module IDs совпадают, отсутствуют пропуски/лишние строки.
 - [x] Сверить Native ABI Function Catalog с ABI overview: все 24 экспортируемые функции перечислены в обоих документах.
 - [x] Сверить IPC command namespace, policy matrix и schema mapping: все 31 command имеют policy row и argument schema mapping; 19 common payload definitions присутствуют.
 - [x] Завершить финальный sweep согласованности терминов, API names, ошибок, versioning и lifecycle между документами; актуальные статусы синхронизированы, исторические snapshots сохранены (AUD-066/AUD-068/AUD-073/AUD-075).
-- [ ] Подключить постоянный module manifest validator и dependency-cycle check к CI после начала implementation infrastructure.
-- [x] Запустить все 152 fixtures через Draft 2020-12 validator: 10/10 schemas, 101/101 refs, format assertions и 152/152 schema-stage outcomes прошли без mismatch (AUD-064).
-- [x] Выполнить одноразовый semantic smoke-check пяти негативных fixtures и текущего registry: все пять нарушений обнаружены; 22 уникальных ID, все dependencies существуют, in-process cycles отсутствуют (AUD-065). Постоянный поддерживаемый validator и CI integration остаются открытыми.
+- [x] Подключить постоянные module-registry и third-party dependency manifest validators, включая dependency-cycle checks, к Windows CI.
+- [x] Запустить все 163 fixtures: 97 schema-pass, 54 schema-fail and 12 semantic-negative; 12/12 schemas, 102/102 refs, format assertions and all named semantic rejections pass in Windows CI run #165.
+- [x] Заменить временный semantic smoke-check поддерживаемым validator: все 12 semantic-negative fixtures отклоняются ожидаемыми rule IDs; текущий module registry и third-party manifest проходят семантические проверки в CI.
 - [x] Свести открытые вопросы в единый блокер-лист с приоритетами и владельцами (раздел 4.1).
 - [x] Подготовить единый пакет TDD 1.2 для owner review: docs/TDD/TDD-1.2-Approval-Package.md.
 
@@ -114,25 +112,25 @@ DOC-02 (Module system and engineering governance) завершил основн�
 | ID | Работа | Приоритет | Условие начала |
 |---|---|---:|---|
 | DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 24/24 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
-| DOC-04 | JSON Schema validator + fixtures + migration cases | P0 | Authoritative schema-stage validation and one-off semantic smoke-check complete (AUD-064/065). Remaining: maintained semantic validator/CI integration and executable migration compatibility/upgrade/recovery tests; semantic and migration contracts are documented in Semantic-Validation-Catalog.md and Migration-Test-Matrix.md. |
+| DOC-04 | Semantic validator and migration test coverage | P0 | Maintained offline schema/semantic/dependency validator and Windows CI integration are complete (run #165). Migration compatibility, upgrade/recovery and unknown-field-preservation execution tests remain release gates for the data-format milestones. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
-| DOC-06 | Final TDD 1.2 approval package | Ready for owner review | Cross-document review and blocker register are complete. Consolidated package is published at docs/TDD/TDD-1.2-Approval-Package.md; implementation remains blocked until explicit documentation approval and separate implementation authorization. |
+| M1 | Build and validation infrastructure | In progress | Windows CI run #165 passed native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixtures, ten validator tests and both build-manifest/artifact integrity checks. Local Windows 11 build and release signing remain open. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
-| SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | Только после согласования документации |
-| SPIKE-02 | Avalonia viewport embedding proof | P1 | Только после согласования документации |
-| SPIKE-03 | bgfx/shader toolchain clean build | P1 | Только после согласования документации |
-| SPIKE-04 | Box2D/Jolt adapter scheduling proof | P1 | Только после согласования документации |
-| IMPL-01 | Build infrastructure and CI | P0 | После согласования документации и отдельного разрешения |
+| SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | После M1; до production Engine Host integration |
+| SPIKE-02 | Avalonia viewport embedding proof | P1 | До milestone первого Editor viewport |
+| SPIKE-03 | bgfx/shader toolchain clean build | P1 | До milestone Renderer integration |
+| SPIKE-04 | Box2D/Jolt adapter scheduling proof | P1 | До physics backend integration milestones |
+| IMPL-01 | Build infrastructure and CI | P0 | Authorized; M1 implementation is in progress |
 
 
 ## 4.1. Consolidated blocker summary
 
 | Priority | Blocker | Current state / release condition |
 |---|---|---|
-| P0 | DOC-04 maintained semantic and migration validation | Schema-stage validation is complete. A maintained semantic validator/CI integration and executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release. Semantic-Validation-Catalog.md defines nine semantic rule IDs; Migration-Test-Matrix.md defines 17 migration scenario classes without inventing legacy versions. |
+| P0 | DOC-04 semantic and migration validation | Maintained schema, semantic and dependency validators run in Windows CI. Ten semantic rule IDs are implemented and covered by 12 negative fixtures and ten unit tests. Executable migration compatibility, upgrade, failure-recovery and unknown-field-preservation tests remain required before the relevant stable release; the migration matrix defines 17 scenario classes without inventing legacy versions. |
 | P0 | DOC-05 exact API contract freeze | Logical public surfaces are documented; exact per-module signatures, generated headers and contract tests are frozen/validated after implementation authorization and before stable packages. |
-| P0 | DOC-06 owner approval | The complete documentation package must be reviewed and explicitly approved; implementation is prohibited before separate authorization. |
+| P0 | DOC-06 owner approval | Closed: TDD 1.2 documentation approval (OD-009) and separate implementation authorization (OD-010) were both explicitly received on 21 December 2026. |
 | P1 | Platform/technology proof points | hostfxr lifecycle, Avalonia viewport embedding, bgfx/shader toolchain, Box2D/Jolt scheduling and OS-level plugin/process sandbox enforcement are validated only after authorization and before dependent production milestones. |
 | Owner | OD-001 source license | Owner decision required before first public release or external contribution. Until then, no license is inferred or added. |
 | Owner | OD-002 product/revenue model | Owner decision required before public product/commercial announcement. Current local-first AI suggestion remains a proposal, not an approved business model. |
@@ -140,7 +138,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 ## 5. Технические вопросы, требующие прототипа
 
-Это не забытые задачи и не повод сейчас писать код. Они сознательно отмечены как Validation Required:
+Это ещё не проверенные интеграционные вопросы. Они запланированы как ограниченные proof-of-concept задачи в соответствующих milestones; текущая реализация M1 не предполагает, что эти backend уже интегрированы:
 
 - .NET hostfxr lifecycle, native/managed ownership, callback lifetime.
 - Native viewport embedding inside Avalonia editor.
@@ -154,7 +152,7 @@ DOC-02 (Module system and engineering governance) завершил основн�
 
 ## 6. Продуктовые решения владельца
 
-Открытые решения, не блокирующие текущую документационную работу:
+Открытые решения, не блокирующие внутреннюю реализацию M1, но обязательные до публичного релиза/коммерческого объявления:
 - OD-001: лицензия исходного кода — требуется до первого публичного релиза или внешнего вклада.
 - OD-002: коммерческая модель — требуется до публичного объявления продукта или коммерческих условий.
 
@@ -410,5 +408,29 @@ DOC-02 (Module system and engineering governance) завершил основн�
 ## 4. Owner approval record
 
 - **21 декабря 2026:** владелец согласовал TDD 1.2 и supporting specifications как документационную основу Project Forge (OD-009).
-- **Реализация:** отдельное разрешение на начало M1 ещё не получено. Код движка не создавался; implementation gate остаётся закрытым.
-- **Следующий шаг:** получить явное разрешение владельца на начало реализации с M1.
+- **21 декабря 2026:** владелец отдельно разрешил начать реализацию с M1 (OD-010).
+- **Текущий результат:** implementation-ветка содержит CMake/.NET build bootstrap, native/managed smoke probes, PowerShell diagnostics/build/manifest verification, maintained offline schema/semantic/dependency validator, 12 schemas, 163 fixtures and Windows CI integration.
+- **Ограничение:** smoke probes проверяют только toolchain; это не реализация игрового движка. Windows CI run #165 подтверждён как Passed; локальная чистая сборка на Windows 11 владельца ещё не выполнена.
+- **Следующий шаг:** завершить оставшиеся M1 gates, прежде всего локальную чистую сборку на Windows 11; после неё переходить к M2 — Core/Platform foundation.
+
+
+## 5. M1 implementation record
+
+- **Branch:** `implementation/m1-build-infrastructure`.
+- **Added:** root CMake project and Visual Studio 2022 x64 presets; .NET 10 SDK selection; native and managed dependency-free build probes; PowerShell prerequisite/build/manifest verification scripts; Windows GitHub Actions workflow; hash-locked Python validator toolchain; offline JSON Schema/semantic/dependency validator; third-party and build-manifest schemas; 163 fixtures; 12 semantic-negative fixtures across 10 rules; 10 validator unit tests; generated-output ignore rules and symlink/junction-safe cleanup.
+- **Verified:** Windows CI run #165 passed 12 schemas, 102 offline refs, 163 fixture outcomes, 10 unit tests, native CTest 1/1, managed build/self-test and both PowerShell/Python build-manifest/artifact hash verification. Artifact ZIP was uploaded successfully.
+- **Not yet verified:** no local Windows 11 clean build was run from this environment; engine runtime and real third-party engine dependencies are not implemented.
+- **Not included:** Engine Core, ECS, Editor, Engine Host, third-party dependency binaries or a fabricated dependency lock.
+- **Work log:** [M1 Build Infrastructure Implementation](Build/M1-Build-Infrastructure-Implementation.md).
+
+
+### 2026-12-21 — M1 (validator hardening)
+- Replaced recursive dependency-cycle traversal for both module and third-party manifests with deterministic iterative depth-first traversal, avoiding Python recursion-limit failures on deep dependency chains.
+- Added regression coverage for a 3,001-node dependency chain, distinct cycle reporting/deduplication, and non-HTTPS/path-traversal dependency records.
+- Windows CI run #137 is the verification gate for this change; its final result is recorded in the M1 implementation log after completion.
+
+### 2026-12-21 — M1 (verified artifact manifest)
+- Windows CI run #165 passed on source commit `d16305b1d94bb61fff3e61f5958af251ee07dc23`: 12 schemas, 102 offline references, 163 fixtures, 10 validator tests, native CTest 1/1 and managed build/self-test.
+- Build manifest schema, source commit, two artifact paths, sizes and SHA-256 values were checked by both the local PowerShell verifier and the Python CI validator.
+- Artifact upload succeeded; ZIP SHA-256 `3574f38d74c1c74fb61797521264bae6a441f3dff0ed81512bcec310bfd1e7f9`.
+- Local Windows 11 clean-build validation remains an owner-machine gate; no runtime engine functionality is claimed.

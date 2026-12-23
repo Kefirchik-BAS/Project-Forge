@@ -1,8 +1,8 @@
 # Project Forge — TDD 1.2 Owner Review Package
 
 **Status:** Documentation baseline approved by owner on 21 December 2026  
-**Owner decision:** Documentation baseline approved on 21 December 2026 (OD-009). Separate implementation authorization is still required.  
-**Implementation status:** Not started. This package does not authorize code changes by itself.
+**Owner decisions:** Documentation baseline approved (OD-009) and implementation start separately authorized (OD-010), both on 21 December 2026.  
+**Implementation status:** M1 build-infrastructure work has started on `implementation/m1-build-infrastructure`. This package records the approvals; it does not replace dependency provenance or release gates.
 
 ## 1. Purpose
 
@@ -105,11 +105,11 @@ OD-001 and OD-002 do not block internal implementation under the documented curr
 Two separate owner decisions are required:
 
 1. **Documentation approval:** confirm that TDD 1.2 and its supporting specifications accurately describe the intended product and architecture baseline.
-2. **Implementation authorization:** explicitly permit the team to begin the implementation roadmap, starting with M1 build infrastructure and the approved 2D-first vertical-slice plan.
+2. **Implementation authorization:** explicitly permit the team to begin the implementation roadmap, starting with M1 build infrastructure and the approved 2D-first vertical-slice plan. **Approved 21 December 2026 (OD-010).**
 
 Approval of the documentation alone does not authorize implementation. Implementation authorization does not authorize public release, commercial distribution, or use of third-party materials without their separate required reviews.
 
-No code is to be started until both decisions are explicit. Silence, continued discussion or a request to keep preparing documentation is not approval.
+Both decisions were explicitly received on 21 December 2026. M1 implementation is authorized. This does not authorize public release, unreviewed third-party dependencies or commercial distribution.
 
 ## 8. Review references
 
@@ -128,4 +128,14 @@ No code is to be started until both decisions are explicit. Silence, continued d
 
 ## 9. Owner approval record
 
-**Documentation baseline: APPROVED — 21 December 2026.** The project owner explicitly approved TDD 1.2 and its supporting specifications as the basis for further Project Forge development. This approval does not authorize code implementation. M1 remains blocked pending a separate explicit owner authorization.
+**Documentation baseline: APPROVED — 21 December 2026 (OD-009).** The project owner approved TDD 1.2 and its supporting specifications. The separate implementation authorization was subsequently granted under OD-010 on the same date; M1 is authorized and underway.
+
+
+## 10. Implementation authorization record
+
+**M1 implementation: AUTHORIZED — 21 December 2026 (OD-010).** Work has begun on branch `implementation/m1-build-infrastructure`. The first slice establishes build automation and toolchain smoke tests only; it does not claim that engine modules are implemented or verified.
+
+
+## 11. Post-approval M1 evidence
+
+Windows CI run #82 passed on 21 December 2026. It validated 11 Draft 2020-12 schemas, 102 offline references, 161 fixtures (96 schema-pass, 53 schema-fail, 12 semantic-negative), all ten semantic rule IDs, six validator unit tests, the 22-module registry, the empty third-party dependency manifest, native C++20 build/CTest and managed .NET 10 build/self-test. The uploaded build manifest and artifact hashes were independently checked. The uploaded build manifest and artifact hashes were independently checked. This evidence verifies M1 infrastructure only; no Engine Core, Editor, Engine Host or playable game functionality is claimed.
