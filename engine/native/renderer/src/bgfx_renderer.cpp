@@ -38,7 +38,6 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
     // Windows uses HWND as nwh; no separate native display handle is required.
     bgfx::PlatformData platform_data{};
     platform_data.nwh = surface.window_handle;
-    bgfx::setPlatformData(platform_data);
 #elif defined(__linux__)
     // Linux currently supports X11 only; the platform layer must supply Display* and Window.
     if (surface.display_handle == nullptr) {
@@ -48,20 +47,18 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
     bgfx::PlatformData platform_data{};
     platform_data.ndt = surface.display_handle;
     platform_data.nwh = surface.window_handle;
-    bgfx::setPlatformData(platform_data);
 #else
     error_message = "The bgfx native surface adapter is not implemented for this platform yet.";
     return {};
 #endif
 
-    {
-        std::lock_guard lock(g_renderer_mutex);
-        if (g_renderer_active) {
-            error_message = "Only one bgfx device may be active in the current process.";
-            return {};
-        }
-        g_renderer_active = true;
+    std::unique_lock renderer_lock(g_renderer_mutex);
+    if (g_renderer_active) {
+        error_message = "Only one bgfx device may be active in the current process.";
+        return {};
     }
+    g_renderer_active = true;
+    bgfx::setPlatformData(platform_data);
 
     bgfx::Init init{};
     init.type = bgfx::RendererType::Count;
@@ -70,7 +67,6 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
     init.resolution.reset = surface.vertical_sync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
 
     if (!bgfx::init(init)) {
-        std::lock_guard lock(g_renderer_mutex);
         g_renderer_active = false;
         error_message = "bgfx could not initialize a graphics device for the supplied native window.";
         return {};
@@ -80,10 +76,10 @@ std::unique_ptr<BgfxRenderer> BgfxRenderer::create(
         auto renderer = std::unique_ptr<BgfxRenderer>(new BgfxRenderer(surface));
         renderer->initialized_ = true;
         error_message.clear();
+        renderer_lock.unlock();
         return renderer;
     } catch (...) {
         bgfx::shutdown();
-        std::lock_guard lock(g_renderer_mutex);
         g_renderer_active = false;
         error_message = "Unable to allocate the Forge bgfx renderer instance.";
         return {};

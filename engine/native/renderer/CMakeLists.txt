@@ -14,3 +14,5 @@ target_link_libraries(forge_renderer
 
 target_compile_features(forge_renderer PUBLIC cxx_std_20)
 target_compile_definitions(forge_renderer PUBLIC FORGE_RENDERER_HAS_BGFX=1)
+
+set_target_properties(forge_renderer PROPERTIES POSITION_INDEPENDENT_CODE ON)
