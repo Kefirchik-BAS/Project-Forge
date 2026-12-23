@@ -190,7 +190,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); }
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(_selectedEntityId); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
@@ -471,7 +471,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var entity = CreateSceneEntity($"Object {_currentScene.Entities.Length + 1}");
+        var entity = CreateSceneEntity(EditorLocalization.Format("NewEntity", _currentScene.Entities.Length + 1));
 
         RememberScene();
         _currentScene = _currentScene with
@@ -480,8 +480,8 @@ public partial class MainWindow : Window
         };
 
         RefreshHierarchy(entity.Id);
-        Log($"Added scene object: {entity.Name}");
-        SetStatus($"Added {entity.Name}. Save the project to persist the change.");
+        Log(EditorLocalization.Format("EntityAdded", entity.Name));
+        SetStatus(EditorLocalization.Format("EntityAdded", entity.Name));
     }
 
     /// <summary>

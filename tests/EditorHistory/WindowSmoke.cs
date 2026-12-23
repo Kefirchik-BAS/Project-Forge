@@ -19,13 +19,7 @@ public partial class MainWindow
         using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(width, height));
         bitmap.Render(this);
         Directory.CreateDirectory("out/editor-views");
-        Console.Error.WriteLine("Encoders " + string.Join(", ", typeof(Avalonia.Media.Imaging.BitmapEncoderOptions).Assembly.GetExportedTypes().Where(t => t.Name.Contains("EncoderOptions")).Select(t => t.FullName)));
-#pragma warning disable CS0618
-        bitmap.Save($"out/editor-views/{name}.png");
-#pragma warning restore CS0618
-        var png = Convert.ToBase64String(File.ReadAllBytes($"out/editor-views/{name}.png"));
-        for (int i = 0; i < png.Length; i += 4096)
-            Console.Error.WriteLine($"VIEW-{name} " + png.Substring(i, Math.Min(4096, png.Length - i)));
+        bitmap.Save($"out/editor-views/{name}.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
 
     /// <summary>Exercises real window callbacks in an isolated test build and temporary project.</summary>
@@ -72,6 +66,11 @@ public partial class MainWindow
             FinishTransform(true);
             DuplicateSelection();
             await Task.Delay(180);
+            _cameraZoom = 1;
+            RenderScene();
+            if (SceneTitleText.Text == "SceneTitleWithCount" || SceneObjectCountText.Text == "ObjectCount")
+                throw new Exception("Untranslated scene labels");
+            await Task.Delay(150);
             CaptureEditorView("editor");
             if (_currentScene.Entities.Length != initial + 2 || _selectedEntityId == original ||
                 !_currentScene.Entities.Last().Name.EndsWith(" (копия)", StringComparison.Ordinal))

@@ -52,7 +52,7 @@
 
     <Grid x:Name="EditorLayoutGrid" Grid.Row="2" ColumnDefinitions="235,*,270" RowDefinitions="*,175">
       <Border x:Name="ProjectHierarchyPanel" Grid.RowSpan="2" Grid.Column="0" Grid.Row="0" Background="{StaticResource ForgeRail}" Padding="10">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="8">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="8" Margin="0,0,5,0">
           <Border Background="#2B3245" CornerRadius="5" Padding="10,8" BorderBrush="{StaticResource ForgeAccent}" BorderThickness="3,0,0,0">
             <StackPanel Orientation="Horizontal" Spacing="10">
               <PathIcon Width="15" Height="15" Foreground="{StaticResource ForgeAccent}" Data="M2,2 H10 V10 H2 Z M13,2 H21 V10 H13 Z M2,13 H10 V21 H2 Z M13,13 H21 V21 H13 Z"/>
@@ -60,7 +60,7 @@
             </StackPanel>
           </Border>
           <TextBlock x:Name="ProjectNameText" Text="{DynamicResource NoProjectOpen}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <TextBlock x:Name="ProjectPathText" Text="{DynamicResource StartProjectHint}" FontSize="11" Foreground="#B3BAC9" TextWrapping="Wrap" />
+          <TextBlock x:Name="ProjectPathText" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{DynamicResource StartProjectHint}" FontSize="11" Foreground="#B3BAC9" TextWrapping="Wrap" />
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingHierarchy}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <StackPanel Orientation="Horizontal" Spacing="6">
@@ -160,13 +160,13 @@
 
         <Border x:Name="ProjectWorkspace" IsVisible="False" Background="{StaticResource ForgePaper}" Padding="12,10">
           <Grid RowDefinitions="Auto,*">
-            <DockPanel Margin="0,0,0,12">
-              <TextBlock x:Name="SceneTitleText" VerticalAlignment="Center" Foreground="#FFA572" Text="{DynamicResource DefaultSceneTitle}" FontSize="14" FontWeight="SemiBold" />
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="0,0,0,12">
+              <TextBlock x:Name="SceneTitleText" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="#FFA572" Text="{DynamicResource DefaultSceneTitle}" FontSize="14" FontWeight="SemiBold" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                 <TextBlock Text="{DynamicResource ViewportTitle}" FontSize="11" Foreground="#B3BAC9" VerticalAlignment="Center" />
                 <Button Content="{DynamicResource ButtonFitView}" Padding="8,3" Click="OnFitViewClick" />
               </StackPanel>
-            </DockPanel>
+            </Grid>
             <Border Grid.Row="1" Background="#242834" BorderBrush="#474C5A" BorderThickness="1" CornerRadius="7">
               <Grid>
                 <Canvas x:Name="SceneGridCanvas" IsHitTestVisible="False" />
@@ -236,10 +236,10 @@
     </Grid>
 
     <Border x:Name="StatusBarBorder" Grid.Row="3" Background="#222837" Padding="10,6">
-      <DockPanel>
-        <TextBlock x:Name="StatusText" Text="{DynamicResource StatusReady}" FontSize="11" Foreground="#D1D5DF" />
-        <TextBlock Text="{DynamicResource EditorFooter}" DockPanel.Dock="Right" FontSize="10" Foreground="#A6AFC0" />
-      </DockPanel>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis" Text="{DynamicResource StatusReady}" FontSize="11" Foreground="#D1D5DF" />
+        <TextBlock Text="{DynamicResource EditorFooter}" Grid.Column="1" FontSize="10" Foreground="#A6AFC0" />
+      </Grid>
     </Border>
   </Grid>
 </Window>
