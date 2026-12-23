@@ -60,6 +60,10 @@ public static class ForgeSceneSprite2D
         };
     }
 
+    /// <summary>Removes only the sprite component; the asset file and other components remain untouched.</summary>
+    public static ForgeSceneEntity Remove(ForgeSceneEntity entity) =>
+        entity with { Components = entity.Components.Where(candidate => candidate.TypeId != ComponentTypeId).ToArray() };
+
     /// <summary>
     /// Verifies that an asset reference is a relative PNG/JPEG path confined to Assets/Sprites.
     /// </summary>

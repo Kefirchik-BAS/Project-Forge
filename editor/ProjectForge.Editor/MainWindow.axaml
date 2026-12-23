@@ -79,6 +79,13 @@
           <ListBox x:Name="SceneHierarchyList" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           <TextBlock x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
           <Border Height="1" Background="#363D50" Margin="0,5" />
+          <TextBlock Text="{DynamicResource HeadingSpriteAssets}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
+          <ListBox x:Name="SpriteAssetsList" Height="108" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+            <Button x:Name="AssignSpriteButton" Content="{DynamicResource AssignSprite}" IsEnabled="False" Click="OnAssignSpriteClick" HorizontalAlignment="Stretch" />
+            <Button Grid.Column="1" Content="↻" ToolTip.Tip="{DynamicResource RefreshSpriteAssets}" Click="OnRefreshSpriteAssetsClick" />
+          </Grid>
+          <Border Height="1" Background="#363D50" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingFiles}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <ListBox x:Name="ProjectFilesList" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" />
         </StackPanel></ScrollViewer>
@@ -222,6 +229,11 @@
             </StackPanel>
           </Grid>
           <Button x:Name="ApplyTransformButton" Content="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
+          </StackPanel></Border>
+          <Border Classes="card" Padding="12"><StackPanel Spacing="7">
+          <TextBlock Text="{DynamicResource HeadingSpriteAssets}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
+          <TextBlock x:Name="SelectedSpriteAssetText" Text="{DynamicResource NoSpriteAssigned}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>
+          <Button x:Name="RemoveSpriteButton" Content="{DynamicResource RemoveSprite}" IsEnabled="False" Click="OnRemoveSpriteClick" />
           </StackPanel></Border>
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource HeadingSettings}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
