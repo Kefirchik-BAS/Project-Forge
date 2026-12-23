@@ -5,11 +5,16 @@
 
 include(FetchContent)
 
-# Disable optional tools, examples, tests, video and image decoders/parsers.
-# Project Forge owns asset decoding/import and only uploads validated pixel data.
-set(BGFX_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+# Keep optional tools disabled unless the renderer explicitly needs the shader compiler.
+# The shader compiler is build-time only; the editor/runtime does not execute shaderc.
+if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
+    set(BGFX_BUILD_TOOLS ON CACHE BOOL "" FORCE)
+    set(BGFX_BUILD_TOOLS_SHADER ON CACHE BOOL "" FORCE)
+else()
+    set(BGFX_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+    set(BGFX_BUILD_TOOLS_SHADER OFF CACHE BOOL "" FORCE)
+endif()
 set(BGFX_BUILD_TOOLS_BIN2C OFF CACHE BOOL "" FORCE)
-set(BGFX_BUILD_TOOLS_SHADER OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_TOOLS_GEOMETRY OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_TOOLS_TEXTURE OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -34,6 +39,30 @@ FetchContent_Declare(
 )
 
 FetchContent_MakeAvailable(forge_bgfx)
+
+if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
+    if(NOT TARGET shaderc)
+        message(FATAL_ERROR "The pinned bgfx shader compiler target was not created.")
+    endif()
+
+    # Forge only targets HLSL/DXBC and desktop GLSL for the current D3D11/OpenGL backends.
+    # Exclude the optional WGSL frontend so its Dawn/Tint implementation is not built or linked.
+    get_target_property(forge_shaderc_sources shaderc SOURCES)
+    list(FILTER forge_shaderc_sources EXCLUDE REGEX "shaderc_wgsl\\.cpp$")
+    set_property(TARGET shaderc PROPERTY SOURCES "${forge_shaderc_sources}")
+    get_target_property(forge_shaderc_links shaderc LINK_LIBRARIES)
+    list(REMOVE_ITEM forge_shaderc_links tint)
+    set_property(TARGET shaderc PROPERTY LINK_LIBRARIES "${forge_shaderc_links}")
+    if(TARGET tint)
+        set_target_properties(tint PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    endif()
+
+    # The wrapper populates bgfx as a nested FetchContent dependency.
+    FetchContent_GetProperties(bgfx SOURCE_DIR FORGE_BGFX_SOURCE_DIR)
+    if(NOT FORGE_BGFX_SOURCE_DIR OR NOT EXISTS "${FORGE_BGFX_SOURCE_DIR}/src/bgfx_shader.sh")
+        message(FATAL_ERROR "Could not locate the pinned bgfx shader include directory.")
+    endif()
+endif()
 
 # bgfx/bx/bimg are static libraries linked into forge_abi_shared.
 # Build them as PIC on ELF platforms so the shared ABI can safely include them.
