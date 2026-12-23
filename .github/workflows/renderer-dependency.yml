@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - "CMakeLists.txt"
+      - "editor/ProjectForge.Editor/EngineRuntimeService.cs"
+      - "editor/ProjectForge.Editor/RuntimePreviewWindow*.cs"
+      - "tests/EditorHistory/WindowSmoke.cs"
       - "engine/native/renderer/**"
       - "engine/native/abi/**"
       - "cmake/ForgeBgfx.cmake"

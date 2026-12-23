@@ -390,7 +390,7 @@ public sealed record ForgeSceneEntity
     /// </summary>
     public override string ToString()
     {
-        return Name;
+        return Enabled ? Name : $"○ {Name}";
     }
 }
 

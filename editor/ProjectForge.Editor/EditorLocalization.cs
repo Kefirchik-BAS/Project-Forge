@@ -30,6 +30,7 @@ internal static class EditorLocalization
             ["Redone"] = ("Изменение повторено", "Edit redone"),
             ["Duplicated"] = ("Копия объекта создана", "Object duplicated"),
         ["PreviewAccessDenied"] = ("Нет доступа к проекту «{0}». Проверьте права на чтение папки и запись журнала проекта. {1}", "Access denied for project “{0}”. Check folder read access and project journal write access. {1}"),
+        ["PreviewActiveCount"] = ("Предпросмотр запущен. Активных объектов", "Preview running. Active objects"),
         ["NothingSelected"] = ("Ничего не выбрано", "Nothing selected"), ["DefaultProjectName"] = ("Моя первая игра", "My First Game"),
         ["DeleteProjectTitle"] = ("Удаление проекта", "Delete project"), ["DeleteProjectMessage"] = ("Проект «{0}» и все файлы в его папке будут безвозвратно удалены. Продолжить?", "Project “{0}” and all files in its folder will be permanently deleted. Continue?"),
         ["RuntimePreviewWindowTitle"] = ("Project Forge — Предпросмотр игры", "Project Forge — Runtime Preview"), ["RuntimePreviewHeader"] = ("ИГРОВОЙ ПРОЦЕСС ECS • ПРОСМОТР 2D", "NATIVE ECS RUNTIME • 2D PREVIEW"), ["RuntimePreviewGpuUnavailable"] = ("Нативный GPU-рендерер недоступен в этой сборке", "Native GPU renderer is unavailable in this build"), ["RuntimePreviewNativeRenderer"] = ("Нативный рендерер: {0}", "Native renderer: {0}"), ["ButtonGpuDiagnostics"] = ("GPU-диагностика", "GPU diagnostics"), ["Button2DPreview"] = ("Просмотр 2D", "2D preview"), ["ButtonFitView"] = ("Вписать всё", "Fit all"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonResume"] = ("Продолжить", "Resume"), ["ButtonStep"] = ("Шаг", "Step"), ["Cancel"] = ("Отмена", "Cancel"), ["DeletePermanently"] = ("Удалить навсегда", "Delete permanently"), ["UnsafeProjectPath"] = ("Путь проекта не прошёл проверку безопасности.", "The project path failed safety validation."), ["CouldNotDeleteProject"] = ("Не удалось удалить проект", "Could not delete project"), ["CouldNotOpenRecent"] = ("Не удалось открыть недавний проект", "Could not open recent project")
@@ -86,6 +87,10 @@ internal static class EditorLocalization
         var values = new Dictionary<string, (string Ru, string En)>
         {
             ["TransformHelp"] = ("● Поворот   ■ Масштаб   Shift — шаг   Esc — отмена", "● Rotate   ■ Scale   Shift — snap   Esc — cancel"),
+            ["LayerUp"] = ("↑ Выше", "↑ Forward"),
+            ["LayerDown"] = ("↓ Ниже", "↓ Backward"),
+            ["BringFront"] = ("На передний план", "Bring to front"),
+            ["SendBack"] = ("На задний план", "Send to back"),
             ["MenuEdit"] = ("Правка", "Edit"),
             ["MenuUndo"] = ("Отменить    Ctrl+Z", "Undo    Ctrl+Z"),
             ["MenuRedo"] = ("Повторить    Ctrl+Y", "Redo    Ctrl+Y"),

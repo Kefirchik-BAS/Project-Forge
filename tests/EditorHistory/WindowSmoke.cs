@@ -83,6 +83,22 @@ public partial class MainWindow
                     FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Deny));
                 folder.SetAccessControl(acl);
             }
+            var moved = _currentScene.Entities.Last();
+            RefreshHierarchy(moved.Id);
+            if (RaiseLayer.IsEnabled || !LowerLayer.IsEnabled) throw new Exception("Front boundary");
+            OnLayerClick(LowerLayer, new RoutedEventArgs());
+            if (_currentScene.Entities[^2].Id != moved.Id) throw new Exception("Lower layer");
+            MoveHistory(false);
+            if (HasChanges || _selectedEntityId != moved.Id) throw new Exception("Undo layer");
+            OnLayerClick(ToBack, new RoutedEventArgs());
+            if (_currentScene.Entities[0].Id != moved.Id || LowerLayer.IsEnabled) throw new Exception("Back boundary");
+            ObjectEnabledInput.IsChecked = false;
+            OnObjectEnabledClick(this, new RoutedEventArgs());
+            if (!await SaveCurrentAsync()) throw new Exception("Layer save");
+            await ShowProjectAsync(project);
+            if (_currentScene.Entities[0].Id != moved.Id || _currentScene.Entities[0].Enabled)
+                throw new Exception("Layer reload");
+            var activeIds = _currentScene.Entities.Where(item => item.Enabled).Select(item => item.Id).ToArray();
             const string asset = "Assets/Sprites/test.png";
             var target = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, asset);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -95,6 +111,8 @@ public partial class MainWindow
             OnRunClick(this, new RoutedEventArgs());
             var preview = _runtimePreview ?? throw new Exception("Runtime preview failed to open");
             await Task.Delay(450);
+            if (_runtimeService is null || !_runtimeService.CaptureSnapshot().Select(item => item.Id).SequenceEqual(activeIds))
+                throw new Exception("Preview visibility or order");
             if (_runtimeFrameCount == 0) throw new Exception("Runtime failed to advance");
             if (Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") == "1")
             {
@@ -102,7 +120,7 @@ public partial class MainWindow
                 await Task.Delay(1200);
                 if (!preview.IsNativeRendererVisible || _runtimeService?.RendererActive != true ||
                     _runtimeFrameCount == 0) throw new Exception("Native preview did not start");
-                if (!preview.UploadedImage || preview.SubmittedSprites != entities.Length)
+                if (!preview.UploadedImage || preview.SubmittedSprites != activeIds.Length)
                     throw new Exception("Native sprite submission failed");
                 var frames = _runtimeFrameCount;
                 preview.Width += 80;
