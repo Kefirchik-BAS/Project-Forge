@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <iostream>
 
-/// @brief Verifies public ABI 1.0 struct sizes, alignments and field offsets on x64.
+/// @brief Verifies public ABI 1.1 struct sizes, alignments and field offsets on x64.
 /// @return Zero when the C++ compiler observes the catalogued ABI layout.
 int main()
 {

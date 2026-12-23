@@ -16,7 +16,11 @@ int main(void)
                    "ForgeHostConfig layout changed");
     _Static_assert(offsetof(ForgeHostConfig, project_root_utf8) == 8, "Project path offset changed");
     _Static_assert(offsetof(ForgeHostConfig, diagnostics_path_utf8) == 24, "Diagnostics path offset changed");
-    _Static_assert(sizeof(ForgeRenderSurface) == 40 && _Alignof(ForgeRenderSurface) == 8,\n                   "ForgeRenderSurface layout changed");\n    _Static_assert(offsetof(ForgeRenderSurface, native_display_handle) == 8, "Render display offset changed");\n    _Static_assert(offsetof(ForgeRenderSurface, native_window_handle) == 16, "Render window offset changed");\n    _Static_assert(sizeof(ForgeWorldConfig) == 40 && _Alignof(ForgeWorldConfig) == 8,
+    _Static_assert(sizeof(ForgeRenderSurface) == 40 && _Alignof(ForgeRenderSurface) == 8,
+                   "ForgeRenderSurface layout changed");
+    _Static_assert(offsetof(ForgeRenderSurface, native_display_handle) == 8, "Render display offset changed");
+    _Static_assert(offsetof(ForgeRenderSurface, native_window_handle) == 16, "Render window offset changed");
+    _Static_assert(sizeof(ForgeWorldConfig) == 40 && _Alignof(ForgeWorldConfig) == 8,
                    "ForgeWorldConfig layout changed");
     _Static_assert(sizeof(ForgeUpdateResult) == 24 && _Alignof(ForgeUpdateResult) == 8,
                    "ForgeUpdateResult layout changed");

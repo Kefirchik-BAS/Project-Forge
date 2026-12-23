@@ -33,6 +33,14 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(forge_bgfx)
 
+# bgfx/bx/bimg are static libraries linked into forge_abi_shared.
+# Build them as PIC on ELF platforms so the shared ABI can safely include them.
+foreach(forge_bgfx_target IN ITEMS bx bimg bgfx)
+    if(TARGET ${forge_bgfx_target})
+        set_target_properties(${forge_bgfx_target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endif()
+endforeach()
+
 # The parent project treats its own warnings as errors. Do not impose that policy
 # on independently maintained upstream sources: compilers can emit new warnings
 # for unchanged third-party code as toolchains evolve.

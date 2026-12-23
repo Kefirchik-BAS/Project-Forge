@@ -307,15 +307,15 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetRendererBackend(
     uint32_t capacity_bytes,
     uint32_t* out_required_bytes);
 
-/// @brief Begins an explicit render frame on the Engine thread.
+/// @brief Begins an explicit render frame on the graphics API owner thread.
 FORGE_API ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
 
-/// @brief Renders the selected world on the Render thread.
+/// @brief Submits the selected world's diagnostic frame on the graphics API owner thread.
 FORGE_API ForgeResult FORGE_CALL Forge_RenderFrame(
     ForgeEngineHandle engine,
     ForgeWorldHandle world);
 
-/// @brief Ends the active render frame on the Engine thread.
+/// @brief Ends the active render frame on the graphics API owner thread.
 FORGE_API ForgeResult FORGE_CALL Forge_EndFrame(ForgeEngineHandle engine);
 
 /// @brief Returns the current state and progress of an asynchronous operation.
