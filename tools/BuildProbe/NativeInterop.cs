@@ -69,6 +69,29 @@ internal static class NativeInteropSmoke
                     $"Forge_Initialize failed ({initializeResult}): {ReadLastError()}");
             }
 
+            // Default editor builds intentionally omit bgfx; verify every renderer export
+            // exists and returns the stable unsupported result rather than an entry-point error.
+            var rendererSurface = new ForgeRenderSurface
+            {
+                StructSize = (uint)Marshal.SizeOf<ForgeRenderSurface>(),
+                Flags = 1,
+                NativeDisplayHandle = IntPtr.Zero,
+                NativeWindowHandle = new IntPtr(1),
+                Width = 320,
+                Height = 200,
+                ClearColorRgba = 0x151E28FF
+            };
+            if (Marshal.SizeOf<ForgeRenderSurface>() != 40)
+            {
+                throw new InvalidOperationException("ForgeRenderSurface managed layout is not 40 bytes.");
+            }
+            CheckUnsupported(ForgeNative.CreateRenderer(engine, ref rendererSurface), "Forge_CreateRenderer");
+            CheckUnsupported(ForgeNative.ResizeRenderer(engine, 320, 200), "Forge_ResizeRenderer");
+            CheckUnsupported(ForgeNative.GetRendererBackend(engine, IntPtr.Zero, 0, out _), "Forge_GetRendererBackend");
+            CheckUnsupported(ForgeNative.BeginFrame(engine), "Forge_BeginFrame");
+            CheckUnsupported(ForgeNative.EndFrame(engine), "Forge_EndFrame");
+            CheckUnsupported(ForgeNative.DestroyRenderer(engine), "Forge_DestroyRenderer");
+
             var stateResult = ForgeNative.GetEngineState(engine, out var state);
             if (stateResult != 0 || state != 2)
             {
@@ -89,6 +112,7 @@ internal static class NativeInteropSmoke
             {
                 throw new InvalidOperationException("Forge_CreateWorld returned a null World handle.");
             }
+            CheckUnsupported(ForgeNative.RenderFrame(engine, world), "Forge_RenderFrame");
 
             var expectedEntityId = Guid.NewGuid();
             var entityUuidBytes = Convert.FromHexString(expectedEntityId.ToString("N"));
@@ -246,6 +270,17 @@ internal static class NativeInteropSmoke
     }
 
     /// <summary>
+    /// Confirms that a default build without the optional graphics backend reports FORGE_UNSUPPORTED.
+    /// </summary>
+    private static void CheckUnsupported(uint result, string operation)
+    {
+        if (result != 16)
+        {
+            throw new InvalidOperationException($"{operation} should return FORGE_UNSUPPORTED (16), got {result}: {ReadLastError()}");
+        }
+    }
+
+    /// <summary>
     /// Throws a diagnostic exception when a native ABI operation does not return FORGE_OK.
     /// </summary>
     private static void CheckResult(uint result, string operation)
@@ -330,6 +365,21 @@ internal struct ForgeHostConfig
 }
 
 /// <summary>
+/// Mirrors the native renderer surface structure without exposing backend-specific types.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeRenderSurface
+{
+    internal uint StructSize;
+    internal uint Flags;
+    internal IntPtr NativeDisplayHandle;
+    internal IntPtr NativeWindowHandle;
+    internal uint Width;
+    internal uint Height;
+    internal uint ClearColorRgba;
+}
+
+/// <summary>
 /// Mirrors the fixed-width native World creation configuration.
 /// </summary>
 /// <summary>
@@ -401,6 +451,41 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi", EntryPoint = "Forge_GetLastError")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint GetLastError(IntPtr buffer, ulong capacity, out ulong requiredBytes);
+
+    /// <summary>Creates a renderer for a caller-owned native window surface.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_CreateRenderer")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint CreateRenderer(ulong engine, ref ForgeRenderSurface surface);
+
+    /// <summary>Releases the renderer while retaining the Engine session.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_DestroyRenderer")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint DestroyRenderer(ulong engine);
+
+    /// <summary>Resizes the native renderer surface.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_ResizeRenderer")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint ResizeRenderer(ulong engine, uint width, uint height);
+
+    /// <summary>Queries the selected native renderer backend name.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetRendererBackend")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetRendererBackend(ulong engine, IntPtr buffer, uint capacityBytes, out uint requiredBytes);
+
+    /// <summary>Begins a native render frame.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_BeginFrame")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint BeginFrame(ulong engine);
+
+    /// <summary>Submits the selected World's native diagnostic frame.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_RenderFrame")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint RenderFrame(ulong engine, ulong world);
+
+    /// <summary>Ends and presents the active native render frame.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_EndFrame")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint EndFrame(ulong engine);
 
     /// <summary>Creates a fixed-step ECS World.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_CreateWorld")]
