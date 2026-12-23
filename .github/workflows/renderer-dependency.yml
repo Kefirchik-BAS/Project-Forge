@@ -26,7 +26,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Configure pinned renderer source
-        run: cmake -S . -B out/renderer -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_ENABLE_BGFX_RENDERER=ON -DFORGE_ENABLE_BGFX_SHADER_COMPILER=ON
+        run: cmake -S . -B out/renderer -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_ENABLE_BGFX_RENDERER=ON -DFORGE_ENABLE_BGFX_SHADER_COMPILER=ON -DFORGE_ENABLE_BGFX_SHADER_COMPILER=ON
       - name: Build and run native renderer smoke test
         run: |
           cmake --build out/renderer --config Release --target forge_renderer_smoke --parallel 2
