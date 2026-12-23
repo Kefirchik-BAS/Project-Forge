@@ -1,6 +1,6 @@
 # Project Forge — Project Status
 
-**Версия статуса:** 1.2  
+**Версия статуса:** 1.3  
 **Последнее обновление:** 23 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M4 — Desktop Editor and Native ECS Runtime Preview  
@@ -13,13 +13,13 @@
 |---|---|---|
 | Native Core / Platform / EngineHost | Реализованная основа | Core runtime, транзакции и recovery, Windows/Linux sandbox filesystem, durable journal, EngineHost и static ModuleManager |
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
-| Native ABI | Реализованный рабочий поднабор | Shared DLL/.so, Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write и managed interop |
+| Native ABI | Рабочий поднабор 1.1 | Shared DLL/.so, Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop и optional renderer lifecycle/frame diagnostic exports |
 | Desktop Editor | Первый рабочий вертикальный срез | Avalonia app, welcome screen, project create/open/save, recent projects, scene hierarchy, selection, rename/delete, inspector и 2D viewport |
 | Asset workflow | Базовая интеграция | PNG/JPEG import в Assets/Sprites, path validation, sprite component и отображение импортированных изображений |
 | Runtime preview | Рабочий прототип | Run/Pause/Resume/Stop, native ECS World и отдельное окно, отображающее native Transform2D/Sprite2D snapshots |
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
 | Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
-| Renderer backend | Реализован и собран базовый backend foundation | Backend-neutral Renderer facade и bgfx device/swap-chain/frame foundation собираются на Windows 2022 и Ubuntu 24.04; EngineHost/Editor integration, GPU resource lifecycle и sprite pipeline ещё не подключены |
+| Renderer backend | Базовый backend и ABI diagnostic slice реализованы | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation и ABI 1.1 create/resize/backend/frame calls; native viewport embedding, EngineHost render scheduling, GPU resources и sprite pipeline ещё не подключены |
 | Physics / Audio / Input / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 
@@ -52,7 +52,7 @@
 
 В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Следующий продуктовый приоритет:** подключить native renderer к C ABI и Runtime Preview. Реализованы backend-neutral Renderer facade и bgfx foundation: создание устройства/swap chain, resize, frame begin/end; сборка `forge_renderer` прошла на Windows 2022 и Ubuntu 24.04. Следующий вертикальный срез — renderer lifecycle через C ABI, нативная diagnostic frame и окно/поверхность в Runtime Preview. 2D texture/sprite pipeline, shader toolchain и GPU resource handles ещё не реализованы. Обычные сборки по-прежнему не загружают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper. Текущий Runtime Preview по-прежнему рисуется Avalonia.
+**Следующий продуктовый приоритет:** подключить ABI 1.1 renderer surface к настоящей нативной viewport-поверхности Runtime Preview. Реализованы C ABI create/resize/backend query и frame begin/render/end; RenderFrame выводит диагностический текст (backend и число ECS entities), но пока не рисует игровые спрайты. Следующий вертикальный срез — Windows NativeControlHost/child HWND, вызов ABI из Editor и resize/present на живом окне. Затем — texture resource handles, shader pipeline и SpriteBatch. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper. Текущий Runtime Preview по-прежнему рисуется Avalonia.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.

@@ -167,3 +167,14 @@ Security:
 ## 16. Error and recovery model
 
 Stable renderer diagnostic categories include backend unavailable, device creation failed, surface lost, device lost, unsupported capability, shader artifact invalid, resource upload failed, GPU budget exceeded and frame submission failed. Recoverable surface/device loss triggers bounded recreation and resource rehydration from validated CPU-side descriptors; non-recoverable device failure transitions the renderer to Failed and reports affected resources. A failed resource creation never publishes a partially initialized handle. The last valid frame may be retained only as a presentation fallback, not as evidence that rendering remains operational.
+
+## 17. Implementation snapshot — 2026-12-23
+
+The first native backend foundation is present in `engine/native/renderer`:
+- Backend-neutral `Renderer` interface with a private bgfx implementation.
+- Native surface validation, Windows Direct3D 11 selection and an initial Linux X11 surface adapter.
+- Device/swap-chain initialization, resize, frame begin/end and owner-thread validation.
+- ABI 1.1 exposes renderer create/resize/backend query and explicit frame lifecycle calls.
+- Current `Forge_RenderFrame` emits only a native bgfx debug-text diagnostic overlay with backend name and ECS entity count.
+
+Not implemented yet: native Editor viewport embedding, Engine Host render scheduling, GPU texture/buffer handles, shader compilation/cache, camera transforms, SpriteBatch, texture-backed sprites, render graph, device-loss recovery and GPU timing. A successful source build is not runtime device or pixel-output verification.
