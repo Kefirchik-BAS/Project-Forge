@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <iostream>
 
-/// @brief Verifies public ABI 1.1 struct sizes, alignments and field offsets on x64.
+/// @brief Verifies public ABI 1.2 struct sizes, alignments and field offsets on x64.
 /// @return Zero when the C++ compiler observes the catalogued ABI layout.
 int main()
 {
@@ -26,6 +26,14 @@ int main()
     static_assert(offsetof(ForgeHostConfig, project_root_length) == 16);
     static_assert(offsetof(ForgeHostConfig, diagnostics_path_utf8) == 24);
     static_assert(offsetof(ForgeHostConfig, diagnostics_path_length) == 32);
+    static_assert(sizeof(ForgeTextureHandle) == 8 && alignof(ForgeTextureHandle) == 8);
+    static_assert(sizeof(ForgeTexture2DDesc) == 20 && alignof(ForgeTexture2DDesc) == 4);
+    static_assert(offsetof(ForgeTexture2DDesc, struct_size) == 0);
+    static_assert(offsetof(ForgeTexture2DDesc, width) == 4);
+    static_assert(offsetof(ForgeTexture2DDesc, height) == 8);
+    static_assert(offsetof(ForgeTexture2DDesc, format) == 12);
+    static_assert(offsetof(ForgeTexture2DDesc, flags) == 16);
+    static_assert(FORGE_TEXTURE_FORMAT_RGBA8 == 1);
     static_assert(sizeof(ForgeRenderSurface) == 40 && alignof(ForgeRenderSurface) == 8);
     static_assert(offsetof(ForgeRenderSurface, struct_size) == 0);
     static_assert(offsetof(ForgeRenderSurface, flags) == 4);

@@ -4,7 +4,7 @@
 
 ## [Unreleased] — 2026-12-23
 
-- Added opaque ForgeTextureHandle resources and ABI calls to upload tightly packed RGBA8 pixel buffers and release textures. Uploads are bounded to 256 MiB, validated for dimensions/byte count, restricted to the renderer owner thread and outside active frames; renderer teardown releases outstanding textures. Native renderer smoke now uploads a 2×2 RGBA8 texture and explicitly destroys it. Sprite shaders, batching and pixel output are still pending.
+- Added ABI 1.2 opaque ForgeTextureHandle resources and calls to upload tightly packed RGBA8 pixel buffers and release textures. Uploads are bounded to 256 MiB, validated for dimensions/byte count, restricted to the renderer owner thread and outside active frames; renderer teardown releases outstanding textures. Native renderer smoke now uploads a 2×2 RGBA8 texture and explicitly destroys it. Sprite shaders, batching and pixel output are still pending.
 
 ### Renderer foundation
 - Added ABI 1.1 renderer surface create/destroy/resize/backend query and explicit frame lifecycle exports. The renderer can be released independently while keeping its Engine session alive. `Forge_RenderFrame` currently submits a native debug overlay with backend and ECS entity count; sprite rendering remains pending.

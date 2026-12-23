@@ -209,8 +209,17 @@ int main() {
         }
 
         const auto render_one_frame = [&]() {
-            return expect_ok(Forge_BeginFrame(engine), "Forge_BeginFrame") &&
-                expect_ok(Forge_RenderFrame(engine, world), "Forge_RenderFrame") &&
+            if (!expect_ok(Forge_BeginFrame(engine), "Forge_BeginFrame")) {
+                return false;
+            }
+            ForgeTextureHandle forbidden_texture = 0;
+            if (Forge_CreateTexture2D(
+                    engine, &texture_desc, rgba_pixels, sizeof(rgba_pixels), &forbidden_texture) !=
+                    FORGE_INVALID_STATE || forbidden_texture != 0) {
+                std::cerr << "Texture upload during an active frame was not rejected.\\n";
+                return false;
+            }
+            return expect_ok(Forge_RenderFrame(engine, world), "Forge_RenderFrame") &&
                 expect_ok(Forge_EndFrame(engine), "Forge_EndFrame");
         };
         if (!render_one_frame()) {
@@ -226,6 +235,10 @@ int main() {
 
         if (!expect_ok(Forge_DestroyTexture2D(engine, texture), "Forge_DestroyTexture2D")) {
             throw std::runtime_error("GPU texture release failed.");
+        }
+        const ForgeResult stale_texture_result = Forge_DestroyTexture2D(engine, texture);
+        if (stale_texture_result != FORGE_NOT_FOUND) {
+            throw std::runtime_error("Released texture handle was not rejected as stale.");
         }
         texture = 0;
 

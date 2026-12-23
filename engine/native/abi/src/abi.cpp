@@ -200,7 +200,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        1,
+        2,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1089,6 +1089,10 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateTexture2D(
             set_thread_error("Forge_CreateTexture2D: renderer is not available.");
             return FORGE_INVALID_STATE;
         }
+        if (!session->renderer->is_owner_thread()) {
+            set_thread_error("Forge_CreateTexture2D: call must run on the graphics API owner thread.");
+            return FORGE_INVALID_STATE;
+        }
         if (session->render_frame_active) {
             set_thread_error("Forge_CreateTexture2D: finish the active frame before uploading a texture.");
             return FORGE_INVALID_STATE;
@@ -1134,6 +1138,10 @@ extern "C" ForgeResult FORGE_CALL Forge_DestroyTexture2D(
         std::lock_guard renderer_lock(session->renderer_mutex);
         if (session->state.load() != FORGE_ENGINE_STATE_READY || !session->renderer) {
             set_thread_error("Forge_DestroyTexture2D: renderer is not available.");
+            return FORGE_INVALID_STATE;
+        }
+        if (!session->renderer->is_owner_thread()) {
+            set_thread_error("Forge_DestroyTexture2D: call must run on the graphics API owner thread.");
             return FORGE_INVALID_STATE;
         }
         if (session->render_frame_active) {

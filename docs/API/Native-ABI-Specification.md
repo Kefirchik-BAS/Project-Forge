@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.1.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.2.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -116,6 +116,12 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - Forge_DestroyWorld(engine, world)
 - Forge_UpdateWorld(engine, world, double frame_delta_seconds, ForgeUpdateResult* out_result) — accumulates elapsed time, performs bounded fixed simulation steps and reports executed steps/backlog clamping/interpolation alpha.
 - Forge_StepWorld(engine, world) — advances exactly one fixed simulation step for controlled stepping and deterministic tests.
+
+### Graphics resources
+- Forge_CreateTexture2D(engine, descriptor, RGBA8 pixels, byte_count, out_texture)
+- Forge_DestroyTexture2D(engine, texture)
+
+Texture handles are opaque, Engine-scoped uint64 identifiers. The first supported format is tightly packed RGBA8; uploads are capped at 256 MiB and 16384 pixels per dimension, require the graphics API owner thread and must occur between frames. The caller retains ownership of the input pixel buffer; the renderer copies it before returning. Releasing an unknown or stale handle returns NOT_FOUND. Engine renderer teardown releases any remaining texture resources.
 
 ### Scene
 - Forge_LoadScene(engine, world, const ForgeUuid* scene_asset_id, flags, ForgeOperationId* out_operation_id) — asynchronous; returns an operation ID.

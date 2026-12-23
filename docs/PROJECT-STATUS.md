@@ -1,6 +1,6 @@
 # Project Forge — Project Status
 
-**Версия статуса:** 1.7  
+**Версия статуса:** 1.8  
 **Последнее обновление:** 23 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M4 — Desktop Editor and Native ECS Runtime Preview  
@@ -13,7 +13,7 @@
 |---|---|---|
 | Native Core / Platform / EngineHost | Реализованная основа | Core runtime, транзакции и recovery, Windows/Linux sandbox filesystem, durable journal, EngineHost и static ModuleManager |
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
-| Native ABI | Рабочий поднабор 1.1 | Shared DLL/.so, Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop и optional renderer lifecycle/frame diagnostic exports |
+| Native ABI | Рабочий поднабор 1.2 | Shared DLL/.so, Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop и optional renderer lifecycle/frame diagnostic exports and RGBA8 texture upload/release |
 | Desktop Editor | Первый рабочий вертикальный срез | Avalonia app, welcome screen, project create/open/save, recent projects, scene hierarchy, selection, rename/delete, inspector и 2D viewport |
 | Asset workflow | Базовая интеграция | PNG/JPEG import в Assets/Sprites, path validation, sprite component и отображение импортированных изображений |
 | Runtime preview | Рабочий прототип | Run/Pause/Resume/Stop, native ECS World и отдельное окно, отображающее native Transform2D/Sprite2D snapshots |
@@ -52,7 +52,7 @@
 
 В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Следующий продуктовый приоритет: перейти от диагностического кадра к настоящему 2D sprite pipeline. Сначала спроектировать GPU resource handles и безопасный lifecycle текстур/буферов, затем подключить shader compiler и SpriteBatch (камера, alpha blending, z-order), сохранив CPU-side ECS и backend-neutral API. Перед интеграцией Editor отдельно проверить native child-HWND viewport на реальной Windows-сессии. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
+**Следующий продуктовый приоритет: перейти от диагностического кадра к настоящему 2D sprite pipeline. Следующий шаг — подключить воспроизводимую shader compilation pipeline и SpriteBatch (камера, alpha blending, z-order), сохранив CPU-side ECS и backend-neutral API. Перед интеграцией Editor отдельно проверить native child-HWND viewport на реальной Windows-сессии. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
