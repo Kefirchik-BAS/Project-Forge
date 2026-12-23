@@ -15,6 +15,7 @@
 | Native ABI | Рабочий поднабор 1.3 | Shared DLL/.so; Forge_DrawSprites added to the implemented subset, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
 | Правка сцены | Реализовано | 100 шагов отмены и повтора, дублирование выделенного объекта, восстановление выделения. История не сохраняется между сеансами. |
 | Порядок объектов | Реализовано | Передний план вверху списка, изменение порядка с отменой и сохранением, запуск только активных объектов в F5. |
+| Диагностика GPU | Отдельная сборка | Кнопка стартового экрана запускает проверочную сцену с тремя логотипами через Direct3D 11. |
 | Desktop Editor | Первый рабочий вертикальный срез | Avalonia app, welcome screen, project create/open/save, recent projects, scene hierarchy, selection, rename/delete, inspector и 2D viewport |
 | Asset workflow | Базовая интеграция | PNG/JPEG import в Assets/Sprites, path validation, sprite component и отображение импортированных изображений |
 | Управление игрой | Реализовано | Кнопки в окне игры, F7, F6, Shift+F5, освобождение сессии при закрытии окна. |

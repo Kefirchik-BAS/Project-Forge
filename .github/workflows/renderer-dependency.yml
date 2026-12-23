@@ -48,7 +48,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Force out/build/windows-msvc/bin | Out-Null
           Copy-Item out/renderer/renderer-smoke/forge_abi.dll out/build/windows-msvc/bin/forge_abi.dll
-          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
+          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -p:ForgeGpuDiagnostics=true -o out/test-window
           $env:FORGE_TEST_NATIVE_PREVIEW = '1'
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/gpu.err"
           if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Окно не отвечает' }
@@ -56,7 +56,7 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Ошибка нативного предпросмотра $($p.ExitCode)" }
       - name: Сборка диагностической версии редактора Windows
         shell: pwsh
-        run: ./scripts/package-editor.ps1
+        run: ./scripts/package-editor.ps1 -GpuDiagnostics
       - name: Публикация отдельного пакета диагностики GPU
         uses: actions/upload-artifact@v4
         with:

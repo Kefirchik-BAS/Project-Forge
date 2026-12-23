@@ -148,6 +148,23 @@ public partial class MainWindow
             await Task.Delay(350);
             if (_runtimePreview is null || _runtimeFrameCount == 0) throw new Exception("F5 restart");
             StopRuntime();
+            if (Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") == "1")
+            {
+                // The PNG assignment above changed the scene. Complete the save before returning home.
+                if (!await SaveCurrentAsync()) throw new Exception("Test scene save failed");
+                OnCloseProjectClick(this, new RoutedEventArgs());
+                if (!GpuCheckButton.IsVisible || _currentProject is not null) throw new Exception("GPU launcher unavailable");
+                StartGpuCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(1300);
+                var check = _runtimePreview ?? throw new Exception("GPU check failed: " + GpuCheckMessage.Text);
+                if (!check.IsNativeRendererVisible || !check.UploadedImage || check.SubmittedSprites != 3)
+                    throw new Exception("GPU sample scene failed");
+                var checkPath = _gpuCheckFolder!.FullName;
+                check.Close();
+                await Task.Delay(200);
+                if (Directory.Exists(checkPath) || _runtimeService is not null || _currentProject is not null)
+                    throw new Exception("GPU sample cleanup failed");
+            }
             result = 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); }

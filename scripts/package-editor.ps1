@@ -1,10 +1,11 @@
 # Собирает автономный пакет Windows и проверяет запуск через корневой EXE.
+param([switch]$GpuDiagnostics)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Join-Path $PWD 'out/editor/windows-x64'
 $app = Join-Path $root 'Editor'
 $launcher = Join-Path $root 'Project Forge.exe'
-dotnet publish editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Release -r win-x64 --self-contained true -o $app
+dotnet publish editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Release -r win-x64 --self-contained true -o $app "-p:ForgeGpuDiagnostics=$($GpuDiagnostics.IsPresent)"
 cmake -S editor/Launcher -B out/launcher -A x64
 cmake --build out/launcher --config Release
 Copy-Item 'out/launcher/Release/Project Forge.exe' $launcher

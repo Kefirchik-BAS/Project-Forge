@@ -93,6 +93,8 @@ internal static class EditorLocalization
             ["LayerDown"] = ("↓ Ниже", "↓ Backward"),
             ["BringFront"] = ("На передний план", "Bring to front"),
             ["SendBack"] = ("На задний план", "Send to back"),
+            ["CheckGpu"] = ("Проверить GPU", "Test GPU"),
+            ["CheckGpuHint"] = ("Должны появиться три логотипа. Центральный крупнее, боковые наклонены.", "Expect three logos with a larger center and tilted sides."),
             ["MenuEdit"] = ("Правка", "Edit"),
             ["MenuUndo"] = ("Отменить    Ctrl+Z", "Undo    Ctrl+Z"),
             ["MenuRedo"] = ("Повторить    Ctrl+Y", "Redo    Ctrl+Y"),
