@@ -112,6 +112,11 @@
                 <TextBox x:Name="ProjectNameInput" Text="Моя первая игра"/>
                 <Button Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="42" Click="OnNewProjectClick"/>
                 <Button Content="{DynamicResource ButtonOpenProject}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnOpenProjectClick"/>
+                <StackPanel x:Name="GpuCheckButton" IsVisible="False" Spacing="6">
+                  <Button x:Name="StartGpuCheck" Content="{DynamicResource CheckGpu}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnGpuCheckClick"/>
+                  <TextBlock Text="{DynamicResource CheckGpuHint}" TextWrapping="Wrap" Foreground="#AFC6DB" FontSize="12"/>
+                  <TextBlock x:Name="GpuCheckMessage" TextWrapping="Wrap" Foreground="#FFB296"/>
+                </StackPanel>
               </StackPanel></Border>
               <Border Background="#19232E" BorderBrush="#354657" BorderThickness="1" CornerRadius="8" Padding="16"><StackPanel Spacing="10">
                 <TextBlock Text="{DynamicResource HeadingRecent}" FontSize="15" FontWeight="SemiBold"/>

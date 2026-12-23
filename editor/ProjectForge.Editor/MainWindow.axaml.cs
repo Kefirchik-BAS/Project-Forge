@@ -58,6 +58,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Closing += OnEditorClosing;
+#if FORGE_GPU_DIAGNOSTICS
+        GpuCheckButton.IsVisible = OperatingSystem.IsWindows();
+#endif
 #if FORGE_EDITOR_TEST
         Opened += RunSceneSmoke;
 #endif
@@ -265,35 +268,7 @@ public partial class MainWindow : Window
         {
             var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath)
                 ?? throw new InvalidDataException("The project directory could not be resolved.");
-            _runtimeService = new EngineRuntimeService(
-                projectDirectory,
-                _currentScene.Entities);
-            _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService);
-            _runtimePreview.PauseRequested += OnPauseRuntimeClick;
-            _runtimePreview.StepRequested += OnStepRuntimeClick;
-            _runtimePreview.Closed += OnPreviewClosed;
-            _runtimePreview.Show(this);
-            _runtimePreview.Render(_runtimeService.CaptureSnapshot());
-
-            _runtimeClock.Restart();
-            _lastRuntimeTimestamp = 0;
-            _lastRuntimeStatusTimestamp = 0;
-            _runtimeFrameCount = 0;
-            _runtimeFixedStepCount = 0;
-            _runtimePaused = false;
-            _runtimeTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromMilliseconds(16)
-            };
-            _runtimeTimer.Tick += OnRuntimeTick;
-            _runtimeTimer.Start();
-
-            RunPreviewButton.IsEnabled = false;
-            PauseRuntimeButton.IsEnabled = true;
-            PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
-            StepRuntimeButton.IsEnabled = false;
-            StopRuntimeButton.IsEnabled = true;
-            SetStatus($"{EditorLocalization.Get("PreviewActiveCount")} {_runtimeService.ActiveObjectCount}");
+            StartPreview(projectDirectory, _currentScene.Entities, false);
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
         catch (Exception exception)
@@ -454,6 +429,7 @@ public partial class MainWindow : Window
         }
         _runtimeService?.Dispose();
         _runtimeService = null;
+        CleanupGpuCheck();
         _runtimeClock.Reset();
         _runtimePaused = false;
         PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");

@@ -1,0 +1,92 @@
+using Avalonia.Interactivity;
+using Avalonia.Platform;
+using Avalonia.Threading;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    private DirectoryInfo? _gpuCheckFolder;
+
+    /// <summary>Starts the regular runtime or a modal hardware check through the same rendering path.</summary>
+    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic)
+    {
+        _runtimeService = new EngineRuntimeService(
+            projectDirectory,
+            entities);
+        _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService);
+        _runtimePreview.PauseRequested += OnPauseRuntimeClick;
+        _runtimePreview.StepRequested += OnStepRuntimeClick;
+        _runtimePreview.Closed += OnPreviewClosed;
+        if (diagnostic)
+        {
+            _ = _runtimePreview.ShowDialog(this);
+            _runtimePreview.ToggleNativePreview();
+        }
+        else _runtimePreview.Show(this);
+        _runtimePreview.Render(_runtimeService.CaptureSnapshot());
+
+        _runtimeClock.Restart();
+        _lastRuntimeTimestamp = 0;
+        _lastRuntimeStatusTimestamp = 0;
+        _runtimeFrameCount = 0;
+        _runtimeFixedStepCount = 0;
+        _runtimePaused = false;
+        _runtimeTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(16)
+        };
+        _runtimeTimer.Tick += OnRuntimeTick;
+        _runtimeTimer.Start();
+
+        RunPreviewButton.IsEnabled = false;
+        PauseRuntimeButton.IsEnabled = true;
+        PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
+        StepRuntimeButton.IsEnabled = false;
+        StopRuntimeButton.IsEnabled = true;
+        SetStatus($"{EditorLocalization.Get("PreviewActiveCount")} {_runtimeService.ActiveObjectCount}");
+    }
+
+    /// <summary>Creates a temporary scene without altering the project list or any user scene.</summary>
+    private void OnGpuCheckClick(object? sender, RoutedEventArgs args)
+    {
+        if (_runtimeService is not null || _currentProject is not null || _switching) return;
+        try
+        {
+            GpuCheckMessage.Text = "";
+            _gpuCheckFolder = Directory.CreateTempSubdirectory("ForgeGpu-");
+            var directory = _gpuCheckFolder.FullName;
+            Directory.CreateDirectory(Path.Combine(directory, "Assets", "Sprites"));
+            const string asset = "Assets/Sprites/forge.png";
+            using (var input = AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")))
+            using (var output = File.Create(Path.Combine(directory, asset)))
+                input.CopyTo(output);
+
+            var objects = new ForgeSceneEntity[3];
+            for (int i = 0; i < objects.Length; i++)
+            {
+                var entity = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = $"Forge {i + 1}" };
+                var scale = i == 1 ? 2.0 : 1.25;
+                var transform = new ForgeTransform2D((i - 1) * 145, 0, (i - 1) * 25, scale, scale);
+                objects[i] = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(entity, transform), asset);
+            }
+            StartPreview(directory, objects, true);
+        }
+        catch (Exception error)
+        {
+            StopRuntime();
+            GpuCheckMessage.Text = error.Message;
+        }
+    }
+
+    /// <summary>Removes only the private temporary directory allocated for this check.</summary>
+    private void CleanupGpuCheck()
+    {
+        var folder = _gpuCheckFolder;
+        _gpuCheckFolder = null;
+        if (folder is null) return;
+        try { folder.Delete(true); }
+        catch (IOException error) { GpuCheckMessage.Text = error.Message; }
+        catch (UnauthorizedAccessException error) { GpuCheckMessage.Text = error.Message; }
+    }
+}
