@@ -64,6 +64,12 @@ internal sealed class EngineRuntimeService : IDisposable
                 };
 
                 var initializeResult = ForgeNative.Initialize(ref hostConfig, out _engine);
+                if (initializeResult == 7) // FORGE_PERMISSION_DENIED
+                {
+                    var detail = ReadLastError();
+                    throw new UnauthorizedAccessException(
+                        EditorLocalization.Format("PreviewAccessDenied", root, detail));
+                }
                 ThrowIfFailed(initializeResult, "Forge_Initialize");
             }
             finally
