@@ -602,11 +602,12 @@ def validate_build_manifest(
     expected_paths = {
         "out/artifacts/forge_native_build_smoke.exe",
         "out/artifacts/Forge.BuildProbe.dll",
+        "out/artifacts/forge_abi.dll",
     }
     artifact_records = manifest.get("artifacts", [])
     declared_paths = {record.get("path") for record in artifact_records}
     if declared_paths != expected_paths or len(artifact_records) != len(expected_paths):
-        raise ValidationFailure("Build manifest must contain exactly the two expected smoke artifacts.")
+        raise ValidationFailure("Build manifest must contain exactly the three expected build artifacts.")
 
     repository_root = root.resolve()
     for artifact in artifact_records:

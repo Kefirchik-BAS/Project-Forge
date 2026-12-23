@@ -9,6 +9,7 @@
 | Schema fixtures | Validate serialized document structure and expected acceptance/rejection | 163 fixtures in `Contract/SchemaFixtures/fixtures.json` |
 | Semantic validator unit tests | Exercise deterministic semantic invariants independently of schema validation | Python tests in `Contract/SchemaValidation` |
 | Native build smoke | Prove the selected C++ toolchain configures, compiles and executes a CTest target | `BuildSmoke/native` |
+| Native module unit tests | Verify production Core/Platform behavior through CTest without an external framework | `Unit/Core`, `Unit/Platform` |
 | Managed build smoke | Prove the selected .NET SDK compiles and executes managed code | `tools/BuildProbe` |
 | Contract tests | Verify Native ABI, IPC and SDK contracts across module boundaries | Planned with the first runtime modules |
 | Integration tests | Verify multiple real modules/processes working together | Planned with M2+ |
@@ -28,7 +29,7 @@ A smoke test is not a unit test for engine behavior. A passing schema fixture do
 - `Performance/`: repeatable benchmarks with named hardware/configuration profiles.
 - `Security/`: permission, path, process-isolation, malformed-input and recovery tests.
 
-Native C++ tests are registered with CTest and use stable names such as `native.<module>.<behavior>`. Managed tests are registered with the .NET test runner and use stable names such as `managed.<module>.<behavior>`. Cross-process contract tests name both endpoints.
+Native C++ tests are registered with CTest and use stable names such as `native.<module>.<behavior>`; the initial Core/Platform suites are `core.unit` and `platform.unit`. Managed tests are registered with the .NET test runner and use stable names such as `managed.<module>.<behavior>`. Cross-process contract tests name both endpoints.
 
 ## 3. Test authoring rules
 
@@ -70,3 +71,8 @@ A change is eligible for merge only when:
 - known limitations and any justified test exclusions are recorded.
 
 Milestone acceptance additionally requires manual QA for user-visible workflows and a truthful list of unimplemented features and known defects.
+
+
+## 7. Current implementation evidence
+
+The first M2 native Core/Platform unit suites are present in `Unit/Core` and `Unit/Platform`. Windows CI run #314 passed all three CTest targets (native build smoke, Core unit suite and Platform clock unit test). The Core suite covers Result/Error, UUID, lifecycle rollback, bounded logging, EventBus reentrancy/concurrent FIFO drains, HeapAllocator alignment/tag accounting, and JobSystem priority/dependencies/cancellation/shutdown/history. M1 validation also passed 12 schemas, 102 offline references, 163 fixtures and 11 validator unit tests. This is an initial vertical slice, not full coverage of the Core or Platform specifications.

@@ -57,7 +57,7 @@
     "artifacts": {
       "type": "array",
       "minItems": 2,
-      "maxItems": 2,
+      "maxItems": 3,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -70,7 +70,8 @@
           "path": {
             "enum": [
               "out/artifacts/forge_native_build_smoke.exe",
-              "out/artifacts/Forge.BuildProbe.dll"
+              "out/artifacts/Forge.BuildProbe.dll",
+              "out/artifacts/forge_abi.dll"
             ]
           },
           "size_bytes": {
@@ -111,6 +112,24 @@
             "properties": {
               "path": {
                 "const": "out/artifacts/Forge.BuildProbe.dll"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        }
+      }
+    }    ,
+    {
+      "properties": {
+        "artifacts": {
+          "contains": {
+            "properties": {
+              "path": {
+                "const": "out/artifacts/forge_abi.dll"
               }
             },
             "required": [

@@ -14,7 +14,8 @@
       "external_contracts": [],
       "specification": "docs/Modules/Platform-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "Architecture metadata only; does not assert that the module is complete.",
+        "Implementation status: IMonotonicClock, normalized ProjectPath, PlatformResult/PlatformError and the root-scoped IFileSystem contract are implemented. Window, process and broader OS capability contracts remain future work."
       ],
       "process_role": null
     },
@@ -35,7 +36,8 @@
       "external_contracts": [],
       "specification": "docs/Modules/Native-Core-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "Architecture metadata only; does not assert that the module is complete.",
+        "Implementation status: CI-verified M2 foundation includes typed Error/Result, UUIDv7, bounded Logger, LifecycleManager, EventBus, JobSystem, allocator suite, FixedStepScheduler, transaction manager, FJNL codec, recovery planner, RecoveryCommandRegistry and RecoveryExecutor. Application-specific command factories and backup resolution remain pending."
       ],
       "process_role": null
     },
@@ -63,7 +65,8 @@
       ],
       "specification": "docs/Modules/Platform-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "Architecture metadata only; does not assert that the module is complete.",
+        "Implementation status: SystemMonotonicClock, Windows and Linux root-scoped SandboxedFileSystem adapters, and FileTransactionJournal are implemented and CI-verified. macOS/BSD adapters, async filesystem facade, file watcher, window/surface and process services remain future work."
       ],
       "process_role": null
     },
@@ -753,7 +756,9 @@
       ],
       "specification": "docs/Modules/Engine-Host-Specification.md",
       "notes": [
-        "Process composition root; owns process/session lifecycle, not domain module state."
+        "Process composition root; owns process/session lifecycle, not domain module state.",
+        "Implemented native bootstrap opens the durable project journal and completes Core recovery before exposing TransactionManager. EngineHost starts supplied modules only after recovery succeeds and shuts them down in reverse dependency order.",
+        "Static ModuleManager validates in-process semantic-version dependencies, starts modules in deterministic topological order, rolls back failed startup and reports lifecycle state. Dynamic registry loading, IPC endpoints, child-process supervision and full process lifecycle remain pending."
       ],
       "process_role": "engine_host"
     }

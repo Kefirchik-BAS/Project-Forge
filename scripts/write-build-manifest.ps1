@@ -33,6 +33,10 @@ try {
         @{
             Source = (Join-Path $repositoryRoot "tools/BuildProbe/bin/$Configuration/net10.0/Forge.BuildProbe.dll")
             Name = "Forge.BuildProbe.dll"
+        },
+        @{
+            Source = (Join-Path $repositoryRoot "out/build/windows-msvc/bin/forge_abi.dll")
+            Name = "forge_abi.dll"
         }
     )
 

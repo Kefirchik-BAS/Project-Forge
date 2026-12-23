@@ -79,6 +79,7 @@ typedef uint64_t ForgeBufferToken;
 #define FORGE_RESOURCE_EXHAUSTED    ((ForgeResult)13)
 #define FORGE_CONFLICT              ((ForgeResult)14)
 #define FORGE_INTERNAL_ERROR        ((ForgeResult)15)
+#define FORGE_UNSUPPORTED           ((ForgeResult)16)
 ```
 
 Numeric values are permanent and never reused. Additional codes are appended; meanings are never changed. Human-readable messages are diagnostic text, not machine contracts.
@@ -273,7 +274,7 @@ FORGE_API ForgeResult FORGE_CALL Forge_ReleaseBuffer(
 
 | Function group | Contract |
 |---|---|
-| Version/diagnostics | `Forge_GetApiVersion` is process-independent. Last error and diagnostic ID are thread-local to the calling thread. `Forge_GetLastError` reports required bytes including the trailing NUL; null buffer is allowed only with zero capacity for a size query. |
+| Version/diagnostics | `Forge_GetApiVersion` is process-independent and does not require Engine initialization. The caller sets `out_version->struct_size`; undersized output returns BUFFER_TOO_SMALL without modifying the structure, and a larger caller structure receives only the known prefix. ABI version is 1.0; initial engine version is 0.1.0. Last error text and diagnostic UUID are thread-local and persist until the next ABI failure on that thread; successful calls do not clear them. `Forge_GetLastError` reports required bytes including the trailing NUL; a null buffer with zero capacity is a size query and returns BUFFER_TOO_SMALL without replacing the stored error. `Forge_GetDiagnosticId` returns NOT_FOUND when the calling thread has no prior ABI error; diagnostic IDs use RFC 9562 UUIDv7 layout and are correlation identifiers, not security tokens. |
 | Engine lifecycle | `Forge_Initialize` creates one active Engine session per process. `Forge_Shutdown` is idempotent for that session. After shutdown, only API version, last error, diagnostic ID queries and repeated `Forge_Shutdown` are permitted; all other engine-bound calls return INVALID_STATE. |
 | World lifecycle | World configuration is validated before publication. Update rejects negative/non-finite delta; fixed-step work is bounded by max_substeps and reports whether backlog was clamped. Step advances exactly one fixed tick. |
 | Scene | Load/save are asynchronous and return an operation ID. The caller polls with `Forge_GetOperationInfo`; cancellation is cooperative. Scene save destination is a normalized project-relative virtual path. |
@@ -336,3 +337,11 @@ This catalog is a proposed Draft 0.1.0 contract, not a released ABI. Before appr
 - define the exact maximum string/payload sizes and operation retention policy;
 - confirm whether all functions need to be exported in the first vertical slice or may be split into feature-negotiated groups;
 - generate and compile a C header only after TDD approval and separate implementation authorization.
+
+## 11. Current implementation boundary
+
+The source-controlled C header is implemented at engine/native/abi/include/forge/abi/forge_abi.h and is compiled by both C11 and C++20 layout tests. The standalone forge_abi static bridge currently defines Forge_GetApiVersion, Forge_GetLastError, Forge_GetDiagnosticId, Forge_Initialize, Forge_Shutdown and Forge_GetEngineState. Engine initialization is backed by Platform.Host and EngineHost startup recovery.
+
+All other functions in this catalog remain proposed declarations without exported definitions. In particular, world/entity/component access, scene operations, frame rendering, async operation tracking and Forge-owned output buffers are not yet implemented. The catalog remains a draft contract, not a released stable SDK. The shared forge_abi library and a .NET 10 source-generated P/Invoke lifecycle smoke probe are implemented and CI-verified; the complete managed game/runtime wrapper remains pending.
+
+Windows 2022 and Ubuntu 24.04 CI run #703 passed the native C/C++ ABI layout tests and all 16 native CTest targets on both platforms.

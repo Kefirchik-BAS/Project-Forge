@@ -93,8 +93,18 @@ function Invoke-ForgeBuild {
         Invoke-CheckedCommand -Executable "cmake" -Arguments @("--preset", "windows-msvc")
         Invoke-CheckedCommand -Executable "cmake" -Arguments @("--build", "--preset", "windows-msvc", "--config", $Configuration)
         Invoke-CheckedCommand -Executable "ctest" -Arguments @("--test-dir", "out/build/windows-msvc", "-C", $Configuration, "--output-on-failure")
+
+        $abiLibraryPathFile = Join-Path $repositoryRoot "out/build/windows-msvc/forge_abi_shared_path.txt"
+        if (-not (Test-Path -LiteralPath $abiLibraryPathFile -PathType Leaf)) {
+            throw "The native ABI shared-library path manifest was not generated."
+        }
+        $env:FORGE_ABI_LIBRARY_PATH = (Get-Content -LiteralPath $abiLibraryPathFile -Raw).Trim()
+        if (-not (Test-Path -LiteralPath $env:FORGE_ABI_LIBRARY_PATH -PathType Leaf)) {
+            throw "The native ABI shared library does not exist at the generated path."
+        }
+
         Invoke-CheckedCommand -Executable "dotnet" -Arguments @("build", "tools/BuildProbe/Forge.BuildProbe.csproj", "--configuration", $Configuration)
-        Invoke-CheckedCommand -Executable "dotnet" -Arguments @("run", "--project", "tools/BuildProbe/Forge.BuildProbe.csproj", "--configuration", $Configuration, "--no-build", "--", "--self-test")
+        Invoke-CheckedCommand -Executable "dotnet" -Arguments @("run", "--project", "tools/BuildProbe/Forge.BuildProbe.csproj", "--configuration", $Configuration, "--no-build", "--", "--interop-self-test")
         & (Join-Path $PSScriptRoot "write-build-manifest.ps1") -Configuration $Configuration
 
         Write-Host "Project Forge M1 bootstrap build: PASS" -ForegroundColor Green
