@@ -302,6 +302,19 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetComponentData(
     const uint8_t* input_data,
     uint64_t input_size_bytes);
 
+/// @brief Uploads caller-owned tightly packed RGBA8 pixels into an opaque GPU texture.
+FORGE_API ForgeResult FORGE_CALL Forge_CreateTexture2D(
+    ForgeEngineHandle engine,
+    const ForgeTexture2DDesc* desc,
+    const uint8_t* pixels,
+    uint64_t pixel_bytes,
+    ForgeTextureHandle* out_texture);
+
+/// @brief Releases one GPU texture owned by the Engine renderer.
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyTexture2D(
+    ForgeEngineHandle engine,
+    ForgeTextureHandle texture);
+
 /// @brief Creates the renderer for a caller-owned native window surface.
 FORGE_API ForgeResult FORGE_CALL Forge_CreateRenderer(
     ForgeEngineHandle engine,

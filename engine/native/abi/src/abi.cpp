@@ -1066,7 +1066,7 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateTexture2D(
     *out_texture = 0;
     if (desc == nullptr || desc->struct_size < static_cast<std::uint32_t>(sizeof(ForgeTexture2DDesc)) ||
         desc->format != FORGE_TEXTURE_FORMAT_RGBA8 || desc->flags != 0 ||
-        desc->width == 0 || desc->height == 0 || pixels == nullptr) {
+        desc->width == 0 || desc->height == 0 || desc->width > 16384 || desc->height > 16384 || pixels == nullptr) {
         set_thread_error("Forge_CreateTexture2D: descriptor, format, flags, dimensions or pixels are invalid.");
         return FORGE_INVALID_ARGUMENT;
     }

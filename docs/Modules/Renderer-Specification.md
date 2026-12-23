@@ -174,6 +174,7 @@ The first native backend foundation is present in `engine/native/renderer`:
 - Backend-neutral `Renderer` interface with a private bgfx implementation.
 - Native surface validation, Windows Direct3D 11 selection and an initial Linux X11 surface adapter.
 - Device/swap-chain initialization, resize, frame begin/end and owner-thread validation.
+- Opaque Engine-scoped RGBA8 texture handles with bounded CPU pixel upload (256 MiB maximum), owner-thread enforcement, stale-handle rejection and explicit release; renderer teardown releases any remaining textures.
 - ABI 1.1 exposes renderer create/destroy/resize/backend query and explicit frame lifecycle calls. The Windows Editor now hosts a child HWND through Avalonia `NativeControlHost` and exposes a GPU-diagnostics toggle in Runtime Preview; it is available only in an explicitly bgfx-enabled development build (`run-editor.ps1 -EnableNativeRenderer`).
 - Current `Forge_RenderFrame` emits only a native bgfx debug-text diagnostic overlay with backend name and ECS entity count.
 
