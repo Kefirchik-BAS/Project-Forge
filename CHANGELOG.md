@@ -519,3 +519,93 @@
 - Registration rejects process-boundary mismatches before initialization and keeps IPC dependencies outside the in-process dependency graph.
 - Added tests for valid Editor-to-AssetWorker IPC and invalid cross-role in-process, same-role IPC and reusable-library IPC declarations.
 - CI verification is pending; this change is not included in the previously successful run #710.
+
+
+### 2026-12-22 — M3 ECS-02 component lifetime metadata
+
+- Extended registered component descriptors with type-erased copy-construction, noexcept move-construction and destruction operations.
+- Registration now enforces the component lifetime guarantees required for failure-atomic structural migration: copy construction may fail before source mutation; final compaction can use noexcept moves and destruction.
+- Added regression coverage invoking all three registered operations against explicitly aligned storage.
+- Archetype/chunk allocation and entity migration are still pending; this increment is not yet CI-verified.
+
+
+### 2026-12-22 — M3 ECS-02 fixed-capacity component chunks
+
+- Added `ComponentChunk`, a bounded dense row store with one aligned type-erased column per registered component descriptor.
+- Row insertion copy-constructs all columns before publishing the entity; partial construction is destroyed on failure. Row removal uses the registered noexcept move operations to compact the final row without a throwing mutation phase.
+- Added tests for column lookup, capacity limits, entity-handle compaction, component-value preservation and invalid row rejection.
+- Subsequent ECS-02 increments completed archetype signatures, multi-chunk growth and failure-atomic cross-archetype migration; the combined implementation was verified by CI #847.
+
+
+## 2026-12-22 — ECS-02 archetype foundation
+
+- Added canonical archetype signatures sorted by stable component type ID.
+- Added automatic allocation of fixed-capacity chunks and stable chunk/row locations.
+- Added erase relocation reporting so the upcoming storage index can update moved entities.
+- Hardened chunk creation against duplicate component IDs and invalid alignments; rejected duplicate entity insertion.
+- Added unit coverage for canonical signatures, chunk growth, invalid locations and duplicate insertion.
+
+
+- Added entity-indexed archetype storage with canonical signature lookup, swap-remove location repair, and copy-first component migration. Added failure-injection tests to verify that a failed destination copy leaves source components intact.
+
+
+- Integrated component registration and archetype storage into World. Added typed component reads, registry-validated structural updates, and component cleanup on entity destruction and World disposal.
+
+
+- Added bounded World query snapshots with required, optional and excluded component filters, registered-ID validation, duplicate/overlap checks, and explicit term/result limits. Query snapshots return generation-checked Entity handles and include live entities without components when filters allow them.
+
+
+- Added a World-owned structural command buffer with aligned, command-owned copies of new component values. Safe-point commits stage a deep storage snapshot and apply component migrations/entity destruction atomically; failed batches leave live state unchanged. Added bounded command limits and failure-injection tests.
+
+
+### 2026-12-22 — M3 ECS-03 scheduler access hardening and ECS-04 World lifecycle baseline
+
+- Added canonical per-entity component signature lookup, including empty signatures for componentless entities.
+- Enforced declared write access when systems add or remove component types and when they destroy entities; all component types owned by a destroyed entity must be declared writable.
+- Added regression coverage for componentless entities, first-component insertion, component removal and entity destruction access checks.
+- Added explicit World states and validated Created/Configured/Running/Paused/Stopping/Disposed transitions. Setup-only registration, creation and immediate structural changes are rejected once the World starts; runtime structural work uses queued commands and Running-only commit barriers.
+- System phase execution now requires a Running World.
+- Windows 2022 and Ubuntu 24.04 CI #847 passed native build and CTest 18/18 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
+
+
+### 2026-12-22 — M3 ECS-04 deterministic frame runner
+
+- Added `WorldFrameRunner` on top of Core `FixedStepScheduler`, with explicit PreUpdate, repeated FixedUpdate/PhysicsSync pairs, Update, Animation, PostUpdate and RenderPrep sequencing.
+- Added bounded fixed-step catch-up, interpolation/dropped-time reporting, one-World binding and callback failure reporting while continuing healthy later phases.
+- Integrated World pause/resume with fixed-step clock pause and a paused single-step path that returns the World to Paused.
+- Added dedicated tests for phase order, fixed-step ordinals, interpolation, pause/resume, single-step, cross-World rejection and quarantined system failures.
+- Windows 2022 and Ubuntu 24.04 CI #860 passed CTest 19/19 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
+
+
+### 2026-12-22 — M3 ECS-03 deferred entity creation and identity reservations
+
+- Added bounded create commands with owned initial component values and UUID-indexed slot reservations.
+- Reserved Entity handles remain non-alive, non-query-visible and excluded from entity counts until the atomic storage commit succeeds.
+- Failed structural commits preserve reservations and the complete pending batch for retry; clearing commands, stopping the World or rolling back a failed system callback cancels reservations and advances generations before slot reuse.
+- Enforced complete initial component values for every component in a new entity's target signature and declared write access for system-created component data.
+- Added tests for duplicate UUID reservations, incomplete initial values, failed commit/retry, componentless creation, command clearing, slot-generation reuse, stop invalidation and system callback rollback.
+- Hardened staged structural application so allocation/copy exceptions are returned as errors without exposing partial live state.
+- Windows 2022 and Ubuntu 24.04 CI #879 passed CTest 19/19 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
+
+
+### 2026-12-22 — M3 ECS-04 cooperative cancellation and scheduler diagnostics
+
+- Added shared atomic cancellation sources/tokens that can be signaled by a host while a system callback is running.
+- Added callback-scoped cancellation polling through `SystemContext::is_cancelled()`, plus scheduler checks before and after each callback.
+- Cancelled callbacks roll back only their own structural commands and remain enabled; ordinary callback failures still quarantine the failing system.
+- Added bounded scheduler diagnostics for phases executed, callbacks invoked/failed/cancelled, systems quarantined, structural commands committed and last/total phase duration.
+- Added frame-level cancellation reporting; a cancelled system does not prevent healthy later phases from running.
+- Added tests for pre-callback cancellation, in-callback cancellation, rollback, reset/reuse, diagnostics counters and frame continuation.
+- Windows 2022 and Ubuntu 24.04 CI #890 passed CTest 19/19 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
+
+
+### 2026-12-22 — M3 ECS-04 versioned World snapshot serialization
+
+- Added optional paired component serializer/deserializer callbacks to stable component descriptors; incomplete callback pairs are rejected.
+- Added pointer-free `WorldSnapshot` DTOs containing entity UUIDs, component type IDs, schema versions and explicit opaque payloads.
+- Added the bounded `PFECS001` binary codec with fixed little-endian integer fields, entity/component/payload limits, duplicate detection, and malformed/truncated/trailing data rejection.
+- Added aligned component deserialization with explicit construction/destruction ownership; raw object memory, padding and native pointers are never serialized by the ECS codec.
+- Added atomic restore into an empty Running World. Unknown component types and schema mismatches are rejected, and failed restores clear all pending reservations without leaving partial entities.
+- Snapshot and restore are rejected during system callbacks or while structural commands are pending.
+- Added round-trip, corruption, duplicate-record, unsupported-serializer, schema mismatch, unknown-component rollback and safe-point tests.
+- Windows 2022 and Ubuntu 24.04 CI #919 passed CTest 20/20 on both platforms; managed ABI smoke and build-manifest/hash verification passed.
