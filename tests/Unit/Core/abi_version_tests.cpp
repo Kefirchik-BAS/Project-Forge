@@ -1,0 +1,215 @@
+#include <forge/abi/forge_abi.h>
+
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <iostream>
+#include <thread>
+#include <vector>
+
+/// @brief Verifies version discovery, diagnostics and forward-compatible output semantics.
+/// @return Zero when the process-independent ABI queries follow their contracts.
+int main()
+{
+    ForgeApiVersion version{};
+    version.struct_size = static_cast<uint32_t>(sizeof(version));
+
+    if (Forge_GetApiVersion(&version) != FORGE_OK)
+    {
+        std::cerr << "Forge_GetApiVersion rejected a correctly sized output structure.\n";
+        return 1;
+    }
+
+    if (version.struct_size != sizeof(ForgeApiVersion) ||
+        version.abi_major != 1 || version.abi_minor != 0 ||
+        version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
+    {
+        std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
+        return 2;
+    }
+
+    ForgeApiVersion undersized{};
+    undersized.struct_size = static_cast<uint32_t>(sizeof(uint32_t));
+    undersized.abi_major = 77;
+    if (Forge_GetApiVersion(&undersized) != FORGE_BUFFER_TOO_SMALL || undersized.abi_major != 77)
+    {
+        std::cerr << "Forge_GetApiVersion must reject undersized output without modifying it.\n";
+        return 3;
+    }
+
+    struct ExtendedApiVersion
+    {
+        ForgeApiVersion version;
+        uint32_t extension_sentinel;
+    };
+
+    ExtendedApiVersion extended{};
+    extended.version.struct_size = static_cast<uint32_t>(sizeof(extended));
+    extended.extension_sentinel = 0xA5A5A5A5U;
+    if (Forge_GetApiVersion(&extended.version) != FORGE_OK ||
+        extended.extension_sentinel != 0xA5A5A5A5U)
+    {
+        std::cerr << "Forge_GetApiVersion overwrote caller-owned trailing extension data.\n";
+        return 4;
+    }
+
+    if (Forge_GetApiVersion(nullptr) != FORGE_INVALID_ARGUMENT)
+    {
+        std::cerr << "Forge_GetApiVersion must reject a null output pointer.\n";
+        return 5;
+    }
+
+    uint64_t required_bytes = 0;
+    if (Forge_GetLastError(nullptr, 0, &required_bytes) != FORGE_BUFFER_TOO_SMALL ||
+        required_bytes <= 1)
+    {
+        std::cerr << "Forge_GetLastError size query did not report the required UTF-8 bytes.\n";
+        return 6;
+    }
+
+    std::vector<char> message(static_cast<std::size_t>(required_bytes), '\0');
+    if (Forge_GetLastError(message.data(), required_bytes, &required_bytes) != FORGE_OK ||
+        std::strstr(message.data(), "Forge_GetApiVersion") == nullptr)
+    {
+        std::cerr << "Forge_GetLastError did not return the calling thread's last error.\n";
+        return 7;
+    }
+
+    std::array<char, 1> undersized_message{'X'};
+    if (Forge_GetLastError(undersized_message.data(), undersized_message.size(), &required_bytes) !=
+            FORGE_BUFFER_TOO_SMALL ||
+        undersized_message[0] != '\0')
+    {
+        std::cerr << "Forge_GetLastError did not safely terminate an undersized output buffer.\n";
+        return 8;
+    }
+
+    ForgeUuid diagnostic_id{};
+    if (Forge_GetDiagnosticId(&diagnostic_id) != FORGE_OK ||
+        (diagnostic_id.bytes[6] >> 4U) != 7U ||
+        (diagnostic_id.bytes[8] >> 6U) != 2U)
+    {
+        std::cerr << "Forge_GetDiagnosticId did not return an RFC 9562 UUIDv7.\n";
+        return 9;
+    }
+
+    ForgeUuid second_id{};
+    if (Forge_GetDiagnosticId(&second_id) != FORGE_OK ||
+        std::memcmp(diagnostic_id.bytes, second_id.bytes, sizeof(diagnostic_id.bytes)) != 0)
+    {
+        std::cerr << "Repeated diagnostic ID queries must return the same thread-local identifier.\n";
+        return 10;
+    }
+
+    ForgeResult other_thread_result = FORGE_INTERNAL_ERROR;
+    std::thread other_thread([&other_thread_result]() {
+        ForgeUuid other_thread_id{};
+        other_thread_result = Forge_GetDiagnosticId(&other_thread_id);
+    });
+    other_thread.join();
+    if (other_thread_result != FORGE_NOT_FOUND)
+    {
+        std::cerr << "Diagnostic state must be isolated between calling threads.\n";
+        return 11;
+    }
+
+
+    // Exercise the initial C ABI Engine lifecycle against a temporary authorized project root.
+    const std::filesystem::path project_root =
+        std::filesystem::temp_directory_path() / "project_forge_abi_lifecycle_test";
+    std::error_code filesystem_error;
+    std::filesystem::remove_all(project_root, filesystem_error);
+    filesystem_error.clear();
+    std::filesystem::create_directories(project_root, filesystem_error);
+    if (filesystem_error)
+    {
+        std::cerr << "Unable to create the temporary ABI project root.\\n";
+        return 12;
+    }
+
+    const auto root_utf8 = project_root.u8string();
+    std::string root_utf8_bytes;
+    root_utf8_bytes.reserve(root_utf8.size());
+    for (const char8_t character : root_utf8)
+    {
+        root_utf8_bytes.push_back(static_cast<char>(character));
+    }
+
+    ForgeHostConfig host_config{};
+    host_config.struct_size = static_cast<uint32_t>(sizeof(host_config));
+    host_config.project_root_utf8 = root_utf8_bytes.data();
+    host_config.project_root_length = static_cast<uint32_t>(root_utf8_bytes.size());
+
+    ForgeHostConfig diagnostics_config = host_config;
+    diagnostics_config.diagnostics_path_utf8 = "logs/engine.log";
+    diagnostics_config.diagnostics_path_length = 15;
+    ForgeEngineHandle unsupported_engine = 99;
+    if (Forge_Initialize(&diagnostics_config, &unsupported_engine) != FORGE_UNSUPPORTED ||
+        unsupported_engine != 0)
+    {
+        std::cerr << "Forge_Initialize must reject the not-yet-implemented custom diagnostics path.\\n";
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 13;
+    }
+
+    ForgeEngineHandle engine = 0;
+    if (Forge_Initialize(&host_config, &engine) != FORGE_OK || engine == 0)
+    {
+        std::cerr << "Forge_Initialize failed for a valid temporary project root.\\n";
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 14;
+    }
+
+    uint32_t engine_state = 0;
+    if (Forge_GetEngineState(engine, &engine_state) != FORGE_OK ||
+        engine_state != FORGE_ENGINE_STATE_READY)
+    {
+        std::cerr << "Forge_GetEngineState did not report a ready Engine session.\\n";
+        (void)Forge_Shutdown(engine);
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 15;
+    }
+
+    ForgeEngineHandle second_engine = 99;
+    if (Forge_Initialize(&host_config, &second_engine) != FORGE_INVALID_STATE ||
+        second_engine != 0)
+    {
+        std::cerr << "Forge_Initialize allowed a second active Engine session.\\n";
+        (void)Forge_Shutdown(engine);
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 16;
+    }
+
+    if (Forge_Shutdown(engine) != FORGE_OK ||
+        Forge_Shutdown(engine) != FORGE_OK)
+    {
+        std::cerr << "Forge_Shutdown was not idempotent for the same Engine session.\\n";
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 17;
+    }
+
+    engine_state = 99;
+    if (Forge_GetEngineState(engine, &engine_state) != FORGE_INVALID_HANDLE || engine_state != 0)
+    {
+        std::cerr << "A shut down Engine handle remained usable.\\n";
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 18;
+    }
+
+    ForgeEngineHandle restarted_engine = 0;
+    if (Forge_Initialize(&host_config, &restarted_engine) != FORGE_OK ||
+        restarted_engine == 0 || restarted_engine == engine ||
+        Forge_Shutdown(restarted_engine) != FORGE_OK)
+    {
+        std::cerr << "A new Engine session could not start after clean shutdown.\\n";
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 19;
+    }
+
+    std::filesystem::remove_all(project_root, filesystem_error);
+
+    std::cout << "Project Forge Native ABI version, diagnostics and lifecycle tests: PASS\\n";
+    return 0;
+}

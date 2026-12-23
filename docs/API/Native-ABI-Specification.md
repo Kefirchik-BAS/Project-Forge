@@ -92,9 +92,10 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - FORGE_BACKEND_ERROR;
 - FORGE_RESOURCE_EXHAUSTED;
 - FORGE_CONFLICT;
-- FORGE_INTERNAL_ERROR.
+- FORGE_INTERNAL_ERROR;
+- FORGE_UNSUPPORTED.
 
-Числовые значения назначаются один раз в отдельном generated header и никогда не переиспользуются. Текст ошибки не является машинным контрактом.
+Числовые значения назначаются один раз в source-controlled C header `engine/native/abi/include/forge/abi/forge_abi.h` и никогда не переиспользуются; новые коды добавляются только в конец списка. Текст ошибки не является машинным контрактом.
 
 ## 6. Initial function groups
 
@@ -103,7 +104,7 @@ UUID uses 16 bytes in RFC 9562/network byte order; JSON representations use cano
 - Forge_GetLastError(buffer, capacity, out_required_bytes)
 - Forge_GetDiagnosticId(ForgeUuid* out_diagnostic_id)
 
-`Forge_GetLastError` and `Forge_GetDiagnosticId` read the calling thread's last-error context for its current/most recent Forge ABI session. The context is thread-local, is not owned by an Engine handle, and remains queryable after shutdown; it is replaced by the next ABI error on that thread. `Forge_GetApiVersion` is process-independent. These three read-only functions and repeated `Forge_Shutdown` for the same session are the only ABI calls permitted after Engine shutdown.
+`Forge_GetLastError` and `Forge_GetDiagnosticId` read the calling thread's last-error context for its current/most recent Forge ABI session. The context is thread-local, is not owned by an Engine handle, and remains queryable after shutdown; it is replaced by the next ABI failure on that thread. Successful calls do not clear it. `Forge_GetLastError` requires `out_required_bytes`, reports the required capacity including the trailing NUL, returns BUFFER_TOO_SMALL for a null/zero-capacity size query, and does not replace the stored error for expected size queries. `Forge_GetDiagnosticId` returns NOT_FOUND when no prior ABI error exists on the calling thread; identifiers use RFC 9562 UUIDv7 layout and are correlation identifiers, not security tokens. `Forge_GetApiVersion` is process-independent. These three read-only functions and repeated `Forge_Shutdown` for the same session are the only ABI calls permitted after Engine shutdown.
 
 ### Engine lifecycle
 - Forge_Initialize(config, out_engine)
@@ -189,3 +190,9 @@ Concurrency safety is documented separately as ThreadSafe, SerializedByEngine or
 - repeated initialize/shutdown is deterministic;
 - incompatible major ABI is rejected;
 - thread-affinity violations produce diagnostics.
+
+## 11. Implemented ABI surface
+
+The public header and standalone forge_abi bridge are implemented as a draft ABI 1.0 slice. The following functions currently have exported definitions and runtime tests: Forge_GetApiVersion, Forge_GetLastError, Forge_GetDiagnosticId, Forge_Initialize, Forge_Shutdown and Forge_GetEngineState. Forge_Initialize creates one active Engine session per process, opens the root-scoped Platform.Host filesystem and completes EngineHost journal recovery before returning a ready handle. Forge_Shutdown is idempotent and stops EngineHost modules before releasing the session.
+
+World, scene, entity, component, frame, operation and Forge-owned diagnostic-buffer functions are declared in the public header but do not yet have exported definitions. The standalone forge_abi bridge is built as both a static test library and a shared native library (DLL on Windows, SO on Linux). The .NET 10 BuildProbe uses source-generated Cdecl P/Invoke to verify version query, Engine initialization, READY state, idempotent shutdown, stale-handle rejection and thread-local diagnostics. The complete managed game/runtime wrapper remains pending. Windows and Linux C/C++ ABI layout tests pass; macOS/BSD host support remains pending.

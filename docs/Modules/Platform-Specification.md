@@ -111,3 +111,67 @@ Platform.Host context: Uninitialized → Initializing → Ready → Quiescing �
 ## 11. Acceptance extension
 
 Contract tests must also prove dependency direction, opaque native handle behavior, and cleanup after partial initialization.
+
+
+## 12. Initial implementation evidence
+
+The first M2 slice provides the OS-independent IMonotonicClock interface in Platform.Contracts and SystemMonotonicClock in Platform.Host. The implementation uses std::chrono::steady_clock and has a CTest non-decreasing-time check. Filesystem, path security, window/surface, process execution and other OS capabilities are not yet implemented.
+
+
+### 12.1 Initial project path and filesystem contracts
+
+Platform.Contracts now provides `ProjectPath`, a normalized UTF-8 project-relative path value. Parsing rejects absolute/drive/UNC/device paths, dot and parent segments, alternate data streams, control/reserved characters, Windows device names, malformed UTF-8, segments above 255 bytes and paths above 4096 bytes. Separators normalize to forward slashes; repeated separators collapse.
+
+The first `IFileSystem` contract is root-scoped and exposes bounded reads, same-directory atomic replacement, durable append, existence checks, directory creation, file removal and bounded direct-child enumeration. `PlatformResult<T>` and stable `PlatformErrorCode` keep OS-specific errors out of the contract assembly. No raw host path or native handle crosses this boundary.
+
+These are contracts and path validation only; lexical validation alone is not a security boundary. Windows and Linux Host adapters now enforce root containment with retained directory capabilities and no-follow traversal. File-backed transaction journaling and startup recovery are implemented. The async filesystem facade, file watcher, macOS/BSD Host adapters and additional window/process services remain future work.
+
+
+### 12.2 Windows and Linux Host filesystem adapters
+
+`Platform.Host::SandboxedFileSystem` now implements the root-scoped contract on Windows. It retains an authorized root directory handle and traverses each project path component relative to already-opened directory handles with `NtCreateFile` and `FILE_OPEN_REPARSE_POINT`. Reparse points are rejected; every ancestor handle is kept open without `FILE_SHARE_DELETE` for the duration of an operation so directories cannot be swapped or moved during path resolution. Regular-file operations reject files with multiple hard links.
+
+Atomic replacement writes and flushes a same-directory temporary file, then renames it to a canonical extended-length destination path derived from the pinned parent handle. Durable append flushes the file handle before returning. Directory enumeration is bounded, non-recursive and omits reparse-point entries. Windows CI integration tests cover create/read/replace/append/remove/enumerate, bounded limits, symlink escape rejection and hard-link rejection.
+
+Windows and Linux Host adapters are implemented; other platforms currently return UnsupportedCapability. Linux uses a retained project-root directory descriptor, descriptor-relative openat traversal with O_NOFOLLOW, regular-file and hard-link validation, same-directory temporary replacement with file and parent-directory fsync, durable append, bounded enumeration and non-following removal. Windows retains its handle-relative NtCreateFile implementation and reparse-point protection. macOS/BSD adapters, async facade and file watcher remain future work. The file-backed transaction journal adapter is implemented in Platform.Host and is described in section 12.4; recovery execution and EngineHost startup integration are implemented in later sections.
+
+
+### 12.3 FJNL v1 stream validation hardening
+
+The FJNL v1 decoder enforces strictly increasing sequence numbers independently for each transaction and rejects nonzero reserved bytes. Different transactions may each begin at sequence one in the same append-only journal. Sequence gaps are retained because a failed durability flush may leave uncertainty about whether an appended record reached stable storage; the recovery planner marks any transaction with a gap as inspection-required and never schedules automatic rollback from incomplete history. Duplicate or decreasing sequence values within one transaction are rejected. The codec and recovery unit suites cover independent transaction sequences, ordering, gaps and reserved-byte negative cases.
+
+
+### 12.4 File-backed transaction journal adapter
+
+Platform.Host provides `FileTransactionJournal`, an adapter from the root-scoped `IFileSystem` capability to Core's `ITransactionJournal` contract. It stores portable FJNL v1 records without exposing host paths or native handles to Core.
+
+- `append` encodes and stages bounded records in memory; `flush` sends the staged byte range through `append_file_durable`, preserving Core's separate append/flush semantics.
+- The default journal size limit is 64 MiB and can be reduced by the caller. The adapter tracks per-transaction sequence numbers, active transaction ownership and terminal states. It permits only one active transaction at a time, rejects duplicate/decreasing sequences and refuses appends after a terminal marker. A sequence gap is retained for diagnosis but immediately switches the adapter to inspection-only mode.
+- Opening an existing journal decodes the complete byte stream and validates transaction history with the side-effect-free recovery planner. A torn tail or structurally invalid history fails closed; sequence gaps remain visible as inspection-required recovery state.
+- Any uncertain durable-append failure poisons the adapter instance. It refuses further writes or reads rather than appending behind a potentially partial record; the caller must reopen and inspect the on-disk journal.
+- If opening an existing journal yields `RequiresRollback`, the adapter remains readable and permits only rollback-recovery records for that transaction; it blocks normal command execution and new transactions until all recoverable histories reach a terminal state. `RequiresInspection` histories remain read-only. A `TransactionRollbackFailed` marker blocks further writes for that transaction.
+- The adapter serializes calls made through one instance. The caller must ensure exclusive writer ownership of a journal path; separate instances/processes are not coordinated.
+- Windows CI run #633 passed the file-backed adapter recovery-write tests and the Core recovery executor suite (CTest 14/14). The adapter uses Platform.Contracts only and does not depend on Windows APIs directly.
+
+This adapter supplies durable storage and validated journal reads. The Core recovery executor and versioned command-factory registry are now implemented as a standalone startup-recovery primitive; Engine startup wiring and application-specific backup resolution remain future work.
+
+### 12.5 Core transaction recovery executor
+
+Core now provides `RecoveryCommandRegistry`, `IRecoveryCommandFactory`, `IRecoveryCommand` and `RecoveryExecutor`.
+
+- Engine modules register factories by stable command type and exact schema version. Duplicate registrations are rejected.
+- A recovery command restores its operation state from the durable command payload and rollback data without mutating external state, then performs an idempotent rollback. Idempotence is required because a process may stop after the side effect but before its completion record becomes durable.
+- The executor reads and validates the complete journal first, then resolves every required factory and restores every command before performing any rollback side effects. If any transaction requires inspection or a factory/payload cannot be resolved, it refuses the entire recovery pass without writing recovery markers.
+- Recoverable transactions are rolled back in reverse preparation order. Already journaled rollback results are skipped; each new result is appended and flushed before moving to the preceding command.
+- Missing factories and factory/restore errors are returned before side effects, leaving the transaction eligible for a later retry after the required module or backup becomes available. A rollback operation that actually fails is recorded as `CommandRollbackFailed`, followed by a terminal `TransactionRollbackFailed`; the transaction then remains inspection-required.
+- The file-backed adapter reconstructs unresolved transaction ownership on open, allows only rollback-recovery events for `RequiresRollback` histories, and keeps normal command execution/new transaction creation blocked until recovery reaches a terminal state.
+- Windows CI run #645 passed CTest 14/14, including recovery ordering, partial-recovery continuation, whole-journal factory preflight, restore-failure preflight and retry after a missing factory is registered through both Core and the file-backed adapter. Artifact SHA-256: `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.
+
+EngineHost now invokes the recovery executor before module activation and exposes its transaction manager only after module startup succeeds. Static module dependency resolution and lifecycle rollback are implemented; dynamic registry loading, IPC endpoint creation, full process lifecycle orchestration, application-specific recovery factories and backup resolution remain pending.
+
+### 12.2.1 Linux descriptor-relative adapter — Windows/Linux CI #701
+
+- Linux opens and retains the authorized root directory descriptor, then traverses each path segment relative to pinned directory descriptors with openat and O_NOFOLLOW.
+- Regular-file operations reject non-regular files and hard-link aliases. Atomic replacement uses a same-directory temporary file, file fsync, renameat and parent-directory fsync; durable append flushes both file contents and the parent directory entry.
+- Directory enumeration is bounded and non-recursive; symbolic links and special files are not followed. Removal uses unlinkat after metadata validation.
+- Ubuntu 24.04 CI and Windows 2022 CI both passed CTest 16/16. Linux integration coverage exercises the sandbox boundary, symlink/hard-link handling, atomic replacement, durable append, size limits and enumeration.

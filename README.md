@@ -4,7 +4,7 @@
 
 Главная цель проекта — предоставить единое, понятное рабочее пространство, в котором начинающий пользователь сможет создавать игры визуальными инструментами и с помощью ИИ, а опытный разработчик получит доступ к C# и расширяемой архитектуре.
 
-> **Текущий статус:** документационная база TDD 1.2 утверждена; реализация M1 начата. Созданы и проверены инфраструктура сборки, Windows CI run #165, offline schema/semantic/dependency validator, проверка build manifest и SHA-256 артефактов, third-party manifest and smoke probes. Игровые функции и runtime ещё не реализованы.
+> **Текущий статус (22.12.2026):** M2 Native Core/Platform и начальный EngineHost bootstrap реализованы. Windows 2022 и Ubuntu 24.04 CI run #704 прошли CTest 16/16 на каждой платформе, schema/semantic validation и managed .NET 10 smoke. Реализованы Windows/Linux sandbox filesystem, durable transaction journal и recovery executor. Локальная чистая сборка на Windows 11 владельца ещё ожидается. ECS, renderer, physics, Editor и игровой runtime пока не реализованы.
 
 ## Принципы проекта
 
@@ -21,6 +21,7 @@
 ## Разработка и сборка
 
 - [Журнал M1 — инфраструктура сборки](docs/Build/M1-Build-Infrastructure-Implementation.md)
+- [Журнал M2 — Native Core и Platform](docs/Build/M2-Core-Platform-Implementation.md)
 - [Правила и структура тестирования](tests/README.md)
 - [Схема build manifest](docs/Build/schemas/build-manifest.schema.json)
 - [Проверка build manifest и SHA-256 артефактов](scripts/verify-build-manifest.ps1)
@@ -69,3 +70,15 @@
 ## Репозиторий
 
 https://github.com/Kefirchik-BAS/Project-Forge
+
+
+## M2 implementation snapshot — 22 December 2026
+
+- **Native Core:** typed Result/Error, UUIDv7, bounded Logger, lifecycle/event/job systems, allocators, fixed-step scheduler, transaction manager, FJNL v1 codec, recovery planner, command factory registry and recovery executor.
+- **Platform:** root-scoped filesystem contracts; Windows handle-relative and Linux descriptor-relative sandbox adapters; durable file-backed transaction journal. macOS/BSD adapters, async filesystem facade and file watcher remain pending.
+- **EngineHost:** startup recovery before module activation; static dependency-aware ModuleManager with deterministic start and reverse shutdown. Dynamic registry loading, IPC and child-process supervision remain pending.
+- **Native ABI:** C11/C++20 ABI 1.0 header; currently implemented functions are GetApiVersion, GetLastError, GetDiagnosticId, Initialize, Shutdown and GetEngineState. World, scene, entity, component, rendering and async-operation exports remain declarations only. The shared forge_abi DLL/.so and .NET 10 source-generated P/Invoke lifecycle smoke are implemented and CI-verified.
+
+**Verified CI:** Windows 2022 and Ubuntu 24.04 run #704 passed 16/16 CTest targets on both platforms, 12 schemas, 102 offline refs, 163 fixtures, 11 semantic validator tests and the managed .NET 10 smoke probe. Windows build manifest and artifact hashes passed.
+
+**Still ahead:** dynamic module registry loading, IPC/process supervision, macOS/BSD filesystem hosts, then ECS, renderer, physics, audio, input, editor and playable runtime. The managed interop work is currently a tested bootstrap probe, not the full game scripting runtime.

@@ -1,23 +1,38 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(ProjectForgeBuildInfrastructure
+project(ProjectForge
     VERSION 0.1.0
-    DESCRIPTION "Project Forge native build and test bootstrap"
-    LANGUAGES CXX
+    DESCRIPTION "Project Forge native engine and build infrastructure"
+    LANGUAGES C CXX
 )
 
 include(CTest)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(MSVC)
-    add_compile_options(/W4 /WX /permissive-)
+    add_compile_options(/W4 /WX)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
 else()
     add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 endif()
 
+# Dependency direction is explicit: Contracts -> Core -> Platform.Host -> Engine.Host -> ABI.
+add_subdirectory(engine/native/platform/contracts)
+add_subdirectory(engine/native/core)
+add_subdirectory(engine/native/platform/host)
+add_subdirectory(engine/native/engine_host)
+add_subdirectory(engine/native/abi)
+
 if(BUILD_TESTING)
     add_subdirectory(tests/BuildSmoke/native)
+    add_subdirectory(tests/Unit/Core)
+    add_subdirectory(tests/Unit/Platform)
+    add_subdirectory(tests/Unit/EngineHost)
 endif()

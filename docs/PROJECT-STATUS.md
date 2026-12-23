@@ -1,26 +1,26 @@
 # Project Forge — Project Status
 
 **Версия статуса:** 1.0  
-**Последнее обновление:** 21 декабря 2026  
+**Последнее обновление:** 22 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
-**Текущая фаза:** M1 — build infrastructure implementation  
-**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). Сейчас добавлена только build-инфраструктура и smoke probes; игровой движок ещё не реализован.
+**Текущая фаза:** M2 — Native Core, Platform and EngineHost bootstrap  
+**Реализация кода:** Начата по явному разрешению владельца от 21 декабря 2026 (OD-010). M2 Native Core/Platform and initial EngineHost bootstrap are implemented on branch implementation/m2-core-platform. Windows 2022 and Ubuntu 24.04 CI run #710 passed CTest 16/16 on each platform, all schema/semantic validation and the managed .NET 10 ABI smoke test. Local Windows 11 clean-build validation remains an owner-machine gate.
 
 ## 1. Краткое состояние
 
 | Область | Статус | Что это означает |
 |---|---|---|
 | Product vision and scope | Baseline | Основные продуктовые требования записаны в TDD |
-| Core architecture | Draft baseline | Архитектура описана, часть вопросов требует прототипов |
-| Module system | Draft baseline | Добавлена единая спецификация модульных границ |
+| Core architecture | M2 foundation | Native Core foundations, transaction journal/recovery and EngineHost startup contracts are implemented and CI-verified; full game subsystems remain future work |
+| Module system | Partial implementation | Static in-process ModuleManager validates semantic-version dependencies, starts topologically and shuts down in reverse order; dynamic registry loading, IPC and child-process supervision remain pending |
 | Module specifications | Draft | Спецификации подготовлены; идёт перекрёстная проверка |
 | Data formats | Draft + schemas | 12 Draft 2020-12 schemas valid; 102 offline refs resolve; 163 fixtures match (97 schema-pass, 54 schema-fail, 12 semantic-negative); 10 semantic rules are CI-enforced |
-| Native ABI / IPC | Draft + schemas | Контракты описаны; implementation tests ещё нет |
-| Security | Draft + platform matrix | Требования Windows 11/Linux/macOS описаны; фактическое sandbox enforcement и OS tests не выполнены |
-| Build/dependencies | M1 bootstrap in progress | CMake/.NET presets, PowerShell diagnostics/build script and Windows CI workflow added; dependency lock remains pending provenance review |
+| Native ABI / IPC | Draft ABI 1.0 + implemented subset | C11 header and C++ layout tests pass on Windows/Linux. Six functions are implemented: version, thread diagnostics and Engine session lifecycle. Shared forge_abi DLL/.so and .NET 10 source-generated P/Invoke lifecycle smoke pass on both platforms; world/scene/entity/component/render/async exports remain declarations only; IPC remains contract-only |
+| Security | Windows/Linux sandbox verified | Windows handle-relative and Linux descriptor-relative root-scoped filesystem adapters reject symlink escapes and hard-link aliases; macOS/BSD enforcement and plugin/process isolation remain pending |
+| Build/dependencies | Dual-platform CI verified | Windows 2022 and Ubuntu 24.04 CI #704 pass native CTest 16/16, schema/semantic validation and managed .NET 10 smoke; Windows manifest/hash checks pass. Owner Windows 11 clean-build check remains pending |
 | UX | Draft | Режимы и рабочие процессы описаны |
-| Testing strategy | M1 CI bootstrap | Windows CI run #165 passed at commit d16305b1d94bb61fff3e61f5958af251ee07dc23: native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixture outcomes, 10 semantic rules, 10 validator unit tests and build-manifest/artifact hash verification. Symlink/reparse hardening passed PR CI run #269 with 11 validator unit tests; full engine tests remain future tasks |
-| Code implementation | M1 infrastructure only | Build probes and automation exist; no engine runtime, editor or game features are claimed |
+| Testing strategy | Windows + Linux CI | Run #710 passed 16/16 CTest targets on each platform, 12 schemas, 102 offline refs, 163 fixtures, 11 validator unit tests and managed ABI smoke; build manifest and artifact SHA-256 verified on Windows |
+| Code implementation | M2 Core/Platform/EngineHost slice | Core includes Error/Result, UUIDv7, logger, lifecycle, EventBus, JobSystem, allocators, FixedStepScheduler, transactions, FJNL codec, recovery planner/registry/executor. Platform includes Windows/Linux sandbox filesystem and durable file journal. EngineHost performs startup recovery and dependency-aware static module lifecycle. ECS, renderer, physics, audio, input, Editor and gameplay are not implemented |
 | Product owner decisions | Open | Лицензия и коммерческая модель требуют решения владельца |
 
 ## 2. Завершено в документационной фазе
@@ -46,11 +46,11 @@
 
 ## 3. Текущая работа
 
-**Текущий workstream: M1 — Windows x64 build infrastructure.**
+**Текущий workstream: M2 — Native Core, Platform and EngineHost bootstrap.**
 
-TDD 1.2 documentation approval (OD-009) and explicit implementation authorization (OD-010) were both received on 21 December 2026. M1 now includes CMake/.NET build probes, PowerShell diagnostics, hashed build manifests, a maintained offline schema/semantic validator, hash-locked CI tooling and Windows CI on branch `implementation/m1-build-infrastructure`. Windows CI run #269 passed on commit a6a35f2b65586f73b7f766635c27fdc6d18d415f, including path-hardening and all 11 validator unit tests. A clean local Windows 11 build remains pending.
+TDD 1.2 approval (OD-009) and implementation authorization (OD-010) were received on 21 December 2026. The current M2 slice is CI-verified on Windows 2022 and Ubuntu 24.04. Completed: Core runtime foundations, bounded job/allocator systems, transaction manager, FJNL codec, recovery planner and executor; Windows/Linux sandbox filesystem; durable file-backed transaction journal; EngineHost startup recovery and static ModuleManager; initial Native ABI session lifecycle. Both platforms passed CTest 16/16 in CI #704, with schema/semantic validation and managed smoke. The local Windows 11 clean-build check remains an owner-machine gate.
 
-DOC-03 cross-document consistency pass is complete at the documentation level. DOC-02 module governance baseline is also complete. Implementation is authorized and underway: the current focus is hardening M1 build/validation infrastructure, then moving to the first real native/managed engine foundation only after build, dependency and test gates are reliable.
+**Next engineering priorities:** implement dynamic module registry ingestion and the process/IPC lifecycle. The shared native ABI library and source-generated .NET 10 P/Invoke bootstrap are now implemented and CI-verified. macOS/BSD filesystem hosts, async filesystem facade and file watcher remain pending. The project is not yet a playable engine: ECS, renderer, physics, audio, input, Editor and gameplay systems are still future work.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
@@ -114,14 +114,16 @@ DOC-03 cross-document consistency pass is complete at the documentation level. D
 | DOC-03 | Полный cross-document audit и устранение противоречий | Completed | 21 unique module specification paths reviewed; 22/22 registry/matrix IDs match; Native ABI 24/24 functions match; IPC policy/argument/result mappings match 31/31; 47 docs files have no duplicate headings; 39 relative links resolve; active validation and owner-decision statuses reconciled. Exact API signature freeze remains in DOC-05. |
 | DOC-04 | Semantic validator and migration test coverage | P0 | Maintained offline schema/semantic/dependency validator and Windows CI integration are complete (run #165). Migration compatibility, upgrade/recovery and unknown-field-preservation execution tests remain release gates for the data-format milestones. |
 | DOC-05 | Module passports and API contract matrix | P0 | Documentation baseline complete: 22/22 registry/matrix rows; all 21 unique specification paths exist; Native ABI 24/24 functions catalogued; IPC 31/31 argument + 31/31 result schemas mapped; Managed SDK/ECS surfaces and lifetime rules documented; OD-008 approved. Exact signatures remain Draft proposals and are frozen/tested per implementation milestone after owner authorization, before stable SDK release. |
-| M1 | Build and validation infrastructure | In progress | Windows CI run #165 passed native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixtures, ten validator tests and both build-manifest/artifact integrity checks. Local Windows 11 build and release signing remain open. |
+| M1 | Build and validation infrastructure | CI verified / owner check pending | Windows CI run #165 passed native/managed smoke tests, 12 schemas, 102 offline refs, 163 fixtures, ten validator tests and both build-manifest/artifact integrity checks. A clean local Windows 11 build remains an owner-machine gate; release signing is deferred. |
 | OWNER-01 | Решение по лицензии репозитория | P1 | До публичного релиза/внешнего вклада |
 | OWNER-02 | Коммерческая модель | P1 | До публичного объявления продукта |
 | SPIKE-01 | Native hostfxr lifecycle and ABI proof | P1 | После M1; до production Engine Host integration |
 | SPIKE-02 | Avalonia viewport embedding proof | P1 | До milestone первого Editor viewport |
 | SPIKE-03 | bgfx/shader toolchain clean build | P1 | До milestone Renderer integration |
 | SPIKE-04 | Box2D/Jolt adapter scheduling proof | P1 | До physics backend integration milestones |
-| IMPL-01 | Build infrastructure and CI | P0 | Authorized; M1 implementation is in progress |
+| M1-OWNER | Local Windows 11 clean build | P0 | Run the documented doctor/build commands on the owner's Windows 11 machine before declaring M1 fully closed. |
+| M2 | Native Core and Platform foundation | P0 | In progress; first slice passed Windows CI run #210. |
+| IMPL-01 | Build infrastructure and CI | P0 | Authorized; M1 CI verified and M2 implementation underway |
 
 
 ## 4.1. Consolidated blocker summary
@@ -409,9 +411,9 @@ DOC-03 cross-document consistency pass is complete at the documentation level. D
 
 - **21 декабря 2026:** владелец согласовал TDD 1.2 и supporting specifications как документационную основу Project Forge (OD-009).
 - **21 декабря 2026:** владелец отдельно разрешил начать реализацию с M1 (OD-010).
-- **Текущий результат:** implementation-ветка содержит CMake/.NET build bootstrap, native/managed smoke probes, PowerShell diagnostics/build/manifest verification, maintained offline schema/semantic/dependency validator, 12 schemas, 163 fixtures and Windows CI integration.
-- **Ограничение:** smoke probes проверяют только toolchain; это не реализация игрового движка. Windows CI run #165 подтверждён как Passed; локальная чистая сборка на Windows 11 владельца ещё не выполнена.
-- **Следующий шаг:** завершить оставшиеся M1 gates, прежде всего локальную чистую сборку на Windows 11; после неё переходить к M2 — Core/Platform foundation.
+- **Текущий результат:** M1 build/validation infrastructure прошла Windows CI run #165. M2 первый native Core/Platform slice реализован в отдельной ветке и прошёл Windows CI run #210 (3/3 CTest targets).
+- **Ограничение:** это начальные сервисы ядра, а не готовый игровой движок. ECS, renderer, Engine Host, Editor и gameplay не реализованы. Локальная чистая сборка на Windows 11 владельца остаётся отдельным gate.
+- **Следующий шаг:** продолжать M2 по вертикальным срезам, расширяя Core services и Platform contracts; запросить Windows 11 проверку у владельца, когда она станет необходима для закрытия M1.
 
 
 ## 5. M1 implementation record
@@ -434,3 +436,205 @@ DOC-03 cross-document consistency pass is complete at the documentation level. D
 - Build manifest schema, source commit, two artifact paths, sizes and SHA-256 values were checked by both the local PowerShell verifier and the Python CI validator.
 - Artifact upload succeeded; ZIP SHA-256 `3574f38d74c1c74fb61797521264bae6a441f3dff0ed81512bcec310bfd1e7f9`.
 - Local Windows 11 clean-build validation remains an owner-machine gate; no runtime engine functionality is claimed.
+
+
+### 2026-12-21 — M2 (first Core/Platform vertical slice)
+- Added Platform.Contracts monotonic clock interface and Platform.Host system clock implementation.
+- Added Native Core typed Error/Result, canonical UUID parsing/formatting, bounded thread-safe logger and lifecycle manager with reverse-order rollback.
+- Added dependency-free CTest unit suites for Core and Platform; total CTest targets now 3/3 pass on Windows CI run #242.
+- Existing schema/semantic validation (12 schemas, 102 refs, 163 fixtures), ten validator tests, managed smoke build and build-manifest/hash verification continue to pass.
+- No ECS, renderer, Engine Host, Editor, gameplay or third-party runtime dependencies are claimed as implemented.
+
+- M2 latest verified source commit: `aeaee07a1d81beb69e051aca1224c056ab9c90d0`; CI artifact ZIP SHA-256: `d14538c66160f116e226a2cc5ed8df8604d75be5977481c33fa9e1fb02c7aafe`.
+
+- EventBus added to Core: typed/versioned subscriptions, RAII tokens, serialized synchronous delivery, noncritical/critical exception isolation, reentrancy guard and bounded FIFO deferred queue. Windows CI run #242 passed its regression suite.
+
+
+### 2026-12-22 — M2 ArenaAllocator increment
+- Implemented fixed-capacity thread-safe ArenaAllocator with bounded aligned allocations, typed exhaustion/validation failures, per-tag accounting, reset and explicit no-individual-free behavior.
+- Windows CI run #325 passed: native build, CTest 3/3, all 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed smoke test and build-manifest/artifact hash verification.
+- Artifact SHA-256: `d6160621ac52a5f13a29a90950888496da89c4f30acb0fe4a34eaa95686947dd`.
+- Pool/frame allocator variants, transaction journal, C ABI, local Windows 11 and non-Windows builds remain pending.
+
+
+### 2026-12-22 — M2 status synchronization
+- Current implementation inventory now includes fixed-capacity ArenaAllocator; Windows CI run #325 passed its tests with the existing Core/Platform suites.
+- Remaining memory work is PoolAllocator and a frame-lifetime allocator; the transaction journal and additional Platform services remain later M2 increments.
+
+
+### 2026-12-22 — M2 PoolAllocator increment
+- Implemented fixed-size PoolAllocator with preallocated slot metadata, bounded aligned backing storage, ownership validation, exact slot reuse and per-tag accounting.
+- Windows CI run #351 passed: native build, CTest 3/3, all 12 schemas/102 offline refs/163 fixtures, 11 validator unit tests, managed smoke test and build-manifest/artifact hash verification.
+- Artifact SHA-256: `a0b9c7df9a8aa9420a6710bf3afed3316b07614ed76b35482b6ed90f2b78b908`.
+- Frame-lifetime allocator, transaction journal, C ABI, local Windows 11 and non-Windows builds remain pending.
+
+
+### 2026-12-22 — M2 FrameAllocator implementation (verification pending)
+- Added frame-scoped allocation lifecycle over ArenaAllocator: explicit begin/end, next-frame reset, monotonic frame index and typed invalid-state errors.
+- Added unit coverage for frame transitions, allocation validity, alignment and arena reuse.
+- Windows CI run #372 was pending when this status was updated; implementation is not marked CI-verified until that run passes.
+
+
+### 2026-12-22 — M2 verification status correction
+- Corrected the allocator evidence reference: run #351, not #325, is the passing CI run for PoolAllocator.
+- FrameAllocator implementation is present on the M2 branch; current Windows CI run #379 remains the verification gate.
+
+
+### 2026-12-22 — M2 FrameAllocator and ABI header verification
+- Windows CI run #390 passed CTest 5/5, including FrameAllocator lifecycle/reuse, C11 ABI header compatibility and C++ x64 ABI layout assertions.
+- The C ABI is still a header/layout contract only; exported function implementations and managed runtime interop are not claimed.
+- Artifact SHA-256: `910e1b0f7d503c58f04849236555e35cbaf9fad190c6c156779c7b15df2a6c81`.
+
+
+### 2026-12-22 — M2 first Native ABI function
+- Implemented and tested Forge_GetApiVersion, the first process-independent C ABI query. Its caller-sized output contract and extension-byte preservation are covered by runtime tests.
+- Added compile-time checks for every Core ErrorCode to ForgeResult mapping.
+- Windows CI run #411 passed CTest 6/6, including ABI version query, C11 header and x64 layout tests; the complete validation/managed/artifact pipeline passed.
+- Artifact SHA-256: `2d44ed2e2ec198e7997bee91514d1e0bee8f5889c5c02bf6788384f4b0c3f799`.
+
+
+### 2026-12-22 — M2 FixedStepScheduler and thread-local ABI diagnostics
+- Implemented and tested FixedStepScheduler: bounded fixed-step accumulation, hitch clamp, catch-up limit, dropped backlog accounting, interpolation alpha, pause, single-step and time scale.
+- Implemented Forge_GetLastError and Forge_GetDiagnosticId with thread-local error context, required-buffer-size semantics and UUIDv7 diagnostic correlation IDs.
+- Windows CI run #431 passed CTest 6/6, including the expanded Core scheduler suite and C11/C++ ABI diagnostics tests; schema/semantic validation, managed smoke and artifact verification passed.
+- Artifact SHA-256: `94eede60c6aaf3748664304232351ccc62df00c0b446a52760de582593414c69`.
+
+
+### Native Core command/transaction slice — verified in Windows CI #475
+
+- Added versioned command contracts, bounded serialized command and rollback payloads, and an append/flush/read journal interface.
+- TransactionManager validates a full batch before mutation, serializes execution, persists each state transition, and rolls prepared commands back in reverse order after command or journal failures.
+- Added tests for successful commit, reverse rollback, flush failure after mutation, rollback failure, payload persistence, size/command limits and re-entrant rejection.
+- File-backed durable journal, checksums, torn-tail handling and startup recovery execution remain unimplemented.
+
+
+### Transaction commit durability refinement — verified in Windows CI #475
+
+- If the final commit marker append succeeds but its flush fails, the transaction is now marked indeterminate instead of being rolled back against a possibly durable commit record.
+- The manager blocks subsequent transactions until journal recovery resolves the outcome; a regression test covers this boundary.
+
+- Windows CI run #475 passed CTest 7/7, including the final commit-flush ambiguity regression. Artifact SHA-256: `bb6fc25a4d1126b6a704cbe5c8da5389c1d2070a7d7ebb3a78efb2b99a7e7611`.
+
+
+### FJNL v1 binary journal codec — verified in Windows CI #489
+
+- Portable little-endian framed records with CRC-32, fixed UUID fields and bounded payloads.
+- Complete-record checksum/structure validation and safe truncated-tail reporting.
+- CTest 8/8 passed, including codec round-trip, stream order, torn-tail, checksum and size-limit cases.
+- Artifact SHA-256: `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
+
+
+### Transaction recovery planner — verified in Windows CI #507
+
+- Added side-effect-free journal state analysis with command identity/schema validation, per-transaction sequence continuity and terminal-state checks.
+- Recovery dispositions: Committed, RolledBack, RequiresRollback and RequiresInspection.
+- Orphan rollback records without durable prepare data are preserved as incomplete identities and force manual inspection.
+- CTest 9/9 passed. Artifact SHA-256: `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
+
+
+### Platform path and filesystem contracts — verified in Windows CI #523
+
+- Added validated normalized ProjectPath values with traversal, absolute/device path, invalid UTF-8, reserved-name and length rejection.
+- Added Core-independent PlatformResult/PlatformError and root-scoped IFileSystem contract for bounded reads, atomic writes, durable append, exists, directory creation, file removal and bounded enumeration.
+- Contract tests use an in-memory probe only; production Host filesystem and handle-level symlink/reparse protection are not yet implemented.
+- CTest 11/11 passed. Artifact SHA-256: `87739b417dfea7e4cf304f714ff95ac8715a3f526d49a14a7a5a5c8c8413b3d5`.
+
+
+### Windows Host sandboxed filesystem — verified in CI #554
+
+- Root-scoped Windows adapter uses retained directory handles and relative native opens; rejects reparse traversal and hard-link aliases.
+- Ancestor handles are pinned without delete sharing during operations; atomic replacement uses a canonical extended-length path derived from the pinned parent; durable append flushes file contents.
+- CTest 12/12 passed, including symlink and hard-link boundary checks. Artifact SHA-256: `cd74393c120bc009b9e82aa37a0d8bb3374bff59f6d8afb3892fe01038e660e0`.
+- POSIX adapter, async facade, file watcher and file-backed transaction journal remain future work.
+
+### 2026-12-22 — M2 journal and filesystem contract hardening
+
+- FJNL v1 sequence numbers are now validated per transaction, consistent with TransactionManager. Independent transactions can share one append-only journal and each begin at sequence one.
+- Sequence gaps are retained but force `RequiresInspection`; incomplete histories are not eligible for automatic rollback. Duplicate/decreasing per-transaction sequences and nonzero reserved bytes are rejected.
+- Platform filesystem write contracts now expose and enforce size bounds for both atomic replacement and durable append; Windows Host and contract tests use matching signatures.
+- Windows CI run #582 passed CTest 12/12, schema/semantic validation (12 schemas, 102 offline refs, 163 fixtures, 11 validator tests), managed .NET 10 smoke test, manifest size/hash verification and artifact upload. Artifact SHA-256: `df3dedaa29f409e1a489245a6b419ce7cef6d7bf2383420412764a451ea6ca63`.
+- Remaining work: durable file-backed transaction journal adapter and startup recovery execution; POSIX filesystem Host; local Windows 11 owner-machine build.
+
+### 2026-12-22 — File-backed transaction journal adapter
+
+- Added `Platform.Host::FileTransactionJournal` over the root-scoped `IFileSystem`; Core continues to depend only on the journal contract and codec.
+- The adapter stages encoded FJNL v1 records and persists them on `flush` using durable append, with a default 64 MiB cap. Existing journals are decoded and validated through the recovery planner; torn tails and invalid histories fail closed.
+- Uncertain append failures poison the adapter instance. Duplicate/decreasing per-transaction sequences and writes after terminal records are rejected. The adapter serializes one instance; exclusive path ownership across instances/processes remains a caller responsibility.
+- Windows CI run #596 passed CTest 13/13, including TransactionManager integration, multiple transactions, reopen/replay, torn-tail rejection, partial-write poisoning, sequence and size-bound tests. Schema/semantic validation (12 schemas, 102 refs, 163 fixtures, 11 validator tests), managed .NET 10 smoke and artifact hash verification also passed.
+- Artifact SHA-256: `17b04fd8aa62ad13acc5ff3fb9111753c4842b446c746d1d3cb8dc086fa3c70e`.
+- Remaining work: recovery command factories and execution/startup orchestration; POSIX filesystem Host; local Windows 11 owner-machine build.
+
+### 2026-12-22 — Journal recovery write gate
+
+- FileTransactionJournal now allows read-only inspection of existing unresolved transaction histories but blocks new writes when the recovery planner reports `RequiresRollback` or `RequiresInspection`. A `TransactionRollbackFailed` marker also blocks further writes.
+- This fail-closed gate prevents new transactions from being layered over unresolved state before recovery execution/startup orchestration exists.
+- Windows CI run #604 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `16775537762c72cd58a40a1179e5a2856452b6e1fcfa37666bc77948ed767f0a`.
+
+### 2026-12-22 — Transaction journal sequencing gate
+
+- FileTransactionJournal now permits only one active transaction at a time through an adapter instance; separate transaction histories cannot interleave.
+- A sequence gap is preserved for diagnosis and immediately blocks further writes, leaving the journal readable for recovery planning and classified as `RequiresInspection`.
+- Windows CI run #612 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `cfe8932196d37f7dc482fef61352e201555c02feabb528bc43769a46e5960bdc`.
+
+### 2026-12-22 — Recovery planner command ordering
+
+- Recovery planning validates command application order and reverse-order rollback records; out-of-order histories are rejected and a valid multi-command rollback is covered.
+- Windows CI run #619 passed CTest 13/13 and the full schema/semantic/managed-build/manifest/artifact pipeline. Artifact SHA-256: `f5a1985f3931e2c12c82de1c46e991b32027f2d22c98965fa18e4446983d3ac9`.
+
+### 2026-12-22 — Core recovery executor
+
+- Added a versioned recovery-command factory registry and a journal-driven recovery executor.
+- Recovery preflights all transactions before side effects, rolls back eligible commands in reverse order, resumes already-started rollback phases and skips durable rollback results.
+- Missing factories or failed rollback operations are durably classified as inspection-required.
+- FileTransactionJournal now allows only recovery rollback records for reopened unresolved transactions; new transaction starts and normal command execution stay blocked until recovery completes.
+- Windows CI run #633 passed CTest 14/14 and the complete schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.
+
+### 2026-12-22 — Recovery preflight hardening
+
+- Recovery now preflights every required factory and restores command rollback context before performing any external side effect.
+- Missing factories or restore failures leave the journal untouched and recoverable for a later retry after the required module/backup becomes available.
+- Actual rollback failures are durably marked and transition the transaction to inspection-required.
+- Recovery record sequence capacity is checked before writes, preventing sequence overflow during terminal-record emission.
+- Windows CI run #642 passed CTest 14/14 and the complete schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.
+
+### 2026-12-22 — Whole-journal recovery preflight verification
+
+- Recovery tests now prove that missing factories or restore failures in any transaction prevent all rollback side effects across the journal.
+- File-backed integration proves recovery can be retried on the same opened journal after registering the missing factory.
+- Windows CI run #645 passed CTest 14/14 and the complete validation/build/manifest pipeline. Artifact SHA-256: `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.
+
+### 2026-12-22 — Engine Host startup bootstrap
+
+- Added the first native `forge_engine_host` bootstrap library.
+- EngineHost opens the durable project journal and completes safe recovery before exposing its TransactionManager.
+- Startup fails closed when journal validation or recovery fails; the caller-owned filesystem capability and recovery registry must outlive the host.
+- Added tests for fresh startup, recovery-before-ready, missing-factory startup failure and transaction execution after recovery.
+- Windows CI run #653 passed CTest 15/15 and the complete validation/build/manifest pipeline. Artifact SHA-256: `afee99463d9ebb583206bcbba4a65e07d6ef6bf7acdb661f43ece3b719a61d7f`.
+- Full process lifecycle, module activation, IPC, process supervision and runtime modules remain unimplemented.
+
+### 2026-12-22 — EngineHost startup exception boundary
+
+- EngineHost now maps exceptions from recovery validation/execution to typed startup errors.
+- Documented that the filesystem capability and recovery registry are caller-owned dependencies that must outlive EngineHost.
+- Windows CI run #656 passed CTest 15/15 and the complete validation/build/manifest pipeline. Artifact SHA-256: `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.
+
+### 2026-12-22 — Engine Host module lifecycle manager
+
+- Added static module registration, semantic-version dependency validation and deterministic topological startup.
+- Added reverse-order shutdown and rollback when module initialization fails.
+- EngineHost now performs journal recovery before activating supplied modules and does not return ready until all module startup succeeds.
+- Windows CI run #669 passed CTest 16/16 and the full schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `d5baa0ce378fbc529f3745574ae1c73278e77e816264c485c9b04d98179e3ece`.
+- Dynamic module loading, JSON registry ingestion, IPC endpoints, process supervision and full process lifecycle remain pending.
+
+### 2026-12-22 — ABI layout test include correction
+
+- Corrected the ABI layout test's include to reference the ABI module's public header path.
+- Windows CI run #686 passed CTest 16/16 and the full schema, managed-build, manifest and artifact pipeline. Artifact SHA-256: `01cc8ad05d3cfcf8bbb9b99d4349d240e2eb47ad2258c4f2c51addf1f2d6c380`.
+
+### 2026-12-22 — Linux Platform.Host filesystem
+
+- Implemented Linux descriptor-relative sandbox filesystem operations with a retained root descriptor, openat/O_NOFOLLOW traversal, hard-link rejection, atomic replacement, durable append and bounded enumeration.
+- Added Linux integration tests for file operations, symlink escape rejection, hard-link aliases and size/entry limits.
+- Added Ubuntu 24.04 to the primary CI workflow and pinned the Linux CPython 3.13 rpds-py wheel hash after verifying the exact wheel digest.
+- Windows 2022 and Ubuntu 24.04 CI run #701 both passed CTest 16/16 and the full schema/semantic/managed smoke pipeline. Windows artifact SHA-256: f10cfcb045498dd10374ae3739ff246b68f11565acbe49dbaa2a575d50b3e729.
+- macOS/BSD adapters, async facade and file watcher remain pending.

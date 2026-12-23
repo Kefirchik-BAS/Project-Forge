@@ -4,6 +4,15 @@
 
 ## [Unreleased] — 2026-12-21
 
+### M2 — first Native Core and Platform slice
+- Added OS-independent Platform.Contracts monotonic clock interface and Platform.Host system monotonic clock implementation.
+- Added Native Core typed Error/Result primitives, canonical UUID parse/format, bounded thread-safe structured logger, lifecycle manager with reverse-order rollback, and typed Event Bus with RAII subscriptions, synchronous dispatch and bounded FIFO deferred delivery.
+- Added dependency-free Core and Platform unit tests registered through CTest.
+- Windows CI run #242 passed all three CTest targets (native build smoke, Core unit suite and Platform clock unit test), including logger text-bound, lifecycle cleanup-failure and Event Bus regression tests (typed subscriptions, exception isolation, reentrancy and queue bounds), along with existing schema/semantic validation, managed build smoke and build-manifest/artifact hash verification.
+- Event Bus regression coverage includes critical/noncritical callback failures, exception isolation, reentrancy rejection, queue overflow and FIFO draining.
+- CI artifact: `project-forge-m1-build-242.zip`; SHA-256 `d14538c66160f116e226a2cc5ed8df8604d75be5977481c33fa9e1fb02c7aafe`.
+- This is the first tested engine-core slice only. Job System, allocators, transactions, filesystem, ECS, renderer, Engine Host, Editor and gameplay remain unimplemented.
+
 ### M1 — build infrastructure and CI
 - Added reproducible Windows x64 bootstrap build using CMake, MSVC 2022 and .NET 10, with PowerShell prerequisite diagnostics and safe generated-output cleanup.
 - Added maintained offline Draft 2020-12 schema, semantic, module-registry and third-party dependency validation; Python CI packages are exact-version and SHA-256 locked.
@@ -289,3 +298,224 @@
 - Build manifest schema, expected source commit, artifact sizes and SHA-256 hashes passed verification.
 - Artifact `project-forge-m1-build-269.zip`, ID `17504820486`, size 8,715 bytes; ZIP SHA-256 `c1b78abca3a170e605883b39c2686b42c310aba7435023e11ef591aaea3689d7`.
 - Local Windows 11 owner-machine build remains the outstanding M1 acceptance check.
+
+
+### M2 CI run #258 — HeapAllocator coverage
+- Windows CI passed at commit `eb1d344341926d02f3c723d28f34b32604dd7460`.
+- Native CMake build and all 3 CTest targets passed: build smoke, Core unit suite and Platform clock suite.
+- Core tests include aligned HeapAllocator allocation, per-tag accounting, invalid request rejection and double-release protection.
+- Existing schema/semantic validation (12 schemas, 102 offline refs, 163 fixtures, 10 rule IDs, 10 validator unit tests), managed build/self-test and build-manifest/artifact verification passed.
+
+
+### M1/M2 integration CI run #280
+- Windows CI passed on the merged M1/M2 branch at commit `0998eabb706975aaa151d7e6e738a9040087139e`.
+- 12 schemas, 102 offline refs, 163 fixtures and 11 validator unit tests passed.
+- Native C++20 build and all 3 CTest targets passed (build smoke, Core unit including HeapAllocator, Platform clock); managed .NET build/self-test passed.
+- Build manifest and both smoke artifacts passed size/SHA-256 verification.
+- Artifact ID `17505121849`, ZIP SHA-256 `e847c75778cdf534504de41438e3534edbee5f50db5c1558772d87e526f28565`.
+
+
+### M2 CI run #291 — EventBus concurrency hardening
+- Windows CI passed at commit `75c939a7d7b498e1f445c8ed6dd13e9c9e33ae07`.
+- EventBus returns typed allocation failures, bounds event type names and refuses subscription-ID reuse after exhaustion.
+- Added a competing-drain regression test proving a second consumer cannot pop a later event while an earlier callback is active.
+- Native build and CTest 3/3 passed; M1 schema/semantic validation (12 schemas, 102 refs, 163 fixtures, 11 validator tests), managed build/self-test and artifact integrity all passed.
+- Artifact ID `17504198304`, ZIP SHA-256 `80ce73d381d4ec3223c989d4405c44f7f9667682f0d3cc6c10f4d3489f8061f8`.
+
+
+### M2 CI run #314 — initial JobSystem implementation
+- Windows CI passed at commit `b1e17238219914f10cf91baf33a29b04b44c398f`.
+- Added bounded priority-aware workers, dependency gating/failure propagation, cooperative cancellation, timed wait/shutdown and bounded completed history.
+- Tests cover priority ordering, successful/failed dependencies, cancellation, pending-job limits, shutdown timeout/retry and history expiry.
+- Native C++20 build and CTest 3/3 passed; M1 validator (12 schemas, 102 refs, 163 fixtures, 11 unit tests), managed build/self-test and artifact integrity all passed.
+- Artifact ID `17505063799`, ZIP SHA-256 `5dcd31b882c218ddb2cd939acaac6dfb6c48e4841a6c83ad6ac067b4e1cdf03d`.
+
+
+### M2 — ArenaAllocator
+- Implemented fixed-capacity aligned ArenaAllocator with thread-safe cursor/accounting, per-tag stats, explicit reset semantics and typed failures.
+- Added regression coverage for invalid parameters, alignment, exhaustion, reset and capacity reuse.
+- Windows CI run #325 passed native CTest 3/3 and the full schema/semantic/managed/build-manifest pipeline.
+
+
+### M2 — PoolAllocator
+- Implemented fixed-size aligned PoolAllocator with preallocated slot metadata, typed exhaustion/validation failures, ownership-checked release, exact slot reuse and per-tag statistics.
+- Added regression coverage for invalid configuration, alignment, exhaustion, double-free/foreign pointer rejection, reuse and accounting.
+- Windows CI run #351 passed native CTest 3/3 and the full schema/semantic/managed/build-manifest pipeline.
+
+
+### M2 — FrameAllocator (verification pending)
+- Added frame-scoped allocator facade with begin/end lifecycle, next-frame reset and typed state errors.
+- Added regression tests for frame lifecycle, alignment and reuse. Windows CI run #372 is pending; this change is not yet marked verified.
+
+
+### M2 — FrameAllocator and Native ABI layout checks
+- Windows CI run #390 passed the frame-lifetime allocator tests and added C11 header compatibility plus C++ x64 ABI layout tests.
+- CTest 5/5 passed; the complete schema/semantic/managed/build-manifest pipeline passed.
+- The ABI remains a public header/layout contract; exported function implementations are not claimed.
+
+### M2 — FrameAllocator and provisional Native ABI contract
+- Added frame-scoped allocations over ArenaAllocator with begin/end frame lifecycle, next-frame reclamation, monotonic frame index and typed state errors.
+- Added a provisional C-compatible Native ABI header with proposed function declarations, fixed-width handles/result codes and versioned POD structs.
+- Added C11 and C++20 ABI conformance tests covering x64 sizes, alignments, field offsets and permanent draft result values.
+- Windows CI run #390 passed CTest 5/5, including FrameAllocator, ABI layout and C11 header tests; schema/semantic validation, managed smoke and build-manifest SHA-256 checks also passed.
+- No ABI function bodies or managed bridge are implemented yet; the ABI remains a proposed draft.
+
+### M2 — Native ABI result mapping and version query
+- Added a constexpr mapping from all Core ErrorCode categories to the draft ForgeResult contract.
+- Appended FORGE_UNSUPPORTED = 16 to the result-code catalog.
+- Implemented process-independent Forge_GetApiVersion with caller-size validation and forward-compatible prefix writes.
+- Added C11 and C++ tests for version values, null/undersized outputs, preservation of trailing caller data and Core error mapping.
+- Windows CI run #411 passed CTest 6/6, schema/semantic validation, managed smoke and build-manifest SHA-256 verification.
+
+
+### M2 — first Native ABI function
+- Implemented Forge_GetApiVersion with caller-sized structure validation, null/undersized handling and extension-byte preservation.
+- Added runtime tests and compile-time checks for Core ErrorCode-to-ForgeResult mappings.
+- Windows CI run #411 passed CTest 6/6 plus schema/semantic validation, managed smoke and artifact hash verification.
+
+### M2 — Thread-local Native ABI diagnostics
+- Implemented Forge_GetLastError and Forge_GetDiagnosticId with thread-local error context, bounded UTF-8 buffer semantics and RFC 9562 UUIDv7 correlation IDs.
+- Forge_GetApiVersion failures now populate the calling thread's diagnostic context; successful calls and expected size queries do not clear it.
+- Added C11 and C++ tests for error text, buffer sizing, UUID layout, stable repeated IDs and cross-thread isolation.
+- Windows CI run #431 passed CTest 6/6, schema/semantic validation, managed smoke and build-manifest SHA-256 verification.
+
+
+### M2 — FixedStepScheduler
+- Added fixed-step accumulator with hitch clamping, bounded catch-up, dropped backlog accounting, interpolation alpha, pause/single-step and time scaling.
+- Added regression coverage for tick accumulation, hitch limits, pause, single-step, scaling and invalid frame deltas.
+- Windows CI run #431 passed CTest 6/6 including the scheduler suite, thread-local ABI diagnostics and the complete schema/semantic/managed/artifact pipeline.
+
+
+### M2 — Native Core command and transaction primitives
+- Added versioned command validation/serialization and opaque rollback-data contracts.
+- Added append/flush/read transaction journal interface and a bounded transaction manager with per-phase durability flushes and reverse-order rollback.
+- Added tests for commit, execution and journal failures, rollback failure, payload persistence and re-entrant execution.
+- Durable file-backed journal, checksums and startup recovery remain future work.
+
+
+### M2 — Transaction commit durability
+- Added explicit indeterminate-commit handling when the final commit marker is appended but cannot be confirmed durable.
+- The manager preserves the applied state, blocks further transactions and requires recovery rather than writing contradictory rollback records.
+- Added a final-commit-flush failure regression test.
+
+- Windows CI run #475 passed all 7 CTest targets, including the new transaction and indeterminate-commit regression suite. Artifact SHA-256: `bb6fc25a4d1126b6a704cbe5c8da5389c1d2070a7d7ebb3a78efb2b99a7e7611`.
+
+
+### M2 — FJNL v1 binary journal codec
+- Added a portable little-endian framed record format with fixed UUID fields and CRC-32.
+- Added strict format, size, event, error and UUID validation; incomplete final records are reported separately from complete-record corruption.
+- Added codec round-trip, multi-record, torn-tail, CRC and payload-bound tests.
+- Windows CI run #489 passed CTest 8/8; artifact SHA-256: `e2c43277e2ac3460a643fff96c8ccdb7fc58140d784055e919faba2895f8adca`.
+
+
+### M2 — Transaction recovery planner
+- Added a side-effect-free recovery planner that validates journal ordering, command identity/schema and terminal states.
+- Added recovery classifications for committed, rolled back, interrupted and incomplete/unsafe histories.
+- Added safe handling for rollback records whose prepare record was not durably written; these histories require inspection.
+- Windows CI run #507 passed CTest 9/9. Artifact SHA-256: `642e43bcc3bb99f339d94f764e159f7d6141a80893e72dd84458044774017126`.
+
+
+### M2 — Platform path and filesystem contracts
+- Added normalized UTF-8 ProjectPath with traversal, absolute/UNC/device path, reserved-name, invalid-character and length checks.
+- Added PlatformResult/PlatformError and root-scoped IFileSystem contract for bounded reads, atomic replacement, durable append, exists, directory creation, file removal and bounded enumeration.
+- Added project path and filesystem contract tests; Windows CI run #523 passed CTest 11/11.
+- Production Host filesystem, handle-level root/symlink/reparse checks and file-backed journal adapter remain future work.
+
+
+### M2 — Windows Host sandboxed filesystem
+- Added a retained-root, handle-relative Windows filesystem adapter with reparse-point rejection, ancestor pinning and hard-link checks.
+- Added bounded read, atomic replacement, durable append, exists, create-directory, remove and bounded enumeration operations.
+- Added Windows integration tests for symlink/hard-link escape prevention and filesystem behavior.
+- Windows CI run #554 passed CTest 12/12; artifact SHA-256: `cd74393c120bc009b9e82aa37a0d8bb3374bff59f6d8afb3892fe01038e660e0`.
+
+### M2 — FJNL and filesystem contract hardening
+
+- Corrected journal sequence validation to be per-transaction rather than global. Sequence gaps now require manual inspection; duplicate/decreasing values remain rejected.
+- Reserved FJNL v1 bytes are reported as unsupported format data before CRC validation.
+- Aligned bounded atomic-write and durable-append signatures across Platform.Contracts, Windows Host and the contract probe; both operations enforce file-size limits.
+- Windows CI run #582 passed CTest 12/12 and the complete schema, semantic, managed-build, manifest and artifact pipeline. Artifact SHA-256: `df3dedaa29f409e1a489245a6b419ce7cef6d7bf2383420412764a451ea6ca63`.
+
+### M2 — File-backed transaction journal adapter
+
+- Added `Platform.Host::FileTransactionJournal` over the root-scoped filesystem contract, with staged append/flush semantics, bounded storage, FJNL v1 validation and recovery-planner checks on open.
+- Uncertain durable append failures poison the adapter; torn tails, invalid histories, duplicate/decreasing sequences and writes after terminal markers fail closed.
+- Added adapter tests for multiple transactions, per-transaction sequence spaces, reopen/replay, size limits, partial-write failures and a real TransactionManager commit.
+- Windows CI run #596 passed CTest 13/13 and the full schema, semantic, managed-build, manifest and artifact pipeline. Artifact SHA-256: `17b04fd8aa62ad13acc5ff3fb9111753c4842b446c746d1d3cb8dc086fa3c70e`.
+
+### M2 — Journal recovery write gate
+
+- FileTransactionJournal now blocks writes when an opened journal contains unresolved rollback or inspection-required history, while preserving read access for recovery planning.
+- A transaction rollback-failed marker also blocks subsequent writes in the current adapter instance.
+- Windows CI run #604 passed CTest 13/13 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `16775537762c72cd58a40a1179e5a2856452b6e1fcfa37666bc77948ed767f0a`.
+
+### M2 — Transaction journal sequencing gate
+
+- FileTransactionJournal now enforces one active transaction per adapter and switches to inspection-only mode after a sequence gap.
+- Added tests for interleaving rejection, gap detection and recovery-plan classification.
+- Windows CI run #612 passed CTest 13/13 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `cfe8932196d37f7dc482fef61352e201555c02feabb528bc43769a46e5960bdc`.
+
+### M2 — Recovery planner ordering validation
+
+- Recovery planning now rejects out-of-order command application and rollback histories, with a positive reverse-order rollback test.
+- Windows CI run #619 passed CTest 13/13 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `f5a1985f3931e2c12c82de1c46e991b32027f2d22c98965fa18e4446983d3ac9`.
+
+### M2 — Core transaction recovery executor
+
+- Added a versioned recovery-command registry and journal-driven recovery executor with whole-journal inspection preflight, reverse-order rollback, durable per-command results and restart continuation.
+- FileTransactionJournal now permits rollback-only writes for recoverable interrupted transactions while blocking normal execution and new transactions.
+- Windows CI run #633 passed CTest 14/14 and the full validation/build/manifest pipeline. Artifact SHA-256: `cc8d8c9099d207b593bd1acaff545ce84626ee9c144e26a81a80e7e3b51378f3`.
+
+### M2 — Recovery preflight hardening
+
+- Recovery preflights all factories and restores rollback context before side effects; missing modules or invalid restore data leave the journal unchanged for retry.
+- Actual rollback failures remain durably marked as inspection-required.
+- Added safe sequence-capacity preflight for recovery batches.
+- Windows CI run #642 passed CTest 14/14 and the full validation/build/manifest pipeline. Artifact SHA-256: `f926c7306cf201bcc3e28e062d0bedfd27320cbf783f3826f6b3fc7f6d48da53`.
+
+### M2 — Whole-journal recovery preflight tests
+
+- Added cross-transaction preflight tests, restore-failure tests and file-journal retry coverage after registering a missing recovery factory.
+- Windows CI run #645 passed CTest 14/14 and the full validation/build/manifest pipeline. Artifact SHA-256: `9275f55895220c663c3ea004d8cd315476f8b3dfd856579fd98725cca316eca3`.
+
+### M2 — Engine Host startup bootstrap
+
+- Added the first native EngineHost bootstrap: project journal open, recovery-before-ready and TransactionManager ownership.
+- Added startup tests for clean projects, interrupted transactions, missing recovery factories and post-recovery execution.
+- Windows CI run #653 passed CTest 15/15 and the full validation/build/manifest pipeline. Artifact SHA-256: `afee99463d9ebb583206bcbba4a65e07d6ef6bf7acdb661f43ece3b719a61d7f`.
+
+### M2 — EngineHost startup exception boundary
+
+- EngineHost now contains recovery startup exceptions and returns typed errors; documented caller-owned dependency lifetimes.
+- Windows CI run #656 passed CTest 15/15 and the full validation/build/manifest pipeline. Artifact SHA-256: `15e053f719f6942cbe60aebda8fead08769ce540ade05d77d1f0bab090db4822`.
+
+### M2 — Engine Host module lifecycle manager
+
+- Added static module dependency resolution, semantic-version checks, deterministic startup, reverse shutdown and rollback on initialization failure.
+- EngineHost now starts supplied modules only after transaction journal recovery succeeds.
+- Windows CI run #669 passed CTest 16/16 and the full validation/build/manifest pipeline. Artifact SHA-256: `d5baa0ce378fbc529f3745574ae1c73278e77e816264c485c9b04d98179e3ece`.
+
+### M2 — ABI layout test include correction
+
+- Corrected the ABI layout test include path to match the ABI module's public include directory.
+- Windows CI run #686 passed CTest 16/16 and the full validation, managed-build, manifest and artifact pipeline. Artifact SHA-256: `01cc8ad05d3cfcf8bbb9b99d4349d240e2eb47ad2258c4f2c51addf1f2d6c380`.
+
+### M2 — Linux Platform.Host filesystem
+
+- Added Linux root-capability filesystem operations using descriptor-relative traversal, no-follow opens, hard-link rejection, atomic replacement, durable append and bounded enumeration.
+- Added POSIX sandbox integration tests and Ubuntu 24.04 CI alongside Windows 2022.
+- Windows and Linux CI run #701 passed CTest 16/16; the Windows artifact SHA-256 is f10cfcb045498dd10374ae3739ff246b68f11565acbe49dbaa2a575d50b3e729.
+
+### M2 — Shared ABI and managed interop bootstrap
+
+- Added a shared forge_abi DLL/SO while retaining the static library for native tests.
+- Added a .NET 10 source-generated Cdecl P/Invoke smoke test for ABI version, Engine initialize/state/shutdown, idempotency, stale-handle rejection and thread-local error retrieval.
+- Packaged forge_abi.dll as a third Windows build artifact and added size/SHA-256 verification to the build manifest pipeline.
+- Windows 2022 and Ubuntu 24.04 CI #710 passed CTest 16/16 and the managed/native ABI smoke; Windows manifest verification passed for all three artifacts. ZIP SHA-256: c0be5b1d5fd2edd045f0871b75e368bede2233a3411cb360f3221c5f707f6c4a.
+
+
+### M2 — Module process-role enforcement (verification pending)
+
+- Native ModuleManager descriptors now carry consumer/provider process-role metadata.
+- Registration rejects process-boundary mismatches before initialization and keeps IPC dependencies outside the in-process dependency graph.
+- Added tests for valid Editor-to-AssetWorker IPC and invalid cross-role in-process, same-role IPC and reusable-library IPC declarations.
+- CI verification is pending; this change is not included in the previously successful run #710.

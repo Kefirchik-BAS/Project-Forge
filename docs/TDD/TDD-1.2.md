@@ -1,6 +1,6 @@
 # Project Forge — Technical Design Document 1.2
 
-**Статус:** Draft / Architecture Baseline  
+**Статус:** Approved Architecture Baseline (owner-approved; implementation in progress)  
 **Версия:** 1.2  
 **Дата:** 21 декабря 2026  
 **Репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
