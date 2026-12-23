@@ -17,6 +17,7 @@
 | Порядок объектов | Реализовано | Передний план вверху списка, изменение порядка с отменой и сохранением, запуск только активных объектов в F5. |
 | Desktop Editor | Первый рабочий вертикальный срез | Avalonia app, welcome screen, project create/open/save, recent projects, scene hierarchy, selection, rename/delete, inspector и 2D viewport |
 | Asset workflow | Базовая интеграция | PNG/JPEG import в Assets/Sprites, path validation, sprite component и отображение импортированных изображений |
+| Управление игрой | Реализовано | Кнопки в окне игры, F7, F6, Shift+F5, освобождение сессии при закрытии окна. |
 | Runtime preview | Рабочий прототип | Run/Pause/Resume/Stop, native ECS World и отдельное окно, отображающее native Transform2D/Sprite2D snapshots |
 | Инструменты сцены | Реализовано | Перемещение, вращение и пропорциональный масштаб с привязкой по Shift, отмена жеста по Esc. |
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |

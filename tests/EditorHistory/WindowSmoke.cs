@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Avalonia;
@@ -133,6 +134,19 @@ public partial class MainWindow
                 if (preview.IsNativeRendererVisible || _runtimeService is null)
                     throw new Exception("Failed to restore 2D preview");
             }
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F7 });
+            if (!_runtimePaused || !StepRuntimeButton.IsEnabled) throw new Exception("Preview pause");
+            var before = _runtimeFixedStepCount;
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F6 });
+            if (_runtimeFixedStepCount != before + 1 || !_runtimePaused) throw new Exception("Paused step");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F7 });
+            if (_runtimePaused) throw new Exception("Preview resume");
+            preview.Close();
+            if (_runtimeTimer is not null || _runtimeService is not null || !RunPreviewButton.IsEnabled)
+                throw new Exception("Preview close leaked the session");
+            OnRunClick(this, new RoutedEventArgs());
+            await Task.Delay(350);
+            if (_runtimePreview is null || _runtimeFrameCount == 0) throw new Exception("F5 restart");
             StopRuntime();
             result = 0;
         }

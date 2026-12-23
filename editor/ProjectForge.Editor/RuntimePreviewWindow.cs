@@ -21,6 +21,12 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly EngineRuntimeService _runtimeService;
     private readonly Canvas _canvas;
     private readonly TextBlock _headerText;
+    private readonly Button _pause = new();
+    private readonly Button _step = new();
+    private readonly Button _stop = new();
+    private bool _paused;
+    internal event EventHandler<RoutedEventArgs>? PauseRequested;
+    internal event EventHandler<RoutedEventArgs>? StepRequested;
     private readonly Button _fitButton;
     private readonly Button _nativeRendererButton;
     private readonly Grid _viewportGrid;
@@ -113,6 +119,20 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         Grid.SetRow(_viewportGrid, 1);
         layout.Children.Add(_viewportGrid);
+        layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        var controls = new WrapPanel { Margin = new Thickness(10, 4) };
+        _pause.Click += (_, args) => PauseRequested?.Invoke(this, args);
+        _step.Click += (_, args) => StepRequested?.Invoke(this, args);
+        _stop.Click += (_, _) => Close();
+        foreach (var button in new[] { _pause, _step, _stop })
+        {
+            button.Margin = new Thickness(3);
+            button.Padding = new Thickness(10, 5);
+            controls.Children.Add(button);
+        }
+        Grid.SetRow(controls, 2);
+        layout.Children.Add(controls);
+        KeyDown += OnPreviewShortcut;
         Content = layout;
         ApplyLanguage();
     }
@@ -122,6 +142,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void ApplyLanguage()
     {
+        SetPlaybackState(_paused);
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         _headerText.Text = IsNativeRendererVisible
             ? EditorLocalization.Format("RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
@@ -130,6 +151,29 @@ internal sealed partial class RuntimePreviewWindow : Window
         _nativeRendererButton.Content = _nativeHost?.IsVisible == true
             ? EditorLocalization.Get("Button2DPreview")
             : EditorLocalization.Get("ButtonGpuDiagnostics");
+    }
+
+    /// <summary>Reflects editor pause state in the preview without creating a second timer.</summary>
+    internal void SetPlaybackState(bool paused)
+    {
+        _paused = paused;
+        _pause.Content = EditorLocalization.Get(paused ? "ButtonResume" : "ButtonPause") + "  F7";
+        _step.Content = EditorLocalization.Get("ButtonStep") + "  F6";
+        _step.IsEnabled = paused;
+        _stop.Content = EditorLocalization.Get("PreviewStop") + "  Shift+F5";
+    }
+
+    /// <summary>Routes playback keys while the preview owns keyboard focus.</summary>
+    private void OnPreviewShortcut(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F7 && e.KeyModifiers == KeyModifiers.None)
+            PauseRequested?.Invoke(this, e);
+        else if (e.Key == Key.F6 && _paused && e.KeyModifiers == KeyModifiers.None)
+            StepRequested?.Invoke(this, e);
+        else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.Shift)
+            Close();
+        else return;
+        e.Handled = true;
     }
 
     /// <summary>
