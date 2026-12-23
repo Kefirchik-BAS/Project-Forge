@@ -1,6 +1,6 @@
 # Project Forge — Project Status
 
-**Версия статуса:** 1.5  
+**Версия статуса:** 1.6  
 **Последнее обновление:** 23 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M4 — Desktop Editor and Native ECS Runtime Preview  
@@ -19,11 +19,11 @@
 | Runtime preview | Рабочий прототип | Run/Pause/Resume/Stop, native ECS World и отдельное окно, отображающее native Transform2D/Sprite2D snapshots |
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
 | Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
-| Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.1 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; actual GPU device smoke, GPU resources and sprite pipeline remain pending |
+| Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.1 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; native device/swap-chain/frame/resize/teardown smoke passes on Windows D3D11 and Linux OpenGL 4.3; GPU resources and sprite pipeline remain pending |
 | Physics / Audio / Input / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 
-**Важное разграничение:** Avalonia 2D остаётся основным и резервным Runtime Preview. На Windows отдельный GPU Diagnostics режим может использовать bgfx через child HWND, если Editor собран с `-EnableNativeRenderer`; он показывает только нативный диагностический overlay (backend и число ECS entities), а не игровые спрайты. Сам факт успешной сборки не подтверждает, что D3D11 устройство и swap chain реально создаются на целевой машине.
+**Важное разграничение:** Avalonia 2D остаётся основным и резервным Runtime Preview. На Windows отдельный GPU Diagnostics режим может использовать bgfx через child HWND, если Editor собран с `-EnableNativeRenderer`; он показывает только нативный диагностический overlay (backend и число ECS entities), а не игровые спрайты. Native device/swap-chain creation, frame submission, resize and teardown now pass in CI on Windows 2022 (D3D11) and Ubuntu 24.04 (OpenGL 4.3 under Xvfb/Mesa software rendering). This does not yet verify pixel readback, physical-GPU behavior, performance or the Avalonia-hosted viewport on a user's machine.
 
 ## 2. Завершено в документационной фазе
 
@@ -52,7 +52,7 @@
 
 В последнем этапе добавлена навигация 2D viewport: масштабирование колёсиком вокруг курсора, перемещение средней кнопкой мыши, Fit All, динамическая сетка с осями координат, корректный hit testing с учётом поворота/масштаба и перевод перемещения мыши обратно в мировые координаты. Добавлены горячие клавиши Ctrl+S, Ctrl+O, Ctrl+N, F, Delete и Escape.
 
-**Следующий продуктовый приоритет: добавить и выполнить runtime GPU smoke test. На Windows создать скрытый HWND, инициализировать D3D11, вывести диагностический кадр, проверить resize и teardown; на Linux — проверить X11/OpenGL под Xvfb/Mesa. После подтверждения реального вывода переходить к GPU texture/buffer handles, shader pipeline и SpriteBatch. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
+**Следующий продуктовый приоритет: перейти от диагностического кадра к настоящему 2D sprite pipeline. Сначала спроектировать GPU resource handles и безопасный lifecycle текстур/буферов, затем подключить shader compiler и SpriteBatch (камера, alpha blending, z-order), сохранив CPU-side ECS и backend-neutral API. Перед интеграцией Editor отдельно проверить native child-HWND viewport на реальной Windows-сессии. Обычные сборки по-прежнему не включают bgfx; opt-in dependency остаётся под security review из-за unsigned CMake wrapper.
 
 - [x] Определить различия Subsystem / Module / Assembly / Plugin.
 - [x] Создать реестр модулей и матрицу контрактов.
