@@ -53,16 +53,20 @@ public sealed class CompiledGraph
     public bool HasHealthCommands => Instructions.Any(i => i.Code == Op.ChangeHealth);
     internal Instruction[] Instructions { get; }
     internal Dictionary<Guid, int> VariableSlots { get; }
+    internal Dictionary<Guid, string> VariableNames { get; }
+    internal Dictionary<Guid, string> NodeTypes { get; }
     internal int[] InitialValues { get; }
     internal int Start { get; }
     internal Dictionary<Guid, int> TriggerEntries { get; }
     internal Dictionary<Guid, int> TriggerExits { get; }
 
     internal CompiledGraph(Guid graphId, Instruction[] instructions, Dictionary<Guid, int> slots, int[] values,
-        int start, Dictionary<Guid, int> triggers, Dictionary<Guid, int> exits)
+        int start, Dictionary<Guid, int> triggers, Dictionary<Guid, int> exits,
+        Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
+        VariableNames = variableNames; NodeTypes = nodeTypes;
     }
 
     /// <summary>Creates isolated graph state with a bounded dispatch budget, never sharing world variables.</summary>
@@ -245,6 +249,7 @@ public static class GraphCompiler
         foreach (int entry in entries) Visit(entry);
         for (int i = 0; i < colour.Length; i++)
             if (colour[i] == 0) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event.");
-        return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits);
+        return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits,
+            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId));
     }
 }

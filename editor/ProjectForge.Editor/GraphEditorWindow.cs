@@ -151,7 +151,7 @@ internal sealed class GraphEditorWindow : Window
     }
 
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
-    private static string NodeLabel(string type) => T(type switch
+    internal static string NodeLabel(string type) => T(type switch
     {
         GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.SetInt => "GraphSet",

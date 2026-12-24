@@ -56,6 +56,14 @@ internal static class VisualLogicSmoke
             instance.Start().Trace.Length != 0 || second.ReadInt(variable) != 10)
             throw new Exception("Graph start or isolated initial variables");
         second.Start();
+        var valuesCopy = instance.InspectVariables();
+        if (valuesCopy.Single().Id != variable || valuesCopy.Single().Value != 0 ||
+            second.InspectVariables().Single().Value != 0) throw new Exception("Variable inspection");
+        valuesCopy[0] = valuesCopy[0] with { Value = 999 };
+        if (instance.ReadInt(variable) != 0) throw new Exception("Debug snapshot changed runtime");
+        if (instance.DescribeTrace(new[] { start.Id, set.Id, Guid.NewGuid() }).Select(n => n.Type)
+            .SequenceEqual(new[] { GraphNodeTypes.Start, GraphNodeTypes.SetInt }) == false)
+            throw new Exception("Trace descriptions");
         if (instance.Enter(trigger).Message != "Ещё один" || instance.ReadInt(variable) != 1 ||
             instance.Enter(trigger).Message != "Собрано" || instance.ReadInt(variable) != 2 ||
             instance.Enter(Guid.NewGuid()).Trace.Length != 0 || second.ReadInt(variable) != 0)

@@ -718,6 +718,8 @@ public partial class MainWindow
         {
             game.Show();
             await Task.Delay(150);
+            if (game.GetVisualDescendants().OfType<Button>().Any(b => b.IsVisible && b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow")))
+                throw new Exception("Debugger visible in exported game");
             bool Displays(string message) => game.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == message);
             game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
             if (!Displays(EditorLocalization.Get("ButtonPause") + " · Esc")) throw new Exception("Game pause");
@@ -957,6 +959,10 @@ public partial class MainWindow
             for (int tick = 0; tick < 240 && !scripted.GameEnded && scripted.PendingScene is null; tick++) scripted.Step();
             if (!scripted.GameWon || scripted.GameLost || scripted.PendingScene is not null || scripted.PlayerHealth != 75 || scripted.LogicStatus != "Выход из зоны")
                 throw new Exception("Graph exit, win overrides portal and applies health");
+            var inspection = scripted.InspectLogic();
+            if (inspection is null || inspection.EventType != "GraphTrigger" || inspection.EntityId != portalId ||
+                !inspection.Trace.Any(n => n.Type == GraphNodeTypes.Win) || scripted.LogicRevision < 3)
+                throw new Exception("Graph preview inspection");
         }
 
         using var retry = Start(start, saved);
@@ -1068,6 +1074,21 @@ public partial class MainWindow
             var asset = await ProjectService.LoadSceneGraphAsync(sceneProject, scene);
             if (asset is null || asset.Document.Nodes.Length != 3 || asset.Document.Connections.Length != 2)
                 throw new Exception("Graph UI save round trip");
+            using (var graphWorld = EngineRuntimeService.StartScene(Path.GetDirectoryName(sceneProject.ProjectFilePath)!,
+                scene.Entities, null, 1, SceneMovementKeys.Default, graph: asset.Compiled))
+            {
+                var preview = new RuntimePreviewWindow(Path.GetDirectoryName(sceneProject.ProjectFilePath)!, graphWorld, SceneCamera.Read(scene));
+                preview.Show();
+                try
+                {
+                    preview.Render(graphWorld.CaptureSnapshot());
+                    var debug = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"));
+                    debug.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text?.Contains(EditorLocalization.Get("GraphDebugTrace")) == true))
+                        throw new Exception("Graph debugger UI");
+                }
+                finally { preview.Close(); }
+            }
             var reopen = new GraphEditorWindow(sceneProject, scene, await ProjectService.ReadSceneGraphSourceAsync(sceneProject, scene));
             var cancelled = reopen.ShowDialog<bool>(this);
             await Task.Delay(50);
