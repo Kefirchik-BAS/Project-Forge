@@ -464,7 +464,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             ? new Viewbox
             {
                 Stretch = Stretch.Uniform,
-                StretchDirection = Avalonia.Media.StretchDirection.DownOnly,
+                StretchDirection = StretchDirection.DownOnly,
                 Margin = new Thickness(2),
                 Child = new TextBlock
                 {
