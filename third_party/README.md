@@ -18,6 +18,6 @@ The validator rejects duplicate IDs, unresolved dependency references, dependenc
 
 ## Current inventory
 
-The machine-readable manifest is intentionally empty. No engine/runtime dependency archive has yet been imported or approved. Candidate libraries and source URLs remain in docs/Build/Dependency-Inventory.md until their exact source, license, contents, hashes and clean integration build are reviewed.
+Box2D is recorded as a candidate for an isolated, opt-in adapter build, not approved for distribution. Its pinned archive, source comparison and review limits are recorded in box2d-review.md. Other candidate libraries remain in docs/Build/Dependency-Inventory.md.
 
 CI-only Python packages used by the repository validator are separately locked in requirements-ci.txt and documented in docs/Build/Validation-Toolchain-Provenance.md. They are not Forge runtime dependencies.

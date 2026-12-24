@@ -172,3 +172,9 @@ segment, or guarantee temporal order across different entities. The bounded
 queue retains up to 256 transitions between drains and counts dropped entries;
 the editor drains it into its localized output panel. This is diagnostic
 preview event delivery, not a fully general physics or gameplay scripting API.
+
+## Первый экспериментальный native 2D-адаптер
+
+`engine/native/physics2d` содержит независимый `World` с фиксированным шагом 60 Гц и четырьмя substeps, static/kinematic/dynamic телами, составными прямоугольниками (локальные центры и повороты), массой по плотности, трением, упругостью, демпфированием, масштабом гравитации, блокировкой вращения, 8 слоями и сенсорами без коллизии. Единицы — метры, секунды, кг, радианы, Y вверх. ID не переиспользуются; миры и их ресурсы независимы. API вызывается только владельцем мира. События сенсоров, joint/query API, параллельный scheduler, преобразование координат сцены, ECS/ABI и подключение к F5 ещё не реализованы. Текущий кинематический preview остаётся неизменным.
+
+Отдельная проверка: `cmake -S . -B out/physics -DFORGE_ENABLE_BOX2D=ON -DBUILD_TESTING=ON`, затем сборка цели `forge_physics2d_tests` и `ctest --test-dir out/physics -C RelWithDebInfo -R forge_physics2d_world --output-on-failure`. Закреплённая версия и ограничения обзора: `third_party/box2d-review.md`. Обычная сборка не скачивает Box2D.

@@ -1,0 +1,69 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace forge::physics2d {
+
+struct Vec2 { float x{}; float y{}; };
+using BodyId = std::uint64_t;
+enum class Motion { Static, Kinematic, Dynamic };
+
+// Metres, seconds, kilograms and radians; geometry is local to the body.
+struct Box {
+    Vec2 center{};
+    Vec2 half_extent{0.5f, 0.5f};
+    float angle{};
+    float density{1.0f};
+    float friction{0.3f};
+    float restitution{};
+    std::uint8_t layer{};
+    std::uint8_t mask{255};
+    bool sensor{};
+};
+
+struct BodyDescription {
+    Motion motion{Motion::Static};
+    Vec2 position{};
+    Vec2 velocity{};
+    float angle{};
+    float angular_velocity{};
+    float gravity_scale{1.0f};
+    float linear_damping{};
+    float angular_damping{};
+    bool fixed_rotation{};
+    std::vector<Box> boxes;
+};
+
+struct BodyState {
+    Vec2 position{};
+    Vec2 velocity{};
+    float angle{};
+    float angular_velocity{};
+    float mass{};
+};
+
+// Owner-thread only. Independent lifetime; no Box2D types escape this boundary.
+// IDs are process-unique and never recycled; zero denotes invalid input.
+class World final {
+public:
+    explicit World(Vec2 gravity = {0.0f, -9.81f});
+    ~World();
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+
+    [[nodiscard]] BodyId create(const BodyDescription& description);
+    bool destroy(BodyId id);
+    [[nodiscard]] std::optional<BodyState> state(BodyId id) const;
+    bool impulse(BodyId id, Vec2 impulse);
+    // Advance precisely one 60 Hz simulation tick, with four solver substeps.
+    void step();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace forge::physics2d

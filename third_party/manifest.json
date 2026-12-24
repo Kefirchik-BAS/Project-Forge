@@ -1,5 +1,33 @@
 {
   "format": "forge.third-party-manifest",
   "schema_version": 1,
-  "packages": []
+  "packages": [
+    {
+      "package_id": "thirdparty.box2d",
+      "name": "Box2D",
+      "version_or_commit": "3.2.0",
+      "source_kind": "release_archive",
+      "source_url": "https://codeload.github.com/erincatto/box2d/tar.gz/178495ba35695aefe9c321e569d2277f06db3b90",
+      "source_revision": "178495ba35695aefe9c321e569d2277f06db3b90",
+      "retrieval_date_utc": "2026-12-24T18:37:00Z",
+      "archive_sha256": "f226d0684c46d06ddbc947c2ab33758cb220eca6624549778250e94f845097c9",
+      "license_expression": "MIT",
+      "license_file_path": "third_party/licenses/box2d.txt",
+      "transitive_dependencies": [],
+      "local_patches": [],
+      "supported_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "build_options": {
+        "FORGE_ENABLE_BOX2D": false,
+        "BOX2D_DISABLE_SIMD": true,
+        "BUILD_SHARED_LIBS": false,
+        "BOX2D_PROFILE": false,
+        "BOX2D_DOUBLE_PRECISION": false
+      },
+      "validation_status": "candidate",
+      "review_reference": "third_party/box2d-review.md"
+    }
+  ]
 }

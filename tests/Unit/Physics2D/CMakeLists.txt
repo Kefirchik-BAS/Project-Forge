@@ -1,0 +1,3 @@
+add_executable(forge_physics2d_tests world_test.cpp)
+target_link_libraries(forge_physics2d_tests PRIVATE forge_physics2d)
+add_test(NAME forge_physics2d_world COMMAND forge_physics2d_tests)
