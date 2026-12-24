@@ -26,6 +26,9 @@ public partial class MainWindow
         var count = entity is null ? 0 : SceneSpriteAnimation.Read(entity)?.Frames.Length ?? 0;
         AddAnimationFrame.IsEnabled = entity is not null && count < SceneSpriteAnimation.MaxFrames &&
             SpriteAssetsList.SelectedItem is SpriteAssetEntry;
+        ImportSheetFrames.IsEnabled = SheetColumns.IsEnabled = SheetRows.IsEnabled =
+            entity is not null && count <= SceneSpriteAnimation.MaxFrames - 2 &&
+            SpriteAssetsList.SelectedItem is SpriteAssetEntry;
         RemoveAnimationFrame.IsEnabled = entity is not null &&
             AnimationFrameList.SelectedIndex >= 0 && AnimationFrameList.SelectedIndex < count;
     }

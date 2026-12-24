@@ -89,6 +89,71 @@ public partial class MainWindow
             throw new Exception("Example re-enable follow");
         StopRuntime();
         if (HasChanges || !await SaveCurrentAsync()) throw new Exception("Example save");
+        VerifySheetImport(project, playerId, clip);
+        if (!await SaveCurrentAsync()) throw new Exception("Sheet animation save");
+        var saved = await _projectService.LoadMainSceneAsync(project);
+        if (SceneSpriteAnimation.Read(saved.Entities.Single(e => e.Id == playerId))?.Frames.Length != 6)
+            throw new Exception("Sheet animation persistence");
+
+    }
+
+    /// <summary>Verifies invalid grids leave assets untouched and valid grids append row-major pixel-exact frames.</summary>
+    private void VerifySheetImport(ForgeProjectManifest project, Guid playerId, SceneSpriteAnimation original)
+    {
+        var root = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var sourceAsset = original.Frames[0];
+        var sourcePath = Path.Combine(root, sourceAsset);
+        var originalBytes = File.ReadAllBytes(sourcePath);
+        var folder = Path.GetDirectoryName(sourcePath)!;
+        var count = Directory.GetFiles(folder).Length;
+        RefreshHierarchy(playerId);
+        RefreshSpriteAssets(sourceAsset);
+        if (!ImportSheetFrames.IsEnabled) throw new Exception("Sheet import unavailable");
+        SheetColumns.Text = "3";
+        SheetRows.Text = "2";
+        OnSpriteSheetClick(this, new RoutedEventArgs());
+        if (HasChanges || Directory.GetFiles(folder).Length != count)
+            throw new Exception("Invalid sheet grid changed scene or files");
+        if (SpriteSheetImporter.IsValidGrid(new PixelSize(64, 64), 2, 2, 3) ||
+            SpriteSheetImporter.IsValidGrid(new PixelSize(8192, 8192), 2, 2, 4))
+            throw new Exception("Sheet count or size limit");
+
+        SheetColumns.Text = "2";
+        SheetRows.Text = "2";
+        OnSpriteSheetClick(this, new RoutedEventArgs());
+        var changed = SceneSpriteAnimation.Read(_currentScene!.Entities.Single(e => e.Id == playerId))
+            ?? throw new Exception("Missing sheet clip");
+        if (changed.Frames.Length != original.Frames.Length + 4 ||
+            !changed.Frames.Take(2).SequenceEqual(original.Frames) ||
+            changed.FramesPerSecond != original.FramesPerSecond || changed.Loop != original.Loop ||
+            Directory.GetFiles(folder).Length != count + 4 || !File.ReadAllBytes(sourcePath).SequenceEqual(originalBytes))
+            throw new Exception("Sheet import append or source preservation");
+
+        using var source = new Avalonia.Media.Imaging.Bitmap(sourcePath);
+        for (int i = 0; i < 4; i++)
+        {
+            using var frame = new Avalonia.Media.Imaging.Bitmap(Path.Combine(root, changed.Frames[2 + i]));
+            if (frame.PixelSize != new PixelSize(32, 32) ||
+                !ReadSheetPixels(source, new PixelRect(i % 2 * 32, i / 2 * 32, 32, 32))
+                    .SequenceEqual(ReadSheetPixels(frame, new PixelRect(0, 0, 32, 32))))
+                throw new Exception("Sheet frame row-major pixels or alpha mismatch");
+        }
+        MoveHistory(false);
+        if (SceneSpriteAnimation.Read(_currentScene!.Entities.Single(e => e.Id == playerId))?.Frames.Length != 2 ||
+            Directory.GetFiles(folder).Length != count + 4)
+            throw new Exception("Sheet undo must keep assets");
+        MoveHistory(true);
+        if (SceneSpriteAnimation.Read(_currentScene!.Entities.Single(e => e.Id == playerId))?.Frames.Length != 6)
+            throw new Exception("Sheet redo");
+    }
+
+    /// <summary>Reads the packed 32-bit bitmap rectangle without resampling.</summary>
+    private static unsafe byte[] ReadSheetPixels(Avalonia.Media.Imaging.Bitmap bitmap, PixelRect rect)
+    {
+        var data = new byte[rect.Width * rect.Height * 4];
+        fixed (byte* pointer = data)
+            bitmap.CopyPixels(rect, (IntPtr)pointer, data.Length, rect.Width * 4);
+        return data;
     }
 
     /// <summary>Exercises real window callbacks in an isolated test build and temporary project.</summary>
