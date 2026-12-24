@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.3.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.4.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -226,3 +226,13 @@ World, scene, entity, component, operation and Forge-owned diagnostic-buffer fun
 ### Forge_DrawSprites (ABI 1.3)
 
 Вызывается между Forge_BeginFrame и Forge_EndFrame в потоке владельца. Камера задаётся центром и положительным масштабом. Массив ForgeSpriteDraw (40 байт на элемент, flags = 0) заимствуется на время вызова. Максимум 4096 элементов. Порядок внутри слоя стабилен, поворот в градусах по часовой стрелке, цвет 0xRRGGBBAA с непреумноженной альфой. Без bgfx возвращается FORGE_UNSUPPORTED.
+
+
+### Цифровой ввод (ABI 1.4)
+
+Четыре новых вызова: Forge_ConfigureDigitalInput, Forge_QueueInputFocus,
+Forge_QueueInputButton, Forge_GetDigitalAction. Контекст принадлежит World,
+закрывается вместе с ним и сериализуется с симуляцией. Снимок публикуется
+перед каждым UpdateWorld/StepWorld без повторного потребления на каждом
+fixed substep. Формат и коды перечислены в Native ABI Function Catalog.
+Адаптер окна и публичный C# SDK пока не подключены; API не опрашивает ОС.

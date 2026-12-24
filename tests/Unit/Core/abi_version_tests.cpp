@@ -9,6 +9,55 @@
 #include <thread>
 #include <vector>
 
+/// @brief Exercises the complete digital action ABI against separate live Worlds.
+bool verify_input(ForgeEngineHandle engine)
+{
+    ForgeWorldConfig config{sizeof(ForgeWorldConfig), FORGE_WORLD_KIND_2D, 1.0 / 60.0, 4, 1.0, 0};
+    ForgeWorldHandle world{}, other{};
+    if (Forge_CreateWorld(engine, &config, &world) != FORGE_OK ||
+        Forge_CreateWorld(engine, &config, &other) != FORGE_OK) return false;
+    const ForgeDigitalBinding bindings[]{{7, FORGE_INPUT_KEYBOARD, 4}, {7, FORGE_INPUT_MOUSE, 1}};
+    uint32_t flags{};
+    ForgeUpdateResult frame{sizeof(ForgeUpdateResult), 0, 0, {}, 0};
+    const auto query = [&](uint32_t expected) {
+        return Forge_GetDigitalAction(engine, world, 7, &flags) == FORGE_OK && flags == expected;
+    };
+    const auto update = [&]() {
+        return Forge_UpdateWorld(engine, world, 1.0 / 60.0, &frame) == FORGE_OK;
+    };
+    if (Forge_ConfigureDigitalInput(engine, world, bindings, 2) != FORGE_OK ||
+        Forge_ConfigureDigitalInput(engine, other, bindings, 2) != FORGE_OK ||
+        Forge_ConfigureDigitalInput(engine, world, nullptr, 1) != FORGE_INVALID_ARGUMENT ||
+        Forge_QueueInputButton(engine, world, FORGE_INPUT_MOUSE, 9, 1) != FORGE_INVALID_ARGUMENT ||
+        Forge_QueueInputFocus(engine, world, 2) != FORGE_INVALID_ARGUMENT ||
+        Forge_QueueInputFocus(engine, world, 1) != FORGE_OK ||
+        Forge_ConfigureDigitalInput(engine, world, bindings, 2) != FORGE_INVALID_STATE ||
+        Forge_QueueInputButton(engine, world, FORGE_INPUT_KEYBOARD, 4, 1) != FORGE_OK ||
+        !query(0) || !update() || !query(FORGE_INPUT_HELD | FORGE_INPUT_PRESSED) ||
+        Forge_GetDigitalAction(engine, other, 7, &flags) != FORGE_OK || flags != 0 ||
+        !update() || !query(FORGE_INPUT_HELD)) return false;
+    if (Forge_QueueInputFocus(engine, world, 0) != FORGE_OK ||
+        Forge_StepWorld(engine, world) != FORGE_OK || !query(FORGE_INPUT_RELEASED) ||
+        Forge_QueueInputButton(engine, world, FORGE_INPUT_KEYBOARD, 4, 1) != FORGE_OK ||
+        Forge_StepWorld(engine, world) != FORGE_OK || !query(0) ||
+        Forge_GetDigitalAction(engine, world, 99, &flags) != FORGE_NOT_FOUND ||
+        Forge_SetWorldPaused(engine, world, 0) != FORGE_OK ||
+        Forge_QueueInputFocus(engine, world, 1) != FORGE_OK ||
+        Forge_QueueInputButton(engine, world, FORGE_INPUT_MOUSE, 1, 1) != FORGE_OK ||
+        !update() || !query(FORGE_INPUT_HELD | FORGE_INPUT_PRESSED)) return false;
+    for (uint32_t i = 0; i < 256; ++i) {
+        if (Forge_QueueInputButton(engine, world, FORGE_INPUT_MOUSE, 1, 1) != FORGE_OK) return false;
+    }
+    if (Forge_QueueInputFocus(engine, world, 0) != FORGE_RESOURCE_EXHAUSTED ||
+        !update() || !query(FORGE_INPUT_RELEASED) ||
+        Forge_QueueInputButton(engine, world, FORGE_INPUT_MOUSE, 1, 1) != FORGE_OK ||
+        !update() || !query(0) ||
+        Forge_DestroyWorld(engine, world) != FORGE_OK ||
+        Forge_GetDigitalAction(engine, world, 7, &flags) != FORGE_INVALID_HANDLE ||
+        Forge_DestroyWorld(engine, other) != FORGE_OK) return false;
+    return true;
+}
+
 /// @brief Verifies version discovery, diagnostics and forward-compatible output semantics.
 /// @return Zero when the process-independent ABI queries follow their contracts.
 int main()
@@ -23,7 +72,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 3 ||
+        version.abi_major != 1 || version.abi_minor != 4 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -170,6 +219,14 @@ int main()
         (void)Forge_Shutdown(engine);
         std::filesystem::remove_all(project_root, filesystem_error);
         return 15;
+    }
+
+    if (!verify_input(engine))
+    {
+        std::cerr << "Input ABI lifecycle test failed.\n";
+        (void)Forge_Shutdown(engine);
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 20;
     }
 
     ForgeEngineHandle second_engine = 99;

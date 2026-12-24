@@ -6,7 +6,7 @@
 
 ## 1. ABI conventions
 
-- ABI major/minor baseline: 1.3 (renderer lifecycle, RGBA8 textures and sprite submission).
+- ABI major/minor baseline: 1.4 (renderer lifecycle, RGBA8 textures, sprite submission and digital input).
 - Calling convention: C ABI, `cdecl` on Windows and platform C calling convention elsewhere.
 - All exported functions use `FORGE_API` and `FORGE_CALL`; declarations are inside an `extern "C"` guard when compiled as C++.
 - Every function returns `ForgeResult`; no exception crosses the boundary.
@@ -414,3 +414,21 @@ Windows 2022 and Ubuntu 24.04 CI run #703 passed the native C/C++ ABI layout tes
 ### Forge_DrawSprites (ABI 1.3)
 
 Вызывается между Forge_BeginFrame и Forge_EndFrame в потоке владельца. Камера задаётся центром и положительным масштабом. Массив ForgeSpriteDraw (40 байт на элемент, flags = 0) заимствуется на время вызова. Максимум 4096 элементов. Порядок внутри слоя стабилен, поворот в градусах по часовой стрелке, цвет 0xRRGGBBAA с непреумноженной альфой. Без bgfx возвращается FORGE_UNSUPPORTED.
+
+
+### Digital input (ABI 1.4)
+
+`ForgeDigitalBinding`: uint32_t action_id, uint16_t device, uint16_t control
+(stride 8, alignment 4). Device 1 = keyboard (USB HID 1–255), 2 = mouse
+(button 1–8). Action IDs are nonzero.
+
+- `Forge_ConfigureDigitalInput(engine, world, const ForgeDigitalBinding* bindings, uint32_t count)`: copy at most 256 bindings / 64 actions; null only for zero count. Map conflicts or invalid controls return INVALID_ARGUMENT; active focus or queued events return INVALID_STATE. Previous map remains on rejection.
+- `Forge_QueueInputFocus(engine, world, uint8_t focused)`: queue 0/1 explicit focus.
+- `Forge_QueueInputButton(engine, world, uint16_t device, uint16_t control, uint8_t down)`: queue 0/1 transition; invalid parameters return INVALID_ARGUMENT. Either queue function returns RESOURCE_EXHAUSTED on overflow; the next input frame discards the batch and loses focus.
+- `Forge_GetDigitalAction(engine, world, uint32_t action_id, uint32_t* out_flags)`: copy flags (held=1, pressed=2, released=4); NOT_FOUND for an unconfigured action. Queries do not consume edge flags.
+
+All functions return ForgeResult, serialize on the owning World mutex, reject stale
+World/Engine handles with INVALID_HANDLE, and do not capture OS events. Input is
+sampled once before simulation per valid UpdateWorld/StepWorld call, not per
+fixed substep. Explicit host focus is necessary after overflow or focus loss.
+The window adapter owns delivery of focus events and must not feed editor shortcuts.

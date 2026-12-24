@@ -3,6 +3,7 @@
 #include <forge/core/uuid.hpp>
 #include <forge/core/time.hpp>
 #include <forge/ecs/frame_runner.hpp>
+#include <forge/input/digital_input.hpp>
 #include <forge/engine_host/engine_host.hpp>
 #if defined(FORGE_RENDERER_HAS_BGFX)
     #include <forge/renderer/renderer.hpp>
@@ -48,6 +49,7 @@ struct WorldSession {
     const forge::ecs::ComponentDescriptor* transform2d_descriptor{nullptr};
     const forge::ecs::ComponentDescriptor* sprite2d_descriptor{nullptr};
     std::mutex mutex;
+    forge::input::DigitalInput input;
     std::uint32_t world_kind{FORGE_WORLD_KIND_2D};
 };
 
@@ -200,7 +202,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        3,
+        4,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -656,6 +658,7 @@ extern "C" ForgeResult FORGE_CALL Forge_UpdateWorld(
         return FORGE_INVALID_HANDLE;
     }
 
+    world_session->input.advance_frame();
     const auto report = world_session->runner->run_frame(
         *world_session->world, frame_delta_seconds);
     if (!report) return return_ecs_error(report.error());
@@ -665,6 +668,132 @@ extern "C" ForgeResult FORGE_CALL Forge_UpdateWorld(
         report.value().dropped_time_seconds > 0.0 ? 1U : 0U);
     out_result->interpolation_alpha = report.value().interpolation_alpha;
     return FORGE_OK;
+}
+
+namespace {
+/// @brief Validates and converts fixed-width ABI device/control values.
+bool decode_input_control(uint16_t device, uint16_t code,
+                          forge::input::DigitalControl& output) noexcept {
+    if (device == FORGE_INPUT_KEYBOARD && code > 0 && code <= 255) {
+        output = {forge::input::DigitalDevice::keyboard, code};
+        return true;
+    }
+    if (device == FORGE_INPUT_MOUSE && code > 0 && code <= 8) {
+        output = {forge::input::DigitalDevice::mouse, code};
+        return true;
+    }
+    return false;
+}
+
+/// @brief Serializes input calls against World update and destruction, containing ABI exceptions.
+template<class Operation>
+ForgeResult with_world_input(ForgeEngineHandle engine, ForgeWorldHandle world,
+                             Operation operation) noexcept {
+    try {
+        const auto session = find_session(engine);
+        if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+            set_thread_error("Input: Engine handle is invalid or not READY.");
+            return FORGE_INVALID_HANDLE;
+        }
+        const auto target = find_world(session, world);
+        if (!target) {
+            set_thread_error("Input: World handle was not found.");
+            return FORGE_INVALID_HANDLE;
+        }
+        std::lock_guard lock(target->mutex);
+        if (!target->world || !target->runner) {
+            set_thread_error("Input: World runtime has been disposed.");
+            return FORGE_INVALID_HANDLE;
+        }
+        return operation(target->input);
+    } catch (...) {
+        set_thread_error("Input: unexpected native exception.");
+        return FORGE_INTERNAL_ERROR;
+    }
+}
+
+/// @brief Reports a rejected queue event; overflow invalidates the batch on the next frame.
+ForgeResult input_queue_result(bool accepted) noexcept {
+    if (accepted) return FORGE_OK;
+    set_thread_error("Input: event queue overflow; submit fresh focus after the next frame.");
+    return FORGE_RESOURCE_EXHAUSTED;
+}
+} // namespace
+
+/// Installs a complete digital action map, preserving the previous map on rejection.
+extern "C" ForgeResult FORGE_CALL Forge_ConfigureDigitalInput(
+    ForgeEngineHandle engine, ForgeWorldHandle world,
+    const ForgeDigitalBinding* bindings, uint32_t count) {
+    if (count > forge::input::DigitalInput::max_bindings || (count != 0 && !bindings)) {
+        set_thread_error("Forge_ConfigureDigitalInput: invalid binding array or count.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    std::array<forge::input::DigitalBinding, forge::input::DigitalInput::max_bindings> proposed{};
+    for (uint32_t i = 0; i < count; ++i) {
+        proposed[i].action = bindings[i].action_id;
+        if (!decode_input_control(bindings[i].device, bindings[i].control, proposed[i].control)) {
+            set_thread_error("Forge_ConfigureDigitalInput: invalid device or control.");
+            return FORGE_INVALID_ARGUMENT;
+        }
+    }
+    return with_world_input(engine, world, [&](forge::input::DigitalInput& input) {
+        if (input.focused() || input.diagnostics().queue_depth != 0) {
+            set_thread_error("Forge_ConfigureDigitalInput: focus or pending events prevent reconfiguration.");
+            return FORGE_INVALID_STATE;
+        }
+        if (!input.configure(std::span(proposed.data(), count))) {
+            set_thread_error("Forge_ConfigureDigitalInput: invalid or conflicting bindings.");
+            return FORGE_INVALID_ARGUMENT;
+        }
+        return FORGE_OK;
+    });
+}
+
+/// Adds an ordered focus event supplied exclusively by the owning window adapter.
+extern "C" ForgeResult FORGE_CALL Forge_QueueInputFocus(
+    ForgeEngineHandle engine, ForgeWorldHandle world, uint8_t focused) {
+    if (focused > 1) {
+        set_thread_error("Forge_QueueInputFocus: focus must be 0 or 1.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    return with_world_input(engine, world, [&](forge::input::DigitalInput& input) {
+        return input_queue_result(input.enqueue_focus(focused != 0));
+    });
+}
+
+/// Adds a validated button event without polling the operating system.
+extern "C" ForgeResult FORGE_CALL Forge_QueueInputButton(
+    ForgeEngineHandle engine, ForgeWorldHandle world,
+    uint16_t device, uint16_t control, uint8_t down) {
+    forge::input::DigitalControl normalized{};
+    if (down > 1 || !decode_input_control(device, control, normalized)) {
+        set_thread_error("Forge_QueueInputButton: invalid device, control or state.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    return with_world_input(engine, world, [&](forge::input::DigitalInput& input) {
+        return input_queue_result(input.enqueue_button(normalized, down != 0));
+    });
+}
+
+/// Copies published action flags without consuming any edge or reading raw input.
+extern "C" ForgeResult FORGE_CALL Forge_GetDigitalAction(
+    ForgeEngineHandle engine, ForgeWorldHandle world, uint32_t action_id, uint32_t* out_flags) {
+    if (!out_flags || action_id == 0) {
+        set_thread_error("Forge_GetDigitalAction: nonzero action and output are required.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_flags = 0;
+    return with_world_input(engine, world, [&](forge::input::DigitalInput& input) {
+        const auto state = input.action(action_id);
+        if (!state) {
+            set_thread_error("Forge_GetDigitalAction: action is not configured in this World.");
+            return FORGE_NOT_FOUND;
+        }
+        *out_flags = (state->held ? FORGE_INPUT_HELD : 0U)
+                   | (state->pressed ? FORGE_INPUT_PRESSED : 0U)
+                   | (state->released ? FORGE_INPUT_RELEASED : 0U);
+        return FORGE_OK;
+    });
 }
 
 /// Pauses or resumes a World without destroying its simulation state.
@@ -728,6 +857,7 @@ extern "C" ForgeResult FORGE_CALL Forge_StepWorld(
         const auto paused = world_session->runner->pause(*world_session->world);
         if (!paused) return return_ecs_error(paused.error());
     }
+    world_session->input.advance_frame();
     const auto stepped = world_session->runner->step_once(*world_session->world);
     if (!stepped) return return_ecs_error(stepped.error());
     return FORGE_OK;
