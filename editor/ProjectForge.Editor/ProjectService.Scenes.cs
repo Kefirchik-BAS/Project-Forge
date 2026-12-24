@@ -77,8 +77,34 @@ public sealed partial class ProjectService
                 throw new InvalidDataException(EditorLocalization.Format("ScenePortalInvalid", scene.Name, entity.Name));
     }
 
-    /// <summary>Creates a new, empty scene with a new UUID without replacing any existing file or the default scene.</summary>
-    public async Task<ForgeSceneManifest> CreateSceneAsync(ForgeProjectManifest project, string sceneName)
+    /// <summary>Creates a new empty scene with a new UUID without replacing any existing file.</summary>
+    public Task<ForgeSceneManifest> CreateSceneAsync(ForgeProjectManifest project, string sceneName) =>
+        CreateSceneFileAsync(project, sceneName, new ForgeSceneManifest());
+
+    /// <summary>Duplicates a saved scene, preserving its layers, assets and settings while assigning fresh local identities.</summary>
+    internal async Task<ForgeSceneManifest> DuplicateSceneAsync(ForgeProjectManifest project, string sourceFile, string sceneName)
+    {
+        var source = await LoadSceneAsync(project, sourceFile);
+        var ids = source.Entities.ToDictionary(entity => entity.Id, _ => Guid.NewGuid());
+        var player = ScenePlayer.Read(source);
+        var camera = SceneCamera.Read(source);
+        var duplicate = source with
+        {
+            Entities = source.Entities.Select(entity => entity with
+            {
+                Id = ids[entity.Id],
+                ParentId = entity.ParentId is Guid parent ? ids[parent] : null
+            }).ToArray(),
+            Settings = new Dictionary<string, object?>(source.Settings ?? new())
+        };
+        // Known scene-local references follow copied objects; scene-to-scene portals remain pointed at their original targets.
+        duplicate = new ScenePlayer(player.Id is Guid playerId ? ids[playerId] : null, player.Speed).Write(duplicate);
+        duplicate = new SceneCamera(camera.Target is Guid cameraId ? ids[cameraId] : null, camera.Zoom).Write(duplicate);
+        return await CreateSceneFileAsync(project, sceneName, duplicate);
+    }
+
+    /// <summary>Validates a new direct scene filename and commits it without overwriting an existing file.</summary>
+    private async Task<ForgeSceneManifest> CreateSceneFileAsync(ForgeProjectManifest project, string sceneName, ForgeSceneManifest contents)
     {
         var name = sceneName.Trim();
         ValidateProjectName(name);
@@ -88,10 +114,13 @@ public sealed partial class ProjectService
             throw new ArgumentException("Choose a non-reserved scene name.", nameof(sceneName));
 
         var fileName = name + SceneExtension;
-        if (ListSceneFiles(project).Contains(fileName, StringComparer.OrdinalIgnoreCase))
+        var files = ListSceneFiles(project);
+        if (files.Length >= 256) throw new InvalidDataException("A project supports at most 256 scenes.");
+        if (files.Contains(fileName, StringComparer.OrdinalIgnoreCase))
             throw new IOException("A scene with that file name already exists.");
         var path = ScenePath(project, fileName);
-        var scene = new ForgeSceneManifest { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
+        var scene = contents with { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
+        ValidateSceneEntities(scene.Entities);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

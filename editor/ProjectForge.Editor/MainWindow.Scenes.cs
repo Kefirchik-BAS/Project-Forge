@@ -46,6 +46,16 @@ public partial class MainWindow
             NewSceneNameInput.Text = "";
     }
 
+    /// <summary>Creates a copy of the selected saved scene under the supplied new name.</summary>
+    private async void OnDuplicateSceneClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentProject is not { } project || ProjectScenesList.SelectedItem is not string file) return;
+        var name = NewSceneNameInput.Text?.Trim() ?? "";
+        if (name.Length == 0) { SetStatus(EditorLocalization.Get("NewSceneName")); return; }
+        if (await SwitchSceneAsync(() => _projectService.DuplicateSceneAsync(project, file, name)))
+            NewSceneNameInput.Text = "";
+    }
+
     /// <summary>Loads before switching, keeping the previous scene intact on cancellation or failure.</summary>
     private async Task<bool> SwitchSceneAsync(Func<Task<ForgeSceneManifest>> load)
     {

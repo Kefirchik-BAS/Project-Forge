@@ -76,6 +76,7 @@ internal sealed partial class RuntimePreviewWindow
                 _gameStatus.IsVisible = true;
                 _gameStatus.Text = EditorLocalization.Format("GameSceneFailed", error.Message);
                 _retry.IsVisible = false;
+                _meters.IsVisible = false;
                 // Close remains available through the operating system window controls.
             }
         }
