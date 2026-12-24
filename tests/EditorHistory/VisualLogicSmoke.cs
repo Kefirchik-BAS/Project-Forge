@@ -1,0 +1,104 @@
+using System.Text.Json;
+using ProjectForge.VisualLogic;
+
+/// <summary>Portable compiler and runtime smoke without an editor window or native runtime.</summary>
+internal static class VisualLogicSmoke
+{
+    internal static void Run()
+    {
+        Guid variable = Guid.NewGuid(), trigger = Guid.NewGuid();
+        GraphNode Node(string type, params (string Key, object Value)[] props) => new()
+        {
+            Id = Guid.NewGuid(), NodeTypeId = type, NodeVersion = 1,
+            Position = new() { X = 0, Y = 0 },
+            Properties = props.ToDictionary(p => p.Key, p => JsonSerializer.SerializeToElement(p.Value)),
+            Ports = GraphNodeTypes.Ports(type)
+        };
+        GraphConnection Connect(GraphNode from, string port, GraphNode to) => new()
+        {
+            Id = Guid.NewGuid(), FromNodeId = from.Id, FromPortId = port, ToNodeId = to.Id, ToPortId = "in"
+        };
+        GraphEvent Entry(GraphNode node) => new()
+        {
+            Id = Guid.NewGuid(), Name = node.NodeTypeId, EntryNodeId = node.Id, EventTypeId = node.NodeTypeId, PayloadParameters = []
+        };
+        var start = Node(GraphNodeTypes.Start);
+        var set = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", 0));
+        var intro = Node(GraphNodeTypes.Message, ("text", "Начало"));
+        var enter = Node(GraphNodeTypes.TriggerEnter, ("entity_id", trigger));
+        var add = Node(GraphNodeTypes.AddInt, ("variable_id", variable), ("value", 1));
+        var branch = Node(GraphNodeTypes.BranchIntGe, ("variable_id", variable), ("value", 2));
+        var win = Node(GraphNodeTypes.Message, ("text", "Собрано"));
+        var keep = Node(GraphNodeTypes.Message, ("text", "Ещё один"));
+        var end = Node(GraphNodeTypes.End);
+        var blueprint = new GraphDocument
+        {
+            Format = "forge-graph", SchemaVersion = 1, GraphId = Guid.NewGuid(), Name = "Счётчик",
+            Variables = [new GraphVariable { Id = variable, Name = "Count", DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(10) }],
+            Functions = [], ExposedParameters = [],
+            Events = [Entry(start), Entry(enter)],
+            Nodes = [start, set, intro, enter, add, branch, win, keep, end],
+            Connections =
+            [
+                Connect(start, "out", set), Connect(set, "out", intro), Connect(intro, "out", end),
+                Connect(enter, "out", add), Connect(add, "out", branch),
+                Connect(branch, "true", win), Connect(branch, "false", keep),
+                Connect(win, "out", end), Connect(keep, "out", end)
+            ]
+        };
+        try { _ = GraphJson.Parse("""{"format":"forge-graph","format":"forge-graph"}"""u8); throw new Exception("Duplicate source key accepted"); }
+        catch (JsonException) { }
+        var graph = GraphJson.Parse(GraphJson.Serialize(blueprint));
+        var compiled = GraphCompiler.Compile(graph, new HashSet<Guid> { trigger });
+        var instance = compiled.Instantiate();
+        var second = compiled.Instantiate();
+        if (instance.Start().Message != "Начало" || instance.ReadInt(variable) != 0 ||
+            instance.Start().Trace.Length != 0 || second.ReadInt(variable) != 10)
+            throw new Exception("Graph start or isolated initial variables");
+        second.Start();
+        if (instance.Enter(trigger).Message != "Ещё один" || instance.ReadInt(variable) != 1 ||
+            instance.Enter(trigger).Message != "Собрано" || instance.ReadInt(variable) != 2 ||
+            instance.Enter(Guid.NewGuid()).Trace.Length != 0 || second.ReadInt(variable) != 0)
+            throw new Exception("Graph typed branch or world isolation");
+
+        static void Reject(Action operation, string code)
+        {
+            try { operation(); }
+            catch (GraphDiagnosticException error) when (error.Code == code) { return; }
+            throw new Exception("Expected graph diagnostic: " + code);
+        }
+        Reject(() => GraphCompiler.Compile(graph, new HashSet<Guid>()), "GRAPH_REFERENCE");
+        var badVersion = graph with { Nodes = graph.Nodes.Select(n => n.Id == start.Id ? n with { NodeVersion = 2 } : n).ToArray() };
+        Reject(() => GraphCompiler.Compile(badVersion), "GRAPH_NODE");
+        var wrongDirection = graph with { Connections = graph.Connections.Select((e, i) => i == 0 ? e with { ToPortId = "out" } : e).ToArray() };
+        Reject(() => GraphCompiler.Compile(wrongDirection), "GRAPH_CONNECTION");
+        var duplicate = graph with { Connections = graph.Connections.Append(Connect(start, "out", end)).ToArray() };
+        Reject(() => GraphCompiler.Compile(duplicate), "GRAPH_CONNECTION");
+        var cycle = graph with { Connections = graph.Connections.Select(e => e.FromNodeId == add.Id ? e with { ToNodeId = add.Id } : e).ToArray() };
+        Reject(() => GraphCompiler.Compile(cycle), "GRAPH_CYCLE");
+        var orphan = graph with { Nodes = graph.Nodes.Append(Node(GraphNodeTypes.End)).ToArray() };
+        Reject(() => GraphCompiler.Compile(orphan), "GRAPH_UNREACHABLE");
+        var incomplete = graph with { Connections = graph.Connections.Skip(1).ToArray() };
+        Reject(() => GraphCompiler.Compile(incomplete), "GRAPH_CONNECTION");
+        var unknown = graph with { Nodes = graph.Nodes.Select(n => n.Id == intro.Id ? n with { NodeTypeId = "example.custom" } : n).ToArray() };
+        var loadedUnknown = GraphJson.Parse(GraphJson.Serialize(unknown));
+        if (loadedUnknown.Nodes.Single(n => n.Id == intro.Id).Properties["text"].GetString() != "Начало")
+            throw new Exception("Unknown source node lost data");
+        Reject(() => GraphCompiler.Compile(loadedUnknown), "GRAPH_NODE_TYPE");
+        var limited = compiled.Instantiate(2);
+        Reject(() => limited.Start(), "GRAPH_BUDGET");
+        if (limited.ReadInt(variable) != 10) throw new Exception("Failed event partially committed state");
+        Reject(() => instance.Enter(trigger, 2), "GRAPH_BUDGET");
+        if (instance.ReadInt(variable) != 2) throw new Exception("Shared tick budget mutated state");
+        var overflow = graph with
+        {
+            Nodes = graph.Nodes.Select(n => n.Id == add.Id ? n with
+            { Properties = new(n.Properties) { ["value"] = JsonSerializer.SerializeToElement(int.MaxValue) } } : n).ToArray()
+        };
+        var arithmetic = GraphCompiler.Compile(overflow).Instantiate();
+        arithmetic.Start();
+        arithmetic.Enter(trigger);
+        Reject(() => arithmetic.Enter(trigger), "GRAPH_OVERFLOW");
+        if (arithmetic.ReadInt(variable) != int.MaxValue) throw new Exception("Overflow mutated state");
+    }
+}
