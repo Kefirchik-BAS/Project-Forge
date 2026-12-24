@@ -12,6 +12,12 @@ public sealed record GraphDispatchResult(string? Message, Guid[] Trace)
     public GraphGameCommand[] Commands { get; init; } = [];
 }
 
+/// <summary>A copied variable value and stable identity for read-only debugging.</summary>
+public readonly record struct GraphVariableValue(Guid Id, string Name, int Value);
+
+/// <summary>Maps a traced node UUID to its source node type without exposing compiled instructions.</summary>
+public readonly record struct GraphTraceNode(Guid Id, string Type);
+
 /// <summary>One world's state. No file, network, process, reflection or external execution capability.</summary>
 public sealed class GraphInstance
 {
@@ -55,6 +61,15 @@ public sealed class GraphInstance
 
     /// <summary>Gets a graph-local Int32 value for inspection, not mutation.</summary>
     public int ReadInt(Guid variableId) => _values[_graph.VariableSlots[variableId]];
+
+    /// <summary>Returns a fresh copy of the world's local values; callers cannot mutate the graph.</summary>
+    public GraphVariableValue[] InspectVariables() => _graph.VariableSlots
+        .OrderBy(item => item.Value)
+        .Select(item => new GraphVariableValue(item.Key, _graph.VariableNames[item.Key], _values[item.Value])).ToArray();
+
+    /// <summary>Describes only known graph-local trace IDs, preserving the execution order.</summary>
+    public GraphTraceNode[] DescribeTrace(IReadOnlyList<Guid> trace) => trace.Take(GraphCompiler.MaxNodes)
+        .Where(id => _graph.NodeTypes.ContainsKey(id)).Select(id => new GraphTraceNode(id, _graph.NodeTypes[id])).ToArray();
 
     /// <summary>Executes a bounded acyclic chain; state commits only after a successful event.</summary>
     private GraphDispatchResult Dispatch(int index, int budget)

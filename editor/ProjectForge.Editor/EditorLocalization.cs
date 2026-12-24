@@ -19,6 +19,10 @@ internal static class EditorLocalization
     private static string _language = "ru";
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
+            ["GraphDebugShow"] = ("Отладка графа", "Graph debugger"),
+            ["GraphDebugHide"] = ("Скрыть отладку", "Hide debugger"),
+            ["GraphDebugLastEvent"] = ("Последнее исполненное событие", "Last executed event"),
+            ["GraphDebugTrace"] = ("Исполненные узлы", "Executed nodes"),
             ["GraphTriggerExit"] = ("Выход из триггера", "Trigger exit"),
             ["GraphHealth"] = ("Изменить здоровье", "Change health"),
             ["GraphWin"] = ("Победа", "Win"),

@@ -2,12 +2,27 @@ using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
+/// <summary>Read-only snapshot of the last successful dispatch and any subsequent graph fault.</summary>
+internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
+    GraphVariableValue[] Variables, string? Message, string? Error);
+
 internal sealed partial class EngineRuntimeService
 {
     private GraphInstance? _logic;
     private int _logicBudget = GraphCompiler.MaxNodes;
     private string? _logicMessage, _logicFault;
     private bool _logicHasHealth;
+    private GraphDispatchResult? _logicLast;
+    private string _logicEvent = "";
+    private Guid? _logicEventEntity;
+    private LogicDebugSnapshot? _logicStoppedSnapshot;
+    internal bool HasLogicGraph { get; private set; }
+    internal long LogicRevision { get; private set; }
+
+    /// <summary>Copies the current graph state only when the editor debugger requests it.</summary>
+    internal LogicDebugSnapshot? InspectLogic() => _logicStoppedSnapshot ?? (_logic is { } graph
+        ? new(_logicEvent, _logicEventEntity, graph.DescribeTrace(_logicLast?.Trace ?? []),
+            graph.InspectVariables(), _logicMessage, _logicFault) : null);
 
     /// <summary>Last graph-authored text or the isolated runtime fault, visible in the preview and standalone HUD.</summary>
     internal string? LogicStatus => _logicFault ?? _logicMessage;
@@ -16,6 +31,7 @@ internal sealed partial class EngineRuntimeService
     private void InitializeLogic(CompiledGraph? graph)
     {
         _logic = graph?.Instantiate();
+        HasLogicGraph = graph is not null;
         _logicHasHealth = graph?.HasHealthCommands == true;
     }
 
@@ -23,7 +39,7 @@ internal sealed partial class EngineRuntimeService
     private void StartLogic()
     {
         if (_logic is null) return;
-        try { ApplyLogicResult(_logic.Start()); }
+        try { ApplyLogicResult(_logic.Start(), "GraphStart", null); }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
     }
 
@@ -34,14 +50,22 @@ internal sealed partial class EngineRuntimeService
     private void ObserveLogicTrigger(Guid other, bool entered)
     {
         if (_logic is null) return;
-        try { ApplyLogicResult(entered ? _logic.Enter(other, _logicBudget) : _logic.Exit(other, _logicBudget)); }
+        try { ApplyLogicResult(entered ? _logic.Enter(other, _logicBudget) : _logic.Exit(other, _logicBudget),
+            entered ? "GraphTrigger" : "GraphTriggerExit", other); }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
     }
 
     /// <summary>Commits the graph presentation result only after the compiler runtime accepts the whole event.</summary>
-    private void ApplyLogicResult(GraphDispatchResult result)
+    private void ApplyLogicResult(GraphDispatchResult result, string eventType, Guid? entity)
     {
         _logicBudget -= result.Trace.Length;
+        if (result.Trace.Length != 0)
+        {
+            _logicLast = result;
+            _logicEvent = eventType;
+            _logicEventEntity = entity;
+            LogicRevision++;
+        }
         if (result.Message is not null) _logicMessage = result.Message;
         // Only a successful event publishes commands. The first terminal outcome wins.
         foreach (var command in result.Commands)
@@ -63,7 +87,9 @@ internal sealed partial class EngineRuntimeService
     private void StopFaultedLogic(GraphDiagnosticException error)
     {
         _logicFault = EditorLocalization.Format("LogicFault", error.Code, error.NodeId?.ToString("D") ?? "-");
+        _logicStoppedSnapshot = InspectLogic();
         _logic = null;
+        LogicRevision++;
         Console.Error.WriteLine(error);
     }
 }

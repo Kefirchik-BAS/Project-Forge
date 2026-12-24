@@ -164,6 +164,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             controls.Children.Add(button);
         }
         var footer = new StackPanel();
+        BuildLogicDebugger(controls, footer);
         footer.Children.Add(_logicText);
         footer.Children.Add(_gameStatus);
         _meters.Children.Add(_healthMeter);
@@ -189,6 +190,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     public void ApplyLanguage()
     {
         RefreshPhysicsButton();
+        RefreshLogicDebugger(force: true);
         SetPlaybackState(_paused);
         _movementHint.Text = _runtimeService.ControlledName is { } name
             ? $"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   {name}" : EditorLocalization.Get("PreviewSelectToMove");
@@ -272,6 +274,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
     {
+        RefreshLogicDebugger();
         _logicText.Text = _runtimeService.LogicStatus;
         _logicText.IsVisible = !string.IsNullOrEmpty(_logicText.Text);
         _gameStatus.Text = _gameMode && _paused ? EditorLocalization.Get("ButtonPause") + " · Esc" : _runtimeService.GameStatus();
