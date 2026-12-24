@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
 
 namespace ProjectForge.Editor;
@@ -10,6 +12,11 @@ public partial class MainWindow
         /// <summary>Displays the short image filename while retaining its project-relative identity.</summary>
         public override string ToString() => Path.GetFileName(AssetPath);
     }
+
+    private SpriteAssetEntry[] _allSpriteAssets = [];
+    private Bitmap? _assetPreviewBitmap;
+    private string? _placementAsset;
+    private bool _refreshingAssets;
 
     /// <summary>Lists only direct, supported image files within a project's real Assets/Sprites folder.</summary>
     private void RefreshSpriteAssets(string? selectedPath = null)
@@ -36,9 +43,15 @@ public partial class MainWindow
                 Log(exception.Message);
             }
         }
-        SpriteAssetsList.ItemsSource = entries;
-        SpriteAssetsList.SelectedItem = entries.FirstOrDefault(entry => entry.AssetPath == selectedPath);
-        AssignSpriteButton.IsEnabled = SpriteAssetsList.SelectedItem is SpriteAssetEntry;
+        _allSpriteAssets = entries.ToArray();
+        // Imports may select a new file that the old filter would hide.
+        if (selectedPath is not null && !MatchesSpriteSearch(selectedPath))
+        {
+            _refreshingAssets = true;
+            SpriteAssetSearch.Text = "";
+            _refreshingAssets = false;
+        }
+        ApplySpriteFilter(selectedPath);
     }
 
     /// <summary>Rejects junctions and symbolic links rather than exposing assets outside the project.</summary>
@@ -63,16 +76,138 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Enables assignment only while a valid entry is selected.</summary>
-    private void OnSpriteAssetSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    /// <summary>Matches filename only, without modifying selection or scene data.</summary>
+    private bool MatchesSpriteSearch(string path) => Path.GetFileName(path).Contains(
+        SpriteAssetSearch.Text?.Trim() ?? "", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Updates the filtered list without re-enumerating the project on each keystroke.</summary>
+    private void ApplySpriteFilter(string? selectedPath)
     {
-        AssignSpriteButton.IsEnabled = SpriteAssetsList.SelectedItem is SpriteAssetEntry;
+        CancelSpritePlacement();
+        _refreshingAssets = true;
+        try
+        {
+            var visible = _allSpriteAssets.Where(entry => MatchesSpriteSearch(entry.AssetPath)).ToArray();
+            SpriteAssetsList.ItemsSource = visible;
+            SpriteAssetsList.SelectedItem = visible.FirstOrDefault(entry => entry.AssetPath == selectedPath);
+            SpriteAssetCount.Text = EditorLocalization.Format("FilteredObjectCount", visible.Length, _allSpriteAssets.Length);
+            if (string.IsNullOrWhiteSpace(SpriteAssetSearch.Text))
+                SpriteAssetCount.Text = EditorLocalization.Format("SpriteAssetCount", visible.Length);
+        }
+        finally { _refreshingAssets = false; }
+        UpdateSpriteAssetPreview();
+    }
+
+    /// <summary>Filters the resource list as the user types, retaining only a visible selection.</summary>
+    private void OnSpriteAssetSearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (!_refreshingAssets)
+            ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath);
+    }
+
+    /// <summary>Clears the sprite filename filter.</summary>
+    private void OnClearSpriteSearchClick(object? sender, RoutedEventArgs e)
+    {
+        SpriteAssetSearch.Text = "";
+        SpriteAssetSearch.Focus();
+    }
+
+    /// <summary>Releases only the selected-asset preview; scene bitmaps have their own lifetime.</summary>
+    private void ClearSpriteAssetPreview()
+    {
+        SpriteAssetPreview.Source = null;
+        _assetPreviewBitmap?.Dispose();
+        _assetPreviewBitmap = null;
+        SpriteAssetPreviewPanel.IsVisible = false;
+    }
+
+    /// <summary>Decodes only the selected resource and shows its original dimensions, or a load error.</summary>
+    private void UpdateSpriteAssetPreview()
+    {
+        ClearSpriteAssetPreview();
+        var entry = SpriteAssetsList.SelectedItem as SpriteAssetEntry;
+        if (entry is not null && IsUsableSpriteAsset(entry.AssetPath))
+        {
+            try { _assetPreviewBitmap = LoadSpriteBitmap(entry.AssetPath); }
+            catch (Exception error) { Log(error.Message); }
+        }
+        SpriteAssetPreview.Source = _assetPreviewBitmap;
+        SpriteAssetPreviewPanel.IsVisible = entry is not null;
+        SpriteAssetDetails.Text = _assetPreviewBitmap is { } bitmap
+            ? EditorLocalization.Format("SpriteAssetDimensions", bitmap.PixelSize.Width, bitmap.PixelSize.Height)
+            : EditorLocalization.Get("SpriteUnavailable");
+        AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null;
+        PlaceSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _currentScene is not null;
         UpdateAnimationButtons();
     }
 
-    /// <summary>Refreshes imported and manually added images without changing the scene.</summary>
-    private void OnRefreshSpriteAssetsClick(object? sender, RoutedEventArgs e) =>
+    /// <summary>Changes selected resource, cancelling any pending placement.</summary>
+    private void OnSpriteAssetSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingAssets) return;
+        CancelSpritePlacement();
+        UpdateSpriteAssetPreview();
+    }
+
+    /// <summary>Refreshes imported and manually changed images without modifying scene history.</summary>
+    private void OnRefreshSpriteAssetsClick(object? sender, RoutedEventArgs e)
+    {
+        SceneCanvas.Children.Clear();
+        ClearSpriteCache();
         RefreshSpriteAssets((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath);
+        RenderScene();
+    }
+
+    /// <summary>Arms one new object placement using the currently selected asset, or cancels it.</summary>
+    private void OnPlaceSpriteClick(object? sender, RoutedEventArgs e)
+    {
+        if (_placementAsset is not null)
+        {
+            CancelSpritePlacement();
+            SetStatus(EditorLocalization.Get("SpritePlacementCancelled"));
+            return;
+        }
+        if (_currentScene is null || _dragEntityId.HasValue || _switching || _confirming || _saving ||
+            SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry ||
+            _assetPreviewBitmap is null || !IsUsableSpriteAsset(entry.AssetPath)) return;
+        _placementAsset = entry.AssetPath;
+        SpritePlacementHint.IsVisible = true;
+        PlaceSpriteButton.Content = EditorLocalization.Get("CancelSpritePlacement");
+        SetStatus(EditorLocalization.Get("SpritePlacementHint"));
+    }
+
+    /// <summary>Disarms placement without modifying the scene.</summary>
+    private void CancelSpritePlacement()
+    {
+        _placementAsset = null;
+        SpritePlacementHint.IsVisible = false;
+        PlaceSpriteButton.Content = EditorLocalization.Get("PlaceSprite");
+    }
+
+    /// <summary>Creates a separate top-layer object at the camera-correct click; optional Shift snaps in world space.</summary>
+    private bool TryPlaceSprite(Point point, bool snap)
+    {
+        if (_placementAsset is not string path || _currentScene is null) return false;
+        if (_switching || _confirming || _saving || _dragEntityId.HasValue) return true;
+        CancelSpritePlacement();
+        if (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null)
+        {
+            SetStatus(EditorLocalization.Get("SpriteUnavailable"));
+            return true;
+        }
+        var x = (point.X - SceneCanvas.Bounds.Width / 2 - _cameraOffset.X) / _cameraZoom;
+        var y = (point.Y - SceneCanvas.Bounds.Height / 2 - _cameraOffset.Y) / _cameraZoom;
+        if (!double.IsFinite(x) || !double.IsFinite(y)) return true;
+        x = Math.Clamp(snap ? Math.Round(x / 16) * 16 : x, -10000, 10000);
+        y = Math.Clamp(snap ? Math.Round(y / 16) * 16 : y, -10000, 10000);
+        var entity = ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
+        entity = ForgeSceneTransform2D.Write(entity, new ForgeTransform2D(x, y, 0, 1, 1));
+        RememberScene();
+        _currentScene = _currentScene with { Entities = _currentScene.Entities.Append(entity).ToArray() };
+        RefreshHierarchy(entity.Id);
+        SetStatus(EditorLocalization.Get("SpritePlacementDone"));
+        return true;
+    }
 
     /// <summary>Assigns an existing image to the selected object, or creates one if nothing is selected.</summary>
     private void OnAssignSpriteClick(object? sender, RoutedEventArgs e)

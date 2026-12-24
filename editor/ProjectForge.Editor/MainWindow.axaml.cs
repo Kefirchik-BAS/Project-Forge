@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         WelcomeLanguageSelector.SelectionChanged += OnLanguageSelectionChanged;
         SceneHierarchySearch.TextChanged += OnHierarchySearchChanged;
         SpriteAssetsList.SelectionChanged += OnSpriteAssetSelectionChanged;
+        SpriteAssetSearch.TextChanged += OnSpriteAssetSearchChanged;
         AnimationFrameList.SelectionChanged += OnAnimationFrameSelectionChanged;
         PrefabFilesList.SelectionChanged += OnPrefabSelectionChanged;
         RecentProjectsList.ItemsSource = _recentProjectItems;
@@ -198,11 +199,15 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(_selectedEntityId); }
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(_selectedEntityId); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
         SceneHierarchySearch.Text = "";
+        _refreshingAssets = true;
+        SpriteAssetSearch.Text = "";
+        _refreshingAssets = false;
+        CancelSpritePlacement();
         WelcomePanel.IsVisible = !open;
         ProjectWorkspace.IsVisible = open;
         MenuBarBorder.IsVisible = open;
@@ -283,6 +288,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnRunClick(object? sender, RoutedEventArgs e)
     {
+        CancelSpritePlacement();
         if (_currentProject is null || _currentScene is null)
         {
             SetStatus("Open a project before starting preview.");
@@ -811,6 +817,11 @@ public partial class MainWindow : Window
         }
         if (!properties.IsLeftButtonPressed) return;
         var point = e.GetPosition(SceneCanvas);
+        if (TryPlaceSprite(point, e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+        {
+            e.Handled = true;
+            return;
+        }
         var selected = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
         var tool = selected is null ? DragTool.Move : PickTool(selected, point);
         var entity = tool == DragTool.Move
@@ -1122,35 +1133,10 @@ public partial class MainWindow : Window
             return null;
         }
 
-        var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath);
-        if (string.IsNullOrWhiteSpace(projectDirectory))
-        {
-            return null;
-        }
-
-        var fullPath = ProjectSpritePath.Resolve(projectDirectory, assetPath);
-        if (fullPath is null) return null;
-
         try
         {
-            var fileInfo = new FileInfo(fullPath);
-            if (fileInfo.Length <= 0 || fileInfo.Length > 32L * 1024 * 1024)
-            {
-                throw new InvalidDataException("The sprite file is empty or exceeds 32 MB.");
-            }
-
-            var bitmap = new Bitmap(fullPath);
-            if (bitmap.PixelSize.Width <= 0 ||
-                bitmap.PixelSize.Height <= 0 ||
-                bitmap.PixelSize.Width > 8192 ||
-                bitmap.PixelSize.Height > 8192 ||
-                (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
-            {
-                bitmap.Dispose();
-                throw new InvalidDataException("The sprite dimensions exceed the editor's decoding limits.");
-            }
-
-            _spriteBitmaps[assetPath] = bitmap;
+            var bitmap = LoadSpriteBitmap(assetPath);
+            if (bitmap is not null) _spriteBitmaps[assetPath] = bitmap;
             return bitmap;
         }
         catch (Exception exception)
@@ -1159,6 +1145,28 @@ public partial class MainWindow : Window
             Log($"Could not load sprite '{assetPath}': {exception.Message}");
             return null;
         }
+    }
+
+    /// <summary>Returns a newly owned, validated bitmap without retaining it in the scene cache.</summary>
+    private Bitmap? LoadSpriteBitmap(string assetPath)
+    {
+        if (_currentProject is null || !ForgeSceneSprite2D.IsValidAssetPath(assetPath)) return null;
+        var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath);
+        if (string.IsNullOrWhiteSpace(projectDirectory)) return null;
+        var fullPath = ProjectSpritePath.Resolve(projectDirectory, assetPath);
+        if (fullPath is null) return null;
+        var fileInfo = new FileInfo(fullPath);
+        if (fileInfo.Length <= 0 || fileInfo.Length > 32L * 1024 * 1024)
+            throw new InvalidDataException("The sprite file is empty or exceeds 32 MB.");
+        var bitmap = new Bitmap(fullPath);
+        if (bitmap.PixelSize.Width <= 0 || bitmap.PixelSize.Height <= 0 ||
+            bitmap.PixelSize.Width > 8192 || bitmap.PixelSize.Height > 8192 ||
+            (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
+        {
+            bitmap.Dispose();
+            throw new InvalidDataException("The sprite dimensions exceed the editor's decoding limits.");
+        }
+        return bitmap;
     }
 
     /// <summary>
@@ -1182,6 +1190,7 @@ public partial class MainWindow : Window
     {
         StopRuntime();
         SceneCanvas.Children.Clear();
+        ClearSpriteAssetPreview();
         ClearSpriteCache();
         base.OnClosed(e);
     }
@@ -1364,6 +1373,13 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _placementAsset is not null)
+        {
+            CancelSpritePlacement();
+            SetStatus(EditorLocalization.Get("SpritePlacementCancelled"));
+            e.Handled = true;
+            return;
+        }
         if (_dragEntityId.HasValue)
         {
             if (e.Key == Key.Escape) FinishTransform(true);
