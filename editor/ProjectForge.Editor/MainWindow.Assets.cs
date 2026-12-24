@@ -176,16 +176,62 @@ public partial class MainWindow
         SetStatus(EditorLocalization.Get("SpritePlacementHint"));
     }
 
+    private ForgeSceneEntity? _ghostEntity;
+    private Border? _ghost;
+
+    /// <summary>Uses the same camera and grid conversion for the preview and final object.</summary>
+    private ForgeTransform2D? PlacementTransform(Point point, bool snap)
+    {
+        var x = (point.X - SceneCanvas.Bounds.Width / 2 - _cameraOffset.X) / _cameraZoom;
+        var y = (point.Y - SceneCanvas.Bounds.Height / 2 - _cameraOffset.Y) / _cameraZoom;
+        if (!double.IsFinite(x) || !double.IsFinite(y)) return null;
+        x = Math.Clamp(snap ? Math.Round(x / 16) * 16 : x, -10000, 10000);
+        y = Math.Clamp(snap ? Math.Round(y / 16) * 16 : y, -10000, 10000);
+        return new ForgeTransform2D(x, y, 0, 1, 1);
+    }
+
+    /// <summary>Detaches the temporary marker without touching scene history.</summary>
+    private void HidePlacementGhost()
+    {
+        if (_ghost is null) return;
+        SceneCanvas.Children.Remove(_ghost);
+        _ghost = null;
+    }
+
+    /// <summary>Leaving the viewport hides the marker but keeps the selected tool active.</summary>
+    private void OnPlacementExited(object? sender, Avalonia.Input.PointerEventArgs e) => HidePlacementGhost();
+
+    /// <summary>Reuses one noninteractive marker while the pointer moves.</summary>
+    private void UpdatePlacementGhost(Point point, bool snap)
+    {
+        if (_placementAsset is not string path || PlacementTransform(point, snap) is not { } transform) return;
+        _ghostEntity ??= ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
+        var size = MarkerSize(_ghostEntity, transform);
+        var center = ScreenCenter(transform);
+        _ghost ??= new Border
+        {
+            IsHitTestVisible = false, Opacity = 0.6, BorderThickness = new Thickness(2),
+            BorderBrush = Avalonia.Media.Brushes.Orange, Child = CreateSceneMarkerContent(_ghostEntity)
+        };
+        _ghost.Width = size.Width;
+        _ghost.Height = size.Height;
+        Canvas.SetLeft(_ghost, center.X - size.Width / 2);
+        Canvas.SetTop(_ghost, center.Y - size.Height / 2);
+        if (_ghost.Parent is null) SceneCanvas.Children.Add(_ghost);
+    }
+
     /// <summary>Disarms placement without modifying the scene.</summary>
     private void CancelSpritePlacement()
     {
+        HidePlacementGhost();
+        _ghostEntity = null;
         _placementAsset = null;
         SpritePlacementHint.IsVisible = false;
         PlaceSpriteButton.Content = EditorLocalization.Get("PlaceSprite");
     }
 
     /// <summary>Creates a separate top-layer object at the camera-correct click; optional Shift snaps in world space.</summary>
-    private bool TryPlaceSprite(Point point, bool snap)
+    private bool TryPlaceSprite(Point point, bool snap, bool repeat = false)
     {
         if (_placementAsset is not string path || _currentScene is null) return false;
         if (_switching || _confirming || _saving || _dragEntityId.HasValue) return true;
@@ -195,17 +241,18 @@ public partial class MainWindow
             SetStatus(EditorLocalization.Get("SpriteUnavailable"));
             return true;
         }
-        var x = (point.X - SceneCanvas.Bounds.Width / 2 - _cameraOffset.X) / _cameraZoom;
-        var y = (point.Y - SceneCanvas.Bounds.Height / 2 - _cameraOffset.Y) / _cameraZoom;
-        if (!double.IsFinite(x) || !double.IsFinite(y)) return true;
-        x = Math.Clamp(snap ? Math.Round(x / 16) * 16 : x, -10000, 10000);
-        y = Math.Clamp(snap ? Math.Round(y / 16) * 16 : y, -10000, 10000);
+        if (PlacementTransform(point, snap) is not { } transform) return true;
         var entity = ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
-        entity = ForgeSceneTransform2D.Write(entity, new ForgeTransform2D(x, y, 0, 1, 1));
+        entity = ForgeSceneTransform2D.Write(entity, transform);
         RememberScene();
         _currentScene = _currentScene with { Entities = _currentScene.Entities.Append(entity).ToArray() };
         RefreshHierarchy(entity.Id);
-        SetStatus(EditorLocalization.Get("SpritePlacementDone"));
+        if (repeat && SpriteAssetsList.SelectedItem is SpriteAssetEntry selected && selected.AssetPath == path)
+        {
+            OnPlaceSpriteClick(this, new RoutedEventArgs());
+            UpdatePlacementGhost(point, snap);
+        }
+        else SetStatus(EditorLocalization.Get("SpritePlacementDone"));
         return true;
     }
 

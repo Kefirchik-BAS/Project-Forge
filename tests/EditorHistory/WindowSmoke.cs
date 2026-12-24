@@ -222,6 +222,12 @@ public partial class MainWindow
         _cameraOffset = new Point(35, -20);
         OnPlaceSpriteClick(this, new RoutedEventArgs());
         var point = ScreenCenter(new ForgeTransform2D(35, -18, 0, 1, 1));
+        UpdatePlacementGhost(point, true);
+        var center = ScreenCenter(new ForgeTransform2D(32, -16, 0, 1, 1));
+        if (_ghost is null || _ghost.IsHitTestVisible || !ReferenceEquals(before, _currentScene) ||
+            Math.Abs(Avalonia.Controls.Canvas.GetLeft(_ghost) + _ghost.Width / 2 - center.X) > 0.001 ||
+            Math.Abs(Avalonia.Controls.Canvas.GetTop(_ghost) + _ghost.Height / 2 - center.Y) > 0.001)
+            throw new Exception("Placement ghost");
         if (!TryPlaceSprite(point, true)) throw new Exception("Placement click not consumed");
         var placed = _currentScene!.Entities[^1];
         var transform = ForgeSceneTransform2D.Read(placed);
@@ -236,6 +242,16 @@ public partial class MainWindow
         MoveHistory(true);
         if (_currentScene!.Entities[^1].Id != placed.Id) throw new Exception("Redo placement");
         MoveHistory(false);
+        OnPlaceSpriteClick(this, new RoutedEventArgs());
+        if (!TryPlaceSprite(point, true, true) || _ghost is null || _placementAsset != asset)
+            throw new Exception("Repeated placement");
+        var firstCopy = _currentScene!.Entities[^1].Id;
+        if (!TryPlaceSprite(center, false) || _ghost is not null || _currentScene!.Entities[^1].Id == firstCopy)
+            throw new Exception("Finish placement series");
+        MoveHistory(false);
+        if (_currentScene!.Entities[^1].Id != firstCopy) throw new Exception("Undo second copy");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene)) throw new Exception("Undo first copy");
         _cameraZoom = zoom;
         _cameraOffset = offset;
         RenderScene();
