@@ -346,7 +346,7 @@ internal sealed class GraphEditorWindow : Window
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
         {
-            var choices = _targets.Select(level => new Choice(level.SceneId, level.Name + " (" + Path.GetFileName(level.SceneFilePath) + ")")).ToArray();
+            var choices = _targets.Select(level => new Choice(level.SceneId, level.Name + " (" + System.IO.Path.GetFileName(level.SceneFilePath) + ")")).ToArray();
             var active = SceneGraphDraft.ReadId(node, "scene_id");
             reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
