@@ -124,23 +124,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     ForgeNative.SetEntityTransform2D(_engine, _world, entityHandle, ref nativeTransform),
                     $"Forge_SetEntityTransform2D({sceneEntity.Id})");
 
-                var spriteAssetPath = ForgeSceneSprite2D.ReadAssetPath(sceneEntity);
-                if (!string.IsNullOrWhiteSpace(spriteAssetPath))
-                {
-                    var pathBytes = Encoding.UTF8.GetBytes(spriteAssetPath);
-                    var pathPointer = Marshal.AllocHGlobal(pathBytes.Length);
-                    try
-                    {
-                        Marshal.Copy(pathBytes, 0, pathPointer, pathBytes.Length);
-                        ThrowIfFailed(
-                            ForgeNative.SetEntitySprite2D(_engine, _world, entityHandle, pathPointer, (uint)pathBytes.Length),
-                            $"Forge_SetEntitySprite2D({sceneEntity.Id})");
-                    }
-                    finally
-                    {
-                        Marshal.FreeHGlobal(pathPointer);
-                    }
-                }
+                InitializeSprite(sceneEntity, entityHandle);
             }
         }
         catch
@@ -165,6 +149,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             ForgeNative.UpdateWorld(_engine, _world, frameDeltaSeconds, ref result),
             "Forge_UpdateWorld");
         MovePreviewObject(result.StepsExecuted);
+        AdvanceSpriteAnimations(result.StepsExecuted);
         return result;
     }
 
@@ -407,6 +392,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         FlushMovementKeys();
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world), "Forge_StepWorld");
         MovePreviewObject(1);
+        AdvanceSpriteAnimations(1);
     }
 
     /// <summary>

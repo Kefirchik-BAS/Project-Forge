@@ -76,6 +76,8 @@ public partial class MainWindow
             if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } path &&
                 (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null))
                 throw new InvalidDataException("Prefab sprite is unavailable.");
+            if (SceneSpriteAnimation.Read(entity) is { } animation && animation.Frames.Any(frame => !IsUsableSpriteAsset(frame)))
+                throw new InvalidDataException("A prefab animation frame is unavailable.");
             RememberScene();
             _currentScene = scene with { Entities = scene.Entities.Append(entity).ToArray() };
             RefreshHierarchy(entity.Id);

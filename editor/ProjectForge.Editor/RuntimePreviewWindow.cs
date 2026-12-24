@@ -38,6 +38,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly NativeRenderSurfaceHost? _nativeHost;
     private bool _nativeRendererActive;
     private readonly Dictionary<string, Bitmap> _bitmaps = new(StringComparer.OrdinalIgnoreCase);
+    private long _decodedBitmapBytes;
+    private const long PreviewBitmapBudget = 256L * 1024 * 1024;
     private readonly HashSet<string> _invalidAssets = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<RuntimeEntitySnapshot> _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
     private double _cameraZoom = 1.0;
@@ -570,11 +572,8 @@ internal sealed partial class RuntimePreviewWindow : Window
 
         try
         {
-            var fullPath = Path.GetFullPath(Path.Combine(
-                _projectDirectory,
-                assetPath.Replace('/', Path.DirectorySeparatorChar)));
-            var assetRoot = Path.GetFullPath(Path.Combine(_projectDirectory, "Assets", "Sprites")) + Path.DirectorySeparatorChar;
-            if (!fullPath.StartsWith(assetRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+            var fullPath = ProjectSpritePath.Resolve(_projectDirectory, assetPath);
+            if (fullPath is null)
             {
                 _invalidAssets.Add(assetPath);
                 return null;
@@ -590,13 +589,22 @@ internal sealed partial class RuntimePreviewWindow : Window
             using var stream = File.OpenRead(fullPath);
             var bitmap = new Bitmap(stream);
             if (bitmap.PixelSize.Width <= 0 || bitmap.PixelSize.Height <= 0 ||
-                bitmap.PixelSize.Width > 8192 || bitmap.PixelSize.Height > 8192)
+                bitmap.PixelSize.Width > 8192 || bitmap.PixelSize.Height > 8192 ||
+                (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
             {
                 bitmap.Dispose();
                 _invalidAssets.Add(assetPath);
                 return null;
             }
 
+            var decodedBytes = (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
+            if (_decodedBitmapBytes + decodedBytes > PreviewBitmapBudget)
+            {
+                bitmap.Dispose();
+                _invalidAssets.Add(assetPath);
+                return null;
+            }
+            _decodedBitmapBytes += decodedBytes;
             _bitmaps.Add(assetPath, bitmap);
             return bitmap;
         }
@@ -617,6 +625,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             bitmap.Dispose();
         }
         _bitmaps.Clear();
+        _decodedBitmapBytes = 0;
         _invalidAssets.Clear();
         _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
         DestroyNativeRenderer();

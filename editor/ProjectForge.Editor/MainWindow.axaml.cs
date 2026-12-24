@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         WelcomeLanguageSelector.SelectionChanged += OnLanguageSelectionChanged;
         SceneHierarchySearch.TextChanged += OnHierarchySearchChanged;
         SpriteAssetsList.SelectionChanged += OnSpriteAssetSelectionChanged;
+        AnimationFrameList.SelectionChanged += OnAnimationFrameSelectionChanged;
         PrefabFilesList.SelectionChanged += OnPrefabSelectionChanged;
         RecentProjectsList.ItemsSource = _recentProjectItems;
         RefreshRecentProjects();
@@ -764,6 +765,7 @@ public partial class MainWindow : Window
         SelectedObjectIdText.Text = entity.Id.ToString();
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
         UpdateSpriteInspector(entity);
+        RefreshAnimationInspector(entity);
         UpdatePrefabInspector(entity);
         RefreshPlayer();
     }
@@ -781,6 +783,7 @@ public partial class MainWindow : Window
         SelectedObjectIdText.Text = EditorLocalization.Get("NothingSelected");
         SetTransformInspectorEnabled(false);
         UpdateSpriteInspector(null);
+        RefreshAnimationInspector(null);
         UpdatePrefabInspector(null);
         RefreshPlayer();
     }
@@ -1121,15 +1124,8 @@ public partial class MainWindow : Window
             return null;
         }
 
-        var fullPath = Path.GetFullPath(Path.Combine(
-            projectDirectory,
-            assetPath.Replace('/', Path.DirectorySeparatorChar)));
-        var projectPrefix = Path.GetFullPath(projectDirectory).TrimEnd(Path.DirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
-        if (!fullPath.StartsWith(projectPrefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
-        {
-            return null;
-        }
+        var fullPath = ProjectSpritePath.Resolve(projectDirectory, assetPath);
+        if (fullPath is null) return null;
 
         try
         {
@@ -1243,7 +1239,7 @@ public partial class MainWindow : Window
     /// </summary>
     private Control CreateSceneMarkerContent(ForgeSceneEntity entity)
     {
-        var assetPath = ForgeSceneSprite2D.ReadAssetPath(entity);
+        var assetPath = SceneSpriteAnimation.EditorSprite(entity);
         var bitmap = assetPath is null ? null : GetSpriteBitmap(assetPath);
         if (bitmap is not null)
         {

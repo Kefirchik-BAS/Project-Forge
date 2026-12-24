@@ -280,6 +280,22 @@
           <Button x:Name="RemoveSpriteButton" Content="{DynamicResource RemoveSprite}" IsEnabled="False" Click="OnRemoveSpriteClick" />
           </StackPanel></Border>
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">
+          <TextBlock Text="{DynamicResource HeadingAnimation}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
+          <TextBlock Text="{DynamicResource AnimationHint}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9" />
+          <Button x:Name="AddAnimationFrame" Content="{DynamicResource AddAnimationFrame}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnAnimationClick" />
+          <ListBox x:Name="AnimationFrameList" Height="88" Background="Transparent" BorderThickness="0" />
+          <Button x:Name="RemoveAnimationFrame" Content="{DynamicResource RemoveAnimationFrame}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnAnimationClick" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+            <StackPanel Spacing="3">
+              <TextBlock Text="{DynamicResource AnimationRate}" FontSize="11" />
+              <TextBox x:Name="AnimationFps" Text="12" IsEnabled="False" />
+            </StackPanel>
+            <CheckBox Grid.Column="1" x:Name="AnimationLoop" Content="{DynamicResource AnimationLoop}" IsChecked="True" IsEnabled="False" VerticalAlignment="Bottom" />
+          </Grid>
+          <Button x:Name="ApplyAnimation" Content="{DynamicResource ApplyAnimation}" IsEnabled="False" Click="OnAnimationClick" />
+          <Button x:Name="ClearAnimation" Content="{DynamicResource ClearAnimation}" IsEnabled="False" Click="OnAnimationClick" />
+          </StackPanel></Border>
+          <Border Classes="card" Padding="12"><StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource HeadingSettings}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <TextBlock Text="{DynamicResource ProjectFormat}" FontSize="12" />
           <TextBlock Text="{DynamicResource ProjectScripting}" FontSize="12" />
