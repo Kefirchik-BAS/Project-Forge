@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Export the active scene as an independent snapshot without changing the project's startup scene.</summary>
+    /// <summary>Export all project scenes, starting with the active editor snapshot, without modifying the source project.</summary>
     private async void OnExportGame(object? sender, RoutedEventArgs args)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue) return;
@@ -21,11 +21,8 @@ public partial class MainWindow
             string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
             if (!OperatingSystem.IsWindows() || !File.Exists(Path.Combine(root, "Engine", "runtime-files.txt")))
                 throw new InvalidOperationException(EditorLocalization.Get("ExportRequiresWindows"));
-            if (!File.Exists(Path.Combine(root, "box2d.txt")) &&
-                scene.Entities.Any(e => e.Enabled && SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true }))
-                throw new InvalidOperationException(EditorLocalization.Get("PhysicsBuildRequired"));
             SetStatus(EditorLocalization.Get("ExportBusy"));
-            string output = await Task.Run(() => ProjectService.ExportGame(root, parent, project, scene));
+            string output = await Task.Run(() => ProjectService.ExportGameAsync(root, parent, project, scene));
             Log(output);
             SetStatus(EditorLocalization.Format("ExportDone", output));
         }
@@ -51,9 +48,13 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Stage only published runtime files and referenced sprites. Publish by a same-volume directory rename.</summary>
-    internal static string ExportGame(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene)
+    internal static async Task<string> ExportGameAsync(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene)
     {
-        ValidateSceneEntities(scene.Entities);
+        var catalog = await new ProjectService().LoadSceneCatalogAsync(project, scene).ConfigureAwait(false);
+        if (!File.Exists(Path.Combine(root, "box2d.txt")) &&
+            catalog.SelectMany(level => level.Entities).Any(e => e.Enabled &&
+                SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true }))
+            throw new InvalidOperationException(EditorLocalization.Get("PhysicsBuildRequired"));
         string projectFolder = Path.GetDirectoryName(project.ProjectFilePath)!;
         string staging = Path.Combine(parent, ".forge-export-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(parent, "Game");
@@ -72,7 +73,7 @@ public sealed partial class ProjectService
             Directory.CreateDirectory(Path.Combine(data, "Scenes"));
             Directory.CreateDirectory(Path.Combine(data, "Assets", "Sprites"));
             var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entity in scene.Entities)
+            foreach (var entity in catalog.SelectMany(level => level.Entities))
             {
                 if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } sprite) paths.Add(sprite.Replace('\\', '/'));
                 if (SceneSpriteAnimation.Read(entity) is { } clip) paths.UnionWith(clip.Frames);
@@ -83,8 +84,13 @@ public sealed partial class ProjectService
                 CopyGameFile(projectFolder, asset, Path.Combine(data, asset));
             }
             File.WriteAllText(Path.Combine(data, "Project.forgeproj"),
-                JsonSerializer.Serialize(project with { DefaultScene = scene.SceneId }, JsonOptions));
-            File.WriteAllText(Path.Combine(data, "Scenes", "Main.forgeScene"), JsonSerializer.Serialize(scene, JsonOptions));
+                JsonSerializer.Serialize(project with { DefaultScene = scene.SceneId, AssetRoots = ["Assets"] }, JsonOptions));
+            // UUID filenames avoid collisions when the active scene becomes Main in the exported project.
+            foreach (var level in catalog)
+            {
+                string file = level.SceneId == scene.SceneId ? "Main.forgeScene" : $"{level.SceneId:N}.forgeScene";
+                File.WriteAllText(Path.Combine(data, "Scenes", file), JsonSerializer.Serialize(level, JsonOptions));
+            }
             Directory.Move(staging, output);
             return Path.Combine(output, "Game.exe");
         }

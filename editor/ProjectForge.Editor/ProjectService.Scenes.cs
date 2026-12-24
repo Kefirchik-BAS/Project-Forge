@@ -34,6 +34,37 @@ public sealed partial class ProjectService
         return scene with { SceneFilePath = path };
     }
 
+    /// <summary>Loads all direct scenes with stable unique identities, optionally replacing one with its unsaved editor snapshot.</summary>
+    internal async Task<ForgeSceneManifest[]> LoadSceneCatalogAsync(ForgeProjectManifest project, ForgeSceneManifest? active = null)
+    {
+        var files = ListSceneFiles(project);
+        if (files.Length is < 1 or > 256 || !files.Any(IsMain) ||
+            files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length)
+            throw new InvalidDataException("A scene catalog requires Main and at most 256 uniquely named scenes.");
+        var catalog = new List<ForgeSceneManifest>(files.Length);
+        var ids = new HashSet<Guid>();
+        bool replaced = false;
+        foreach (var file in files)
+        {
+            var scene = await LoadSceneAsync(project, file).ConfigureAwait(false);
+            if (!ids.Add(scene.SceneId)) throw new InvalidDataException("Duplicate scene identity.");
+            if (active is not null && active.SceneId == scene.SceneId)
+            {
+                var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (active.Format != "forge-scene" || active.SchemaVersion != 1 || string.IsNullOrWhiteSpace(active.Name) ||
+                    string.IsNullOrEmpty(active.SceneFilePath) ||
+                    !Path.GetFullPath(active.SceneFilePath).Equals(scene.SceneFilePath, comparison))
+                    throw new InvalidDataException("Active scene no longer matches the saved scene.");
+                ValidateSceneEntities(active.Entities);
+                scene = active;
+                replaced = true;
+            }
+            catalog.Add(scene);
+        }
+        if (active is not null && !replaced) throw new InvalidDataException("The active scene is missing.");
+        return catalog.ToArray();
+    }
+
     /// <summary>Creates a new, empty scene with a new UUID without replacing any existing file or the default scene.</summary>
     public async Task<ForgeSceneManifest> CreateSceneAsync(ForgeProjectManifest project, string sceneName)
     {
