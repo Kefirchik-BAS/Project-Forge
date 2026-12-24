@@ -326,6 +326,7 @@
                 <TextBox x:Name="ColliderOffsetX" Text="0"/>
                 <TextBox x:Name="ColliderOffsetY" Text="0" Grid.Column="1"/>
               </Grid>
+              <CheckBox x:Name="ColliderTrigger" Content="{DynamicResource TriggerMode}" IsChecked="False"/>
               <TextBlock Text="{DynamicResource ColliderLayer}" FontSize="11"/>
               <ComboBox x:Name="ColliderLayerChoice" SelectedIndex="0" HorizontalAlignment="Stretch">
                 <ComboBoxItem Content="1"/>

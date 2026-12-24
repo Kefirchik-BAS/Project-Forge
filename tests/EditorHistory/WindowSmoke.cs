@@ -73,7 +73,7 @@ public partial class MainWindow
             var parts = shape.Parts(ForgeTransform2D.Default);
             if (Math.Abs(parts.Sum(b => b.HalfX * b.HalfY * 4) - 3) > 1e-6) throw new Exception("Mask area");
         }
-        var custom = SceneBox2D.Write(robot, new SceneBox2D(64, 64, fine, -3.5, 6, 8, 3));
+        var custom = SceneBox2D.Write(robot, new SceneBox2D(64, 64, fine, -3.5, 6, 8, 3, true));
         var file = await _projectService.CreatePrefabAsync(project, "MaskTest", custom);
         var saved = await _projectService.InstantiatePrefabAsync(project, file);
         if (SceneBox2D.Read(saved) != SceneBox2D.Read(custom)) throw new Exception("Mask prefab");
@@ -126,6 +126,15 @@ public partial class MainWindow
         if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) != SceneBox2D.Read(edited))
             throw new Exception("Collider settings redo");
         MoveHistory(false);
+        ColliderTrigger.IsChecked = true;
+        OnColliderClick(ColliderApply, new RoutedEventArgs());
+        var triggerEdited = _currentScene!.Entities.Single(e => e.Id == robot.Id);
+        if (SceneBox2D.Read(triggerEdited) is not { IsTrigger: true } ||
+            triggerEdited.Components.Single(c => c.TypeId == SceneBox2D.TypeId).SchemaVersion != 4)
+            throw new Exception("Trigger inspector");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || ColliderTrigger.IsChecked == true)
+            throw new Exception("Trigger undo");
         var origin = new ForgeTransform2D(0, 0, 0, 1, 1);
         var body = new SceneBox2D(4, 4).Parts(origin);
         var gap = new string('1', 384) + new string('0', 256) + new string('1', 384);
@@ -190,7 +199,67 @@ public partial class MainWindow
             throw new Exception("Invalid filter accepted");
         }
         catch (InvalidDataException) { }
+        VerifyTriggerPreview(directory, player, obstacle);
         RefreshHierarchy();
+    }
+
+    /// <summary>Exercises nonblocking triggers, stationary initial contact, swept crossing and filtered pairs.</summary>
+    private static void VerifyTriggerPreview(string directory, ForgeSceneEntity player, ForgeSceneEntity obstacle)
+    {
+        var zoneShape = new SceneBox2D(2, 20, IsTrigger: true);
+        var zone = SceneBox2D.Write(obstacle, zoneShape);
+        using (var sim = new EngineRuntimeService(directory, [player, zone]))
+        {
+            sim.ConfigureMovement(player, 10000, "WASD");
+            sim.SetPaused(true);
+            sim.SetPreviewFocus(true);
+            sim.SetMovementKey(3, true);
+            sim.Step();
+            var events = sim.DrainTriggerEvents();
+            if (events.Dropped != 0 || !events.Events.SequenceEqual(new PreviewTriggerEvent[] { new(zone.Id, true), new(zone.Id, false) }) ||
+                sim.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionX < 160)
+                throw new Exception("Swept nonblocking trigger");
+            sim.Step();
+            if (sim.DrainTriggerEvents().Events.Length != 0) throw new Exception("Duplicate trigger exit");
+        }
+        var initial = ForgeSceneTransform2D.Write(zone, ForgeTransform2D.Default);
+        using (var sim = new EngineRuntimeService(directory, [player, initial]))
+        {
+            sim.ConfigureMovement(player, 60, "WASD");
+            sim.SetPaused(true);
+            sim.Step();
+            if (!sim.DrainTriggerEvents().Events.SequenceEqual(new PreviewTriggerEvent[] { new(zone.Id, true) }))
+                throw new Exception("Stationary initial overlap");
+            sim.Step();
+            if (sim.DrainTriggerEvents().Events.Length != 0) throw new Exception("Repeated initial enter");
+            sim.SetPreviewFocus(true);
+            sim.SetMovementKey(3, true);
+            for (int j = 0; j < 5; j++) sim.Step();
+            if (!sim.DrainTriggerEvents().Events.SequenceEqual(new PreviewTriggerEvent[] { new(zone.Id, false) }))
+                throw new Exception("Trigger exit after overlap");
+        }
+        var wall = SceneBox2D.Write(ForgeSceneTransform2D.Write(obstacle with { Id = Guid.NewGuid() },
+            ForgeTransform2D.Default with { PositionX = 20 }), new SceneBox2D(1, 100));
+        using (var sim = new EngineRuntimeService(directory, [player, zone, wall]))
+        {
+            sim.ConfigureMovement(player, 10000, "WASD");
+            sim.SetPaused(true);
+            sim.SetPreviewFocus(true);
+            sim.SetMovementKey(3, true);
+            sim.Step();
+            if (sim.DrainTriggerEvents().Events.Length != 0 ||
+                Math.Abs(sim.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionX - 17.5) > 1e-6)
+                throw new Exception("Trigger behind blocking wall");
+        }
+        using (var sim = new EngineRuntimeService(directory, [player, SceneBox2D.Write(zone, zoneShape with { CollidesWith = 0 })]))
+        {
+            sim.ConfigureMovement(player, 10000, "WASD");
+            sim.SetPaused(true);
+            sim.SetPreviewFocus(true);
+            sim.SetMovementKey(3, true);
+            sim.Step();
+            if (sim.DrainTriggerEvents().Events.Length != 0) throw new Exception("Filtered trigger");
+        }
     }
 
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>

@@ -152,3 +152,23 @@ when each shape's mask includes the other layer. A zero filter blocks no
 movement. Disabled entities are omitted. The same geometry drives editor
 overlay and F5 continuous collision checks. This is not a native dynamics
 solver, a trigger event system, or a full Box2D integration.
+
+
+### Preview trigger zones (implemented subset)
+
+Collider v4 adds the required boolean `is_trigger` and the four v2 settings.
+It permits no occupancy mask or any supported 16/32/64/128 resolution; solid
+colliders continue using v1–v3. Trigger pairs obey reciprocal layer filtering
+but are excluded from movement blocking even if the controlled object is a
+trigger. The editor draws trigger outlines in orange.
+
+Only contacts involving the controlled F5 object are sampled, on executed
+fixed steps (including initial stationary overlap), and along each resulting
+wall-slide segment. One enter/exit transition is tracked per other entity UUID
+rather than per rectangle; positive-area overlaps count, and a complete swept
+pass with outside endpoints emits enter then exit. Contact sampling does not
+report internal holes crossed between two overlapping endpoints of a single
+segment, or guarantee temporal order across different entities. The bounded
+queue retains up to 256 transitions between drains and counts dropped entries;
+the editor drains it into its localized output panel. This is diagnostic
+preview event delivery, not a fully general physics or gameplay scripting API.
