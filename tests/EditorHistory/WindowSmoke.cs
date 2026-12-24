@@ -180,6 +180,42 @@ public partial class MainWindow
             throw new Exception("Clamped animation did not reset");
     }
 
+    /// <summary>Checks box gestures, grid placement, group nudges and a clean undo baseline.</summary>
+    private void VerifyViewportTools(ForgeSceneEntity a, ForgeSceneEntity b, ForgeTransform2D ta, ForgeTransform2D tb)
+    {
+        var before = _currentScene!;
+        var pa = ScreenCenter(ta);
+        var pb = ScreenCenter(tb);
+        var pad = new Vector(8, 8);
+        StartBox(pb + pad, false);
+        UpdateBox(pa - pad);
+        CaptureEditorView("marquee");
+        FinishBox(null);
+        if (_selectedEntityId != b.Id || _marquee is not null) throw new Exception("Box cancel");
+        StartBox(pa + pad, false);
+        FinishBox(pa - pad);
+        if (_selectedEntityId != a.Id) throw new Exception("Reverse drag");
+        StartBox(pb - pad, true);
+        FinishBox(pb + pad);
+        if (!SelectedIds().ToHashSet().SetEquals([a.Id, b.Id]) || !ReferenceEquals(before, _currentScene))
+            throw new Exception("Additive selection");
+        OnGridOption(new MenuItem { Tag = "32" }, new RoutedEventArgs());
+        if (SnapWorld(-19) != -32 || PlacementTransform(ScreenCenter(new ForgeTransform2D(19, -19, 0, 1, 1)), true)
+            is not { PositionX: 32, PositionY: -32 }) throw new Exception("Shared snap interval");
+        OnGridOption(GridVisibility, new RoutedEventArgs());
+        if (SceneGridCanvas.Children.Count != 0) throw new Exception("Grid visibility");
+        OnGridOption(GridVisibility, new RoutedEventArgs());
+        if (!NudgeSelection(Key.Left, false) || !NudgeSelection(Key.Down, true) ||
+            ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == a.Id)) != GroupTranslation(ta, -1, 32) ||
+            ForgeSceneTransform2D.Read(_currentScene.Entities.Single(e => e.Id == b.Id)) != GroupTranslation(tb, -1, 32))
+            throw new Exception("Group nudge");
+        MoveHistory(false);
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene)) throw new Exception("Undo nudges");
+        OnGridOption(new MenuItem { Tag = "16" }, new RoutedEventArgs());
+        RefreshHierarchy(b.Id);
+    }
+
     /// <summary>Verifies multi-selection, shared translation, bounds, history and group deletion.</summary>
     private async Task VerifyGroupSelectionAsync(Guid original, Guid copy)
     {
@@ -195,6 +231,7 @@ public partial class MainWindow
         if (family[0].ParentId != outside || family[1].ParentId != family[0].Id ||
             CopyOffset(9970, 9998) != -24 || CopyOffset(-10000, 10000) != 0)
             throw new Exception("Copy links and limits");
+        VerifyViewportTools(a, b, tA, tB);
         // The viewport toggles an additional selection; the list displays both members.
         ToggleSelection(original);
         if (!SelectedIds().ToHashSet().SetEquals([original, copy]) ||

@@ -185,8 +185,8 @@ public partial class MainWindow
         var x = (point.X - SceneCanvas.Bounds.Width / 2 - _cameraOffset.X) / _cameraZoom;
         var y = (point.Y - SceneCanvas.Bounds.Height / 2 - _cameraOffset.Y) / _cameraZoom;
         if (!double.IsFinite(x) || !double.IsFinite(y)) return null;
-        x = Math.Clamp(snap ? Math.Round(x / 16) * 16 : x, -10000, 10000);
-        y = Math.Clamp(snap ? Math.Round(y / 16) * 16 : y, -10000, 10000);
+        x = Math.Clamp(snap ? SnapWorld(x) : x, -10000, 10000);
+        y = Math.Clamp(snap ? SnapWorld(y) : y, -10000, 10000);
         return new ForgeTransform2D(x, y, 0, 1, 1);
     }
 
