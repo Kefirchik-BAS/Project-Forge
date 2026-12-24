@@ -6,12 +6,13 @@ namespace ProjectForge.Editor;
 internal sealed partial class EngineRuntimeService
 {
     private ulong _controlledEntity;
+    private double _movementSpeed;
     private byte _keys, _sentKeys;
     private bool _hasFocus, _sentFocus, _resetFocus;
     internal string? ControlledName { get; private set; }
 
     /// <summary>Maps WASD and arrows to local actions for one active scene object.</summary>
-    internal unsafe void ConfigureMovement(ForgeSceneEntity? selected)
+    internal unsafe void ConfigureMovement(ForgeSceneEntity? selected, double speed)
     {
         if (selected is null || !selected.Enabled) return;
         var binding = _entityHandles.FirstOrDefault(item => item.Key == selected.Id);
@@ -20,6 +21,7 @@ internal sealed partial class EngineRuntimeService
         for (ushort i = 0; i < 8; i++)
             map[i] = new PreviewBinding { Action = (uint)(i % 4 + 1), Device = 1, Control = (ushort)(i + 1) };
         ThrowIfFailed(ForgeNative.ConfigureInput(_engine, _world, (IntPtr)map, 8), "Forge_ConfigureDigitalInput");
+        _movementSpeed = speed;
         _controlledEntity = binding.Value;
         ControlledName = selected.Name;
     }
@@ -74,7 +76,7 @@ internal sealed partial class EngineRuntimeService
         return (int)(flags & 1);
     }
 
-    /// <summary>Moves at 180 units per second in the 60 Hz preview World, without touching scene data.</summary>
+    /// <summary>Moves at the configured speed in the 60 Hz preview World, without touching scene data.</summary>
     private void MovePreviewObject(uint steps)
     {
         if (_controlledEntity == 0 || !_hasFocus || steps == 0) return;
@@ -84,7 +86,7 @@ internal sealed partial class EngineRuntimeService
         var transform = new ForgeAbiTransform2D { StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>() };
         ThrowIfFailed(ForgeNative.GetEntityTransform2D(_engine, _world, _controlledEntity, ref transform),
             "Forge_GetEntityTransform2D");
-        double distance = steps * 3.0 / Math.Sqrt(x * x + y * y);
+        double distance = steps * (_movementSpeed / 60.0) / Math.Sqrt(x * x + y * y);
         transform.PositionX = Math.Clamp(transform.PositionX + x * distance, -10000, 10000);
         transform.PositionY = Math.Clamp(transform.PositionY + y * distance, -10000, 10000);
         ThrowIfFailed(ForgeNative.SetEntityTransform2D(_engine, _world, _controlledEntity, ref transform),

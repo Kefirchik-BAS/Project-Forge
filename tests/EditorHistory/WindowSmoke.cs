@@ -231,6 +231,14 @@ public partial class MainWindow
             OnAddObjectClick(this, new RoutedEventArgs());
             var secondId = _currentScene.SceneId;
             var secondEntityId = _selectedEntityId;
+            PlayerSpeed.Text = "240,5";
+            OnPlayerClick(AssignPlayer, new RoutedEventArgs());
+            var expectedPlayer = new ScenePlayer(secondEntityId, 240.5);
+            if (ScenePlayer.Read(_currentScene) != expectedPlayer) throw new Exception("Assign player");
+            OnDeleteObjectClick(this, new RoutedEventArgs());
+            if (ScenePlayer.Read(_currentScene).Id.HasValue) throw new Exception("Dangling player");
+            MoveHistory(false);
+            if (ScenePlayer.Read(_currentScene) != expectedPlayer) throw new Exception("Undo player deletion");
             if (!await SaveCurrentAsync()) throw new Exception("Save separate scene");
             try
             {
@@ -247,13 +255,23 @@ public partial class MainWindow
             if (!await SwitchSceneAsync(() => _projectService.LoadMainSceneAsync(project)) ||
                 _currentScene.SceneId != mainId || !_currentScene.Entities.Select(item => item.Id).SequenceEqual(mainEntities))
                 throw new Exception("Main scene was overwritten");
+            if (ScenePlayer.Read(_currentScene).Id.HasValue) throw new Exception("Player leaked across scenes");
             if (!await SwitchSceneAsync(() => _projectService.LoadSceneAsync(project, "Вторая сцена.forgeScene")) ||
                 _currentScene.SceneId != secondId || _currentScene.Entities.Single().Id != secondEntityId)
                 throw new Exception("Reload separate scene");
+            if (ScenePlayer.Read(_currentScene) != expectedPlayer) throw new Exception("Player persistence");
             OnRunClick(this, new RoutedEventArgs());
             await Task.Delay(350);
             if (_runtimeService is null || _runtimeService.CaptureSnapshot().Single().Id != secondEntityId)
                 throw new Exception("Preview must use the active scene");
+            if (_runtimeService.ControlledName is null) throw new Exception("Player without selection");
+            OnPauseRuntimeClick(this, new RoutedEventArgs());
+            _runtimeService.SetPreviewFocus(true);
+            _runtimeService.SetMovementKey(3, true);
+            var position = _runtimeService.CaptureSnapshot().Single().Transform.PositionX;
+            OnStepRuntimeClick(this, new RoutedEventArgs());
+            if (Math.Abs(_runtimeService.CaptureSnapshot().Single().Transform.PositionX - position - 240.5 / 60) > 0.00001)
+                throw new Exception("Player speed");
             StopRuntime();
             if (!await SwitchSceneAsync(() => _projectService.LoadMainSceneAsync(project)))
                 throw new Exception("Return to Main");

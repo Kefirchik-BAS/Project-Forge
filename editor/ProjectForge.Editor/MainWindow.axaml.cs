@@ -625,6 +625,8 @@ public partial class MainWindow : Window
         var removedId = _selectedEntityId.Value;
         var removed = _currentScene.Entities.FirstOrDefault(entity => entity.Id == removedId);
         RememberScene();
+        if (ScenePlayer.Read(_currentScene).Id == removedId)
+            _currentScene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(_currentScene);
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities
@@ -759,6 +761,7 @@ public partial class MainWindow : Window
         SelectedObjectIdText.Text = entity.Id.ToString();
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
         UpdateSpriteInspector(entity);
+        RefreshPlayer();
     }
 
     /// <summary>Clears inspector fields and disables editing when no object is selected.</summary>
@@ -774,6 +777,7 @@ public partial class MainWindow : Window
         SelectedObjectIdText.Text = EditorLocalization.Get("NothingSelected");
         SetTransformInspectorEnabled(false);
         UpdateSpriteInspector(null);
+        RefreshPlayer();
     }
 
 

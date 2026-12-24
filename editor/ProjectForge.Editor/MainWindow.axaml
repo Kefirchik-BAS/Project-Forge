@@ -215,6 +215,20 @@
           <Button x:Name="ApplyObjectNameButton" Content="{DynamicResource ButtonApplyName}" IsEnabled="False" Click="OnApplyObjectNameClick" />
           <TextBlock x:Name="SelectedObjectIdText" Text="{DynamicResource NothingSelected}" FontSize="10" Foreground="#B3BAC9" TextWrapping="Wrap" />
           </StackPanel></Border>
+          <Border Classes="card" Padding="12">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{DynamicResource PlayerHeading}" FontWeight="SemiBold" Foreground="#FFA572"/>
+              <TextBlock x:Name="PlayerName" TextWrapping="Wrap" FontSize="12"/>
+              <Grid ColumnDefinitions="*,84" ColumnSpacing="6">
+                <TextBlock Text="{DynamicResource PlayerSpeedLabel}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12"/>
+                <TextBox x:Name="PlayerSpeed" Grid.Column="1" IsEnabled="False" Text="180"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <Button x:Name="AssignPlayer" IsEnabled="False" HorizontalAlignment="Stretch" Click="OnPlayerClick"/>
+                <Button x:Name="ClearPlayer" Grid.Column="1" IsEnabled="False" Content="{DynamicResource PlayerReset}" Click="OnPlayerClick"/>
+              </Grid>
+            </StackPanel>
+          </Border>
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource HeadingTransform}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">

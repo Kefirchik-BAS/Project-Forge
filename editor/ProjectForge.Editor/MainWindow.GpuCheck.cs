@@ -14,8 +14,10 @@ public partial class MainWindow
         _runtimeService = new EngineRuntimeService(
             projectDirectory,
             entities);
-        var controlled = diagnostic ? entities[1] : entities.FirstOrDefault(entity => entity.Id == _selectedEntityId);
-        _runtimeService.ConfigureMovement(controlled);
+        var player = ScenePlayer.Read(_currentScene);
+        var controlled = diagnostic ? entities[1] :
+            entities.FirstOrDefault(entity => entity.Id == (player.Id ?? _selectedEntityId));
+        _runtimeService.ConfigureMovement(controlled, diagnostic ? ScenePlayer.DefaultSpeed : player.Speed);
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService);
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
         _runtimePreview.StepRequested += OnStepRuntimeClick;
