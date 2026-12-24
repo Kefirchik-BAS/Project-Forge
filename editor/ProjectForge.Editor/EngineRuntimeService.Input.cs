@@ -35,9 +35,10 @@ internal sealed partial class EngineRuntimeService
         _movingBox = _boxes.TryGetValue(selected.Id, out var box)
             ? box.Parts.Select(part => part with { Center = part.Center - offset }).ToArray() : [];
         _obstacles = _movingBox.Length == 0 ? [] : _boxes
-            .Where(pair => pair.Key != selected.Id && box.Shape.CanCollide(pair.Value.Shape))
+            .Where(pair => pair.Key != selected.Id && !box.Shape.IsTrigger && !pair.Value.Shape.IsTrigger && box.Shape.CanCollide(pair.Value.Shape))
             .SelectMany(pair => pair.Value.Parts).ToArray();
         _collisionIndex = _obstacles.Length > 16 ? new CollisionIndex(_obstacles) : null;
+        ConfigureTriggers(selected.Id, box.Shape);
         ControlledName = selected.Name;
     }
 
@@ -94,13 +95,16 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Moves the controlled object in the 60 Hz preview World and reports whether the last executed step changed its position.</summary>
     private bool MovePreviewObject(uint steps)
     {
-        if (_controlledEntity == 0 || !_hasFocus || steps == 0) return false;
-        int x = Held(4) - Held(2);
-        int y = Held(3) - Held(1);
-        if (x == 0 && y == 0) return false;
+        if (_controlledEntity == 0 || steps == 0) return false;
+        int x = _hasFocus ? Held(4) - Held(2) : 0;
+        int y = _hasFocus ? Held(3) - Held(1) : 0;
+        if (x == 0 && y == 0 && _triggerZones.Length == 0) return false;
         var transform = new ForgeAbiTransform2D { StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>() };
         ThrowIfFailed(ForgeNative.GetEntityTransform2D(_engine, _world, _controlledEntity, ref transform),
             "Forge_GetEntityTransform2D");
+        var initial = new Avalonia.Vector(transform.PositionX, transform.PositionY);
+        ObserveTriggers(initial, initial);
+        if (x == 0 && y == 0) return false;
         double unit = (_movementSpeed / 60.0) / Math.Sqrt(x * x + y * y);
         // The last fixed step determines the final animation state, including when a batch hits the preview bounds.
         bool moved = false;
@@ -110,12 +114,15 @@ internal sealed partial class EngineRuntimeService
             var py = transform.PositionY;
             var nx = Math.Clamp(px + x * unit, -10000, 10000);
             var ny = Math.Clamp(py + y * unit, -10000, 10000);
+            var start = new Avalonia.Vector(px, py);
             if (_movingBox.Length > 0 && _obstacles.Length > 0)
             {
-                var next = WorldBox.Move(_movingBox, _obstacles, new(px, py), new(nx - px, ny - py), _collisionIndex);
+                var next = WorldBox.Move(_movingBox, _obstacles, start, new(nx - px, ny - py), _collisionIndex,
+                    _triggerZones.Length == 0 ? null : ObserveClampedTriggers);
                 nx = Math.Clamp(next.X, -10000, 10000);
                 ny = Math.Clamp(next.Y, -10000, 10000);
             }
+            else ObserveTriggers(start, new(nx, ny));
             moved = nx != px || ny != py;
             transform.PositionX = nx;
             transform.PositionY = ny;

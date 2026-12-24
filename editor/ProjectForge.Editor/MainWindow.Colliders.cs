@@ -29,6 +29,7 @@ public partial class MainWindow
         ColliderH.Text = (shape?.Height ?? Math.Min(h, w / ratio)).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetX.Text = (shape?.OffsetX ?? 0).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetY.Text = (shape?.OffsetY ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        ColliderTrigger.IsChecked = shape?.IsTrigger ?? false;
         ColliderLayerChoice.SelectedIndex = (shape?.Layer ?? 1) - 1;
         var toggles = CollisionFilters();
         for (int i = 0; i < toggles.Length; i++)
@@ -73,6 +74,7 @@ public partial class MainWindow
             var toggles = CollisionFilters();
             for (int i = 0; i < toggles.Length; i++)
                 if (toggles[i].IsChecked == true) filter |= 1 << i;
+            bool trigger = ColliderTrigger.IsChecked == true;
             var mask = SceneBox2D.Read(entity)?.Mask;
             int resolution = 16 << Math.Clamp(MaskSizeChoice.SelectedIndex, 0, 3);
             if (mask != null) mask = SceneBox2D.ResizeMask(mask, resolution);
@@ -85,7 +87,7 @@ public partial class MainWindow
                 if (mask is null || !ReferenceEquals(scene, _currentScene) || id != _selectedEntityId) return;
             }
             if (sender == ColliderRect) mask = null;
-            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter);
+            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();
@@ -99,7 +101,7 @@ public partial class MainWindow
     {
         if (SceneBox2D.Read(entity) is not { } shape || (!IsSelected(entity.Id) && ShowBoxes.IsChecked != true)) return;
         var center = (shape with { Mask = null }).Parts(transform)[0];
-        var outline = new MaskSurface((shape.Mask ?? "1").ToCharArray(), false)
+        var outline = new MaskSurface((shape.Mask ?? "1").ToCharArray(), false, shape.IsTrigger)
         {
             Width = 2 * center.HalfX * _cameraZoom, Height = 2 * center.HalfY * _cameraZoom,
             RenderTransform = new RotateTransform(transform.RotationDegrees),
@@ -108,6 +110,19 @@ public partial class MainWindow
         Canvas.SetLeft(outline, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + center.Center.X * _cameraZoom - outline.Width / 2);
         Canvas.SetTop(outline, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + center.Center.Y * _cameraZoom - outline.Height / 2);
         SceneCanvas.Children.Add(outline);
+    }
+
+    /// <summary>Reports runtime trigger transitions in the localized output panel, without editing the scene.</summary>
+    private void LogTriggerEvents(EngineRuntimeService runtime)
+    {
+        var (events, dropped) = runtime.DrainTriggerEvents();
+        foreach (var transition in events)
+        {
+            var name = _currentScene?.Entities.FirstOrDefault(e => e.Id == transition.Other)?.Name
+                ?? transition.Other.ToString();
+            Log(EditorLocalization.Format(transition.Entered ? "TriggerEnter" : "TriggerExit", name));
+        }
+        if (dropped > 0) Log(EditorLocalization.Format("TriggerOverflow", dropped));
     }
 
     /// <summary>Changes only the visibility of unselected collider outlines.</summary>

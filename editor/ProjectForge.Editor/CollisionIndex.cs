@@ -40,6 +40,20 @@ internal sealed class CollisionIndex
         _b = new(items, mid, end);
     }
 
+    /// <summary>Checks an oriented part against the index without allocating candidate arrays.</summary>
+    internal bool HasOverlap(WorldBox piece, Vector origin)
+    {
+        var center = piece.Center + origin;
+        var r = piece.HalfX + piece.HalfY;
+        if (center.X + r < _left || center.X - r > _right ||
+            center.Y + r < _top || center.Y - r > _bottom) return false;
+        if (_a != null && _b != null)
+            return _a.HasOverlap(piece, origin) || _b.HasOverlap(piece, origin);
+        for (int i = _first; i < _end; i++)
+            if (piece.Overlaps(_items[i], origin)) return true;
+        return false;
+    }
+
     /// <summary>Rejects whole subtrees outside the swept bounds before testing oriented rectangles.</summary>
     internal void FindHit(WorldBox piece, Vector origin, Vector velocity, ref double time, ref Vector normal)
     {

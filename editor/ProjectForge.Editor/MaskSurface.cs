@@ -9,17 +9,18 @@ internal sealed class MaskSurface : Control
 {
     private readonly bool _draft;
     private readonly IBrush _fill;
-    private readonly Pen _edge = new(Brushes.Aquamarine, 1);
+    private readonly Pen _edge;
     private readonly Pen _grid = new(new SolidColorBrush(Color.Parse("#409EABC7")), 0.6);
     internal char[] Cells { get; set; }
 
     /// <summary>Receives the current mask without allocating a visual for each cell.</summary>
-    internal MaskSurface(char[] cells, bool draft)
+    internal MaskSurface(char[] cells, bool draft, bool trigger = false)
     {
         Cells = cells;
         _draft = draft;
         IsHitTestVisible = false;
-        _fill = new SolidColorBrush(Color.Parse(draft ? "#883CE7C1" : "#2038FFD4"));
+        _fill = new SolidColorBrush(Color.Parse(draft ? "#883CE7C1" : trigger ? "#30FFB347" : "#2038FFD4"));
+        _edge = new Pen(trigger ? Brushes.Orange : Brushes.Aquamarine, 1);
     }
 
     /// <summary>Fills horizontal runs and traces only exposed edges, including internal holes.</summary>

@@ -369,6 +369,7 @@ public partial class MainWindow : Window
         try
         {
             _runtimeService.Step();
+            LogTriggerEvents(_runtimeService);
             _runtimeFixedStepCount++;
             _runtimePreview?.Render(_runtimeService.CaptureSnapshot());
             SetStatus("Runtime advanced by one fixed step.");
@@ -414,6 +415,7 @@ public partial class MainWindow : Window
         try
         {
             var update = _runtimeService.Update(frameDelta);
+            LogTriggerEvents(_runtimeService);
             if (_runtimePreview?.IsVisible == true)
             {
                 _runtimePreview.Render(_runtimeService.CaptureSnapshot());
