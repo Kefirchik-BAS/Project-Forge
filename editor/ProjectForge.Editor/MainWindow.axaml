@@ -32,7 +32,7 @@
           <MenuItem x:Name="ToFront" Header="{DynamicResource BringFront}" IsEnabled="False" Click="OnLayerClick"/>
           <MenuItem x:Name="ToBack" Header="{DynamicResource SendBack}" IsEnabled="False" Click="OnLayerClick"/>
         </MenuItem>
-        <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
+        <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="{DynamicResource ResetPanels}" Click="OnResetPanels"/><Separator/><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
       </Menu></DockPanel>
     </Border>
 
@@ -50,8 +50,11 @@
       </StackPanel>
     </Border>
 
-    <Grid x:Name="EditorLayoutGrid" Grid.Row="2" ColumnDefinitions="235,*,270" RowDefinitions="*,175">
-      <Border x:Name="ProjectHierarchyPanel" Grid.RowSpan="2" Grid.Column="0" Grid.Row="0" Background="{StaticResource ForgeRail}" Padding="10">
+    <Grid x:Name="EditorLayoutGrid" Grid.Row="2" ColumnDefinitions="235,6,*,6,270" RowDefinitions="*,6,175">
+      <GridSplitter x:Name="LeftGrip" IsVisible="False" Grid.Column="1" Grid.RowSpan="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#41485B"/>
+      <GridSplitter x:Name="RightGrip" IsVisible="False" Grid.Column="3" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#41485B"/>
+      <GridSplitter x:Name="OutputGrip" IsVisible="False" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#41485B"/>
+      <Border x:Name="ProjectHierarchyPanel" Grid.RowSpan="3" Grid.Column="0" Grid.Row="0" Background="{StaticResource ForgeRail}" Padding="10">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="8" Margin="0,0,5,0">
           <Border Background="#2B3245" CornerRadius="5" Padding="10,8" BorderBrush="{StaticResource ForgeAccent}" BorderThickness="3,0,0,0">
             <StackPanel Orientation="Horizontal" Spacing="10">
@@ -127,7 +130,7 @@
         </StackPanel></ScrollViewer>
       </Border>
 
-      <Grid Grid.Column="1" Grid.Row="0">
+      <Grid Grid.Column="2" Grid.Row="0">
         <Border x:Name="WelcomePanel" Background="{StaticResource ForgeRail}">
           <Grid ColumnDefinitions="216,*">
             <Grid Margin="12,20,12,16" RowDefinitions="Auto,*,Auto">
@@ -232,7 +235,7 @@
         </Border>
       </Grid>
 
-      <ScrollViewer x:Name="InspectorScrollViewer" Grid.Column="2" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,12,10,12">
+      <ScrollViewer x:Name="InspectorScrollViewer" Grid.Column="4" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,12,10,12">
         <StackPanel Spacing="10">
           <TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" Foreground="#C9CFDD" />
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">
@@ -352,7 +355,7 @@
         </StackPanel>
       </Border></ScrollViewer>
 
-      <Border x:Name="OutputPanelBorder" Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2" Background="#292D39" BorderBrush="#363D50" BorderThickness="0,1,0,0" Padding="10">
+      <Border x:Name="OutputPanelBorder" Grid.Column="2" Grid.Row="2" Grid.ColumnSpan="3" Background="#292D39" BorderBrush="#363D50" BorderThickness="0,1,0,0" Padding="10">
         <Grid RowDefinitions="Auto,*">
           <TextBlock Text="{DynamicResource HeadingOutput}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" Margin="0,0,0,6" />
           <TextBox x:Name="OutputTextBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto" Background="#222734" BorderThickness="0" FontFamily="Consolas" FontSize="11" />

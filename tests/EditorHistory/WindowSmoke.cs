@@ -434,6 +434,23 @@ public partial class MainWindow
                 throw new Exception("Untranslated scene labels");
             await Task.Delay(150);
             CaptureEditorView("editor");
+            if (!LeftGrip.IsVisible || !RightGrip.IsVisible || !OutputGrip.IsVisible)
+                throw new Exception("Missing workspace splitters");
+            var columns = EditorLayoutGrid.ColumnDefinitions;
+            var rows = EditorLayoutGrid.RowDefinitions;
+            var oldWidth = SceneCanvas.Bounds.Width;
+            var oldHeight = SceneCanvas.Bounds.Height;
+            columns[0].Width = new GridLength(280);
+            columns[4].Width = new GridLength(300);
+            rows[2].Height = new GridLength(220);
+            await Task.Delay(150);
+            if (SceneCanvas.Bounds.Width >= oldWidth || SceneCanvas.Bounds.Height >= oldHeight)
+                throw new Exception("Viewport did not resize");
+            CaptureEditorView("resized");
+            OnResetPanels(this, new RoutedEventArgs());
+            await Task.Delay(150);
+            if (columns[0].Width.Value != 235 || columns[4].Width.Value != 270 || rows[2].Height.Value != 175)
+                throw new Exception("Layout reset");
             if (_currentScene.Entities.Length != initial + 2 || _selectedEntityId == original ||
                 !_currentScene.Entities.Last().Name.EndsWith(" (копия)", StringComparison.Ordinal))
                 throw new Exception("Duplicate");

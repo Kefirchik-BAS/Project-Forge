@@ -58,6 +58,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Closing += OnEditorClosing;
+        Closed += (_, _) => SavePanels();
 #if FORGE_GPU_DIAGNOSTICS
         GpuCheckButton.IsVisible = OperatingSystem.IsWindows();
 #endif
@@ -216,9 +217,7 @@ public partial class MainWindow : Window
         InspectorScrollViewer.IsVisible = open;
         OutputPanelBorder.IsVisible = open;
         StatusBarBorder.IsVisible = open;
-        EditorLayoutGrid.ColumnDefinitions[0].Width = open ? new GridLength(235) : new GridLength(0);
-        EditorLayoutGrid.ColumnDefinitions[2].Width = open ? new GridLength(270) : new GridLength(0);
-        EditorLayoutGrid.RowDefinitions[1].Height = open ? new GridLength(175) : new GridLength(0);
+        ConfigurePanels(open);
     }
     /// <summary>Reloads the persisted recent-project list.</summary>
     private void RefreshRecentProjects()
