@@ -6,14 +6,14 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    private readonly EditHistory<(ForgeSceneManifest Scene, Guid? Selection)> _history = new();
+    private readonly EditHistory<(ForgeSceneManifest Scene, Guid[] Selection)> _history = new();
 
     /// <summary>Stores the scene and selection before a single logical edit.</summary>
     private void RememberScene()
     {
         if (_currentScene is null) return;
         CancelSpritePlacement();
-        _history.Record((_currentScene, _selectedEntityId));
+        _history.Record((_currentScene, SelectedIds()));
         UpdateHistoryMenu();
     }
 
@@ -30,6 +30,8 @@ public partial class MainWindow
         CancelSpritePlacement();
         _dragEntityId = null;
         _beforeDrag = null;
+        _groupSelection = [];
+        _dragSelection = [];
         _history.Clear();
         UpdateHistoryMenu();
     }
@@ -40,9 +42,9 @@ public partial class MainWindow
         if (_currentScene is null || _dragEntityId.HasValue ||
             !(redo ? _history.CanRedo : _history.CanUndo)) return;
         CancelSpritePlacement();
-        var state = _history.Move((_currentScene, _selectedEntityId), redo);
+        var state = _history.Move((_currentScene, SelectedIds()), redo);
         _currentScene = state.Scene;
-        RefreshHierarchy(state.Selection);
+        RefreshHierarchy(selectionIds: state.Selection);
         UpdateHistoryMenu();
         SetStatus(EditorLocalization.Get(redo ? "Redone" : "Undone"));
     }
@@ -51,6 +53,7 @@ public partial class MainWindow
     private void DuplicateSelection()
     {
         if (_currentScene is null || _dragEntityId.HasValue) return;
+        if (_groupSelection.Length > 1) { SetStatus(EditorLocalization.Get("GroupSingleOnly")); return; }
         var source = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
         if (source is null) return;
         var transform = ForgeSceneTransform2D.Read(source);

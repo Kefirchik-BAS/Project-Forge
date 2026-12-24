@@ -136,7 +136,7 @@ public partial class MainWindow
         SpriteAssetDetails.Text = _assetPreviewBitmap is { } bitmap
             ? EditorLocalization.Format("SpriteAssetDimensions", bitmap.PixelSize.Width, bitmap.PixelSize.Height)
             : EditorLocalization.Get("SpriteUnavailable");
-        AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null;
+        AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _groupSelection.Length == 0;
         PlaceSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _currentScene is not null;
         UpdateAnimationButtons();
     }
@@ -259,6 +259,7 @@ public partial class MainWindow
     /// <summary>Assigns an existing image to the selected object, or creates one if nothing is selected.</summary>
     private void OnAssignSpriteClick(object? sender, RoutedEventArgs e)
     {
+        if (_groupSelection.Length > 1) { SetStatus(EditorLocalization.Get("GroupSingleOnly")); return; }
         if (_currentScene is null || _dragEntityId.HasValue || _switching || _confirming ||
             SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry)
             return;

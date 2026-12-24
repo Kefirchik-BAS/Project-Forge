@@ -180,6 +180,74 @@ public partial class MainWindow
             throw new Exception("Clamped animation did not reset");
     }
 
+    /// <summary>Verifies multi-selection, shared translation, bounds, history and group deletion.</summary>
+    private async Task VerifyGroupSelectionAsync(Guid original, Guid copy)
+    {
+        var before = _currentScene!;
+        var a = before.Entities.Single(e => e.Id == original);
+        var b = before.Entities.Single(e => e.Id == copy);
+        var tA = ForgeSceneTransform2D.Read(a);
+        var tB = ForgeSceneTransform2D.Read(b);
+        var zoom = _cameraZoom;
+        RefreshHierarchy(copy);
+        // The viewport toggles an additional selection; the list displays both members.
+        ToggleSelection(original);
+        if (!SelectedIds().ToHashSet().SetEquals([original, copy]) ||
+            SceneHierarchyList.SelectedItems!.Count != 2 || _selectedEntityId is not null ||
+            SelectedObjectNameInput.IsEnabled || TransformXInput.IsEnabled)
+            throw new Exception("Group selection");
+        ToggleSelection(original);
+        if (_selectedEntityId != copy || SceneHierarchyList.SelectedItems.Count != 1)
+            throw new Exception("Group deselection");
+        // The hierarchy is also a genuine multi-select list.
+        SceneHierarchyList.SelectedItems.Add(a);
+        await Task.Delay(100);
+        if (SelectedIds().Length != 2 || _selectedEntityId is not null) throw new Exception("Hierarchy group selection");
+        _cameraZoom = 2;
+        var center = ScreenCenter(tB);
+        BeginTransform(b, center, DragTool.Move);
+        PreviewTransform(center + new Vector(32, -20), false);
+        PreviewTransform(center + new Vector(48, -30), false);
+        FinishTransform(false);
+        var movedA = ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == original));
+        var movedB = ForgeSceneTransform2D.Read(_currentScene.Entities.Single(e => e.Id == copy));
+        if (movedA != GroupTranslation(tA, 24, -15) || movedB != GroupTranslation(tB, 24, -15) ||
+            SelectedIds().Length != 2)
+            throw new Exception("Shared group move");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || SelectedIds().Length != 2) throw new Exception("Group undo");
+        MoveHistory(true);
+        if (ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == copy)) != movedB ||
+            SelectedIds().Length != 2) throw new Exception("Group redo");
+        MoveHistory(false);
+        BeginTransform(b, center, DragTool.Move);
+        PreviewTransform(center + new Vector(35, 18), true);
+        var snapA = ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == original));
+        var snapB = ForgeSceneTransform2D.Read(_currentScene.Entities.Single(e => e.Id == copy));
+        if (snapB.PositionX % 16 != 0 || snapB.PositionY % 16 != 0 ||
+            snapB.PositionX - snapA.PositionX != tB.PositionX - tA.PositionX ||
+            snapB.PositionY - snapA.PositionY != tB.PositionY - tA.PositionY)
+            throw new Exception("Group snap must preserve offsets");
+        FinishTransform(true);
+        if (!ReferenceEquals(before, _currentScene) || !RedoMenu.IsEnabled) throw new Exception("Cancel group drag");
+        var bounds = LimitGroupDelta([new ForgeTransform2D(-9990, 0, 0, 1, 1),
+            new ForgeTransform2D(9990, 9995, 0, 1, 1)], 500, 500);
+        if (bounds != (10d, 5d)) throw new Exception("Shared group bounds");
+        OnDeleteObjectClick(this, new RoutedEventArgs());
+        if (_currentScene!.Entities.Any(e => e.Id == original || e.Id == copy) || SelectedIds().Length != 0)
+            throw new Exception("Group deletion");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || SelectedIds().Length != 2)
+            throw new Exception("Group deletion undo");
+        SceneHierarchySearch.Text = "КОПИЯ";
+        await Task.Delay(100);
+        if (_selectedEntityId != copy || SelectedIds().Length != 1) throw new Exception("Group filter exclusion");
+        SceneHierarchySearch.Text = "";
+        await Task.Delay(100);
+        _cameraZoom = zoom;
+        RefreshHierarchy(copy);
+    }
+
     /// <summary>Exercises the selected resource preview, filename filter, refresh and one-click placement.</summary>
     private async Task VerifySpriteBrowserAsync(string asset, string target)
     {
@@ -370,6 +438,7 @@ public partial class MainWindow
                 !_currentScene.Entities.Last().Name.EndsWith(" (копия)", StringComparison.Ordinal))
                 throw new Exception("Duplicate");
             var copyId = _selectedEntityId;
+            await VerifyGroupSelectionAsync(original!.Value, copyId!.Value);
             var beforeSearch = _currentScene;
             SceneHierarchySearch.Text = "КОПИЯ";
             await Task.Delay(100);
