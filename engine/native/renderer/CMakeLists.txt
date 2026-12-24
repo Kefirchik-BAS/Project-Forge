@@ -55,6 +55,19 @@ if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
     set(FORGE_RENDERER_SHADER_INPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
     set(FORGE_RENDERER_SHADER_INCLUDE_DIR "${FORGE_BGFX_SOURCE_DIR}/src")
 
+    # Reuse only the host tool. Each build still compiles both shaders from source.
+    if(FORGE_HOST_SHADERC)
+        if(NOT IS_ABSOLUTE "${FORGE_HOST_SHADERC}" OR NOT EXISTS "${FORGE_HOST_SHADERC}")
+            message(FATAL_ERROR "FORGE_HOST_SHADERC must point to an existing absolute executable path.")
+        endif()
+        set(forge_shader_command "${FORGE_HOST_SHADERC}")
+        set(forge_shader_dependency "${FORGE_HOST_SHADERC}")
+        message(STATUS "Using cached host shaderc: ${FORGE_HOST_SHADERC}")
+    else()
+        set(forge_shader_command "$<TARGET_FILE:shaderc>")
+        set(forge_shader_dependency shaderc)
+    endif()
+
     set(FORGE_RENDERER_SHADER_OUTPUTS)
     foreach(shader_stage IN ITEMS vertex fragment)
         if(shader_stage STREQUAL "vertex")
@@ -69,7 +82,7 @@ if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
         add_custom_command(
             OUTPUT "${shader_output}"
             COMMAND ${CMAKE_COMMAND} -E make_directory "${FORGE_RENDERER_SHADER_OUTPUT_DIR}"
-            COMMAND $<TARGET_FILE:shaderc>
+            COMMAND "${forge_shader_command}"
                 --bin2c forge_sprite_${shader_stage}
                 --platform ${FORGE_SHADER_PLATFORM}
                 --type ${shader_stage}
@@ -78,7 +91,7 @@ if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
                 -f "${shader_source}"
                 -o "${shader_output}"
                 -p ${FORGE_SHADER_PROFILE}
-            DEPENDS shaderc "${shader_source}" "${FORGE_RENDERER_SHADER_INPUT_DIR}/varying.def.sc"
+            DEPENDS "${forge_shader_dependency}" "${shader_source}" "${FORGE_RENDERER_SHADER_INPUT_DIR}/varying.def.sc"
             COMMENT "Compiling Forge ${shader_stage} sprite shader for ${FORGE_SHADER_PLATFORM}"
             VERBATIM
         )

@@ -2,6 +2,14 @@ name: Сборка и проверка рендерера
 run-name: "Рендерер · ${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
 
 on:
+  # Populate the default-branch cache for subsequent pull requests.
+  push:
+    branches: [main]
+    paths:
+      - "CMakeLists.txt"
+      - "cmake/ForgeBgfx.cmake"
+      - "cmake/shaderc_wgsl_disabled.cpp"
+      - ".github/workflows/renderer-dependency.yml"
   pull_request:
     paths:
       - "CMakeLists.txt"
@@ -24,18 +32,39 @@ concurrency:
 
 jobs:
   build-bgfx-windows:
-    name: Forge renderer build / Windows 2022
+    name: Рендерер / Windows 2022
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
       - name: Получение исходного кода
         uses: actions/checkout@v4
-      - name: Настройка сборки закреплённой версии bgfx
-        run: cmake -S . -B out/renderer -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFORGE_ENABLE_BGFX_RENDERER=ON -DFORGE_ENABLE_BGFX_SHADER_COMPILER=ON
-      - name: Сборка и проверка запуска рендерера
+      - name: Восстановление компилятора шейдеров Windows
+        id: shadercache
+        uses: actions/cache@v4
+        with:
+          path: out/forge-tools/shaderc.exe
+          key: shaderc-v1-windows-2022-msvc-x64-release-${{ hashFiles('CMakeLists.txt', 'cmake/ForgeBgfx.cmake', 'cmake/shaderc_wgsl_disabled.cpp') }}
+      - name: Настройка закреплённой версии bgfx и MSVC
+        shell: pwsh
         run: |
+          $params = @()
+          if ('${{ steps.shadercache.outputs.cache-hit }}' -eq 'true' -and (Test-Path out/forge-tools/shaderc.exe -PathType Leaf)) {
+            $params += "-DFORGE_HOST_SHADERC:FILEPATH=$PWD/out/forge-tools/shaderc.exe"
+          }
+          cmake -S . -B out/renderer -A x64 -DBUILD_TESTING=OFF -DFORGE_ENABLE_BGFX_RENDERER=ON -DFORGE_ENABLE_BGFX_SHADER_COMPILER=ON @params
+      - name: Сборка рендерера и компиляция шейдеров
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Limit simultaneous projects and parallelize source files within each project.
+          $env:CL = '/MP2'
           cmake --build out/renderer --config Release --target forge_renderer_smoke --parallel 2
-          out/renderer/renderer-smoke/forge_renderer_smoke.exe
+          if (!(Test-Path out/forge-tools/shaderc.exe -PathType Leaf)) {
+            New-Item -ItemType Directory -Force out/forge-tools | Out-Null
+            Copy-Item out/renderer/_deps/forge_bgfx-build/cmake/bgfx/Release/shaderc.exe out/forge-tools/shaderc.exe
+          }
+      - name: Проверка запуска рендерера Windows
+        run: out/renderer/renderer-smoke/forge_renderer_smoke.exe
 
       - name: Установка .NET 10 SDK для проверки редактора
         uses: actions/setup-dotnet@v4
@@ -66,7 +95,8 @@ jobs:
           retention-days: 14
 
   build-bgfx-linux:
-    name: Forge renderer build / Ubuntu 24.04
+    if: github.event_name != 'push'
+    name: Рендерер / Ubuntu 24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
