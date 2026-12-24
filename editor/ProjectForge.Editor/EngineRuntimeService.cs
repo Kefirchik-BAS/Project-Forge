@@ -93,6 +93,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
             foreach (var sceneEntity in sceneEntities)
             {
                 if (!sceneEntity.Enabled) continue;
+                if (SceneBox2D.Read(sceneEntity) is { } box)
+                    _boxes[sceneEntity.Id] = box.Parts(ForgeSceneTransform2D.Read(sceneEntity));
                 var uuidBytes = Convert.FromHexString(sceneEntity.Id.ToString("N"));
                 var uuidPointer = Marshal.AllocHGlobal(16);
                 ulong entityHandle;

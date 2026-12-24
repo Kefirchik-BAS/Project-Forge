@@ -5,9 +5,9 @@
   "name": "Площадка",
   "settings": {
     "forge.player.entity": "ec10c446-b15b-5a6e-8f4c-4efdd32a111d",
-    "forge.player.speed": 180.0,
+    "forge.player.speed": 180,
     "forge.camera.target": "ec10c446-b15b-5a6e-8f4c-4efdd32a111d",
-    "forge.camera.zoom": 1.0
+    "forge.camera.zoom": 1
   },
   "entities": [
     {
@@ -32,6 +32,14 @@
           "schema_version": 1,
           "data": {
             "asset_path": "Assets/Sprites/beacon.png"
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 40,
+            "height": 44
           }
         }
       ]
@@ -59,6 +67,14 @@
           "data": {
             "asset_path": "Assets/Sprites/crystal.png"
           }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 40,
+            "height": 44
+          }
         }
       ]
     },
@@ -84,6 +100,14 @@
           "schema_version": 1,
           "data": {
             "asset_path": "Assets/Sprites/crystal.png"
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 40,
+            "height": 44
           }
         }
       ]
@@ -122,6 +146,14 @@
             ],
             "fps": 6,
             "loop": true
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 40,
+            "height": 44
           }
         }
       ]

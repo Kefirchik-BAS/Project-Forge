@@ -213,6 +213,7 @@ public sealed partial class ProjectService
                 }
             }
 
+            _ = SceneBox2D.Read(entity);
             var spriteComponents = entity.Components
                 .Where(component => component.TypeId == "forge.sprite2d")
                 .ToArray();
