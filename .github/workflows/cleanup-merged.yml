@@ -1,0 +1,46 @@
+name: Очистка слитых веток
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: merged-branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: Удаление неизменённых веток после слияния в main
+    steps:
+      - name: Проверить слитые PR, открытые изменения и точные версии веток
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          git init -q
+          git remote add origin "https://github.com/$repo.git"
+          gh auth setup-git
+          gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
+            --jq '.[] | .head.ref, .base.ref' > open.txt
+          gh api --paginate "repos/$repo/branches?per_page=100" \
+            --jq '.[] | select(.protected == false) | [.name, .commit.sha] | @tsv' > branches.tsv
+          gh api --paginate "repos/$repo/pulls?state=closed&base=main&per_page=100" \
+            --jq '.[] | select(.merged_at != null and .head.repo.full_name == .base.repo.full_name) | [.head.ref, .head.sha] | @tsv' > merged.tsv
+          while IFS=$'\t' read -r branch sha; do
+            [[ "$branch" != main && "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+            grep -Fxq -- "$branch" open.txt && continue
+            grep -Fxq -- "$branch"$'\t'"$sha" merged.tsv || continue
+            ref="refs/heads/$branch"
+            git check-ref-format "$ref" || continue
+            # Если поступил новый коммит, Git отклонит удаление.
+            git push --force-with-lease="$ref:$sha" origin ":$ref" || echo "Ветка сохранена: $branch"
+          done < branches.tsv
