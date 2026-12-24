@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
     paths:
+      - "editor/ProjectForge.Editor/**"
+      - "tests/EditorHistory/WindowSmoke.cs"
+      - "scripts/package-physics-demo.ps1"
+      - "samples/2D-Demo/**"
       - "CMakeLists.txt"
       - "cmake/ForgeBox2D.cmake"
       - "engine/native/physics2d/**"
@@ -14,6 +18,10 @@ on:
       - ".github/workflows/physics-dependency.yml"
   pull_request:
     paths:
+      - "editor/ProjectForge.Editor/**"
+      - "tests/EditorHistory/WindowSmoke.cs"
+      - "scripts/package-physics-demo.ps1"
+      - "samples/2D-Demo/**"
       - "CMakeLists.txt"
       - "cmake/ForgeBox2D.cmake"
       - "engine/native/physics2d/**"
@@ -38,9 +46,36 @@ jobs:
       - name: Настройка
         run: cmake -S . -B out/physics -A x64 -DFORGE_ENABLE_BOX2D=ON -DBUILD_TESTING=ON
       - name: Сборка
-        run: cmake --build out/physics --config RelWithDebInfo --target forge_physics2d_tests forge_abi_version_tests forge_abi_header_c_test --parallel 4
+        run: cmake --build out/physics --config RelWithDebInfo --target forge_abi_shared forge_physics2d_tests forge_abi_version_tests forge_abi_header_c_test --parallel 4
       - name: Контракт физики
         run: ctest --test-dir out/physics -C RelWithDebInfo -R "forge_physics2d_world|core.abi.version_query|core.abi.c_header" --output-on-failure --no-tests=error
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Проверка динамических тел в редакторе и шага F6
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/build/windows-msvc/bin
+          Copy-Item out/physics/bin/forge_abi.dll out/build/windows-msvc/bin/
+          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/package-physics-demo.ps1
+          $env:FORGE_TEST_BOX2D = '1'
+          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Превышено время проверки окна' }
+          Get-Content "$env:RUNNER_TEMP/window.err"
+          if ($p.ExitCode -ne 0) { throw "Ошибка проверки физики $($p.ExitCode)" }
+      - name: Упаковка экспериментального редактора с лицензией Box2D
+        shell: pwsh
+        run: |
+          ./scripts/package-editor.ps1
+          Copy-Item third_party/licenses/box2d.txt out/editor/windows-x64/
+          Copy-Item out/physics-examples/Box2D out/editor/windows-x64/Examples/ -Recurse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-box2d-experimental-windows-x64-${{ github.run_number }}
+          path: out/editor/windows-x64/
+          if-no-files-found: error
   physics-linux:
     name: Физика 2D / Ubuntu 24.04
     runs-on: ubuntu-24.04
