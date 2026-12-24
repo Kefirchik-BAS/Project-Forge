@@ -817,7 +817,7 @@ public partial class MainWindow : Window
         }
         if (!properties.IsLeftButtonPressed) return;
         var point = e.GetPosition(SceneCanvas);
-        if (TryPlaceSprite(point, e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+        if (TryPlaceSprite(point, e.KeyModifiers.HasFlag(KeyModifiers.Shift), e.KeyModifiers.HasFlag(KeyModifiers.Control)))
         {
             e.Handled = true;
             return;
@@ -869,6 +869,8 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_placementAsset is not null && !_isPanning)
+            UpdatePlacementGhost(e.GetPosition(SceneCanvas), e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         if (_isPanning)
         {
             _cameraOffset = _panStartOffset + (e.GetPosition(SceneCanvas) - _panStartPointer);
@@ -932,6 +934,7 @@ public partial class MainWindow : Window
             pointer.X - center.X - worldX * nextZoom,
             pointer.Y - center.Y - worldY * nextZoom);
         RenderScene();
+        UpdatePlacementGhost(pointer, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         SetStatus(EditorLocalization.Format("ViewportZoom", _cameraZoom * 100));
         e.Handled = true;
     }

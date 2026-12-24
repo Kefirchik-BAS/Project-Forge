@@ -218,7 +218,7 @@
             <Border Grid.Row="1" Background="#242834" BorderBrush="#474C5A" BorderThickness="1" CornerRadius="7">
               <Grid>
                 <Canvas x:Name="SceneGridCanvas" IsHitTestVisible="False" />
-                <Canvas x:Name="SceneCanvas" PointerCaptureLost="OnViewportCaptureLost" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" PointerWheelChanged="OnSceneCanvasPointerWheelChanged" />
+                <Canvas x:Name="SceneCanvas" PointerExited="OnPlacementExited" PointerCaptureLost="OnViewportCaptureLost" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" PointerWheelChanged="OnSceneCanvasPointerWheelChanged" />
                 <Border IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="#E01B2130" Padding="8,4" CornerRadius="4" Margin="8">
                   <TextBlock Text="{DynamicResource TransformHelp}" FontSize="11" Foreground="#C5D1DE" TextWrapping="Wrap"/>
                 </Border>

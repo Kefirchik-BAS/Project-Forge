@@ -197,7 +197,7 @@ internal static class EditorLocalization
             ["SpriteAssetDimensions"] = ("{0} × {1} пикс.", "{0} × {1} px"),
             ["PlaceSprite"] = ("Разместить на сцене", "Place in scene"),
             ["CancelSpritePlacement"] = ("Отменить размещение", "Cancel placement"),
-            ["SpritePlacementHint"] = ("Щёлкните на сцене. Shift — шаг 16, Esc — отмена.", "Click the scene. Shift — snap 16, Esc — cancel."),
+            ["SpritePlacementHint"] = ("Щелчок — поставить · Ctrl — серия · Shift — сетка 16 · Esc — отмена", "Click to place · Ctrl to repeat · Shift to snap 16 · Esc to cancel"),
             ["SpritePlacementDone"] = ("Спрайт размещён на сцене.", "Sprite placed in scene."),
             ["SpritePlacementCancelled"] = ("Размещение отменено.", "Placement cancelled."),
             ["HierarchySearch"] = ("Поиск объектов", "Find objects"),
