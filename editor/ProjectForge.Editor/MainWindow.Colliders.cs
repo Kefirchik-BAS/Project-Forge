@@ -43,6 +43,8 @@ public partial class MainWindow
         ColliderH.Text = (shape?.Height ?? Math.Min(h, w / ratio)).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetX.Text = (shape?.OffsetX ?? 0).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetY.Text = (shape?.OffsetY ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        BodyPlatformInput.IsChecked = shape?.Platformer ?? false;
+        BodyJumpInput.Text = (shape?.JumpSpeed ?? 6).ToString("G", CultureInfo.CurrentCulture);
         BodyLockInput.IsChecked = shape?.FixedRotation ?? false;
         BodyDensityInput.Text = (shape?.Density ?? 1).ToString("G", CultureInfo.CurrentCulture);
         BodyFrictionInput.Text = (shape?.Friction ?? 0.4).ToString("G", CultureInfo.CurrentCulture);
@@ -108,6 +110,12 @@ public partial class MainWindow
             double density = ReadBody(BodyDensityInput, 1);
             double friction = ReadBody(BodyFrictionInput, 0.4);
             double bounce = ReadBody(BodyBounceInput, 0);
+            double jumpSpeed = ReadBody(BodyJumpInput, 6);
+            if (!(jumpSpeed is >= 0.1 and <= 30))
+            {
+                SetStatus(EditorLocalization.Get("JumpRange"));
+                return;
+            }
             double gravity = ReadBody(BodyGravityInput, 1);
             if (!(density is >= 0.01 and <= 1000 &&
                   friction is >= 0 and <= 10 &&
@@ -129,7 +137,8 @@ public partial class MainWindow
                 if (mask is null || !ReferenceEquals(scene, _currentScene) || id != _selectedEntityId) return;
             }
             if (sender == ColliderRect) mask = null;
-            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true);
+            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true,
+                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();

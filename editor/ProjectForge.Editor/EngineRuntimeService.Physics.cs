@@ -9,6 +9,7 @@ internal sealed partial class EngineRuntimeService
     private bool _physicsEnabled;
     private bool _driveX, _driveY;
     private bool _jumpHeld, _jumpQueued;
+    internal bool PlatformControls => CanJump && _playerShape.Platformer;
     internal bool CanJump => _physicsEnabled && _controlledEntity != 0 && _playerShape.Gravity != 0;
 
     /// <summary>Latch one impulse per press, including a tap between updates.</summary>
@@ -46,7 +47,7 @@ internal sealed partial class EngineRuntimeService
         int direction = Math.Sign(_playerShape.Gravity);
         var state = PlayerBodyState();
         if (direction == 0 || direction * state.Y < -0.1f || !HasFooting(direction)) return;
-        float impulse = state.Mass * (-direction * 6f - state.Y);
+        float impulse = state.Mass * (-direction * (float)_playerShape.JumpSpeed - state.Y);
         ThrowIfFailed(ForgeNative.ApplyPhysicsImpulse2D(_engine, _world, _controlledEntity, 0, impulse),
             "Forge_ApplyPhysicsImpulse2D");
         _driveY = false;
@@ -54,6 +55,22 @@ internal sealed partial class EngineRuntimeService
     private SceneBox2D _playerShape;
     private ForgeTransform2D _playerPose = default!;
     private Avalonia.Vector _previousCenter;
+
+    /// <summary>Return geometry at the live ECS pose, reusing cached static shapes.</summary>
+    internal (SceneBox2D Shape, WorldBox[] Parts)? PreviewGeometry(RuntimeEntitySnapshot item)
+    {
+        if (!_boxes.TryGetValue(item.Id, out var box)) return null;
+        if (_physicsEnabled ? !box.Shape.Dynamic : item.Id != _controlledId) return box;
+        return (box.Shape, box.Shape.Parts(item.Transform));
+    }
+
+    /// <summary>Read diagnostics without waking a body or changing the input snapshot.</summary>
+    internal string BodyDiagnostics()
+    {
+        if (!_physicsEnabled || _controlledEntity == 0) return "";
+        var state = PlayerBodyState();
+        return EditorLocalization.Format("BodyStats", state.Mass, state.X, state.Y);
+    }
 
     /// <summary>Read the selected dynamic body through the same ABI as the preview.</summary>
     internal BodyState PlayerBodyState()
@@ -70,7 +87,7 @@ internal sealed partial class EngineRuntimeService
         if (_jumpQueued) TryJump();
         // The two groups are the configured keys and the corresponding arrow keys.
         int Down(int bit) => _hasFocus && (_keys & (17 << bit)) != 0 ? 1 : 0;
-        int x = Down(3) - Down(1), y = Down(2) - Down(0);
+        int x = Down(3) - Down(1), y = PlatformControls ? 0 : Down(2) - Down(0);
         if (x == 0 && y == 0 && !_driveX && !_driveY) return;
         var state = PlayerBodyState();
         float speed = (float)(_movementSpeed / UnitsPerMetre / Math.Sqrt(Math.Max(1, x * x + y * y)));

@@ -328,6 +328,11 @@
               </Grid>
               <CheckBox x:Name="ColliderDynamic" Content="{DynamicResource DynamicBody}" ToolTip.Tip="{DynamicResource DynamicHint}"/>
               <StackPanel Spacing="4" IsVisible="{Binding IsChecked, ElementName=ColliderDynamic}">
+                <CheckBox x:Name="BodyPlatformInput" Content="{DynamicResource BodyPlatform}" ToolTip.Tip="{DynamicResource PlatformHelp}"/>
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource JumpSpeedLabel}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyJumpInput" Text="6" ToolTip.Tip="0.1 … 30"/>
+                </Grid>
                 <CheckBox x:Name="BodyLockInput" Content="{DynamicResource BodyLock}"/>
                 <WrapPanel>
                   <Button Content="{DynamicResource PresetWood}" Tag="wood" Click="OnBodyPreset" Margin="2"/>

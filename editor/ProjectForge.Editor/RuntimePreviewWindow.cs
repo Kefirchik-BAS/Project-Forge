@@ -130,12 +130,13 @@ internal sealed partial class RuntimePreviewWindow : Window
         layout.Children.Add(_viewportGrid);
         layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         var controls = new WrapPanel { Margin = new Thickness(10, 4) };
+        _physicsButton.Click += (_, _) => TogglePhysics();
         _pause.Click += (_, args) => PauseRequested?.Invoke(this, args);
         _step.Click += (_, args) => StepRequested?.Invoke(this, args);
         _stop.Click += (_, _) => Close();
         _followCameraButton.Click += (_, _) => ToggleFollowCamera();
         _followCameraButton.IsEnabled = camera.Target.HasValue;
-        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton })
+        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton, _physicsButton })
         {
             button.Margin = new Thickness(3);
             button.Padding = new Thickness(10, 5);
@@ -144,6 +145,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         var footer = new StackPanel();
         footer.Children.Add(controls);
         footer.Children.Add(_movementHint);
+        footer.Children.Add(_physicsStats);
         Activated += (_, _) => _runtimeService.SetPreviewFocus(true);
         Deactivated += (_, _) => _runtimeService.SetPreviewFocus(false);
         AddHandler(KeyDownEvent, OnMovementKey, RoutingStrategies.Tunnel);
@@ -160,9 +162,15 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void ApplyLanguage()
     {
+        RefreshPhysicsButton();
         SetPlaybackState(_paused);
         _movementHint.Text = _runtimeService.ControlledName is { } name
             ? $"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   {name}" : EditorLocalization.Get("PreviewSelectToMove");
+        if (_runtimeService.PlatformControls)
+        {
+            string keys = _runtimeService.MovementKeys;
+            _movementHint.Text = $"{keys[1]} / {keys[3]}  ·  ← →  ·  {_runtimeService.ControlledName}";
+        }
         if (_runtimeService.CanJump) _movementHint.Text += "   ·   " + EditorLocalization.Get("JumpHint");
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         _headerText.Text = IsNativeRendererVisible
@@ -206,7 +214,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Routes playback keys while the preview owns keyboard focus.</summary>
     private void OnPreviewShortcut(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F7 && e.KeyModifiers == KeyModifiers.None)
+        if (e.Key == Key.F8 && e.KeyModifiers == KeyModifiers.None) TogglePhysics();
+        else if (e.Key == Key.F7 && e.KeyModifiers == KeyModifiers.None)
             PauseRequested?.Invoke(this, e);
         else if (e.Key == Key.F6 && _paused && e.KeyModifiers == KeyModifiers.None)
             StepRequested?.Invoke(this, e);
@@ -239,6 +248,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         {
             DrawEntity(entity);
         }
+        DrawPhysics();
     }
 
     /// <summary>
@@ -273,6 +283,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             }
         }
         _nativeHost.IsVisible = showNative;
+        RefreshPhysicsButton();
         _canvas.IsVisible = !showNative;
         _nativeRendererButton.Content = showNative
             ? EditorLocalization.Get("Button2DPreview")
@@ -339,6 +350,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             {
                 _nativeHost.IsVisible = false;
             }
+            RefreshPhysicsButton();
             _canvas.IsVisible = true;
             _nativeRendererButton.IsEnabled = false;
             _nativeRendererButton.Content = EditorLocalization.Get("ButtonGpuDiagnostics");
