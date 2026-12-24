@@ -38,7 +38,8 @@ public partial class MainWindow
         var bitmap = GetSpriteBitmap(SceneSpriteAnimation.EditorSprite(robot)!)!;
         var pending = EditMask(bitmap, null, true, 1);
         await Task.Delay(250);
-        var app = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime app)
+            throw new Exception("Mask test requires a desktop application");
         var window = app.Windows.Single(w => w != this);
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CommitMask");
         if (!button.IsEnabled) throw new Exception("Empty automatic mask");
