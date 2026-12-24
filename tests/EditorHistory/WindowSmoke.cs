@@ -370,8 +370,24 @@ public partial class MainWindow
             await Task.Delay(150);
             var header = window.GetVisualDescendants().OfType<TextBlock>()
                 .Single(t => t.Text == "Предпросмотр игры · 2D");
-            var face = new Avalonia.Media.Typeface(header.FontFamily, header.FontStyle, header.FontWeight);
-            if (!face.TryGetGlyphTypeface(out var glyphs) || "АЯаяЁёЖй".Any(ch => glyphs.GetGlyph(ch) == 0))
+            // Compare rendered glyphs so identical missing-character boxes cannot pass.
+            string RenderLetter(char letter)
+            {
+                var sample = new TextBlock
+                {
+                    FontFamily = header.FontFamily, FontWeight = header.FontWeight, FontSize = 26,
+                    Foreground = Avalonia.Media.Brushes.White, Text = letter.ToString()
+                };
+                sample.Measure(new Size(48, 48));
+                sample.Arrange(new Rect(0, 0, 48, 48));
+                using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(48, 48));
+                raster.Render(sample);
+                using var buffer = new MemoryStream();
+                raster.Save(buffer, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                return Convert.ToBase64String(buffer.ToArray());
+            }
+            const string letters = " АЯаяЁёЖй";
+            if (letters.Select(RenderLetter).Distinct().Count() != letters.Length)
                 throw new Exception("Missing Cyrillic glyphs");
             if (window.Title != "Project Forge — Предпросмотр игры" || header.Bounds.Width <= 0 ||
                 !window.GetVisualDescendants().OfType<Button>().Any(b => b.Content?.ToString() == "Продолжить  F7"))
