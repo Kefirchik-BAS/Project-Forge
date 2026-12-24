@@ -88,6 +88,27 @@ public partial class MainWindow
     /// <summary>Changes only the visibility of unselected collider outlines.</summary>
     private void OnShowBoxes(object? sender, RoutedEventArgs args) => RenderScene();
 
+    /// <summary>Rasterizes a closed contour by even-odd crossings through cell centers.</summary>
+    internal static void StampPolygon(char[] cells, IReadOnlyList<Point> vertices, bool erase)
+    {
+        const int n = SceneBox2D.Side;
+        if (vertices.Count < 3) return;
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            bool inside = false;
+            var a = vertices[^1];
+            foreach (var b in vertices)
+            {
+                if ((a.Y > y + 0.5) != (b.Y > y + 0.5) &&
+                    x + 0.5 < a.X + (b.X - a.X) * (y + 0.5 - a.Y) / (b.Y - a.Y))
+                    inside = !inside;
+                a = b;
+            }
+            if (inside) cells[y * n + x] = erase ? '0' : '1';
+        }
+    }
+
     /// <summary>Edits a private 32 by 32 mask over the sprite. Closing or cancelling discards the draft.</summary>
     private async Task<string?> EditMask(Bitmap? bitmap, string? original, bool auto, double ratio)
     {
@@ -95,10 +116,10 @@ public partial class MainWindow
         var cells = (original ?? new string('0', n * n)).ToCharArray();
         var dialog = new Window
         {
-            Title = EditorLocalization.Get("MaskShape"), Width = 550, Height = 650,
+            Title = EditorLocalization.Get("MaskShape"), Width = 550, Height = 700,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = new SolidColorBrush(Color.Parse("#242938"))
         };
-        var panel = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
+        var panel = new StackPanel { Margin = new Thickness(16), Spacing = 6 };
         dialog.Content = new ScrollViewer { Content = panel };
         var board = new Canvas { Width = 448 * Math.Min(1, ratio), Height = 448 * Math.Min(1, 1 / ratio),
             Background = new SolidColorBrush(Color.Parse("#171B27")), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center };
@@ -119,8 +140,13 @@ public partial class MainWindow
         }
         var threshold = new Slider { Minimum = 1, Maximum = 255, Value = 64, Width = 125 };
         var tools = new WrapPanel();
-        var apply = new Button { Content = EditorLocalization.Get("MaskApply") };
+        var apply = new Button { Name = "CommitMask", Content = EditorLocalization.Get("MaskApply") };
         var erase = new CheckBox { Content = EditorLocalization.Get("Eraser") };
+        var vertices = new List<Point>();
+        var overlay = new Canvas { Width = board.Width, Height = board.Height, IsHitTestVisible = false };
+        board.Children.Add(overlay);
+        var polygon = new CheckBox { Content = EditorLocalization.Get("PolygonTool") };
+        var finish = new Button { Content = EditorLocalization.Get("CloseContour"), IsEnabled = false };
         var history = new List<char[]>();
         // Keep the draft undo stack bounded, with one snapshot per stroke.
         void SaveStroke()
@@ -132,8 +158,38 @@ public partial class MainWindow
         void Refresh()
         {
             for (int i = 0; i < cells.Length; i++) tiles[i].Background = cells[i] == '1' ? fill : null;
-            apply.IsEnabled = cells.Contains('1');
+            apply.IsEnabled = cells.Contains('1') && vertices.Count == 0;
         }
+        // Show the pending contour above the mask without committing intermediate points.
+        void RedrawContour()
+        {
+            overlay.Children.Clear();
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                var a = new Point(vertices[i].X * cw, vertices[i].Y * ch);
+                var next = vertices[(i + 1) % vertices.Count];
+                overlay.Children.Add(new Avalonia.Controls.Shapes.Line
+                {
+                    StartPoint = a, EndPoint = new Point(next.X * cw, next.Y * ch),
+                    Stroke = Brushes.Orange, StrokeThickness = 2
+                });
+                var dot = new Border { Background = Brushes.White, Width = 6, Height = 6 };
+                Canvas.SetLeft(dot, a.X - 3);
+                Canvas.SetTop(dot, a.Y - 3);
+                overlay.Children.Add(dot);
+            }
+            finish.IsEnabled = vertices.Count >= 3;
+            apply.IsEnabled = vertices.Count == 0 && cells.Contains('1');
+        }
+        polygon.Click += (_, _) => { vertices.Clear(); RedrawContour(); };
+        finish.Click += (_, _) =>
+        {
+            SaveStroke();
+            StampPolygon(cells, vertices, erase.IsChecked == true);
+            vertices.Clear();
+            RedrawContour();
+            Refresh();
+        };
         // Add an action to the compact tools row.
         Button Tool(string key, Action action)
         {
@@ -150,13 +206,17 @@ public partial class MainWindow
         }).IsEnabled = bitmap is not null;
         Tool("ClearShape", () => { SaveStroke(); Array.Fill(cells, '0'); Refresh(); });
         Tool("FillShape", () => { SaveStroke(); Array.Fill(cells, '1'); Refresh(); });
-        Tool("UndoStroke", () => { if (history.Count > 0) { cells = history[^1]; history.RemoveAt(history.Count - 1); Refresh(); } });
+        Tool("UndoStroke", () => { if (vertices.Count > 0) { vertices.RemoveAt(vertices.Count - 1); RedrawContour(); return; } if (history.Count > 0) { cells = history[^1]; history.RemoveAt(history.Count - 1); Refresh(); } });
         var controls = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
         controls.Children.Add(new TextBlock { Text = EditorLocalization.Get("AlphaThreshold"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
         controls.Children.Add(threshold);
         controls.Children.Add(erase);
         panel.Children.Add(controls);
         panel.Children.Add(tools);
+        var shapeRow = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10 };
+        shapeRow.Children.Add(polygon);
+        shapeRow.Children.Add(finish);
+        panel.Children.Add(shapeRow);
         panel.Children.Add(board);
         var footer = new WrapPanel();
         footer.Children.Add(apply);
@@ -183,10 +243,21 @@ public partial class MainWindow
                 tiles[index].Background = clearing ? null : fill;
             }
             lastX = x; lastY = y;
-            apply.IsEnabled = cells.Contains('1');
+            apply.IsEnabled = cells.Contains('1') && vertices.Count == 0;
         }
         board.PointerPressed += (_, e) =>
         {
+            if (polygon.IsChecked == true)
+            {
+                var at = e.GetPosition(board);
+                if (e.GetCurrentPoint(board).Properties.IsRightButtonPressed)
+                {
+                    if (vertices.Count > 0) vertices.RemoveAt(vertices.Count - 1);
+                }
+                else if (vertices.Count < 256) vertices.Add(new Point(at.X / cw, at.Y / ch));
+                RedrawContour();
+                return;
+            }
             SaveStroke();
             clearing = erase.IsChecked == true || e.GetCurrentPoint(board).Properties.IsRightButtonPressed;
             lastX = -1; painting = true;

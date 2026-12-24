@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Avalonia;
@@ -20,6 +21,35 @@ public partial class MainWindow
         bitmap.Render(this);
         Directory.CreateDirectory("out/editor-views");
         bitmap.Save($"out/editor-views/{name}.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+    }
+
+    /// <summary>Checks concave outlines, subtracting holes, the live mask dialog and prefab persistence.</summary>
+    private async Task VerifyMaskEditorAsync(ForgeProjectManifest project, ForgeSceneEntity robot)
+    {
+        var cells = new string('0', 1024).ToCharArray();
+        StampPolygon(cells, [new(0,0), new(32,0), new(32,8), new(12,8), new(12,32), new(0,32)], false);
+        StampPolygon(cells, [new(2,2), new(6,2), new(6,6), new(2,6)], true);
+        if (cells[31] != '1' || cells[31 * 32] != '1' || cells[1023] != '0' || cells[3 * 32 + 3] != '0')
+            throw new Exception("Concave polygon mask");
+        var custom = SceneBox2D.Write(robot, new SceneBox2D(64, 64, new string(cells)));
+        var file = await _projectService.CreatePrefabAsync(project, "MaskTest", custom);
+        var saved = await _projectService.InstantiatePrefabAsync(project, file);
+        if (SceneBox2D.Read(saved) != SceneBox2D.Read(custom)) throw new Exception("Mask prefab");
+        var bitmap = GetSpriteBitmap(SceneSpriteAnimation.EditorSprite(robot)!)!;
+        var pending = EditMask(bitmap, null, true, 1);
+        await Task.Delay(250);
+        var app = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        var window = app.Windows.Single(w => w != this);
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CommitMask");
+        if (!button.IsEnabled) throw new Exception("Empty automatic mask");
+        if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") == "1")
+        {
+            using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));
+            image.Render(window);
+            image.Save("out/editor-views/collider.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (await pending != SceneBox2D.FromAlpha(bitmap, 64)) throw new Exception("Apply automatic mask");
     }
 
     /// <summary>Exercises the saved shape, inspector undo, a transparent passage and fast native preview input.</summary>
@@ -89,6 +119,7 @@ public partial class MainWindow
             throw new Exception("Example settings");
         var robot = scene.Entities.Single(entity => entity.Id == playerId);
         VerifyCollisionPreview(target, robot);
+        await VerifyMaskEditorAsync(project, robot);
         var clip = SceneSpriteAnimation.Read(robot) ?? throw new Exception("Example animation missing");
         if (clip.Frames.Length != 2 || clip.FramesPerSecond != 6 || !clip.Loop ||
             clip.Frames[0] == clip.Frames[1] || clip.Frames.Any(path => GetSpriteBitmap(path) is null))

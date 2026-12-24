@@ -152,6 +152,8 @@ internal static class EditorLocalization
             ["WelcomeTitle"] = ("Добро пожаловать!", "Welcome!"),
             ["RecentLabel"] = ("Недавние", "Recent"),
             ["RecentEmptyHint"] = ("Здесь появятся проекты, которые вы откроете.", "Projects you open will appear here."),
+            ["PolygonTool"] = ("Многоугольник", "Polygon"),
+            ["CloseContour"] = ("Замкнуть контур", "Close contour"),
             ["ColliderHeader"] = ("КОЛЛАЙДЕР 2D", "2D COLLIDER"),
             ["NoCollider"] = ("Нет коллайдера", "No collider"),
             ["BoxShape"] = ("Прямоугольник", "Rectangle"),
