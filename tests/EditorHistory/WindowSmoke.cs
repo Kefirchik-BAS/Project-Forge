@@ -190,12 +190,40 @@ public partial class MainWindow
         var tB = ForgeSceneTransform2D.Read(b);
         var zoom = _cameraZoom;
         RefreshHierarchy(copy);
+        var outside = Guid.NewGuid();
+        var family = CopyObjects([a with { ParentId = outside }, b with { ParentId = a.Id }]);
+        if (family[0].ParentId != outside || family[1].ParentId != family[0].Id ||
+            CopyOffset(9970, 9998) != -24 || CopyOffset(-10000, 10000) != 0)
+            throw new Exception("Copy links and limits");
         // The viewport toggles an additional selection; the list displays both members.
         ToggleSelection(original);
         if (!SelectedIds().ToHashSet().SetEquals([original, copy]) ||
             SceneHierarchyList.SelectedItems!.Count != 2 || _selectedEntityId is not null ||
             SelectedObjectNameInput.IsEnabled || TransformXInput.IsEnabled)
             throw new Exception("Group selection");
+        DuplicateSelection();
+        var duplicates = _currentScene!.Entities[^2..];
+        if (_currentScene.Entities.Length != before.Entities.Length + 2 ||
+            !SelectedIds().ToHashSet().SetEquals(duplicates.Select(e => e.Id)) ||
+            ForgeSceneTransform2D.Read(duplicates[0]) != GroupTranslation(tA, 24, 24) ||
+            ForgeSceneTransform2D.Read(duplicates[1]) != GroupTranslation(tB, 24, 24))
+            throw new Exception("Duplicate selection in layer order");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || SelectedIds().Length != 2) throw new Exception("Undo copies");
+        MoveHistory(true);
+        if (_currentScene!.Entities[^1].Id != duplicates[1].Id) throw new Exception("Redo copies");
+        SelectVisibleObjects();
+        OnArrangeClick(ArrangeRow, new RoutedEventArgs());
+        if (_currentScene!.Entities.Select(e => ForgeSceneTransform2D.Read(e).PositionY).Distinct().Count() != 1)
+            throw new Exception("Align row");
+        MoveHistory(false);
+        OnArrangeClick(SpaceX, new RoutedEventArgs());
+        var xs = _currentScene!.Entities.Select(e => ForgeSceneTransform2D.Read(e).PositionX).OrderBy(x => x).ToArray();
+        if (Math.Abs(xs[1] - xs[0] - (xs[^1] - xs[0]) / (xs.Length - 1)) > 1e-6)
+            throw new Exception("Even spacing");
+        MoveHistory(false);
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene)) throw new Exception("Undo arrangement");
         ToggleSelection(original);
         if (_selectedEntityId != copy || SceneHierarchyList.SelectedItems.Count != 1)
             throw new Exception("Group deselection");
@@ -241,6 +269,7 @@ public partial class MainWindow
             throw new Exception("Group deletion undo");
         SceneHierarchySearch.Text = "КОПИЯ";
         await Task.Delay(100);
+        SelectVisibleObjects();
         if (_selectedEntityId != copy || SelectedIds().Length != 1) throw new Exception("Group filter exclusion");
         SceneHierarchySearch.Text = "";
         await Task.Delay(100);
