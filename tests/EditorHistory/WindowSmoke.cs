@@ -357,6 +357,86 @@ public partial class MainWindow
         RefreshHierarchy();
     }
 
+    /// <summary>Checks health serialization, repeated damage, one-shot healing and fresh-session reset.</summary>
+    private static void VerifyHealthPreview(string directory, ForgeSceneEntity player, ForgeSceneEntity zone)
+    {
+        ForgeSceneEntity HealthZone(double x, int action, int amount) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(zone with { Id = Guid.NewGuid() },
+                new ForgeTransform2D(x, 0, 0, 1, 1)),
+                new SceneBox2D(2, 20, IsTrigger: true, TriggerAction: action, TriggerAmount: amount));
+
+        var damage = HealthZone(50, 4, 60);
+        var medicine = HealthZone(110, 5, 80);
+        var fatal = HealthZone(170, 4, 100);
+        var fullHealthMedicine = HealthZone(20, 5, 25);
+        var serialized = System.Text.Json.JsonSerializer.Serialize(damage);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<ForgeSceneEntity>(serialized)!;
+        if (SceneBox2D.Read(restored) is not { IsTrigger: true, TriggerAction: 4, TriggerAmount: 60 })
+            throw new Exception("Health zone serialization");
+        try
+        {
+            _ = HealthZone(50, 4, 101);
+            throw new Exception("Invalid health amount accepted");
+        }
+        catch (InvalidDataException) { }
+        using (var game = new EngineRuntimeService(directory, [player, damage, medicine, fatal]))
+        {
+            game.ConfigureMovement(player, 3600, "WASD");
+            game.SetPaused(true);
+            game.SetPreviewFocus(true);
+            game.SetMovementKey(3, true);
+            game.Step();
+            if (game.PlayerHealth != 40 || game.GameEnded ||
+                game.CaptureSnapshot().All(e => e.Id != damage.Id))
+                throw new Exception("Damage zone");
+            game.Step();
+            if (game.PlayerHealth != 100 || game.GameEnded ||
+                game.CaptureSnapshot().Any(e => e.Id == medicine.Id) ||
+                !game.GameStatus().Contains("100"))
+                throw new Exception("Health pickup");
+            game.Step();
+            if (game.PlayerHealth != 0 || !game.GameLost || game.GameWon)
+                throw new Exception("Fatal damage");
+        }
+        using (var full = new EngineRuntimeService(directory, [player, fullHealthMedicine]))
+        {
+            full.ConfigureMovement(player, 3600, "WASD");
+            full.SetPaused(true);
+            full.SetPreviewFocus(true);
+            full.SetMovementKey(3, true);
+            full.Step();
+            if (full.PlayerHealth != 100 || full.CaptureSnapshot().All(e => e.Id != fullHealthMedicine.Id))
+                throw new Exception("Health pickup at full health");
+        }
+        using (var order = new EngineRuntimeService(directory, [player, damage, fullHealthMedicine]))
+        {
+            order.ConfigureMovement(player, 3600, "WASD");
+            order.SetPaused(true);
+            order.SetPreviewFocus(true);
+            order.SetMovementKey(3, true);
+            order.Step();
+            if (order.PlayerHealth != 40 || order.CaptureSnapshot().All(e => e.Id != fullHealthMedicine.Id))
+                throw new Exception("Swept health actions not in path order");
+        }
+        using (var retry = new EngineRuntimeService(directory, [player, damage]))
+        {
+            retry.ConfigureMovement(player, 3600, "WASD");
+            if (retry.PlayerHealth != 100 || retry.GameEnded)
+                throw new Exception("Fresh health");
+            retry.SetPaused(true);
+            retry.SetPreviewFocus(true);
+            retry.SetMovementKey(3, true);
+            retry.Step();
+            if (retry.PlayerHealth != 40)
+                throw new Exception("Fresh damage");
+            retry.SetMovementKey(3, false);
+            retry.SetMovementKey(1, true);
+            retry.Step();
+            if (!retry.GameLost || retry.PlayerHealth != 0)
+                throw new Exception("Re-entering the damage zone");
+        }
+    }
+
     /// <summary>Exercises nonblocking triggers, stationary initial contact, swept crossing and filtered pairs.</summary>
     private static void VerifyTriggerPreview(string directory, ForgeSceneEntity player, ForgeSceneEntity obstacle)
     {
@@ -386,6 +466,7 @@ public partial class MainWindow
             danger.Step();
             if (!danger.GameLost || danger.GameWon) throw new Exception("Hazard");
         }
+        VerifyHealthPreview(directory, player, zone);
         using (var sim = new EngineRuntimeService(directory, [player, zone]))
         {
             sim.ConfigureMovement(player, 10000, "WASD");

@@ -343,7 +343,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         var snapshots = new List<RuntimeEntitySnapshot>(_entityHandles.Count);
         foreach (var pair in _entityHandles)
         {
-            if (_collected.Contains(pair.Key)) continue;
+            if (IsConsumedPickup(pair.Key)) continue;
             var transform = new ForgeAbiTransform2D
             {
                 StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>()

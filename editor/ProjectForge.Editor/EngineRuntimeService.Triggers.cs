@@ -13,6 +13,12 @@ internal sealed partial class EngineRuntimeService
     private int _discardedTriggerEvents;
     private readonly HashSet<Guid> _collected = new();
     private int _goalCount;
+    private readonly HashSet<Guid> _consumedHealing = new();
+    private bool _hasHealthZones;
+    internal int PlayerHealth { get; private set; } = 100;
+
+    /// <summary>Consumed pickups are hidden from runtime snapshots, never from authored scenes.</summary>
+    private bool IsConsumedPickup(Guid id) => _collected.Contains(id) || _consumedHealing.Contains(id);
     private bool _lockedFinish;
     internal bool GameWon { get; private set; }
     internal bool GameLost { get; private set; }
@@ -24,7 +30,9 @@ internal sealed partial class EngineRuntimeService
         if (GameLost) return EditorLocalization.Get("GameLost");
         if (GameWon) return EditorLocalization.Get("GameWon");
         string count = _goalCount == 0 ? "" : EditorLocalization.Format("GameCount", _collected.Count, _goalCount);
-        return _lockedFinish ? count + " · " + EditorLocalization.Get("GameLocked") : count;
+        string health = _hasHealthZones ? EditorLocalization.Format("GameHealth", PlayerHealth) : "";
+        return string.Join(" · ", new[] { health, count, _lockedFinish ? EditorLocalization.Get("GameLocked") : "" }
+            .Where(x => x.Length != 0));
     }
 
     /// <summary>Builds static trigger indexes once for only reciprocally allowed collider pairs.</summary>
@@ -32,15 +40,18 @@ internal sealed partial class EngineRuntimeService
     {
         _insideTriggers.Clear();
         _collected.Clear();
+        _consumedHealing.Clear();
+        PlayerHealth = 100;
         GameWon = GameLost = _lockedFinish = false;
         _triggerEvents.Clear();
         _discardedTriggerEvents = 0;
         _triggerZones = _movingBox.Length == 0 ? [] : _boxes
             .Where(pair => pair.Key != player && (shape.IsTrigger || pair.Value.Shape.IsTrigger) &&
                 shape.CanCollide(pair.Value.Shape))
-            .OrderBy(pair => pair.Value.Shape.TriggerAction).ThenBy(pair => pair.Key)
+            .OrderBy(pair => pair.Value.Shape.TriggerAction == 3 ? 6 : pair.Value.Shape.TriggerAction).ThenBy(pair => pair.Key)
             .Select(pair => (pair.Key, new CollisionIndex(pair.Value.Parts))).ToArray();
         _goalCount = _triggerZones.Count(zone => _boxes[zone.Id].Shape.TriggerAction == 1);
+        _hasHealthZones = _triggerZones.Any(zone => _boxes[zone.Id].Shape.TriggerAction is 4 or 5);
     }
 
     /// <summary>Keeps the latest 256 transitions per drain, without unbounded event allocation.</summary>
@@ -49,13 +60,22 @@ internal sealed partial class EngineRuntimeService
         // Apply actions before log truncation. A collected item disappears only in this session.
         if (entered && !GameEnded)
         {
-            switch (_boxes[other].Shape.TriggerAction)
+            var shape = _boxes[other].Shape;
+            switch (shape.TriggerAction)
             {
                 case 1:
                     _collected.Add(other);
                     if (_collected.Count == _goalCount) _lockedFinish = false;
                     break;
-                case 2: GameLost = true; break;
+                case 2: PlayerHealth = 0; GameLost = true; break;
+                case 4:
+                    PlayerHealth = Math.Max(0, PlayerHealth - shape.TriggerAmount);
+                    GameLost = PlayerHealth == 0;
+                    break;
+                case 5:
+                    if (PlayerHealth < 100 && _consumedHealing.Add(other))
+                        PlayerHealth = Math.Min(100, PlayerHealth + shape.TriggerAmount);
+                    break;
                 case 3:
                     GameWon = _collected.Count == _goalCount;
                     _lockedFinish = !GameWon;
@@ -89,32 +109,49 @@ internal sealed partial class EngineRuntimeService
     /// through a zone emits enter and exit even when neither endpoint overlaps it.</summary>
     private void ObserveTriggers(Vector from, Vector to)
     {
+        // Resolve entries in swept path order rather than applying a later pickup before damage.
+        // Equal-time entries retain the deterministic zone order from ConfigureTriggers.
+        List<(double Time, Guid Id, bool Entered)>? transitions = null;
+        void Record(double time, Guid id, bool entered) =>
+            (transitions ??= new()).Add((time, id, entered));
+
         foreach (var zone in _triggerZones)
         {
-            if (_collected.Contains(zone.Id)) continue;
+            if (IsConsumedPickup(zone.Id)) continue;
             bool before = _insideTriggers.Contains(zone.Id);
             bool after = _movingBox.Any(piece => zone.Index.HasOverlap(piece, to));
-            if (after)
+            if (before)
             {
-                if (_insideTriggers.Add(zone.Id)) QueueTrigger(zone.Id, true);
+                if (!after)
+                {
+                    _insideTriggers.Remove(zone.Id);
+                    Record(1, zone.Id, false);
+                }
+                continue;
             }
-            else if (before)
-            {
-                _insideTriggers.Remove(zone.Id);
-                QueueTrigger(zone.Id, false);
-            }
+            double time = 1;
+            if (_movingBox.Any(piece => zone.Index.HasOverlap(piece, from)))
+                time = 0;
             else if (from != to)
             {
-                double time = 1;
                 Vector normal = default;
                 foreach (var piece in _movingBox)
                     zone.Index.FindHit(piece, from, to - from, ref time, ref normal);
-                if (time < 1)
-                {
-                    QueueTrigger(zone.Id, true);
-                    QueueTrigger(zone.Id, false);
-                }
+            }
+            if (after)
+            {
+                _insideTriggers.Add(zone.Id);
+                Record(time, zone.Id, true);
+            }
+            else if (time < 1)
+            {
+                Record(time, zone.Id, true);
+                Record(1, zone.Id, false);
             }
         }
+        if (transitions is null) return;
+        // OrderBy is stable. Exits at the endpoint keep the existing enter/exit contract.
+        foreach (var transition in transitions.OrderBy(t => t.Time))
+            QueueTrigger(transition.Id, transition.Entered);
     }
 }
