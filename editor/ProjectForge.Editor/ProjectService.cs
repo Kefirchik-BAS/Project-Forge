@@ -11,7 +11,7 @@ namespace ProjectForge.Editor;
 /// <summary>
 /// Creates, opens and saves the on-disk Forge project and starter scene formats.
 /// </summary>
-public sealed class ProjectService
+public sealed partial class ProjectService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -111,36 +111,9 @@ public sealed class ProjectService
         return projectWithPath;
     }
 
-    /// <summary>
-    /// Loads the project's initial scene and verifies its identity against the project manifest.
-    /// </summary>
-    public async Task<ForgeSceneManifest> LoadMainSceneAsync(ForgeProjectManifest project)
-    {
-        ValidateManifest(project);
-
-        var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)
-            ?? throw new InvalidDataException("The project manifest has no parent directory.");
-        var scenePath = Path.Combine(projectDirectory, "Scenes", "Main.forgeScene");
-        if (!File.Exists(scenePath))
-        {
-            throw new FileNotFoundException("The project's Main scene is missing.", scenePath);
-        }
-
-        await using var stream = File.OpenRead(scenePath);
-        var scene = await JsonSerializer.DeserializeAsync<ForgeSceneManifest>(stream, JsonOptions);
-        if (scene is null ||
-            scene.Format != "forge-scene" ||
-            scene.SchemaVersion != 1 ||
-            scene.SceneId == Guid.Empty ||
-            project.DefaultScene != scene.SceneId ||
-            scene.Entities is null)
-        {
-            throw new InvalidDataException("The Main scene is invalid or does not match the project manifest.");
-        }
-
-        ValidateSceneEntities(scene.Entities);
-        return scene with { SceneFilePath = scenePath };
-    }
+    /// <summary>Loads the default Main scene and verifies identity against the project manifest.</summary>
+    public Task<ForgeSceneManifest> LoadMainSceneAsync(ForgeProjectManifest project) =>
+        LoadSceneAsync(project, "Main.forgeScene");
 
     /// <summary>
     /// Saves the current project manifest using a temporary file and atomic replacement.
@@ -156,22 +129,15 @@ public sealed class ProjectService
         return WriteJsonAtomicallyAsync(project.ProjectFilePath, project);
     }
 
-    /// <summary>
-    /// Saves the scene only when its stable identifier matches the project's default scene.
-    /// </summary>
+    /// <summary>Saves the default scene, refusing a different scene identity or file.</summary>
     public Task SaveMainSceneAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
     {
-        ValidateManifest(project);
-        if (scene.SceneId == Guid.Empty || scene.SceneId != project.DefaultScene)
-        {
-            throw new InvalidDataException("The scene identifier does not match the project's default scene.");
-        }
-
-        ValidateSceneEntities(scene.Entities);
-        var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)
-            ?? throw new InvalidDataException("The project manifest has no parent directory.");
-        var scenePath = Path.Combine(projectDirectory, "Scenes", "Main.forgeScene");
-        return WriteJsonAtomicallyAsync(scenePath, scene with { SceneFilePath = "" });
+        if (scene.SceneId != project.DefaultScene ||
+            (!string.IsNullOrEmpty(scene.SceneFilePath) &&
+             !string.Equals(Path.GetFileName(scene.SceneFilePath), "Main.forgeScene", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("The scene is not the project's default scene.");
+        return SaveSceneAsync(project, string.IsNullOrEmpty(scene.SceneFilePath)
+            ? scene with { SceneFilePath = ScenePath(project, "Main.forgeScene") } : scene);
     }
 
     /// <summary>
@@ -291,11 +257,11 @@ public sealed class ProjectService
             ?? throw new InvalidOperationException("The destination path has no parent directory.");
         Directory.CreateDirectory(directory);
 
-        var temporaryPath = destinationPath + ".tmp";
+        var temporaryPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            var json = JsonSerializer.Serialize(value, JsonOptions);
-            await File.WriteAllTextAsync(temporaryPath, json);
+            await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await JsonSerializer.SerializeAsync(stream, value, JsonOptions);
             File.Move(temporaryPath, destinationPath, true);
         }
         finally

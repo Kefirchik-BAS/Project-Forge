@@ -14,12 +14,13 @@
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
 | Native ABI | Рабочий поднабор 1.3 | Shared DLL/.so; Forge_DrawSprites added to the implemented subset, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
 | Поиск в иерархии | Реализовано, CI PR №19 пройден | Фильтрация по имени, счётчик совпадений, сброс скрытого выделения; данные сцены не меняются. |
+| Несколько сцен | Реализация на проверке | Создание, открытие, независимое сохранение и F5 активной сцены; Main остаётся начальной. |
 | Правка сцены | Реализовано | 100 шагов отмены и повтора, дублирование выделенного объекта, восстановление выделения. История не сохраняется между сеансами. |
 | Порядок объектов | Реализовано | Передний план вверху списка, изменение порядка с отменой и сохранением, запуск только активных объектов в F5. |
 | Диагностика GPU | Отдельная сборка | Кнопка стартового экрана запускает проверочную сцену с тремя логотипами через Direct3D 11. |
 | Оформление | Обновлено | Общая тёмная тема, навигация стартового экрана, карточки проектов и инспектора. |
 | Desktop Editor | Первый рабочий вертикальный срез | Avalonia app, welcome screen, project create/open/save, recent projects, scene hierarchy, selection, rename/delete, inspector и 2D viewport |
-| Asset workflow | Базовая интеграция, расширение на проверке | PNG/JPEG import в Assets/Sprites, path validation, sprite component и отображение импортированных изображений; список спрайтов, назначение и снятие ссылки без удаления файла |
+| Asset workflow | Реализовано, CI PR №20 пройден | PNG/JPEG import в Assets/Sprites, path validation, sprite component и отображение импортированных изображений; список спрайтов, назначение и снятие ссылки без удаления файла |
 | Управление игрой | Реализовано | Кнопки в окне игры, F7, F6, Shift+F5, освобождение сессии при закрытии окна. |
 | Runtime preview | Рабочий прототип | Run/Pause/Resume/Stop, native ECS World и отдельное окно, отображающее native Transform2D/Sprite2D snapshots |
 | Инструменты сцены | Реализовано | Перемещение, вращение и пропорциональный масштаб с привязкой по Shift, отмена жеста по Esc. |

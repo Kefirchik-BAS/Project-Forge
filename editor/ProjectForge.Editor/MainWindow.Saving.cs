@@ -41,7 +41,7 @@ public partial class MainWindow
         try
         {
             await _projectService.SaveAsync(project);
-            await _projectService.SaveMainSceneAsync(project, scene);
+            await _projectService.SaveSceneAsync(project, scene);
             _savedScene = scene;
             UpdateWindowTitle();
             SetStatus(EditorLocalization.Format("SavedProjectName", project.Name));
