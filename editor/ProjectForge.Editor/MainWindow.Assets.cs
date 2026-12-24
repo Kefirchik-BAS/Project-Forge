@@ -138,6 +138,8 @@ public partial class MainWindow
             : EditorLocalization.Get("SpriteUnavailable");
         AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _groupSelection.Length == 0;
         PlaceSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _currentScene is not null;
+        StampSpriteButton.IsEnabled = PlaceSpriteButton.IsEnabled;
+        StampColliderInput.IsEnabled = StampSpriteButton.IsEnabled;
         UpdateAnimationButtons();
     }
 
@@ -163,15 +165,20 @@ public partial class MainWindow
     {
         if (_placementAsset is not null)
         {
+            var wasStamp = _stampMode;
             CancelSpritePlacement();
-            SetStatus(EditorLocalization.Get("SpritePlacementCancelled"));
-            return;
+            if (!wasStamp)
+            {
+                SetStatus(EditorLocalization.Get("SpritePlacementCancelled"));
+                return;
+            }
         }
         if (_currentScene is null || _dragEntityId.HasValue || _switching || _confirming || _saving ||
             SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry ||
             _assetPreviewBitmap is null || !IsUsableSpriteAsset(entry.AssetPath)) return;
         _placementAsset = entry.AssetPath;
         SpritePlacementHint.IsVisible = true;
+        SpritePlacementMessage.Text = EditorLocalization.Get("SpritePlacementHint");
         PlaceSpriteButton.Content = EditorLocalization.Get("CancelSpritePlacement");
         SetStatus(EditorLocalization.Get("SpritePlacementHint"));
     }
@@ -204,6 +211,7 @@ public partial class MainWindow
     /// <summary>Reuses one noninteractive marker while the pointer moves.</summary>
     private void UpdatePlacementGhost(Point point, bool snap)
     {
+        if (_stampMode) { UpdateStampGhost(point); return; }
         if (_placementAsset is not string path || PlacementTransform(point, snap) is not { } transform) return;
         _ghostEntity ??= ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
         var size = MarkerSize(_ghostEntity, transform);
@@ -226,6 +234,11 @@ public partial class MainWindow
         HidePlacementGhost();
         _ghostEntity = null;
         _placementAsset = null;
+        _stampMode = false;
+        _stampCollider = false;
+        _stampStart = null;
+        StampColliderInput.IsEnabled = StampSpriteButton.IsEnabled;
+        StampSpriteButton.Content = EditorLocalization.Get("StampSprite");
         SpritePlacementHint.IsVisible = false;
         PlaceSpriteButton.Content = EditorLocalization.Get("PlaceSprite");
     }
@@ -235,6 +248,7 @@ public partial class MainWindow
     {
         if (_placementAsset is not string path || _currentScene is null) return false;
         if (_switching || _confirming || _saving || _dragEntityId.HasValue) return true;
+        if (_stampMode) return TryStampSprite(point, path);
         CancelSpritePlacement();
         if (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null)
         {

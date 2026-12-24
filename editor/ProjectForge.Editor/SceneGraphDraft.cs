@@ -9,7 +9,9 @@ internal sealed class SceneGraphDraft
     internal static readonly string[] Types =
     [
         GraphNodeTypes.Start, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.SetInt,
-        GraphNodeTypes.AddInt, GraphNodeTypes.BranchIntGe, GraphNodeTypes.End,
+        GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
+        GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
+        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp
     ];
     private readonly HashSet<Guid> _triggers;
@@ -99,13 +101,13 @@ internal sealed class SceneGraphDraft
     /// <summary>Removes an unused declaration; existing node references must be reassigned first.</summary>
     internal void RemoveVariable(Guid id)
     {
-        if (Document.Nodes.Any(n => ReadId(n, "variable_id") == id))
+        if (Document.Nodes.Any(n => ReadId(n, "variable_id") == id || ReadId(n, "operand_variable_id") == id))
             throw new InvalidOperationException(EditorLocalization.Get("GraphVariableUsed"));
         if (Document.Variables.Any(v => v.Id == id))
             Change(Document with { Variables = Document.Variables.Where(v => v.Id != id).ToArray() });
     }
 
-    internal static bool IsInteger(string type) => type is GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.BranchIntGe;
+    internal static bool IsInteger(string type) => GraphNodeTypes.IsInteger(type);
     internal static bool IsTrigger(string type) => type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit;
     internal static bool IsKeyEvent(string type) => type is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
     internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer || IsTrigger(type) || IsKeyEvent(type);
@@ -168,7 +170,7 @@ internal sealed class SceneGraphDraft
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
-    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true)
+    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         var properties = new Dictionary<string, JsonElement>();
@@ -212,7 +214,18 @@ internal sealed class SceneGraphDraft
             if (reference is not Guid variable || !Document.Variables.Any(v => v.Id == variable))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
             properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
-            properties["value"] = JsonSerializer.SerializeToElement(value);
+            if (operandVariable is Guid operand)
+            {
+                if (!Document.Variables.Any(v => v.Id == operand))
+                    throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+                properties["operand_variable_id"] = JsonSerializer.SerializeToElement(operand);
+            }
+            else
+            {
+                if (GraphNodeTypes.RequiresNonZero(node.NodeTypeId) && value == 0)
+                    throw new InvalidOperationException(EditorLocalization.Get("GraphDivisorInvalid"));
+                properties["value"] = JsonSerializer.SerializeToElement(value);
+            }
         }
         Change(Document with { Nodes = Document.Nodes.Select(n => n.Id == id ? n with { Properties = properties, Ports = GraphNodeTypes.Ports(n.NodeTypeId) } : n).ToArray() });
     }
