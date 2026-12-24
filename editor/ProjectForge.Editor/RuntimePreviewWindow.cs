@@ -461,15 +461,20 @@ internal sealed partial class RuntimePreviewWindow : Window
         var height = Math.Clamp((bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio))) * transform.ScaleY * _cameraZoom, 8, 640);
 
         Control content = bitmap is null
-            ? new TextBlock
+            ? new Viewbox
             {
-                Text = entity.SpriteAssetPath is null ? entity.Id.ToString("N")[..8] : EditorLocalization.Get("PreviewMissingSprite"),
-                Foreground = Brushes.White,
-                FontSize = 10,
-                TextAlignment = TextAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                Stretch = Stretch.Uniform,
+                StretchDirection = Avalonia.Media.StretchDirection.DownOnly,
+                Margin = new Thickness(2),
+                Child = new TextBlock
+                {
+                    Text = entity.SpriteAssetPath is null ? entity.Name : EditorLocalization.Get("PreviewMissingSprite"),
+                    Foreground = Brushes.White,
+                    FontSize = 11,
+                    MaxWidth = Math.Max(64, width - 6),
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap
+                }
             }
             : new Image
             {

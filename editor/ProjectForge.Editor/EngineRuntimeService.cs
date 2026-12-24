@@ -26,7 +26,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// <summary>Returns the active backend name for the runtime preview header.</summary>
     public string? RendererBackendName => _rendererBackendName;
     // Preserve painter order across both preview backends.
-    private readonly List<(Guid Key, ulong Value)> _entityHandles = new();
+    private readonly List<(Guid Key, ulong Value, string Name)> _entityHandles = new();
     public int ActiveObjectCount => _entityHandles.Count;
 
     /// <summary>
@@ -111,7 +111,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     Marshal.FreeHGlobal(uuidPointer);
                 }
 
-                _entityHandles.Add((sceneEntity.Id, entityHandle));
+                _entityHandles.Add((sceneEntity.Id, entityHandle, sceneEntity.Name));
 
                 var sceneTransform = ForgeSceneTransform2D.Read(sceneEntity);
                 var nativeTransform = new ForgeAbiTransform2D
@@ -336,7 +336,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     transform.RotationDegrees,
                     transform.ScaleX,
                     transform.ScaleY),
-                ReadSpriteAssetPath(pair.Value)));
+                ReadSpriteAssetPath(pair.Value), pair.Name));
         }
 
         return snapshots;
@@ -779,7 +779,7 @@ internal static partial class ForgeNative
 /// <summary>
 /// Immutable scene object state read back from the native ECS World for runtime presentation.
 /// </summary>
-internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath);
+internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name);
 
 
 /// <summary>Native ABI 1.3 sprite command with a 40-byte stride.</summary>

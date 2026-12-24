@@ -411,6 +411,42 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Reproduce the F5 labels on enabled, sprite-free scene objects, including a rotated marker.</summary>
+    private static async Task VerifySceneLabelsAsync(string directory, SceneCamera camera)
+    {
+        string[] names = ["Игрок", "Объект", "Object", "Object 1"];
+        var entities = names.Select((name, i) => ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, Enabled = i != 3 },
+            new ForgeTransform2D((i - 1) * 140, 0, i == 2 ? -90 : 0, i == 2 ? 0.6 : 1, 1))).ToArray();
+        using var session = new EngineRuntimeService(directory, entities);
+        var window = new RuntimePreviewWindow(directory, session, camera);
+        try
+        {
+            window.Show();
+            await Task.Delay(150);
+            session.SetPaused(true);
+            session.Step();
+            var snapshot = session.CaptureSnapshot();
+            if (snapshot.Count != 3 || snapshot.Any(item => item.Name != entities.Single(e => e.Id == item.Id).Name))
+                throw new Exception("Runtime scene names");
+            window.Render(snapshot);
+            await Task.Delay(100);
+            var labels = window.GetVisualDescendants().OfType<Viewbox>()
+                .Where(box => box.Parent is Border { Parent: Canvas })
+                .Select(box => (box.Child as TextBlock)?.Text).ToArray();
+            if (labels.Length != 3 || names.Take(3).Any(name => !labels.Contains(name)))
+                throw new Exception("Wrong F5 labels: " + string.Join(", ", labels));
+            if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") == "1")
+            {
+                Directory.CreateDirectory("out/editor-views");
+                using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));
+                image.Render(window);
+                image.Save("out/editor-views/scene-labels.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
+        }
+        finally { window.Close(); }
+    }
+
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
@@ -444,6 +480,7 @@ public partial class MainWindow
             player.Speed != 180 || camera.Target != playerId || SceneMovementKeys.Read(scene) != "WASD")
             throw new Exception("Example settings");
         var robot = scene.Entities.Single(entity => entity.Id == playerId);
+        await VerifySceneLabelsAsync(target, camera);
         VerifyCollisionPreview(target, robot);
         await VerifyMaskEditorAsync(project, robot);
         var clip = SceneSpriteAnimation.Read(robot) ?? throw new Exception("Example animation missing");
