@@ -28,6 +28,12 @@
           <MenuItem x:Name="RedoMenu" IsEnabled="False" Header="{DynamicResource MenuRedo}" Click="OnEditClick" />
           <Separator />
           <MenuItem Header="{DynamicResource MenuDuplicate}" Click="OnEditClick" />
+          <MenuItem x:Name="SelectVisibleMenu" Header="{DynamicResource SelectVisibleMenu}" Click="OnEditClick"/>
+          <Separator/>
+          <MenuItem x:Name="ArrangeRow" Header="{DynamicResource ArrangeRow}" Click="OnArrangeClick"/>
+          <MenuItem x:Name="ArrangeColumn" Header="{DynamicResource ArrangeColumn}" Click="OnArrangeClick"/>
+          <MenuItem x:Name="SpaceX" Header="{DynamicResource SpaceX}" Click="OnArrangeClick"/>
+          <MenuItem x:Name="SpaceY" Header="{DynamicResource SpaceY}" Click="OnArrangeClick"/>
           <Separator />
           <MenuItem x:Name="ToFront" Header="{DynamicResource BringFront}" IsEnabled="False" Click="OnLayerClick"/>
           <MenuItem x:Name="ToBack" Header="{DynamicResource SendBack}" IsEnabled="False" Click="OnLayerClick"/>
