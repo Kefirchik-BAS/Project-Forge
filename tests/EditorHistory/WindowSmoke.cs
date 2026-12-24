@@ -1114,6 +1114,61 @@ public partial class MainWindow
             if (resetClock.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 0)
                 throw new Exception("Timer world reset");
 
+        var keyDraft = SceneGraphDraft.Create("Keyboard test", []);
+        var keyCount = keyDraft.AddVariable("KeyCount", 0);
+        var pressNode = keyDraft.AddNode(GraphNodeTypes.KeyDown, 0, 200);
+        keyDraft.SetProperties(pressNode, "A", null, 0);
+        var releaseNode = keyDraft.AddNode(GraphNodeTypes.KeyUp, 0, 400);
+        keyDraft.SetProperties(releaseNode, "A", null, 0);
+        var pressAdd = keyDraft.AddNode(GraphNodeTypes.AddInt, 200, 200);
+        keyDraft.SetProperties(pressAdd, "", keyCount, 1);
+        var releaseAdd = keyDraft.AddNode(GraphNodeTypes.AddInt, 200, 400);
+        keyDraft.SetProperties(releaseAdd, "", keyCount, 10);
+        var keyEnd = keyDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        keyDraft.Connect(pressNode, "out", pressAdd); keyDraft.Connect(pressAdd, "out", keyEnd);
+        keyDraft.Connect(releaseNode, "out", releaseAdd); keyDraft.Connect(releaseAdd, "out", keyEnd);
+        var keyProgram = keyDraft.Compile();
+        using (var keyWorld = EngineRuntimeService.StartScene(Path.GetDirectoryName(sceneProject.ProjectFilePath)!,
+            scene.Entities, null, 1, SceneMovementKeys.Default, graph: keyProgram))
+        {
+            int CountKeys() => keyWorld.InspectLogic()!.Variables.Single(v => v.Id == keyCount).Value;
+            keyWorld.SetPaused(true); keyWorld.SetPreviewFocus(true);
+            if (!keyWorld.SetGraphKey("A", true) || !keyWorld.SetGraphKey("A", true) || keyWorld.SetGraphKey("B", true) ||
+                CountKeys() != 0) throw new Exception("Queued graph keyboard event");
+            keyWorld.Step();
+            if (CountKeys() != 1) throw new Exception("Graph key repeat was not coalesced");
+            keyWorld.SetGraphKey("A", true); keyWorld.Step();
+            if (CountKeys() != 1) throw new Exception("Held key generated duplicate graph events");
+            keyWorld.SetGraphKey("A", false); keyWorld.Step();
+            if (CountKeys() != 11 || keyWorld.InspectLogic()?.Key != "A") throw new Exception("Graph key release");
+            keyWorld.SetGraphKey("A", true); keyWorld.SetPreviewFocus(false); keyWorld.Step();
+            if (CountKeys() != 11) throw new Exception("Focus loss did not discard graph key events");
+            var keyPreview = new RuntimePreviewWindow(Path.GetDirectoryName(sceneProject.ProjectFilePath)!, keyWorld, SceneCamera.Read(scene));
+            keyPreview.Show();
+            try
+            {
+                await Task.Delay(100);
+                keyWorld.SetPreviewFocus(true);
+                keyPreview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.A });
+                keyWorld.Step();
+                if (CountKeys() != 12) throw new Exception("Preview physical-key graph event without player");
+                keyPreview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, PhysicalKey = PhysicalKey.A });
+                keyWorld.Step();
+                if (CountKeys() != 22) throw new Exception("Preview physical-key release");
+            }
+            finally { keyPreview.Close(); }
+        }
+        using (var overflowWorld = EngineRuntimeService.StartScene(Path.GetDirectoryName(sceneProject.ProjectFilePath)!,
+            scene.Entities, null, 1, SceneMovementKeys.Default, graph: keyProgram))
+        {
+            overflowWorld.SetPaused(true); overflowWorld.SetPreviewFocus(true);
+            for (int i = 0; i < 65; i++) { overflowWorld.SetGraphKey("A", true); overflowWorld.SetGraphKey("A", false); }
+            overflowWorld.Step();
+            if (overflowWorld.InspectLogic()?.Error?.Contains("GRAPH_INPUT_OVERFLOW") != true ||
+                overflowWorld.InspectLogic()!.Variables.Single(v => v.Id == keyCount).Value != 0)
+                throw new Exception("Graph input overflow not isolated");
+        }
+
         var dialog = new GraphEditorWindow(sceneProject, scene, null);
         var opened = dialog.ShowDialog<bool>(this);
         try

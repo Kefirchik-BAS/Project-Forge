@@ -26,7 +26,9 @@ public sealed class GraphInstance
     private int[] _values;
     private readonly int[] _timerRemaining;
     private readonly HashSet<Guid> _dueTimers = new();
+    public Guid GraphId => _graph.GraphId;
     public bool HasTimers => _graph.HasTimers;
+    public bool HasKeyBindings => _graph.HasKeyBindings;
     private bool _started;
 
     internal GraphInstance(CompiledGraph graph, int maxSteps)
@@ -61,6 +63,18 @@ public sealed class GraphInstance
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.TriggerExits.TryGetValue(triggerId, out int index)
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps)) : new(null, []);
+    }
+
+    /// <summary>Checks whether the world has an event for the given physical key edge.</summary>
+    public bool HasKeyEvent(string key, bool pressed) =>
+        (pressed ? _graph.KeyDownEntries : _graph.KeyUpEntries).ContainsKey(key);
+
+    /// <summary>Dispatches a host-coalesced physical key transition at the simulation boundary.</summary>
+    public GraphDispatchResult KeyChanged(string key, bool pressed, int remainingBudget)
+    {
+        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        var entries = pressed ? _graph.KeyDownEntries : _graph.KeyUpEntries;
+        return entries.TryGetValue(key, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget)) : new(null, []);
     }
 
     /// <summary>Advances exactly one executed simulation tick. Returns newly due timer entries in authored event order.</summary>

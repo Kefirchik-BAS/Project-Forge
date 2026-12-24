@@ -10,7 +10,7 @@ internal sealed class SceneGraphDraft
     [
         GraphNodeTypes.Start, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.BranchIntGe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
@@ -107,7 +107,8 @@ internal sealed class SceneGraphDraft
 
     internal static bool IsInteger(string type) => type is GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.BranchIntGe;
     internal static bool IsTrigger(string type) => type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit;
-    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer || IsTrigger(type);
+    internal static bool IsKeyEvent(string type) => type is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
+    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer || IsTrigger(type) || IsKeyEvent(type);
     internal static Guid? ReadId(GraphNode node, string key) =>
         node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
     internal static string ReadValue(GraphNode node, string key) =>
@@ -130,6 +131,13 @@ internal sealed class SceneGraphDraft
             var trigger = _triggers.OrderBy(id => id).FirstOrDefault(id => !used.Contains(id));
             if (trigger == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphNoTrigger"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(trigger);
+        }
+        else if (IsKeyEvent(type))
+        {
+            var used = Document.Nodes.Where(n => n.NodeTypeId == type).Select(n => ReadValue(n, "key")).ToHashSet(StringComparer.Ordinal);
+            var key = GraphInputKeys.All.FirstOrDefault(key => !used.Contains(key));
+            if (key is null) throw new InvalidOperationException(EditorLocalization.Get("GraphKeyInvalid"));
+            properties["key"] = JsonSerializer.SerializeToElement(key);
         }
         else if (type == GraphNodeTypes.ChangeScene)
         {
@@ -175,6 +183,12 @@ internal sealed class SceneGraphDraft
                 Document.Nodes.Any(n => n.Id != id && n.NodeTypeId == node.NodeTypeId && ReadId(n, "entity_id") == trigger))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNoTrigger"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(trigger);
+        }
+        else if (IsKeyEvent(node.NodeTypeId))
+        {
+            if (!GraphInputKeys.IsSupported(text) || Document.Nodes.Any(n => n.Id != id && n.NodeTypeId == node.NodeTypeId && ReadValue(n, "key") == text))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphKeyInvalid"));
+            properties["key"] = JsonSerializer.SerializeToElement(text);
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
         {
