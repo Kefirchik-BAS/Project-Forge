@@ -310,6 +310,10 @@
           </Grid>
           <Button x:Name="ImportSheetFrames" Content="{DynamicResource ImportSheetFrames}" IsEnabled="False" Click="OnSpriteSheetClick" />
           <ListBox x:Name="AnimationFrameList" Height="88" Background="Transparent" BorderThickness="0" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+            <Button x:Name="MoveAnimationFrameUp" Content="{DynamicResource MoveAnimationFrameUp}" IsEnabled="False" Click="OnAnimationClick" HorizontalAlignment="Stretch" />
+            <Button Grid.Column="1" x:Name="MoveAnimationFrameDown" Content="{DynamicResource MoveAnimationFrameDown}" IsEnabled="False" Click="OnAnimationClick" HorizontalAlignment="Stretch" />
+          </Grid>
           <Button x:Name="RemoveAnimationFrame" Content="{DynamicResource RemoveAnimationFrame}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnAnimationClick" />
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
             <StackPanel Spacing="3">
@@ -318,6 +322,9 @@
             </StackPanel>
             <CheckBox Grid.Column="1" x:Name="AnimationLoop" Content="{DynamicResource AnimationLoop}" IsChecked="True" IsEnabled="False" VerticalAlignment="Bottom" />
           </Grid>
+          <CheckBox x:Name="AnimationMotionOnly" IsEnabled="False">
+            <TextBlock Text="{DynamicResource AnimationMotionOnly}" TextWrapping="Wrap" />
+          </CheckBox>
           <Button x:Name="ApplyAnimation" Content="{DynamicResource ApplyAnimation}" IsEnabled="False" Click="OnAnimationClick" />
           <Button x:Name="ClearAnimation" Content="{DynamicResource ClearAnimation}" IsEnabled="False" Click="OnAnimationClick" />
           </StackPanel></Border>

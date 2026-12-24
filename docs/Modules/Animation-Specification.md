@@ -114,6 +114,10 @@ Both renderers read the same native ECS snapshot. Preview decoded bitmaps are bo
 slice, not the final EngineHost Animation service; independent clips,
 atlases, states, blending, events and skeletons remain planned.
 
+### ANIM-03 — порядок кадров и режим движения
+
+Версия 2 компонента forge.sprite_animation2d добавляет обязательный boolean motion_only к полям версии 1. Сцены и шаблоны версии 1 сохраняют непрерывное воспроизведение. Включённый режим сохраняется как версия 2; выключенный — как версия 1. Режим предназначен для управляемого объекта в F5: кадр 0 в покое, проигрывание по фактически исполненным шагам только при движении, сброс при остановке, потере фокуса и достижении границы предпросмотра. Остальные объекты с этим режимом остаются на кадре 0. Пауза не меняет кадр без шага. Перестановка кадров, скорость, цикл и режим изменяются с undo/redo. Это не полноценный граф состояний Animation и не физический контроллер.
+
 ## 13. Error handling
 
 Stable diagnostic categories:

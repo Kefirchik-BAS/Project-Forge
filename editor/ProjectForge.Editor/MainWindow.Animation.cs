@@ -14,7 +14,8 @@ public partial class MainWindow
             ? selectedIndex : -1;
         AnimationFps.Text = (animation?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate).ToString();
         AnimationLoop.IsChecked = animation?.Loop ?? true;
-        AnimationFps.IsEnabled = AnimationLoop.IsEnabled = ApplyAnimation.IsEnabled =
+        AnimationMotionOnly.IsChecked = animation?.MotionOnly ?? false;
+        AnimationFps.IsEnabled = AnimationLoop.IsEnabled = AnimationMotionOnly.IsEnabled = ApplyAnimation.IsEnabled =
             ClearAnimation.IsEnabled = animation is not null;
         UpdateAnimationButtons();
     }
@@ -29,8 +30,10 @@ public partial class MainWindow
         ImportSheetFrames.IsEnabled = SheetColumns.IsEnabled = SheetRows.IsEnabled =
             entity is not null && count <= SceneSpriteAnimation.MaxFrames - 2 &&
             SpriteAssetsList.SelectedItem is SpriteAssetEntry;
-        RemoveAnimationFrame.IsEnabled = entity is not null &&
-            AnimationFrameList.SelectedIndex >= 0 && AnimationFrameList.SelectedIndex < count;
+        var index = AnimationFrameList.SelectedIndex;
+        RemoveAnimationFrame.IsEnabled = entity is not null && index >= 0 && index < count;
+        MoveAnimationFrameUp.IsEnabled = entity is not null && index > 0 && index < count;
+        MoveAnimationFrameDown.IsEnabled = entity is not null && index >= 0 && index < count - 1;
     }
 
     /// <summary>Updates the frame removal button as the ordered list selection changes.</summary>
@@ -47,6 +50,7 @@ public partial class MainWindow
         var frames = current?.Frames ?? [];
         var rate = current?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate;
         var loop = current?.Loop ?? true;
+        var motion = current?.MotionOnly ?? false;
         var selected = AnimationFrameList.SelectedIndex;
         if (sender == AddAnimationFrame)
         {
@@ -67,6 +71,14 @@ public partial class MainWindow
             frames = frames.Where((_, index) => index != selected).ToArray();
             selected = Math.Min(selected, frames.Length - 1);
         }
+        else if (sender == MoveAnimationFrameUp || sender == MoveAnimationFrameDown)
+        {
+            var next = selected + (sender == MoveAnimationFrameUp ? -1 : 1);
+            if (selected < 0 || selected >= frames.Length || next < 0 || next >= frames.Length) return;
+            frames = frames.ToArray(); // Undo snapshots retain the original order.
+            (frames[selected], frames[next]) = (frames[next], frames[selected]);
+            selected = next;
+        }
         else if (sender == ClearAnimation)
         {
             if (current is null) return;
@@ -81,12 +93,13 @@ public partial class MainWindow
                 return;
             }
             loop = AnimationLoop.IsChecked == true;
-            if (rate == current.FramesPerSecond && loop == current.Loop) return;
+            motion = AnimationMotionOnly.IsChecked == true;
+            if (rate == current.FramesPerSecond && loop == current.Loop && motion == current.MotionOnly) return;
         }
         else return;
 
         var updated = frames.Length == 0 ? SceneSpriteAnimation.Remove(entity) :
-            new SceneSpriteAnimation(frames, rate, loop).Write(entity);
+            new SceneSpriteAnimation(frames, rate, loop, motion).Write(entity);
         RememberScene();
         _currentScene = scene with { Entities = scene.Entities.Select(item => item.Id == updated.Id ? updated : item).ToArray() };
         RefreshHierarchy(updated.Id);

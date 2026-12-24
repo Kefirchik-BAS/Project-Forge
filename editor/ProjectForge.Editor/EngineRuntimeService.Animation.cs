@@ -20,13 +20,13 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Updates the live ECS component only when its visible frame actually changes.</summary>
-    private void AdvanceSpriteAnimations(uint executedSteps)
+    private void AdvanceSpriteAnimations(uint executedSteps, bool moving)
     {
         if (executedSteps == 0) return;
         foreach (var (handle, cursor) in _spriteAnimations)
         {
             var previous = cursor.Current;
-            cursor.Advance(executedSteps);
+            cursor.Advance(executedSteps, moving && handle == _controlledEntity);
             if (previous != cursor.Current) SetSpriteFrame(handle, cursor.Current);
         }
     }
