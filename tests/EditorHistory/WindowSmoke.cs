@@ -247,6 +247,9 @@ public partial class MainWindow
             physics.ConfigureMovement(falling, 100, "WASD");
             physics.SetPaused(true);
             physics.Step();
+            physics.SetPaused(false);
+            if (physics.Update(1.0 / 60).StepsExecuted != 1) throw new Exception("Box2D live update");
+            physics.SetPaused(true);
             if (physics.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionY <= 0)
                 throw new Exception("Box2D gravity");
             for (int tick = 0; tick < 180; tick++) physics.Step();
@@ -319,6 +322,18 @@ public partial class MainWindow
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
+        {
+            var demoPath = Path.GetFullPath("out/physics-examples/Box2D");
+            var demo = await _projectService.OpenAsync(Path.Combine(demoPath, "Project.forgeproj"));
+            var level = await _projectService.LoadSceneAsync(demo, "Main.forgeScene");
+            if (level.Entities.Count(e => SceneBox2D.Read(e)?.Dynamic == true) != 3)
+                throw new Exception("Physics demo bodies");
+            using var preview = new EngineRuntimeService(demoPath, level.Entities);
+            for (int tick = 0; tick < 180; tick++) preview.Update(1.0 / 60);
+            if (preview.CaptureSnapshot().Any(e => !double.IsFinite(e.Transform.PositionY) || e.Transform.PositionY > 125))
+                throw new Exception("Physics demo fall through floor");
+        }
         var source = Path.GetFullPath("samples/2D-Demo");
         var target = Path.Combine(root.FullName, "2D пример");
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))

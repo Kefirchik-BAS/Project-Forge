@@ -5,6 +5,8 @@ on:
     paths:
       - "editor/ProjectForge.Editor/**"
       - "tests/EditorHistory/WindowSmoke.cs"
+      - "scripts/package-physics-demo.ps1"
+      - "samples/2D-Demo/**"
       - "CMakeLists.txt"
       - "cmake/ForgeBox2D.cmake"
       - "engine/native/physics2d/**"
@@ -18,6 +20,8 @@ on:
     paths:
       - "editor/ProjectForge.Editor/**"
       - "tests/EditorHistory/WindowSmoke.cs"
+      - "scripts/package-physics-demo.ps1"
+      - "samples/2D-Demo/**"
       - "CMakeLists.txt"
       - "cmake/ForgeBox2D.cmake"
       - "engine/native/physics2d/**"
@@ -55,6 +59,7 @@ jobs:
           Copy-Item out/physics/bin/forge_abi.dll out/build/windows-msvc/bin/
           dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/package-physics-demo.ps1
           $env:FORGE_TEST_BOX2D = '1'
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
           if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Превышено время проверки окна' }
@@ -65,6 +70,7 @@ jobs:
         run: |
           ./scripts/package-editor.ps1
           Copy-Item third_party/licenses/box2d.txt out/editor/windows-x64/
+          Copy-Item out/physics-examples/Box2D out/editor/windows-x64/Examples/ -Recurse
       - uses: actions/upload-artifact@v4
         with:
           name: project-forge-box2d-experimental-windows-x64-${{ github.run_number }}
