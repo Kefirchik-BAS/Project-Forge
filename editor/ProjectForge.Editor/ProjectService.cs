@@ -46,6 +46,7 @@ public sealed partial class ProjectService
             Directory.CreateDirectory(Path.Combine(stagingDirectory, "Assets"));
             Directory.CreateDirectory(Path.Combine(stagingDirectory, "Assets", "Sprites"));
             Directory.CreateDirectory(Path.Combine(stagingDirectory, "Scenes"));
+            Directory.CreateDirectory(Path.Combine(stagingDirectory, "Prefabs"));
             Directory.CreateDirectory(Path.Combine(stagingDirectory, "Scripts"));
             Directory.CreateDirectory(Path.Combine(stagingDirectory, "Settings"));
 

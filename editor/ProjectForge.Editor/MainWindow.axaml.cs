@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         WelcomeLanguageSelector.SelectionChanged += OnLanguageSelectionChanged;
         SceneHierarchySearch.TextChanged += OnHierarchySearchChanged;
         SpriteAssetsList.SelectionChanged += OnSpriteAssetSelectionChanged;
+        PrefabFilesList.SelectionChanged += OnPrefabSelectionChanged;
         RecentProjectsList.ItemsSource = _recentProjectItems;
         RefreshRecentProjects();
         SetProjectOpenState(false);
@@ -181,6 +182,8 @@ public partial class MainWindow : Window
         RunPreviewButton.IsEnabled = false;
         ProjectFilesList.ItemsSource = Array.Empty<string>();
         RefreshSpriteAssets();
+        PrefabNameInput.Text = "";
+        RefreshPrefabs();
         RefreshSceneList();
         RefreshHierarchy();
         SetStatus("Project closed.");
@@ -761,6 +764,7 @@ public partial class MainWindow : Window
         SelectedObjectIdText.Text = entity.Id.ToString();
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
         UpdateSpriteInspector(entity);
+        UpdatePrefabInspector(entity);
         RefreshPlayer();
     }
 
@@ -777,6 +781,7 @@ public partial class MainWindow : Window
         SelectedObjectIdText.Text = EditorLocalization.Get("NothingSelected");
         SetTransformInspectorEnabled(false);
         UpdateSpriteInspector(null);
+        UpdatePrefabInspector(null);
         RefreshPlayer();
     }
 
@@ -969,6 +974,8 @@ public partial class MainWindow : Window
         SceneTitleText.Text = EditorLocalization.Format("SceneTitle", scene.Name);
         ProjectFilesList.ItemsSource = BuildProjectFileList();
         RefreshSpriteAssets();
+        PrefabNameInput.Text = "";
+        RefreshPrefabs();
         NewSceneNameInput.Text = "";
         RefreshSceneList();
         ProjectNameInput.Text = project.Name;
@@ -1060,7 +1067,7 @@ public partial class MainWindow : Window
 
     /// <summary>Shows the standard project structure; sprite resources have their own interactive list.</summary>
     private static string[] BuildProjectFileList() =>
-        ["Assets/", "  Sprites/", "Scenes/", "Scripts/", "Settings/", "Project.forgeproj"];
+        ["Assets/", "  Sprites/", "Scenes/", "Prefabs/", "Scripts/", "Settings/", "Project.forgeproj"];
 
     /// <summary>
     /// Chooses a non-conflicting destination name while preserving the original image extension.
