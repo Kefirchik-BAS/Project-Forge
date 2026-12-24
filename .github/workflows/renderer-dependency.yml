@@ -2,7 +2,7 @@ name: Сборка и проверка рендерера
 run-name: "Рендерер · ${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
 
 on:
-  # Populate the default-branch cache for subsequent pull requests.
+  # Подготовить общий кэш main при изменениях в сборке инструмента.
   push:
     branches: [main]
     paths:
@@ -56,13 +56,16 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          # Limit simultaneous projects and parallelize source files within each project.
+          # Два параллельных проекта и до двух файлов на проект.
           $env:CL = '/MP2'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
           cmake --build out/renderer --config Release --target forge_renderer_smoke --parallel 2
           if (!(Test-Path out/forge-tools/shaderc.exe -PathType Leaf)) {
             New-Item -ItemType Directory -Force out/forge-tools | Out-Null
             Copy-Item out/renderer/_deps/forge_bgfx-build/cmake/bgfx/Release/shaderc.exe out/forge-tools/shaderc.exe
           }
+          $mode = if ('${{ steps.shadercache.outputs.cache-hit }}' -eq 'true') { 'из кэша' } else { 'из исходников' }
+          "Компилятор шейдеров — $mode. Сборка нативного рендерера — $([int]$timer.Elapsed.TotalSeconds) с." >> $env:GITHUB_STEP_SUMMARY
       - name: Проверка запуска рендерера Windows
         run: out/renderer/renderer-smoke/forge_renderer_smoke.exe
 
