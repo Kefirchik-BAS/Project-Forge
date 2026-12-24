@@ -342,7 +342,7 @@
       "external_contracts": [],
       "specification": "docs/Modules/Input-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "INPUT-01: bounded native digital input foundation under verification; host integration, C# SDK, axes and remapping pending."
       ],
       "process_role": "engine_host"
     },

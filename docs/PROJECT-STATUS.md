@@ -14,7 +14,7 @@
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
 | Native ABI | Рабочий поднабор 1.3 | Shared DLL/.so; Forge_DrawSprites added to the implemented subset, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
 | Поиск в иерархии | Реализовано, CI PR №19 пройден | Фильтрация по имени, счётчик совпадений, сброс скрытого выделения; данные сцены не меняются. |
-| Несколько сцен | Реализация на проверке | Создание, открытие, независимое сохранение и F5 активной сцены; Main остаётся начальной. |
+| Несколько сцен | Реализовано, CI PR №21 пройден | Создание, открытие, независимое сохранение и F5 активной сцены; Main остаётся начальной. |
 | Правка сцены | Реализовано | 100 шагов отмены и повтора, дублирование выделенного объекта, восстановление выделения. История не сохраняется между сеансами. |
 | Порядок объектов | Реализовано | Передний план вверху списка, изменение порядка с отменой и сохранением, запуск только активных объектов в F5. |
 | Диагностика GPU | Отдельная сборка | Кнопка стартового экрана запускает проверочную сцену с тремя логотипами через Direct3D 11. |
@@ -27,7 +27,8 @@
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
 | Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
 | Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.2 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; native device/swap-chain/frame/resize/teardown and texture lifecycle/recreation smoke passes on Windows D3D11 and Linux OpenGL 4.3; opaque RGBA8 GPU texture create/destroy API, bounded upload and process-unique handle IDs are implemented; C++ SpriteBatch, embedded shaders and Linux X11 pixel checks passed. Diagnostic editor now submits ECS sprites through ABI 1.3 |
-| Physics / Audio / Input / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
+| Input | Нативная основа на проверке | Цифровые действия, границы очереди, snapshot и фокус игрового контекста; интеграция с окнами/ABI ещё не выполнена. |
+| Physics / Audio / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 
 **Важное разграничение:** Avalonia 2D остаётся основным и резервным Runtime Preview. На Windows отдельный GPU Diagnostics режим может использовать bgfx через child HWND, если Editor собран с `-EnableNativeRenderer`; он показывает только нативный диагностический overlay (backend и число ECS entities), а не игровые спрайты. Native device/swap-chain creation, frame submission, resize and teardown now pass in CI on Windows 2022 (D3D11) and Ubuntu 24.04 (OpenGL 4.3 under Xvfb/Mesa software rendering). Linux X11 pixel readback verified FF0000, 7F0080 and 151E28. Physical GPU behavior and performance remain unverified.
