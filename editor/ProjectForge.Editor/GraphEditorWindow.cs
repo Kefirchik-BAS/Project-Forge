@@ -88,8 +88,8 @@ internal sealed class GraphEditorWindow : Window
         side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
         side.Children.Add(Label(T("GraphVariables"), true));
         side.Children.Add(_variablePicker);
-        _variableName.Watermark = T("GraphVariableName");
-        _variableInitial.Watermark = T("GraphInitial");
+        _variableName.PlaceholderText = T("GraphVariableName");
+        _variableInitial.PlaceholderText = T("GraphInitial");
         _variablePicker.SelectionChanged += (_, _) =>
         {
             if (_variablePicker.SelectedItem is Choice selected &&
