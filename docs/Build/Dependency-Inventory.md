@@ -10,7 +10,7 @@
 | .NET SDK/Runtime | Managed runtime and C# SDK | .NET 10 LTS; patch updated within supported line | https://dotnet.microsoft.com/en-us/platform/support/policy | Verify official runtime/package notices at packaging | Not built in Forge |
 | Avalonia | Editor UI | 12.x stable | https://github.com/AvaloniaUI/Avalonia | Verify package and transitive notices at lock time | Not built in Forge |
 | bgfx | Renderer backend | pinned upstream commit required | https://github.com/bkaradzic/bgfx | BSD-2-Clause upstream; verify bundled tools separately | Not built in Forge |
-| Box2D | 2D physics | 3.2.0 candidate | https://github.com/erincatto/box2d | Verify exact source LICENSE at lock time | Not built in Forge |
+| Box2D | 2D physics | 3.2.0 candidate, exact archive locked | https://github.com/erincatto/box2d | MIT, see third_party/licenses/box2d.txt | Experimental opt-in native adapter; not distributed |
 | Jolt Physics | 3D physics | 5.7.0 candidate | https://github.com/jrouwe/JoltPhysics | MIT upstream; verify exact source package | Not built in Forge |
 | miniaudio | Audio backend | stable upstream revision to be selected | https://github.com/mackron/miniaudio | Public domain / MIT dual license; verify distribution notices | Not built in Forge |
 | SQLite | Local asset index | stable supported release | https://www.sqlite.org/ | Public domain; verify bundled extensions separately | Not built in Forge |

@@ -1,0 +1,47 @@
+name: Сборка и проверка физики 2D
+on:
+  push:
+    branches: [main]
+    paths:
+      - "CMakeLists.txt"
+      - "cmake/ForgeBox2D.cmake"
+      - "engine/native/physics2d/**"
+      - "tests/Unit/Physics2D/**"
+      - ".github/workflows/physics-dependency.yml"
+  pull_request:
+    paths:
+      - "CMakeLists.txt"
+      - "cmake/ForgeBox2D.cmake"
+      - "engine/native/physics2d/**"
+      - "tests/Unit/Physics2D/**"
+      - ".github/workflows/physics-dependency.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  physics-windows:
+    name: Физика 2D / Windows 2022
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Настройка
+        run: cmake -S . -B out/physics -A x64 -DFORGE_ENABLE_BOX2D=ON -DBUILD_TESTING=ON
+      - name: Сборка
+        run: cmake --build out/physics --config RelWithDebInfo --target forge_physics2d_tests --parallel 4
+      - name: Контракт физики
+        run: ctest --test-dir out/physics -C RelWithDebInfo -R "^forge_physics2d_world$" --output-on-failure --no-tests=error
+  physics-linux:
+    name: Физика 2D / Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Настройка
+        run: cmake -S . -B out/physics -DCMAKE_BUILD_TYPE=RelWithDebInfo -DFORGE_ENABLE_BOX2D=ON -DBUILD_TESTING=ON
+      - name: Сборка
+        run: cmake --build out/physics --target forge_physics2d_tests --parallel 4
+      - name: Контракт физики
+        run: ctest --test-dir out/physics -R "^forge_physics2d_world$" --output-on-failure --no-tests=error
