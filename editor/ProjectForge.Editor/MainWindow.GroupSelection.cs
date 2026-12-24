@@ -26,6 +26,7 @@ public partial class MainWindow
             if (_groupSelection.Length > 1)
                 SelectedObjectIdText.Text = EditorLocalization.Format("SelectionGroup", _groupSelection.Length);
         }
+        UpdateLayerButtons();
         AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _groupSelection.Length == 0;
     }
 

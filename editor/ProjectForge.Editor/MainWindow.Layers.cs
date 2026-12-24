@@ -1,34 +1,129 @@
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 
 namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>The hierarchy shows the frontmost sprite first, the scene stores it last.</summary>
-    private void UpdateLayerButtons(Guid? id)
+    private readonly HashSet<Guid> _hiddenObjects = [];
+    private readonly HashSet<Guid> _fixedObjects = [];
+
+    /// <summary>Editor visibility and movement guards never change runtime components.</summary>
+    private bool CanPick(Guid id) => !_hiddenObjects.Contains(id) && !_fixedObjects.Contains(id);
+
+    /// <summary>Blocks destructive and positional edits atomically for a mixed selection.</summary>
+    private bool ProtectedSelection()
     {
-        var items = _currentScene?.Entities ?? [];
-        int index = Array.FindIndex(items, item => item.Id == id);
-        RaiseLayer.IsEnabled = ToFront.IsEnabled = index >= 0 && index < items.Length - 1;
-        LowerLayer.IsEnabled = ToBack.IsEnabled = index > 0;
+        if (!SelectedIds().Any(_fixedObjects.Contains)) return false;
+        SetStatus(EditorLocalization.Get("ProtectedSelection"));
+        return true;
     }
 
-    /// <summary>Moves one selected object without changing its UUID, parent or components.</summary>
+    /// <summary>Enable a step if a selected layer can cross an unselected neighbor.</summary>
+    private void UpdateLayerButtons()
+    {
+        var items = _currentScene?.Entities ?? [];
+        var ids = SelectedIds().ToHashSet();
+        bool up = false, down = false;
+        if (!ids.Overlaps(_fixedObjects))
+            for (int i = 1; i < items.Length; i++)
+            {
+                var a = ids.Contains(items[i - 1].Id);
+                var b = ids.Contains(items[i].Id);
+                up |= a && !b;
+                down |= b && !a;
+            }
+        RaiseLayer.IsEnabled = ToFront.IsEnabled = up;
+        LowerLayer.IsEnabled = ToBack.IsEnabled = down;
+        var hidden = items.Count(e => _hiddenObjects.Contains(e.Id));
+        var locked = items.Count(e => _fixedObjects.Contains(e.Id));
+        LayerState.Text = EditorLocalization.Format("LayerState", hidden, locked);
+        LayerState.IsVisible = hidden + locked > 0;
+        VisibilityButton.Content = EditorLocalization.Get(ids.Overlaps(_hiddenObjects) ? "RevealObjects" : "HideObjects");
+        LockButton.Content = EditorLocalization.Get(ids.Overlaps(_fixedObjects) ? "UnlockObjects" : "LockObjects");
+        VisibilityButton.IsEnabled = LockButton.IsEnabled = ids.Count > 0;
+        if (_selectedEntityId is Guid id && _fixedObjects.Contains(id)) SetTransformInspectorEnabled(false);
+    }
+
+    /// <summary>Reorders selected blocks in one pass, retaining both sets' relative order.</summary>
     private void OnLayerClick(object? sender, RoutedEventArgs e)
     {
-        if (_currentScene is null || _selectedEntityId is null || _dragEntityId.HasValue) return;
-        var items = _currentScene.Entities.ToList();
-        int index = items.FindIndex(item => item.Id == _selectedEntityId);
-        if (index < 0) return;
-        int target = sender == ToFront ? items.Count - 1 : sender == ToBack ? 0 :
-            sender == RaiseLayer ? index + 1 : index - 1;
-        if (target < 0 || target >= items.Count || index == target) return;
-        var selected = items[index];
-        items.RemoveAt(index);
-        items.Insert(target, selected);
+        if (_currentScene is null || _dragEntityId.HasValue || ProtectedSelection()) return;
+        var ids = SelectedIds().ToHashSet();
+        if (ids.Count == 0) return;
+        var items = _currentScene.Entities.ToArray();
+        if (sender == ToFront || sender == ToBack)
+            items = items.OrderBy(item => ids.Contains(item.Id) == (sender == ToFront)).ToArray();
+        else
+        {
+            int step = sender == RaiseLayer ? 1 : -1;
+            for (int i = step > 0 ? items.Length - 2 : 1; i >= 0 && i < items.Length && i + step < items.Length; i -= step)
+                if (ids.Contains(items[i].Id) && !ids.Contains(items[i + step].Id))
+                    (items[i], items[i + step]) = (items[i + step], items[i]);
+        }
+        if (items.SequenceEqual(_currentScene.Entities)) return;
         RememberScene();
-        _currentScene = _currentScene with { Entities = items.ToArray() };
-        RefreshHierarchy(selected.Id);
-        SceneHierarchyList.ScrollIntoView(selected);
+        _currentScene = _currentScene with { Entities = items };
+        RefreshHierarchy(preserveFilter: true, selectionIds: ids.ToArray());
+        SceneHierarchyList.ScrollIntoView(items.Last(item => ids.Contains(item.Id)));
+    }
+
+    /// <summary>A mixed group is restored first so hidden or protected members remain recoverable.</summary>
+    private void OnViewStateClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentScene is null || _dragEntityId.HasValue || _marquee is not null) return;
+        var ids = SelectedIds();
+        if (sender == RevealAll) _hiddenObjects.Clear();
+        else if (sender == UnlockAll) _fixedObjects.Clear();
+        else
+        {
+            var set = sender == LockButton ? _fixedObjects : _hiddenObjects;
+            if (set.Overlaps(ids)) set.ExceptWith(ids);
+            else set.UnionWith(ids);
+        }
+        RefreshHierarchy(preserveFilter: true, selectionIds: ids);
+    }
+
+    /// <summary>Builds a fresh localized context menu, targeting the front visible marker or the current group.</summary>
+    private ContextMenu? ShowLayerMenu(Point point)
+    {
+        if (_currentScene is null) return null;
+        var hit = _currentScene.Entities.LastOrDefault(item =>
+            !_hiddenObjects.Contains(item.Id) && IsPointInsideEntityMarker(item, point));
+        if (hit is not null && !IsSelected(hit.Id)) RefreshHierarchy(hit.Id);
+        var menu = new ContextMenu();
+        var selected = SelectedIds().Length > 0;
+        // Bind to the same commands as the keyboard and main menu.
+        void Add(string key, Action action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = EditorLocalization.Get(key), IsEnabled = enabled };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        if (selected)
+        {
+            Add("FocusObjectsMenu", FocusSelection);
+            Add("MenuDuplicate", DuplicateSelection);
+            Add("CopyObjectsMenu", () => CopySelection(false));
+            Add("CutObjectsMenu", () => CopySelection(true), !SelectedIds().Any(_fixedObjects.Contains));
+        }
+        Add("PasteObjectsMenu", () => PasteSelection(false), _objectClipboard.Length > 0);
+        if (selected)
+        {
+            menu.Items.Add(new Separator());
+            Add("BringFront", () => OnLayerClick(ToFront, new RoutedEventArgs()), ToFront.IsEnabled);
+            Add("SendBack", () => OnLayerClick(ToBack, new RoutedEventArgs()), ToBack.IsEnabled);
+            Add(SelectedIds().Any(_hiddenObjects.Contains) ? "RevealObjects" : "HideObjects",
+                () => OnViewStateClick(VisibilityButton, new RoutedEventArgs()));
+            Add(SelectedIds().Any(_fixedObjects.Contains) ? "UnlockObjects" : "LockObjects",
+                () => OnViewStateClick(LockButton, new RoutedEventArgs()));
+            Add("ButtonDelete", () => OnDeleteObjectClick(this, new RoutedEventArgs()), !SelectedIds().Any(_fixedObjects.Contains));
+        }
+        menu.Items.Add(new Separator());
+        Add("RevealAll", () => OnViewStateClick(RevealAll, new RoutedEventArgs()));
+        Add("UnlockAll", () => OnViewStateClick(UnlockAll, new RoutedEventArgs()));
+        menu.Open(SceneCanvas);
+        return menu;
     }
 }
