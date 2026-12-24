@@ -153,10 +153,11 @@ internal sealed class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     private static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.BranchIntGe => "GraphBranch",
-        GraphNodeTypes.End => "GraphEnd", _ => type
+        GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
+        GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", _ => type
     });
     private static string PortLabel(string port) => T(port switch
     {
@@ -263,8 +264,9 @@ internal sealed class GraphEditorWindow : Window
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
-        if (node.NodeTypeId == GraphNodeTypes.TriggerEnter)
+        if (SceneGraphDraft.IsTrigger(node.NodeTypeId))
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
+        if (node.NodeTypeId == GraphNodeTypes.ChangeHealth) return SceneGraphDraft.ReadValue(node, "value");
         if (SceneGraphDraft.IsInteger(node.NodeTypeId))
             return (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"))
                 + " · " + SceneGraphDraft.ReadValue(node, "value");
@@ -315,9 +317,9 @@ internal sealed class GraphEditorWindow : Window
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
         }
-        else if (node.NodeTypeId == GraphNodeTypes.TriggerEnter || SceneGraphDraft.IsInteger(node.NodeTypeId))
+        else if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || SceneGraphDraft.IsInteger(node.NodeTypeId))
         {
-            var trigger = node.NodeTypeId == GraphNodeTypes.TriggerEnter;
+            var trigger = SceneGraphDraft.IsTrigger(node.NodeTypeId);
             var sceneTriggers = ProjectService.GraphTriggers(_scene);
             var choices = trigger
                 ? _scene.Entities.Where(e => sceneTriggers.Contains(e.Id)).Select(e => new Choice(e.Id, e.Name)).ToArray()
@@ -334,7 +336,13 @@ internal sealed class GraphEditorWindow : Window
                 _inspector.Children.Add(number);
             }
         }
-        if (text is null && reference is null) return;
+        else if (node.NodeTypeId == GraphNodeTypes.ChangeHealth)
+        {
+            _inspector.Children.Add(Label(T("GraphHealthRange")));
+            number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "value") };
+            _inspector.Children.Add(number);
+        }
+        if (text is null && reference is null && number is null) return;
         _inspector.Children.Add(MakeButton("GraphApply", () => TryEdit(() =>
         {
             int value = 0;

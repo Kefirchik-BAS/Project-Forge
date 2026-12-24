@@ -100,5 +100,36 @@ internal static class VisualLogicSmoke
         arithmetic.Enter(trigger);
         Reject(() => arithmetic.Enter(trigger), "GRAPH_OVERFLOW");
         if (arithmetic.ReadInt(variable) != int.MaxValue) throw new Exception("Overflow mutated state");
+
+        // Gameplay commands are inert typed results until the whole bounded event succeeds.
+        var health = Node(GraphNodeTypes.ChangeHealth, ("value", -25));
+        var finish = Node(GraphNodeTypes.Win);
+        var exit = Node(GraphNodeTypes.TriggerExit, ("entity_id", trigger));
+        var exitHealth = Node(GraphNodeTypes.ChangeHealth, ("value", 5));
+        var actions = graph with
+        {
+            Nodes = graph.Nodes.Append(health).Append(finish).Append(exit).Append(exitHealth).ToArray(),
+            Events = graph.Events.Append(Entry(exit)).ToArray(),
+            Connections = graph.Connections.Where(edge => edge.FromNodeId != start.Id && edge.FromNodeId != win.Id)
+                .Append(Connect(start, "out", health)).Append(Connect(health, "out", set))
+                .Append(Connect(win, "out", finish)).Append(Connect(finish, "out", end))
+                .Append(Connect(exit, "out", exitHealth)).Append(Connect(exitHealth, "out", end)).ToArray()
+        };
+        var actionProgram = GraphCompiler.Compile(actions);
+        if (!actionProgram.HasHealthCommands) throw new Exception("Health command declaration");
+        var actionInstance = actionProgram.Instantiate();
+        if (!actionInstance.Start().Commands.SequenceEqual(new[] { new GraphGameCommand(GraphGameCommandKind.ChangeHealth, -25) }) ||
+            !actionInstance.Exit(trigger).Commands.SequenceEqual(new[] { new GraphGameCommand(GraphGameCommandKind.ChangeHealth, 5) }) ||
+            actionInstance.Enter(trigger).Commands.Length != 0 ||
+            !actionInstance.Enter(trigger).Commands.SequenceEqual(new[] { new GraphGameCommand(GraphGameCommandKind.Win) }))
+            throw new Exception("Graph command sequence");
+        var bounded = actionProgram.Instantiate(2);
+        Reject(() => bounded.Start(), "GRAPH_BUDGET");
+        if (bounded.ReadInt(variable) != 10) throw new Exception("Failed command event mutated variables");
+        Reject(() => GraphCompiler.Compile(actions with
+        {
+            Nodes = actions.Nodes.Select(n => n.Id == health.Id
+                ? n with { Properties = new() { ["value"] = JsonSerializer.SerializeToElement(-101) } } : n).ToArray()
+        }), "GRAPH_TYPE");
     }
 }

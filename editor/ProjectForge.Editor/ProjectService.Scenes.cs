@@ -109,7 +109,7 @@ public sealed partial class ProjectService
             graphCopy = graphCopy with
             {
                 GraphId = Guid.NewGuid(),
-                Nodes = graphCopy.Nodes.Select(node => node.NodeTypeId == GraphNodeTypes.TriggerEnter
+                Nodes = graphCopy.Nodes.Select(node => node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit
                     ? node with
                     {
                         Properties = new(node.Properties)

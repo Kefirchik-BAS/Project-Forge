@@ -1,7 +1,16 @@
 namespace ProjectForge.VisualLogic;
 
-/// <summary>Bounded dispatch result for the HUD and a future visual debugger.</summary>
-public sealed record GraphDispatchResult(string? Message, Guid[] Trace);
+/// <summary>Only these bounded game commands can leave the graph runtime.</summary>
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose }
+
+/// <summary>Typed command produced by a successful graph event, not an arbitrary engine procedure.</summary>
+public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0);
+
+/// <summary>Bounded dispatch result for the HUD, validated gameplay actions and a future debugger.</summary>
+public sealed record GraphDispatchResult(string? Message, Guid[] Trace)
+{
+    public GraphGameCommand[] Commands { get; init; } = [];
+}
 
 /// <summary>One world's state. No file, network, process, reflection or external execution capability.</summary>
 public sealed class GraphInstance
@@ -36,6 +45,14 @@ public sealed class GraphInstance
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps)) : new(null, []);
     }
 
+    /// <summary>Dispatches a recorded trigger exit, with the same shared tick budget as entry.</summary>
+    public GraphDispatchResult Exit(Guid triggerId, int? remainingBudget = null)
+    {
+        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        return _graph.TriggerExits.TryGetValue(triggerId, out int index)
+            ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps)) : new(null, []);
+    }
+
     /// <summary>Gets a graph-local Int32 value for inspection, not mutation.</summary>
     public int ReadInt(Guid variableId) => _values[_graph.VariableSlots[variableId]];
 
@@ -45,6 +62,7 @@ public sealed class GraphInstance
         if (index < 0) return new(null, []);
         var values = (int[])_values.Clone();
         var trace = new List<Guid>();
+        var commands = new List<GraphGameCommand>();
         string? message = null;
         while (index >= 0)
         {
@@ -57,6 +75,9 @@ public sealed class GraphInstance
                 switch (instruction.Code)
                 {
                     case Op.Message: message = instruction.Message; break;
+                    case Op.ChangeHealth: commands.Add(new(GraphGameCommandKind.ChangeHealth, instruction.Value)); break;
+                    case Op.Win: commands.Add(new(GraphGameCommandKind.Win)); break;
+                    case Op.Lose: commands.Add(new(GraphGameCommandKind.Lose)); break;
                     case Op.SetInt: values[instruction.Slot] = instruction.Value; break;
                     case Op.AddInt: values[instruction.Slot] = checked(values[instruction.Slot] + instruction.Value); break;
                     case Op.BranchGe:
@@ -71,6 +92,6 @@ public sealed class GraphInstance
             index = instruction.Next;
         }
         _values = values;
-        return new(message, trace.ToArray());
+        return new(message, trace.ToArray()) { Commands = commands.ToArray() };
     }
 }
