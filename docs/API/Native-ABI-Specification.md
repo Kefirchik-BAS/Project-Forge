@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.4.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.5.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -236,3 +236,7 @@ Forge_QueueInputButton, Forge_GetDigitalAction. Контекст принадл�
 перед каждым UpdateWorld/StepWorld без повторного потребления на каждом
 fixed substep. Формат и коды перечислены в Native ABI Function Catalog.
 Адаптер окна и публичный C# SDK пока не подключены; API не опрашивает ОС.
+
+### Экспериментальная физика 2D (ABI 1.5)
+
+Новые экспорты доступны во всех сборках, но backend активируется только при `FORGE_ENABLE_BOX2D=ON`; без него возвращается FORGE_UNSUPPORTED. World владеет решателем, тело принадлежит конкретной сущности этого мира. Гравитация, размеры тел, скорости и импульсы задаются в SI, положение ECS преобразуется через units_per_metre, угол в градусах. Встроенный solver stage исполняется между FixedUpdate и PhysicsSync, включая одиночный шаг. Пока тело прикреплено, прямой SetEntityTransform2D отклоняется для сохранения единственного источника состояния. См. каталог функций; native события, managed/editor-интеграция и serializable physics components ещё не реализованы.

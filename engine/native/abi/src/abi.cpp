@@ -9,6 +9,11 @@
     #include <forge/renderer/renderer.hpp>
 #endif
 #include "runtime_components.hpp"
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+#include <forge/physics2d/world.hpp>
+#include <map>
+#include <numbers>
+#endif
 #include <forge/platform/host/sandboxed_file_system.hpp>
 #include <forge/platform/project_path.hpp>
 
@@ -51,6 +56,12 @@ struct WorldSession {
     std::mutex mutex;
     forge::input::DigitalInput input;
     std::uint32_t world_kind{FORGE_WORLD_KIND_2D};
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    double fixed_delta{};
+    double units_per_metre{1};
+    std::unique_ptr<forge::physics2d::World> physics;
+    std::map<ForgeEntityHandle, forge::physics2d::BodyId> physics_bodies;
+#endif
 };
 
 /// Owns the root-scoped filesystem, EngineHost and runtime worlds for one public ABI session.
@@ -202,7 +213,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        4,
+        5,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -434,6 +445,10 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
                 }
             }
             world_session->entities.clear();
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+            world_session->physics_bodies.clear();
+            world_session->physics.reset();
+#endif
             world_session->runner.reset();
             world_session->world.reset();
         }
@@ -533,6 +548,9 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateWorld(
     try {
         auto world_session = std::make_shared<WorldSession>();
         world_session->world_kind = config->world_kind;
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+        world_session->fixed_delta = config->fixed_delta_seconds;
+#endif
         world_session->world = std::make_unique<forge::ecs::World>();
 
         const forge::core::FixedStepConfig fixed_config{
@@ -616,6 +634,10 @@ extern "C" ForgeResult FORGE_CALL Forge_DestroyWorld(
         if (!stopped) return return_ecs_error(stopped.error());
     }
     world_session->entities.clear();
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    world_session->physics_bodies.clear();
+    world_session->physics.reset();
+#endif
     world_session->runner.reset();
     world_session->world.reset();
     return FORGE_OK;
@@ -953,6 +975,13 @@ extern "C" ForgeResult FORGE_CALL Forge_DestroyEntity(
         return return_ecs_error(committed.error());
     }
 
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    const auto body = world_session->physics_bodies.find(entity);
+    if (body != world_session->physics_bodies.end()) {
+        world_session->physics->destroy(body->second);
+        world_session->physics_bodies.erase(body);
+    }
+#endif
     world_session->entities.erase(found);
     return FORGE_OK;
 }
@@ -1028,6 +1057,12 @@ extern "C" ForgeResult FORGE_CALL Forge_SetEntityTransform2D(
         set_thread_error("Forge_SetEntityTransform2D: Entity handle is invalid for this World.");
         return FORGE_INVALID_HANDLE;
     }
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    if (world_session->physics_bodies.contains(entity)) {
+        set_thread_error("Forge_SetEntityTransform2D: detach physics before editing its authoritative pose.");
+        return FORGE_INVALID_STATE;
+    }
+#endif
     const auto result = world_session->world->set_component(found->second, value);
     if (!result) return return_ecs_error(result.error());
     return FORGE_OK;
@@ -1070,6 +1105,255 @@ extern "C" ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
         component.value()->scale_y
     };
     return FORGE_OK;
+}
+
+namespace {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+/// Report a stable ABI error with a diagnostic for rejected physics commands.
+ForgeResult physics_error(ForgeResult result, const char* message) noexcept {
+    set_thread_error(message);
+    return result;
+}
+
+/// Lock the owning World and contain native exceptions at the C ABI boundary.
+template<class Operation>
+ForgeResult with_physics_world(ForgeEngineHandle engine, ForgeWorldHandle world, Operation operation) noexcept {
+    try {
+        const auto session = find_session(engine);
+        if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+            set_thread_error("Physics2D: invalid Engine.");
+            return FORGE_INVALID_HANDLE;
+        }
+        const auto target = find_world(session, world);
+        if (!target) {
+            set_thread_error("Physics2D: invalid World.");
+            return FORGE_INVALID_HANDLE;
+        }
+        std::lock_guard lock(target->mutex);
+        if (!target->world || !target->runner) {
+            set_thread_error("Physics2D: World disposed.");
+            return FORGE_INVALID_HANDLE;
+        }
+        return operation(*target);
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Physics2D: allocation failed.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Physics2D: unexpected backend exception.");
+        return FORGE_INTERNAL_ERROR;
+    }
+}
+
+/// Validate the per-entity attachment, including world/handle ownership.
+template<class Operation>
+ForgeResult with_physics_body(ForgeEngineHandle engine, ForgeWorldHandle world,
+                             ForgeEntityHandle entity, Operation operation) noexcept {
+    return with_physics_world(engine, world, [&](WorldSession& target) {
+        if (!target.entities.contains(entity) || !target.world->is_alive(target.entities.at(entity))) {
+            set_thread_error("Physics2D: invalid Entity.");
+            return FORGE_INVALID_HANDLE;
+        }
+        if (!target.physics) {
+            set_thread_error("Physics2D: World physics is not enabled.");
+            return FORGE_INVALID_STATE;
+        }
+        const auto body = target.physics_bodies.find(entity);
+        if (body == target.physics_bodies.end()) {
+            set_thread_error("Physics2D: Entity has no body.");
+            return FORGE_NOT_FOUND;
+        }
+        return operation(target, body->second);
+    });
+}
+
+/// Publish authoritative physics results at the ECS safe point before PhysicsSync.
+forge::core::Result<void> step_physics(WorldSession& target, forge::ecs::World& world) {
+    using forge::core::Result;
+    using forge::core::ErrorCode;
+    using forge::abi::runtime::Transform2DComponent;
+    try {
+        target.physics->step();
+        // Validate every result before publishing any pose.
+        std::vector<std::pair<forge::ecs::Entity, Transform2DComponent>> poses;
+        poses.reserve(target.physics_bodies.size());
+        for (auto [handle, id] : target.physics_bodies) {
+            const auto entity = target.entities.find(handle);
+            if (entity == target.entities.end())
+                return Result<void>::failure({ErrorCode::NotFound, "physics2d.sync", "Missing ECS entity."});
+            const auto old = world.get_component<Transform2DComponent>(entity->second);
+            if (!old) return Result<void>::failure(old.error());
+            const auto state = target.physics->state(id);
+            if (!state)
+                return Result<void>::failure({ErrorCode::NotFound, "physics2d.sync", "Missing body."});
+            auto value = *old.value();
+            value.position_x = state->position.x * target.units_per_metre;
+            value.position_y = state->position.y * target.units_per_metre;
+            value.rotation_degrees = state->angle * (180.0 / std::numbers::pi);
+            if (!forge::abi::runtime::is_valid_transform2d(value))
+                return Result<void>::failure({ErrorCode::InvalidState, "physics2d.sync", "Body left supported ECS coordinate bounds."});
+            poses.emplace_back(entity->second, value);
+        }
+        for (const auto& [entity, value] : poses) {
+            auto result = world.set_component(entity, value);
+            if (!result) return result;
+        }
+        return Result<void>::success();
+    } catch (const std::bad_alloc&) {
+        return Result<void>::failure({ErrorCode::OutOfMemory, "physics2d.sync", "Physics result allocation failed."});
+    } catch (...) {
+        return Result<void>::failure({ErrorCode::InternalError, "physics2d.sync", "Unexpected backend error."});
+    }
+}
+#else
+/// Preserve identical ABI exports in dependency-free builds.
+template<class... Args>
+ForgeResult unsupported_physics(Args&&...) noexcept {
+    set_thread_error("Physics2D: optional Box2D backend is not built.");
+    return FORGE_UNSUPPORTED;
+}
+#endif
+} // namespace
+
+/// Enables the independent solver using the existing World clock.
+extern "C" ForgeResult FORGE_CALL Forge_EnablePhysics2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DConfig* config) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    if (!config) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: config is null.");
+    if (config->struct_size < sizeof(*config)) return physics_error(FORGE_BUFFER_TOO_SMALL, "Physics2D: config is undersized.");
+    if (!std::isfinite(config->units_per_metre) || config->units_per_metre < 0.1f
+        || config->units_per_metre > 10000 || !std::isfinite(config->gravity_x)
+        || !std::isfinite(config->gravity_y) || std::abs(config->gravity_x) > 10000
+        || std::abs(config->gravity_y) > 10000) {
+        set_thread_error("Physics2D: invalid gravity or units.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    return with_physics_world(engine, world, [&](WorldSession& target) {
+        if (target.physics || target.world_kind != FORGE_WORLD_KIND_2D ||
+            std::abs(target.fixed_delta - 1.0 / 60.0) > 1e-9) {
+            set_thread_error("Physics2D: only a 60 Hz 2D world without a solver can be enabled.");
+            return FORGE_INVALID_STATE;
+        }
+        auto physics = std::make_unique<forge::physics2d::World>(
+            forge::physics2d::Vec2{config->gravity_x, config->gravity_y});
+        auto result = target.runner->set_physics_step(
+            [session = &target](forge::ecs::World& ecs, double) { return step_physics(*session, ecs); });
+        if (!result) return return_ecs_error(result.error());
+        target.units_per_metre = config->units_per_metre;
+        target.physics = std::move(physics);
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, config);
+#endif
+}
+
+/// Attaches a compound body to the current ECS transform. Shape units are explicit.
+extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics2DBodyDesc* description, const ForgePhysics2DBox* boxes, uint32_t count) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    using namespace forge::physics2d;
+    if (!description || !boxes || count == 0 || count > 4096) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid shape array.");
+    if (description->struct_size < sizeof(*description)) return physics_error(FORGE_BUFFER_TOO_SMALL, "Physics2D: body description is undersized.");
+    if (description->motion < FORGE_PHYSICS_STATIC || description->motion > FORGE_PHYSICS_DYNAMIC
+        || (description->flags & ~FORGE_PHYSICS_FIXED_ROTATION) != 0) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid body motion or flags.");
+    return with_physics_world(engine, world, [&](WorldSession& target) {
+        const auto found = target.entities.find(entity);
+        if (found == target.entities.end()) return physics_error(FORGE_INVALID_HANDLE, "Physics2D: invalid Entity.");
+        if (!target.physics) return physics_error(FORGE_INVALID_STATE, "Physics2D: solver not enabled.");
+        if (target.physics_bodies.contains(entity)) return physics_error(FORGE_CONFLICT, "Physics2D: body already attached.");
+        const auto pose = target.world->get_component<forge::abi::runtime::Transform2DComponent>(found->second);
+        if (!pose) return return_ecs_error(pose.error());
+        const auto& t = *pose.value();
+        BodyDescription body;
+        body.motion = static_cast<Motion>(description->motion - 1);
+        body.position = {static_cast<float>(t.position_x / target.units_per_metre),
+            static_cast<float>(t.position_y / target.units_per_metre)};
+        body.angle = static_cast<float>(std::remainder(t.rotation_degrees, 360.0) * std::numbers::pi / 180.0);
+        body.velocity = {description->velocity_x, description->velocity_y};
+        body.angular_velocity = description->angular_velocity;
+        body.gravity_scale = description->gravity_scale;
+        body.linear_damping = description->linear_damping;
+        body.angular_damping = description->angular_damping;
+        body.fixed_rotation = (description->flags & FORGE_PHYSICS_FIXED_ROTATION) != 0;
+        body.boxes.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            const auto& b = boxes[i];
+            if (b.layer >= 8 || b.mask > 255 || (b.flags & ~FORGE_PHYSICS_SENSOR) != 0)
+                return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid shape layer, mask or flags.");
+            body.boxes.push_back({{b.center_x,b.center_y},{b.half_width,b.half_height},b.angle_radians,
+                b.density,b.friction,b.restitution,static_cast<uint8_t>(b.layer),static_cast<uint8_t>(b.mask),
+                (b.flags & FORGE_PHYSICS_SENSOR) != 0});
+        }
+        const auto id = target.physics->create(body);
+        if (!id) {
+            set_thread_error("Physics2D: invalid body geometry or parameters.");
+            return FORGE_INVALID_ARGUMENT;
+        }
+        try { target.physics_bodies.emplace(entity, id); }
+        catch (...) { target.physics->destroy(id); throw; }
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, entity, description, boxes, count);
+#endif
+}
+
+/// Detaches the solver body without deleting the ECS entity.
+extern "C" ForgeResult FORGE_CALL Forge_RemovePhysicsBody2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
+        if (!target.physics->destroy(id)) return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: body missing from solver.");
+        target.physics_bodies.erase(entity);
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, entity);
+#endif
+}
+
+/// Commands are serialized with the solver step and affect only the requested body.
+extern "C" ForgeResult FORGE_CALL Forge_ApplyPhysicsImpulse2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
+        if (!target.physics->impulse(id, {x,y})) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid impulse or body motion.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, entity, x, y);
+#endif
+}
+
+/// Sets the linear velocity of an attached movable body.
+extern "C" ForgeResult FORGE_CALL Forge_SetPhysicsVelocity2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
+        if (!target.physics->velocity(id, {x,y})) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid velocity or body motion.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, entity, x, y);
+#endif
+}
+
+/// Copies the current physics data while preserving trailing caller extension bytes.
+extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsBodyState2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, ForgePhysics2DBodyState* out_state) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    if (!out_state) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: output state is null.");
+    if (out_state->struct_size < sizeof(*out_state)) return physics_error(FORGE_BUFFER_TOO_SMALL, "Physics2D: output state is undersized.");
+    return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
+        const auto value = target.physics->state(id);
+        if (!value) return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: body state unavailable.");
+        *out_state = {sizeof(*out_state), value->velocity.x, value->velocity.y, value->angular_velocity, value->mass};
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, entity, out_state);
+#endif
 }
 
 /// Adds or replaces an entity's project-relative Sprite2D asset reference.

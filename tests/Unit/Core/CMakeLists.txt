@@ -38,6 +38,9 @@ add_executable(forge_abi_version_tests
 
 target_link_libraries(forge_abi_version_tests PRIVATE forge_abi)
 target_compile_features(forge_abi_version_tests PRIVATE cxx_std_20)
+if(FORGE_ENABLE_BOX2D)
+    target_compile_definitions(forge_abi_version_tests PRIVATE FORGE_EXPECT_BOX2D)
+endif()
 
 add_test(NAME core.abi.version_query COMMAND forge_abi_version_tests)
 

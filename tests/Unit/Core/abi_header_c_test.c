@@ -18,6 +18,11 @@ int main(void)
     _Static_assert(offsetof(ForgeHostConfig, diagnostics_path_utf8) == 24, "Diagnostics path offset changed");
     _Static_assert(sizeof(ForgeTextureHandle) == 8 && _Alignof(ForgeTextureHandle) == 8,
                    "ForgeTextureHandle layout changed");
+    _Static_assert(sizeof(ForgePhysics2DConfig) == 16 && sizeof(ForgePhysics2DBodyDesc) == 36,
+                   "Physics config/body layout changed");
+    _Static_assert(sizeof(ForgePhysics2DBox) == 44 && offsetof(ForgePhysics2DBox, flags) == 40,
+                   "Physics box layout changed");
+    _Static_assert(sizeof(ForgePhysics2DBodyState) == 20, "Physics state layout changed");
     _Static_assert(sizeof(ForgeDigitalBinding) == 8 && offsetof(ForgeDigitalBinding, control) == 6, "Input binding layout changed");
     _Static_assert(sizeof(ForgeSpriteDraw) == 40, "Sprite layout changed");
     _Static_assert(sizeof(ForgeTexture2DDesc) == 20 && _Alignof(ForgeTexture2DDesc) == 4,
@@ -50,7 +55,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 4 ||
+    if (version.abi_major != 1 || version.abi_minor != 5 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

@@ -236,6 +236,80 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     char* buffer, uint32_t capacity, uint32_t* required_bytes);
 
+/// @brief ABI 1.5 optional native physics. Shape geometry, velocities and impulses use SI units.
+/// Initial pose is taken from the ECS Transform2D (world units/degrees).
+#define FORGE_PHYSICS_STATIC    ((uint32_t)1)
+#define FORGE_PHYSICS_KINEMATIC ((uint32_t)2)
+#define FORGE_PHYSICS_DYNAMIC   ((uint32_t)3)
+#define FORGE_PHYSICS_FIXED_ROTATION ((uint32_t)1)
+#define FORGE_PHYSICS_SENSOR         ((uint32_t)1)
+
+typedef struct ForgePhysics2DConfig
+{
+    uint32_t struct_size;
+    float gravity_x;
+    float gravity_y;
+    float units_per_metre;
+} ForgePhysics2DConfig;
+
+typedef struct ForgePhysics2DBodyDesc
+{
+    uint32_t struct_size;
+    uint32_t motion;
+    uint32_t flags;
+    float velocity_x;
+    float velocity_y;
+    float angular_velocity;
+    float gravity_scale;
+    float linear_damping;
+    float angular_damping;
+} ForgePhysics2DBodyDesc;
+
+/// @brief Fixed-stride shape array elements. Centers/extents are pre-scaled local metres.
+typedef struct ForgePhysics2DBox
+{
+    float center_x;
+    float center_y;
+    float half_width;
+    float half_height;
+    float angle_radians;
+    float density;
+    float friction;
+    float restitution;
+    uint32_t layer;
+    uint32_t mask;
+    uint32_t flags;
+} ForgePhysics2DBox;
+
+typedef struct ForgePhysics2DBodyState
+{
+    uint32_t struct_size;
+    float velocity_x;
+    float velocity_y;
+    float angular_velocity;
+    float mass;
+} ForgePhysics2DBodyState;
+
+/// @brief Enable once per 2D world, with fixed delta exactly 1/60 s. OFF builds return UNSUPPORTED.
+FORGE_API ForgeResult FORGE_CALL Forge_EnablePhysics2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DConfig* config);
+/// @brief Add a body to an entity with 1..4096 boxes; duplicate attachment is rejected.
+FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics2DBodyDesc* description, const ForgePhysics2DBox* boxes, uint32_t count);
+/// @brief Remove a body while preserving its last ECS pose.
+FORGE_API ForgeResult FORGE_CALL Forge_RemovePhysicsBody2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity);
+/// @brief Apply a center-of-mass impulse to a dynamic body.
+FORGE_API ForgeResult FORGE_CALL Forge_ApplyPhysicsImpulse2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y);
+/// @brief Set linear velocity of a dynamic or kinematic body in metres per second.
+FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsVelocity2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y);
+/// @brief Read physics state; position and rotation are in the ECS Transform2D.
+FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBodyState2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, ForgePhysics2DBodyState* out_state);
+
 /// @brief ABI 1.4 normalized keyboard (USB HID) and mouse button identifiers.
 #define FORGE_INPUT_KEYBOARD ((uint16_t)1)
 #define FORGE_INPUT_MOUSE    ((uint16_t)2)

@@ -1,6 +1,8 @@
 #include <forge/abi/forge_abi.h>
 
 #include <array>
+#include <cmath>
+#include <limits>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -58,6 +60,77 @@ bool verify_input(ForgeEngineHandle engine)
     return true;
 }
 
+/// @brief Exercises optional physics exports and ECS pose synchronization.
+bool verify_physics(ForgeEngineHandle engine)
+{
+    ForgeWorldConfig config{sizeof(ForgeWorldConfig), FORGE_WORLD_KIND_2D, 1.0 / 60.0, 4, 1.0, 0};
+    ForgeWorldHandle world{};
+    if (Forge_CreateWorld(engine, &config, &world) != FORGE_OK) return false;
+    ForgePhysics2DConfig settings{sizeof(ForgePhysics2DConfig), 0, -9.81f, 10};
+#ifndef FORGE_EXPECT_BOX2D
+    // Default builds retain ABI exports, without silently pretending physics is active.
+    return Forge_EnablePhysics2D(engine, world, &settings) == FORGE_UNSUPPORTED &&
+        Forge_DestroyWorld(engine, world) == FORGE_OK;
+#else
+    ForgeWorldHandle other{};
+    if (Forge_CreateWorld(engine, &config, &other) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine, world, &settings) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine, other, &settings) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine, world, &settings) != FORGE_INVALID_STATE) return false;
+    ForgeEntityHandle floor{}, box{};
+    if (Forge_CreateEntity(engine, world, nullptr, &floor) != FORGE_OK ||
+        Forge_CreateEntity(engine, world, nullptr, &box) != FORGE_OK) return false;
+    ForgeTransform2D floor_pose{sizeof(ForgeTransform2D), 0, -5, 0, 1, 1};
+    ForgeTransform2D box_pose{sizeof(ForgeTransform2D), 0, 50, 0, 2, 2};
+    ForgePhysics2DBodyDesc ground{sizeof(ForgePhysics2DBodyDesc), FORGE_PHYSICS_STATIC, 0, 0, 0, 0, 1, 0, 0};
+    ForgePhysics2DBodyDesc moving{sizeof(ForgePhysics2DBodyDesc), FORGE_PHYSICS_DYNAMIC,
+        FORGE_PHYSICS_FIXED_ROTATION, 0, 0, 0, 1, 0, 0};
+    ForgePhysics2DBox slab{0,0,20,0.5f,0,1,0.3f,0,0,255,0};
+    ForgePhysics2DBox shape{0,0,0.5f,0.5f,0,2,0.3f,0,0,255,0};
+    if (Forge_SetEntityTransform2D(engine, world, floor, &floor_pose) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine, world, box, &box_pose) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, world, floor, &ground, &slab, 1) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, other, box, &moving, &shape, 1) != FORGE_INVALID_HANDLE ||
+        Forge_AttachPhysicsBody2D(engine, world, box, &moving, &shape, 1) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, world, box, &moving, &shape, 1) != FORGE_CONFLICT ||
+        Forge_SetEntityTransform2D(engine, world, box, &box_pose) != FORGE_INVALID_STATE)
+        return false;
+    ForgePhysics2DBodyState state{sizeof(ForgePhysics2DBodyState),0,0,0,0};
+    if (Forge_GetPhysicsBodyState2D(engine, world, box, &state) != FORGE_OK ||
+        std::abs(state.mass - 2) > 0.05f) return false;
+    ForgeUpdateResult frame{sizeof(ForgeUpdateResult),0,0,{},0};
+    for (int i = 0; i < 180; ++i) {
+        if (Forge_UpdateWorld(engine, world, 1.0/60.0, &frame) != FORGE_OK ||
+            frame.steps_executed != 1) return false;
+    }
+    if (Forge_GetEntityTransform2D(engine, world, box, &box_pose) != FORGE_OK ||
+        std::abs(box_pose.position_y - 5) > 0.8 || box_pose.scale_x != 2 || box_pose.scale_y != 2)
+        return false;
+    const auto rest = box_pose.position_y;
+    if (Forge_SetWorldPaused(engine, world, 1) != FORGE_OK ||
+        Forge_ApplyPhysicsImpulse2D(engine, world, box, 0, 10) != FORGE_OK ||
+        Forge_GetEntityTransform2D(engine, world, box, &box_pose) != FORGE_OK ||
+        box_pose.position_y != rest ||
+        Forge_StepWorld(engine, world) != FORGE_OK ||
+        Forge_GetEntityTransform2D(engine, world, box, &box_pose) != FORGE_OK ||
+        box_pose.position_y <= rest ||
+        Forge_SetPhysicsVelocity2D(engine, world, box, 2, 0) != FORGE_OK ||
+        Forge_SetPhysicsVelocity2D(engine, world, box, std::numeric_limits<float>::infinity(), 0) != FORGE_INVALID_ARGUMENT ||
+        Forge_SetPhysicsVelocity2D(engine, world, floor, 2, 0) != FORGE_INVALID_ARGUMENT ||
+        Forge_RemovePhysicsBody2D(engine, world, box) != FORGE_OK ||
+        Forge_GetPhysicsBodyState2D(engine, world, box, &state) != FORGE_NOT_FOUND ||
+        Forge_SetEntityTransform2D(engine, world, box, &box_pose) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, world, box, &moving, &shape, 1) != FORGE_OK ||
+        Forge_SetWorldPaused(engine, world, 0) != FORGE_OK ||
+        Forge_DestroyEntity(engine, world, box) != FORGE_OK ||
+        Forge_GetPhysicsBodyState2D(engine, world, box, &state) != FORGE_INVALID_HANDLE ||
+        Forge_StepWorld(engine, world) != FORGE_OK ||
+        Forge_DestroyWorld(engine, world) != FORGE_OK ||
+        Forge_DestroyWorld(engine, other) != FORGE_OK) return false;
+    return true;
+#endif
+}
+
 /// @brief Verifies version discovery, diagnostics and forward-compatible output semantics.
 /// @return Zero when the process-independent ABI queries follow their contracts.
 int main()
@@ -72,7 +145,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 4 ||
+        version.abi_major != 1 || version.abi_minor != 5 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -227,6 +300,13 @@ int main()
         (void)Forge_Shutdown(engine);
         std::filesystem::remove_all(project_root, filesystem_error);
         return 20;
+    }
+
+    if (!verify_physics(engine)) {
+        std::cerr << "Physics ABI test failed.\n";
+        (void)Forge_Shutdown(engine);
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 21;
     }
 
     ForgeEngineHandle second_engine = 99;

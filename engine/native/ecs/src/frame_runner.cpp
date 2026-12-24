@@ -66,6 +66,14 @@ forge::core::Result<void> WorldFrameRunner::execute_phase(
     return forge::core::Result<void>::failure(result.error());
 }
 
+/// Installs the optional solver stage without permitting recursive mutation.
+forge::core::Result<void> WorldFrameRunner::set_physics_step(PhysicsStep step) {
+    if (executing_) return forge::core::Result<void>::failure(
+        frame_error(forge::core::ErrorCode::InvalidState, "Cannot change the physics stage during execution."));
+    physics_step_ = std::move(step);
+    return forge::core::Result<void>::success();
+}
+
 /// Runs one variable frame and zero or more bounded FixedUpdate/PhysicsSync pairs.
 forge::core::Result<FrameExecutionReport> WorldFrameRunner::run_frame(
     World& world, const double frame_delta_seconds) {
@@ -121,6 +129,10 @@ forge::core::Result<FrameExecutionReport> WorldFrameRunner::run_frame(
                               fixed_step_.fixed_delta_seconds(), step_index, report);
         if (!phase) return forge::core::Result<FrameExecutionReport>::failure(phase.error());
 
+        if (physics_step_) {
+            phase = physics_step_(world, fixed_step_.fixed_delta_seconds());
+            if (!phase) return forge::core::Result<FrameExecutionReport>::failure(phase.error());
+        }
         phase = execute_phase(world, SystemPhase::PhysicsSync,
                               fixed_step_.fixed_delta_seconds(), step_index, report);
         if (!phase) return forge::core::Result<FrameExecutionReport>::failure(phase.error());
@@ -224,6 +236,7 @@ forge::core::Result<FrameExecutionReport> WorldFrameRunner::step_once(World& wor
     auto phase = execute_phase(world, SystemPhase::FixedUpdate,
                                fixed_step_.fixed_delta_seconds(),
                                report.total_fixed_steps, report);
+    if (phase && physics_step_) phase = physics_step_(world, fixed_step_.fixed_delta_seconds());
     if (phase) {
         phase = execute_phase(world, SystemPhase::PhysicsSync,
                               fixed_step_.fixed_delta_seconds(),
