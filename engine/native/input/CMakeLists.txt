@@ -1,0 +1,4 @@
+add_library(forge_input STATIC src/digital_input.cpp)
+target_include_directories(forge_input PUBLIC include)
+target_link_libraries(forge_input PUBLIC forge_core forge_platform_contracts)
+target_compile_features(forge_input PUBLIC cxx_std_20)
