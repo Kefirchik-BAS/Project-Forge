@@ -12,7 +12,7 @@
 |---|---|---|
 | Native Core / Platform / EngineHost | Реализованная основа | Core runtime, транзакции и recovery, Windows/Linux sandbox filesystem, durable journal, EngineHost и static ModuleManager |
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
-| Native ABI | Рабочий поднабор 1.3 | Shared DLL/.so; Forge_DrawSprites added to the implemented subset, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
+| Native ABI | Рабочий поднабор 1.4 на проверке | Shared DLL/.so; Digital input ABI added alongside Forge_DrawSprites, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
 | Поиск в иерархии | Реализовано, CI PR №19 пройден | Фильтрация по имени, счётчик совпадений, сброс скрытого выделения; данные сцены не меняются. |
 | Несколько сцен | Реализовано, CI PR №21 пройден | Создание, открытие, независимое сохранение и F5 активной сцены; Main остаётся начальной. |
 | Правка сцены | Реализовано | 100 шагов отмены и повтора, дублирование выделенного объекта, восстановление выделения. История не сохраняется между сеансами. |
@@ -27,7 +27,7 @@
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
 | Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
 | Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.2 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; native device/swap-chain/frame/resize/teardown and texture lifecycle/recreation smoke passes on Windows D3D11 and Linux OpenGL 4.3; opaque RGBA8 GPU texture create/destroy API, bounded upload and process-unique handle IDs are implemented; C++ SpriteBatch, embedded shaders and Linux X11 pixel checks passed. Diagnostic editor now submits ECS sprites through ABI 1.3 |
-| Input | Нативная основа на проверке | Цифровые действия, границы очереди, snapshot и фокус игрового контекста; интеграция с окнами/ABI ещё не выполнена. |
+| Input | Нативная основа проверена; ABI на проверке | PR №22: все четыре CI прошли. INPUT-02: отдельный контекст World, нормализованные события, снимок на UpdateWorld/StepWorld и ABI 1.4. Адаптер окна и C# SDK ещё не подключены. |
 | Physics / Audio / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 

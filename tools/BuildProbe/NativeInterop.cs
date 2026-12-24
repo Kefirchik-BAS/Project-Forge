@@ -41,9 +41,9 @@ internal static class NativeInteropSmoke
                 StructSize = (uint)Marshal.SizeOf<ForgeApiVersion>()
             };
             var versionResult = ForgeNative.GetApiVersion(ref version);
-            if (versionResult != 0 || version.AbiMajor != 1)
+            if (versionResult != 0 || version.AbiMajor != 1 || version.AbiMinor < 4)
             {
-                throw new InvalidOperationException($"Forge_GetApiVersion failed or returned an unsupported ABI major: {versionResult}/{version.AbiMajor}.");
+                throw new InvalidOperationException($"Forge_GetApiVersion failed or returned an unsupported ABI version: {versionResult}/{version.AbiMajor}.{version.AbiMinor}.");
             }
 
             projectRoot = Path.Combine(Path.GetTempPath(), "forge-managed-interop-" + Guid.NewGuid().ToString("N"));
@@ -182,6 +182,11 @@ internal static class NativeInteropSmoke
                 throw new InvalidOperationException($"Entity UUID round-trip mismatch. Expected {expectedEntityId}, got {actualEntityId}.");
             }
 
+            var binding = new ForgeDigitalBinding { ActionId = 7, Device = 1, Control = 4 };
+            CheckResult(ForgeNative.ConfigureDigitalInput(engine, world, ref binding, 1), "Forge_ConfigureDigitalInput");
+            CheckResult(ForgeNative.QueueInputFocus(engine, world, 1), "Forge_QueueInputFocus");
+            CheckResult(ForgeNative.QueueInputButton(engine, world, 1, 4, 1), "Forge_QueueInputButton");
+
             var update = new ForgeUpdateResult
             {
                 StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
@@ -192,8 +197,17 @@ internal static class NativeInteropSmoke
                 throw new InvalidOperationException($"Forge_UpdateWorld returned an invalid fixed-step count: {update.StepsExecuted}.");
             }
 
+            CheckResult(ForgeNative.GetDigitalAction(engine, world, 7, out var inputFlags), "Forge_GetDigitalAction");
+            if (inputFlags != 3)
+                throw new InvalidOperationException("Input action must be held and pressed after the update.");
+            CheckResult(ForgeNative.QueueInputFocus(engine, world, 0), "Forge_QueueInputFocus");
+
             CheckResult(ForgeNative.SetWorldPaused(engine, world, 1), "Forge_SetWorldPaused(true)");
             CheckResult(ForgeNative.StepWorld(engine, world), "Forge_StepWorld");
+            CheckResult(ForgeNative.GetDigitalAction(engine, world, 7, out inputFlags), "Forge_GetDigitalAction");
+            if (inputFlags != 4)
+                throw new InvalidOperationException("Input focus loss must release the held action.");
+
             CheckResult(ForgeNative.SetWorldPaused(engine, world, 0), "Forge_SetWorldPaused(false)");
             CheckResult(ForgeNative.DestroyEntity(engine, world, entity), "Forge_DestroyEntity");
             entity = 0;
@@ -234,7 +248,7 @@ internal static class NativeInteropSmoke
                 throw new InvalidOperationException("The ABI did not preserve the thread-local diagnostic for the stale-handle failure.");
             }
 
-            Console.WriteLine($"Project Forge managed/native ABI smoke test: PASS (ABI {version.AbiMajor}.{version.AbiMinor}, Engine {version.EngineMajor}.{version.EngineMinor}.{version.EnginePatch}, ECS World/entity lifecycle).");
+            Console.WriteLine($"Project Forge managed/native ABI smoke test: PASS (ABI {version.AbiMajor}.{version.AbiMinor}, Engine {version.EngineMajor}.{version.EngineMinor}.{version.EnginePatch}, ECS World/entity and digital input lifecycle).");
             return 0;
         }
         catch (Exception exception)
@@ -396,6 +410,15 @@ internal struct ForgeAbiTransform2D
     internal double ScaleY;
 }
 
+/// <summary>Fixed-width ABI 1.4 binding: action, normalized device, control.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeDigitalBinding
+{
+    internal uint ActionId;
+    internal ushort Device;
+    internal ushort Control;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal struct ForgeWorldConfig
 {
@@ -521,6 +544,26 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi", EntryPoint = "Forge_GetEntitySprite2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint GetEntitySprite2D(ulong engine, ulong world, ulong entity, IntPtr buffer, uint capacity, out uint requiredBytes);
+
+    /// <summary>Configures a single digital binding for the smoke probe.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_ConfigureDigitalInput")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint ConfigureDigitalInput(ulong engine, ulong world, ref ForgeDigitalBinding binding, uint count);
+
+    /// <summary>Queues a game-window focus transition.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_QueueInputFocus")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint QueueInputFocus(ulong engine, ulong world, byte focused);
+
+    /// <summary>Queues a normalized digital button transition.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_QueueInputButton")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint QueueInputButton(ulong engine, ulong world, ushort device, ushort control, byte down);
+
+    /// <summary>Reads the published held/pressed/released action flags.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetDigitalAction")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetDigitalAction(ulong engine, ulong world, uint action, out uint flags);
 
     /// <summary>Pauses or resumes a World.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_SetWorldPaused")]

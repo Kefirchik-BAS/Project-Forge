@@ -236,6 +236,40 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     char* buffer, uint32_t capacity, uint32_t* required_bytes);
 
+/// @brief ABI 1.4 normalized keyboard (USB HID) and mouse button identifiers.
+#define FORGE_INPUT_KEYBOARD ((uint16_t)1)
+#define FORGE_INPUT_MOUSE    ((uint16_t)2)
+#define FORGE_INPUT_HELD     ((uint32_t)1)
+#define FORGE_INPUT_PRESSED  ((uint32_t)2)
+#define FORGE_INPUT_RELEASED ((uint32_t)4)
+
+/// @brief Fixed-stride binding; action_id is nonzero, device is FORGE_INPUT_* (keyboard/mouse).
+typedef struct ForgeDigitalBinding
+{
+    uint32_t action_id;
+    uint16_t device;
+    uint16_t control;
+} ForgeDigitalBinding;
+
+/// @brief Replaces a World's digital bindings while unfocused and with no pending events.
+/// @details Up to 256 bindings and 64 actions; null is valid only for count zero.
+FORGE_API ForgeResult FORGE_CALL Forge_ConfigureDigitalInput(
+    ForgeEngineHandle engine, ForgeWorldHandle world,
+    const ForgeDigitalBinding* bindings, uint32_t count);
+
+/// @brief Queues an explicit game-window focus transition (0 or 1).
+FORGE_API ForgeResult FORGE_CALL Forge_QueueInputFocus(
+    ForgeEngineHandle engine, ForgeWorldHandle world, uint8_t focused);
+
+/// @brief Queues a normalized button transition (down 0 or 1); no OS input is captured.
+FORGE_API ForgeResult FORGE_CALL Forge_QueueInputButton(
+    ForgeEngineHandle engine, ForgeWorldHandle world,
+    uint16_t device, uint16_t control, uint8_t down);
+
+/// @brief Reads action flags from the last World update/step; unknown IDs return NOT_FOUND.
+FORGE_API ForgeResult FORGE_CALL Forge_GetDigitalAction(
+    ForgeEngineHandle engine, ForgeWorldHandle world, uint32_t action_id, uint32_t* out_flags);
+
 /// @brief Pauses or resumes a World without discarding its simulation state.
 FORGE_API ForgeResult FORGE_CALL Forge_SetWorldPaused(
     ForgeEngineHandle engine,
