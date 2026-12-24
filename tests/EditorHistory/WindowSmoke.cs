@@ -163,6 +163,34 @@ public partial class MainWindow
             MoveHistory(true);
             if (ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities[^1]) != asset)
                 throw new Exception("Redo sprite assignment");
+            var prefabSource = _currentScene.Entities[^1];
+            var beforeTemplate = _currentScene;
+            PrefabNameInput.Text = "Декорация";
+            if (!await SavePrefabAsync() || !InsertPrefabButton.IsEnabled || _currentScene != beforeTemplate)
+                throw new Exception("Save standalone prefab");
+            const string prefabFile = "Декорация.forgePrefab";
+            var prefabPath = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Prefabs", prefabFile);
+            var prefabText = await File.ReadAllTextAsync(prefabPath);
+            try
+            {
+                await _projectService.CreatePrefabAsync(project, "Декорация", prefabSource);
+                throw new Exception("Duplicate prefab accepted");
+            }
+            catch (IOException) { }
+            if (await File.ReadAllTextAsync(prefabPath) != prefabText)
+                throw new Exception("Existing prefab overwritten");
+            try
+            {
+                await _projectService.InstantiatePrefabAsync(project, "../" + prefabFile);
+                throw new Exception("Prefab path traversal accepted");
+            }
+            catch (ArgumentException) { }
+            var stampA = await _projectService.InstantiatePrefabAsync(project, prefabFile);
+            var stampB = await _projectService.InstantiatePrefabAsync(project, prefabFile);
+            if (stampA.Id == stampB.Id || stampA.Id == prefabSource.Id ||
+                ForgeSceneTransform2D.Read(stampA) != ForgeSceneTransform2D.Read(prefabSource) ||
+                ForgeSceneSprite2D.ReadAssetPath(stampA) != asset || stampA.Enabled != prefabSource.Enabled)
+                throw new Exception("Prefab copy data and identity");
             OnRunClick(this, new RoutedEventArgs());
             var preview = _runtimePreview ?? throw new Exception("Runtime preview failed to open");
             await Task.Delay(450);
@@ -228,6 +256,17 @@ public partial class MainWindow
             if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Вторая сцена")) ||
                 _currentScene.SceneId == mainId || _currentScene.Entities.Length != 0 || UndoMenu.IsEnabled)
                 throw new Exception("Create separate scene");
+            RefreshPrefabs(prefabFile);
+            if (!await InsertPrefabAsync() || _currentScene.Entities.Single().Id == prefabSource.Id ||
+                ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities.Single()) != asset)
+                throw new Exception("Insert template into separate scene");
+            MoveHistory(false);
+            if (_currentScene.Entities.Length != 0 || !File.Exists(prefabPath))
+                throw new Exception("Undo prefab insertion");
+            MoveHistory(true);
+            if (_currentScene.Entities.Length != 1)
+                throw new Exception("Redo prefab insertion");
+            MoveHistory(false);
             OnAddObjectClick(this, new RoutedEventArgs());
             var secondId = _currentScene.SceneId;
             var secondEntityId = _selectedEntityId;

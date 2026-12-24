@@ -4,6 +4,8 @@
 
 ## [Unreleased] — 2026-12-24
 
+- SCENE-07: первая реализация шаблонов объектов в редакторе. Отдельный 2D-объект сохраняется в проектном каталоге Prefabs и может вставляться в любую сцену как независимая копия с новым UUID и сохранением transform/sprite/enabled. Вставка поддерживает undo/redo, набор исходных шаблонов не меняется. Связанные экземпляры, вложенные сущности и overrides не реализованы.
+
 - В боковой панели увеличено место для имени сцены, полное имя доступно при наведении. Счётчик объектов перенесён к заголовку иерархии.
 
 - Added ABI 1.2 opaque ForgeTextureHandle resources and calls to upload tightly packed RGBA8 pixel buffers and release textures. Uploads are bounded to 256 MiB, validated for dimensions/byte count, restricted to the renderer owner thread and outside active frames; renderer teardown releases outstanding textures. Native renderer smoke now uploads and destroys a 2×2 RGBA8 texture, checks invalid bounds/byte counts, rejects uploads during active frames, rejects stale handles, and verifies that texture identifiers are not reused after device recreation. Sprite shaders, batching and pixel output are still pending.

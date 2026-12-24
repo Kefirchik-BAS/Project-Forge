@@ -83,6 +83,20 @@ Unloaded → ResolvingReferences → Instantiating → Active → Quiescing → 
 - Applying overrides is transactional and preserves the source prefab asset.
 - Unpacking a prefab is an explicit command with undo/recovery support.
 
+### SCENE-07 — first editor template slice
+
+The desktop editor supports a deliberately limited version-one .forgePrefab:
+a standalone object with supported Transform2D and Sprite2D components,
+stored under the real project-local Prefabs directory. Saving writes an immutable
+snapshot without replacing an existing file or editing the scene. Inserting a
+template creates an independent scene-local UUID and is a single undoable scene
+edit. The source template and its sprite asset are not deleted by undo.
+The editor rejects nonempty overrides/dependencies, parent/child objects,
+unsupported components and redirected files; missing sprite files block insertion.
+Old projects acquire the directory on first template creation. This is a copy
+workflow, not a linked prefab runtime instance. AssetId-based resolution, nested
+prefabs, linked instance identity, overrides and unpacking remain pending.
+
 ## 8. Error and recovery model
 
 Stable error categories include InvalidScene, SchemaMismatch, MissingAsset, MissingEntityReference, PrefabCycle, InvalidOverride, PermissionDenied, IoFailure, Cancelled and TransactionFailure.
