@@ -15,6 +15,8 @@ internal sealed partial class EngineRuntimeService
     private int _goalCount;
     private readonly HashSet<Guid> _consumedHealing = new();
     private bool _hasHealthZones;
+    private PreviewCheckpoint? _checkpoint;
+    internal PreviewCheckpoint? RetryCheckpoint => GameLost ? _checkpoint : null;
     internal int PlayerHealth { get; private set; } = 100;
 
     /// <summary>Consumed pickups are hidden from runtime snapshots, never from authored scenes.</summary>
@@ -31,7 +33,7 @@ internal sealed partial class EngineRuntimeService
         if (GameWon) return EditorLocalization.Get("GameWon");
         string count = _goalCount == 0 ? "" : EditorLocalization.Format("GameCount", _collected.Count, _goalCount);
         string health = _hasHealthZones ? EditorLocalization.Format("GameHealth", PlayerHealth) : "";
-        return string.Join(" · ", new[] { health, count, _lockedFinish ? EditorLocalization.Get("GameLocked") : "" }
+        return string.Join(" · ", new[] { health, count, _checkpoint is null ? "" : EditorLocalization.Get("GameCheckpoint"), _lockedFinish ? EditorLocalization.Get("GameLocked") : "" }
             .Where(x => x.Length != 0));
     }
 
@@ -41,6 +43,7 @@ internal sealed partial class EngineRuntimeService
         _insideTriggers.Clear();
         _collected.Clear();
         _consumedHealing.Clear();
+        _checkpoint = null;
         PlayerHealth = 100;
         GameWon = GameLost = _lockedFinish = false;
         _triggerEvents.Clear();
@@ -48,14 +51,14 @@ internal sealed partial class EngineRuntimeService
         _triggerZones = _movingBox.Length == 0 ? [] : _boxes
             .Where(pair => pair.Key != player && (shape.IsTrigger || pair.Value.Shape.IsTrigger) &&
                 shape.CanCollide(pair.Value.Shape))
-            .OrderBy(pair => pair.Value.Shape.TriggerAction == 3 ? 6 : pair.Value.Shape.TriggerAction).ThenBy(pair => pair.Key)
+            .OrderBy(pair => pair.Value.Shape.TriggerAction == 3 ? 7 : pair.Value.Shape.TriggerAction).ThenBy(pair => pair.Key)
             .Select(pair => (pair.Key, new CollisionIndex(pair.Value.Parts))).ToArray();
         _goalCount = _triggerZones.Count(zone => _boxes[zone.Id].Shape.TriggerAction == 1);
         _hasHealthZones = _triggerZones.Any(zone => _boxes[zone.Id].Shape.TriggerAction is 4 or 5);
     }
 
     /// <summary>Keeps the latest 256 transitions per drain, without unbounded event allocation.</summary>
-    private void QueueTrigger(Guid other, bool entered)
+    private void QueueTrigger(Guid other, bool entered, Vector position)
     {
         // Apply actions before log truncation. A collected item disappears only in this session.
         if (entered && !GameEnded)
@@ -75,6 +78,9 @@ internal sealed partial class EngineRuntimeService
                 case 5:
                     if (PlayerHealth < 100 && _consumedHealing.Add(other))
                         PlayerHealth = Math.Min(100, PlayerHealth + shape.TriggerAmount);
+                    break;
+                case 6:
+                    _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray());
                     break;
                 case 3:
                     GameWon = _collected.Count == _goalCount;
@@ -152,6 +158,6 @@ internal sealed partial class EngineRuntimeService
         if (transitions is null) return;
         // OrderBy is stable. Exits at the endpoint keep the existing enter/exit contract.
         foreach (var transition in transitions.OrderBy(t => t.Time))
-            QueueTrigger(transition.Id, transition.Entered);
+            QueueTrigger(transition.Id, transition.Entered, from + (to - from) * transition.Time);
     }
 }

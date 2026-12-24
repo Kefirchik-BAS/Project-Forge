@@ -36,8 +36,9 @@ public partial class MainWindow : Window
     private void RestartGame(object? sender, RoutedEventArgs args)
     {
         if (_runtimeService?.GameEnded != true) return;
+        var checkpoint = _runtimeService.RetryCheckpoint;
         StopRuntime();
-        OnRunClick(this, args);
+        StartCurrentPreview(checkpoint);
     }
 
     private EngineRuntimeService? _runtimeService;
@@ -294,7 +295,10 @@ public partial class MainWindow : Window
     /// <summary>
     /// Creates an EngineHost session, mirrors scene entity identities into an ECS World and starts the fixed-step loop.
     /// </summary>
-    private void OnRunClick(object? sender, RoutedEventArgs e)
+    private void OnRunClick(object? sender, RoutedEventArgs e) => StartCurrentPreview(null);
+
+    /// <summary>Starts the current scene from its authored origin or a session checkpoint.</summary>
+    private void StartCurrentPreview(PreviewCheckpoint? checkpoint)
     {
         CancelSpritePlacement();
         if (_currentProject is null || _currentScene is null)
@@ -312,7 +316,7 @@ public partial class MainWindow : Window
         {
             var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath)
                 ?? throw new InvalidDataException("The project directory could not be resolved.");
-            StartPreview(projectDirectory, _currentScene.Entities, false);
+            StartPreview(projectDirectory, _currentScene.Entities, false, checkpoint);
             if (_runtimePreview != null) _runtimePreview.RetryRequested += RestartGame;
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }

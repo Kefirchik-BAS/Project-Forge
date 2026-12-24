@@ -18,7 +18,7 @@ internal sealed partial class EngineRuntimeService
     internal string MovementKeys { get; private set; } = SceneMovementKeys.Default;
 
     /// <summary>Maps configured physical letters and arrows to local actions for one active scene object.</summary>
-    internal unsafe void ConfigureMovement(ForgeSceneEntity? selected, double speed, string keys)
+    internal unsafe void ConfigureMovement(ForgeSceneEntity? selected, double speed, string keys, PreviewCheckpoint? checkpoint = null)
     {
         if (selected is null || !selected.Enabled) return;
         if (_physicsEnabled && SceneBox2D.Read(selected) is not { Dynamic: true }) return;
@@ -49,6 +49,7 @@ internal sealed partial class EngineRuntimeService
             _playerShape = box.Shape;
             _previousCenter = offset;
             ConfigureTriggers(selected.Id, box.Shape);
+            RestoreCheckpoint(checkpoint);
             ObserveTriggers(offset, offset);
             ControlledName = selected.Name;
             return;
@@ -58,6 +59,7 @@ internal sealed partial class EngineRuntimeService
             .SelectMany(pair => pair.Value.Parts).ToArray();
         _collisionIndex = _obstacles.Length > 16 ? new CollisionIndex(_obstacles) : null;
         ConfigureTriggers(selected.Id, box.Shape);
+        RestoreCheckpoint(checkpoint);
         ControlledName = selected.Name;
     }
 

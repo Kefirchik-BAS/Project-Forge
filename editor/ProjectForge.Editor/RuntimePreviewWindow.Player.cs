@@ -22,19 +22,12 @@ internal sealed partial class RuntimePreviewWindow
         var player = ScenePlayer.Read(scene);
 
         // Create a fresh world for each run. Never write simulation changes back to the project.
-        EngineRuntimeService StartWorld()
-        {
-            var world = new EngineRuntimeService(directory, scene.Entities);
-            try
-            {
-                var actor = scene.Entities.FirstOrDefault(e => e.Id == player.Id);
-                world.ConfigureMovement(actor, player.Speed, SceneMovementKeys.Read(scene));
-                return world;
-            }
-            catch { world.Dispose(); throw; }
-        }
+        EngineRuntimeService StartWorld(PreviewCheckpoint? checkpoint) =>
+            EngineRuntimeService.StartScene(directory, scene.Entities,
+                scene.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
+                SceneMovementKeys.Read(scene), checkpoint);
 
-        var game = new RuntimePreviewWindow(directory, StartWorld(), SceneCamera.Read(scene))
+        var game = new RuntimePreviewWindow(directory, StartWorld(null), SceneCamera.Read(scene))
         {
             Title = project.Name,
             _gameMode = true
@@ -44,7 +37,7 @@ internal sealed partial class RuntimePreviewWindow
     }
 
     /// <summary>Use the shared runtime without editor tools, grid or debug controls.</summary>
-    private void EnableGameMode(Func<EngineRuntimeService> startWorld)
+    private void EnableGameMode(Func<PreviewCheckpoint?, EngineRuntimeService> startWorld)
     {
         var layout = (Grid)Content!;
         layout.Children[0].IsVisible = false;
@@ -83,8 +76,9 @@ internal sealed partial class RuntimePreviewWindow
         RetryRequested += (_, _) =>
         {
             if (!_runtimeService.GameEnded) return;
+            var checkpoint = _runtimeService.RetryCheckpoint;
             _runtimeService.Dispose();
-            _runtimeService = startWorld();
+            _runtimeService = startWorld(checkpoint);
             _runtimeService.SetPreviewFocus(true);
             clock.Restart();
             Render(_runtimeService.CaptureSnapshot());

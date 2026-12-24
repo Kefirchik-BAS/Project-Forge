@@ -437,6 +437,57 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Restarts an independent world from a checkpoint without consuming authored resources.</summary>
+    private static void VerifyCheckpointPreview(string directory, ForgeSceneEntity player, ForgeSceneEntity zone)
+    {
+        ForgeSceneEntity At(double x, int action) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(zone with { Id = Guid.NewGuid() },
+                new ForgeTransform2D(x, 0, 0, 1, 1)),
+                new SceneBox2D(2, 20, IsTrigger: true, TriggerAction: action));
+        var firstItem = At(25, 1);
+        var checkpoint = At(50, 6);
+        var secondItem = At(90, 1);
+        var hazard = At(150, 2);
+        ForgeSceneEntity[] entities = [player, firstItem, checkpoint, secondItem, hazard];
+        PreviewCheckpoint? saved;
+        using (var game = EngineRuntimeService.StartScene(directory, entities, player, 3600, "WASD"))
+        {
+            game.SetPaused(true);
+            game.SetPreviewFocus(true);
+            game.SetMovementKey(3, true);
+            game.Step();
+            if (game.GameEnded || !game.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")))
+                throw new Exception("Checkpoint activation");
+            game.Step();
+            game.Step();
+            saved = game.RetryCheckpoint;
+            if (!game.GameLost || saved == null || saved.Zone != checkpoint.Id ||
+                !saved.Collected.SequenceEqual(new[] { firstItem.Id }))
+                throw new Exception("Checkpoint progress");
+        }
+        using (var retry = EngineRuntimeService.StartScene(directory, entities, player, 3600, "WASD", saved))
+        {
+            var frame = retry.CaptureSnapshot();
+            if (retry.GameEnded || retry.PlayerHealth != 100 ||
+                frame.Any(e => e.Id == firstItem.Id) || !frame.Any(e => e.Id == secondItem.Id) ||
+                Math.Abs(frame.Single(e => e.Id == player.Id).Transform.PositionX - 47) > 0.1)
+                throw new Exception("Checkpoint restore");
+            retry.SetPaused(true);
+            retry.SetPreviewFocus(true);
+            retry.SetMovementKey(3, true);
+            retry.Step();
+            if (retry.CaptureSnapshot().Any(e => e.Id == secondItem.Id))
+                throw new Exception("Collect after retry");
+        }
+        if (ForgeSceneTransform2D.Read(player).PositionX != 0 ||
+            SceneBox2D.Read(checkpoint)?.TriggerAction != 6)
+            throw new Exception("Checkpoint mutated authored scene");
+        using var fresh = EngineRuntimeService.StartScene(directory, entities, player, 3600, "WASD");
+        if (fresh.CaptureSnapshot().All(e => e.Id != firstItem.Id) ||
+            fresh.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")))
+            throw new Exception("New session kept checkpoint");
+    }
+
     /// <summary>Exercises nonblocking triggers, stationary initial contact, swept crossing and filtered pairs.</summary>
     private static void VerifyTriggerPreview(string directory, ForgeSceneEntity player, ForgeSceneEntity obstacle)
     {
@@ -467,6 +518,7 @@ public partial class MainWindow
             if (!danger.GameLost || danger.GameWon) throw new Exception("Hazard");
         }
         VerifyHealthPreview(directory, player, zone);
+        VerifyCheckpointPreview(directory, player, zone);
         using (var sim = new EngineRuntimeService(directory, [player, zone]))
         {
             sim.ConfigureMovement(player, 10000, "WASD");

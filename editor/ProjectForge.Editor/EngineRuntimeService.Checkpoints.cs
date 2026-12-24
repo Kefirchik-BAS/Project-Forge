@@ -1,0 +1,53 @@
+using Avalonia;
+
+namespace ProjectForge.Editor;
+
+/// <summary>In-memory progress at a checkpoint; never written to project files.</summary>
+internal sealed record PreviewCheckpoint(Guid Player, Guid Zone, Vector Position, Guid[] Collected, Guid[] UsedHealing);
+
+internal sealed partial class EngineRuntimeService
+{
+    /// <summary>Builds a fresh world and optionally restores a valid checkpoint from the same scene.</summary>
+    internal static EngineRuntimeService StartScene(string directory, ForgeSceneEntity[] entities,
+        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null)
+    {
+        if (checkpoint is { } saved && player is { Enabled: true } actor && actor.Id == saved.Player &&
+            entities.Any(e => e.Id == saved.Zone && e.Enabled && SceneBox2D.Read(e) is { TriggerAction: 6 }))
+        {
+            // Use an authored transform copy, so ECS/Box2D starts with a coherent pose and no stale handles.
+            var replacement = ForgeSceneTransform2D.Write(actor, ForgeSceneTransform2D.Read(actor) with
+            {
+                PositionX = Math.Clamp(saved.Position.X, -10000, 10000),
+                PositionY = Math.Clamp(saved.Position.Y, -10000, 10000)
+            });
+            player = replacement;
+            entities = entities.Select(entity => entity.Id == actor.Id ? replacement : entity).ToArray();
+        }
+        else checkpoint = null;
+
+        var world = new EngineRuntimeService(directory, entities);
+        try
+        {
+            world.ConfigureMovement(player, speed, keys, checkpoint);
+            return world;
+        }
+        catch { world.Dispose(); throw; }
+    }
+
+    /// <summary>Restores only existing, mutually allowed gameplay pickups; all physical bodies are freshly constructed.</summary>
+    private void RestoreCheckpoint(PreviewCheckpoint? checkpoint)
+    {
+        if (checkpoint is not { } saved || saved.Player != _controlledId ||
+            !_triggerZones.Any(zone => zone.Id == saved.Zone)) return;
+
+        var pickups = saved.Collected.ToHashSet();
+        var healing = saved.UsedHealing.ToHashSet();
+        foreach (var zone in _triggerZones)
+        {
+            int mode = _boxes[zone.Id].Shape.TriggerAction;
+            if (mode == 1 && pickups.Contains(zone.Id)) _collected.Add(zone.Id);
+            if (mode == 5 && healing.Contains(zone.Id)) _consumedHealing.Add(zone.Id);
+        }
+        _checkpoint = new(saved.Player, saved.Zone, saved.Position, _collected.ToArray(), _consumedHealing.ToArray());
+    }
+}
