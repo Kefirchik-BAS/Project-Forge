@@ -962,8 +962,81 @@ public partial class MainWindow
     }
 
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
+    /// <summary>Exercises the graph draft, two branch paths, undo and actual visual-editor save.</summary>
+    private async Task VerifyGraphEditorAsync(DirectoryInfo root)
+    {
+        var sceneProject = await _projectService.CreateAsync(root.FullName, "Graph editor smoke");
+        var scene = await _projectService.LoadMainSceneAsync(sceneProject);
+        var trigger = Guid.NewGuid();
+        var draft = SceneGraphDraft.Create("Граф", [trigger]);
+        draft.Compile();
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var variable = draft.AddVariable("Очки", 2);
+        var branch = draft.AddNode(GraphNodeTypes.BranchIntGe, 300, 240);
+        draft.SetProperties(branch, "", variable, 2);
+        draft.Connect(start, "out", branch);
+        draft.Connect(branch, "true", message);
+        draft.Connect(branch, "false", end);
+        draft.SetProperties(message, "Привет из графа", null, 0);
+        draft.Compile();
+        draft.UpdateVariable(variable, "Баллы", 3);
+        if (draft.Document.Variables.Single().Name != "Баллы") throw new Exception("Variable rename");
+        draft.Compile();
+        try { draft.RemoveVariable(variable); throw new Exception("Referenced variable removed"); }
+        catch (InvalidOperationException) { }
+        var spare = draft.AddVariable("Запас", 0);
+        draft.RemoveVariable(spare);
+        draft.Compile();
+        var before = GraphJson.Serialize(draft.Document);
+        try { draft.Connect(message, "out", branch); throw new Exception("Cycle accepted"); }
+        catch (InvalidOperationException) { }
+        if (!before.SequenceEqual(GraphJson.Serialize(draft.Document))) throw new Exception("Cycle changed draft");
+        draft.Move(message, -50, 20);
+        if (draft.Find(message)!.Position.X != -50) throw new Exception("Graph node move");
+        draft.Undo(false);
+        if (!before.SequenceEqual(GraphJson.Serialize(draft.Document))) throw new Exception("Graph move undo");
+        draft.Undo(true);
+        if (draft.Find(message)!.Position.X != -50) throw new Exception("Graph move redo");
+        var eventNode = draft.AddNode(GraphNodeTypes.TriggerEnter, 20, 400);
+        draft.Connect(eventNode, "out", end);
+        draft.Compile();
+        draft.Remove(eventNode);
+        if (draft.Document.Events.Any(e => e.EntryNodeId == eventNode) ||
+            draft.Document.Connections.Any(e => e.FromNodeId == eventNode)) throw new Exception("Graph event deletion");
+        draft.Compile();
+        var dialog = new GraphEditorWindow(sceneProject, scene, null);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            Button FindButton(string key) => dialog.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            FindButton("GraphAddNode").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            FindButton("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            FindButton("GraphCheck").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == EditorLocalization.Get("GraphValid")))
+                throw new Exception("Graph UI validation");
+            FindButton("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(opened, Task.Delay(5000)) != opened || !await opened)
+                throw new Exception("Graph UI did not save");
+            var asset = await ProjectService.LoadSceneGraphAsync(sceneProject, scene);
+            if (asset is null || asset.Document.Nodes.Length != 3 || asset.Document.Connections.Length != 2)
+                throw new Exception("Graph UI save round trip");
+            var reopen = new GraphEditorWindow(sceneProject, scene, await ProjectService.ReadSceneGraphSourceAsync(sceneProject, scene));
+            var cancelled = reopen.ShowDialog<bool>(this);
+            await Task.Delay(50);
+            reopen.Close(false);
+            if (await cancelled || !(await ProjectService.ReadSceneGraphSourceAsync(sceneProject, scene))!.Bytes.SequenceEqual(asset.Bytes))
+                throw new Exception("Graph cancel changed source");
+        }
+        finally { if (dialog.IsVisible) dialog.Close(false); }
+    }
+
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
+        await VerifyGraphEditorAsync(root);
         await VerifyAdventureAsync();
         await VerifyTemplateCopiesAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
