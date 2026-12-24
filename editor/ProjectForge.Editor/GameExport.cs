@@ -51,6 +51,7 @@ public sealed partial class ProjectService
     internal static async Task<string> ExportGameAsync(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene)
     {
         var catalog = await new ProjectService().LoadSceneCatalogAsync(project, scene).ConfigureAwait(false);
+        ValidateSceneTransitions(catalog);
         if (!File.Exists(Path.Combine(root, "box2d.txt")) &&
             catalog.SelectMany(level => level.Entities).Any(e => e.Enabled &&
                 SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true }))

@@ -5,11 +5,21 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class RuntimePreviewWindow
 {
-    private readonly SceneCamera _authoredCamera;
+    private SceneCamera _authoredCamera;
     private readonly Button _followCameraButton = new();
     private bool _followRequested;
     private bool _cameraTargetAvailable;
     internal bool FollowingCamera => _followRequested && _cameraTargetAvailable;
+
+    /// <summary>Applies the destination scene's own camera after a world transition.</summary>
+    private void ResetSceneCamera(SceneCamera camera)
+    {
+        _authoredCamera = camera;
+        _cameraZoom = camera.Zoom;
+        _cameraOffset = new Point(0, 0);
+        _followRequested = camera.Target.HasValue;
+        _cameraTargetAvailable = false;
+    }
 
     /// <summary>World center shared by the Avalonia and native sprite render paths.</summary>
     internal Point CameraCenter => new(-_cameraOffset.X / _cameraZoom, -_cameraOffset.Y / _cameraZoom);

@@ -9,16 +9,17 @@ public partial class MainWindow
     private DirectoryInfo? _gpuCheckFolder;
 
     /// <summary>Starts the regular runtime or a modal hardware check through the same rendering path.</summary>
-    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null)
+    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null, ForgeSceneManifest? runtimeScene = null)
     {
-        var player = ScenePlayer.Read(_currentScene);
+        var level = runtimeScene ?? _currentScene;
+        var player = ScenePlayer.Read(level);
         var controlled = diagnostic ? entities[1] :
-            entities.FirstOrDefault(entity => entity.Id == (player.Id ?? _selectedEntityId));
+            entities.FirstOrDefault(entity => entity.Id == (player.Id ?? (level?.SceneId == _currentScene?.SceneId ? _selectedEntityId : null)));
         _runtimeService = EngineRuntimeService.StartScene(projectDirectory, entities, controlled,
             diagnostic ? ScenePlayer.DefaultSpeed : player.Speed,
-            diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(_currentScene), checkpoint);
+            diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(level), checkpoint);
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
-            diagnostic ? SceneCamera.Default : SceneCamera.Read(_currentScene));
+            diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
         _runtimePreview.StepRequested += OnStepRuntimeClick;
         _runtimePreview.Closed += OnPreviewClosed;

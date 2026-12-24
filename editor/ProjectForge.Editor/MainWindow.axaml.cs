@@ -32,13 +32,17 @@ public partial class MainWindow : Window
     private ForgeTransform2D _dragStartTransform = ForgeTransform2D.Default;
     private readonly Dictionary<string, Bitmap> _spriteBitmaps = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _invalidSpriteAssets = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Restart from the authored scene, discarding collected items and terminal state.</summary>
+    private ForgeSceneManifest[]? _runtimeCatalog;
+    private ForgeSceneManifest? _runtimeScene;
+
+    /// <summary>Restart the current runtime level, using its checkpoint if available.</summary>
     private void RestartGame(object? sender, RoutedEventArgs args)
     {
-        if (_runtimeService?.GameEnded != true) return;
+        if (_runtimeService?.GameEnded != true || _runtimeScene is not { } level || _runtimeCatalog is not { } catalog) return;
         var checkpoint = _runtimeService.RetryCheckpoint;
         StopRuntime();
-        StartCurrentPreview(checkpoint);
+        try { StartRuntimeLevel(level, catalog, checkpoint); }
+        catch (Exception error) { StopRuntime(); ReportError("Could not restart runtime preview", error); }
     }
 
     private EngineRuntimeService? _runtimeService;
@@ -314,10 +318,11 @@ public partial class MainWindow : Window
 
         try
         {
-            var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath)
-                ?? throw new InvalidDataException("The project directory could not be resolved.");
-            StartPreview(projectDirectory, _currentScene.Entities, false, checkpoint);
-            if (_runtimePreview != null) _runtimePreview.RetryRequested += RestartGame;
+            var project = _currentProject!;
+            var scene = _currentScene!;
+            var catalog = Task.Run(() => _projectService.LoadSceneCatalogAsync(project, scene)).GetAwaiter().GetResult();
+            ProjectService.ValidateSceneTransitions(catalog);
+            StartRuntimeLevel(scene, catalog, checkpoint);
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
         catch (Exception exception)
@@ -325,6 +330,32 @@ public partial class MainWindow : Window
             StopRuntime();
             ReportError("Could not start runtime preview", exception);
         }
+    }
+
+    /// <summary>Opens a runtime-only scene without switching or modifying the editor's active scene.</summary>
+    private void StartRuntimeLevel(ForgeSceneManifest level, ForgeSceneManifest[] catalog, PreviewCheckpoint? checkpoint)
+    {
+        var directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
+        _runtimeCatalog = catalog;
+        _runtimeScene = level;
+        StartPreview(directory, level.Entities, false, checkpoint, level);
+        if (_runtimePreview is not null)
+        {
+            _runtimePreview.RetryRequested += RestartGame;
+            _runtimePreview.Title = EditorLocalization.Get("RuntimePreviewWindowTitle") + " · " + level.Name;
+        }
+    }
+
+    /// <summary>Switches at a fixed-step boundary, preserving F6 pause but discarding the old world's state.</summary>
+    private bool AdvanceRuntimeLevel()
+    {
+        if (_runtimeService?.PendingScene is not Guid destination || _runtimeCatalog is not { } catalog) return false;
+        var level = catalog.Single(scene => scene.SceneId == destination);
+        bool paused = _runtimePaused;
+        StopRuntime();
+        StartRuntimeLevel(level, catalog, null);
+        if (paused) OnPauseRuntimeClick(null, new RoutedEventArgs());
+        return true;
     }
 
     /// <summary>
@@ -383,6 +414,7 @@ public partial class MainWindow : Window
         {
             _runtimeService.Step();
             LogTriggerEvents(_runtimeService);
+            if (AdvanceRuntimeLevel()) return;
             _runtimeFixedStepCount++;
             _runtimePreview?.Render(_runtimeService.CaptureSnapshot());
             SetStatus("Runtime advanced by one fixed step.");
@@ -429,6 +461,7 @@ public partial class MainWindow : Window
         {
             var update = _runtimeService.Update(frameDelta);
             LogTriggerEvents(_runtimeService);
+            if (AdvanceRuntimeLevel()) return;
             if (_runtimePreview?.IsVisible == true)
             {
                 _runtimePreview.Render(_runtimeService.CaptureSnapshot());
@@ -481,6 +514,8 @@ public partial class MainWindow : Window
         }
         _runtimeService?.Dispose();
         _runtimeService = null;
+        _runtimeScene = null;
+        _runtimeCatalog = null;
         CleanupGpuCheck();
         _runtimeClock.Reset();
         _runtimePaused = false;

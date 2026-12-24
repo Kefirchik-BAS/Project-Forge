@@ -64,7 +64,12 @@ jobs:
           ./scripts/package-physics-demo.ps1
           $env:FORGE_TEST_BOX2D = '1'
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
-          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Превышено время проверки окна' }
+          if (!$p.WaitForExit(60000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки окна'
+          }
           Get-Content "$env:RUNNER_TEMP/window.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка проверки физики $($p.ExitCode)" }
       - name: Упаковка экспериментального редактора с лицензией Box2D

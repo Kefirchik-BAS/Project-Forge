@@ -48,7 +48,7 @@ internal sealed partial class EngineRuntimeService
             _playerPose = origin;
             _playerShape = box.Shape;
             _previousCenter = offset;
-            ConfigureTriggers(selected.Id, box.Shape);
+            ConfigureTriggers(selected.Id, box.Shape, offset);
             RestoreCheckpoint(checkpoint);
             ObserveTriggers(offset, offset);
             ControlledName = selected.Name;
@@ -58,7 +58,7 @@ internal sealed partial class EngineRuntimeService
             .Where(pair => pair.Key != selected.Id && !box.Shape.IsTrigger && !pair.Value.Shape.IsTrigger && box.Shape.CanCollide(pair.Value.Shape))
             .SelectMany(pair => pair.Value.Parts).ToArray();
         _collisionIndex = _obstacles.Length > 16 ? new CollisionIndex(_obstacles) : null;
-        ConfigureTriggers(selected.Id, box.Shape);
+        ConfigureTriggers(selected.Id, box.Shape, offset);
         RestoreCheckpoint(checkpoint);
         ControlledName = selected.Name;
     }

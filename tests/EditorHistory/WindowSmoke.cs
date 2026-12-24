@@ -724,6 +724,46 @@ public partial class MainWindow
             (await service.LoadSceneAsync(multi, "Уровень 2.forgeScene")).Entities.Length != 0 ||
             (await service.OpenAsync(multi.ProjectFilePath)).DefaultScene != main.SceneId)
             throw new Exception("Multi-scene export snapshot");
+        // A two-scene game uses stable UUID portals (not renamed export filenames).
+        ForgeSceneEntity Actor(string name) =>
+            SceneBox2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name }, new SceneBox2D(4, 4));
+        ForgeSceneEntity Portal(Guid target, double x) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Portal" },
+                new ForgeTransform2D(x, 0, 0, 1, 1)),
+                new SceneBox2D(12, 30, IsTrigger: true, TriggerAction: 7, TargetScene: target));
+        var firstActor = Actor("First");
+        var secondActor = Actor("Second");
+        main = new ScenePlayer(firstActor.Id, 600).Write(main with { Entities = [firstActor, Portal(other.SceneId, 50)] });
+        other = new ScenePlayer(secondActor.Id, 600).Write(other with { Entities = [secondActor, Portal(main.SceneId, 0)] });
+        await service.SaveMainSceneAsync(multi, main);
+        await service.SaveSceneAsync(multi, other);
+        var portalExe = await ProjectService.ExportGameAsync(root, root, multi, main);
+        var portalGame = RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(portalExe)!, "Data", "Project.forgeproj"));
+        try
+        {
+            portalGame.Show();
+            await Task.Delay(150);
+            portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
+            for (int i = 0; i < 50 && !portalGame.Title!.EndsWith(other.Name); i++) await Task.Delay(80);
+            if (!portalGame.Title!.EndsWith(other.Name)) throw new Exception("Portal did not open second level");
+            // Player spawns inside the return portal; it must not immediately transition again.
+            await Task.Delay(250);
+            if (!portalGame.Title!.EndsWith(other.Name)) throw new Exception("Portal spawn bounced");
+            portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
+            await Task.Delay(220);
+            portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, PhysicalKey = PhysicalKey.D });
+            portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.A });
+            for (int i = 0; i < 50 && !portalGame.Title!.EndsWith(main.Name); i++) await Task.Delay(80);
+            if (!portalGame.Title!.EndsWith(main.Name)) throw new Exception("Portal return did not open first level");
+        }
+        finally { portalGame.Close(); }
+        var invalid = main with { Entities = [firstActor, Portal(Guid.NewGuid(), 50)] };
+        try
+        {
+            _ = await ProjectService.ExportGameAsync(root, root, multi, invalid);
+            throw new Exception("Missing portal target exported");
+        }
+        catch (InvalidDataException) { }
         // Duplicate non-default scene UUIDs must be rejected before publishing anything.
         File.Copy(other.SceneFilePath, Path.Combine(Path.GetDirectoryName(other.SceneFilePath)!, "Duplicate.forgeScene"));
         try
@@ -1507,6 +1547,7 @@ public partial class MainWindow
             SelectVisibleObjects();
             CopySelection(false);
             var mainEntities = _currentScene.Entities.Select(item => item.Id).ToArray();
+            var mainRuntimeEntities = _currentScene.Entities.Where(item => item.Enabled).Select(item => item.Id).ToArray();
             if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Вторая сцена")) ||
                 _currentScene.SceneId == mainId || _currentScene.Entities.Length != 0 || UndoMenu.IsEnabled)
                 throw new Exception("Create separate scene");
@@ -1634,6 +1675,35 @@ public partial class MainWindow
             remappedPreview.Render(_runtimeService.CaptureSnapshot());
             if (!remappedPreview.FollowingCamera) throw new Exception("Restored camera target");
             StopRuntime();
+            // F6 portal transition opens a different runtime level without changing the editable scene.
+            var authored = _currentScene!;
+            var actor = SceneBox2D.Write(ForgeSceneTransform2D.Write(authored.Entities.Single(),
+                new ForgeTransform2D(0, 0, 0, 1, 1)), new SceneBox2D(4, 4));
+            var exit = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                { Id = Guid.NewGuid(), Name = "Exit" }, new ForgeTransform2D(8, 0, 0, 1, 1)),
+                new SceneBox2D(2, 20, IsTrigger: true, TriggerAction: 7, TargetScene: mainId));
+            _currentScene = authored with { Entities = [actor, exit] };
+            var draftWithPortal = _currentScene;
+            try
+            {
+                OnRunClick(this, new RoutedEventArgs());
+                OnPauseRuntimeClick(this, new RoutedEventArgs());
+                var sourceWorld = _runtimeService ?? throw new Exception("F6 portal source failed to open");
+                sourceWorld.SetPreviewFocus(true);
+                sourceWorld.SetMovementKey(3, true);
+                for (int tick = 0; tick < 10 && _runtimeScene?.SceneId != mainId; tick++)
+                    OnStepRuntimeClick(this, new RoutedEventArgs());
+                if (_runtimeScene?.SceneId != mainId) throw new Exception("F6 portal destination not reached");
+                if (!_runtimePaused) throw new Exception("F6 portal lost pause");
+                if (!ReferenceEquals(_currentScene, draftWithPortal)) throw new Exception("F6 portal changed editor scene");
+                if (!_runtimeService!.CaptureSnapshot().Select(item => item.Id).SequenceEqual(mainRuntimeEntities))
+                    throw new Exception("F6 portal did not recreate enabled destination entities");
+            }
+            finally
+            {
+                StopRuntime();
+                _currentScene = authored;
+            }
             // The final scene exercises authored frame editing, persistence and actual native Sprite2D updates.
             const string secondFrame = "Assets/Sprites/test2.png";
             File.Copy(target, Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, secondFrame));

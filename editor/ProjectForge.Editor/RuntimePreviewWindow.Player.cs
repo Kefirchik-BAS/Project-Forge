@@ -12,32 +12,38 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Load the project before opening a window. Only data loading runs off the UI thread.</summary>
     internal static RuntimePreviewWindow OpenGame(string path)
     {
-        var (project, scene) = Task.Run(async () =>
+        var (project, catalog) = Task.Run(async () =>
         {
             var service = new ProjectService();
             var manifest = await service.OpenAsync(path);
-            return (manifest, await service.LoadMainSceneAsync(manifest));
+            var levels = await service.LoadSceneCatalogAsync(manifest);
+            ProjectService.ValidateSceneTransitions(levels);
+            return (manifest, levels);
         }).GetAwaiter().GetResult();
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
-        var player = ScenePlayer.Read(scene);
+        var scene = catalog.Single(level => level.SceneId == project.DefaultScene);
 
         // Create a fresh world for each run. Never write simulation changes back to the project.
-        EngineRuntimeService StartWorld(PreviewCheckpoint? checkpoint) =>
-            EngineRuntimeService.StartScene(directory, scene.Entities,
-                scene.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(scene), checkpoint);
+        EngineRuntimeService StartWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint)
+        {
+            var player = ScenePlayer.Read(level);
+            return EngineRuntimeService.StartScene(directory, level.Entities,
+                level.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
+                SceneMovementKeys.Read(level), checkpoint);
+        }
 
-        var game = new RuntimePreviewWindow(directory, StartWorld(null), SceneCamera.Read(scene))
+        var game = new RuntimePreviewWindow(directory, StartWorld(scene, null), SceneCamera.Read(scene))
         {
             Title = project.Name,
             _gameMode = true
         };
-        game.EnableGameMode(StartWorld);
+        game.EnableGameMode(project.Name, scene, catalog, StartWorld);
         return game;
     }
 
     /// <summary>Use the shared runtime without editor tools, grid or debug controls.</summary>
-    private void EnableGameMode(Func<PreviewCheckpoint?, EngineRuntimeService> startWorld)
+    private void EnableGameMode(string projectName, ForgeSceneManifest current, ForgeSceneManifest[] catalog,
+        Func<ForgeSceneManifest, PreviewCheckpoint?, EngineRuntimeService> startWorld)
     {
         var layout = (Grid)Content!;
         layout.Children[0].IsVisible = false;
@@ -48,6 +54,31 @@ internal sealed partial class RuntimePreviewWindow
         var clock = new Stopwatch();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _gameTimer = timer;
+        bool failed = false;
+        void ReplaceWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint)
+        {
+            try
+            {
+                _runtimeService.Dispose();
+                _runtimeService = startWorld(level, checkpoint);
+                current = level;
+                ResetSceneCamera(SceneCamera.Read(level));
+                ApplyLanguage();
+                Title = projectName + " · " + level.Name;
+                _runtimeService.SetPreviewFocus(true);
+                clock.Restart();
+                Render(_runtimeService.CaptureSnapshot());
+            }
+            catch (Exception error)
+            {
+                failed = true;
+                timer.Stop();
+                _gameStatus.IsVisible = true;
+                _gameStatus.Text = EditorLocalization.Format("GameSceneFailed", error.Message);
+                _retry.IsVisible = false;
+                // Close remains available through the operating system window controls.
+            }
+        }
         timer.Tick += (_, _) =>
         {
             double elapsed = clock.Elapsed.TotalSeconds;
@@ -55,6 +86,11 @@ internal sealed partial class RuntimePreviewWindow
             if (_paused || _runtimeService.GameEnded) return;
             _runtimeService.Update(elapsed);
             _runtimeService.DrainTriggerEvents();
+            if (_runtimeService.PendingScene is Guid destination)
+            {
+                ReplaceWorld(catalog.Single(level => level.SceneId == destination), null);
+                return;
+            }
             Render(_runtimeService.CaptureSnapshot());
         };
         Opened += (_, _) =>
@@ -66,7 +102,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         PauseRequested += (_, _) =>
         {
-            if (_runtimeService.GameEnded) return;
+            if (failed || _runtimeService.GameEnded) return;
             _runtimeService.SetPaused(!_paused);
             SetPlaybackState(!_paused);
             _runtimeService.SetPreviewFocus(!_paused);
@@ -75,13 +111,8 @@ internal sealed partial class RuntimePreviewWindow
         };
         RetryRequested += (_, _) =>
         {
-            if (!_runtimeService.GameEnded) return;
-            var checkpoint = _runtimeService.RetryCheckpoint;
-            _runtimeService.Dispose();
-            _runtimeService = startWorld(checkpoint);
-            _runtimeService.SetPreviewFocus(true);
-            clock.Restart();
-            Render(_runtimeService.CaptureSnapshot());
+            if (failed || !_runtimeService.GameEnded) return;
+            ReplaceWorld(current, _runtimeService.RetryCheckpoint);
         };
     }
 }
