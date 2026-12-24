@@ -10,6 +10,8 @@
 
 | Область | Статус | Что уже работает |
 |---|---|---|
+| Редактор | Панели | Изменение ширины иерархии и инспектора, высоты вывода. Сброс в настройках. |
+| Диагностика GPU | Подтверждено пользователем 24 декабря 2026 | Диагностический запуск на RTX 3080 прошёл успешно. Проверка других устройств остаётся открытой. |
 | Native Core / Platform / EngineHost | Реализованная основа | Core runtime, транзакции и recovery, Windows/Linux sandbox filesystem, durable journal, EngineHost и static ModuleManager |
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
 | Native ABI | Рабочий поднабор 1.4, CI PR №23 пройден | Shared DLL/.so; Digital input ABI added alongside Forge_DrawSprites, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
