@@ -22,6 +22,51 @@ public partial class MainWindow
         bitmap.Save($"out/editor-views/{name}.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
 
+    /// <summary>Exercises the saved shape, inspector undo, a transparent passage and fast native preview input.</summary>
+    private void VerifyCollisionPreview(string directory, ForgeSceneEntity robot)
+    {
+        if (SceneBox2D.Read(robot) is not { Width: 40 }) throw new Exception("Saved collider");
+        var sprite = GetSpriteBitmap(SceneSpriteAnimation.EditorSprite(robot)!)!;
+        var alpha = SceneBox2D.FromAlpha(sprite, 64);
+        if (!alpha.Contains('1') || !alpha.Contains('0')) throw new Exception("Sprite alpha mask");
+        RefreshHierarchy(robot.Id);
+        var baseline = _currentScene;
+        ColliderW.Text = "12,5";
+        OnColliderClick(ColliderRect, new RoutedEventArgs());
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id))?.Width != 12.5)
+            throw new Exception("Collider inspector");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Collider undo");
+        var origin = new ForgeTransform2D(0, 0, 0, 1, 1);
+        var body = new SceneBox2D(4, 4).Parts(origin);
+        var gap = new string('1', 384) + new string('0', 256) + new string('1', 384);
+        var gate = new SceneBox2D(32, 32, gap).Parts(origin with { PositionX = 50 });
+        if (gate.Length != 2 || WorldBox.Move(body, gate, new Vector(0, 0), new Vector(150, 0)).X != 150)
+            throw new Exception("Transparent passage");
+        if (Math.Abs(WorldBox.Move(body, gate, new Vector(0, 8), new Vector(150, 0)).X - 32) > 1e-6)
+            throw new Exception("Solid mask cells");
+        var wall = new SceneBox2D(1, 100).Parts(origin with { PositionX = 50 });
+        var slide = WorldBox.Move(body, wall, default, new Vector(150, 30));
+        if (Math.Abs(slide.X - 47.5) > 1e-6 || Math.Abs(slide.Y - 30) > 1e-6)
+            throw new Exception("Thin wall slide");
+        var rotated = new SceneBox2D(100, 1).Parts(new ForgeTransform2D(50, 0, 90, 1, 2));
+        if (Math.Abs(WorldBox.Move(body, rotated, default, new Vector(150, 0)).X - 47) > 1e-6)
+            throw new Exception("Rotated scaled collider");
+        var player = SceneBox2D.Write(ForgeSceneTransform2D.Write(robot, origin), new SceneBox2D(4, 4));
+        var obstacle = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = "Wall", Enabled = true }, origin with { PositionX = 50 }), new SceneBox2D(1, 100));
+        using var sim = new EngineRuntimeService(directory, [player, obstacle]);
+        sim.ConfigureMovement(player, 10000, "WASD");
+        sim.SetPaused(true);
+        sim.SetPreviewFocus(true);
+        sim.SetMovementKey(3, true);
+        sim.Step();
+        sim.Step();
+        if (Math.Abs(sim.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionX - 47.5) > 1e-6)
+            throw new Exception("F5 high speed wall collision");
+        RefreshHierarchy();
+    }
+
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
@@ -43,6 +88,7 @@ public partial class MainWindow
             player.Speed != 180 || camera.Target != playerId || SceneMovementKeys.Read(scene) != "WASD")
             throw new Exception("Example settings");
         var robot = scene.Entities.Single(entity => entity.Id == playerId);
+        VerifyCollisionPreview(target, robot);
         var clip = SceneSpriteAnimation.Read(robot) ?? throw new Exception("Example animation missing");
         if (clip.Frames.Length != 2 || clip.FramesPerSecond != 6 || !clip.Loop ||
             clip.Frames[0] == clip.Frames[1] || clip.Frames.Any(path => GetSpriteBitmap(path) is null))

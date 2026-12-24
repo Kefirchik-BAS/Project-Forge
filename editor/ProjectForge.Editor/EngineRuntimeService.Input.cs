@@ -5,6 +5,9 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class EngineRuntimeService
 {
+    private readonly Dictionary<Guid, WorldBox[]> _boxes = new();
+    private WorldBox[] _movingBox = [];
+    private WorldBox[] _obstacles = [];
     private ulong _controlledEntity;
     private double _movementSpeed;
     private byte _keys, _sentKeys;
@@ -26,6 +29,11 @@ internal sealed partial class EngineRuntimeService
         ThrowIfFailed(ForgeNative.ConfigureInput(_engine, _world, (IntPtr)map, 8), "Forge_ConfigureDigitalInput");
         _movementSpeed = speed;
         _controlledEntity = binding.Value;
+        var origin = ForgeSceneTransform2D.Read(selected);
+        var offset = new Avalonia.Vector(origin.PositionX, origin.PositionY);
+        _movingBox = _boxes.TryGetValue(selected.Id, out var box)
+            ? box.Select(part => part with { Center = part.Center - offset }).ToArray() : [];
+        _obstacles = _boxes.Where(pair => pair.Key != selected.Id).SelectMany(pair => pair.Value).ToArray();
         ControlledName = selected.Name;
     }
 
@@ -91,11 +99,23 @@ internal sealed partial class EngineRuntimeService
             "Forge_GetEntityTransform2D");
         double unit = (_movementSpeed / 60.0) / Math.Sqrt(x * x + y * y);
         // The last fixed step determines the final animation state, including when a batch hits the preview bounds.
-        var precedingX = Math.Clamp(transform.PositionX + x * unit * (steps - 1), -10000, 10000);
-        var precedingY = Math.Clamp(transform.PositionY + y * unit * (steps - 1), -10000, 10000);
-        transform.PositionX = Math.Clamp(transform.PositionX + x * unit * steps, -10000, 10000);
-        transform.PositionY = Math.Clamp(transform.PositionY + y * unit * steps, -10000, 10000);
-        var moved = transform.PositionX != precedingX || transform.PositionY != precedingY;
+        bool moved = false;
+        for (uint step = 0; step < steps; step++)
+        {
+            var px = transform.PositionX;
+            var py = transform.PositionY;
+            var nx = Math.Clamp(px + x * unit, -10000, 10000);
+            var ny = Math.Clamp(py + y * unit, -10000, 10000);
+            if (_movingBox.Length > 0 && _obstacles.Length > 0)
+            {
+                var next = WorldBox.Move(_movingBox, _obstacles, new(px, py), new(nx - px, ny - py));
+                nx = Math.Clamp(next.X, -10000, 10000);
+                ny = Math.Clamp(next.Y, -10000, 10000);
+            }
+            moved = nx != px || ny != py;
+            transform.PositionX = nx;
+            transform.PositionY = ny;
+        }
         ThrowIfFailed(ForgeNative.SetEntityTransform2D(_engine, _world, _controlledEntity, ref transform),
             "Forge_SetEntityTransform2D");
         return moved;

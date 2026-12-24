@@ -762,6 +762,7 @@ public partial class MainWindow : Window
         ObjectEnabledInput.IsChecked = entity.Enabled;
         SelectedObjectIdText.Text = entity.Id.ToString();
         UpdateTransformInspector(ForgeSceneTransform2D.Read(entity));
+        RefreshCollider(entity);
         UpdateSpriteInspector(entity);
         RefreshAnimationInspector(entity);
         UpdatePrefabInspector(entity);
@@ -780,6 +781,7 @@ public partial class MainWindow : Window
         ObjectEnabledInput.IsChecked = true;
         SelectedObjectIdText.Text = EditorLocalization.Get("NothingSelected");
         SetTransformInspectorEnabled(false);
+        RefreshCollider(null);
         UpdateSpriteInspector(null);
         RefreshAnimationInspector(null);
         UpdatePrefabInspector(null);
@@ -1342,6 +1344,7 @@ public partial class MainWindow : Window
             Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - markerWidth / 2);
             Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - markerHeight / 2);
             SceneCanvas.Children.Add(marker);
+            DrawCollider(entity, transform);
         }
         var active = entities.FirstOrDefault(item => item.Id == _selectedEntityId);
         if (active is not null && CanPick(active.Id)) DrawHandles(active);
