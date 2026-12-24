@@ -375,12 +375,25 @@ public partial class MainWindow
             {
                 animated.SetPaused(true);
                 if (animated.CaptureSnapshot().Single().SpriteAssetPath != asset) throw new Exception("Animation first frame");
-                animated.Update(0.1);
+                // The native ABI rejects UpdateWorld while paused; failed updates must not advance animation.
+                try
+                {
+                    animated.Update(0.1);
+                    throw new Exception("Paused World accepted Update");
+                }
+                catch (InvalidOperationException error) when (error.Message.StartsWith("Forge_UpdateWorld failed (2):", StringComparison.Ordinal)) { }
                 if (animated.CaptureSnapshot().Single().SpriteAssetPath != asset) throw new Exception("Paused animation advanced");
                 animated.Step();
                 if (animated.CaptureSnapshot().Single().SpriteAssetPath != secondFrame) throw new Exception("Native animation step");
                 animated.Step();
                 if (animated.CaptureSnapshot().Single().SpriteAssetPath != secondFrame) throw new Exception("Nonloop animation end");
+            }
+            // A fresh running World must advance using actual native fixed steps, not elapsed wall time.
+            using (var animated = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!, reloaded.Entities))
+            {
+                var result = animated.Update(0.1);
+                if (result.StepsExecuted == 0 || animated.CaptureSnapshot().Single().SpriteAssetPath != secondFrame)
+                    throw new Exception("Running animation update");
             }
             var loopCursor = new SpriteAnimationCursor(new SceneSpriteAnimation([asset, secondFrame], 30, true));
             loopCursor.Advance(1);
