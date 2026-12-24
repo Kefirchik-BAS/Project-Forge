@@ -334,6 +334,7 @@
                 <ComboBoxItem Content="{DynamicResource ZoneFinish}"/>
                 <ComboBoxItem Content="{DynamicResource ZoneDamage}"/>
                 <ComboBoxItem Content="{DynamicResource ZoneHeal}"/>
+                <ComboBoxItem Content="{DynamicResource ZoneCheckpoint}"/>
               </ComboBox>
               <StackPanel Spacing="4" IsVisible="{Binding IsChecked, ElementName=ColliderTrigger}">
                 <TextBlock Text="{DynamicResource HealthAmountLabel}" TextWrapping="Wrap" FontSize="11"/>

@@ -241,7 +241,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _gameStatus.Text = _gameMode && _paused ? EditorLocalization.Get("ButtonPause") + " · Esc" : _runtimeService.GameStatus();
         _gameStatus.IsVisible = !string.IsNullOrEmpty(_gameStatus.Text);
         _retry.IsVisible = _runtimeService.GameEnded;
-        _retry.Content = EditorLocalization.Get("GameRetry");
+        _retry.Content = EditorLocalization.Get(_runtimeService.RetryCheckpoint is null ? "GameRetry" : "GameCheckpointRetry");
         _lastSnapshot = entities.ToArray();
         UpdateFollowCamera();
         if (IsNativeRendererVisible)
