@@ -100,6 +100,22 @@ public partial class MainWindow
         var window = app.Windows.Single(w => w != this);
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CommitMask");
         if (!button.IsEnabled) throw new Exception("Empty automatic mask");
+        var modeSelector = window.GetVisualDescendants().OfType<ComboBox>().Single(b => b.Name == "MaskTool");
+        if (modeSelector.SelectedIndex != 0 || modeSelector.ItemCount != 5) throw new Exception("Mask tools");
+        foreach (int toolIndex in new[] { 1, 2, 3, 4, 0 }) modeSelector.SelectedIndex = toolIndex;
+        // A bulk edit must be reversible without losing the generated silhouette.
+        void ClickMaskTool(string name)
+        {
+            window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        ClickMaskTool("ClearShape");
+        if (button.IsEnabled) throw new Exception("Cleared mask accepted");
+        ClickMaskTool("UndoStroke");
+        if (!button.IsEnabled) throw new Exception("Undo mask edit");
+        ClickMaskTool("RedoStroke");
+        if (button.IsEnabled) throw new Exception("Redo mask edit");
+        ClickMaskTool("UndoStroke");
         if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") == "1")
         {
             using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));

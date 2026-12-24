@@ -228,12 +228,12 @@ public partial class MainWindow
         board.Children.Add(overlay);
         var mode = new ComboBox
         {
-            Name = "MaskTool", SelectedIndex = 0, Width = 165,
+            Name = "MaskTool", Width = 165, Margin = new Thickness(0, 0, 8, 0),
             ItemsSource = new[] { "MaskBrush", "PolygonTool", "MaskBucket", "MaskRect", "MaskEllipse" }
                 .Select(key => EditorLocalization.Get(key)).ToArray()
         };
         mode.SelectedIndex = 0;
-        var finish = new Button { Content = EditorLocalization.Get("CloseContour"), IsEnabled = false };
+        var finish = new Button { Margin = new Thickness(0, 0, 8, 0), Content = EditorLocalization.Get("CloseContour"), IsEnabled = false };
         var history = new List<char[]>();
         var redo = new Stack<char[]>();
         // Keep the draft undo stack bounded, with one snapshot per stroke.
@@ -289,7 +289,7 @@ public partial class MainWindow
         // Add an action to the compact tools row.
         Button Tool(string key, Action action)
         {
-            var button = new Button { Content = EditorLocalization.Get(key), Margin = new Thickness(2) };
+            var button = new Button { Name = key, Content = EditorLocalization.Get(key), Margin = new Thickness(2) };
             button.Click += (_, _) => action();
             tools.Children.Add(button);
             return button;
@@ -322,14 +322,14 @@ public partial class MainWindow
         }
         Tool("UndoStroke", UndoStroke);
         Tool("RedoStroke", RedoStroke);
-        var controls = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
+        var controls = new WrapPanel();
         controls.Children.Add(new TextBlock { Text = EditorLocalization.Get("AlphaThreshold"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
         controls.Children.Add(threshold);
         controls.Children.Add(erase);
         panel.Children.Add(controls);
         panel.Children.Add(tools);
-        var shapeRow = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10 };
-        controls.Children.Add(mode);
+        var shapeRow = new WrapPanel();
+        shapeRow.Children.Add(mode);
         shapeRow.Children.Add(finish);
         shapeRow.Children.Add(new TextBlock { Text = EditorLocalization.Get("BrushWidth"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
         shapeRow.Children.Add(brush);
@@ -348,7 +348,7 @@ public partial class MainWindow
             operations.Items.Add(item);
         }
         process.Click += (_, _) => operations.Open(process);
-        shapeRow.Children.Add(process);
+        controls.Children.Add(process);
         panel.Children.Add(shapeRow);
         panel.Children.Add(board);
         var footer = new WrapPanel();
