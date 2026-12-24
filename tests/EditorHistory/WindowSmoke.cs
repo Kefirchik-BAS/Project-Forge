@@ -329,9 +329,9 @@ public partial class MainWindow
             var level = await _projectService.LoadSceneAsync(demo, "Main.forgeScene");
             if (level.Entities.Count(e => SceneBox2D.Read(e)?.Dynamic == true) != 3)
                 throw new Exception("Physics demo bodies");
-            using var preview = new EngineRuntimeService(demoPath, level.Entities);
-            for (int tick = 0; tick < 180; tick++) preview.Update(1.0 / 60);
-            if (preview.CaptureSnapshot().Any(e => !double.IsFinite(e.Transform.PositionY) || e.Transform.PositionY > 125))
+            using var demoPhysics = new EngineRuntimeService(demoPath, level.Entities);
+            for (int tick = 0; tick < 180; tick++) demoPhysics.Update(1.0 / 60);
+            if (demoPhysics.CaptureSnapshot().Any(e => !double.IsFinite(e.Transform.PositionY) || e.Transform.PositionY > 125))
                 throw new Exception("Physics demo fall through floor");
         }
         var source = Path.GetFullPath("samples/2D-Demo");
