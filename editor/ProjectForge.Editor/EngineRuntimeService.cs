@@ -12,7 +12,7 @@ namespace ProjectForge.Editor;
 /// <summary>
 /// Owns one native EngineHost session and the ECS World used by the editor runtime preview.
 /// </summary>
-internal sealed class EngineRuntimeService : IDisposable
+internal sealed partial class EngineRuntimeService : IDisposable
 {
     private ulong _engine;
     private ulong _world;
@@ -160,9 +160,11 @@ internal sealed class EngineRuntimeService : IDisposable
         {
             StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
         };
+        FlushMovementKeys();
         ThrowIfFailed(
             ForgeNative.UpdateWorld(_engine, _world, frameDeltaSeconds, ref result),
             "Forge_UpdateWorld");
+        MovePreviewObject(result.StepsExecuted);
         return result;
     }
 
@@ -402,7 +404,9 @@ internal sealed class EngineRuntimeService : IDisposable
     public void Step()
     {
         ThrowIfDisposed();
+        FlushMovementKeys();
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world), "Forge_StepWorld");
+        MovePreviewObject(1);
     }
 
     /// <summary>

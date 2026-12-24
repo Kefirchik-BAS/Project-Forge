@@ -27,7 +27,7 @@
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
 | Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
 | Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.2 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; native device/swap-chain/frame/resize/teardown and texture lifecycle/recreation smoke passes on Windows D3D11 and Linux OpenGL 4.3; opaque RGBA8 GPU texture create/destroy API, bounded upload and process-unique handle IDs are implemented; C++ SpriteBatch, embedded shaders and Linux X11 pixel checks passed. Diagnostic editor now submits ECS sprites through ABI 1.3 |
-| Input | Нативная основа проверена; ABI на проверке | PR №22: все четыре CI прошли. INPUT-02: отдельный контекст World, нормализованные события, снимок на UpdateWorld/StepWorld и ABI 1.4. Адаптер окна и C# SDK ещё не подключены. |
+| Input | Игровой ввод ABI 1.4 | PR №23 прошёл CI. В предпросмотре активный выделенный объект получает WASD и стрелки. Привязки в проекте и игровой контроллер пока не реализованы. |
 | Physics / Audio / Animation | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 
