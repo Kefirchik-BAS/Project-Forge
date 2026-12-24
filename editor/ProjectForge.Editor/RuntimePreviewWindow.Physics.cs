@@ -46,6 +46,7 @@ internal sealed partial class RuntimePreviewWindow
         {
             if (_runtimeService.PreviewGeometry(item) is not { } entry) continue;
             layer.Shapes.Add(entry);
+            if (_runtimeService.PlatformRoute(item.Id) is { } route) layer.Routes.Add(route);
             VisibleParts += entry.Parts.Length;
         }
         _canvas.Children.Add(layer);
@@ -56,6 +57,8 @@ internal sealed partial class RuntimePreviewWindow
     private sealed class PhysicsLayer : Control
     {
         internal readonly List<(SceneBox2D Shape, WorldBox[] Parts)> Shapes = new();
+        internal readonly List<(Point Start, Point End)> Routes = new();
+        private static readonly Pen PlatformPen = new(Brushes.LimeGreen, 1.5);
         internal Point Origin;
         internal double Zoom;
         private static readonly Pen Solid = new(Brushes.DeepSkyBlue, 1.5);
@@ -65,9 +68,17 @@ internal sealed partial class RuntimePreviewWindow
         /// <summary>Transform local axes into screen coordinates and cull offscreen parts.</summary>
         public override void Render(DrawingContext context)
         {
+            foreach (var (start, end) in Routes)
+            {
+                var a = Origin + new Vector(start.X, start.Y) * Zoom;
+                var b = Origin + new Vector(end.X, end.Y) * Zoom;
+                context.DrawLine(PlatformPen, a, b);
+                context.DrawEllipse(null, PlatformPen, a, 4, 4);
+                context.DrawEllipse(null, PlatformPen, b, 4, 4);
+            }
             foreach (var (shape, parts) in Shapes)
             {
-                var pen = shape.IsTrigger ? Sensor : shape.Dynamic ? Dynamic : Solid;
+                var pen = shape.Moving ? PlatformPen : shape.IsTrigger ? Sensor : shape.Dynamic ? Dynamic : Solid;
                 foreach (var part in parts)
                 {
                     var center = Origin + part.Center * Zoom;

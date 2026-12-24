@@ -20,21 +20,21 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Probe static solids along gravity from slightly above contact to tolerate solver slop.</summary>
-    private bool HasFooting(int direction)
+    private bool HasFooting(int direction, WorldBox[] obstacles, CollisionIndex? index)
     {
         var up = new Avalonia.Vector(0, -direction);
         var start = _previousCenter + up;
         var travel = up * -2.5;
         foreach (var piece in _movingBox)
         {
-            if (_collisionIndex != null)
+            if (index != null)
             {
                 double time = 1;
                 Avalonia.Vector normal = default;
-                _collisionIndex.FindHit(piece, start, travel, ref time, ref normal);
+                index.FindHit(piece, start, travel, ref time, ref normal);
                 if (time < 1 && Math.Abs(normal.Y) >= 0.6) return true;
             }
-            else foreach (var wall in _obstacles)
+            else foreach (var wall in obstacles)
                 if (piece.Sweep(wall, start, travel, out _, out var axis) && Math.Abs(axis.Y) >= 0.6) return true;
         }
         return false;
@@ -46,7 +46,9 @@ internal sealed partial class EngineRuntimeService
         _jumpQueued = false;
         int direction = Math.Sign(_playerShape.Gravity);
         var state = PlayerBodyState();
-        if (direction == 0 || direction * state.Y < -0.1f || !HasFooting(direction)) return;
+        if (direction == 0) return;
+        if (!(direction * state.Y >= -0.1f && HasFooting(direction, _obstacles, _collisionIndex)) &&
+            !PlatformFooting(direction, state.Y)) return;
         float impulse = state.Mass * (-direction * (float)_playerShape.JumpSpeed - state.Y);
         ThrowIfFailed(ForgeNative.ApplyPhysicsImpulse2D(_engine, _world, _controlledEntity, 0, impulse),
             "Forge_ApplyPhysicsImpulse2D");
@@ -60,7 +62,7 @@ internal sealed partial class EngineRuntimeService
     internal (SceneBox2D Shape, WorldBox[] Parts)? PreviewGeometry(RuntimeEntitySnapshot item)
     {
         if (!_boxes.TryGetValue(item.Id, out var box)) return null;
-        if (_physicsEnabled ? !box.Shape.Dynamic : item.Id != _controlledId) return box;
+        if (_physicsEnabled ? !box.Shape.Dynamic && !box.Shape.Moving : item.Id != _controlledId) return box;
         return (box.Shape, box.Shape.Parts(item.Transform));
     }
 
@@ -143,10 +145,12 @@ internal sealed partial class EngineRuntimeService
                 Density = (float)shape.Density, Friction = (float)shape.Friction, Restitution = (float)shape.Bounce, Layer = (uint)(shape.Layer - 1), Mask = (uint)shape.CollidesWith
             };
         }
-        var body = new PhysicsBody { Size = (uint)sizeof(PhysicsBody), Motion = shape.Dynamic ? 3u : 1u, Flags = shape.FixedRotation ? 1u : 0u, GravityScale = (float)shape.Gravity };
+        var body = new PhysicsBody { Size = (uint)sizeof(PhysicsBody), Motion = shape.Moving ? 2u : shape.Dynamic ? 3u : 1u, Flags = shape.FixedRotation ? 1u : 0u, GravityScale = (float)shape.Gravity };
         fixed (PhysicsBox* data = boxes)
             ThrowIfFailed(ForgeNative.AttachPhysicsBody2D(_engine, _world, handle, ref body, (IntPtr)data, (uint)boxes.Length),
                 $"Forge_AttachPhysicsBody2D({entity.Name})");
+        if (shape.Moving)
+            _platforms.Add(entity.Id, new Platform(handle, shape, transform, (int)Math.Round(shape.TravelSeconds * 60)));
     }
 }
 

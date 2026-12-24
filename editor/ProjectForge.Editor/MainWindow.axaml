@@ -326,6 +326,15 @@
                 <TextBox x:Name="ColliderOffsetX" Text="0"/>
                 <TextBox x:Name="ColliderOffsetY" Text="0" Grid.Column="1"/>
               </Grid>
+              <CheckBox x:Name="MovingPlatform" Content="{DynamicResource MovingLabel}"/>
+              <StackPanel Spacing="4" IsVisible="{Binding IsChecked, ElementName=MovingPlatform}">
+                <TextBlock Text="{DynamicResource RouteLabel}" TextWrapping="Wrap" FontSize="11"/>
+                <Grid ColumnDefinitions="*,*,*">
+                  <TextBox x:Name="TravelXInput" Text="100"/>
+                  <TextBox Grid.Column="1" x:Name="TravelYInput" Text="0"/>
+                  <TextBox Grid.Column="2" x:Name="TravelTimeInput" Text="2"/>
+                </Grid>
+              </StackPanel>
               <CheckBox x:Name="ColliderDynamic" Content="{DynamicResource DynamicBody}" ToolTip.Tip="{DynamicResource DynamicHint}"/>
               <StackPanel Spacing="4" IsVisible="{Binding IsChecked, ElementName=ColliderDynamic}">
                 <CheckBox x:Name="BodyPlatformInput" Content="{DynamicResource BodyPlatform}" ToolTip.Tip="{DynamicResource PlatformHelp}"/>

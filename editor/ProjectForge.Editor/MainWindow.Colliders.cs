@@ -50,6 +50,10 @@ public partial class MainWindow
         BodyFrictionInput.Text = (shape?.Friction ?? 0.4).ToString("G", CultureInfo.CurrentCulture);
         BodyBounceInput.Text = (shape?.Bounce ?? 0).ToString("G", CultureInfo.CurrentCulture);
         BodyGravityInput.Text = (shape?.Gravity ?? 1).ToString("G", CultureInfo.CurrentCulture);
+        MovingPlatform.IsChecked = shape?.Moving ?? false;
+        TravelXInput.Text = (shape is { Moving: true } route ? route.TravelX : 100).ToString("G", CultureInfo.CurrentCulture);
+        TravelYInput.Text = (shape?.TravelY ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        TravelTimeInput.Text = (shape?.TravelSeconds ?? 2).ToString("G", CultureInfo.CurrentCulture);
         ColliderDynamic.IsChecked = shape?.Dynamic ?? false;
         ColliderTrigger.IsChecked = shape?.IsTrigger ?? false;
         ColliderLayerChoice.SelectedIndex = (shape?.Layer ?? 1) - 1;
@@ -98,6 +102,21 @@ public partial class MainWindow
                 if (toggles[i].IsChecked == true) filter |= 1 << i;
             bool trigger = ColliderTrigger.IsChecked == true;
             bool dynamicBody = ColliderDynamic.IsChecked == true;
+            double dx = 0, dy = 0, seconds = 2;
+            if (MovingPlatform.IsChecked == true)
+            {
+                if (trigger || dynamicBody)
+                {
+                    SetStatus(EditorLocalization.Get("RouteConflict"));
+                    return;
+                }
+                if (!BoxOffset(TravelXInput.Text, out dx) || !BoxOffset(TravelYInput.Text, out dy) ||
+                    !BoxOffset(TravelTimeInput.Text, out seconds) || !SceneBox2D.ValidRoute(dx, dy, seconds))
+                {
+                    SetStatus(EditorLocalization.Get("RouteRange"));
+                    return;
+                }
+            }
             if (trigger && dynamicBody)
             {
                 SetStatus(EditorLocalization.Get("DynamicTriggerConflict"));
@@ -138,7 +157,7 @@ public partial class MainWindow
             }
             if (sender == ColliderRect) mask = null;
             next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true,
-                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed);
+                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();
