@@ -90,9 +90,10 @@ internal sealed partial class EngineRuntimeService : IDisposable
             };
             ThrowIfFailed(ForgeNative.CreateWorld(_engine, ref worldConfig, out _world), "Forge_CreateWorld");
 
-            foreach (var sceneEntity in sceneEntities)
+            var enabledEntities = sceneEntities.Where(e => e.Enabled).ToArray();
+            if (enabledEntities.Any(e => SceneBox2D.Read(e)?.Dynamic == true)) EnablePhysics();
+            foreach (var sceneEntity in enabledEntities)
             {
-                if (!sceneEntity.Enabled) continue;
                 if (SceneBox2D.Read(sceneEntity) is { } box)
                     _boxes[sceneEntity.Id] = (box, box.Parts(ForgeSceneTransform2D.Read(sceneEntity)));
                 var uuidBytes = Convert.FromHexString(sceneEntity.Id.ToString("N"));
@@ -126,6 +127,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     ForgeNative.SetEntityTransform2D(_engine, _world, entityHandle, ref nativeTransform),
                     $"Forge_SetEntityTransform2D({sceneEntity.Id})");
 
+                if (_physicsEnabled && _boxes.TryGetValue(sceneEntity.Id, out var collider) && !collider.Shape.IsTrigger)
+                    AttachPhysics(sceneEntity, entityHandle, collider.Shape, sceneTransform);
                 InitializeSprite(sceneEntity, entityHandle);
             }
         }

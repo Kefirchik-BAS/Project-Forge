@@ -6,7 +6,7 @@ using Avalonia.Platform;
 namespace ProjectForge.Editor;
 
 /// <summary>Local dimensions, center offset and collision filtering for a compound 2D shape.</summary>
-internal readonly record struct SceneBox2D(double Width, double Height, string? Mask = null, double OffsetX = 0, double OffsetY = 0, int Layer = 1, int CollidesWith = 255, bool IsTrigger = false)
+internal readonly record struct SceneBox2D(double Width, double Height, string? Mask = null, double OffsetX = 0, double OffsetY = 0, int Layer = 1, int CollidesWith = 255, bool IsTrigger = false, bool Dynamic = false)
 {
     internal const int Side = 32;
     internal const string TypeId = "forge.collider2d.box";
@@ -16,7 +16,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
     {
         var c = entity.Components.FirstOrDefault(x => x.TypeId == TypeId);
         if (c is null) return null;
-        if (c.SchemaVersion is not (1 or 2 or 3 or 4) || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) + (c.SchemaVersion >= 2 ? 4 : 0) + (c.SchemaVersion == 4 ? 1 : 0) || !c.Data.TryGetValue("width", out var w) ||
+        if (c.SchemaVersion is not (1 or 2 or 3 or 4 or 5) || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) + (c.SchemaVersion >= 2 ? 4 : 0) + (c.SchemaVersion == 4 ? 1 : 0) || !c.Data.TryGetValue("width", out var w) ||
             !c.Data.TryGetValue("height", out var h)) throw new InvalidDataException("Invalid 2D box component.");
         var mask = c.Data.TryGetValue("mask", out var value) ? value switch
         {
@@ -26,7 +26,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         } : null;
         if (c.SchemaVersion == 3 && mask?.Length is not (256 or 4096 or 16384))
             throw new InvalidDataException("Invalid extended mask dimensions.");
-        if (mask != null && ((c.SchemaVersion < 3 && mask.Length != Side * Side) || (c.SchemaVersion == 4 && mask.Length is not (256 or 1024 or 4096 or 16384)) || !mask.Contains('1') || mask.Any(ch => ch != '0' && ch != '1')))
+        if (mask != null && ((c.SchemaVersion < 3 && mask.Length != Side * Side) || (c.SchemaVersion >= 4 && mask.Length is not (256 or 1024 or 4096 or 16384)) || !mask.Contains('1') || mask.Any(ch => ch != '0' && ch != '1')))
             throw new InvalidDataException("Invalid 2D collision mask.");
         if (c.SchemaVersion == 1) return new SceneBox2D(Dimension(w), Dimension(h), mask);
         if (!c.Data.TryGetValue("offset_x", out var x) || !c.Data.TryGetValue("offset_y", out var y) ||
@@ -46,7 +46,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
             };
         }
         return new SceneBox2D(Dimension(w), Dimension(h), mask, Offset(x), Offset(y),
-            Integer(layer, 1, 8), Integer(filter, 0, 255), trigger);
+            Integer(layer, 1, 8), Integer(filter, 0, 255), trigger, c.SchemaVersion == 5);
     }
 
     /// <summary>Rejects strings, non-finite numbers and impractical dimensions.</summary>
@@ -85,10 +85,11 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         if (box is { } b)
         {
             bool variable = b.Mask != null && b.Mask.Length != Side * Side;
-            bool extended = b.IsTrigger || variable || b.OffsetX != 0 || b.OffsetY != 0 || b.Layer != 1 || b.CollidesWith != 255;
+            if (b.Dynamic && b.IsTrigger) throw new InvalidDataException("A dynamic collider cannot be a trigger.");
+            bool extended = b.Dynamic || b.IsTrigger || variable || b.OffsetX != 0 || b.OffsetY != 0 || b.Layer != 1 || b.CollidesWith != 255;
             var component = new ForgeSceneComponent
             {
-                TypeId = TypeId, SchemaVersion = b.IsTrigger ? 4 : variable ? 3 : extended ? 2 : 1,
+                TypeId = TypeId, SchemaVersion = b.Dynamic ? 5 : b.IsTrigger ? 4 : variable ? 3 : extended ? 2 : 1,
                 Data = new() { ["width"] = Dimension(b.Width), ["height"] = Dimension(b.Height) }
             };
             if (b.Mask is string mask) component.Data["mask"] = mask;

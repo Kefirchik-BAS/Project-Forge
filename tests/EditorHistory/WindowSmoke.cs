@@ -166,6 +166,13 @@ public partial class MainWindow
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene) || ColliderTrigger.IsChecked == true)
             throw new Exception("Trigger undo");
+        ColliderDynamic.IsChecked = true;
+        OnColliderClick(ColliderApply, new RoutedEventArgs());
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { Dynamic: true })
+            throw new Exception("Dynamic inspector");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || ColliderDynamic.IsChecked == true)
+            throw new Exception("Dynamic undo");
         var origin = new ForgeTransform2D(0, 0, 0, 1, 1);
         var body = new SceneBox2D(4, 4).Parts(origin);
         var gap = new string('1', 384) + new string('0', 256) + new string('1', 384);
@@ -231,6 +238,22 @@ public partial class MainWindow
         }
         catch (InvalidDataException) { }
         VerifyTriggerPreview(directory, player, obstacle);
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
+        {
+            var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true));
+            var floor = SceneBox2D.Write(ForgeSceneTransform2D.Write(obstacle, origin with { PositionY = 100 }),
+                new SceneBox2D(300, 20));
+            using var physics = new EngineRuntimeService(directory, [falling, floor]);
+            physics.ConfigureMovement(falling, 100, "WASD");
+            physics.SetPaused(true);
+            physics.Step();
+            if (physics.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionY <= 0)
+                throw new Exception("Box2D gravity");
+            for (int tick = 0; tick < 180; tick++) physics.Step();
+            if (Math.Abs(physics.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionY - 80) > 2)
+                throw new Exception("Box2D floor");
+            if (ForgeSceneTransform2D.Read(falling).PositionY != 0) throw new Exception("Preview mutated scene");
+        }
         RefreshHierarchy();
     }
 

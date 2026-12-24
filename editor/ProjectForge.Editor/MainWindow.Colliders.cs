@@ -29,6 +29,7 @@ public partial class MainWindow
         ColliderH.Text = (shape?.Height ?? Math.Min(h, w / ratio)).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetX.Text = (shape?.OffsetX ?? 0).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetY.Text = (shape?.OffsetY ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        ColliderDynamic.IsChecked = shape?.Dynamic ?? false;
         ColliderTrigger.IsChecked = shape?.IsTrigger ?? false;
         ColliderLayerChoice.SelectedIndex = (shape?.Layer ?? 1) - 1;
         var toggles = CollisionFilters();
@@ -75,6 +76,12 @@ public partial class MainWindow
             for (int i = 0; i < toggles.Length; i++)
                 if (toggles[i].IsChecked == true) filter |= 1 << i;
             bool trigger = ColliderTrigger.IsChecked == true;
+            bool dynamicBody = ColliderDynamic.IsChecked == true;
+            if (trigger && dynamicBody)
+            {
+                SetStatus(EditorLocalization.Get("DynamicTriggerConflict"));
+                return;
+            }
             var mask = SceneBox2D.Read(entity)?.Mask;
             int resolution = 16 << Math.Clamp(MaskSizeChoice.SelectedIndex, 0, 3);
             if (mask != null) mask = SceneBox2D.ResizeMask(mask, resolution);
@@ -87,7 +94,7 @@ public partial class MainWindow
                 if (mask is null || !ReferenceEquals(scene, _currentScene) || id != _selectedEntityId) return;
             }
             if (sender == ColliderRect) mask = null;
-            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger);
+            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();

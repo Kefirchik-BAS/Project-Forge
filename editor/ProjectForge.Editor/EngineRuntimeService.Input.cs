@@ -19,7 +19,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Maps configured physical letters and arrows to local actions for one active scene object.</summary>
     internal unsafe void ConfigureMovement(ForgeSceneEntity? selected, double speed, string keys)
     {
-        if (selected is null || !selected.Enabled) return;
+        if (_physicsEnabled || selected is null || !selected.Enabled) return;
         if (!SceneMovementKeys.TryNormalize(keys, out var valid)) throw new ArgumentException("Invalid movement keys.", nameof(keys));
         MovementKeys = valid;
         var binding = _entityHandles.FirstOrDefault(item => item.Key == selected.Id);
