@@ -391,8 +391,8 @@ public partial class MainWindow
             // A fresh running World must advance using actual native fixed steps, not elapsed wall time.
             using (var animated = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!, reloaded.Entities))
             {
-                var result = animated.Update(0.1);
-                if (result.StepsExecuted == 0 || animated.CaptureSnapshot().Single().SpriteAssetPath != secondFrame)
+                var animationUpdate = animated.Update(0.1);
+                if (animationUpdate.StepsExecuted == 0 || animated.CaptureSnapshot().Single().SpriteAssetPath != secondFrame)
                     throw new Exception("Running animation update");
             }
             var loopCursor = new SpriteAnimationCursor(new SceneSpriteAnimation([asset, secondFrame], 30, true));
