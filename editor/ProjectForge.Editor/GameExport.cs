@@ -1,0 +1,96 @@
+using System.Text.Json;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Export the active scene as an independent snapshot without changing the project's startup scene.</summary>
+    private async void OnExportGame(object? sender, RoutedEventArgs args)
+    {
+        if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue) return;
+        try
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = EditorLocalization.Get("ExportGame"), AllowMultiple = false
+            });
+            if (folders.FirstOrDefault() is not { } target) return;
+            var parent = target.Path.LocalPath;
+            string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+            if (!OperatingSystem.IsWindows() || !File.Exists(Path.Combine(root, "Engine", "runtime-files.txt")))
+                throw new InvalidOperationException(EditorLocalization.Get("ExportRequiresWindows"));
+            if (!File.Exists(Path.Combine(root, "box2d.txt")) &&
+                scene.Entities.Any(e => e.Enabled && SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true }))
+                throw new InvalidOperationException(EditorLocalization.Get("PhysicsBuildRequired"));
+            SetStatus(EditorLocalization.Get("ExportBusy"));
+            string output = await Task.Run(() => ProjectService.ExportGame(root, parent, project, scene));
+            Log(output);
+            SetStatus(EditorLocalization.Format("ExportDone", output));
+        }
+        catch (Exception ex) { ReportError(EditorLocalization.Get("ExportGame"), ex); }
+    }
+}
+
+public sealed partial class ProjectService
+{
+    /// <summary>Copy a relative path under a trusted root only, never following links or replacing files.</summary>
+    private static void CopyGameFile(string root, string relative, string destination)
+    {
+        var path = root;
+        foreach (var segment in relative.Replace('\\', '/').Split('/'))
+        {
+            if (segment is "" or "." or ".." || segment.Contains(':') || segment.TrimEnd(' ', '.') != segment)
+                throw new InvalidDataException(relative);
+            path = Path.Combine(path, segment);
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException(relative);
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Copy(path, destination);
+    }
+
+    /// <summary>Stage only published runtime files and referenced sprites. Publish by a same-volume directory rename.</summary>
+    internal static string ExportGame(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene)
+    {
+        ValidateSceneEntities(scene.Entities);
+        string projectFolder = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string staging = Path.Combine(parent, ".forge-export-" + Guid.NewGuid().ToString("N"));
+        string output = Path.Combine(parent, "Game");
+        for (int i = 2; Directory.Exists(output) || File.Exists(output); i++)
+            output = Path.Combine(parent, $"Game-{i}");
+        Directory.CreateDirectory(staging);
+        try
+        {
+            CopyGameFile(root, "Project Forge.exe", Path.Combine(staging, "Game.exe"));
+            CopyGameFile(root, "Engine/forge_abi.dll", Path.Combine(staging, "Engine", "forge_abi.dll"));
+            if (File.Exists(Path.Combine(root, "box2d.txt")))
+                CopyGameFile(root, "box2d.txt", Path.Combine(staging, "box2d.txt"));
+            foreach (var entry in File.ReadLines(Path.Combine(root, "Engine", "runtime-files.txt")))
+                CopyGameFile(Path.Combine(root, "Editor"), entry, Path.Combine(staging, "Editor", entry));
+            var data = Path.Combine(staging, "Data");
+            Directory.CreateDirectory(Path.Combine(data, "Scenes"));
+            Directory.CreateDirectory(Path.Combine(data, "Assets", "Sprites"));
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entity in scene.Entities)
+            {
+                if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } sprite) paths.Add(sprite.Replace('\\', '/'));
+                if (SceneSpriteAnimation.Read(entity) is { } clip) paths.UnionWith(clip.Frames);
+            }
+            foreach (var asset in paths)
+            {
+                if (!ForgeSceneSprite2D.IsValidAssetPath(asset)) throw new InvalidDataException(asset);
+                CopyGameFile(projectFolder, asset, Path.Combine(data, asset));
+            }
+            File.WriteAllText(Path.Combine(data, "Project.forgeproj"),
+                JsonSerializer.Serialize(project with { DefaultScene = scene.SceneId }, JsonOptions));
+            File.WriteAllText(Path.Combine(data, "Scenes", "Main.forgeScene"), JsonSerializer.Serialize(scene, JsonOptions));
+            Directory.Move(staging, output);
+            return Path.Combine(output, "Game.exe");
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging, true);
+        }
+    }
+}

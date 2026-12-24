@@ -94,7 +94,13 @@ jobs:
                 Start-Sleep -Seconds 2
                 $window.Refresh()
                 if ($window.HasExited -or !$window.Responding) { throw 'Игра остановилась' }
-                if (!$window.CloseMainWindow() -or !$window.WaitForExit(10000) -or $window.ExitCode -ne 0) { throw 'Ошибка завершения игры' }
+                $null = $window.Handle
+                if (!$window.CloseMainWindow()) { throw 'Не удалось закрыть игровое окно' }
+                if (!$window.WaitForExit(10000)) { throw 'Игровой процесс не завершился' }
+                if (!$launcher.WaitForExit(5000) -or $launcher.ExitCode -ne 0) {
+                  Get-Content "$env:LOCALAPPDATA/ProjectForge/Logs/editor.log" -ErrorAction SilentlyContinue
+                  throw "Ошибка Game.exe: $($launcher.ExitCode)"
+                }
                 return
               }
             }
