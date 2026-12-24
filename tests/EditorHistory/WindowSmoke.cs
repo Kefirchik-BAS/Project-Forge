@@ -860,10 +860,39 @@ public partial class MainWindow
             throw new Exception("Adventure checkpoint retry");
     }
 
+    /// <summary>Checks independent new projects from both bundled examples without changing original files.</summary>
+    private async Task VerifyTemplateCopiesAsync(DirectoryInfo root)
+    {
+        foreach (var template in new[] { "2D-Demo", "Adventure" })
+        {
+            var directory = Path.GetFullPath(Path.Combine("samples", template));
+            var source = await _projectService.OpenAsync(Path.Combine(directory, "Project.forgeproj"));
+            var original = Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
+                .ToDictionary(path => path, File.ReadAllBytes);
+            var project = await _projectService.CreateFromTemplateAsync(root.FullName, template + " copy", directory);
+            var scenes = await _projectService.LoadSceneCatalogAsync(project);
+            var sourceScenes = await _projectService.LoadSceneCatalogAsync(source);
+            if (source.ProjectId == project.ProjectId || project.Name != template + " copy" ||
+                source.DefaultScene != project.DefaultScene ||
+                !scenes.Select(scene => scene.SceneId).SequenceEqual(sourceScenes.Select(scene => scene.SceneId)) ||
+                !original.All(pair => pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))) ||
+                !_projectService.ListPrefabFiles(source).SequenceEqual(_projectService.ListPrefabFiles(project)))
+                throw new Exception("Template project isolation " + template);
+            ProjectService.ValidateSceneTransitions(scenes);
+            try
+            {
+                _ = await _projectService.CreateFromTemplateAsync(root.FullName, project.Name, directory);
+                throw new Exception("Template overwrote existing project");
+            }
+            catch (IOException) { }
+        }
+    }
+
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
         await VerifyAdventureAsync();
+        await VerifyTemplateCopiesAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
