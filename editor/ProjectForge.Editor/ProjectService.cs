@@ -223,6 +223,7 @@ public sealed partial class ProjectService
                 throw new InvalidDataException($"Entity '{entity.Name}' contains an invalid sprite reference.");
             }
 
+            _ = SceneSpriteAnimation.Read(entity);
             var transform = ForgeSceneTransform2D.Read(entity);
             if (!double.IsFinite(transform.PositionX) ||
                 !double.IsFinite(transform.PositionY) ||

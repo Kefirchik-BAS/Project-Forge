@@ -100,6 +100,20 @@ Animation depends on Core time/jobs/diagnostics, ECS entity/component contracts 
 - Runtime pose buffers and controller handles have explicit ownership and lifetime.
 
 
+### ANIM-01 — editor preview slice
+
+The version-one forge.sprite_animation2d component stores an ordered
+frames array (1–256 direct project Assets/Sprites PNG/JPEG references,
+native UTF-8 limit 512 bytes), an integer fps (1–60) and a boolean loop.
+The inspector edits frame order by append/removal, playback rate and loop
+with undo/redo. The editor displays frame zero; the preview host owns a
+disposable cursor per enabled entity with an integer phase at 60 fixed
+steps per second. It changes native Sprite2D only when the selected frame
+changes. Pausing, single stepping and restarting follow the World clock.
+Both renderers read the same native ECS snapshot. Preview decoded bitmaps are bounded to 256 MiB; unavailable or over-budget assets use the existing missing-sprite fallback. This is a preview-level
+slice, not the final EngineHost Animation service; independent clips,
+atlases, states, blending, events and skeletons remain planned.
+
 ## 13. Error handling
 
 Stable diagnostic categories:

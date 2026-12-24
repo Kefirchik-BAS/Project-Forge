@@ -64,8 +64,11 @@ public partial class MainWindow
     }
 
     /// <summary>Enables assignment only while a valid entry is selected.</summary>
-    private void OnSpriteAssetSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
+    private void OnSpriteAssetSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
         AssignSpriteButton.IsEnabled = SpriteAssetsList.SelectedItem is SpriteAssetEntry;
+        UpdateAnimationButtons();
+    }
 
     /// <summary>Refreshes imported and manually added images without changing the scene.</summary>
     private void OnRefreshSpriteAssetsClick(object? sender, RoutedEventArgs e) =>

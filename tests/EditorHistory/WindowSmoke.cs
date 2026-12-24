@@ -341,6 +341,67 @@ public partial class MainWindow
             if (Math.Abs(_runtimeService.CaptureSnapshot().Single().Transform.PositionX - position - 2 * 240.5 / 60) > 0.00001)
                 throw new Exception("Arrow alternative after remapping");
             StopRuntime();
+            // The final scene exercises authored frame editing, persistence and actual native Sprite2D updates.
+            const string secondFrame = "Assets/Sprites/test2.png";
+            File.Copy(target, Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, secondFrame));
+            RefreshHierarchy(secondEntityId);
+            RefreshSpriteAssets(asset);
+            OnAnimationClick(AddAnimationFrame, new RoutedEventArgs());
+            RefreshSpriteAssets(secondFrame);
+            OnAnimationClick(AddAnimationFrame, new RoutedEventArgs());
+            AnimationFps.Text = "60";
+            AnimationLoop.IsChecked = false;
+            OnAnimationClick(ApplyAnimation, new RoutedEventArgs());
+            var clip = SceneSpriteAnimation.Read(_currentScene.Entities.Single()) ?? throw new Exception("Animation edit");
+            if (!clip.Frames.SequenceEqual(new[] { asset, secondFrame }) || clip.FramesPerSecond != 60 || clip.Loop)
+                throw new Exception("Animation fields");
+            AnimationFps.Text = "61";
+            OnAnimationClick(ApplyAnimation, new RoutedEventArgs());
+            if (SceneSpriteAnimation.Read(_currentScene.Entities.Single())?.FramesPerSecond != 60)
+                throw new Exception("Invalid animation rate accepted");
+            if (SceneSpriteAnimation.IsFramePath("Assets/Sprites/../outside.png") ||
+                SceneSpriteAnimation.IsFramePath("Assets/Sprites/" + new string('a', 512) + ".png"))
+                throw new Exception("Unsafe animation path accepted");
+            MoveHistory(false);
+            if (SceneSpriteAnimation.Read(_currentScene.Entities.Single())?.FramesPerSecond != SceneSpriteAnimation.DefaultRate)
+                throw new Exception("Animation undo");
+            MoveHistory(true);
+            if (!await SaveCurrentAsync()) throw new Exception("Animation save");
+            var reloaded = await _projectService.LoadSceneAsync(project, "Вторая сцена.forgeScene");
+            var savedClip = SceneSpriteAnimation.Read(reloaded.Entities.Single()) ?? throw new Exception("Animation reload");
+            if (!savedClip.Frames.SequenceEqual(clip.Frames) || savedClip.FramesPerSecond != 60 || savedClip.Loop)
+                throw new Exception("Animation persistence");
+            using (var animated = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!, reloaded.Entities))
+            {
+                animated.SetPaused(true);
+                if (animated.CaptureSnapshot().Single().SpriteAssetPath != asset) throw new Exception("Animation first frame");
+                // The native ABI rejects UpdateWorld while paused; failed updates must not advance animation.
+                try
+                {
+                    animated.Update(0.1);
+                    throw new Exception("Paused World accepted Update");
+                }
+                catch (InvalidOperationException error) when (error.Message.StartsWith("Forge_UpdateWorld failed (2):", StringComparison.Ordinal)) { }
+                if (animated.CaptureSnapshot().Single().SpriteAssetPath != asset) throw new Exception("Paused animation advanced");
+                animated.Step();
+                if (animated.CaptureSnapshot().Single().SpriteAssetPath != secondFrame) throw new Exception("Native animation step");
+                animated.Step();
+                if (animated.CaptureSnapshot().Single().SpriteAssetPath != secondFrame) throw new Exception("Nonloop animation end");
+            }
+            // A fresh running World must advance using actual native fixed steps, not elapsed wall time.
+            using (var animated = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!, reloaded.Entities))
+            {
+                var animationUpdate = animated.Update(0.1);
+                if (animationUpdate.StepsExecuted == 0 || animated.CaptureSnapshot().Single().SpriteAssetPath != secondFrame)
+                    throw new Exception("Running animation update");
+            }
+            var loopCursor = new SpriteAnimationCursor(new SceneSpriteAnimation([asset, secondFrame], 30, true));
+            loopCursor.Advance(1);
+            if (loopCursor.Current != asset) throw new Exception("Animation fractional phase");
+            loopCursor.Advance(1);
+            if (loopCursor.Current != secondFrame) throw new Exception("Animation frame timing");
+            loopCursor.Advance(2);
+            if (loopCursor.Current != asset) throw new Exception("Animation loop");
             if (!await SwitchSceneAsync(() => _projectService.LoadMainSceneAsync(project)))
                 throw new Exception("Return to Main");
             if (Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") == "1")

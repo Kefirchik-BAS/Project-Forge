@@ -283,7 +283,7 @@
       "external_contracts": [],
       "specification": "docs/Modules/Animation-Specification.md",
       "notes": [
-        "Architecture metadata only; does not assert that the module is implemented."
+        "ANIM-01 editor preview implements fixed-step sprite frame selection through native Sprite2D ABI; the full engine-host Animation runtime service remains draft."
       ],
       "process_role": "engine_host"
     },

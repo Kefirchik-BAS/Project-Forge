@@ -87,7 +87,7 @@ Unloaded → ResolvingReferences → Instantiating → Active → Quiescing → 
 
 The desktop editor supports a deliberately limited version-one .forgePrefab:
 a standalone object with supported Transform2D and Sprite2D components,
-stored under the real project-local Prefabs directory. Saving writes an immutable
+stored under the real project-local Prefabs directory. ANIM-01 additionally supports the validated 2D animation component. Saving writes an immutable
 snapshot without replacing an existing file or editing the scene. Inserting a
 template creates an independent scene-local UUID and is a single undoable scene
 edit. The source template and its sprite asset are not deleted by undo.

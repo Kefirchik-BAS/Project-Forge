@@ -89,7 +89,7 @@ public sealed partial class ProjectService
         return prefab.Root with { Id = Guid.NewGuid(), ParentId = null };
     }
 
-    /// <summary>Allows only the implemented standalone 2D transform and sprite component subset.</summary>
+    /// <summary>Allows only the implemented standalone 2D transform, sprite and animation component subset.</summary>
     private static void ValidatePrefab(ForgePrefabManifest prefab)
     {
         if (prefab.Format != "forge-prefab" || prefab.SchemaVersion != 1 || prefab.PrefabId == Guid.Empty ||
@@ -99,6 +99,7 @@ public sealed partial class ProjectService
         ValidateSceneEntities([prefab.Root]);
         foreach (var component in prefab.Root.Components)
         {
+            if (component.TypeId == SceneSpriteAnimation.TypeId) continue; // Validated by ValidateSceneEntities.
             if (component.SchemaVersion != 1 ||
                 component.TypeId is not ("forge.transform2d" or "forge.sprite2d"))
                 throw new InvalidDataException("Prefab contains an unsupported component.");
