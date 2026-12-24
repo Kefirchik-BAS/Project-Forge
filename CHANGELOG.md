@@ -2,7 +2,9 @@
 
 Все заметные изменения Project Forge фиксируются здесь. Формат ориентирован на Keep a Changelog; версия продукта будет объявлена после появления первого полноценного проверенного вертикального среза.
 
-## [Unreleased] — 2026-12-23
+## [Unreleased] — 2026-12-24
+
+- В боковой панели увеличено место для имени сцены, полное имя доступно при наведении. Счётчик объектов перенесён к заголовку иерархии.
 
 - Added ABI 1.2 opaque ForgeTextureHandle resources and calls to upload tightly packed RGBA8 pixel buffers and release textures. Uploads are bounded to 256 MiB, validated for dimensions/byte count, restricted to the renderer owner thread and outside active frames; renderer teardown releases outstanding textures. Native renderer smoke now uploads and destroys a 2×2 RGBA8 texture, checks invalid bounds/byte counts, rejects uploads during active frames, rejects stale handles, and verifies that texture identifiers are not reused after device recreation. Sprite shaders, batching and pixel output are still pending.
 
