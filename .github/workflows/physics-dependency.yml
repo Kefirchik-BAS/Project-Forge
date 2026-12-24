@@ -71,6 +71,7 @@ jobs:
           ./scripts/package-editor.ps1
           Copy-Item third_party/licenses/box2d.txt out/editor/windows-x64/
           Copy-Item out/physics-examples/Box2D out/editor/windows-x64/Examples/ -Recurse
+          Copy-Item out/physics-examples/Collect out/editor/windows-x64/Examples/ -Recurse
       - uses: actions/upload-artifact@v4
         with:
           name: project-forge-box2d-experimental-windows-x64-${{ github.run_number }}

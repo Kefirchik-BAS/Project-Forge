@@ -22,6 +22,7 @@ struct Box {
     std::uint8_t layer{};
     std::uint8_t mask{255};
     bool sensor{};
+    bool one_way{};
 };
 
 struct BodyDescription {
@@ -57,6 +58,8 @@ public:
     [[nodiscard]] BodyId create(const BodyDescription& description);
     bool destroy(BodyId id);
     [[nodiscard]] std::optional<BodyState> state(BodyId id) const;
+    // Ignore one-way supports briefly, without affecting other bodies.
+    bool drop_through(BodyId id);
     bool impulse(BodyId id, Vec2 impulse);
     // Set velocity for a dynamic or kinematic body at a safe point.
     bool velocity(BodyId id, Vec2 velocity);

@@ -32,6 +32,14 @@ public partial class MainWindow : Window
     private ForgeTransform2D _dragStartTransform = ForgeTransform2D.Default;
     private readonly Dictionary<string, Bitmap> _spriteBitmaps = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _invalidSpriteAssets = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Restart from the authored scene, discarding collected items and terminal state.</summary>
+    private void RestartGame(object? sender, RoutedEventArgs args)
+    {
+        if (_runtimeService?.GameEnded != true) return;
+        StopRuntime();
+        OnRunClick(this, args);
+    }
+
     private EngineRuntimeService? _runtimeService;
     private RuntimePreviewWindow? _runtimePreview;
     private DispatcherTimer? _runtimeTimer;
@@ -305,6 +313,7 @@ public partial class MainWindow : Window
             var projectDirectory = Path.GetDirectoryName(_currentProject.ProjectFilePath)
                 ?? throw new InvalidDataException("The project directory could not be resolved.");
             StartPreview(projectDirectory, _currentScene.Entities, false);
+            if (_runtimePreview != null) _runtimePreview.RetryRequested += RestartGame;
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
         catch (Exception exception)
@@ -361,7 +370,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnStepRuntimeClick(object? sender, RoutedEventArgs e)
     {
-        if (_runtimeService is null || !_runtimePaused)
+        if (_runtimeService is null || !_runtimePaused || _runtimeService.GameEnded)
         {
             return;
         }
@@ -403,7 +412,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnRuntimeTick(object? sender, EventArgs e)
     {
-        if (_runtimeService is null || _runtimePaused)
+        if (_runtimeService is null || _runtimePaused || _runtimeService.GameEnded)
         {
             return;
         }
@@ -460,6 +469,7 @@ public partial class MainWindow : Window
         _runtimePreview = null;
         if (preview is not null)
         {
+            preview.RetryRequested -= RestartGame;
             preview.Closed -= OnPreviewClosed;
             preview.PauseRequested -= OnPauseRuntimeClick;
             preview.StepRequested -= OnStepRuntimeClick;

@@ -91,7 +91,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             ThrowIfFailed(ForgeNative.CreateWorld(_engine, ref worldConfig, out _world), "Forge_CreateWorld");
 
             var enabledEntities = sceneEntities.Where(e => e.Enabled).ToArray();
-            if (enabledEntities.Any(e => SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true })) EnablePhysics();
+            if (enabledEntities.Any(e => SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true })) EnablePhysics();
             foreach (var sceneEntity in enabledEntities)
             {
                 if (SceneBox2D.Read(sceneEntity) is { } box)
@@ -146,7 +146,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     {
         ThrowIfDisposed();
         // Split only platform worlds, retaining the native five-step catch-up budget.
-        if (_platforms.Count == 0 || frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
+        if ((_platforms.Count == 0 && !PlatformControls) || frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);
         uint steps = 0;
@@ -343,6 +343,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         var snapshots = new List<RuntimeEntitySnapshot>(_entityHandles.Count);
         foreach (var pair in _entityHandles)
         {
+            if (_collected.Contains(pair.Key)) continue;
             var transform = new ForgeAbiTransform2D
             {
                 StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>()

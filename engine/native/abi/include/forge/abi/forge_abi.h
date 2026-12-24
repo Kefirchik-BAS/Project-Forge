@@ -243,6 +243,7 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetEntitySprite2D(
 #define FORGE_PHYSICS_DYNAMIC   ((uint32_t)3)
 #define FORGE_PHYSICS_FIXED_ROTATION ((uint32_t)1)
 #define FORGE_PHYSICS_SENSOR         ((uint32_t)1)
+#define FORGE_PHYSICS_ONE_WAY        ((uint32_t)2)
 
 typedef struct ForgePhysics2DConfig
 {
@@ -299,6 +300,9 @@ FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody2D(
     const ForgePhysics2DBodyDesc* description, const ForgePhysics2DBox* boxes, uint32_t count);
 /// @brief Remove a body while preserving its last ECS pose.
 FORGE_API ForgeResult FORGE_CALL Forge_RemovePhysicsBody2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity);
+/// @brief Temporarily bypass one-way supports for this dynamic body only.
+FORGE_API ForgeResult FORGE_CALL Forge_DropThrough2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity);
 /// @brief Apply a center-of-mass impulse to a dynamic body.
 FORGE_API ForgeResult FORGE_CALL Forge_ApplyPhysicsImpulse2D(

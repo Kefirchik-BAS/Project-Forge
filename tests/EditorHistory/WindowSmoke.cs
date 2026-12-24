@@ -293,6 +293,31 @@ public partial class MainWindow
                 for (int tick = 1; tick < 60; tick++) lift.Step();
                 if (Math.Abs(FloorX()) > 0.02) throw new Exception("Platform drift");
             }
+            var shelf = SceneBox2D.Write(sensor, new SceneBox2D(150, 6, OneWay: true));
+            var below = ForgeSceneTransform2D.Write(falling, origin with { PositionY = 80 });
+            using (var pass = new EngineRuntimeService(directory, [below, floor, shelf]))
+            {
+                pass.ConfigureMovement(below, 100, "WASD");
+                pass.SetPaused(true);
+                pass.SetPreviewFocus(true);
+                double Y() => pass.CaptureSnapshot().Single(e => e.Id == below.Id).Transform.PositionY;
+                for (int tick = 0; tick < 10; tick++) pass.Step();
+                pass.SetJumpKey(true);
+                pass.Step();
+                pass.SetJumpKey(false);
+                for (int tick = 0; tick < 42; tick++) pass.Step();
+                if (Y() >= 10) throw new Exception($"Blocked below shelf: {Y()}");
+                for (int tick = 0; tick < 80; tick++) pass.Step();
+                if (Math.Abs(Y() - 27) > 2) throw new Exception($"One-way landing: {Y()}");
+                pass.SetMovementKey(2, true);
+                pass.SetJumpKey(true);
+                pass.Step();
+                if (pass.PlayerBodyState().Y < 1) throw new Exception($"Drop velocity {pass.PlayerBodyState().Y}");
+                pass.SetJumpKey(false);
+                pass.SetMovementKey(2, false);
+                for (int tick = 0; tick < 50; tick++) pass.Step();
+                if (Math.Abs(Y() - 80) > 2) throw new Exception($"Drop through: {Y()}");
+            }
             using var physics = new EngineRuntimeService(directory, [falling, floor, sensor]);
             physics.ConfigureMovement(falling, 100, "WASD");
             physics.SetPaused(true);
@@ -337,6 +362,30 @@ public partial class MainWindow
     {
         var zoneShape = new SceneBox2D(2, 20, IsTrigger: true);
         var zone = SceneBox2D.Write(obstacle, zoneShape);
+        var pickup = SceneBox2D.Write(zone, zoneShape with { TriggerAction = 1 });
+        var finish = SceneBox2D.Write(ForgeSceneTransform2D.Write(zone with { Id = Guid.NewGuid() },
+            new ForgeTransform2D(90, 0, 0, 1, 1)), zoneShape with { TriggerAction = 3 });
+        using (var game = new EngineRuntimeService(directory, [player, pickup, finish]))
+        {
+            game.ConfigureMovement(player, 3600, "WASD");
+            game.SetPaused(true);
+            game.SetPreviewFocus(true);
+            game.SetMovementKey(3, true);
+            game.Step();
+            if (game.GameEnded || game.CaptureSnapshot().Any(item => item.Id == pickup.Id))
+                throw new Exception("Pickup state");
+            game.Step();
+            if (!game.GameWon || game.GameLost) throw new Exception("Finish after pickup");
+        }
+        using (var danger = new EngineRuntimeService(directory, [player, SceneBox2D.Write(zone, zoneShape with { TriggerAction = 2 })]))
+        {
+            danger.ConfigureMovement(player, 3600, "WASD");
+            danger.SetPaused(true);
+            danger.SetPreviewFocus(true);
+            danger.SetMovementKey(3, true);
+            danger.Step();
+            if (!danger.GameLost || danger.GameWon) throw new Exception("Hazard");
+        }
         using (var sim = new EngineRuntimeService(directory, [player, zone]))
         {
             sim.ConfigureMovement(player, 10000, "WASD");
@@ -486,6 +535,10 @@ public partial class MainWindow
     {
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
+            var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
+            var collectScene = await _projectService.LoadSceneAsync(collect, "Main.forgeScene");
+            if (collectScene.Entities.Count(e => SceneBox2D.Read(e)?.TriggerAction == 1) != 2)
+                throw new Exception("Collect sample");
             var demoPath = Path.GetFullPath("out/physics-examples/Box2D");
             var demo = await _projectService.OpenAsync(Path.Combine(demoPath, "Project.forgeproj"));
             var level = await _projectService.LoadSceneAsync(demo, "Main.forgeScene");
