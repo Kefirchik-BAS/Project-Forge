@@ -13,6 +13,21 @@ $symbols = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Symbols')
 Get-ChildItem $app -Filter '*.pdb' -File | Move-Item -Destination $symbols.FullName -Force
 $native = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Engine')
 Move-Item (Join-Path $app 'forge_abi.dll') $native.FullName -Force
+# В обычном пакете есть готовый открываемый пример; GPU-диагностика остаётся отдельной.
+if (!$GpuDiagnostics.IsPresent) {
+    $examples = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Examples')
+    Copy-Item -LiteralPath 'samples/2D-Demo' -Destination $examples.FullName -Recurse -Force
+    $sourceExample = (Resolve-Path -LiteralPath 'samples/2D-Demo').Path
+    $packedExample = Join-Path $examples.FullName '2D-Demo'
+    foreach ($file in Get-ChildItem -LiteralPath $sourceExample -File -Recurse) {
+        $relative = [IO.Path]::GetRelativePath($sourceExample, $file.FullName)
+        $packedFile = Join-Path $packedExample $relative
+        if (!(Test-Path -LiteralPath $packedFile -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $packedFile).Hash) {
+            throw "Файл 2D-примера отсутствует или повреждён: $relative"
+        }
+    }
+}
 if (@(Get-ChildItem $root -File).Count -ne 1) { throw 'В корне пакета есть лишние файлы' }
 
 # Запускаем именно распакованный комплект из пути с пробелами и кириллицей.

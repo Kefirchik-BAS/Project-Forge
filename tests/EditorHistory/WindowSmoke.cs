@@ -22,6 +22,75 @@ public partial class MainWindow
         bitmap.Save($"out/editor-views/{name}.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
 
+    /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
+    private async Task VerifyExampleAsync(DirectoryInfo root)
+    {
+        var source = Path.GetFullPath("samples/2D-Demo");
+        var target = Path.Combine(root.FullName, "2D пример");
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var destination = Path.Combine(target, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
+
+        var project = await _projectService.OpenAsync(Path.Combine(target, "Project.forgeproj"));
+        await ShowProjectAsync(project);
+        var scene = _currentScene ?? throw new Exception("Example scene missing");
+        var player = ScenePlayer.Read(scene);
+        var camera = SceneCamera.Read(scene);
+        if (scene.Entities.Length != 4 || player.Id is not Guid playerId ||
+            player.Speed != 180 || camera.Target != playerId || SceneMovementKeys.Read(scene) != "WASD")
+            throw new Exception("Example settings");
+        var robot = scene.Entities.Single(entity => entity.Id == playerId);
+        var clip = SceneSpriteAnimation.Read(robot) ?? throw new Exception("Example animation missing");
+        if (clip.Frames.Length != 2 || clip.FramesPerSecond != 6 || !clip.Loop ||
+            clip.Frames[0] == clip.Frames[1] || clip.Frames.Any(path => GetSpriteBitmap(path) is null))
+            throw new Exception("Example animation assets");
+        foreach (var entity in scene.Entities)
+            if (ForgeSceneSprite2D.ReadAssetPath(entity) is not string path || GetSpriteBitmap(path) is null)
+                throw new Exception("Example sprite missing");
+        var prefab = await _projectService.InstantiatePrefabAsync(project, "Crystal.forgePrefab");
+        if (scene.Entities.Any(e => e.Id == prefab.Id) ||
+            ForgeSceneSprite2D.ReadAssetPath(prefab) != "Assets/Sprites/crystal.png")
+            throw new Exception("Example prefab");
+        await Task.Delay(150);
+        CaptureEditorView("sample");
+
+        OnRunClick(this, new RoutedEventArgs());
+        var runtime = _runtimeService ?? throw new Exception("Example F5 failed");
+        var preview = _runtimePreview ?? throw new Exception("Example preview missing");
+        OnPauseRuntimeClick(this, new RoutedEventArgs());
+        runtime.SetPreviewFocus(true);
+        var initial = runtime.CaptureSnapshot();
+        var initialRobot = initial.Single(e => e.Id == playerId);
+        if (!preview.FollowingCamera || initialRobot.SpriteAssetPath != clip.Frames[0])
+            throw new Exception("Example initial preview");
+        preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
+        for (var i = 0; i < 10; i++) OnStepRuntimeClick(this, new RoutedEventArgs());
+        var moved = runtime.CaptureSnapshot().Single(e => e.Id == playerId);
+        if (Math.Abs(moved.Transform.PositionX - initialRobot.Transform.PositionX - 30) > 0.00001 ||
+            moved.SpriteAssetPath != clip.Frames[1] ||
+            Math.Abs(preview.CameraCenter.X - moved.Transform.PositionX) > 0.00001)
+            throw new Exception("Example combined movement, animation and follow");
+        preview.ToggleFollowCamera();
+        var freeCenter = preview.CameraCenter;
+        for (var i = 0; i < 10; i++) OnStepRuntimeClick(this, new RoutedEventArgs());
+        preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, PhysicalKey = PhysicalKey.D });
+        var final = runtime.CaptureSnapshot();
+        var finalRobot = final.Single(e => e.Id == playerId);
+        if (preview.FollowingCamera || !preview.CameraCenter.Equals(freeCenter) ||
+            finalRobot.SpriteAssetPath != clip.Frames[0] ||
+            Math.Abs(finalRobot.Transform.PositionX - initialRobot.Transform.PositionX - 60) > 0.00001 ||
+            initial.Where(e => e.Id != playerId).Any(e => final.Single(f => f.Id == e.Id) != e))
+            throw new Exception("Example loop, free camera or fixed landmarks");
+        preview.ToggleFollowCamera();
+        if (!preview.FollowingCamera || Math.Abs(preview.CameraCenter.X - finalRobot.Transform.PositionX) > 0.00001)
+            throw new Exception("Example re-enable follow");
+        StopRuntime();
+        if (HasChanges || !await SaveCurrentAsync()) throw new Exception("Example save");
+    }
+
     /// <summary>Exercises real window callbacks in an isolated test build and temporary project.</summary>
     private async void RunSceneSmoke(object? sender, EventArgs args)
     {
@@ -453,6 +522,7 @@ public partial class MainWindow
                 if (Directory.Exists(checkPath) || _runtimeService is not null || _currentProject is not null)
                     throw new Exception("GPU sample cleanup failed");
             }
+            await VerifyExampleAsync(root);
             result = 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); }
