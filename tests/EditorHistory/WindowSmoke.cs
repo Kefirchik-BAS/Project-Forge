@@ -64,6 +64,21 @@ public partial class MainWindow
         foreach (var size in new[] { 16, 32, 64, 128 })
         {
             var draft = new string('0', size * size).ToCharArray();
+            StampRegion(draft, 5, 5, 1, 1, false, false);
+            StampRegion(draft, 2, 2, 4, 4, false, true);
+            if (!FloodMask(draft, 3, 3, false) || FloodMask(draft, 3, 3, false) ||
+                draft.Count(c => c == '1') != 25) throw new Exception("Enclosed fill");
+            draft[0] = '1';
+            draft[size - 1] = '1';
+            FloodMask(draft, 1, 1, true);
+            if (draft.Count(c => c == '1') != 2) throw new Exception("Diagonal leak");
+            Array.Fill(draft, '0');
+            StampRegion(draft, 0, 0, 4, 4, true, false);
+            if (draft.Count(c => c == '1') != 21) throw new Exception("Ellipse");
+            StampRegion(draft, 4, 4, 0, 0, true, true);
+            FloodMask(draft, 0, 0, false);
+            if (draft.Contains('0')) throw new Exception("Full fill");
+            FloodMask(draft, 0, 0, true);
             PaintDisk(draft, 0, 0, 2, false);
             if (draft.Count(c => c == '1') != 6 || draft[size - 1] != '0') throw new Exception("Clipped brush");
             PaintDisk(draft, 0, 0, 1, true);
@@ -85,6 +100,22 @@ public partial class MainWindow
         var window = app.Windows.Single(w => w != this);
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CommitMask");
         if (!button.IsEnabled) throw new Exception("Empty automatic mask");
+        var modeSelector = window.GetVisualDescendants().OfType<ComboBox>().Single(b => b.Name == "MaskTool");
+        if (modeSelector.SelectedIndex != 0 || modeSelector.ItemCount != 5) throw new Exception("Mask tools");
+        foreach (int toolIndex in new[] { 1, 2, 3, 4, 0 }) modeSelector.SelectedIndex = toolIndex;
+        // A bulk edit must be reversible without losing the generated silhouette.
+        void ClickMaskTool(string name)
+        {
+            window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        ClickMaskTool("ClearShape");
+        if (button.IsEnabled) throw new Exception("Cleared mask accepted");
+        ClickMaskTool("UndoStroke");
+        if (!button.IsEnabled) throw new Exception("Undo mask edit");
+        ClickMaskTool("RedoStroke");
+        if (button.IsEnabled) throw new Exception("Redo mask edit");
+        ClickMaskTool("UndoStroke");
         if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") == "1")
         {
             using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));
