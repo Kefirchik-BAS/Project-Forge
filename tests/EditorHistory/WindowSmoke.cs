@@ -2,6 +2,8 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text.Json;
+using ProjectForge.VisualLogic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -663,6 +665,39 @@ public partial class MainWindow
         finally { window.Close(); }
     }
 
+    /// <summary>Builds a small valid graph with a start message and, optionally, one trigger entry message.</summary>
+    private static GraphDocument MessageGraph(string message, Guid? trigger = null)
+    {
+        GraphNode Node(string type, Dictionary<string, JsonElement> properties) => new()
+        {
+            Id = Guid.NewGuid(), NodeTypeId = type, NodeVersion = 1, Position = new() { X = 0, Y = 0 },
+            Properties = properties, Ports = GraphNodeTypes.Ports(type)
+        };
+        GraphConnection Connect(GraphNode from, GraphNode to) => new()
+        { Id = Guid.NewGuid(), FromNodeId = from.Id, FromPortId = "out", ToNodeId = to.Id, ToPortId = "in" };
+        GraphEvent Entry(GraphNode node) => new()
+        { Id = Guid.NewGuid(), EventTypeId = node.NodeTypeId, Name = node.NodeTypeId, EntryNodeId = node.Id, PayloadParameters = [] };
+        var start = Node(GraphNodeTypes.Start, new());
+        var text = Node(GraphNodeTypes.Message, new() { ["text"] = JsonSerializer.SerializeToElement(message) });
+        var end = Node(GraphNodeTypes.End, new());
+        var nodes = new List<GraphNode> { start, text, end };
+        var connections = new List<GraphConnection> { Connect(start, text), Connect(text, end) };
+        var events = new List<GraphEvent> { Entry(start) };
+        if (trigger is Guid id)
+        {
+            var entry = Node(GraphNodeTypes.TriggerEnter, new() { ["entity_id"] = JsonSerializer.SerializeToElement(id) });
+            nodes.Add(entry);
+            connections.Add(Connect(entry, text));
+            events.Add(Entry(entry));
+        }
+        return new()
+        {
+            Format = "forge-graph", SchemaVersion = 1, GraphId = Guid.NewGuid(), Name = message,
+            Variables = [], Functions = [], ExposedParameters = [], Events = events.ToArray(),
+            Nodes = nodes.ToArray(), Connections = connections.ToArray()
+        };
+    }
+
     /// <summary>Exercise export isolation and the complete playable loop using the actual game window.</summary>
     private static async Task VerifyGameExportAsync(string parent, ForgeProjectManifest project, ForgeSceneManifest scene)
     {
@@ -740,15 +775,36 @@ public partial class MainWindow
         other = new ScenePlayer(secondActor.Id, 600).Write(other with { Entities = [secondActor, Portal(main.SceneId, 0)] });
         await service.SaveMainSceneAsync(multi, main);
         await service.SaveSceneAsync(multi, other);
+        var firstGraph = await ProjectService.SaveSceneGraphAsync(multi, main, MessageGraph("Граф первого уровня", main.Entities[1].Id), null);
+        var secondGraph = await ProjectService.SaveSceneGraphAsync(multi, other, MessageGraph("Граф второго уровня"), null);
+        try
+        {
+            _ = await ProjectService.SaveSceneGraphAsync(multi, main, MessageGraph("Нельзя перезаписать"), null);
+            throw new Exception("Stale graph overwrite accepted");
+        }
+        catch (IOException) { }
+        try
+        {
+            _ = await ProjectService.SaveSceneGraphAsync(multi, main, MessageGraph("Ошибочная цель", Guid.NewGuid()), firstGraph.Digest);
+            throw new Exception("Missing graph trigger accepted");
+        }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
         var portalExe = await ProjectService.ExportGameAsync(root, root, multi, main);
+        var graphExport = Path.Combine(Path.GetDirectoryName(portalExe)!, "Data");
+        if (!File.ReadAllBytes(Path.Combine(graphExport, ProjectService.SceneGraphRelative(main.SceneId))).SequenceEqual(firstGraph.Bytes) ||
+            !File.ReadAllBytes(Path.Combine(graphExport, ProjectService.SceneGraphRelative(other.SceneId))).SequenceEqual(secondGraph.Bytes))
+            throw new Exception("Exported graph snapshots");
         var portalGame = RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(portalExe)!, "Data", "Project.forgeproj"));
         try
         {
             portalGame.Show();
             await Task.Delay(150);
+            bool DisplaysLogic(string text) => portalGame.GetVisualDescendants().OfType<TextBlock>().Any(block => block.IsVisible && block.Text == text);
+            if (!DisplaysLogic("Граф первого уровня")) throw new Exception("Standalone graph start");
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
             for (int i = 0; i < 50 && !portalGame.Title!.EndsWith(other.Name); i++) await Task.Delay(80);
-            if (!portalGame.Title!.EndsWith(other.Name)) throw new Exception("Portal did not open second level");
+            if (!portalGame.Title!.EndsWith(other.Name) || !DisplaysLogic("Граф второго уровня"))
+                throw new Exception("Portal did not open second level with its graph");
             // Player spawns inside the return portal; it must not immediately transition again.
             await Task.Delay(250);
             if (!portalGame.Title!.EndsWith(other.Name)) throw new Exception("Portal spawn bounced");
@@ -757,7 +813,8 @@ public partial class MainWindow
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, PhysicalKey = PhysicalKey.D });
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.A });
             for (int i = 0; i < 50 && !portalGame.Title!.EndsWith(main.Name); i++) await Task.Delay(80);
-            if (!portalGame.Title!.EndsWith(main.Name)) throw new Exception("Portal return did not open first level");
+            if (!portalGame.Title!.EndsWith(main.Name) || !DisplaysLogic("Граф первого уровня"))
+                throw new Exception("Portal return did not open first level with its graph");
         }
         finally { portalGame.Close(); }
         var invalid = main with { Entities = [firstActor, Portal(Guid.NewGuid(), 50)] };
@@ -767,6 +824,13 @@ public partial class MainWindow
             throw new Exception("Missing portal target exported");
         }
         catch (InvalidDataException) { }
+        // A graph-bound scene copy has an independent graph identity and remapped trigger references.
+        var graphCopyScene = await service.DuplicateSceneAsync(multi, "Main.forgeScene", "Копия графа");
+        var graphCopy = await ProjectService.LoadSceneGraphAsync(multi, graphCopyScene);
+        if (graphCopy is null || graphCopy.Document.GraphId == firstGraph.Document.GraphId ||
+            graphCopy.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.TriggerEnter).Properties["entity_id"].GetGuid() != graphCopyScene.Entities[1].Id ||
+            !File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(multi.ProjectFilePath)!, ProjectService.SceneGraphRelative(main.SceneId))).SequenceEqual(firstGraph.Bytes))
+            throw new Exception("Duplicate graph scene remapping");
         // A copied level keeps the scene settings and portal target, with newly mapped identities.
         other = new SceneCamera(secondActor.Id, 1.5).Write(other with
         {
@@ -816,13 +880,15 @@ public partial class MainWindow
         if (events.Length != 5 || !events.Any(row => row.Label.Contains(levels.Single(level => level.SceneId != project.DefaultScene).Name)) ||
             !events.Any(row => row.Label.Contains("25")))
             throw new Exception("Adventure event overview");
+        var graphs = await ProjectService.LoadSceneGraphsAsync(project, levels);
+        if (graphs.Count != 2) throw new Exception("Adventure graph catalog");
         var start = levels.Single(level => level.SceneId == project.DefaultScene);
         EngineRuntimeService Start(ForgeSceneManifest level, PreviewCheckpoint? checkpoint = null)
         {
             var player = ScenePlayer.Read(level);
             var session = EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.Single(entity => entity.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(level), checkpoint);
+                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled);
             session.SetPaused(true);
             session.SetPreviewFocus(true);
             return session;
@@ -830,10 +896,11 @@ public partial class MainWindow
         Guid destination;
         using (var lab = Start(start))
         {
+            if (lab.LogicStatus != "Экспедиция: двигайтесь вправо к порталу.") throw new Exception("Adventure start graph");
             lab.SetMovementKey(3, true);
             for (int tick = 0; tick < 240 && !lab.GameEnded && lab.PendingScene is null; tick++) lab.Step();
             if (lab.PendingScene is not Guid target || lab.GameEnded || lab.PlayerHealth != 85 ||
-                !lab.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")))
+                !lab.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")) || lab.LogicStatus != "Переход между уровнями.")
                 throw new Exception("Adventure laboratory could not reach portal");
             destination = target;
         }
@@ -841,7 +908,8 @@ public partial class MainWindow
         {
             storage.SetMovementKey(3, true);
             for (int tick = 0; tick < 240 && !storage.GameEnded; tick++) storage.Step();
-            if (!storage.GameWon || storage.GameLost) throw new Exception("Adventure storage could not finish");
+            if (!storage.GameWon || storage.GameLost || storage.LogicStatus != "Маяк достигнут.")
+                throw new Exception("Adventure storage could not finish with its graph");
         }
         PreviewCheckpoint? saved;
         using (var hazard = Start(start))
@@ -879,6 +947,11 @@ public partial class MainWindow
                 !_projectService.ListPrefabFiles(source).SequenceEqual(_projectService.ListPrefabFiles(project)))
                 throw new Exception("Template project isolation " + template);
             ProjectService.ValidateSceneTransitions(scenes);
+            var originalGraphs = await ProjectService.LoadSceneGraphsAsync(source, sourceScenes);
+            var copiedGraphs = await ProjectService.LoadSceneGraphsAsync(project, scenes);
+            if (originalGraphs.Count != copiedGraphs.Count ||
+                originalGraphs.Any(pair => !copiedGraphs.TryGetValue(pair.Key, out var copy) || copy.Digest != pair.Value.Digest))
+                throw new Exception("Template graph isolation");
             try
             {
                 _ = await _projectService.CreateFromTemplateAsync(root.FullName, project.Name, directory);
@@ -1751,11 +1824,13 @@ public partial class MainWindow
             if (SceneMovementKeys.Read(_currentScene) != "IJKL") throw new Exception("Binding persistence");
             if (SceneMovementKeys.HidUsage("WASD", 0) != 0x1A || SceneMovementKeys.HidUsage("IJKL", 3) != 0x0F || SceneMovementKeys.HidUsage("WASD", 7) != 0x4F)
                 throw new Exception("USB HID movement usages");
+            await ProjectService.SaveSceneGraphAsync(project, _currentScene, MessageGraph("Логика F5"), null);
             OnRunClick(this, new RoutedEventArgs());
             await Task.Delay(350);
             if (_runtimeService is null || _runtimeService.CaptureSnapshot().Single().Id != secondEntityId)
                 throw new Exception("Preview must use the active scene");
-            if (_runtimeService.ControlledName is null) throw new Exception("Player without selection");
+            if (_runtimeService.ControlledName is null || _runtimeService.LogicStatus != "Логика F5")
+                throw new Exception("Player without selection or F5 graph");
             OnPauseRuntimeClick(this, new RoutedEventArgs());
             _runtimeService.SetPreviewFocus(true);
             var remappedPreview = _runtimePreview ?? throw new Exception("Missing remapped preview");

@@ -1,0 +1,366 @@
+{
+  "format": "forge-graph",
+  "schema_version": 1,
+  "graph_id": "ed14a300-0639-5462-a85e-3fe9a85c4fb7",
+  "name": "Подсказки: Хранилище",
+  "variables": [],
+  "functions": [],
+  "events": [
+    {
+      "id": "1b69731c-4085-5288-aeea-32dccbb38ab9",
+      "name": "start",
+      "event_type_id": "forge.event.start",
+      "payload_parameters": [],
+      "entry_node_id": "58243ab9-4e4a-5636-906f-a9cc49b89e90"
+    },
+    {
+      "id": "a6670514-c923-5c21-bbc6-a9958d9b2a25",
+      "name": "Кристалл 1",
+      "event_type_id": "forge.event.trigger_enter",
+      "payload_parameters": [],
+      "entry_node_id": "eb47b375-66bb-5f8f-9dd6-bc33953ab1f0"
+    },
+    {
+      "id": "70cca62b-47f2-5236-9e1f-8bf57cab9a88",
+      "name": "Кристалл 2",
+      "event_type_id": "forge.event.trigger_enter",
+      "payload_parameters": [],
+      "entry_node_id": "47e6e13a-a1c9-5b40-9754-fff52b2912f1"
+    },
+    {
+      "id": "36a002bb-5615-5b7e-9a19-d94b720a3a2b",
+      "name": "Маяк — финиш",
+      "event_type_id": "forge.event.trigger_enter",
+      "payload_parameters": [],
+      "entry_node_id": "12486b55-a4d1-5639-af01-b693ffaae029"
+    },
+    {
+      "id": "81d72b44-ee63-5d40-9aad-4bf4e114ddee",
+      "name": "Обратный портал",
+      "event_type_id": "forge.event.trigger_enter",
+      "payload_parameters": [],
+      "entry_node_id": "17c1454f-431a-5a03-ab6c-150b5013501b"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "58243ab9-4e4a-5636-906f-a9cc49b89e90",
+      "node_type_id": "forge.event.start",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 40
+      },
+      "properties": {},
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "1bee0a5d-1bbd-575d-8cb3-216932725a31",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 40
+      },
+      "properties": {
+        "text": "Хранилище: соберите два кристалла и идите к маяку."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "eb47b375-66bb-5f8f-9dd6-bc33953ab1f0",
+      "node_type_id": "forge.event.trigger_enter",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 150
+      },
+      "properties": {
+        "entity_id": "5f27ae1c-69b7-5e95-96b1-bd349a245349"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "db96e177-5fc5-5340-a7db-44b1304b7916",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 150
+      },
+      "properties": {
+        "text": "Кристалл собран."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "47e6e13a-a1c9-5b40-9754-fff52b2912f1",
+      "node_type_id": "forge.event.trigger_enter",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 260
+      },
+      "properties": {
+        "entity_id": "4a41272a-e5db-57da-acdb-45b7012ba88d"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "36b01bf4-b116-59e3-b62a-d4dab4a9f4a2",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 260
+      },
+      "properties": {
+        "text": "Кристалл собран."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "12486b55-a4d1-5639-af01-b693ffaae029",
+      "node_type_id": "forge.event.trigger_enter",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 370
+      },
+      "properties": {
+        "entity_id": "e3beefe4-69bd-5a8d-a86b-4174a750e125"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "162277fa-4730-5d52-bd90-c0cf4ced72ef",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 370
+      },
+      "properties": {
+        "text": "Маяк достигнут."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "17c1454f-431a-5a03-ab6c-150b5013501b",
+      "node_type_id": "forge.event.trigger_enter",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 480
+      },
+      "properties": {
+        "entity_id": "dd282fe9-c673-515b-beb1-c102a0831ea4"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "cd1699d5-ff8e-50b6-b5de-4c1e6d89dd52",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 480
+      },
+      "properties": {
+        "text": "Переход между уровнями."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "node_type_id": "forge.flow.end",
+      "node_version": 1,
+      "position": {
+        "x": 610,
+        "y": 40
+      },
+      "properties": {},
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "89b8a69b-7e71-5d1a-b214-135e8e82f6af",
+      "from_node_id": "58243ab9-4e4a-5636-906f-a9cc49b89e90",
+      "from_port_id": "out",
+      "to_node_id": "1bee0a5d-1bbd-575d-8cb3-216932725a31",
+      "to_port_id": "in"
+    },
+    {
+      "id": "9b501b3f-38bb-5253-9778-78eba6abf1cf",
+      "from_node_id": "1bee0a5d-1bbd-575d-8cb3-216932725a31",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "79f98f23-ab3e-5eb5-bd8d-b192e1de570a",
+      "from_node_id": "eb47b375-66bb-5f8f-9dd6-bc33953ab1f0",
+      "from_port_id": "out",
+      "to_node_id": "db96e177-5fc5-5340-a7db-44b1304b7916",
+      "to_port_id": "in"
+    },
+    {
+      "id": "17f13a7b-f6a0-5e8b-8cbc-38e51d797240",
+      "from_node_id": "db96e177-5fc5-5340-a7db-44b1304b7916",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "90da136d-697e-5a6b-a339-0185424d5d88",
+      "from_node_id": "47e6e13a-a1c9-5b40-9754-fff52b2912f1",
+      "from_port_id": "out",
+      "to_node_id": "36b01bf4-b116-59e3-b62a-d4dab4a9f4a2",
+      "to_port_id": "in"
+    },
+    {
+      "id": "a5ab8507-b8fb-566c-a02f-9ac58190531e",
+      "from_node_id": "36b01bf4-b116-59e3-b62a-d4dab4a9f4a2",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "84e44322-881f-5d0d-807c-55b0f2bb39e5",
+      "from_node_id": "12486b55-a4d1-5639-af01-b693ffaae029",
+      "from_port_id": "out",
+      "to_node_id": "162277fa-4730-5d52-bd90-c0cf4ced72ef",
+      "to_port_id": "in"
+    },
+    {
+      "id": "d0fef306-0a48-5d90-bdce-273e76b1f0a0",
+      "from_node_id": "162277fa-4730-5d52-bd90-c0cf4ced72ef",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "09ea6efe-cc05-512f-9c97-2d14cf2a5a75",
+      "from_node_id": "17c1454f-431a-5a03-ab6c-150b5013501b",
+      "from_port_id": "out",
+      "to_node_id": "cd1699d5-ff8e-50b6-b5de-4c1e6d89dd52",
+      "to_port_id": "in"
+    },
+    {
+      "id": "2af07b64-07c3-5edc-aada-c096aedac54e",
+      "from_node_id": "cd1699d5-ff8e-50b6-b5de-4c1e6d89dd52",
+      "from_port_id": "out",
+      "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    }
+  ],
+  "exposed_parameters": []
+}

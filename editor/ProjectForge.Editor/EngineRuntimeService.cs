@@ -166,6 +166,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// <summary>Advance one input and motion sample, counting only executed simulation ticks.</summary>
     private ForgeUpdateResult UpdateSlice(double frameDeltaSeconds)
     {
+        ResetLogicBudget();
         var result = new ForgeUpdateResult
         {
             StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
@@ -419,6 +420,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public void Step()
     {
         ThrowIfDisposed();
+        ResetLogicBudget();
         FlushMovementKeys();
         DriveBody();
         DrivePlatforms();

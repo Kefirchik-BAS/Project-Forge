@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, Bitmap> _spriteBitmaps = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _invalidSpriteAssets = new(StringComparer.OrdinalIgnoreCase);
     private ForgeSceneManifest[]? _runtimeCatalog;
+    private Dictionary<Guid, SceneGraphAsset>? _runtimeGraphs;
     private ForgeSceneManifest? _runtimeScene;
 
     /// <summary>Restart the current runtime level, using its checkpoint if available.</summary>
@@ -40,8 +41,9 @@ public partial class MainWindow : Window
     {
         if (_runtimeService?.GameEnded != true || _runtimeScene is not { } level || _runtimeCatalog is not { } catalog) return;
         var checkpoint = _runtimeService.RetryCheckpoint;
+        var graphs = _runtimeGraphs;
         StopRuntime();
-        try { StartRuntimeLevel(level, catalog, checkpoint); }
+        try { StartRuntimeLevel(level, catalog, checkpoint, graphs); }
         catch (Exception error) { StopRuntime(); ReportError("Could not restart runtime preview", error); }
     }
 
@@ -340,9 +342,14 @@ public partial class MainWindow : Window
         {
             var project = _currentProject!;
             var scene = _currentScene!;
-            var catalog = Task.Run(() => _projectService.LoadSceneCatalogAsync(project, scene)).GetAwaiter().GetResult();
-            ProjectService.ValidateSceneTransitions(catalog);
-            StartRuntimeLevel(scene, catalog, checkpoint);
+            var (catalog, graphs) = Task.Run(async () =>
+            {
+                var levels = await _projectService.LoadSceneCatalogAsync(project, scene);
+                ProjectService.ValidateSceneTransitions(levels);
+                var logic = await ProjectService.LoadSceneGraphsAsync(project, levels);
+                return (levels, logic);
+            }).GetAwaiter().GetResult();
+            StartRuntimeLevel(scene, catalog, checkpoint, graphs);
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
         catch (Exception exception)
@@ -353,10 +360,12 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Opens a runtime-only scene without switching or modifying the editor's active scene.</summary>
-    private void StartRuntimeLevel(ForgeSceneManifest level, ForgeSceneManifest[] catalog, PreviewCheckpoint? checkpoint)
+    private void StartRuntimeLevel(ForgeSceneManifest level, ForgeSceneManifest[] catalog, PreviewCheckpoint? checkpoint,
+        Dictionary<Guid, SceneGraphAsset>? graphs)
     {
         var directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
         _runtimeCatalog = catalog;
+        _runtimeGraphs = graphs;
         _runtimeScene = level;
         StartPreview(directory, level.Entities, false, checkpoint, level);
         if (_runtimePreview is not null)
@@ -372,8 +381,9 @@ public partial class MainWindow : Window
         if (_runtimeService?.PendingScene is not Guid destination || _runtimeCatalog is not { } catalog) return false;
         var level = catalog.Single(scene => scene.SceneId == destination);
         bool paused = _runtimePaused;
+        var graphs = _runtimeGraphs;
         StopRuntime();
-        StartRuntimeLevel(level, catalog, null);
+        StartRuntimeLevel(level, catalog, null, graphs);
         if (paused) OnPauseRuntimeClick(null, new RoutedEventArgs());
         return true;
     }
@@ -536,6 +546,7 @@ public partial class MainWindow : Window
         _runtimeService = null;
         _runtimeScene = null;
         _runtimeCatalog = null;
+        _runtimeGraphs = null;
         CleanupGpuCheck();
         _runtimeClock.Reset();
         _runtimePaused = false;

@@ -12,13 +12,14 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Load the project before opening a window. Only data loading runs off the UI thread.</summary>
     internal static RuntimePreviewWindow OpenGame(string path)
     {
-        var (project, catalog) = Task.Run(async () =>
+        var (project, catalog, graphs) = Task.Run(async () =>
         {
             var service = new ProjectService();
             var manifest = await service.OpenAsync(path);
             var levels = await service.LoadSceneCatalogAsync(manifest);
             ProjectService.ValidateSceneTransitions(levels);
-            return (manifest, levels);
+            var logic = await ProjectService.LoadSceneGraphsAsync(manifest, levels);
+            return (manifest, levels, logic);
         }).GetAwaiter().GetResult();
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         var scene = catalog.Single(level => level.SceneId == project.DefaultScene);
@@ -29,7 +30,7 @@ internal sealed partial class RuntimePreviewWindow
             var player = ScenePlayer.Read(level);
             return EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(level), checkpoint);
+                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled);
         }
 
         var game = new RuntimePreviewWindow(directory, StartWorld(scene, null), SceneCamera.Read(scene))
@@ -77,6 +78,7 @@ internal sealed partial class RuntimePreviewWindow
                 _gameStatus.Text = EditorLocalization.Format("GameSceneFailed", error.Message);
                 _retry.IsVisible = false;
                 _meters.IsVisible = false;
+                _logicText.IsVisible = false;
                 // Close remains available through the operating system window controls.
             }
         }

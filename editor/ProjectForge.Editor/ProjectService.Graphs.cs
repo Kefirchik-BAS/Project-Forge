@@ -1,0 +1,110 @@
+using System.Security.Cryptography;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Original parsed graph source, before compilation, used for safe graph editing.</summary>
+internal sealed record SceneGraphSource(GraphDocument Document, byte[] Bytes)
+{
+    internal string Digest => Convert.ToHexString(SHA256.HashData(Bytes));
+}
+
+/// <summary>Exact validated graph source and immutable runtime IR for one scene.</summary>
+internal sealed record SceneGraphAsset(GraphDocument Document, byte[] Bytes, CompiledGraph Compiled)
+{
+    internal string Digest => Convert.ToHexString(SHA256.HashData(Bytes));
+}
+
+public sealed partial class ProjectService
+{
+    /// <summary>Scene UUID, not mutable display name, owns the graph file.</summary>
+    internal static string SceneGraphRelative(Guid sceneId) => $"Scripts/Logic/{sceneId:N}.forgeGraph";
+
+    /// <summary>Resolves the optional project-local graph, rejecting redirected directories and files.</summary>
+    private static string GraphFilePath(ForgeProjectManifest project, Guid sceneId, bool create)
+    {
+        if (sceneId == Guid.Empty) throw new InvalidDataException("Invalid graph scene identity.");
+        var root = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
+        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Project directory is redirected.");
+        var folder = root;
+        foreach (var segment in new[] { "Scripts", "Logic" })
+        {
+            folder = Path.Combine(folder, segment);
+            if ((Directory.Exists(folder) || File.Exists(folder)) && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("Graph directory is redirected.");
+            if (create) Directory.CreateDirectory(folder);
+        }
+        var path = Path.Combine(folder, $"{sceneId:N}.forgeGraph");
+        if ((File.Exists(path) || Directory.Exists(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Graph file is redirected.");
+        return path;
+    }
+
+    /// <summary>Only authored trigger UUIDs in this scene may bind trigger-entry graph events; disabled triggers remain dormant.</summary>
+    internal static HashSet<Guid> GraphTriggers(ForgeSceneManifest scene) =>
+        scene.Entities.Where(entity => SceneBox2D.Read(entity) is { IsTrigger: true })
+            .Select(entity => entity.Id).ToHashSet();
+
+    /// <summary>Reads one immutable source snapshot, bounded even if another editor changes the file.</summary>
+    internal static async Task<SceneGraphSource?> ReadSceneGraphSourceAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
+    {
+        var path = GraphFilePath(project, scene.SceneId, false);
+        if (!File.Exists(path)) return null;
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+        if (stream.Length is < 1 or > GraphJson.MaxBytes)
+            throw new InvalidDataException("Scene graph exceeds its allowed size.");
+        var bytes = new byte[checked((int)stream.Length)];
+        await stream.ReadExactlyAsync(bytes).ConfigureAwait(false);
+        if (stream.ReadByte() != -1) throw new InvalidDataException("Graph changed during loading.");
+        var document = GraphJson.Parse(bytes);
+        return new(document, bytes);
+    }
+
+    /// <summary>Compiles the exact graph source for the owning scene without changing either file.</summary>
+    internal static async Task<SceneGraphAsset?> LoadSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
+    {
+        var source = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
+        return source is null ? null : new(source.Document, source.Bytes, GraphCompiler.Compile(source.Document, GraphTriggers(scene)));
+    }
+
+    /// <summary>Validates graph snapshots for every level before preview/export; the whole catalog is bounded.</summary>
+    internal static async Task<Dictionary<Guid, SceneGraphAsset>> LoadSceneGraphsAsync(
+        ForgeProjectManifest project, ForgeSceneManifest[] catalog)
+    {
+        var graphs = new Dictionary<Guid, SceneGraphAsset>();
+        var graphIds = new HashSet<Guid>();
+        long total = 0;
+        foreach (var scene in catalog)
+        {
+            var graph = await LoadSceneGraphAsync(project, scene).ConfigureAwait(false);
+            if (graph is null) continue;
+            if ((total += graph.Bytes.Length) > 16L * 1024 * 1024 || !graphIds.Add(graph.Document.GraphId))
+                throw new InvalidDataException("Duplicate graph identity or graph catalog size exceeded.");
+            graphs.Add(scene.SceneId, graph);
+        }
+        return graphs;
+    }
+
+    /// <summary>Atomically saves a validated graph only if its previously read source still matches.</summary>
+    internal static async Task<SceneGraphAsset> SaveSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene,
+        GraphDocument document, string? expectedDigest)
+    {
+        var bytes = GraphJson.Serialize(document);
+        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene));
+        var path = GraphFilePath(project, scene.SceneId, true);
+        var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
+        if (current?.Digest != expectedDigest) throw new IOException("The graph has changed on disk; reopen it before saving.");
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+                await stream.WriteAsync(bytes).ConfigureAwait(false);
+            var beforePublish = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
+            if (beforePublish?.Digest != expectedDigest) throw new IOException("The graph has changed on disk; reopen it before saving.");
+            File.Move(temporary, path, expectedDigest is not null);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        return new(document, bytes, compiled);
+    }
+}

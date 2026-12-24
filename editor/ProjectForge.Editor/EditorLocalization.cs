@@ -214,6 +214,7 @@ internal static class EditorLocalization
             ["ZoneHeal"] = ("Аптечка (однократная)", "Health pickup (one use)"),
             ["HealthAmountLabel"] = ("Очки урона / лечения (1–100, только для этих действий)", "Damage / healing points (1–100, only for these actions)"),
             ["HealthAmountRange"] = ("Введите целое число от 1 до 100.", "Enter a whole number from 1 to 100."),
+            ["LogicFault"] = ("Ошибка графа {0} · узел {1}", "Graph error {0} · node {1}"),
             ["GameHealth"] = ("Здоровье: {0} / 100", "Health: {0} / 100"),
             ["GameWon"] = ("Победа!", "You win!"),
             ["GameLost"] = ("Поражение", "Game over"),
