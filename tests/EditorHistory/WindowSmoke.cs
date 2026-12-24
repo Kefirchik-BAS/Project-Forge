@@ -812,6 +812,10 @@ public partial class MainWindow
         var levels = await service.LoadSceneCatalogAsync(project);
         ProjectService.ValidateSceneTransitions(levels);
         if (levels.Length != 2) throw new Exception("Adventure scene count");
+        var events = DescribeSceneEvents(levels.Single(level => level.SceneId == project.DefaultScene), levels);
+        if (events.Length != 5 || !events.Any(row => row.Label.Contains(levels.Single(level => level.SceneId != project.DefaultScene).Name)) ||
+            !events.Any(row => row.Label.Contains("25")))
+            throw new Exception("Adventure event overview");
         var start = levels.Single(level => level.SceneId == project.DefaultScene);
         EngineRuntimeService Start(ForgeSceneManifest level, PreviewCheckpoint? checkpoint = null)
         {
@@ -1787,6 +1791,20 @@ public partial class MainWindow
                 StopRuntime();
                 _currentScene = authored;
             }
+            // Presets create editable trigger objects in one undoable operation.
+            CreateSceneEvent(4, null);
+            var preset = _currentScene!.Entities[^1];
+            if (SceneBox2D.Read(preset) is not { IsTrigger: true, TriggerAction: 4, TriggerAmount: 25 } ||
+                !TriggerAmountPanel.IsVisible || PortalTargetPanel.IsVisible)
+                throw new Exception("Damage preset and contextual inspector");
+            MoveHistory(false);
+            if (!_currentScene.Entities.Select(item => item.Id).SequenceEqual(authored.Entities.Select(item => item.Id)))
+                throw new Exception("Undo event preset");
+            CreateSceneEvent(7, mainId);
+            if (SceneBox2D.Read(_currentScene.Entities[^1]) is not { IsTrigger: true, TriggerAction: 7 } portal ||
+                portal.TargetScene != mainId || TriggerAmountPanel.IsVisible || !PortalTargetPanel.IsVisible)
+                throw new Exception("Portal preset and contextual inspector");
+            MoveHistory(false);
             // The final scene exercises authored frame editing, persistence and actual native Sprite2D updates.
             const string secondFrame = "Assets/Sprites/test2.png";
             File.Copy(target, Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, secondFrame));
