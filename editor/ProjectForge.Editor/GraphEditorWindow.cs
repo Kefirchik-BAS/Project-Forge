@@ -159,7 +159,11 @@ internal sealed class GraphEditorWindow : Window
     {
         GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.SetInt => "GraphSet",
-        GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.BranchIntGe => "GraphBranch",
+        GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
+        GraphNodeTypes.MultiplyInt => "GraphMultiply", GraphNodeTypes.DivideInt => "GraphDivide", GraphNodeTypes.ModuloInt => "GraphModulo",
+        GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
+        GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
+        GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
         GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene", _ => type
     });
@@ -286,7 +290,9 @@ internal sealed class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.ChangeHealth) return SceneGraphDraft.ReadValue(node, "value");
         if (SceneGraphDraft.IsInteger(node.NodeTypeId))
             return (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"))
-                + " · " + SceneGraphDraft.ReadValue(node, "value");
+                + " · " + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid operand
+                    ? _draft.Document.Variables.FirstOrDefault(v => v.Id == operand)?.Name ?? T("GraphMissing")
+                    : SceneGraphDraft.ReadValue(node, "value"));
         return "";
     }
 
@@ -326,7 +332,7 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null; CheckBox? repeatTimer = null;
+        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null, operandChoice = null; CheckBox? repeatTimer = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -348,8 +354,19 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(reference);
             if (!trigger)
             {
+                var operandChoices = new[] { new Choice(Guid.Empty, T("GraphOperandConstant")) }.Concat(choices).ToArray();
+                var operandId = SceneGraphDraft.ReadId(node, "operand_variable_id") ?? Guid.Empty;
+                var valueText = SceneGraphDraft.ReadValue(node, "value");
+                var valueInput = new TextBox { Text = valueText.Length == 0 ? "1" : valueText, IsEnabled = operandId == Guid.Empty };
+                operandChoice = new ComboBox { ItemsSource = operandChoices,
+                    SelectedIndex = Array.FindIndex(operandChoices, item => item.Id == operandId),
+                    HorizontalAlignment = HorizontalAlignment.Stretch };
+                operandChoice.SelectionChanged += (sender, _) =>
+                    valueInput.IsEnabled = (sender as ComboBox)?.SelectedItem is Choice { Id: var selected } && selected == Guid.Empty;
+                _inspector.Children.Add(Label(T("GraphOperand")));
+                _inspector.Children.Add(operandChoice);
                 _inspector.Children.Add(Label(T("GraphValue")));
-                number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "value") };
+                number = valueInput;
                 _inspector.Children.Add(number);
             }
         }
@@ -389,9 +406,13 @@ internal sealed class GraphEditorWindow : Window
         _inspector.Children.Add(MakeButton("GraphApply", () => TryEdit(() =>
         {
             int value = 0;
-            if (number is not null && !int.TryParse(number.Text, out value))
+            Guid? operand = (operandChoice?.SelectedItem as Choice)?.Id;
+            if (operandChoice is not null && operand is null)
+                throw new InvalidOperationException(T("GraphVariableInvalid"));
+            operand = operand == Guid.Empty ? null : operand;
+            if (number is not null && operand is null && !int.TryParse(number.Text, out value))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true);
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand);
             Refresh();
         })));
     }

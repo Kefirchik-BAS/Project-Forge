@@ -32,7 +32,11 @@ public partial class MainWindow
         if (sender == GridVisibility) _showGrid = !_showGrid;
         else if (sender == GridLock) _snapAlways = !_snapAlways;
         else if (sender is MenuItem { Tag: string value } && int.TryParse(value, out var step)
-                 && step is 4 or 8 or 16 or 32 or 64) _gridStep = step;
+                 && step is 4 or 8 or 16 or 32 or 64)
+        {
+            if (_stampMode && step != _gridStep) CancelSpritePlacement();
+            _gridStep = step;
+        }
         RefreshGridMenu();
         RenderSceneGrid();
     }

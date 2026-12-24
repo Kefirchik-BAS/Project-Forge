@@ -23,12 +23,30 @@ public static class GraphNodeTypes
     public const string Message = "forge.flow.message";
     public const string SetInt = "forge.variable.set_int";
     public const string AddInt = "forge.variable.add_int";
+    public const string SubtractInt = "forge.variable.subtract_int";
+    public const string MultiplyInt = "forge.variable.multiply_int";
+    public const string DivideInt = "forge.variable.divide_int";
+    public const string ModuloInt = "forge.variable.modulo_int";
     public const string BranchIntGe = "forge.flow.branch_int_ge";
+    public const string BranchIntGt = "forge.flow.branch_int_gt";
+    public const string BranchIntLe = "forge.flow.branch_int_le";
+    public const string BranchIntLt = "forge.flow.branch_int_lt";
+    public const string BranchIntEq = "forge.flow.branch_int_eq";
+    public const string BranchIntNe = "forge.flow.branch_int_ne";
     public const string End = "forge.flow.end";
     public const string ChangeHealth = "forge.game.change_health";
     public const string Win = "forge.game.win";
     public const string Lose = "forge.game.lose";
     public const string ChangeScene = "forge.game.change_scene";
+
+    /// <summary>Identifies comparisons whose two flow ports must both be wired.</summary>
+    public static bool IsBranch(string type) => type is BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe;
+
+    /// <summary>Integer operations share the same variable UUID and constant Int32 properties.</summary>
+    public static bool IsInteger(string type) => type is SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt || IsBranch(type);
+
+    /// <summary>These operations cannot accept a zero constant operand.</summary>
+    public static bool RequiresNonZero(string type) => type is DivideInt or ModuloInt;
 
     /// <summary>Returns the fixed flow ports for a supported node. There are no arbitrary executable node payloads.</summary>
     public static GraphPort[] Ports(string type)
@@ -38,16 +56,16 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp => [Output("out")],
-            Message or SetInt or AddInt or ChangeHealth or Win or Lose or ChangeScene => [Input(), Output("out")],
-            BranchIntGe => [Input(), Output("true"), Output("false")],
+            Message or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene => [Input(), Output("out")],
+            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default);
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe }
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
 /// <summary>Immutable compiled IR owned by the compiler; each world creates its own mutable instance.</summary>
@@ -187,7 +205,16 @@ public static class GraphCompiler
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.SetInt => Op.SetInt,
                 GraphNodeTypes.AddInt => Op.AddInt,
+                GraphNodeTypes.SubtractInt => Op.SubtractInt,
+                GraphNodeTypes.MultiplyInt => Op.MultiplyInt,
+                GraphNodeTypes.DivideInt => Op.DivideInt,
+                GraphNodeTypes.ModuloInt => Op.ModuloInt,
                 GraphNodeTypes.BranchIntGe => Op.BranchGe,
+                GraphNodeTypes.BranchIntGt => Op.BranchGt,
+                GraphNodeTypes.BranchIntLe => Op.BranchLe,
+                GraphNodeTypes.BranchIntLt => Op.BranchLt,
+                GraphNodeTypes.BranchIntEq => Op.BranchEq,
+                GraphNodeTypes.BranchIntNe => Op.BranchNe,
                 GraphNodeTypes.End => Op.End,
                 GraphNodeTypes.ChangeHealth => Op.ChangeHealth,
                 GraphNodeTypes.Win => Op.Win,
@@ -195,17 +222,29 @@ public static class GraphCompiler
                 GraphNodeTypes.ChangeScene => Op.ChangeScene,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
-            int next = op == Op.End ? -1 : Next(node, op == Op.BranchGe ? "true" : "out");
-            int other = op == Op.BranchGe ? Next(node, "false") : -1;
-            int slot = -1, value = 0;
+            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId);
+            int next = op == Op.End ? -1 : Next(node, branch ? "true" : "out");
+            int other = branch ? Next(node, "false") : -1;
+            int slot = -1, value = 0, operandSlot = -1;
             string? message = null;
             Guid targetScene = Guid.Empty;
-            if (op is Op.SetInt or Op.AddInt or Op.BranchGe)
+            if (GraphNodeTypes.IsInteger(node.NodeTypeId))
             {
-                Exact(node, "variable_id", "value");
+                bool variableOperand = node.Properties.ContainsKey("operand_variable_id");
+                Exact(node, "variable_id", variableOperand ? "operand_variable_id" : "value");
                 if (!slots.TryGetValue(Identity(node, "variable_id"), out slot))
                     throw Error("GRAPH_REFERENCE", node.Id, "Variable does not exist.");
-                value = IntValue(node, "value");
+                if (variableOperand)
+                {
+                    if (!slots.TryGetValue(Identity(node, "operand_variable_id"), out operandSlot))
+                        throw Error("GRAPH_REFERENCE", node.Id, "Operand variable does not exist.");
+                }
+                else
+                {
+                    value = IntValue(node, "value");
+                    if (GraphNodeTypes.RequiresNonZero(node.NodeTypeId) && value == 0)
+                        throw Error("GRAPH_DIVIDE_ZERO", node.Id, "Divisor must not be zero.");
+                }
             }
             else if (op == Op.ChangeScene)
             {
@@ -253,7 +292,7 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, targetScene);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, targetScene, operandSlot);
         }
 
         int start = -1;

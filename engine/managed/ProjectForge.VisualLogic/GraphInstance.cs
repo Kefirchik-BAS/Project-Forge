@@ -131,6 +131,8 @@ public sealed class GraphInstance
             trace.Add(instruction.Node);
             try
             {
+                // Both sides are read from the current transaction, so earlier nodes are visible within the same event.
+                int operand = instruction.OperandSlot >= 0 ? values[instruction.OperandSlot] : instruction.Value;
                 switch (instruction.Code)
                 {
                     case Op.Message: message = instruction.Message; break;
@@ -138,12 +140,34 @@ public sealed class GraphInstance
                     case Op.Win: commands.Add(new(GraphGameCommandKind.Win)); break;
                     case Op.Lose: commands.Add(new(GraphGameCommandKind.Lose)); break;
                     case Op.ChangeScene: commands.Add(new(GraphGameCommandKind.ChangeScene, SceneId: instruction.Target)); break;
-                    case Op.SetInt: values[instruction.Slot] = instruction.Value; break;
-                    case Op.AddInt: values[instruction.Slot] = checked(values[instruction.Slot] + instruction.Value); break;
+                    case Op.SetInt: values[instruction.Slot] = operand; break;
+                    case Op.AddInt: values[instruction.Slot] = checked(values[instruction.Slot] + operand); break;
+                    case Op.SubtractInt: values[instruction.Slot] = checked(values[instruction.Slot] - operand); break;
+                    case Op.MultiplyInt: values[instruction.Slot] = checked(values[instruction.Slot] * operand); break;
+                    case Op.DivideInt: values[instruction.Slot] = checked(values[instruction.Slot] / operand); break;
+                    case Op.ModuloInt: values[instruction.Slot] = operand == -1 ? 0 : values[instruction.Slot] % operand; break;
                     case Op.BranchGe:
-                        index = values[instruction.Slot] >= instruction.Value ? instruction.Next : instruction.FalseNext;
+                    case Op.BranchGt:
+                    case Op.BranchLe:
+                    case Op.BranchLt:
+                    case Op.BranchEq:
+                    case Op.BranchNe:
+                        var left = values[instruction.Slot];
+                        var right = operand;
+                        var condition = instruction.Code switch
+                        {
+                            Op.BranchGe => left >= right, Op.BranchGt => left > right,
+                            Op.BranchLe => left <= right, Op.BranchLt => left < right,
+                            Op.BranchEq => left == right, Op.BranchNe => left != right,
+                            _ => false
+                        };
+                        index = condition ? instruction.Next : instruction.FalseNext;
                         continue;
                 }
+            }
+            catch (DivideByZeroException)
+            {
+                throw new GraphDiagnosticException("GRAPH_DIVIDE_ZERO", _graph.GraphId, instruction.Node, "Divisor must not be zero.");
             }
             catch (OverflowException)
             {

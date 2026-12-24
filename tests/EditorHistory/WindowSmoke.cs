@@ -1075,6 +1075,35 @@ public partial class MainWindow
         if (draft.Document.Events.Any(e => e.EntryNodeId == eventNode) ||
             draft.Document.Connections.Any(e => e.FromNodeId == eventNode)) throw new Exception("Graph event deletion");
         draft.Compile();
+        // New arithmetic and comparison types are editable with the same draft contract.
+        var mathDraft = SceneGraphDraft.Create("Math test", []);
+        var mathStart = mathDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var mathMessage = mathDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var mathEnd = mathDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var amount = mathDraft.AddVariable("Amount", 12);
+        var divide = mathDraft.AddNode(GraphNodeTypes.DivideInt, 0, 100);
+        var equal = mathDraft.AddNode(GraphNodeTypes.BranchIntEq, 100, 100);
+        mathDraft.SetProperties(divide, "", amount, 3);
+        mathDraft.SetProperties(equal, "", amount, 4);
+        mathDraft.Connect(mathStart, "out", divide);
+        mathDraft.Connect(divide, "out", equal);
+        mathDraft.Connect(equal, "true", mathMessage);
+        mathDraft.Connect(equal, "false", mathEnd);
+        var math = mathDraft.Compile().Instantiate();
+        math.Start();
+        if (math.ReadInt(amount) != 4) throw new Exception("Graph draft arithmetic");
+        var mathBefore = GraphJson.Serialize(mathDraft.Document);
+        try { mathDraft.SetProperties(divide, "", amount, 0); throw new Exception("Zero divisor accepted"); }
+        catch (InvalidOperationException) { }
+        if (!mathBefore.SequenceEqual(GraphJson.Serialize(mathDraft.Document))) throw new Exception("Zero divisor changed draft");
+        var divisor = mathDraft.AddVariable("Divisor", 6);
+        mathDraft.SetProperties(divide, "", amount, 0, operandVariable: divisor);
+        var variableMath = mathDraft.Compile().Instantiate();
+        variableMath.Start();
+        if (variableMath.ReadInt(amount) != 2) throw new Exception("Graph draft variable operand");
+        try { mathDraft.RemoveVariable(divisor); throw new Exception("Operand variable removed"); }
+        catch (InvalidOperationException) { }
+        mathDraft.Compile();
         // F6 advances timer state by exactly one fixed tick. Running updates count actual native steps.
         var timeDraft = SceneGraphDraft.Create("Timer test", []);
         var count = timeDraft.AddVariable("TimerTicks", 0);
@@ -1682,6 +1711,53 @@ public partial class MainWindow
         if (_currentScene!.Entities[^1].Id != firstCopy) throw new Exception("Undo second copy");
         MoveHistory(false);
         if (!ReferenceEquals(before, _currentScene)) throw new Exception("Undo first copy");
+
+        // Rectangle stamp uses the camera-correct grid and one atomic undo, including reversed corners.
+        var stampGrid = _gridStep;
+        _gridStep = 64;
+        var a = ScreenCenter(new ForgeTransform2D(640, 640, 0, 1, 1));
+        var b = ScreenCenter(new ForgeTransform2D(512, 576, 0, 1, 1));
+        if (!StampSpriteButton.IsEnabled || !StampColliderInput.IsEnabled) throw new Exception("Stamp tool unavailable");
+        StampColliderInput.IsChecked = true;
+        OnStampSpriteClick(this, new RoutedEventArgs());
+        if (!TryPlaceSprite(a, false) || !_stampMode || _stampStart is null ||
+            !ReferenceEquals(before, _currentScene)) throw new Exception("Stamp first corner");
+        UpdatePlacementGhost(b, false);
+        if (_ghost is null || _ghost.IsHitTestVisible ||
+            Math.Abs(_ghost.Width - 192 * _cameraZoom) > 0.001 ||
+            Math.Abs(_ghost.Height - 128 * _cameraZoom) > 0.001)
+            throw new Exception("Stamp rectangle preview");
+        var over = ScreenCenter(new ForgeTransform2D(-3200, -3200, 0, 1, 1));
+        if (!TryPlaceSprite(over, false) || !ReferenceEquals(before, _currentScene) || !_stampMode)
+            throw new Exception("Stamp size limit");
+        if (!TryPlaceSprite(b, false) || _stampMode || _stampStart is not null || _ghost is not null)
+            throw new Exception("Stamp commit");
+        var stamped = _currentScene!.Entities.Skip(before.Entities.Length).ToArray();
+        var positions = stamped.Select(ForgeSceneTransform2D.Read).ToArray();
+        if (stamped.Length != 6 || stamped.Select(entity => entity.Id).Distinct().Count() != 6 ||
+            stamped.Any(entity => ForgeSceneSprite2D.ReadAssetPath(entity) != asset ||
+                SceneBox2D.Read(entity) is not { Dynamic: false, IsTrigger: false }) ||
+            positions[0].PositionX != 512 || positions[0].PositionY != 576 ||
+            positions[^1].PositionX != 640 || positions[^1].PositionY != 640 ||
+            positions.Any(t => t.ScaleX != t.ScaleY || t.ScaleX <= 0 || t.ScaleX > 1) ||
+            SelectedIds().Length != 6) throw new Exception("Stamp rows, scale or selection");
+        var stampedScene = _currentScene;
+        OnStampSpriteClick(this, new RoutedEventArgs());
+        TryPlaceSprite(a, false);
+        TryPlaceSprite(b, false);
+        if (!ReferenceEquals(stampedScene, _currentScene)) throw new Exception("Stamp duplicates modified scene");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene)) throw new Exception("Stamp undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(stampedScene, _currentScene)) throw new Exception("Stamp redo");
+        MoveHistory(false);
+        OnStampSpriteClick(this, new RoutedEventArgs());
+        TryPlaceSprite(a, false);
+        CancelSpritePlacement();
+        if (!ReferenceEquals(before, _currentScene) || _stampMode || _stampStart is not null)
+            throw new Exception("Stamp cancel");
+        StampColliderInput.IsChecked = false;
+        _gridStep = stampGrid;
         _cameraZoom = zoom;
         _cameraOffset = offset;
         RenderScene();

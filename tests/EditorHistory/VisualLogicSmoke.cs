@@ -109,6 +109,101 @@ internal static class VisualLogicSmoke
         Reject(() => arithmetic.Enter(trigger), "GRAPH_OVERFLOW");
         if (arithmetic.ReadInt(variable) != int.MaxValue) throw new Exception("Overflow mutated state");
 
+        // Each new arithmetic operator uses checked Int32 and the same atomic event transaction.
+        GraphDocument NumericVariant(string operation, int initial, int operand, string comparison, int threshold)
+        {
+            GraphNode ReplaceNumeric(GraphNode node, string type, int value) => node with
+            { NodeTypeId = type, Ports = GraphNodeTypes.Ports(type),
+                Properties = new() { ["variable_id"] = JsonSerializer.SerializeToElement(variable),
+                    ["value"] = JsonSerializer.SerializeToElement(value) } };
+            return graph with { Nodes = graph.Nodes.Select(n => n.Id == set.Id
+                ? ReplaceNumeric(n, GraphNodeTypes.SetInt, initial) : n.Id == add.Id
+                ? ReplaceNumeric(n, operation, operand) : n.Id == branch.Id
+                ? ReplaceNumeric(n, comparison, threshold) : n).ToArray() };
+        }
+        foreach (var (operation, initial, operand, expected) in new[]
+        {
+            (GraphNodeTypes.SubtractInt, 12, 3, 9), (GraphNodeTypes.MultiplyInt, 12, -3, -36),
+            (GraphNodeTypes.DivideInt, -13, 3, -4), (GraphNodeTypes.ModuloInt, -13, 3, -1),
+            (GraphNodeTypes.ModuloInt, int.MinValue, -1, 0)
+        })
+        {
+            var numeric = GraphCompiler.Compile(NumericVariant(operation, initial, operand,
+                GraphNodeTypes.BranchIntEq, expected)).Instantiate();
+            numeric.Start();
+            if (numeric.Enter(trigger).Message != "Собрано" || numeric.ReadInt(variable) != expected)
+                throw new Exception("New integer operation: " + operation);
+        }
+        foreach (var (comparison, trueThreshold, falseThreshold) in new[]
+        {
+            (GraphNodeTypes.BranchIntGe, 4, 5), (GraphNodeTypes.BranchIntGt, 3, 4),
+            (GraphNodeTypes.BranchIntLe, 4, 3), (GraphNodeTypes.BranchIntLt, 5, 4),
+            (GraphNodeTypes.BranchIntEq, 4, 5), (GraphNodeTypes.BranchIntNe, 5, 4)
+        })
+        {
+            foreach (var (threshold, expected) in new[] { (trueThreshold, "Собрано"), (falseThreshold, "Ещё один") })
+            {
+                var numeric = GraphCompiler.Compile(NumericVariant(GraphNodeTypes.AddInt, 4, 0,
+                    comparison, threshold)).Instantiate();
+                numeric.Start();
+                if (numeric.Enter(trigger).Message != expected) throw new Exception("Comparison: " + comparison);
+            }
+        }
+        foreach (string op in new[] { GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt })
+            Reject(() => GraphCompiler.Compile(NumericVariant(op, 4, 0, GraphNodeTypes.BranchIntEq, 0)),
+                "GRAPH_DIVIDE_ZERO");
+        foreach (var (operation, initial, operand) in new[]
+        {
+            (GraphNodeTypes.SubtractInt, int.MinValue, 1),
+            (GraphNodeTypes.MultiplyInt, int.MaxValue, 2),
+            (GraphNodeTypes.DivideInt, int.MinValue, -1)
+        })
+        {
+            var numeric = GraphCompiler.Compile(NumericVariant(operation, initial, operand,
+                GraphNodeTypes.BranchIntEq, 0)).Instantiate();
+            numeric.Start();
+            Reject(() => numeric.Enter(trigger), "GRAPH_OVERFLOW");
+            if (numeric.ReadInt(variable) != initial) throw new Exception("New integer overflow mutated state");
+        }
+
+        // A variable operand is resolved against current transactional values, not the initial defaults.
+        Guid operandVariable = Guid.NewGuid();
+        var divideFromVariable = NumericVariant(GraphNodeTypes.DivideInt, 12, 1, GraphNodeTypes.BranchIntGt, 0);
+        GraphNode VariableOperand(GraphNode node, Guid operandId) => node with
+        { Properties = new() { ["variable_id"] = JsonSerializer.SerializeToElement(variable),
+            ["operand_variable_id"] = JsonSerializer.SerializeToElement(operandId) } };
+        divideFromVariable = divideFromVariable with
+        {
+            Variables = divideFromVariable.Variables.Append(new GraphVariable
+            { Id = operandVariable, Name = "Divisor", DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(3) }).ToArray(),
+            Nodes = divideFromVariable.Nodes.Select(n => n.Id == add.Id || n.Id == branch.Id
+                ? VariableOperand(n, operandVariable) : n).ToArray()
+        };
+        var variableMath = GraphCompiler.Compile(divideFromVariable).Instantiate();
+        variableMath.Start();
+        if (variableMath.Enter(trigger).Message != "Собрано" || variableMath.ReadInt(variable) != 4 ||
+            variableMath.Enter(trigger).Message != "Ещё один" || variableMath.ReadInt(variable) != 1)
+            throw new Exception("Variable operands");
+        Reject(() => GraphCompiler.Compile(divideFromVariable with
+        {
+            Nodes = divideFromVariable.Nodes.Select(n => n.Id == add.Id ? VariableOperand(n, Guid.NewGuid()) : n).ToArray()
+        }), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(divideFromVariable with
+        {
+            Nodes = divideFromVariable.Nodes.Select(n => n.Id == add.Id ? n with
+            { Properties = new(n.Properties) { ["value"] = JsonSerializer.SerializeToElement(1) } } : n).ToArray()
+        }), "GRAPH_PROPERTY");
+        var zeroDivisor = divideFromVariable with
+        {
+            Variables = divideFromVariable.Variables.Select(v => v.Id == operandVariable ? v with
+                { DefaultValue = JsonSerializer.SerializeToElement(0) } : v).ToArray()
+        };
+        var zero = GraphCompiler.Compile(zeroDivisor).Instantiate();
+        zero.Start();
+        Reject(() => zero.Enter(trigger), "GRAPH_DIVIDE_ZERO");
+        if (zero.ReadInt(variable) != 12 || zero.ReadInt(operandVariable) != 0)
+            throw new Exception("Variable divide-by-zero mutated state");
+
         // Gameplay commands are inert typed results until the whole bounded event succeeds.
         var health = Node(GraphNodeTypes.ChangeHealth, ("value", -25));
         var finish = Node(GraphNodeTypes.Win);
