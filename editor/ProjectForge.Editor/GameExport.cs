@@ -52,6 +52,7 @@ public sealed partial class ProjectService
     {
         var catalog = await new ProjectService().LoadSceneCatalogAsync(project, scene).ConfigureAwait(false);
         ValidateSceneTransitions(catalog);
+        var graphs = await LoadSceneGraphsAsync(project, catalog).ConfigureAwait(false);
         if (!File.Exists(Path.Combine(root, "box2d.txt")) &&
             catalog.SelectMany(level => level.Entities).Any(e => e.Enabled &&
                 SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true }))
@@ -91,6 +92,12 @@ public sealed partial class ProjectService
             {
                 string file = level.SceneId == scene.SceneId ? "Main.forgeScene" : $"{level.SceneId:N}.forgeScene";
                 File.WriteAllText(Path.Combine(data, "Scenes", file), JsonSerializer.Serialize(level, JsonOptions));
+            }
+            foreach (var (sceneId, graph) in graphs)
+            {
+                string graphPath = Path.Combine(data, SceneGraphRelative(sceneId));
+                Directory.CreateDirectory(Path.GetDirectoryName(graphPath)!);
+                await File.WriteAllBytesAsync(graphPath, graph.Bytes).ConfigureAwait(false);
             }
             Directory.Move(staging, output);
             return Path.Combine(output, "Game.exe");

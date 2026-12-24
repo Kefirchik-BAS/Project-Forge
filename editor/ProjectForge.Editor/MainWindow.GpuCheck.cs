@@ -17,7 +17,8 @@ public partial class MainWindow
             entities.FirstOrDefault(entity => entity.Id == (player.Id ?? (level?.SceneId == _currentScene?.SceneId ? _selectedEntityId : null)));
         _runtimeService = EngineRuntimeService.StartScene(projectDirectory, entities, controlled,
             diagnostic ? ScenePlayer.DefaultSpeed : player.Speed,
-            diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(level), checkpoint);
+            diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(level), checkpoint,
+            !diagnostic && level is not null ? _runtimeGraphs?.GetValueOrDefault(level.SceneId)?.Compiled : null);
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
             diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;

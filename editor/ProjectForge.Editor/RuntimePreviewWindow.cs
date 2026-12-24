@@ -27,6 +27,11 @@ internal sealed partial class RuntimePreviewWindow : Window
         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(10, 4),
         TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, FontSize = 13
     };
+    private readonly TextBlock _logicText = new()
+    {
+        Margin = new Thickness(10, 4), FontSize = 15, Foreground = Brushes.White,
+        TextWrapping = TextWrapping.Wrap, IsVisible = false
+    };
     private readonly TextBlock _gameStatus = new() { Margin = new Thickness(10, 4), FontSize = 16, Foreground = Brushes.Gold, IsVisible = false };
     private readonly ProgressBar _healthMeter = new()
     {
@@ -159,6 +164,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             controls.Children.Add(button);
         }
         var footer = new StackPanel();
+        footer.Children.Add(_logicText);
         footer.Children.Add(_gameStatus);
         _meters.Children.Add(_healthMeter);
         _meters.Children.Add(_goalMeter);
@@ -266,6 +272,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
     {
+        _logicText.Text = _runtimeService.LogicStatus;
+        _logicText.IsVisible = !string.IsNullOrEmpty(_logicText.Text);
         _gameStatus.Text = _gameMode && _paused ? EditorLocalization.Get("ButtonPause") + " · Esc" : _runtimeService.GameStatus();
         _gameStatus.IsVisible = !string.IsNullOrEmpty(_gameStatus.Text);
         RefreshGameMeters();

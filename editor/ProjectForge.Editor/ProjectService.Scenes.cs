@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -100,11 +101,30 @@ public sealed partial class ProjectService
         // Known scene-local references follow copied objects; scene-to-scene portals remain pointed at their original targets.
         duplicate = new ScenePlayer(player.Id is Guid playerId ? ids[playerId] : null, player.Speed).Write(duplicate);
         duplicate = new SceneCamera(camera.Target is Guid cameraId ? ids[cameraId] : null, camera.Zoom).Write(duplicate);
-        return await CreateSceneFileAsync(project, sceneName, duplicate);
+        var sourceGraph = await LoadSceneGraphAsync(project, source);
+        GraphDocument? graphCopy = sourceGraph?.Document;
+        if (graphCopy is not null)
+        {
+            // Graph-local IDs remain local to the new graph; scene entity references must be remapped.
+            graphCopy = graphCopy with
+            {
+                GraphId = Guid.NewGuid(),
+                Nodes = graphCopy.Nodes.Select(node => node.NodeTypeId == GraphNodeTypes.TriggerEnter
+                    ? node with
+                    {
+                        Properties = new(node.Properties)
+                        {
+                            ["entity_id"] = JsonSerializer.SerializeToElement(ids[node.Properties["entity_id"].GetGuid()])
+                        }
+                    } : node).ToArray()
+            };
+        }
+        return await CreateSceneFileAsync(project, sceneName, duplicate, graphCopy);
     }
 
     /// <summary>Validates a new direct scene filename and commits it without overwriting an existing file.</summary>
-    private async Task<ForgeSceneManifest> CreateSceneFileAsync(ForgeProjectManifest project, string sceneName, ForgeSceneManifest contents)
+    private async Task<ForgeSceneManifest> CreateSceneFileAsync(ForgeProjectManifest project, string sceneName, ForgeSceneManifest contents,
+        GraphDocument? graph = null)
     {
         var name = sceneName.Trim();
         ValidateProjectName(name);
@@ -122,12 +142,23 @@ public sealed partial class ProjectService
         var scene = contents with { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
         ValidateSceneEntities(scene.Entities);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool graphCreated = false;
         try
         {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 await JsonSerializer.SerializeAsync(stream, scene, JsonOptions);
+            if (graph is not null)
+            {
+                await SaveSceneGraphAsync(project, scene, graph, null);
+                graphCreated = true;
+            }
             // Do not replace a scene even if another editor created one concurrently.
             File.Move(temporary, path, false);
+        }
+        catch
+        {
+            if (graphCreated) File.Delete(GraphFilePath(project, scene.SceneId, false));
+            throw;
         }
         finally
         {

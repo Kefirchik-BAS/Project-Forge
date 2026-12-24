@@ -19,6 +19,7 @@ public sealed partial class ProjectService
         var source = await OpenAsync(manifestPath);
         var scenes = await LoadSceneCatalogAsync(source);
         ValidateSceneTransitions(scenes);
+        var graphs = await LoadSceneGraphsAsync(source, scenes);
         var destination = Path.Combine(parent, projectName);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         // Never create a copy inside the installed example or overwrite it.
@@ -60,6 +61,12 @@ public sealed partial class ProjectService
                 prefabEntities.Add(await InstantiatePrefabAsync(source, file)); // Validate before copying.
                 File.Copy(path, Path.Combine(stage, "Prefabs", file));
             }
+            foreach (var (sceneId, graph) in graphs)
+            {
+                string graphPath = Path.Combine(stage, SceneGraphRelative(sceneId));
+                Directory.CreateDirectory(Path.GetDirectoryName(graphPath)!);
+                await File.WriteAllBytesAsync(graphPath, graph.Bytes);
+            }
             var readme = new FileInfo(Path.Combine(root, "README.md"));
             if (readme.Exists && (readme.Attributes & FileAttributes.ReparsePoint) == 0 && readme.Length <= 1024 * 1024)
                 File.Copy(readme.FullName, Path.Combine(stage, "README.md"));
@@ -68,6 +75,7 @@ public sealed partial class ProjectService
             var copied = result with { ProjectFilePath = Path.Combine(stage, "Project.forgeproj") };
             var copiedScenes = await LoadSceneCatalogAsync(copied);
             ValidateSceneTransitions(copiedScenes);
+            _ = await LoadSceneGraphsAsync(copied, copiedScenes);
             foreach (var entity in copiedScenes.SelectMany(scene => scene.Entities).Concat(prefabEntities))
             {
                 var references = (SceneSpriteAnimation.Read(entity)?.Frames ?? []).Append(ForgeSceneSprite2D.ReadAssetPath(entity));

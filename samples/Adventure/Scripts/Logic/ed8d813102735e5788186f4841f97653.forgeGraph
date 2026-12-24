@@ -1,0 +1,433 @@
+{
+  "format": "forge-graph",
+  "schema_version": 1,
+  "graph_id": "5ee0bf27-6239-5321-b30e-c3ef40e25cfb",
+  "name": "Подсказки: Лаборатория",
+  "variables": [],
+  "functions": [],
+  "events": [
+    {
+      "id": "bcf10bdc-08f2-58c8-9d07-13a3ad42de7f",
+      "name": "start",
+      "event_type_id": "forge.event.start",
+      "payload_parameters": [],
+      "entry_node_id": "f6d0d6d8-16e9-51f1-9429-95473d14dc58"
+    },
+    {
+      "id": "4c38f1ac-df69-55d1-9e23-786437c2f98e",
+      "name": "Контрольная точка",
+      "event_type_id": "forge.event.trigger_enter",
+      "payload_parameters": [],
+      "entry_node_id": "621412b5-f324-501c-8866-8eb7560d7034"
+    },
+    {
+      "id": "3d8567c9-600f-5a5a-9f02-6c2f72a17873",
+      "name": "Урон −40",
+      "event_type_id": "forge.event.trigger_enter",
+      "payload_parameters": [],
+      "entry_node_id": "b7e43a3b-214a-5115-a630-b059ae376426"
+    },
+    {
+      "id": "a8b8e475-8b7a-5330-ac39-2f326b1733c6",
+      "name": "Аптечка +25",
+      "event_type_id": "forge.event.trigger_enter",
+      "payload_parameters": [],
+      "entry_node_id": "13e95f37-351b-576a-aa98-38fe241a5d5f"
+    },
+    {
+      "id": "c80a14c4-6948-5f32-929c-6b1ac19cdbea",
+      "name": "Опасная зона",
+      "event_type_id": "forge.event.trigger_enter",
+      "payload_parameters": [],
+      "entry_node_id": "3e5cb371-c861-50c4-a9d8-d03a73610780"
+    },
+    {
+      "id": "3f18c562-c32d-5f0c-a8a7-557819d205e0",
+      "name": "Портал в хранилище",
+      "event_type_id": "forge.event.trigger_enter",
+      "payload_parameters": [],
+      "entry_node_id": "0094c739-6bda-5408-94da-869cf682993f"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "f6d0d6d8-16e9-51f1-9429-95473d14dc58",
+      "node_type_id": "forge.event.start",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 40
+      },
+      "properties": {},
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "b409de98-5ce1-5788-921c-c444f757e13b",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 40
+      },
+      "properties": {
+        "text": "Экспедиция: двигайтесь вправо к порталу."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "621412b5-f324-501c-8866-8eb7560d7034",
+      "node_type_id": "forge.event.trigger_enter",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 150
+      },
+      "properties": {
+        "entity_id": "8e857910-698c-5025-990b-6093426d791a"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "10a9c776-fcde-5380-88f9-8d7868d403cf",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 150
+      },
+      "properties": {
+        "text": "Контрольная точка сохранена."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "b7e43a3b-214a-5115-a630-b059ae376426",
+      "node_type_id": "forge.event.trigger_enter",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 260
+      },
+      "properties": {
+        "entity_id": "311fe676-d14f-5ed6-a1fe-76fd2bd2597e"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "7d316333-46a4-5052-b97f-6d36d0ff6884",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 260
+      },
+      "properties": {
+        "text": "Получен урон."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "13e95f37-351b-576a-aa98-38fe241a5d5f",
+      "node_type_id": "forge.event.trigger_enter",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 370
+      },
+      "properties": {
+        "entity_id": "19ae5403-3a35-5012-bf94-26e3b1111191"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "df315202-693b-57c8-8b13-0bff8a461d61",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 370
+      },
+      "properties": {
+        "text": "Обнаружена аптечка."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "3e5cb371-c861-50c4-a9d8-d03a73610780",
+      "node_type_id": "forge.event.trigger_enter",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 480
+      },
+      "properties": {
+        "entity_id": "a46fbfad-90c5-59b4-894e-d8a67f8eec00"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "1e5013ad-6a9c-53bb-b6de-a8e5095dc81e",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 480
+      },
+      "properties": {
+        "text": "Опасная зона!"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "0094c739-6bda-5408-94da-869cf682993f",
+      "node_type_id": "forge.event.trigger_enter",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": 590
+      },
+      "properties": {
+        "entity_id": "a0cd4562-ea3b-5561-942a-631692556c6e"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "0927026b-13e2-5aa9-bdce-699cfde3a7d5",
+      "node_type_id": "forge.flow.message",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 590
+      },
+      "properties": {
+        "text": "Переход между уровнями."
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "node_type_id": "forge.flow.end",
+      "node_version": 1,
+      "position": {
+        "x": 610,
+        "y": 40
+      },
+      "properties": {},
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "5c165801-2901-5155-b97c-0ddf420d401b",
+      "from_node_id": "f6d0d6d8-16e9-51f1-9429-95473d14dc58",
+      "from_port_id": "out",
+      "to_node_id": "b409de98-5ce1-5788-921c-c444f757e13b",
+      "to_port_id": "in"
+    },
+    {
+      "id": "6b1b2189-ed76-56f1-9a89-d46523e5de28",
+      "from_node_id": "b409de98-5ce1-5788-921c-c444f757e13b",
+      "from_port_id": "out",
+      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    },
+    {
+      "id": "9172abad-84c9-56b0-a8e1-21db3103d965",
+      "from_node_id": "621412b5-f324-501c-8866-8eb7560d7034",
+      "from_port_id": "out",
+      "to_node_id": "10a9c776-fcde-5380-88f9-8d7868d403cf",
+      "to_port_id": "in"
+    },
+    {
+      "id": "59cdb41f-d8af-5f21-a265-6a5ef4e834f5",
+      "from_node_id": "10a9c776-fcde-5380-88f9-8d7868d403cf",
+      "from_port_id": "out",
+      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    },
+    {
+      "id": "d9ad95ff-93af-5893-9aed-be7948f608c8",
+      "from_node_id": "b7e43a3b-214a-5115-a630-b059ae376426",
+      "from_port_id": "out",
+      "to_node_id": "7d316333-46a4-5052-b97f-6d36d0ff6884",
+      "to_port_id": "in"
+    },
+    {
+      "id": "b7daab1d-ab39-51a6-b021-414d272d7e6c",
+      "from_node_id": "7d316333-46a4-5052-b97f-6d36d0ff6884",
+      "from_port_id": "out",
+      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    },
+    {
+      "id": "78183782-e2e3-5ee2-8876-39247e2fc6c0",
+      "from_node_id": "13e95f37-351b-576a-aa98-38fe241a5d5f",
+      "from_port_id": "out",
+      "to_node_id": "df315202-693b-57c8-8b13-0bff8a461d61",
+      "to_port_id": "in"
+    },
+    {
+      "id": "516d5c57-4333-5397-b8eb-ec47ca532536",
+      "from_node_id": "df315202-693b-57c8-8b13-0bff8a461d61",
+      "from_port_id": "out",
+      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    },
+    {
+      "id": "6cc63450-e80f-553e-8870-5e1fa9da2bbe",
+      "from_node_id": "3e5cb371-c861-50c4-a9d8-d03a73610780",
+      "from_port_id": "out",
+      "to_node_id": "1e5013ad-6a9c-53bb-b6de-a8e5095dc81e",
+      "to_port_id": "in"
+    },
+    {
+      "id": "d30ccf32-ce47-51dd-a486-6f36ade417dd",
+      "from_node_id": "1e5013ad-6a9c-53bb-b6de-a8e5095dc81e",
+      "from_port_id": "out",
+      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    },
+    {
+      "id": "b59c25a3-e5da-5979-accb-7c31f04501e8",
+      "from_node_id": "0094c739-6bda-5408-94da-869cf682993f",
+      "from_port_id": "out",
+      "to_node_id": "0927026b-13e2-5aa9-bdce-699cfde3a7d5",
+      "to_port_id": "in"
+    },
+    {
+      "id": "ecaf28d7-2358-567a-8df4-2b597cf20d18",
+      "from_node_id": "0927026b-13e2-5aa9-bdce-699cfde3a7d5",
+      "from_port_id": "out",
+      "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    }
+  ],
+  "exposed_parameters": []
+}

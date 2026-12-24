@@ -72,6 +72,7 @@ internal sealed partial class EngineRuntimeService
         // Apply actions before log truncation. A collected item disappears only in this session.
         if (entered && !GameEnded && PendingScene is null)
         {
+            ObserveLogicEnter(other);
             var shape = _boxes[other].Shape;
             switch (shape.TriggerAction)
             {
