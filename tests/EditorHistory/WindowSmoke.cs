@@ -1547,6 +1547,7 @@ public partial class MainWindow
             SelectVisibleObjects();
             CopySelection(false);
             var mainEntities = _currentScene.Entities.Select(item => item.Id).ToArray();
+            var mainRuntimeEntities = _currentScene.Entities.Where(item => item.Enabled).Select(item => item.Id).ToArray();
             if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Вторая сцена")) ||
                 _currentScene.SceneId == mainId || _currentScene.Entities.Length != 0 || UndoMenu.IsEnabled)
                 throw new Exception("Create separate scene");
@@ -1676,25 +1677,33 @@ public partial class MainWindow
             StopRuntime();
             // F6 portal transition opens a different runtime level without changing the editable scene.
             var authored = _currentScene!;
-            var actor = SceneBox2D.Write(authored.Entities.Single(), new SceneBox2D(2, 2));
-            var actorPose = ForgeSceneTransform2D.Read(actor);
+            var actor = SceneBox2D.Write(ForgeSceneTransform2D.Write(authored.Entities.Single(),
+                new ForgeTransform2D(0, 0, 0, 1, 1)), new SceneBox2D(4, 4));
             var exit = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
-                { Id = Guid.NewGuid(), Name = "Exit" }, new ForgeTransform2D(actorPose.PositionX + 8, actorPose.PositionY, 0, 1, 1)),
+                { Id = Guid.NewGuid(), Name = "Exit" }, new ForgeTransform2D(8, 0, 0, 1, 1)),
                 new SceneBox2D(2, 20, IsTrigger: true, TriggerAction: 7, TargetScene: mainId));
             _currentScene = authored with { Entities = [actor, exit] };
             var draftWithPortal = _currentScene;
-            OnRunClick(this, new RoutedEventArgs());
-            OnPauseRuntimeClick(this, new RoutedEventArgs());
-            _runtimeService!.SetPreviewFocus(true);
-            _runtimeService.SetMovementKey(3, true);
-            for (int tick = 0; tick < 10 && _runtimeScene?.SceneId != mainId; tick++)
-                OnStepRuntimeClick(this, new RoutedEventArgs());
-            if (_runtimeScene?.SceneId != mainId || !_runtimePaused ||
-                !ReferenceEquals(_currentScene, draftWithPortal) ||
-                !_runtimeService!.CaptureSnapshot().Select(item => item.Id).SequenceEqual(mainEntities))
-                throw new Exception("F6 portal changed editor scene or pause");
-            StopRuntime();
-            _currentScene = authored;
+            try
+            {
+                OnRunClick(this, new RoutedEventArgs());
+                OnPauseRuntimeClick(this, new RoutedEventArgs());
+                var sourceWorld = _runtimeService ?? throw new Exception("F6 portal source failed to open");
+                sourceWorld.SetPreviewFocus(true);
+                sourceWorld.SetMovementKey(3, true);
+                for (int tick = 0; tick < 10 && _runtimeScene?.SceneId != mainId; tick++)
+                    OnStepRuntimeClick(this, new RoutedEventArgs());
+                if (_runtimeScene?.SceneId != mainId) throw new Exception("F6 portal destination not reached");
+                if (!_runtimePaused) throw new Exception("F6 portal lost pause");
+                if (!ReferenceEquals(_currentScene, draftWithPortal)) throw new Exception("F6 portal changed editor scene");
+                if (!_runtimeService!.CaptureSnapshot().Select(item => item.Id).SequenceEqual(mainRuntimeEntities))
+                    throw new Exception("F6 portal did not recreate enabled destination entities");
+            }
+            finally
+            {
+                StopRuntime();
+                _currentScene = authored;
+            }
             // The final scene exercises authored frame editing, persistence and actual native Sprite2D updates.
             const string secondFrame = "Assets/Sprites/test2.png";
             File.Copy(target, Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, secondFrame));
