@@ -1,0 +1,228 @@
+using System.Text.Json;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Immutable-snapshot editing of a scene graph, isolated from the saved source until compilation.</summary>
+internal sealed class SceneGraphDraft
+{
+    internal static readonly string[] Types =
+    [
+        GraphNodeTypes.Start, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.SetInt,
+        GraphNodeTypes.AddInt, GraphNodeTypes.BranchIntGe, GraphNodeTypes.End
+    ];
+    private readonly HashSet<Guid> _triggers;
+    private readonly EditHistory<GraphDocument> _history = new();
+    internal GraphDocument Document { get; private set; }
+    internal bool CanUndo => _history.CanUndo;
+    internal bool CanRedo => _history.CanRedo;
+
+    /// <summary>Rejects unsupported source versions without changing their files. Known incomplete graphs can be repaired.</summary>
+    internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers)
+    {
+        if (document.Format != "forge-graph" || document.SchemaVersion != 1 || document.GraphId == Guid.Empty ||
+            document.Nodes is null || document.Nodes.Length > GraphCompiler.MaxNodes ||
+            document.Variables is null || document.Variables.Length > 32 ||
+            document.Events is null || document.Events.Length > 64 ||
+            document.Connections is null || document.Connections.Length > GraphCompiler.MaxNodes * 2 ||
+            document.Functions is not { Length: 0 } || document.ExposedParameters is not { Length: 0 } ||
+            document.Nodes.Any(n => n is null || n.NodeVersion != 1 || !Types.Contains(n.NodeTypeId) ||
+                n.Id == Guid.Empty || n.Position is null || !double.IsFinite(n.Position.X) || !double.IsFinite(n.Position.Y) ||
+                Math.Abs(n.Position.X) > 100000 || Math.Abs(n.Position.Y) > 100000 || n.Properties is null) ||
+            document.Nodes.Select(n => n.Id).Distinct().Count() != document.Nodes.Length ||
+            document.Variables.Any(v => v is null || v.DataType != "Int32" || v.Exposed == true) ||
+            document.Events.Any(e => e is null || e.PayloadParameters is not { Length: 0 }) ||
+            document.Connections.Any(e => e is null))
+            throw new InvalidDataException(EditorLocalization.Get("GraphUnsupported"));
+        Document = document;
+        _triggers = triggers;
+    }
+
+    /// <summary>Creates a complete, runnable first draft with a start event and a visible message.</summary>
+    internal static SceneGraphDraft Create(string name, HashSet<Guid> triggers)
+    {
+        var label = string.IsNullOrWhiteSpace(name) ? "Logic" : name[..Math.Min(name.Length, 120)];
+        var draft = new SceneGraphDraft(new GraphDocument
+        {
+            Format = "forge-graph", SchemaVersion = 1, GraphId = Guid.NewGuid(), Name = label,
+            Variables = [], Functions = [], Events = [], Nodes = [], Connections = [], ExposedParameters = []
+        }, triggers);
+        var start = draft.AddNode(GraphNodeTypes.Start, 40, 50);
+        var message = draft.AddNode(GraphNodeTypes.Message, 300, 50);
+        var end = draft.AddNode(GraphNodeTypes.End, 560, 50);
+        draft.Connect(start, "out", message);
+        draft.Connect(message, "out", end);
+        draft._history.Clear();
+        return draft;
+    }
+
+    /// <summary>Records a complete undoable document edit, never mutating an existing snapshot.</summary>
+    private void Change(GraphDocument next)
+    {
+        _history.Record(Document);
+        Document = next;
+    }
+
+    internal void Undo(bool redo) => Document = _history.Move(Document, redo);
+    internal GraphNode? Find(Guid id) => Document.Nodes.FirstOrDefault(n => n.Id == id);
+    internal CompiledGraph Compile() => GraphCompiler.Compile(Document, _triggers);
+
+    /// <summary>Creates a bounded local Int32 declaration with a stable identity.</summary>
+    internal Guid AddVariable(string name, int value)
+    {
+        name = name.Trim();
+        if (name.Length is < 1 or > 80 || Document.Variables.Length >= 32 ||
+            Document.Variables.Any(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        var variable = new GraphVariable { Id = Guid.NewGuid(), Name = name, DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(value) };
+        Change(Document with { Variables = Document.Variables.Append(variable).ToArray() });
+        return variable.Id;
+    }
+
+    /// <summary>Updates the name and initial value while preserving every stable variable reference.</summary>
+    internal void UpdateVariable(Guid id, string name, int value)
+    {
+        name = name.Trim();
+        if (!Document.Variables.Any(v => v.Id == id) || name.Length is < 1 or > 80 ||
+            Document.Variables.Any(v => v.Id != id && string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        Change(Document with
+        {
+            Variables = Document.Variables.Select(v => v.Id == id
+                ? v with { Name = name, DefaultValue = JsonSerializer.SerializeToElement(value) } : v).ToArray()
+        });
+    }
+
+    /// <summary>Removes an unused declaration; existing node references must be reassigned first.</summary>
+    internal void RemoveVariable(Guid id)
+    {
+        if (Document.Nodes.Any(n => ReadId(n, "variable_id") == id))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphVariableUsed"));
+        if (Document.Variables.Any(v => v.Id == id))
+            Change(Document with { Variables = Document.Variables.Where(v => v.Id != id).ToArray() });
+    }
+
+    internal static bool IsInteger(string type) => type is GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.BranchIntGe;
+    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter;
+    internal static Guid? ReadId(GraphNode node, string key) =>
+        node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
+    internal static string ReadValue(GraphNode node, string key) =>
+        node.Properties.TryGetValue(key, out var item) ? item.ToString() : "";
+
+    /// <summary>Creates a node with its exact version-one ports and an event entry when appropriate.</summary>
+    internal Guid AddNode(string type, double x, double y)
+    {
+        if (!Types.Contains(type) || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
+            (IsEvent(type) && Document.Events.Length >= 64) ||
+            (type == GraphNodeTypes.Start && Document.Nodes.Any(n => n.NodeTypeId == type)))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        var properties = new Dictionary<string, JsonElement>();
+        var variables = Document.Variables;
+        if (type == GraphNodeTypes.Message)
+            properties["text"] = JsonSerializer.SerializeToElement(EditorLocalization.Get("GraphDefaultMessage"));
+        else if (type == GraphNodeTypes.TriggerEnter)
+        {
+            var used = Document.Nodes.Where(n => n.NodeTypeId == type).Select(n => ReadId(n, "entity_id")).ToHashSet();
+            var trigger = _triggers.OrderBy(id => id).FirstOrDefault(id => !used.Contains(id));
+            if (trigger == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphNoTrigger"));
+            properties["entity_id"] = JsonSerializer.SerializeToElement(trigger);
+        }
+        else if (IsInteger(type))
+        {
+            if (variables.Length == 0)
+                variables = [new GraphVariable { Id = Guid.NewGuid(), Name = EditorLocalization.Get("GraphCounter"), DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(0) }];
+            properties["variable_id"] = JsonSerializer.SerializeToElement(variables[0].Id);
+            properties["value"] = JsonSerializer.SerializeToElement(1);
+        }
+        var node = new GraphNode { Id = Guid.NewGuid(), NodeVersion = 1, NodeTypeId = type, Position = Position(x, y), Properties = properties, Ports = GraphNodeTypes.Ports(type) };
+        var events = Document.Events;
+        if (IsEvent(type))
+            events = events.Append(new GraphEvent { Id = Guid.NewGuid(), EntryNodeId = node.Id, EventTypeId = type, Name = type, PayloadParameters = [] }).ToArray();
+        Change(Document with { Nodes = Document.Nodes.Append(node).ToArray(), Variables = variables, Events = events });
+        return node.Id;
+    }
+
+    /// <summary>Checks and replaces the editable properties of one supported node.</summary>
+    internal void SetProperties(Guid id, string text, Guid? reference, int value)
+    {
+        var node = Find(id) ?? throw new InvalidOperationException();
+        var properties = new Dictionary<string, JsonElement>();
+        if (node.NodeTypeId == GraphNodeTypes.Message)
+        {
+            if (text.Length is < 1 or > 300) throw new InvalidOperationException(EditorLocalization.Get("GraphMessageInvalid"));
+            properties["text"] = JsonSerializer.SerializeToElement(text);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.TriggerEnter)
+        {
+            if (reference is not Guid trigger || !_triggers.Contains(trigger) ||
+                Document.Nodes.Any(n => n.Id != id && n.NodeTypeId == node.NodeTypeId && ReadId(n, "entity_id") == trigger))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphNoTrigger"));
+            properties["entity_id"] = JsonSerializer.SerializeToElement(trigger);
+        }
+        else if (IsInteger(node.NodeTypeId))
+        {
+            if (reference is not Guid variable || !Document.Variables.Any(v => v.Id == variable))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
+            properties["value"] = JsonSerializer.SerializeToElement(value);
+        }
+        Change(Document with { Nodes = Document.Nodes.Select(n => n.Id == id ? n with { Properties = properties, Ports = GraphNodeTypes.Ports(n.NodeTypeId) } : n).ToArray() });
+    }
+
+    /// <summary>Moves a node without changing runtime data.</summary>
+    internal void Move(Guid id, double x, double y)
+    {
+        var node = Find(id);
+        var position = Position(x, y);
+        if (node is null || node.Position == position) return;
+        Change(Document with { Nodes = Document.Nodes.Select(n => n.Id == id ? n with { Position = position } : n).ToArray() });
+    }
+
+    private static GraphPosition Position(double x, double y) => new()
+    {
+        X = Math.Clamp(double.IsFinite(x) ? x : 0, -100000, 100000),
+        Y = Math.Clamp(double.IsFinite(y) ? y : 0, -100000, 100000)
+    };
+
+    /// <summary>Removes the node and every incident edge or event registration.</summary>
+    internal void Remove(Guid id)
+    {
+        if (Find(id) is null) return;
+        Change(Document with
+        {
+            Nodes = Document.Nodes.Where(n => n.Id != id).ToArray(),
+            Events = Document.Events.Where(e => e.EntryNodeId != id).ToArray(),
+            Connections = Document.Connections.Where(e => e.FromNodeId != id && e.ToNodeId != id).ToArray()
+        });
+    }
+
+    /// <summary>Removes a single output binding without affecting connected nodes.</summary>
+    internal void Disconnect(Guid id, string port)
+    {
+        var edges = Document.Connections.Where(e => e.FromNodeId != id || e.FromPortId != port).ToArray();
+        if (edges.Length != Document.Connections.Length) Change(Document with { Connections = edges });
+    }
+
+    /// <summary>Connects an output to a Flow input, atomically replacing its old edge. Cycles are refused.</summary>
+    internal void Connect(Guid from, string port, Guid to)
+    {
+        var source = Find(from);
+        var target = Find(to);
+        if (source is null || target is null || from == to ||
+            !GraphNodeTypes.Ports(source.NodeTypeId).Any(p => p.Direction == "output" && p.Id == port) ||
+            !GraphNodeTypes.Ports(target.NodeTypeId).Any(p => p.Direction == "input" && p.Id == "in"))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphConnectionInvalid"));
+        var edges = Document.Connections.Where(e => e.FromNodeId != from || e.FromPortId != port).ToList();
+        var visited = new HashSet<Guid>();
+        var pending = new Stack<Guid>();
+        pending.Push(to);
+        while (pending.TryPop(out var id))
+        {
+            if (id == from) throw new InvalidOperationException(EditorLocalization.Get("GraphCycle"));
+            if (visited.Add(id))
+                foreach (var edge in edges.Where(e => e.FromNodeId == id)) pending.Push(edge.ToNodeId);
+        }
+        edges.Add(new GraphConnection { Id = Guid.NewGuid(), FromNodeId = from, FromPortId = port, ToNodeId = to, ToPortId = "in" });
+        Change(Document with { Connections = edges.ToArray() });
+    }
+}

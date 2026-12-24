@@ -1,0 +1,419 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Controls.Shapes;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Scene-scoped node editor. A draft can be incomplete, but Save only publishes compiled graphs.</summary>
+internal sealed class GraphEditorWindow : Window
+{
+    private const double CardWidth = 210, CardHeight = 142;
+    private readonly SceneGraphDraft _draft;
+    private readonly ForgeProjectManifest _project;
+    private readonly ForgeSceneManifest _scene;
+    private readonly string? _digest;
+    private readonly Canvas _canvas = new() { Background = new SolidColorBrush(Color.Parse("#191D27")) };
+    private readonly ScrollViewer _scroll;
+    private readonly StackPanel _inspector = new() { Spacing = 8 };
+    private readonly ComboBox _variablePicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox _variableName = new() { MaxLength = 80 };
+    private readonly TextBox _variableInitial = new() { Text = "0" };
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold };
+    private readonly Button _undo, _redo, _delete, _disconnect, _save;
+    private readonly Dictionary<Guid, Border> _cards = new();
+    private readonly List<Line> _lines = new();
+    private Guid? _selected;
+    private (Guid Id, string Port)? _armed;
+    private double _originX, _originY;
+    private bool _saving;
+    private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
+
+    /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source)
+    {
+        _project = project; _scene = scene; _digest = source?.Digest;
+        var triggers = ProjectService.GraphTriggers(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers) : new(source.Document, triggers);
+        Title = T("GraphEditor") + " · " + scene.Name;
+        Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        _scroll = new ScrollViewer
+        {
+            Content = _canvas,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+        };
+        var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10 };
+        var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
+        var choice = new ComboBox { ItemsSource = SceneGraphDraft.Types.Select(NodeLabel).ToArray(), SelectedIndex = 2,
+            MinWidth = 175, Margin = new Thickness(0, 0, 8, 3) };
+        toolbar.Children.Add(choice);
+        toolbar.Children.Add(MakeButton("GraphAddNode", () =>
+        {
+            if (choice.SelectedIndex < 0) return;
+            TryEdit(() =>
+            {
+                var x = _scroll.Offset.X - _originX + 30;
+                var y = _scroll.Offset.Y - _originY + 30;
+                while (_draft.Document.Nodes.Any(n => Math.Abs(n.Position.X - x) < CardWidth + 10 && Math.Abs(n.Position.Y - y) < CardHeight + 10)) y += 155;
+                _selected = _draft.AddNode(SceneGraphDraft.Types[choice.SelectedIndex], x, y);
+                _armed = null; Refresh();
+            });
+        }));
+        _delete = MakeButton("GraphDeleteNode", () =>
+        {
+            if (_selected is Guid id) { _draft.Remove(id); _selected = null; _armed = null; Refresh(); }
+        });
+        toolbar.Children.Add(_delete);
+        _disconnect = MakeButton("GraphDisconnect", () =>
+        {
+            if (_armed is { } output) { _draft.Disconnect(output.Id, output.Port); _armed = null; Refresh(); }
+        });
+        toolbar.Children.Add(_disconnect);
+        _undo = MakeButton("GraphUndo", () => { _draft.Undo(false); _armed = null; Refresh(); });
+        _redo = MakeButton("GraphRedo", () => { _draft.Undo(true); _armed = null; Refresh(); });
+        toolbar.Children.Add(_undo); toolbar.Children.Add(_redo);
+        toolbar.Children.Add(MakeButton("GraphCheck", Validate));
+        root.Children.Add(toolbar);
+
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
+        body.Children.Add(_scroll);
+        var side = new StackPanel { Spacing = 10 };
+        side.Children.Add(Label(T("GraphProperties"), true));
+        side.Children.Add(_inspector);
+        side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
+        side.Children.Add(Label(T("GraphVariables"), true));
+        side.Children.Add(_variablePicker);
+        _variableName.PlaceholderText = T("GraphVariableName");
+        _variableInitial.PlaceholderText = T("GraphInitial");
+        _variablePicker.SelectionChanged += (_, _) =>
+        {
+            if (_variablePicker.SelectedItem is Choice selected &&
+                _draft.Document.Variables.FirstOrDefault(v => v.Id == selected.Id) is { } variable)
+            {
+                _variableName.Text = variable.Name;
+                _variableInitial.Text = variable.DefaultValue?.ToString() ?? "0";
+            }
+        };
+        side.Children.Add(_variableName); side.Children.Add(_variableInitial);
+        int InitialValue() => int.TryParse(_variableInitial.Text, out int value) ? value :
+            throw new InvalidOperationException(T("GraphIntInvalid"));
+        side.Children.Add(MakeButton("GraphAddVariable", () => TryEdit(() =>
+        {
+            _draft.AddVariable(_variableName.Text ?? "", InitialValue());
+            _variableName.Text = ""; _variableInitial.Text = "0"; Refresh();
+        })));
+        side.Children.Add(MakeButton("GraphUpdateVariable", () => TryEdit(() =>
+        {
+            if (_variablePicker.SelectedItem is not Choice selected) throw new InvalidOperationException(T("GraphVariableInvalid"));
+            _draft.UpdateVariable(selected.Id, _variableName.Text ?? "", InitialValue()); Refresh();
+        })));
+        side.Children.Add(MakeButton("GraphDeleteVariable", () => TryEdit(() =>
+        {
+            if (_variablePicker.SelectedItem is not Choice selected) throw new InvalidOperationException(T("GraphVariableInvalid"));
+            _draft.RemoveVariable(selected.Id); Refresh();
+        })));
+        var sideScroll = new ScrollViewer { Content = side, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+        Grid.SetColumn(sideScroll, 1); body.Children.Add(sideScroll);
+        Grid.SetRow(body, 1); root.Children.Add(body);
+
+        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        footer.Children.Add(_status);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
+        _save = new Button { Content = T("SaveNow") };
+        _save.Click += async (_, _) => await SaveAsync();
+        buttons.Children.Add(_save);
+        var cancel = new Button { Content = T("Cancel"), IsCancel = true };
+        cancel.Click += (_, _) => { if (!_saving) Close(false); };
+        buttons.Children.Add(cancel); Grid.SetColumn(buttons, 1); footer.Children.Add(buttons);
+        Grid.SetRow(footer, 2); root.Children.Add(footer);
+        Closing += (_, e) => { if (_saving) e.Cancel = true; };
+        Content = root;
+        Refresh();
+    }
+
+    private static string T(string key) => EditorLocalization.Get(key);
+    private static TextBlock Label(string label, bool bold = false) => new()
+    {
+        Text = label, TextWrapping = TextWrapping.Wrap,
+        FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal
+    };
+
+    private static Button MakeButton(string key, Action action)
+    {
+        var button = new Button { Content = T(key), Margin = new Thickness(0, 0, 5, 3) };
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
+    private static string NodeLabel(string type) => T(type switch
+    {
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger",
+        GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.SetInt => "GraphSet",
+        GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.BranchIntGe => "GraphBranch",
+        GraphNodeTypes.End => "GraphEnd", _ => type
+    });
+    private static string PortLabel(string port) => T(port switch
+    {
+        "in" => "GraphInput", "out" => "GraphOutput", "true" => "GraphTrue", "false" => "GraphFalse", _ => port
+    });
+
+    /// <summary>Updates the selection and variable list, and draws a scrollable node layout and edge paths.</summary>
+    private void Refresh()
+    {
+        if (_selected is Guid selected && _draft.Find(selected) is null) _selected = null;
+        _originX = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.X).DefaultIfEmpty().Min());
+        _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
+        _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + CardWidth + 250).DefaultIfEmpty().Max());
+        _canvas.Height = Math.Max(1000, _draft.Document.Nodes.Select(n => n.Position.Y + _originY + CardHeight + 250).DefaultIfEmpty().Max());
+        _canvas.Children.Clear(); _cards.Clear(); _lines.Clear();
+        foreach (var node in _draft.Document.Nodes) AddCard(node);
+        DrawEdges();
+        RefreshInspector();
+        var selectedVariable = (_variablePicker.SelectedItem as Choice)?.Id;
+        var variables = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name + " = " + (v.DefaultValue?.ToString() ?? "0"))).ToArray();
+        _variablePicker.ItemsSource = variables;
+        _variablePicker.SelectedIndex = Array.FindIndex(variables, v => v.Id == selectedVariable);
+        _undo.IsEnabled = _draft.CanUndo; _redo.IsEnabled = _draft.CanRedo;
+        _status.Text = _armed is { } output
+            ? EditorLocalization.Format("GraphArmed", PortLabel(output.Port)) : T("GraphHelp");
+        RefreshSelection();
+    }
+
+    /// <summary>Renders each node as a card with fixed-position ports and a draggable header.</summary>
+    private void AddCard(GraphNode node)
+    {
+        var card = new Border
+        {
+            Width = CardWidth, Height = CardHeight, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2),
+            Background = new SolidColorBrush(Color.Parse("#2D3445")), ClipToBounds = true
+        };
+        var content = new Canvas();
+        card.Child = content;
+        var header = new Border
+        {
+            Width = CardWidth - 4, Height = 34, Background = new SolidColorBrush(Color.Parse(SceneGraphDraft.IsEvent(node.NodeTypeId) ? "#715441" : "#374D69")),
+            Child = new TextBlock { Text = NodeLabel(node.NodeTypeId), Margin = new Thickness(8, 5), FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+        };
+        content.Children.Add(header);
+        var summary = new TextBlock
+        {
+            Width = CardWidth - 20, Height = 35, FontSize = 11, Text = Summary(node),
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        Canvas.SetLeft(summary, 8); Canvas.SetTop(summary, 38); content.Children.Add(summary);
+        var ports = GraphNodeTypes.Ports(node.NodeTypeId);
+        foreach (var port in ports)
+        {
+            bool outgoing = port.Direction == "output";
+            var button = new Button { Content = PortLabel(port.Id), Height = 25, Width = 92, FontSize = 11,
+                HorizontalContentAlignment = outgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                Background = port.Id == "false" ? new SolidColorBrush(Color.Parse("#7E454D")) :
+                    new SolidColorBrush(Color.Parse("#3D655E")) };
+            Canvas.SetLeft(button, outgoing ? CardWidth - 98 : 4);
+            Canvas.SetTop(button, PortOffset(port.Id) - 13);
+            button.Click += (_, _) =>
+            {
+                _selected = node.Id;
+                if (outgoing) { _armed = (node.Id, port.Id); RefreshSelection(); RefreshInspector(); _status.Text = EditorLocalization.Format("GraphArmed", PortLabel(port.Id)); }
+                else if (_armed is { } source) TryEdit(() => { _draft.Connect(source.Id, source.Port, node.Id); _armed = null; Refresh(); });
+                else { RefreshSelection(); RefreshInspector(); _status.Text = T("GraphChooseOutput"); }
+            };
+            content.Children.Add(button);
+        }
+        Canvas.SetLeft(card, node.Position.X + _originX); Canvas.SetTop(card, node.Position.Y + _originY);
+        _canvas.Children.Add(card); _cards.Add(node.Id, card);
+        Point start = default; bool dragging = false;
+        header.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) return;
+            _selected = node.Id; RefreshSelection(); RefreshInspector();
+            start = e.GetPosition(_canvas); dragging = true; e.Pointer.Capture(header); e.Handled = true;
+        };
+        header.PointerMoved += (_, e) =>
+        {
+            if (!dragging) return;
+            var delta = e.GetPosition(_canvas) - start;
+            Canvas.SetLeft(card, Math.Clamp(node.Position.X + _originX + delta.X, 4, 100000 + _originX));
+            Canvas.SetTop(card, Math.Clamp(node.Position.Y + _originY + delta.Y, 4, 100000 + _originY));
+            DrawEdges();
+        };
+        header.PointerReleased += (_, e) =>
+        {
+            if (!dragging) return;
+            dragging = false; e.Pointer.Capture(null);
+            var x = Canvas.GetLeft(card) - _originX; var y = Canvas.GetTop(card) - _originY;
+            _draft.Move(node.Id, x, y); Refresh(); e.Handled = true;
+        };
+        header.PointerCaptureLost += (_, _) =>
+        {
+            if (!dragging) return;
+            dragging = false;
+            Canvas.SetLeft(card, node.Position.X + _originX); Canvas.SetTop(card, node.Position.Y + _originY);
+            DrawEdges();
+        };
+    }
+
+    /// <summary>Provides a concise value preview while details remain editable in the inspector.</summary>
+    private string Summary(GraphNode node)
+    {
+        if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
+        if (node.NodeTypeId == GraphNodeTypes.TriggerEnter)
+            return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
+        if (SceneGraphDraft.IsInteger(node.NodeTypeId))
+            return (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"))
+                + " · " + SceneGraphDraft.ReadValue(node, "value");
+        return "";
+    }
+
+    private static double PortOffset(string port) => port == "false" ? 124 : 93;
+
+    /// <summary>Redraws flow arrows behind cards and uses different colors for branch outputs.</summary>
+    private void DrawEdges()
+    {
+        foreach (var line in _lines) _canvas.Children.Remove(line);
+        _lines.Clear();
+        foreach (var edge in _draft.Document.Connections)
+        {
+            if (!_cards.TryGetValue(edge.FromNodeId, out var from) || !_cards.TryGetValue(edge.ToNodeId, out var to)) continue;
+            var a = new Point(Canvas.GetLeft(from) + CardWidth, Canvas.GetTop(from) + PortOffset(edge.FromPortId));
+            var b = new Point(Canvas.GetLeft(to), Canvas.GetTop(to) + PortOffset(edge.ToPortId));
+            var line = new Line { StartPoint = a, EndPoint = b, StrokeThickness = 2.5,
+                Stroke = edge.FromPortId == "false" ? Brushes.Salmon : Brushes.MediumAquamarine, IsHitTestVisible = false };
+            _canvas.Children.Insert(0, line); _lines.Add(line);
+        }
+    }
+
+    /// <summary>Shows which node and output are selected without recreating the card being dragged.</summary>
+    private void RefreshSelection()
+    {
+        foreach (var (id, card) in _cards)
+            card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : _selected == id ? Brushes.Gold : Brushes.SlateGray;
+        _delete.IsEnabled = _selected.HasValue;
+        _disconnect.IsEnabled = _armed.HasValue;
+    }
+
+    /// <summary>Builds the typed inspector for the selected node, applying properties as one undoable edit.</summary>
+    private void RefreshInspector()
+    {
+        _inspector.Children.Clear();
+        if (_selected is not Guid id || _draft.Find(id) is not { } node)
+        {
+            _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
+        }
+        _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
+        TextBox? text = null, number = null; ComboBox? reference = null;
+        if (node.NodeTypeId == GraphNodeTypes.Message)
+        {
+            _inspector.Children.Add(Label(T("GraphMessage")));
+            text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 300,
+                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
+            _inspector.Children.Add(text);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.TriggerEnter || SceneGraphDraft.IsInteger(node.NodeTypeId))
+        {
+            var trigger = node.NodeTypeId == GraphNodeTypes.TriggerEnter;
+            var sceneTriggers = ProjectService.GraphTriggers(_scene);
+            var choices = trigger
+                ? _scene.Entities.Where(e => sceneTriggers.Contains(e.Id)).Select(e => new Choice(e.Id, e.Name)).ToArray()
+                : _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name)).ToArray();
+            var active = SceneGraphDraft.ReadId(node, trigger ? "entity_id" : "variable_id");
+            reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T(trigger ? "GraphTriggerObject" : "GraphVariableName")));
+            _inspector.Children.Add(reference);
+            if (!trigger)
+            {
+                _inspector.Children.Add(Label(T("GraphValue")));
+                number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "value") };
+                _inspector.Children.Add(number);
+            }
+        }
+        if (text is null && reference is null) return;
+        _inspector.Children.Add(MakeButton("GraphApply", () => TryEdit(() =>
+        {
+            int value = 0;
+            if (number is not null && !int.TryParse(number.Text, out value))
+                throw new InvalidOperationException(T("GraphIntInvalid"));
+            _draft.SetProperties(id, text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value);
+            Refresh();
+        })));
+    }
+
+    /// <summary>Shows validation failure and selects its source node; does not execute or save the graph.</summary>
+    private void Validate()
+    {
+        TryEdit(() => { _draft.Compile(); _status.Text = T("GraphValid"); });
+    }
+
+    /// <summary>Highlights the invalid node and scrolls it into view.</summary>
+    private void FocusNode(Guid id)
+    {
+        _selected = id; RefreshSelection(); RefreshInspector();
+        if (_cards.TryGetValue(id, out var card))
+            _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card) - 25), Math.Max(0, Canvas.GetTop(card) - 25));
+    }
+
+    private void TryEdit(Action action)
+    {
+        try { action(); }
+        catch (GraphDiagnosticException error)
+        {
+            if (error.NodeId is Guid id && _draft.Find(id) is not null)
+            { FocusNode(id); }
+            _status.Text = DiagnosticText(error);
+        }
+        catch (Exception error) { _status.Text = error.Message; }
+    }
+
+    /// <summary>Translates stable compiler diagnostic categories while preserving exact source diagnostics.</summary>
+    private static string DiagnosticText(GraphDiagnosticException error) =>
+        T("GraphDiagnostic_" + error.Code) + " · " + error.Message;
+
+    /// <summary>Performs an optimistic atomic write and leaves the draft visible when validation fails.</summary>
+    private async Task SaveAsync()
+    {
+        if (_saving) return;
+        try
+        {
+            _draft.Compile();
+            _saving = true; IsEnabled = false;
+            await ProjectService.SaveSceneGraphAsync(_project, _scene, _draft.Document, _digest);
+            _saving = false; Close(true);
+        }
+        catch (GraphDiagnosticException error)
+        {
+            _status.Text = DiagnosticText(error);
+            if (error.NodeId is Guid id && _draft.Find(id) is not null)
+            { FocusNode(id); }
+        }
+        catch (Exception error) { _status.Text = error.Message; }
+        finally { _saving = false; IsEnabled = true; }
+    }
+}
+
+public partial class MainWindow
+{
+    /// <summary>Opens a graph for the exact saved scene; unsaved trigger identities cannot leak into a published graph.</summary>
+    private async void OnSceneGraphClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue ||
+            _switching || _confirming || _saving) return;
+        if (HasChanges) { SetStatus(EditorLocalization.Get("GraphSaveSceneFirst")); return; }
+        _confirming = true;
+        try
+        {
+            var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+            if (!ReferenceEquals(scene, _currentScene)) return;
+            var window = new GraphEditorWindow(project, scene, source);
+            if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
+        }
+        catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }
+        finally { _confirming = false; }
+    }
+}
