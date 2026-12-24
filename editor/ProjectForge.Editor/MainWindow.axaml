@@ -348,6 +348,15 @@
                 <CheckBox x:Name="ColliderFilter7" Content="7" IsChecked="True" Margin="2"/>
                 <CheckBox x:Name="ColliderFilter8" Content="8" IsChecked="True" Margin="2"/>
               </WrapPanel>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                <TextBlock Text="{DynamicResource MaskResolution}" VerticalAlignment="Center" FontSize="11"/>
+                <ComboBox Grid.Column="1" x:Name="MaskSizeChoice" SelectedIndex="1">
+                  <ComboBoxItem Content="16 × 16"/>
+                  <ComboBoxItem Content="32 × 32"/>
+                  <ComboBoxItem Content="64 × 64"/>
+                  <ComboBoxItem Content="128 × 128"/>
+                </ComboBox>
+              </Grid>
               <WrapPanel>
                 <Button x:Name="ColliderRect" Content="{DynamicResource BoxShape}" Margin="2" Click="OnColliderClick"/>
                 <Button x:Name="ColliderAuto" Content="{DynamicResource AutoShape}" Margin="2" Click="OnColliderClick"/>

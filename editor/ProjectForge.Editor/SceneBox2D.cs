@@ -16,7 +16,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
     {
         var c = entity.Components.FirstOrDefault(x => x.TypeId == TypeId);
         if (c is null) return null;
-        if (c.SchemaVersion is not (1 or 2) || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) + (c.SchemaVersion == 2 ? 4 : 0) || !c.Data.TryGetValue("width", out var w) ||
+        if (c.SchemaVersion is not (1 or 2 or 3) || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) + (c.SchemaVersion >= 2 ? 4 : 0) || !c.Data.TryGetValue("width", out var w) ||
             !c.Data.TryGetValue("height", out var h)) throw new InvalidDataException("Invalid 2D box component.");
         var mask = c.Data.TryGetValue("mask", out var value) ? value switch
         {
@@ -24,7 +24,9 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
             JsonElement { ValueKind: JsonValueKind.String } json => json.GetString()!,
             _ => throw new InvalidDataException("Invalid 2D collision mask type.")
         } : null;
-        if (mask != null && (mask.Length != Side * Side || !mask.Contains('1') || mask.Any(ch => ch != '0' && ch != '1')))
+        if (c.SchemaVersion == 3 && mask?.Length is not (256 or 4096 or 16384))
+            throw new InvalidDataException("Invalid extended mask dimensions.");
+        if (mask != null && ((c.SchemaVersion < 3 && mask.Length != Side * Side) || !mask.Contains('1') || mask.Any(ch => ch != '0' && ch != '1')))
             throw new InvalidDataException("Invalid 2D collision mask.");
         if (c.SchemaVersion == 1) return new SceneBox2D(Dimension(w), Dimension(h), mask);
         if (!c.Data.TryGetValue("offset_x", out var x) || !c.Data.TryGetValue("offset_y", out var y) ||
@@ -69,10 +71,11 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         var components = entity.Components.Where(c => c.TypeId != TypeId).ToList();
         if (box is { } b)
         {
-            bool extended = b.OffsetX != 0 || b.OffsetY != 0 || b.Layer != 1 || b.CollidesWith != 255;
+            bool variable = b.Mask != null && b.Mask.Length != Side * Side;
+            bool extended = variable || b.OffsetX != 0 || b.OffsetY != 0 || b.Layer != 1 || b.CollidesWith != 255;
             var component = new ForgeSceneComponent
             {
-                TypeId = TypeId, SchemaVersion = extended ? 2 : 1,
+                TypeId = TypeId, SchemaVersion = variable ? 3 : extended ? 2 : 1,
                 Data = new() { ["width"] = Dimension(b.Width), ["height"] = Dimension(b.Height) }
             };
             if (b.Mask is string mask) component.Data["mask"] = mask;
@@ -90,27 +93,46 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         return result;
     }
 
-    /// <summary>Accumulates alpha coverage one scanline at a time, keeping holes transparent.</summary>
-    internal static unsafe string FromAlpha(Bitmap bitmap, int threshold)
+    /// <summary>Resamples a draft. Downsampling keeps thin solid features using conservative coverage.</summary>
+    internal static string ResizeMask(string mask, int size)
     {
+        if (size is not (16 or 32 or 64 or 128) || mask.Length is not (256 or 1024 or 4096 or 16384))
+            throw new ArgumentOutOfRangeException(nameof(size));
+        var old = (int)Math.Sqrt(mask.Length);
+        if (old == size) return mask;
+        var output = new string('0', size * size).ToCharArray();
+        int scale = Math.Max(1, size / old);
+        for (int i = 0; i < mask.Length; i++)
+        {
+            if (mask[i] != '1') continue;
+            int x = i % old * size / old, y = i / old * size / old;
+            for (int row = y; row < y + scale; row++) Array.Fill(output, '1', row * size + x, scale);
+        }
+        return new string(output);
+    }
+
+    /// <summary>Accumulates alpha coverage one scanline at a time, keeping holes transparent.</summary>
+    internal static unsafe string FromAlpha(Bitmap bitmap, int threshold, int size = Side)
+    {
+        if (size is not (16 or 32 or 64 or 128)) throw new ArgumentOutOfRangeException(nameof(size));
         if (bitmap.Format != PixelFormat.Bgra8888 && bitmap.Format != PixelFormat.Rgba8888)
             throw new InvalidDataException("Unsupported pixel format.");
         int w = bitmap.PixelSize.Width, h = bitmap.PixelSize.Height;
         var row = new byte[checked(w * 4)];
-        var mask = new char[Side * Side];
+        var mask = new char[size * size];
         Array.Fill(mask, '0');
         fixed (byte* ptr = row)
         {
             for (int y = 0; y < h; y++)
             {
                 bitmap.CopyPixels(new PixelRect(0, y, w, 1), (IntPtr)ptr, row.Length, row.Length);
-                int top = y * Side / h, bottom = Math.Max(top + 1, (y + 1) * Side / h);
+                int top = y * size / h, bottom = Math.Max(top + 1, (y + 1) * size / h);
                 for (int x = 0; x < w; x++)
                 {
                     if (bitmap.AlphaFormat != AlphaFormat.Opaque && row[4 * x + 3] < threshold) continue;
-                    int left = x * Side / w, right = Math.Max(left + 1, (x + 1) * Side / w);
+                    int left = x * size / w, right = Math.Max(left + 1, (x + 1) * size / w);
                     for (int j = top; j < bottom; j++)
-                        for (int i = left; i < right; i++) mask[j * Side + i] = '1';
+                        for (int i = left; i < right; i++) mask[j * size + i] = '1';
                 }
             }
         }
@@ -127,24 +149,25 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         var w = Width * Math.Abs(t.ScaleX);
         var h = Height * Math.Abs(t.ScaleY);
         if (Mask is null) return [new(center, u, v, w / 2, h / 2)];
+        var size = (int)Math.Sqrt(Mask.Length);
         var cells = Mask.ToCharArray();
         var result = new List<WorldBox>();
-        for (int y = 0; y < Side; y++)
-        for (int x = 0; x < Side; x++)
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
         {
-            if (cells[y * Side + x] != '1') continue;
+            if (cells[y * size + x] != '1') continue;
             int right = x + 1, bottom = y + 1;
-            while (right < Side && cells[y * Side + right] == '1') right++;
-            while (bottom < Side)
+            while (right < size && cells[y * size + right] == '1') right++;
+            while (bottom < size)
             {
                 int i = x;
-                while (i < right && cells[bottom * Side + i] == '1') i++;
+                while (i < right && cells[bottom * size + i] == '1') i++;
                 if (i != right) break;
                 bottom++;
             }
-            for (int j = y; j < bottom; j++) Array.Fill(cells, '0', j * Side + x, right - x);
-            var offset = u * ((x + right - Side) * w / (2 * Side)) + v * ((y + bottom - Side) * h / (2 * Side));
-            result.Add(new(center + offset, u, v, (right - x) * w / (2 * Side), (bottom - y) * h / (2 * Side)));
+            for (int j = y; j < bottom; j++) Array.Fill(cells, '0', j * size + x, right - x);
+            var offset = u * ((x + right - size) * w / (2 * size)) + v * ((y + bottom - size) * h / (2 * size));
+            result.Add(new(center + offset, u, v, (right - x) * w / (2 * size), (bottom - y) * h / (2 * size)));
         }
         return result.ToArray();
     }
@@ -160,7 +183,7 @@ internal readonly record struct WorldBox(Vector Center, Vector U, Vector V, doub
     private double Radius(Vector axis) => Math.Abs(Dot(U, axis)) * HalfX + Math.Abs(Dot(V, axis)) * HalfY;
 
     /// <summary>Finds the first entry time and contact normal on all four face axes.</summary>
-    private bool Sweep(WorldBox wall, Vector offset, Vector velocity, out double enter, out Vector normal)
+    internal bool Sweep(WorldBox wall, Vector offset, Vector velocity, out double enter, out Vector normal)
     {
         var relative = Center + offset - wall.Center;
         var reach = HalfX + HalfY + wall.HalfX + wall.HalfY;
@@ -191,7 +214,7 @@ internal readonly record struct WorldBox(Vector Center, Vector U, Vector V, doub
     }
 
     /// <summary>Advances to the closest impact, then slides along its tangent with bounded iterations.</summary>
-    internal static Vector Move(WorldBox[] body, WorldBox[] walls, Vector start, Vector velocity)
+    internal static Vector Move(WorldBox[] body, WorldBox[] walls, Vector start, Vector velocity, CollisionIndex? index = null)
     {
         var position = start;
         for (int pass = 0; pass < 4 && Dot(velocity, velocity) > 1e-18; pass++)
@@ -199,12 +222,19 @@ internal readonly record struct WorldBox(Vector Center, Vector U, Vector V, doub
             double time = 1;
             Vector normal = default;
             foreach (var piece in body)
-            foreach (var wall in walls)
+            {
+                if (index != null)
+                {
+                    index.FindHit(piece, position, velocity, ref time, ref normal);
+                    continue;
+                }
+                foreach (var wall in walls)
                 if (piece.Sweep(wall, position, velocity, out var hit, out var axis) && hit < time)
                 {
                     time = Math.Max(0, hit);
                     normal = axis;
                 }
+            }
             position += velocity * time;
             if (time == 1) break;
             velocity = (velocity - normal * Dot(velocity, normal)) * (1 - time);

@@ -31,12 +31,26 @@ public partial class MainWindow
         StampPolygon(cells, [new(2,2), new(6,2), new(6,6), new(2,6)], true);
         if (cells[31] != '1' || cells[31 * 32] != '1' || cells[1023] != '0' || cells[3 * 32 + 3] != '0')
             throw new Exception("Concave polygon mask");
-        var custom = SceneBox2D.Write(robot, new SceneBox2D(64, 64, new string(cells), -3.5, 6, 8, 3));
+        var fine = SceneBox2D.ResizeMask(new string(cells), 128);
+        if (SceneBox2D.ResizeMask(fine, 32) != new string(cells)) throw new Exception("Mask round trip");
+        foreach (var size in new[] { 16, 32, 64, 128 })
+        {
+            var draft = new string('0', size * size).ToCharArray();
+            PaintDisk(draft, 0, 0, 2, false);
+            if (draft.Count(c => c == '1') != 6 || draft[size - 1] != '0') throw new Exception("Clipped brush");
+            PaintDisk(draft, 0, 0, 1, true);
+            if (draft.Count(c => c == '1') != 3) throw new Exception("Clipped erase");
+            var shape = new SceneBox2D(size, size, new string(draft));
+            if (SceneBox2D.Read(SceneBox2D.Write(robot, shape)) != shape) throw new Exception("Mask version");
+            var parts = shape.Parts(ForgeTransform2D.Default);
+            if (Math.Abs(parts.Sum(b => b.HalfX * b.HalfY * 4) - 3) > 1e-6) throw new Exception("Mask area");
+        }
+        var custom = SceneBox2D.Write(robot, new SceneBox2D(64, 64, fine, -3.5, 6, 8, 3));
         var file = await _projectService.CreatePrefabAsync(project, "MaskTest", custom);
         var saved = await _projectService.InstantiatePrefabAsync(project, file);
         if (SceneBox2D.Read(saved) != SceneBox2D.Read(custom)) throw new Exception("Mask prefab");
         var bitmap = GetSpriteBitmap(SceneSpriteAnimation.EditorSprite(robot)!)!;
-        var pending = EditMask(bitmap, null, true, 1);
+        var pending = EditMask(bitmap, null, true, 1, 128);
         await Task.Delay(250);
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime app)
             throw new Exception("Mask test requires a desktop application");
@@ -50,7 +64,7 @@ public partial class MainWindow
             image.Save("out/editor-views/collider.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (await pending != SceneBox2D.FromAlpha(bitmap, 64)) throw new Exception("Apply automatic mask");
+        if (await pending != SceneBox2D.FromAlpha(bitmap, 64, 128)) throw new Exception("Apply automatic mask");
     }
 
     /// <summary>Exercises the saved shape, inspector undo, a transparent passage and fast native preview input.</summary>
@@ -93,6 +107,17 @@ public partial class MainWindow
         if (Math.Abs(WorldBox.Move(body, gate, new Vector(0, 8), new Vector(150, 0)).X - 32) > 1e-6)
             throw new Exception("Solid mask cells");
         var wall = new SceneBox2D(1, 100).Parts(origin with { PositionX = 50 });
+        var obstacles = Enumerable.Range(0, 256).SelectMany(j =>
+            new SceneBox2D(3, 5).Parts(new ForgeTransform2D(j % 16 * 23 + 15, j / 16 * 17 - 120, j * 7, 1, 1))).ToArray();
+        var index = new CollisionIndex(obstacles);
+        for (int j = 0; j < 80; j++)
+        {
+            var start = new Vector(-20, j * 3 - 120);
+            var delta = new Vector(260, 37 - j);
+            var direct = WorldBox.Move(body, obstacles, start, delta);
+            var accelerated = WorldBox.Move(body, obstacles, start, delta, index);
+            if ((direct - accelerated).Length > 1e-6) throw new Exception("Collision index disagreement");
+        }
         var slide = WorldBox.Move(body, wall, default, new Vector(150, 30));
         if (Math.Abs(slide.X - 47.5) > 1e-6 || Math.Abs(slide.Y - 30) > 1e-6)
             throw new Exception("Thin wall slide");
