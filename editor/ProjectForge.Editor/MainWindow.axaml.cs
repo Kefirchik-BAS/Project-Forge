@@ -90,6 +90,8 @@ public partial class MainWindow : Window
         RecentProjectsList.ItemsSource = _recentProjectItems;
         RefreshRecentProjects();
         SetProjectOpenState(false);
+        TemplateDemoOption.IsEnabled = BundledTemplate("2D-Demo") != null;
+        TemplateAdventureOption.IsEnabled = BundledTemplate("Adventure") != null;
         Log("Project Forge editor started.");
     }
 
@@ -119,7 +121,17 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var project = await SwitchAsync(() => _projectService.CreateAsync(parent.Path.LocalPath, projectName));
+            var template = _currentProject is null ? ProjectTemplateChoice.SelectedIndex switch
+            {
+                1 => BundledTemplate("2D-Demo"),
+                2 => BundledTemplate("Adventure"),
+                _ => null
+            } : null;
+            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && template is null)
+                throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
+            var project = await SwitchAsync(() => template is null
+                ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
+                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template));
             if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath);
             RefreshRecentProjects();
@@ -129,6 +141,14 @@ public partial class MainWindow : Window
         {
             ReportError("Could not create project", exception);
         }
+    }
+
+    /// <summary>Returns only bundled example directories beside the installed Editor folder.</summary>
+    private static string? BundledTemplate(string name)
+    {
+        if (name is not ("2D-Demo" or "Adventure")) return null;
+        var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Examples", name));
+        return File.Exists(Path.Combine(path, "Project.forgeproj")) ? path : null;
     }
 
     /// <summary>
