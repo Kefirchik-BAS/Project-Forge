@@ -37,6 +37,9 @@ internal sealed partial class EngineRuntimeService
             ? box.Parts.Select(part => part with { Center = part.Center - offset }).ToArray() : [];
         if (_physicsEnabled)
         {
+            _obstacles = _boxes.Values.Where(other => !other.Shape.Dynamic && !other.Shape.IsTrigger &&
+                box.Shape.CanCollide(other.Shape)).SelectMany(other => other.Parts).ToArray();
+            _collisionIndex = _obstacles.Length > 16 ? new CollisionIndex(_obstacles) : null;
             _playerPose = origin;
             _playerShape = box.Shape;
             _previousCenter = offset;
@@ -58,6 +61,7 @@ internal sealed partial class EngineRuntimeService
     {
         _hasFocus = active;
         if (active) return;
+        _jumpHeld = _jumpQueued = false;
         _keys = 0;
         _resetFocus = true;
     }

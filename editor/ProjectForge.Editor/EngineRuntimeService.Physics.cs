@@ -8,6 +8,49 @@ internal sealed partial class EngineRuntimeService
     private const float UnitsPerMetre = 50;
     private bool _physicsEnabled;
     private bool _driveX, _driveY;
+    private bool _jumpHeld, _jumpQueued;
+    internal bool CanJump => _physicsEnabled && _controlledEntity != 0 && _playerShape.Gravity != 0;
+
+    /// <summary>Latch one impulse per press, including a tap between updates.</summary>
+    internal void SetJumpKey(bool down)
+    {
+        if (down && !_jumpHeld && _hasFocus && CanJump) _jumpQueued = true;
+        _jumpHeld = down;
+    }
+
+    /// <summary>Probe static solids along gravity from slightly above contact to tolerate solver slop.</summary>
+    private bool HasFooting(int direction)
+    {
+        var up = new Avalonia.Vector(0, -direction);
+        var start = _previousCenter + up;
+        var travel = up * -2.5;
+        foreach (var piece in _movingBox)
+        {
+            if (_collisionIndex != null)
+            {
+                double time = 1;
+                Avalonia.Vector normal = default;
+                _collisionIndex.FindHit(piece, start, travel, ref time, ref normal);
+                if (time < 1 && Math.Abs(normal.Y) >= 0.6) return true;
+            }
+            else foreach (var wall in _obstacles)
+                if (piece.Sweep(wall, start, travel, out _, out var axis) && Math.Abs(axis.Y) >= 0.6) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Scale impulse by mass for a consistent launch speed in either gravity direction.</summary>
+    private void TryJump()
+    {
+        _jumpQueued = false;
+        int direction = Math.Sign(_playerShape.Gravity);
+        var state = PlayerBodyState();
+        if (direction == 0 || direction * state.Y < -0.1f || !HasFooting(direction)) return;
+        float impulse = state.Mass * (-direction * 6f - state.Y);
+        ThrowIfFailed(ForgeNative.ApplyPhysicsImpulse2D(_engine, _world, _controlledEntity, 0, impulse),
+            "Forge_ApplyPhysicsImpulse2D");
+        _driveY = false;
+    }
     private SceneBox2D _playerShape;
     private ForgeTransform2D _playerPose = default!;
     private Avalonia.Vector _previousCenter;
@@ -24,6 +67,7 @@ internal sealed partial class EngineRuntimeService
     private void DriveBody()
     {
         if (!_physicsEnabled || _controlledEntity == 0) return;
+        if (_jumpQueued) TryJump();
         // The two groups are the configured keys and the corresponding arrow keys.
         int Down(int bit) => _hasFocus && (_keys & (17 << bit)) != 0 ? 1 : 0;
         int x = Down(3) - Down(1), y = Down(2) - Down(0);
@@ -43,7 +87,7 @@ internal sealed partial class EngineRuntimeService
         var pose = new ForgeAbiTransform2D { StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>() };
         ThrowIfFailed(ForgeNative.GetEntityTransform2D(_engine, _world, _controlledEntity, ref pose), "Forge_GetEntityTransform2D");
         var center = new Avalonia.Vector(pose.PositionX, pose.PositionY);
-        if (_triggerZones.Length > 0 && pose.RotationDegrees != _playerPose.RotationDegrees)
+        if (pose.RotationDegrees != _playerPose.RotationDegrees)
         {
             _playerPose = _playerPose with { PositionX = 0, PositionY = 0, RotationDegrees = pose.RotationDegrees };
             _movingBox = _playerShape.Parts(_playerPose);
@@ -82,7 +126,7 @@ internal sealed partial class EngineRuntimeService
                 Density = (float)shape.Density, Friction = (float)shape.Friction, Restitution = (float)shape.Bounce, Layer = (uint)(shape.Layer - 1), Mask = (uint)shape.CollidesWith
             };
         }
-        var body = new PhysicsBody { Size = (uint)sizeof(PhysicsBody), Motion = shape.Dynamic ? 3u : 1u, GravityScale = (float)shape.Gravity };
+        var body = new PhysicsBody { Size = (uint)sizeof(PhysicsBody), Motion = shape.Dynamic ? 3u : 1u, Flags = shape.FixedRotation ? 1u : 0u, GravityScale = (float)shape.Gravity };
         fixed (PhysicsBox* data = boxes)
             ThrowIfFailed(ForgeNative.AttachPhysicsBody2D(_engine, _world, handle, ref body, (IntPtr)data, (uint)boxes.Length),
                 $"Forge_AttachPhysicsBody2D({entity.Name})");
@@ -119,6 +163,11 @@ internal struct BodyState
 
 internal static partial class ForgeNative
 {
+    /// <summary>Apply a single impulse at the body center.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_ApplyPhysicsImpulse2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint ApplyPhysicsImpulse2D(ulong engine, ulong world, ulong entity, float x, float y);
+
     /// <summary>Set velocity before stepping so that the solver retains contact response.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_SetPhysicsVelocity2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

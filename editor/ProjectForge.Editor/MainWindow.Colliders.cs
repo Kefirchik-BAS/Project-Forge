@@ -10,6 +10,20 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Change only the draft material. Gravity and rotation are independent of presets.</summary>
+    private void OnBodyPreset(object? sender, RoutedEventArgs args)
+    {
+        var (density, friction, bounce) = (sender as Button)?.Tag switch
+        {
+            "ice" => (0.9, 0.02, 0.05),
+            "rubber" => (1.1, 0.9, 0.85),
+            _ => (0.7, 0.5, 0.15)
+        };
+        BodyDensityInput.Text = density.ToString("G", CultureInfo.CurrentCulture);
+        BodyFrictionInput.Text = friction.ToString("G", CultureInfo.CurrentCulture);
+        BodyBounceInput.Text = bounce.ToString("G", CultureInfo.CurrentCulture);
+    }
+
     /// <summary>Returns the eight layer toggles in bit order.</summary>
     private CheckBox[] CollisionFilters() =>
         [ColliderFilter1, ColliderFilter2, ColliderFilter3, ColliderFilter4,
@@ -29,6 +43,7 @@ public partial class MainWindow
         ColliderH.Text = (shape?.Height ?? Math.Min(h, w / ratio)).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetX.Text = (shape?.OffsetX ?? 0).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetY.Text = (shape?.OffsetY ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        BodyLockInput.IsChecked = shape?.FixedRotation ?? false;
         BodyDensityInput.Text = (shape?.Density ?? 1).ToString("G", CultureInfo.CurrentCulture);
         BodyFrictionInput.Text = (shape?.Friction ?? 0.4).ToString("G", CultureInfo.CurrentCulture);
         BodyBounceInput.Text = (shape?.Bounce ?? 0).ToString("G", CultureInfo.CurrentCulture);
@@ -114,7 +129,7 @@ public partial class MainWindow
                 if (mask is null || !ReferenceEquals(scene, _currentScene) || id != _selectedEntityId) return;
             }
             if (sender == ColliderRect) mask = null;
-            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity);
+            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();
