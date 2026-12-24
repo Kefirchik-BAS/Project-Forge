@@ -279,6 +279,30 @@ public partial class MainWindow
         SceneHierarchyList.SelectedItems.Add(a);
         await Task.Delay(100);
         if (SelectedIds().Length != 2 || _selectedEntityId is not null) throw new Exception("Hierarchy group selection");
+        var previousOffset = _cameraOffset;
+        CopySelection(true);
+        if (_currentScene!.Entities.Length != before.Entities.Length - 2 || !PasteObjectsMenu.IsEnabled)
+            throw new Exception("Cut group");
+        MoveHistory(false);
+        _cameraZoom = 2;
+        _cameraOffset = new Point(-80, 36);
+        PasteSelection(false);
+        var inserted = _currentScene!.Entities[^2..];
+        var firstPaste = ForgeSceneTransform2D.Read(inserted[0]);
+        var lastPaste = ForgeSceneTransform2D.Read(inserted[1]);
+        if (firstPaste.PositionX + lastPaste.PositionX != 80 || firstPaste.PositionY + lastPaste.PositionY != -36 ||
+            lastPaste.PositionX - firstPaste.PositionX != tB.PositionX - tA.PositionX ||
+            inserted[0].Name != a.Name || inserted[1].Name != b.Name)
+            throw new Exception("Paste camera center");
+        FocusSelection();
+        MoveHistory(false);
+        PasteSelection(true);
+        if (ForgeSceneTransform2D.Read(_currentScene!.Entities[^2]) != tA ||
+            _currentScene.Entities[^2].Id == inserted[0].Id || SelectedIds().Length != 2)
+            throw new Exception("Paste original coordinates");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene)) throw new Exception("Clipboard undo");
+        _cameraOffset = previousOffset;
         _cameraZoom = 2;
         var center = ScreenCenter(tB);
         BeginTransform(b, center, DragTool.Move);
@@ -710,10 +734,19 @@ public partial class MainWindow
             StopRuntime();
             if (!await SaveCurrentAsync()) throw new Exception("Save before scene switch");
             var mainId = _currentScene.SceneId;
+            SelectVisibleObjects();
+            CopySelection(false);
             var mainEntities = _currentScene.Entities.Select(item => item.Id).ToArray();
             if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Вторая сцена")) ||
                 _currentScene.SceneId == mainId || _currentScene.Entities.Length != 0 || UndoMenu.IsEnabled)
                 throw new Exception("Create separate scene");
+            PasteSelection(true);
+            if (mainEntities.Length == 0 || _currentScene.Entities.Length != mainEntities.Length ||
+                _currentScene.Entities.Any(e => mainEntities.Contains(e.Id))) throw new Exception("Paste across scenes");
+            MoveHistory(false);
+            if (_currentScene!.Entities.Length != 0 || HasChanges) throw new Exception("Undo across scenes");
+            ClearObjectClipboard();
+            if (PasteOriginalMenu.IsEnabled || PasteObjectsMenu.IsEnabled) throw new Exception("Clear clipboard");
             RefreshPrefabs(prefabFile);
             if (!await InsertPrefabAsync() || _currentScene.Entities.Single().Id == prefabSource.Id ||
                 ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities.Single()) != asset)

@@ -66,18 +66,19 @@ public partial class MainWindow
     }
 
     /// <summary>Copies in layer order and remaps only parents inside the copied set.</summary>
-    private static ForgeSceneEntity[] CopyObjects(ForgeSceneEntity[] sources)
+    private static ForgeSceneEntity[] CopyObjects(ForgeSceneEntity[] sources, (double X, double Y)? translation = null)
     {
         var ids = sources.ToDictionary(e => e.Id, _ => Guid.NewGuid());
         var transforms = sources.Select(e => ForgeSceneTransform2D.Read(e)).ToArray();
         var dx = CopyOffset(transforms.Min(t => t.PositionX), transforms.Max(t => t.PositionX));
         var dy = CopyOffset(transforms.Min(t => t.PositionY), transforms.Max(t => t.PositionY));
+        if (translation.HasValue) (dx, dy) = translation.Value;
         return sources.Select((source, i) => ForgeSceneTransform2D.Write(source with
         {
             Id = ids[source.Id],
             ParentId = source.ParentId is Guid parent && ids.TryGetValue(parent, out var mapped)
                 ? mapped : source.ParentId,
-            Name = source.Name + EditorLocalization.Get("CopySuffix")
+            Name = translation.HasValue ? source.Name : source.Name + EditorLocalization.Get("CopySuffix")
         }, GroupTranslation(transforms[i], dx, dy))).ToArray();
     }
 
@@ -142,6 +143,11 @@ public partial class MainWindow
                  (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.Z)) MoveHistory(true);
         else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.D) DuplicateSelection();
         else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.A) SelectVisibleObjects();
+        else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.C) CopySelection(false);
+        else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.X) CopySelection(true);
+        else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.V) PasteSelection(false);
+        else if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.V) PasteSelection(true);
+        else if (e.KeyModifiers == KeyModifiers.Shift && e.Key == Key.F) FocusSelection();
         else return false;
         return true;
     }
