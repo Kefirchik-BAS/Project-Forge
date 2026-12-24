@@ -7,8 +7,7 @@ public sealed class GraphDiagnosticException(string code, Guid graphId, Guid? no
     : Exception($"{code} · {graphId:D} · {nodeId?.ToString("D") ?? "-"} · {detail}")
 {
     public string Code { get; } = code;
-    public Guid GraphId { get; }
-    public bool HasHealthCommands => Instructions.Any(i => i.Code == Op.ChangeHealth); = graphId;
+    public Guid GraphId { get; } = graphId;
     public Guid? NodeId { get; } = nodeId;
 }
 
@@ -51,6 +50,7 @@ public sealed class CompiledGraph
 {
     public const int IrVersion = 1;
     public Guid GraphId { get; }
+    public bool HasHealthCommands => Instructions.Any(i => i.Code == Op.ChangeHealth);
     internal Instruction[] Instructions { get; }
     internal Dictionary<Guid, int> VariableSlots { get; }
     internal int[] InitialValues { get; }
