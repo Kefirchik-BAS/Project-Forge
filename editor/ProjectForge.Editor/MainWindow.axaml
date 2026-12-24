@@ -297,6 +297,18 @@
           <TextBlock Text="{DynamicResource HeadingAnimation}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <TextBlock Text="{DynamicResource AnimationHint}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9" />
           <Button x:Name="AddAnimationFrame" Content="{DynamicResource AddAnimationFrame}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnAnimationClick" />
+          <TextBlock Text="{DynamicResource SheetGridHint}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+            <StackPanel Spacing="3">
+              <TextBlock Text="{DynamicResource SheetColumns}" FontSize="11" />
+              <TextBox x:Name="SheetColumns" Text="2" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="3">
+              <TextBlock Text="{DynamicResource SheetRows}" FontSize="11" />
+              <TextBox x:Name="SheetRows" Text="1" IsEnabled="False" />
+            </StackPanel>
+          </Grid>
+          <Button x:Name="ImportSheetFrames" Content="{DynamicResource ImportSheetFrames}" IsEnabled="False" Click="OnSpriteSheetClick" />
           <ListBox x:Name="AnimationFrameList" Height="88" Background="Transparent" BorderThickness="0" />
           <Button x:Name="RemoveAnimationFrame" Content="{DynamicResource RemoveAnimationFrame}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnAnimationClick" />
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
