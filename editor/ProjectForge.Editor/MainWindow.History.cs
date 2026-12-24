@@ -32,6 +32,8 @@ public partial class MainWindow
         _beforeDrag = null;
         _groupSelection = [];
         _dragSelection = [];
+        _hiddenObjects.Clear();
+        _fixedObjects.Clear();
         _history.Clear();
         UpdateHistoryMenu();
     }
@@ -101,6 +103,7 @@ public partial class MainWindow
     private void OnArrangeClick(object? sender, RoutedEventArgs args)
     {
         if (_currentScene is null || _dragEntityId.HasValue) return;
+        if (ProtectedSelection()) return;
         var alongX = sender == ArrangeColumn || sender == SpaceX;
         var distribute = sender == SpaceX || sender == SpaceY;
         var selection = SelectedIds();

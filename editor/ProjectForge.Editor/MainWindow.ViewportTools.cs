@@ -83,7 +83,7 @@ public partial class MainWindow
         {
             var query = SceneHierarchySearch.Text?.Trim() ?? "";
             foreach (var item in _currentScene.Entities)
-                if (MatchesHierarchySearch(item, query) && rect.Contains(ScreenCenter(ForgeSceneTransform2D.Read(item))))
+                if (CanPick(item.Id) && MatchesHierarchySearch(item, query) && rect.Contains(ScreenCenter(ForgeSceneTransform2D.Read(item))))
                     ids.Add(item.Id);
         }
         RefreshHierarchy(preserveFilter: true, selectionIds: ids.ToArray());
@@ -117,6 +117,7 @@ public partial class MainWindow
         var selection = SelectedIds();
         if (selection.Length == 0) return false;
         var ids = selection.ToHashSet();
+        if (ProtectedSelection()) return true;
         var positions = _currentScene.Entities.Where(e => ids.Contains(e.Id))
             .ToDictionary(e => e.Id, e => ForgeSceneTransform2D.Read(e));
         if (positions.Count == 0) return false;

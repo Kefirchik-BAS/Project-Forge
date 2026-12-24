@@ -256,6 +256,30 @@ public partial class MainWindow
             ForgeSceneTransform2D.Read(duplicates[0]) != GroupTranslation(tA, 24, 24) ||
             ForgeSceneTransform2D.Read(duplicates[1]) != GroupTranslation(tB, 24, 24))
             throw new Exception("Duplicate selection in layer order");
+        var layered = _currentScene;
+        OnLayerClick(ToBack, new RoutedEventArgs());
+        if (!_currentScene!.Entities.Take(2).SequenceEqual(duplicates) || LowerLayer.IsEnabled || !RaiseLayer.IsEnabled)
+            throw new Exception("Send group to back");
+        OnLayerClick(RaiseLayer, new RoutedEventArgs());
+        if (!_currentScene.Entities.Skip(1).Take(2).SequenceEqual(duplicates))
+            throw new Exception("Raise stable group");
+        MoveHistory(false);
+        MoveHistory(false);
+        if (!ReferenceEquals(layered, _currentScene)) throw new Exception("Layer undo");
+        OnViewStateClick(LockButton, new RoutedEventArgs());
+        NudgeSelection(Key.Left, false);
+        OnDeleteObjectClick(this, new RoutedEventArgs());
+        OnLayerClick(ToBack, new RoutedEventArgs());
+        if (!ReferenceEquals(layered, _currentScene) || duplicates.Any(e => CanPick(e.Id)) || ToBack.IsEnabled)
+            throw new Exception("Protected selection");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        OnViewStateClick(VisibilityButton, new RoutedEventArgs());
+        if (duplicates.Any(e => CanPick(e.Id)) || !LayerState.IsVisible ||
+            SceneCanvas.Children.OfType<Border>().Any(bdr => bdr.Tag is Guid id && duplicates.Any(d => d.Id == id)))
+            throw new Exception("Hidden layers");
+        OnViewStateClick(RevealAll, new RoutedEventArgs());
+        if (!ReferenceEquals(layered, _currentScene) || duplicates.Any(e => !CanPick(e.Id)) || LayerState.IsVisible)
+            throw new Exception("Restore editor visibility");
         MoveHistory(false);
         if (!ReferenceEquals(before, _currentScene) || SelectedIds().Length != 2) throw new Exception("Undo copies");
         MoveHistory(true);

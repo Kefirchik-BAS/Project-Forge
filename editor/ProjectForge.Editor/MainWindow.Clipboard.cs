@@ -41,6 +41,7 @@ public partial class MainWindow
     {
         if (_currentScene is null || _dragEntityId.HasValue || _marquee is not null || _switching || _confirming || _saving) return;
         var ids = SelectedIds().ToHashSet();
+        if (cut && ProtectedSelection()) return;
         var items = _currentScene.Entities.Where(e => ids.Contains(e.Id)).ToArray();
         if (items.Length == 0) { SetStatus(EditorLocalization.Get("SelectForClipboard")); return; }
         _objectClipboard = items;

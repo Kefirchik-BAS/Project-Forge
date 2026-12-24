@@ -43,6 +43,10 @@
           <MenuItem x:Name="ToFront" Header="{DynamicResource BringFront}" IsEnabled="False" Click="OnLayerClick"/>
           <MenuItem x:Name="ToBack" Header="{DynamicResource SendBack}" IsEnabled="False" Click="OnLayerClick"/>
         </MenuItem>
+        <MenuItem Header="{DynamicResource LayerMenu}">
+          <MenuItem x:Name="RevealAll" Header="{DynamicResource RevealAll}" Click="OnViewStateClick"/>
+          <MenuItem x:Name="UnlockAll" Header="{DynamicResource UnlockAll}" Click="OnViewStateClick"/>
+        </MenuItem>
         <MenuItem x:Name="GridMenu">
           <MenuItem Header="4 × 4" Tag="4" Click="OnGridOption"/>
           <MenuItem Header="8 × 8" Tag="8" Click="OnGridOption"/>
@@ -117,6 +121,11 @@
             <TextBox x:Name="SceneHierarchySearch" AutomationProperties.Name="{DynamicResource HierarchySearch}" />
             <Button Grid.Column="1" Content="×" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch" />
           </Grid>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+            <Button x:Name="VisibilityButton" Content="{DynamicResource HideObjects}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnViewStateClick"/>
+            <Button x:Name="LockButton" Grid.Column="1" Content="{DynamicResource LockObjects}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnViewStateClick"/>
+          </Grid>
+          <TextBlock x:Name="LayerState" IsVisible="False" FontSize="11" Foreground="#FFAB74" TextWrapping="Wrap"/>
           <ListBox x:Name="SceneHierarchyList" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingSpriteAssets}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />

@@ -628,6 +628,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnDeleteObjectClick(object? sender, RoutedEventArgs e)
     {
+        if (ProtectedSelection()) return;
         var removedIds = SelectedIds().ToHashSet();
         if (_currentScene is null || removedIds.Count == 0 || _dragEntityId.HasValue ||
             _switching || _confirming || _saving)
@@ -712,6 +713,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnApplyTransformClick(object? sender, RoutedEventArgs e)
     {
+        if (ProtectedSelection()) return;
         if (_currentScene is null || !_selectedEntityId.HasValue)
         {
             SetStatus("Select an object before editing its transform.");
@@ -756,7 +758,6 @@ public partial class MainWindow : Window
         SelectedObjectNameInput.Text = entity.Name;
         SelectedObjectNameInput.IsEnabled = true;
         ApplyObjectNameButton.IsEnabled = true;
-        UpdateLayerButtons(entity.Id);
         ObjectEnabledInput.IsEnabled = true;
         ObjectEnabledInput.IsChecked = entity.Enabled;
         SelectedObjectIdText.Text = entity.Id.ToString();
@@ -775,7 +776,6 @@ public partial class MainWindow : Window
         SelectedObjectNameInput.Text = "";
         SelectedObjectNameInput.IsEnabled = false;
         ApplyObjectNameButton.IsEnabled = false;
-        UpdateLayerButtons(null);
         ObjectEnabledInput.IsEnabled = false;
         ObjectEnabledInput.IsChecked = true;
         SelectedObjectIdText.Text = EditorLocalization.Get("NothingSelected");
@@ -795,6 +795,13 @@ public partial class MainWindow : Window
     {
         if (_currentScene is null || _dragEntityId.HasValue || _isPanning || _marquee is not null) return;
         var properties = e.GetCurrentPoint(SceneCanvas).Properties;
+        if (properties.IsRightButtonPressed)
+        {
+            if (_placementAsset is not null) CancelSpritePlacement();
+            else ShowLayerMenu(e.GetPosition(SceneCanvas));
+            e.Handled = true;
+            return;
+        }
         if (properties.IsMiddleButtonPressed)
         {
             _isPanning = true;
@@ -812,8 +819,8 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        var selected = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
-        var hit = _currentScene.Entities.Reverse().FirstOrDefault(item => IsPointInsideEntityMarker(item, point));
+        var selected = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId && CanPick(item.Id));
+        var hit = _currentScene.Entities.Reverse().FirstOrDefault(item => CanPick(item.Id) && IsPointInsideEntityMarker(item, point));
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             if (hit is not null) ToggleSelection(hit.Id);
@@ -839,6 +846,7 @@ public partial class MainWindow : Window
         }
         if (!IsSelected(entity.Id))
             RefreshHierarchy(entity.Id);
+        if (ProtectedSelection()) { e.Handled = true; return; }
         BeginTransform(entity, point, tool);
         _captured = e.Pointer;
         e.Pointer.Capture(SceneCanvas);
@@ -1310,6 +1318,7 @@ public partial class MainWindow : Window
 
         foreach (var entity in entities)
         {
+            if (_hiddenObjects.Contains(entity.Id)) continue;
             var transform = ForgeSceneTransform2D.Read(entity);
             var size = MarkerSize(entity, transform);
             var markerWidth = size.Width;
@@ -1320,7 +1329,7 @@ public partial class MainWindow : Window
                 Width = markerWidth,
                 Height = markerHeight,
                 Background = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#484B56" : selected ? "#9B4F2C" : "#416074")),
-                BorderBrush = new SolidColorBrush(Color.Parse(!entity.Enabled ? "#7C8B99" : selected ? "#FFAB74" : "#9AC1CD")),
+                BorderBrush = new SolidColorBrush(Color.Parse(_fixedObjects.Contains(entity.Id) ? "#B7A1FF" : !entity.Enabled ? "#7C8B99" : selected ? "#FFAB74" : "#9AC1CD")),
                 Opacity = entity.Enabled ? 1.0 : 0.55,
                 BorderThickness = new Thickness(2),
                 CornerRadius = new CornerRadius(5),
@@ -1335,7 +1344,7 @@ public partial class MainWindow : Window
             SceneCanvas.Children.Add(marker);
         }
         var active = entities.FirstOrDefault(item => item.Id == _selectedEntityId);
-        if (active is not null) DrawHandles(active);
+        if (active is not null && CanPick(active.Id)) DrawHandles(active);
     }
 
     /// <summary>
