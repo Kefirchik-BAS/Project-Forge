@@ -92,7 +92,7 @@
             <TextBox x:Name="SceneHierarchySearch" AutomationProperties.Name="{DynamicResource HierarchySearch}" />
             <Button Grid.Column="1" Content="×" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch" />
           </Grid>
-          <ListBox x:Name="SceneHierarchyList" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
+          <ListBox x:Name="SceneHierarchyList" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingSpriteAssets}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">

@@ -114,7 +114,10 @@ internal static class EditorLocalization
         _language = language == "en" ? "en" : "ru"; var app = Application.Current; if (app is null) return;
         var values = new Dictionary<string, (string Ru, string En)>
         {
-            ["TransformHelp"] = ("● Поворот   ■ Масштаб   Shift — шаг   Esc — отмена", "● Rotate   ■ Scale   Shift — snap   Esc — cancel"),
+            ["SelectionGroup"] = ("Выбрано объектов: {0}. Перемещайте группу на сцене.", "Objects selected: {0}. Drag the group in the scene."),
+            ["GroupSingleOnly"] = ("Выберите один объект для этой операции.", "Select one object for this operation."),
+            ["GroupDeleted"] = ("Удалено объектов: {0}.", "Deleted objects: {0}."),
+            ["TransformHelp"] = ("Ctrl — выделение группы   Shift — сетка   Esc — отмена", "Ctrl — group selection   Shift — snap   Esc — cancel"),
             ["LayerUp"] = ("↑ Выше", "↑ Forward"),
             ["LayerDown"] = ("↓ Ниже", "↓ Backward"),
             ["BringFront"] = ("На передний план", "Bring to front"),

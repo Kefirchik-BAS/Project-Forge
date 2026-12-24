@@ -199,7 +199,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(_selectedEntityId); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(selectionIds: SelectedIds()); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
@@ -504,6 +504,7 @@ public partial class MainWindow : Window
     /// </summary>
     private async void OnImportSpriteClick(object? sender, RoutedEventArgs e)
     {
+        if (_groupSelection.Length > 1) { SetStatus(EditorLocalization.Get("GroupSingleOnly")); return; }
         if (_currentProject is null || _currentScene is null)
         {
             SetStatus("Open a project before importing a sprite.");
@@ -533,6 +534,7 @@ public partial class MainWindow : Window
                 return;
             }
 
+            if (_groupSelection.Length > 1) { SetStatus(EditorLocalization.Get("GroupSingleOnly")); return; }
             var sourcePath = selected.Path.LocalPath;
             var sourceInfo = new FileInfo(sourcePath);
             if (!sourceInfo.Exists || sourceInfo.Length <= 0 || sourceInfo.Length > 32L * 1024 * 1024)
@@ -626,32 +628,26 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnDeleteObjectClick(object? sender, RoutedEventArgs e)
     {
-        if (_currentScene is null || !_selectedEntityId.HasValue)
+        var removedIds = SelectedIds().ToHashSet();
+        if (_currentScene is null || removedIds.Count == 0 || _dragEntityId.HasValue ||
+            _switching || _confirming || _saving)
         {
-            SetStatus("Select an object to delete.");
             return;
         }
-
-        var removedId = _selectedEntityId.Value;
-        var removed = _currentScene.Entities.FirstOrDefault(entity => entity.Id == removedId);
         RememberScene();
-        if (ScenePlayer.Read(_currentScene).Id == removedId)
+        if (ScenePlayer.Read(_currentScene).Id is Guid player && removedIds.Contains(player))
             _currentScene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(_currentScene);
-        if (SceneCamera.Read(_currentScene).Target == removedId)
+        if (SceneCamera.Read(_currentScene).Target is Guid camera && removedIds.Contains(camera))
             _currentScene = SceneCamera.Default.Write(_currentScene);
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities
-                .Where(entity => entity.Id != removedId)
-                .Select(entity => entity.ParentId == removedId ? entity with { ParentId = null } : entity)
+                .Where(entity => !removedIds.Contains(entity.Id))
+                .Select(entity => entity.ParentId is Guid parent && removedIds.Contains(parent) ? entity with { ParentId = null } : entity)
                 .ToArray()
         };
-
-        _selectedEntityId = null;
-        _dragEntityId = null;
         RefreshHierarchy();
-        Log($"Deleted scene object: {removed?.Name ?? removedId.ToString()}");
-        SetStatus("Object deleted. Save the project to persist the change.");
+        SetStatus(EditorLocalization.Format("GroupDeleted", removedIds.Count));
     }
 
     /// <summary>
@@ -750,14 +746,7 @@ public partial class MainWindow : Window
     private void OnHierarchySelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_refreshingHierarchy) return;
-        if (SceneHierarchyList.SelectedItem is not ForgeSceneEntity entity)
-        {
-            ClearSelectedEntityInspector();
-            RenderScene();
-            return;
-        }
-        _selectedEntityId = entity.Id;
-        UpdateSelectedEntityInspector(entity);
+        ApplySelectedEntities(SceneHierarchyList.SelectedItems!.OfType<ForgeSceneEntity>().ToArray());
         RenderScene();
     }
 
@@ -823,23 +812,24 @@ public partial class MainWindow : Window
             return;
         }
         var selected = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
-        var tool = selected is null ? DragTool.Move : PickTool(selected, point);
-        var entity = tool == DragTool.Move
-            ? _currentScene.Entities.Reverse().FirstOrDefault(item => IsPointInsideEntityMarker(item, point))
-            : selected;
-        if (entity is null)
+        var hit = _currentScene.Entities.Reverse().FirstOrDefault(item => IsPointInsideEntityMarker(item, point));
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            SceneHierarchyList.SelectedItem = null;
+            if (hit is not null) ToggleSelection(hit.Id);
             e.Handled = true;
             return;
         }
-        // A viewport pick must remain visible in the hierarchy even when a search is active.
-        if (!MatchesHierarchySearch(entity, SceneHierarchySearch.Text?.Trim() ?? ""))
+        // Groups have translation only; rotation and scale handles belong to single entities.
+        var tool = selected is null ? DragTool.Move : PickTool(selected, point);
+        var entity = tool == DragTool.Move ? hit : selected;
+        if (entity is null)
+        {
+            RefreshHierarchy();
+            e.Handled = true;
+            return;
+        }
+        if (!IsSelected(entity.Id))
             RefreshHierarchy(entity.Id);
-        else
-            SceneHierarchyList.SelectedItem = entity;
-        _selectedEntityId = entity.Id;
-        UpdateSelectedEntityInspector(entity);
         BeginTransform(entity, point, tool);
         _captured = e.Pointer;
         e.Pointer.Capture(SceneCanvas);
@@ -1010,41 +1000,34 @@ public partial class MainWindow : Window
     /// User-entered filters clear an excluded selection; editor actions that select an
     /// excluded object clear the filter instead. Search never changes scene data or history.
     /// </summary>
-    private void RefreshHierarchy(Guid? selectedEntityId = null, bool preserveFilter = false)
+    private void RefreshHierarchy(Guid? selectedEntityId = null, bool preserveFilter = false, Guid[]? selectionIds = null)
     {
         var all = _currentScene?.Entities ?? [];
-        var selected = selectedEntityId.HasValue
-            ? all.FirstOrDefault(entity => entity.Id == selectedEntityId.Value) : null;
+        var requested = (selectionIds ?? (selectedEntityId is Guid id ? [id] : Array.Empty<Guid>())).ToHashSet();
         var query = SceneHierarchySearch.Text?.Trim() ?? "";
         _refreshingHierarchy = true;
+        ForgeSceneEntity[] selected;
         try
         {
-            if (selected is not null && !MatchesHierarchySearch(selected, query))
+            if (!preserveFilter && all.Any(e => requested.Contains(e.Id) && !MatchesHierarchySearch(e, query)))
             {
-                if (preserveFilter) selected = null;
-                else
-                {
-                    SceneHierarchySearch.Text = "";
-                    query = "";
-                }
+                SceneHierarchySearch.Text = "";
+                query = "";
             }
-
             var visible = all.Reverse().Where(entity => MatchesHierarchySearch(entity, query)).ToArray();
+            selected = visible.Where(e => requested.Contains(e.Id)).ToArray();
             SceneHierarchyList.ItemsSource = visible;
-            SceneHierarchyList.SelectedItem = selected;
+            SceneHierarchyList.SelectedItems!.Clear();
+            foreach (var entity in selected) SceneHierarchyList.SelectedItems.Add(entity);
             SceneObjectCountText.Text = query.Length == 0
                 ? EditorLocalization.Format("ObjectCount", all.Length)
                 : EditorLocalization.Format("FilteredObjectCount", visible.Length, all.Length);
         }
         finally { _refreshingHierarchy = false; }
 
-        if (selected is null) ClearSelectedEntityInspector();
-        else { _selectedEntityId = selected.Id; UpdateSelectedEntityInspector(selected); }
+        ApplySelectedEntities(selected);
         if (_currentScene is not null)
-        {
             SceneTitleText.Text = EditorLocalization.Format("SceneTitleWithCount", _currentScene.Name, all.Length);
-        }
-
         RenderScene();
     }
 
@@ -1056,7 +1039,7 @@ public partial class MainWindow : Window
     private void OnHierarchySearchChanged(object? sender, TextChangedEventArgs e)
     {
         if (!_refreshingHierarchy)
-            RefreshHierarchy(_selectedEntityId, preserveFilter: true);
+            RefreshHierarchy(preserveFilter: true, selectionIds: SelectedIds());
     }
 
     /// <summary>Restores the complete hierarchy and focuses the search field.</summary>
@@ -1302,7 +1285,7 @@ public partial class MainWindow : Window
             var size = MarkerSize(entity, transform);
             var markerWidth = size.Width;
             var markerHeight = size.Height;
-            var selected = entity.Id == _selectedEntityId;
+            var selected = IsSelected(entity.Id);
             var marker = new Border
             {
                 Width = markerWidth,
@@ -1443,14 +1426,14 @@ public partial class MainWindow : Window
             OnFitViewClick(this, new RoutedEventArgs());
             e.Handled = true;
         }
-        else if (e.Key == Key.Delete && _selectedEntityId.HasValue)
+        else if (e.Key == Key.Delete && SelectedIds().Length != 0)
         {
             OnDeleteObjectClick(this, new RoutedEventArgs());
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && _selectedEntityId.HasValue)
+        else if (e.Key == Key.Escape && SelectedIds().Length != 0)
         {
-            SceneHierarchyList.SelectedItem = null;
+            RefreshHierarchy();
             e.Handled = true;
         }
     }
