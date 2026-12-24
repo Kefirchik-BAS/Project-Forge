@@ -62,6 +62,7 @@ public partial class MainWindow
         TravelTimeInput.Text = (shape?.TravelSeconds ?? 2).ToString("G", CultureInfo.CurrentCulture);
         ColliderDynamic.IsChecked = shape?.Dynamic ?? false;
         ColliderTrigger.IsChecked = shape?.IsTrigger ?? false;
+        RefreshTriggerFields();
         ColliderLayerChoice.SelectedIndex = (shape?.Layer ?? 1) - 1;
         var toggles = CollisionFilters();
         for (int i = 0; i < toggles.Length; i++)
@@ -70,6 +71,21 @@ public partial class MainWindow
         ColliderState.Text = EditorLocalization.Get(shape is null ? "NoCollider" : shape.Value.Mask is null ? "BoxShape" : "MaskShape");
         ColliderRemove.IsEnabled = shape.HasValue;
         ColliderAuto.IsEnabled = image is not null;
+    }
+
+    /// <summary>Shows only the settings used by the selected gameplay action.</summary>
+    private void OnTriggerActionChanged(object? sender, SelectionChangedEventArgs args) => RefreshTriggerFields();
+
+    /// <summary>Hides gameplay fields when the collider trigger is turned off.</summary>
+    private void OnTriggerModeChanged(object? sender, RoutedEventArgs args) => RefreshTriggerFields();
+
+    /// <summary>Supports initialization and selection changes without modifying the authored collider.</summary>
+    private void RefreshTriggerFields()
+    {
+        if (TriggerAmountPanel is null || PortalTargetPanel is null || ColliderTrigger is null || TriggerActionChoice is null) return;
+        bool active = ColliderTrigger.IsChecked == true;
+        TriggerAmountPanel.IsVisible = active && TriggerActionChoice.SelectedIndex is 4 or 5;
+        PortalTargetPanel.IsVisible = active && TriggerActionChoice.SelectedIndex == 7;
     }
 
     /// <summary>Parses both decimal separators, rejecting infinities and out-of-range values.</summary>
