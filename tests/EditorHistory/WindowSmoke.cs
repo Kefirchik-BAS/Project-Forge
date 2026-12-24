@@ -239,6 +239,21 @@ public partial class MainWindow
             if (ScenePlayer.Read(_currentScene).Id.HasValue) throw new Exception("Dangling player");
             MoveHistory(false);
             if (ScenePlayer.Read(_currentScene) != expectedPlayer) throw new Exception("Undo player deletion");
+            MovementKeysInput.Text = "W W S D";
+            OnMovementKeysClick(ApplyMovementKeys, new RoutedEventArgs());
+            if (SceneMovementKeys.Read(_currentScene) != "WASD") throw new Exception("Duplicate movement key accepted");
+            MovementKeysInput.Text = "i j k l";
+            OnMovementKeysClick(ApplyMovementKeys, new RoutedEventArgs());
+            if (SceneMovementKeys.Read(_currentScene) != "IJKL") throw new Exception("Apply remapping");
+            MoveHistory(false);
+            if (SceneMovementKeys.Read(_currentScene) != "WASD") throw new Exception("Undo remapping");
+            MoveHistory(true);
+            if (SceneMovementKeys.Read(_currentScene) != "IJKL") throw new Exception("Redo remapping");
+            OnMovementKeysClick(ResetMovementKeys, new RoutedEventArgs());
+            if (SceneMovementKeys.Read(_currentScene) != "WASD") throw new Exception("Reset remapping");
+            MoveHistory(false);
+            if (SceneMovementKeys.Read(_currentScene) != "IJKL") throw new Exception("Undo reset remapping");
+
             if (!await SaveCurrentAsync()) throw new Exception("Save separate scene");
             try
             {
@@ -256,10 +271,14 @@ public partial class MainWindow
                 _currentScene.SceneId != mainId || !_currentScene.Entities.Select(item => item.Id).SequenceEqual(mainEntities))
                 throw new Exception("Main scene was overwritten");
             if (ScenePlayer.Read(_currentScene).Id.HasValue) throw new Exception("Player leaked across scenes");
+            if (SceneMovementKeys.Read(_currentScene) != "WASD") throw new Exception("Bindings leaked across scenes");
             if (!await SwitchSceneAsync(() => _projectService.LoadSceneAsync(project, "Вторая сцена.forgeScene")) ||
                 _currentScene.SceneId != secondId || _currentScene.Entities.Single().Id != secondEntityId)
                 throw new Exception("Reload separate scene");
             if (ScenePlayer.Read(_currentScene) != expectedPlayer) throw new Exception("Player persistence");
+            if (SceneMovementKeys.Read(_currentScene) != "IJKL") throw new Exception("Binding persistence");
+            if (SceneMovementKeys.HidUsage("WASD", 0) != 0x1A || SceneMovementKeys.HidUsage("IJKL", 3) != 0x0F || SceneMovementKeys.HidUsage("WASD", 7) != 0x4F)
+                throw new Exception("USB HID movement usages");
             OnRunClick(this, new RoutedEventArgs());
             await Task.Delay(350);
             if (_runtimeService is null || _runtimeService.CaptureSnapshot().Single().Id != secondEntityId)
@@ -267,11 +286,21 @@ public partial class MainWindow
             if (_runtimeService.ControlledName is null) throw new Exception("Player without selection");
             OnPauseRuntimeClick(this, new RoutedEventArgs());
             _runtimeService.SetPreviewFocus(true);
-            _runtimeService.SetMovementKey(3, true);
+            var remappedPreview = _runtimePreview ?? throw new Exception("Missing remapped preview");
             var position = _runtimeService.CaptureSnapshot().Single().Transform.PositionX;
+            remappedPreview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.D });
+            OnStepRuntimeClick(this, new RoutedEventArgs());
+            if (_runtimeService.CaptureSnapshot().Single().Transform.PositionX != position)
+                throw new Exception("Old key still active after remapping");
+            remappedPreview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.L });
             OnStepRuntimeClick(this, new RoutedEventArgs());
             if (Math.Abs(_runtimeService.CaptureSnapshot().Single().Transform.PositionX - position - 240.5 / 60) > 0.00001)
-                throw new Exception("Player speed");
+                throw new Exception("Player speed or remapped physical key");
+            remappedPreview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, PhysicalKey = PhysicalKey.L });
+            remappedPreview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Right });
+            OnStepRuntimeClick(this, new RoutedEventArgs());
+            if (Math.Abs(_runtimeService.CaptureSnapshot().Single().Transform.PositionX - position - 2 * 240.5 / 60) > 0.00001)
+                throw new Exception("Arrow alternative after remapping");
             StopRuntime();
             if (!await SwitchSceneAsync(() => _projectService.LoadMainSceneAsync(project)))
                 throw new Exception("Return to Main");
