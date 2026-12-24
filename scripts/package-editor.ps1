@@ -13,6 +13,10 @@ $symbols = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Symbols')
 Get-ChildItem $app -Filter '*.pdb' -File | Move-Item -Destination $symbols.FullName -Force
 $native = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Engine')
 Move-Item (Join-Path $app 'forge_abi.dll') $native.FullName -Force
+# В экспорт попадают только файлы, созданные при публикации приложения.
+Get-ChildItem $app -File -Recurse | ForEach-Object {
+    [IO.Path]::GetRelativePath($app, $_.FullName)
+} | Set-Content (Join-Path $native.FullName 'runtime-files.txt') -Encoding utf8NoBOM
 # В обычном пакете есть готовый открываемый пример; GPU-диагностика остаётся отдельной.
 if (!$GpuDiagnostics.IsPresent) {
     $examples = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Examples')

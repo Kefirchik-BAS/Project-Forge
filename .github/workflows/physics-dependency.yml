@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - "editor/ProjectForge.Editor/**"
+      - "editor/Launcher/**"
       - "tests/EditorHistory/WindowSmoke.cs"
       - "scripts/package-physics-demo.ps1"
       - "samples/2D-Demo/**"
@@ -19,6 +20,7 @@ on:
   pull_request:
     paths:
       - "editor/ProjectForge.Editor/**"
+      - "editor/Launcher/**"
       - "tests/EditorHistory/WindowSmoke.cs"
       - "scripts/package-physics-demo.ps1"
       - "samples/2D-Demo/**"
@@ -72,6 +74,46 @@ jobs:
           Copy-Item third_party/licenses/box2d.txt out/editor/windows-x64/
           Copy-Item out/physics-examples/Box2D out/editor/windows-x64/Examples/ -Recurse
           Copy-Item out/physics-examples/Collect out/editor/windows-x64/Examples/ -Recurse
+      - name: Сборка и запуск игры Collect без окна редактора
+        shell: pwsh
+        run: |
+          $root = "out/editor/windows-x64"
+          $game = "out/Готовая игра"
+          New-Item -ItemType Directory -Force $game | Out-Null
+          Copy-Item "$root/Project Forge.exe" "$game/Game.exe"
+          Copy-Item "$root/Editor", "$root/Engine", "$root/box2d.txt" $game -Recurse
+          Copy-Item "$root/Examples/Collect" "$game/Data" -Recurse
+          $launcher = Start-Process "$game/Game.exe" -PassThru
+          try {
+            foreach ($i in 1..40) {
+              Start-Sleep -Milliseconds 500
+              $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($launcher.Id) AND Name = 'ProjectForge.Editor.exe'"
+              if (!$child) { continue }
+              $window = Get-Process -Id $child.ProcessId
+              if ($window.MainWindowTitle -eq 'Соберите два кристалла' -and $window.Responding) {
+                Start-Sleep -Seconds 2
+                $window.Refresh()
+                if ($window.HasExited -or !$window.Responding) { throw 'Игра остановилась' }
+                $null = $window.Handle
+                if (!$window.CloseMainWindow()) { throw 'Не удалось закрыть игровое окно' }
+                if (!$window.WaitForExit(10000)) { throw 'Игровой процесс не завершился' }
+                if (!$launcher.WaitForExit(5000) -or $launcher.ExitCode -ne 0) {
+                  Get-Content "$env:LOCALAPPDATA/ProjectForge/Logs/editor.log" -ErrorAction SilentlyContinue
+                  throw "Ошибка Game.exe: $($launcher.ExitCode)"
+                }
+                return
+              }
+            }
+            throw 'Не появилось игровое окно'
+          } finally {
+            if ($window -and !$window.HasExited) { $window.Kill() }
+            if (!$launcher.HasExited) { $launcher.Kill() }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: collect-windows-x64-${{ github.run_number }}
+          path: out/Готовая игра/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: project-forge-box2d-experimental-windows-x64-${{ github.run_number }}

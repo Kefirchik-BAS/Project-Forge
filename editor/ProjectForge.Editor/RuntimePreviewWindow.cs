@@ -18,7 +18,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class RuntimePreviewWindow : Window
 {
     private readonly string _projectDirectory;
-    private readonly EngineRuntimeService _runtimeService;
+    private EngineRuntimeService _runtimeService;
     private readonly Canvas _canvas;
     private readonly TextBlock _headerText;
     private readonly TextBlock _movementHint = new()
@@ -219,7 +219,10 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Routes playback keys while the preview owns keyboard focus.</summary>
     private void OnPreviewShortcut(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F8 && e.KeyModifiers == KeyModifiers.None) TogglePhysics();
+        if (_gameMode && e.Key == Key.Escape) PauseRequested?.Invoke(this, e);
+        else if (_gameMode && e.Key == Key.F11) WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
+        else if (_gameMode) return;
+        else if (e.Key == Key.F8 && e.KeyModifiers == KeyModifiers.None) TogglePhysics();
         else if (e.Key == Key.F7 && e.KeyModifiers == KeyModifiers.None)
             PauseRequested?.Invoke(this, e);
         else if (e.Key == Key.F6 && _paused && e.KeyModifiers == KeyModifiers.None)
@@ -235,7 +238,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
     {
-        _gameStatus.Text = _runtimeService.GameStatus();
+        _gameStatus.Text = _gameMode && _paused ? EditorLocalization.Get("ButtonPause") + " · Esc" : _runtimeService.GameStatus();
         _gameStatus.IsVisible = !string.IsNullOrEmpty(_gameStatus.Text);
         _retry.IsVisible = _runtimeService.GameEnded;
         _retry.Content = EditorLocalization.Get("GameRetry");
@@ -252,7 +255,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
 
         _canvas.Children.Clear();
-        DrawGrid();
+        if (!_gameMode) DrawGrid();
         foreach (var entity in _lastSnapshot)
         {
             DrawEntity(entity);
@@ -681,6 +684,11 @@ internal sealed partial class RuntimePreviewWindow : Window
         _invalidAssets.Clear();
         _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
         DestroyNativeRenderer();
+        if (_gameMode)
+        {
+            _gameTimer?.Stop();
+            _runtimeService.Dispose();
+        }
         base.OnClosed(e);
     }
 }

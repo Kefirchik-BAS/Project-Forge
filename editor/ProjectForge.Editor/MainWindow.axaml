@@ -20,6 +20,7 @@
           <MenuItem Header="{DynamicResource MenuOpen}" Click="OnOpenProjectClick" />
           <MenuItem Header="{DynamicResource MenuSave}" Click="OnSaveProjectClick" />
           <Separator />
+          <MenuItem Header="{DynamicResource ExportGame}" Click="OnExportGame"/>
           <MenuItem Header="{DynamicResource MenuClose}" Click="OnCloseProjectClick" />
           <MenuItem Header="{DynamicResource MenuExit}" Click="OnExitClick" />
         </MenuItem>

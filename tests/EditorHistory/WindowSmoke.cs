@@ -530,6 +530,39 @@ public partial class MainWindow
         finally { window.Close(); }
     }
 
+    /// <summary>Exercise export isolation and the complete playable loop using the actual game window.</summary>
+    private static async Task VerifyGameExportAsync(string parent, ForgeProjectManifest project, ForgeSceneManifest scene)
+    {
+        var root = Path.Combine(parent, "Тест экспорта");
+        Directory.CreateDirectory(Path.Combine(root, "Engine"));
+        Directory.CreateDirectory(Path.Combine(root, "Editor"));
+        foreach (var file in new[] { "Project Forge.exe", "Engine/forge_abi.dll", "Editor/ProjectForge.Editor.exe", "Editor/unrelated.txt" })
+            File.WriteAllText(Path.Combine(root, file), "fixture");
+        File.WriteAllText(Path.Combine(root, "Engine/runtime-files.txt"), "ProjectForge.Editor.exe");
+        Directory.CreateDirectory(Path.Combine(root, "Game"));
+        var exe = ProjectService.ExportGame(root, root, project, scene);
+        var bundle = Path.GetDirectoryName(exe)!;
+        if (!File.Exists(exe) || Path.GetFileName(bundle) != "Game-2" || File.Exists(Path.Combine(bundle, "Editor/unrelated.txt")))
+            throw new Exception("Export isolation");
+        var game = RuntimePreviewWindow.OpenGame(Path.Combine(bundle, "Data", "Project.forgeproj"));
+        try
+        {
+            game.Show();
+            await Task.Delay(150);
+            bool Displays(string message) => game.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == message);
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
+            if (!Displays(EditorLocalization.Get("ButtonPause") + " · Esc")) throw new Exception("Game pause");
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
+            for (int i = 0; i < 80 && !Displays(EditorLocalization.Get("GameWon")); i++) await Task.Delay(100);
+            if (!Displays(EditorLocalization.Get("GameWon"))) throw new Exception("Collect did not finish");
+            game.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GameRetry"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!Displays(EditorLocalization.Format("GameCount", 0, 2))) throw new Exception("Game reset");
+        }
+        finally { game.Close(); }
+    }
+
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
@@ -539,6 +572,7 @@ public partial class MainWindow
             var collectScene = await _projectService.LoadSceneAsync(collect, "Main.forgeScene");
             if (collectScene.Entities.Count(e => SceneBox2D.Read(e)?.TriggerAction == 1) != 2)
                 throw new Exception("Collect sample");
+            await VerifyGameExportAsync(root.FullName, collect, collectScene);
             var demoPath = Path.GetFullPath("out/physics-examples/Box2D");
             var demo = await _projectService.OpenAsync(Path.Combine(demoPath, "Project.forgeproj"));
             var level = await _projectService.LoadSceneAsync(demo, "Main.forgeScene");

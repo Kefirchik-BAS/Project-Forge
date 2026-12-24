@@ -24,6 +24,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int)
     const auto folder = fs::path(path).parent_path() / L"Editor";
     const auto exe = folder / L"ProjectForge.Editor.exe";
     auto command = L"\"" + exe.wstring() + L"\" " + arguments;
+    // A standalone game bundle uses a fixed manifest path and does not forward launch switches.
+    if (fs::path(path).filename() == L"Game.exe") {
+        const auto project = fs::path(path).parent_path() / L"Data" / L"Project.forgeproj";
+        command = L"\"" + exe.wstring() + L"\" --play \"" + project.wstring() + L"\"";
+    }
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
