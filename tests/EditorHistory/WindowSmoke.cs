@@ -23,6 +23,33 @@ public partial class MainWindow
         bitmap.Save($"out/editor-views/{name}.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
 
+    /// <summary>Validates automatic cleanup against solid islands, enclosed holes and diagonal escape paths.</summary>
+    private static void VerifyMaskOperations()
+    {
+        foreach (int n in new[] { 16, 32, 64, 128 })
+        {
+            var source = new string('0', n * n).ToCharArray();
+            for (int y = 2; y <= 8; y++) Array.Fill(source, '1', y * n + 2, 7);
+            source[4 * n + 4] = '0';
+            source[^1] = '1';
+            var clean = MaskOperations.Apply(source, MaskOperation.CleanSpecks);
+            if (source[^1] != '1' || clean[^1] != '0' || clean.Count(c => c == '1') != 48 ||
+                !clean.SequenceEqual(MaskOperations.Apply(source, MaskOperation.KeepLargest)))
+                throw new Exception("Clean islands");
+            var filled = MaskOperations.Apply(clean, MaskOperation.FillHoles);
+            if (filled.Count(c => c == '1') != 49 ||
+                MaskOperations.Apply(filled, MaskOperation.GrowShape).Count(c => c == '1') != 81 ||
+                MaskOperations.Apply(filled, MaskOperation.ShrinkShape).Count(c => c == '1') != 25)
+                throw new Exception("Morphology");
+            clean[2 * n + 2] = clean[3 * n + 3] = '0';
+            if (!MaskOperations.Apply(clean, MaskOperation.FillHoles).SequenceEqual(clean))
+                throw new Exception("Open diagonal passage filled");
+            foreach (var op in new[] { MaskOperation.FlipHorizontal, MaskOperation.FlipVertical, MaskOperation.InvertCells })
+                if (!MaskOperations.Apply(MaskOperations.Apply(source, op), op).SequenceEqual(source))
+                    throw new Exception("Mask reflection");
+        }
+    }
+
     /// <summary>Checks concave outlines, subtracting holes, the live mask dialog and prefab persistence.</summary>
     private async Task VerifyMaskEditorAsync(ForgeProjectManifest project, ForgeSceneEntity robot)
     {
@@ -31,6 +58,7 @@ public partial class MainWindow
         StampPolygon(cells, [new(2,2), new(6,2), new(6,6), new(2,6)], true);
         if (cells[31] != '1' || cells[31 * 32] != '1' || cells[1023] != '0' || cells[3 * 32 + 3] != '0')
             throw new Exception("Concave polygon mask");
+        VerifyMaskOperations();
         var fine = SceneBox2D.ResizeMask(new string(cells), 128);
         if (SceneBox2D.ResizeMask(fine, 32) != new string(cells)) throw new Exception("Mask round trip");
         foreach (var size in new[] { 16, 32, 64, 128 })

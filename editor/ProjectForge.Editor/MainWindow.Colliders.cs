@@ -167,6 +167,7 @@ public partial class MainWindow
         var tools = new WrapPanel();
         var apply = new Button { Name = "CommitMask", Content = EditorLocalization.Get("MaskApply") };
         var erase = new CheckBox { Content = EditorLocalization.Get("Eraser") };
+        var process = new Button { Content = EditorLocalization.Get("MaskProcess"), Name = "ProcessMask" };
         var vertices = new List<Point>();
         var overlay = new Canvas { Width = board.Width, Height = board.Height, IsHitTestVisible = false };
         board.Children.Add(overlay);
@@ -206,6 +207,7 @@ public partial class MainWindow
                 Canvas.SetTop(dot, a.Y - 3);
                 overlay.Children.Add(dot);
             }
+            process.IsEnabled = vertices.Count == 0;
             finish.IsEnabled = vertices.Count >= 3;
             apply.IsEnabled = vertices.Count == 0 && cells.Contains('1');
         }
@@ -265,6 +267,22 @@ public partial class MainWindow
         shapeRow.Children.Add(finish);
         shapeRow.Children.Add(new TextBlock { Text = EditorLocalization.Get("BrushWidth"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
         shapeRow.Children.Add(brush);
+        var operations = new ContextMenu();
+        foreach (var operation in Enum.GetValues<MaskOperation>())
+        {
+            var item = new MenuItem { Header = EditorLocalization.Get(operation.ToString()) };
+            item.Click += (_, _) =>
+            {
+                var next = MaskOperations.Apply(cells, operation);
+                if (next.SequenceEqual(cells)) return;
+                SaveStroke();
+                cells = next;
+                Refresh();
+            };
+            operations.Items.Add(item);
+        }
+        process.Click += (_, _) => operations.Open(process);
+        shapeRow.Children.Add(process);
         panel.Children.Add(shapeRow);
         panel.Children.Add(board);
         var footer = new WrapPanel();
