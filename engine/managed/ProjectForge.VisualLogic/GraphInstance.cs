@@ -1,10 +1,10 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene }
 
 /// <summary>Typed command produced by a successful graph event, not an arbitrary engine procedure.</summary>
-public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0);
+public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null);
 
 /// <summary>Bounded dispatch result for the HUD, validated gameplay actions and a future debugger.</summary>
 public sealed record GraphDispatchResult(string? Message, Guid[] Trace)
@@ -24,6 +24,9 @@ public sealed class GraphInstance
     private readonly CompiledGraph _graph;
     private readonly int _maxSteps;
     private int[] _values;
+    private readonly int[] _timerRemaining;
+    private readonly HashSet<Guid> _dueTimers = new();
+    public bool HasTimers => _graph.HasTimers;
     private bool _started;
 
     internal GraphInstance(CompiledGraph graph, int maxSteps)
@@ -32,6 +35,7 @@ public sealed class GraphInstance
         _graph = graph;
         _maxSteps = maxSteps;
         _values = (int[])graph.InitialValues.Clone();
+        _timerRemaining = graph.Timers.Select(timer => timer.IntervalTicks).ToArray();
     }
 
     /// <summary>Dispatches the world start event at most once.</summary>
@@ -57,6 +61,32 @@ public sealed class GraphInstance
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.TriggerExits.TryGetValue(triggerId, out int index)
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps)) : new(null, []);
+    }
+
+    /// <summary>Advances exactly one executed simulation tick. Returns newly due timer entries in authored event order.</summary>
+    public Guid[] AdvanceTimerTick()
+    {
+        _dueTimers.Clear();
+        if (!_started || !_graph.HasTimers) return [];
+        List<Guid>? due = null;
+        for (int i = 0; i < _timerRemaining.Length; i++)
+        {
+            if (_timerRemaining[i] == 0 || --_timerRemaining[i] != 0) continue;
+            var timer = _graph.Timers[i];
+            if (timer.Repeat) _timerRemaining[i] = timer.IntervalTicks;
+            _dueTimers.Add(timer.Node);
+            (due ??= new()).Add(timer.Node);
+        }
+        return due?.ToArray() ?? [];
+    }
+
+    /// <summary>Runs a due timer at most once in its current tick, using the same execution budget as other events.</summary>
+    public GraphDispatchResult FireTimer(Guid timerNode, int remainingBudget)
+    {
+        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (!_dueTimers.Remove(timerNode)) return new(null, []);
+        var timer = _graph.Timers.First(item => item.Node == timerNode);
+        return Dispatch(timer.Instruction, Math.Min(_maxSteps, remainingBudget));
     }
 
     /// <summary>Gets a graph-local Int32 value for inspection, not mutation.</summary>
@@ -93,6 +123,7 @@ public sealed class GraphInstance
                     case Op.ChangeHealth: commands.Add(new(GraphGameCommandKind.ChangeHealth, instruction.Value)); break;
                     case Op.Win: commands.Add(new(GraphGameCommandKind.Win)); break;
                     case Op.Lose: commands.Add(new(GraphGameCommandKind.Lose)); break;
+                    case Op.ChangeScene: commands.Add(new(GraphGameCommandKind.ChangeScene, SceneId: instruction.Target)); break;
                     case Op.SetInt: values[instruction.Slot] = instruction.Value; break;
                     case Op.AddInt: values[instruction.Slot] = checked(values[instruction.Slot] + instruction.Value); break;
                     case Op.BranchGe:

@@ -55,6 +55,22 @@ internal sealed partial class EngineRuntimeService
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
     }
 
+    /// <summary>Advances graph timers by actual fixed ticks, not wall time. All events consume the shared update budget.</summary>
+    private void AdvanceLogicTimers(uint steps)
+    {
+        if (_logic is not { HasTimers: true } graph || GameEnded || PendingScene is not null) return;
+        try
+        {
+            for (uint tick = 0; tick < steps && !GameEnded && PendingScene is null; tick++)
+                foreach (var timer in graph.AdvanceTimerTick())
+                {
+                    if (GameEnded || PendingScene is not null) break;
+                    ApplyLogicResult(graph.FireTimer(timer, _logicBudget), "GraphTimer", null);
+                }
+        }
+        catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
+    }
+
     /// <summary>Commits the graph presentation result only after the compiler runtime accepts the whole event.</summary>
     private void ApplyLogicResult(GraphDispatchResult result, string eventType, Guid? entity)
     {
@@ -79,6 +95,7 @@ internal sealed partial class EngineRuntimeService
                     break;
                 case GraphGameCommandKind.Win: GameWon = true; _lockedFinish = false; break;
                 case GraphGameCommandKind.Lose: PlayerHealth = 0; GameLost = true; break;
+                case GraphGameCommandKind.ChangeScene: PendingScene = command.SceneId; break;
             }
         }
     }

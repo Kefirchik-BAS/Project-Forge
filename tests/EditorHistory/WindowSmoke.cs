@@ -773,11 +773,22 @@ public partial class MainWindow
                 new SceneBox2D(12, 30, IsTrigger: true, TriggerAction: 7, TargetScene: target));
         var firstActor = Actor("First");
         var secondActor = Actor("Second");
-        main = new ScenePlayer(firstActor.Id, 600).Write(main with { Entities = [firstActor, Portal(other.SceneId, 50)] });
+        // The outward transition is graph-controlled, with a plain trigger and no portal preset.
+        var plainTrigger = Portal(other.SceneId, 50);
+        plainTrigger = SceneBox2D.Write(plainTrigger, SceneBox2D.Read(plainTrigger)!.Value with { TriggerAction = 0, TargetScene = null });
+        main = new ScenePlayer(firstActor.Id, 600).Write(main with { Entities = [firstActor, plainTrigger] });
         other = new ScenePlayer(secondActor.Id, 600).Write(other with { Entities = [secondActor, Portal(main.SceneId, 0)] });
         await service.SaveMainSceneAsync(multi, main);
         await service.SaveSceneAsync(multi, other);
-        var firstGraph = await ProjectService.SaveSceneGraphAsync(multi, main, MessageGraph("Граф первого уровня", main.Entities[1].Id), null);
+        var travelDraft = new SceneGraphDraft(MessageGraph("Граф первого уровня", main.Entities[1].Id),
+            ProjectService.GraphTriggers(main), [other.SceneId]);
+        var travel = travelDraft.AddNode(GraphNodeTypes.ChangeScene, 280, 220);
+        travelDraft.SetProperties(travel, "", other.SceneId, 0);
+        var travelEntry = travelDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.TriggerEnter).Id;
+        var travelMessage = travelDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        travelDraft.Connect(travelEntry, "out", travel);
+        travelDraft.Connect(travel, "out", travelMessage);
+        var firstGraph = await ProjectService.SaveSceneGraphAsync(multi, main, travelDraft.Document, null);
         var secondGraph = await ProjectService.SaveSceneGraphAsync(multi, other, MessageGraph("Граф второго уровня"), null);
         try
         {
@@ -791,6 +802,20 @@ public partial class MainWindow
             throw new Exception("Missing graph trigger accepted");
         }
         catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
+        foreach (var invalidTarget in new[] { main.SceneId, Guid.NewGuid() })
+        {
+            var invalidGraph = firstGraph.Document with
+            {
+                Nodes = firstGraph.Document.Nodes.Select(n => n.Id == travel
+                    ? n with { Properties = new() { ["scene_id"] = JsonSerializer.SerializeToElement(invalidTarget) } } : n).ToArray()
+            };
+            try
+            {
+                _ = await ProjectService.SaveSceneGraphAsync(multi, main, invalidGraph, firstGraph.Digest);
+                throw new Exception("Invalid graph scene target accepted");
+            }
+            catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
+        }
         var portalExe = await ProjectService.ExportGameAsync(root, root, multi, main);
         var graphExport = Path.Combine(Path.GetDirectoryName(portalExe)!, "Data");
         if (!File.ReadAllBytes(Path.Combine(graphExport, ProjectService.SceneGraphRelative(main.SceneId))).SequenceEqual(firstGraph.Bytes) ||
@@ -831,6 +856,7 @@ public partial class MainWindow
         var graphCopy = await ProjectService.LoadSceneGraphAsync(multi, graphCopyScene);
         if (graphCopy is null || graphCopy.Document.GraphId == firstGraph.Document.GraphId ||
             graphCopy.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.TriggerEnter).Properties["entity_id"].GetGuid() != graphCopyScene.Entities[1].Id ||
+            graphCopy.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.ChangeScene).Properties["scene_id"].GetGuid() != other.SceneId ||
             !File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(multi.ProjectFilePath)!, ProjectService.SceneGraphRelative(main.SceneId))).SequenceEqual(firstGraph.Bytes))
             throw new Exception("Duplicate graph scene remapping");
         // A copied level keeps the scene settings and portal target, with newly mapped identities.
@@ -1049,6 +1075,45 @@ public partial class MainWindow
         if (draft.Document.Events.Any(e => e.EntryNodeId == eventNode) ||
             draft.Document.Connections.Any(e => e.FromNodeId == eventNode)) throw new Exception("Graph event deletion");
         draft.Compile();
+        // F6 advances timer state by exactly one fixed tick. Running updates count actual native steps.
+        var timeDraft = SceneGraphDraft.Create("Timer test", []);
+        var count = timeDraft.AddVariable("TimerTicks", 0);
+        var once = timeDraft.AddNode(GraphNodeTypes.Timer, 0, 200);
+        timeDraft.SetProperties(once, "", null, 2, repeat: false);
+        var repeating = timeDraft.AddNode(GraphNodeTypes.Timer, 0, 400);
+        timeDraft.SetProperties(repeating, "", null, 3, repeat: true);
+        var onceAdd = timeDraft.AddNode(GraphNodeTypes.AddInt, 200, 200);
+        timeDraft.SetProperties(onceAdd, "", count, 10);
+        var repeatAdd = timeDraft.AddNode(GraphNodeTypes.AddInt, 200, 400);
+        timeDraft.SetProperties(repeatAdd, "", count, 1);
+        var timeEnd = timeDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        timeDraft.Connect(once, "out", onceAdd); timeDraft.Connect(onceAdd, "out", timeEnd);
+        timeDraft.Connect(repeating, "out", repeatAdd); timeDraft.Connect(repeatAdd, "out", timeEnd);
+        var compiledClock = timeDraft.Compile();
+        using (var timeWorld = EngineRuntimeService.StartScene(Path.GetDirectoryName(sceneProject.ProjectFilePath)!,
+            scene.Entities, null, 1, SceneMovementKeys.Default, graph: compiledClock))
+        {
+            int Count() => timeWorld.InspectLogic()!.Variables.Single(v => v.Id == count).Value;
+            timeWorld.SetPaused(true);
+            if (Count() != 0) throw new Exception("Timer graph started prematurely");
+            timeWorld.Step();
+            if (Count() != 0) throw new Exception("Timer first tick");
+            timeWorld.Step();
+            if (Count() != 10) throw new Exception("One-shot timer");
+            timeWorld.Step();
+            if (Count() != 11) throw new Exception("Repeating timer");
+            for (int tick = 0; tick < 3; tick++) timeWorld.Step();
+            if (Count() != 12 || timeWorld.InspectLogic()?.EventType != "GraphTimer") throw new Exception("F6 timer state");
+            timeWorld.SetPaused(false);
+            var result = timeWorld.Update(0.1);
+            if (result.StepsExecuted == 0 || Count() != 12 + (int)(result.StepsExecuted / 3))
+                throw new Exception("Running timer fixed ticks");
+        }
+        using (var resetClock = EngineRuntimeService.StartScene(Path.GetDirectoryName(sceneProject.ProjectFilePath)!,
+            scene.Entities, null, 1, SceneMovementKeys.Default, graph: compiledClock))
+            if (resetClock.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 0)
+                throw new Exception("Timer world reset");
+
         var dialog = new GraphEditorWindow(sceneProject, scene, null);
         var opened = dialog.ShowDialog<bool>(this);
         try

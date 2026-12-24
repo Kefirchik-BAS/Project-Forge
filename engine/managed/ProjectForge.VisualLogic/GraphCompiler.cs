@@ -17,6 +17,7 @@ public static class GraphNodeTypes
     public const string Start = "forge.event.start";
     public const string TriggerEnter = "forge.event.trigger_enter";
     public const string TriggerExit = "forge.event.trigger_exit";
+    public const string Timer = "forge.event.timer";
     public const string Message = "forge.flow.message";
     public const string SetInt = "forge.variable.set_int";
     public const string AddInt = "forge.variable.add_int";
@@ -25,6 +26,7 @@ public static class GraphNodeTypes
     public const string ChangeHealth = "forge.game.change_health";
     public const string Win = "forge.game.win";
     public const string Lose = "forge.game.lose";
+    public const string ChangeScene = "forge.game.change_scene";
 
     /// <summary>Returns the fixed flow ports for a supported node. There are no arbitrary executable node payloads.</summary>
     public static GraphPort[] Ports(string type)
@@ -33,8 +35,8 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit => [Output("out")],
-            Message or SetInt or AddInt or ChangeHealth or Win or Lose => [Input(), Output("out")],
+            Start or TriggerEnter or TriggerExit or Timer => [Output("out")],
+            Message or SetInt or AddInt or ChangeHealth or Win or Lose or ChangeScene => [Input(), Output("out")],
             BranchIntGe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -42,8 +44,9 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message);
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene }
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default);
+internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
 /// <summary>Immutable compiled IR owned by the compiler; each world creates its own mutable instance.</summary>
 public sealed class CompiledGraph
@@ -51,6 +54,7 @@ public sealed class CompiledGraph
     public const int IrVersion = 1;
     public Guid GraphId { get; }
     public bool HasHealthCommands => Instructions.Any(i => i.Code == Op.ChangeHealth);
+    public bool HasTimers => Timers.Length != 0;
     internal Instruction[] Instructions { get; }
     internal Dictionary<Guid, int> VariableSlots { get; }
     internal Dictionary<Guid, string> VariableNames { get; }
@@ -59,14 +63,15 @@ public sealed class CompiledGraph
     internal int Start { get; }
     internal Dictionary<Guid, int> TriggerEntries { get; }
     internal Dictionary<Guid, int> TriggerExits { get; }
+    internal TimerEntry[] Timers { get; }
 
     internal CompiledGraph(Guid graphId, Instruction[] instructions, Dictionary<Guid, int> slots, int[] values,
         int start, Dictionary<Guid, int> triggers, Dictionary<Guid, int> exits,
-        Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes)
+        Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
-        VariableNames = variableNames; NodeTypes = nodeTypes;
+        VariableNames = variableNames; NodeTypes = nodeTypes; Timers = timers;
     }
 
     /// <summary>Creates isolated graph state with a bounded dispatch budget, never sharing world variables.</summary>
@@ -77,11 +82,12 @@ public sealed class CompiledGraph
 public static class GraphCompiler
 {
     public const int MaxNodes = 256;
+    public const int MaxTimerTicks = 36000;
     private const int MaxVariables = 32;
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -170,7 +176,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.Timer => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.SetInt => Op.SetInt,
                 GraphNodeTypes.AddInt => Op.AddInt,
@@ -179,18 +185,27 @@ public static class GraphCompiler
                 GraphNodeTypes.ChangeHealth => Op.ChangeHealth,
                 GraphNodeTypes.Win => Op.Win,
                 GraphNodeTypes.Lose => Op.Lose,
+                GraphNodeTypes.ChangeScene => Op.ChangeScene,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
             int next = op == Op.End ? -1 : Next(node, op == Op.BranchGe ? "true" : "out");
             int other = op == Op.BranchGe ? Next(node, "false") : -1;
             int slot = -1, value = 0;
             string? message = null;
+            Guid targetScene = Guid.Empty;
             if (op is Op.SetInt or Op.AddInt or Op.BranchGe)
             {
                 Exact(node, "variable_id", "value");
                 if (!slots.TryGetValue(Identity(node, "variable_id"), out slot))
                     throw Error("GRAPH_REFERENCE", node.Id, "Variable does not exist.");
                 value = IntValue(node, "value");
+            }
+            else if (op == Op.ChangeScene)
+            {
+                Exact(node, "scene_id");
+                targetScene = Identity(node, "scene_id");
+                if (sceneTargets is not null && !sceneTargets.Contains(targetScene))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Target scene is not another scene in this project.");
             }
             else if (op == Op.ChangeHealth)
             {
@@ -207,6 +222,14 @@ public static class GraphCompiler
                     throw Error("GRAPH_TYPE", node.Id, "Message must be a nonempty string of up to 300 characters.");
                 message = content;
             }
+            else if (node.NodeTypeId == GraphNodeTypes.Timer)
+            {
+                Exact(node, "interval_ticks", "repeat");
+                value = IntValue(node, "interval_ticks");
+                if (value is < 1 or > MaxTimerTicks ||
+                    node.Properties["repeat"].ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw Error("GRAPH_TYPE", node.Id, "Timer interval must be 1–36000 ticks and repeat must be Boolean.");
+            }
             else if (node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit)
             {
                 Exact(node, "entity_id");
@@ -215,12 +238,13 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, targetScene);
         }
 
         int start = -1;
         var triggers = new Dictionary<Guid, int>();
         var exits = new Dictionary<Guid, int>();
+        var timers = new List<TimerEntry>();
         var entries = new HashSet<int>();
         foreach (var entry in graph.Events)
         {
@@ -233,6 +257,9 @@ public static class GraphCompiler
                 triggers.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.TriggerExit &&
                 exits.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
+            else if (entry.EventTypeId == GraphNodeTypes.Timer)
+                timers.Add(new(graph.Nodes[index].Id, index, instructions[index].Value,
+                    graph.Nodes[index].Properties["repeat"].GetBoolean()));
             else throw Error("GRAPH_EVENT", entry.EntryNodeId, "Unsupported or duplicate event type/target.");
         }
         // Tri-colour DFS rejects every cycle and any unreachable source node. The fixed node cap bounds recursion.
@@ -250,6 +277,6 @@ public static class GraphCompiler
         for (int i = 0; i < colour.Length; i++)
             if (colour[i] == 0) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event.");
         return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits,
-            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId));
+            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray());
     }
 }
