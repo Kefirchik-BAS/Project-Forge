@@ -135,6 +135,8 @@ BodyId World::create(const BodyDescription& description) {
     definition.linearDamping = description.linear_damping;
     definition.angularDamping = description.angular_damping;
     definition.motionLocks.angularZ = description.fixed_rotation;
+    // A cached contact would skip pre-solve when a resting rider requests a drop.
+    if (description.boxes.front().one_way) definition.enableContactRecycling = false;
     const auto body = b2CreateBody(impl_->world, &definition);
     if (!b2Body_IsValid(body)) return 0;
     try {
@@ -216,6 +218,7 @@ bool World::drop_through(BodyId id) {
     std::lock_guard lock(backend_mutex);
     const auto it = impl_->bodies.find(id);
     if (it == impl_->bodies.end() || b2Body_GetType(it->second) != b2_dynamicBody) return false;
+    b2Body_SetAwake(it->second, true);
     impl_->contacts.at(id).bypass = 8;
     const auto velocity_now = b2Body_GetLinearVelocity(it->second);
     b2Body_SetLinearVelocity(it->second, {velocity_now.x, 2.0f});

@@ -26,6 +26,9 @@ internal sealed partial class RuntimePreviewWindow : Window
         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(10, 4),
         TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, FontSize = 13
     };
+    private readonly TextBlock _gameStatus = new() { Margin = new Thickness(10, 4), FontSize = 16, Foreground = Brushes.Gold, IsVisible = false };
+    private readonly Button _retry = new() { IsVisible = false };
+    internal event EventHandler<RoutedEventArgs>? RetryRequested;
     private readonly Button _pause = new();
     private readonly Button _step = new();
     private readonly Button _stop = new();
@@ -131,18 +134,20 @@ internal sealed partial class RuntimePreviewWindow : Window
         layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         var controls = new WrapPanel { Margin = new Thickness(10, 4) };
         _physicsButton.Click += (_, _) => TogglePhysics();
+        _retry.Click += (_, args) => RetryRequested?.Invoke(this, args);
         _pause.Click += (_, args) => PauseRequested?.Invoke(this, args);
         _step.Click += (_, args) => StepRequested?.Invoke(this, args);
         _stop.Click += (_, _) => Close();
         _followCameraButton.Click += (_, _) => ToggleFollowCamera();
         _followCameraButton.IsEnabled = camera.Target.HasValue;
-        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton, _physicsButton })
+        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _retry })
         {
             button.Margin = new Thickness(3);
             button.Padding = new Thickness(10, 5);
             controls.Children.Add(button);
         }
         var footer = new StackPanel();
+        footer.Children.Add(_gameStatus);
         footer.Children.Add(controls);
         footer.Children.Add(_movementHint);
         footer.Children.Add(_physicsStats);
@@ -230,6 +235,10 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
     {
+        _gameStatus.Text = _runtimeService.GameStatus();
+        _gameStatus.IsVisible = !string.IsNullOrEmpty(_gameStatus.Text);
+        _retry.IsVisible = _runtimeService.GameEnded;
+        _retry.Content = EditorLocalization.Get("GameRetry");
         _lastSnapshot = entities.ToArray();
         UpdateFollowCamera();
         if (IsNativeRendererVisible)

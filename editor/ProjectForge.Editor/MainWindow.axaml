@@ -326,6 +326,12 @@
                 <TextBox x:Name="ColliderOffsetX" Text="0"/>
                 <TextBox x:Name="ColliderOffsetY" Text="0" Grid.Column="1"/>
               </Grid>
+              <ComboBox x:Name="TriggerActionChoice" SelectedIndex="0" HorizontalAlignment="Stretch" IsVisible="{Binding IsChecked, ElementName=ColliderTrigger}">
+                <ComboBoxItem Content="{DynamicResource ZoneLog}"/>
+                <ComboBoxItem Content="{DynamicResource ZonePickup}"/>
+                <ComboBoxItem Content="{DynamicResource ZoneDanger}"/>
+                <ComboBoxItem Content="{DynamicResource ZoneFinish}"/>
+              </ComboBox>
               <CheckBox x:Name="OneWayInput" Content="{DynamicResource OneWayLabel}" ToolTip.Tip="{DynamicResource OneWayHelp}"/>
               <CheckBox x:Name="MovingPlatform" Content="{DynamicResource MovingLabel}"/>
               <StackPanel Spacing="4" IsVisible="{Binding IsChecked, ElementName=MovingPlatform}">

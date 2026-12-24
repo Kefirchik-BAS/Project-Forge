@@ -50,6 +50,7 @@ public partial class MainWindow
         BodyFrictionInput.Text = (shape?.Friction ?? 0.4).ToString("G", CultureInfo.CurrentCulture);
         BodyBounceInput.Text = (shape?.Bounce ?? 0).ToString("G", CultureInfo.CurrentCulture);
         BodyGravityInput.Text = (shape?.Gravity ?? 1).ToString("G", CultureInfo.CurrentCulture);
+        TriggerActionChoice.SelectedIndex = shape?.TriggerAction ?? 0;
         OneWayInput.IsChecked = shape?.OneWay ?? false;
         MovingPlatform.IsChecked = shape?.Moving ?? false;
         TravelXInput.Text = (shape is { Moving: true } route ? route.TravelX : 100).ToString("G", CultureInfo.CurrentCulture);
@@ -166,7 +167,7 @@ public partial class MainWindow
             }
             if (sender == ColliderRect) mask = null;
             next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true,
-                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay);
+                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, trigger ? Math.Max(0, TriggerActionChoice.SelectedIndex) : 0);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();

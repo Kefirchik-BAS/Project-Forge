@@ -11,23 +11,57 @@ internal sealed partial class EngineRuntimeService
     private readonly HashSet<Guid> _insideTriggers = new();
     private readonly Queue<PreviewTriggerEvent> _triggerEvents = new();
     private int _discardedTriggerEvents;
+    private readonly HashSet<Guid> _collected = new();
+    private int _goalCount;
+    private bool _lockedFinish;
+    internal bool GameWon { get; private set; }
+    internal bool GameLost { get; private set; }
+    internal bool GameEnded => GameWon || GameLost;
+
+    /// <summary>Show progress only for scenes with gameplay actions.</summary>
+    internal string GameStatus()
+    {
+        if (GameLost) return EditorLocalization.Get("GameLost");
+        if (GameWon) return EditorLocalization.Get("GameWon");
+        string count = _goalCount == 0 ? "" : EditorLocalization.Format("GameCount", _collected.Count, _goalCount);
+        return _lockedFinish ? count + " · " + EditorLocalization.Get("GameLocked") : count;
+    }
 
     /// <summary>Builds static trigger indexes once for only reciprocally allowed collider pairs.</summary>
     private void ConfigureTriggers(Guid player, SceneBox2D shape)
     {
         _insideTriggers.Clear();
+        _collected.Clear();
+        GameWon = GameLost = _lockedFinish = false;
         _triggerEvents.Clear();
         _discardedTriggerEvents = 0;
         _triggerZones = _movingBox.Length == 0 ? [] : _boxes
             .Where(pair => pair.Key != player && (shape.IsTrigger || pair.Value.Shape.IsTrigger) &&
                 shape.CanCollide(pair.Value.Shape))
-            .OrderBy(pair => pair.Key)
+            .OrderBy(pair => pair.Value.Shape.TriggerAction).ThenBy(pair => pair.Key)
             .Select(pair => (pair.Key, new CollisionIndex(pair.Value.Parts))).ToArray();
+        _goalCount = _triggerZones.Count(zone => _boxes[zone.Id].Shape.TriggerAction == 1);
     }
 
     /// <summary>Keeps the latest 256 transitions per drain, without unbounded event allocation.</summary>
     private void QueueTrigger(Guid other, bool entered)
     {
+        // Apply actions before log truncation. A collected item disappears only in this session.
+        if (entered && !GameEnded)
+        {
+            switch (_boxes[other].Shape.TriggerAction)
+            {
+                case 1:
+                    _collected.Add(other);
+                    if (_collected.Count == _goalCount) _lockedFinish = false;
+                    break;
+                case 2: GameLost = true; break;
+                case 3:
+                    GameWon = _collected.Count == _goalCount;
+                    _lockedFinish = !GameWon;
+                    break;
+            }
+        }
         if (_triggerEvents.Count == 256)
         {
             _triggerEvents.Dequeue();
@@ -57,6 +91,7 @@ internal sealed partial class EngineRuntimeService
     {
         foreach (var zone in _triggerZones)
         {
+            if (_collected.Contains(zone.Id)) continue;
             bool before = _insideTriggers.Contains(zone.Id);
             bool after = _movingBox.Any(piece => zone.Index.HasOverlap(piece, to));
             if (after)
