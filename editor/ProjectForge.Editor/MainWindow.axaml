@@ -327,6 +327,24 @@
                 <TextBox x:Name="ColliderOffsetY" Text="0" Grid.Column="1"/>
               </Grid>
               <CheckBox x:Name="ColliderDynamic" Content="{DynamicResource DynamicBody}" ToolTip.Tip="{DynamicResource DynamicHint}"/>
+              <StackPanel Spacing="4" IsVisible="{Binding IsChecked, ElementName=ColliderDynamic}">
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource BodyDensity}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyDensityInput" Text="1" ToolTip.Tip="0.01 … 1000"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource BodyFriction}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyFrictionInput" Text="0.4" ToolTip.Tip="0 … 10"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource BodyBounce}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyBounceInput" Text="0" ToolTip.Tip="0 … 1"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource BodyGravity}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyGravityInput" Text="1" ToolTip.Tip="-100 … 100"/>
+                </Grid>
+              </StackPanel>
               <CheckBox x:Name="ColliderTrigger" Content="{DynamicResource TriggerMode}" IsChecked="False"/>
               <TextBlock Text="{DynamicResource ColliderLayer}" FontSize="11"/>
               <ComboBox x:Name="ColliderLayerChoice" SelectedIndex="0" HorizontalAlignment="Stretch">

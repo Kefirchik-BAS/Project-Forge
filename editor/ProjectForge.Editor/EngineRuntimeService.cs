@@ -150,6 +150,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
         };
         FlushMovementKeys();
+        DriveBody();
         ThrowIfFailed(
             ForgeNative.UpdateWorld(_engine, _world, frameDeltaSeconds, ref result),
             "Forge_UpdateWorld");
@@ -395,6 +396,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     {
         ThrowIfDisposed();
         FlushMovementKeys();
+        DriveBody();
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world), "Forge_StepWorld");
         var moving = MovePreviewObject(1);
         AdvanceSpriteAnimations(1, moving);

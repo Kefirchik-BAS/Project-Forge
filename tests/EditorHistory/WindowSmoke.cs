@@ -167,8 +167,15 @@ public partial class MainWindow
         if (!ReferenceEquals(baseline, _currentScene) || ColliderTrigger.IsChecked == true)
             throw new Exception("Trigger undo");
         ColliderDynamic.IsChecked = true;
+        BodyDensityInput.Text = "2,5";
+        BodyGravityInput.Text = "-1";
+        BodyFrictionInput.Text = "0,25";
+        BodyBounceInput.Text = "1.1";
         OnColliderClick(ColliderApply, new RoutedEventArgs());
-        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { Dynamic: true })
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Invalid restitution accepted");
+        BodyBounceInput.Text = "0.75";
+        OnColliderClick(ColliderApply, new RoutedEventArgs());
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { Dynamic: true, Density: 2.5, Friction: 0.25, Gravity: -1, Bounce: 0.75 })
             throw new Exception("Dynamic inspector");
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene) || ColliderDynamic.IsChecked == true)
@@ -240,10 +247,13 @@ public partial class MainWindow
         VerifyTriggerPreview(directory, player, obstacle);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
-            var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true));
+            var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true, Density: 2.5));
             var floor = SceneBox2D.Write(ForgeSceneTransform2D.Write(obstacle, origin with { PositionY = 100 }),
                 new SceneBox2D(300, 20));
-            using var physics = new EngineRuntimeService(directory, [falling, floor]);
+            var sensor = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                { Id = Guid.NewGuid(), Name = "Sensor", Enabled = true }, origin with { PositionY = 40 }),
+                new SceneBox2D(100, 4, IsTrigger: true));
+            using var physics = new EngineRuntimeService(directory, [falling, floor, sensor]);
             physics.ConfigureMovement(falling, 100, "WASD");
             physics.SetPaused(true);
             physics.Step();
@@ -255,6 +265,16 @@ public partial class MainWindow
             for (int tick = 0; tick < 180; tick++) physics.Step();
             if (Math.Abs(physics.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionY - 80) > 2)
                 throw new Exception("Box2D floor");
+            if (Math.Abs(physics.PlayerBodyState().Mass - 0.4) > 0.001) throw new Exception("Box2D density");
+            if (!physics.DrainTriggerEvents().Events.SequenceEqual(new PreviewTriggerEvent[] { new(sensor.Id, true), new(sensor.Id, false) }))
+                throw new Exception("Dynamic trigger pass");
+            physics.SetPreviewFocus(true);
+            physics.SetMovementKey(3, true);
+            physics.Step();
+            if (physics.PlayerBodyState().X < 1) throw new Exception("Dynamic key");
+            physics.SetPreviewFocus(false);
+            physics.Step();
+            if (Math.Abs(physics.PlayerBodyState().X) > 0.2) throw new Exception("Dynamic focus release");
             if (ForgeSceneTransform2D.Read(falling).PositionY != 0) throw new Exception("Preview mutated scene");
         }
         RefreshHierarchy();
