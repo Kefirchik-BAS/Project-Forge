@@ -41,7 +41,8 @@ internal sealed class GraphEditorWindow : Window
         var triggers = ProjectService.GraphTriggers(scene);
         _targets = (catalog ?? []).Where(level => level.SceneId != scene.SceneId).ToArray();
         var targetIds = ProjectService.GraphSceneTargets(scene, _targets);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds) : new(source.Document, triggers, targetIds);
+        var entities = ProjectService.GraphEntities(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities) : new(source.Document, triggers, targetIds, entities);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -158,14 +159,16 @@ internal sealed class GraphEditorWindow : Window
     internal static string NodeLabel(string type) => T(type switch
     {
         GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp",
-        GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.SetInt => "GraphSet",
+        GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
+        GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
         GraphNodeTypes.MultiplyInt => "GraphMultiply", GraphNodeTypes.DivideInt => "GraphDivide", GraphNodeTypes.ModuloInt => "GraphModulo",
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
         GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
-        GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene", _ => type
+        GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
+        GraphNodeTypes.SetVisible => "GraphSetVisible", _ => type
     });
     /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
     internal static string KeyLabel(string key) => key switch
@@ -279,9 +282,16 @@ internal sealed class GraphEditorWindow : Window
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
+        if (node.NodeTypeId == GraphNodeTypes.MessageInt)
+            return SceneGraphDraft.ReadValue(node, "text") + "[" +
+                (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
         if (SceneGraphDraft.IsTrigger(node.NodeTypeId))
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
         if (SceneGraphDraft.IsKeyEvent(node.NodeTypeId)) return KeyLabel(SceneGraphDraft.ReadValue(node, "key"));
+        if (node.NodeTypeId == GraphNodeTypes.SetVisible)
+            return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
+                + " · " + T(node.Properties.TryGetValue("visible", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True
+                    ? "GraphVisible" : "GraphInvisible");
         if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
             return _targets.FirstOrDefault(level => level.SceneId == SceneGraphDraft.ReadId(node, "scene_id"))?.Name ?? T("GraphMissing");
         if (node.NodeTypeId == GraphNodeTypes.Timer)
@@ -332,11 +342,24 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null, operandChoice = null; CheckBox? repeatTimer = null;
+        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null, operandChoice = null; CheckBox? repeatTimer = null, visualFlag = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
             text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 300,
+                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
+            _inspector.Children.Add(text);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.MessageInt)
+        {
+            var choices = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name)).ToArray();
+            var active = SceneGraphDraft.ReadId(node, "variable_id");
+            reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphVariableName")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphMessagePrefix")));
+            text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 280,
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
         }
@@ -378,6 +401,19 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphKeyPhysical")));
             _inspector.Children.Add(keyChoice);
         }
+        else if (node.NodeTypeId == GraphNodeTypes.SetVisible)
+        {
+            var choices = _scene.Entities.Where(e => e.Enabled).Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+            var active = SceneGraphDraft.ReadId(node, "entity_id");
+            reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphVisualTarget")));
+            _inspector.Children.Add(reference);
+            visualFlag = new CheckBox { Content = T("GraphVisible"),
+                IsChecked = node.Properties.TryGetValue("visible", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True };
+            _inspector.Children.Add(visualFlag);
+            _inspector.Children.Add(Label(T("GraphVisualOnly")));
+        }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
         {
             var choices = _targets.Select(level => new Choice(level.SceneId, level.Name + " (" + System.IO.Path.GetFileName(level.SceneFilePath) + ")")).ToArray();
@@ -412,7 +448,7 @@ internal sealed class GraphEditorWindow : Window
             operand = operand == Guid.Empty ? null : operand;
             if (number is not null && operand is null && !int.TryParse(number.Text, out value))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand);
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true);
             Refresh();
         })));
     }

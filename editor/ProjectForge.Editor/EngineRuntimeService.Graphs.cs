@@ -9,6 +9,7 @@ internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, Grap
 internal sealed partial class EngineRuntimeService
 {
     private GraphInstance? _logic;
+    private readonly HashSet<Guid> _hiddenVisuals = new();
     private int _logicBudget = GraphCompiler.MaxNodes;
     private string? _logicMessage, _logicFault;
     private bool _logicHasHealth;
@@ -98,6 +99,11 @@ internal sealed partial class EngineRuntimeService
                 case GraphGameCommandKind.Win: GameWon = true; _lockedFinish = false; break;
                 case GraphGameCommandKind.Lose: PlayerHealth = 0; GameLost = true; break;
                 case GraphGameCommandKind.ChangeScene: PendingScene = command.SceneId; break;
+                case GraphGameCommandKind.SetVisible when command.EntityId is Guid entityId:
+                    // Rendering only: ECS identity, camera target, physics and trigger state are unchanged.
+                    if (command.Visible) _hiddenVisuals.Remove(entityId);
+                    else _hiddenVisuals.Add(entityId);
+                    break;
             }
         }
     }

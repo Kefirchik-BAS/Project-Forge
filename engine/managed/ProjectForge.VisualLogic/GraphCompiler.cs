@@ -21,6 +21,8 @@ public static class GraphNodeTypes
     public const string KeyDown = "forge.event.key_down";
     public const string KeyUp = "forge.event.key_up";
     public const string Message = "forge.flow.message";
+    public const string MessageInt = "forge.flow.message_int";
+    public const string ClearMessage = "forge.flow.clear_message";
     public const string SetInt = "forge.variable.set_int";
     public const string AddInt = "forge.variable.add_int";
     public const string SubtractInt = "forge.variable.subtract_int";
@@ -38,6 +40,7 @@ public static class GraphNodeTypes
     public const string Win = "forge.game.win";
     public const string Lose = "forge.game.lose";
     public const string ChangeScene = "forge.game.change_scene";
+    public const string SetVisible = "forge.game.set_visible";
 
     /// <summary>Identifies comparisons whose two flow ports must both be wired.</summary>
     public static bool IsBranch(string type) => type is BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe;
@@ -56,7 +59,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp => [Output("out")],
-            Message or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -64,7 +67,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -112,7 +115,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -203,6 +206,8 @@ public static class GraphCompiler
             {
                 GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
+                GraphNodeTypes.MessageInt => Op.MessageInt,
+                GraphNodeTypes.ClearMessage => Op.ClearMessage,
                 GraphNodeTypes.SetInt => Op.SetInt,
                 GraphNodeTypes.AddInt => Op.AddInt,
                 GraphNodeTypes.SubtractInt => Op.SubtractInt,
@@ -220,6 +225,7 @@ public static class GraphCompiler
                 GraphNodeTypes.Win => Op.Win,
                 GraphNodeTypes.Lose => Op.Lose,
                 GraphNodeTypes.ChangeScene => Op.ChangeScene,
+                GraphNodeTypes.SetVisible => Op.SetVisible,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
             bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId);
@@ -227,7 +233,7 @@ public static class GraphCompiler
             int other = branch ? Next(node, "false") : -1;
             int slot = -1, value = 0, operandSlot = -1;
             string? message = null;
-            Guid targetScene = Guid.Empty;
+            Guid target = Guid.Empty;
             if (GraphNodeTypes.IsInteger(node.NodeTypeId))
             {
                 bool variableOperand = node.Properties.ContainsKey("operand_variable_id");
@@ -246,11 +252,22 @@ public static class GraphCompiler
                         throw Error("GRAPH_DIVIDE_ZERO", node.Id, "Divisor must not be zero.");
                 }
             }
+            else if (op == Op.SetVisible)
+            {
+                Exact(node, "entity_id", "visible");
+                target = Identity(node, "entity_id");
+                if (sceneEntities is not null && !sceneEntities.Contains(target))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Visual target is not an enabled scene entity.");
+                var flag = node.Properties["visible"];
+                if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw Error("GRAPH_TYPE", node.Id, "Visibility must be Boolean.");
+                value = flag.GetBoolean() ? 1 : 0;
+            }
             else if (op == Op.ChangeScene)
             {
                 Exact(node, "scene_id");
-                targetScene = Identity(node, "scene_id");
-                if (sceneTargets is not null && !sceneTargets.Contains(targetScene))
+                target = Identity(node, "scene_id");
+                if (sceneTargets is not null && !sceneTargets.Contains(target))
                     throw Error("GRAPH_REFERENCE", node.Id, "Target scene is not another scene in this project.");
             }
             else if (op == Op.ChangeHealth)
@@ -259,6 +276,16 @@ public static class GraphCompiler
                 value = IntValue(node, "value");
                 if (value is < -100 or > 100)
                     throw Error("GRAPH_TYPE", node.Id, "Health change must be between -100 and 100.");
+            }
+            else if (op == Op.MessageInt)
+            {
+                Exact(node, "text", "variable_id");
+                if (!slots.TryGetValue(Identity(node, "variable_id"), out slot))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Message variable does not exist.");
+                var text = node.Properties["text"];
+                if (text.ValueKind != JsonValueKind.String || text.GetString() is not { Length: <= 280 } prefix)
+                    throw Error("GRAPH_TYPE", node.Id, "Integer message prefix must be a string of up to 280 characters.");
+                message = prefix;
             }
             else if (op == Op.Message)
             {
@@ -287,12 +314,12 @@ public static class GraphCompiler
             else if (node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit)
             {
                 Exact(node, "entity_id");
-                var target = Identity(node, "entity_id");
-                if (sceneTriggers is not null && !sceneTriggers.Contains(target))
+                var triggerTarget = Identity(node, "entity_id");
+                if (sceneTriggers is not null && !sceneTriggers.Contains(triggerTarget))
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, targetScene, operandSlot);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot);
         }
 
         int start = -1;

@@ -1198,6 +1198,87 @@ public partial class MainWindow
                 throw new Exception("Graph input overflow not isolated");
         }
 
+        // Visibility graph commands change the actual view, not collider geometry or native identity.
+        var visualScene = await _projectService.CreateSceneAsync(sceneProject, "Visibility");
+        var visual = SceneBox2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Visible box" }, new SceneBox2D(32, 32));
+        visualScene = visualScene with { Entities = [visual] };
+        await _projectService.SaveSceneAsync(sceneProject, visualScene);
+        var visualDraft = SceneGraphDraft.Create("Visibility", [], sceneEntities: ProjectService.GraphEntities(visualScene));
+        var visualStart = visualDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var visualMessage = visualDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var visualEnd = visualDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var hide = visualDraft.AddNode(GraphNodeTypes.SetVisible, 150, 100);
+        visualDraft.SetProperties(hide, "", visual.Id, 0, visible: false);
+        var show = visualDraft.AddNode(GraphNodeTypes.SetVisible, 150, 200);
+        visualDraft.SetProperties(show, "", visual.Id, 0, visible: true);
+        var showKey = visualDraft.AddNode(GraphNodeTypes.KeyDown, 0, 200);
+        visualDraft.SetProperties(showKey, "V", null, 0);
+        visualDraft.Connect(visualStart, "out", hide);
+        visualDraft.Connect(hide, "out", visualMessage);
+        visualDraft.Connect(showKey, "out", show);
+        var displayValue = visualDraft.AddVariable("Score", 42);
+        var displayNode = visualDraft.AddNode(GraphNodeTypes.MessageInt, 400, 200);
+        visualDraft.SetProperties(displayNode, "Счёт: ", displayValue, 0);
+        visualDraft.Connect(show, "out", displayNode);
+        visualDraft.Connect(displayNode, "out", visualEnd);
+        var releaseVisual = visualDraft.AddNode(GraphNodeTypes.KeyUp, 0, 400);
+        visualDraft.SetProperties(releaseVisual, "V", null, 0);
+        var clearVisual = visualDraft.AddNode(GraphNodeTypes.ClearMessage, 150, 400);
+        visualDraft.Connect(releaseVisual, "out", clearVisual);
+        visualDraft.Connect(clearVisual, "out", visualEnd);
+        var visualAsset = await ProjectService.SaveSceneGraphAsync(sceneProject, visualScene, visualDraft.Document, null);
+        var visualPath = Path.GetDirectoryName(sceneProject.ProjectFilePath)!;
+        using (var visualWorld = EngineRuntimeService.StartScene(visualPath, visualScene.Entities,
+            null, 1, SceneMovementKeys.Default, graph: visualAsset.Compiled))
+        {
+            visualWorld.SetPaused(true);
+            var hidden = visualWorld.CaptureSnapshot().Single();
+            if (hidden.Id != visual.Id || hidden.Visible || visualWorld.PreviewGeometry(hidden) is not { })
+                throw new Exception("Visibility must preserve entity and collider");
+            var visualPreview = new RuntimePreviewWindow(visualPath, visualWorld, new SceneCamera(visual.Id, 1));
+            visualPreview.Show();
+            try
+            {
+                await Task.Delay(150);
+                visualPreview.Render(visualWorld.CaptureSnapshot());
+                if (visualPreview.GetVisualDescendants().OfType<Border>().Any(b => b.Tag is Guid tag && tag == visual.Id))
+                    throw new Exception("Hidden object drawn");
+                visualWorld.SetPreviewFocus(true);
+                visualWorld.SetGraphKey("V", true);
+                visualWorld.Step();
+                var visible = visualWorld.CaptureSnapshot().Single();
+                visualPreview.Render(visualWorld.CaptureSnapshot());
+                await Task.Delay(100);
+                if (!visible.Visible || visible.Id != hidden.Id || visualWorld.PreviewGeometry(visible) is not { } ||
+                    !visualPreview.GetVisualDescendants().OfType<Border>().Any(b => b.Tag is Guid tag && tag == visual.Id))
+                    throw new Exception("Visible object or collider incorrect");
+                if (visualWorld.LogicStatus != "Счёт: 42" ||
+                    !visualPreview.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsVisible && label.Text == "Счёт: 42"))
+                    throw new Exception("Graph variable HUD not rendered");
+                visualWorld.SetGraphKey("V", false);
+                visualWorld.Step();
+                visualPreview.Render(visualWorld.CaptureSnapshot());
+                await Task.Delay(100);
+                if (visualWorld.LogicStatus != "" ||
+                    visualPreview.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsVisible && label.Text == "Счёт: 42"))
+                    throw new Exception("Graph clear message");
+            }
+            finally { visualPreview.Close(); }
+        }
+        var copyScene = await _projectService.DuplicateSceneAsync(sceneProject, Path.GetFileName(visualScene.SceneFilePath), "Visibility copy");
+        var copyAsset = await ProjectService.LoadSceneGraphAsync(sceneProject, copyScene);
+        if (copyAsset is null || copyScene.Entities.Single().Id == visual.Id ||
+            copyAsset.Document.Nodes.Where(n => n.NodeTypeId == GraphNodeTypes.SetVisible)
+                .Any(n => n.Properties["entity_id"].GetGuid() != copyScene.Entities.Single().Id))
+            throw new Exception("Visibility copy target remap");
+        try
+        {
+            _ = await ProjectService.LoadSceneGraphAsync(sceneProject, visualScene with
+            { Entities = [visual with { Enabled = false }] });
+            throw new Exception("Disabled visibility target accepted");
+        }
+        catch (GraphDiagnosticException err) when (err.Code == "GRAPH_REFERENCE") { }
+
         var dialog = new GraphEditorWindow(sceneProject, scene, null);
         var opened = dialog.ShowDialog<bool>(this);
         try
