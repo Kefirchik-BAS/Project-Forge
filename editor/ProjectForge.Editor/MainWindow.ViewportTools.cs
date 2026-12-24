@@ -94,16 +94,33 @@ public partial class MainWindow
     {
         if (_currentScene is null || _placementAsset is not null || _isPanning || _dragEntityId.HasValue ||
             key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return false;
+        var step = grid || _snapAlways ? _gridStep : 1;
+        return MoveSelectedBy(key == Key.Left ? -step : key == Key.Right ? step : 0,
+            key == Key.Up ? -step : key == Key.Down ? step : 0);
+    }
+
+    /// <summary>Snaps the first selected layer as an anchor without rounding individual offsets.</summary>
+    private void OnSnapGroup(object? sender, RoutedEventArgs args)
+    {
+        if (_currentScene is null || _dragEntityId.HasValue || _marquee is not null) return;
+        var ids = SelectedIds().ToHashSet();
+        var anchor = _currentScene.Entities.FirstOrDefault(e => ids.Contains(e.Id));
+        if (anchor is null) return;
+        var t = ForgeSceneTransform2D.Read(anchor);
+        MoveSelectedBy(SnapWorld(t.PositionX) - t.PositionX, SnapWorld(t.PositionY) - t.PositionY);
+    }
+
+    /// <summary>Applies a common bounded translation as a single undo step.</summary>
+    private bool MoveSelectedBy(double deltaX, double deltaY)
+    {
+        if (_currentScene is null) return false;
         var selection = SelectedIds();
         if (selection.Length == 0) return false;
         var ids = selection.ToHashSet();
         var positions = _currentScene.Entities.Where(e => ids.Contains(e.Id))
             .ToDictionary(e => e.Id, e => ForgeSceneTransform2D.Read(e));
         if (positions.Count == 0) return false;
-        var step = grid || _snapAlways ? _gridStep : 1;
-        var (dx, dy) = LimitGroupDelta(positions.Values.ToArray(),
-            key == Key.Left ? -step : key == Key.Right ? step : 0,
-            key == Key.Up ? -step : key == Key.Down ? step : 0);
+        var (dx, dy) = LimitGroupDelta(positions.Values.ToArray(), deltaX, deltaY);
         if (dx == 0 && dy == 0) return true;
         RememberScene();
         _currentScene = _currentScene with { Entities = _currentScene.Entities.Select(e =>

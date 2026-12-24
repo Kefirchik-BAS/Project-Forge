@@ -45,6 +45,7 @@
           <MenuItem Header="32 × 32" Tag="32" Click="OnGridOption"/>
           <MenuItem Header="64 × 64" Tag="64" Click="OnGridOption"/>
           <Separator/>
+          <MenuItem Header="{DynamicResource SnapGroup}" Click="OnSnapGroup"/>
           <MenuItem x:Name="GridLock" Click="OnGridOption"/>
           <MenuItem x:Name="GridVisibility" Click="OnGridOption"/>
         </MenuItem>

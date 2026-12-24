@@ -181,7 +181,7 @@ public partial class MainWindow
     }
 
     /// <summary>Checks box gestures, grid placement, group nudges and a clean undo baseline.</summary>
-    private void VerifyViewportTools(ForgeSceneEntity a, ForgeSceneEntity b, ForgeTransform2D ta, ForgeTransform2D tb)
+    private async Task VerifyViewportToolsAsync(ForgeSceneEntity a, ForgeSceneEntity b, ForgeTransform2D ta, ForgeTransform2D tb)
     {
         var before = _currentScene!;
         var pa = ScreenCenter(ta);
@@ -189,6 +189,9 @@ public partial class MainWindow
         var pad = new Vector(8, 8);
         StartBox(pb + pad, false);
         UpdateBox(pa - pad);
+        await Task.Delay(150);
+        if (_marquee is null || _marquee.Bounds.Width < 1 || _marquee.Bounds.Height < 1)
+            throw new Exception("Marquee has no visible bounds");
         CaptureEditorView("marquee");
         FinishBox(null);
         if (_selectedEntityId != b.Id || _marquee is not null) throw new Exception("Box cancel");
@@ -205,6 +208,14 @@ public partial class MainWindow
         OnGridOption(GridVisibility, new RoutedEventArgs());
         if (SceneGridCanvas.Children.Count != 0) throw new Exception("Grid visibility");
         OnGridOption(GridVisibility, new RoutedEventArgs());
+        OnSnapGroup(this, new RoutedEventArgs());
+        var snappedA = ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == a.Id));
+        var snappedB = ForgeSceneTransform2D.Read(_currentScene.Entities.Single(e => e.Id == b.Id));
+        if (snappedA.PositionX % 32 != 0 || snappedA.PositionY % 32 != 0 ||
+            snappedB.PositionX - snappedA.PositionX != tb.PositionX - ta.PositionX ||
+            snappedB.PositionY - snappedA.PositionY != tb.PositionY - ta.PositionY)
+            throw new Exception("Snap group spacing");
+        if (!ReferenceEquals(before, _currentScene)) MoveHistory(false);
         if (!NudgeSelection(Key.Left, false) || !NudgeSelection(Key.Down, true) ||
             ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e => e.Id == a.Id)) != GroupTranslation(ta, -1, 32) ||
             ForgeSceneTransform2D.Read(_currentScene.Entities.Single(e => e.Id == b.Id)) != GroupTranslation(tb, -1, 32))
@@ -231,7 +242,7 @@ public partial class MainWindow
         if (family[0].ParentId != outside || family[1].ParentId != family[0].Id ||
             CopyOffset(9970, 9998) != -24 || CopyOffset(-10000, 10000) != 0)
             throw new Exception("Copy links and limits");
-        VerifyViewportTools(a, b, tA, tB);
+        await VerifyViewportToolsAsync(a, b, tA, tB);
         // The viewport toggles an additional selection; the list displays both members.
         ToggleSelection(original);
         if (!SelectedIds().ToHashSet().SetEquals([original, copy]) ||

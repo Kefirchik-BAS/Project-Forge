@@ -126,6 +126,7 @@ internal static class EditorLocalization
             ["SelectionGroup"] = ("Выбрано объектов: {0}. Перемещайте группу на сцене.", "Objects selected: {0}. Drag the group in the scene."),
             ["GroupSingleOnly"] = ("Выберите один объект для этой операции.", "Select one object for this operation."),
             ["GroupDeleted"] = ("Удалено объектов: {0}.", "Deleted objects: {0}."),
+            ["SnapGroup"] = ("Привязать выделение к сетке", "Snap selection to grid"),
             ["GridTitle"] = ("Сетка · {0}", "Grid · {0}"),
             ["HideLines"] = ("Скрыть сетку", "Hide grid"),
             ["ShowLines"] = ("Показать сетку", "Show grid"),
