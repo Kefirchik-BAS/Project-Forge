@@ -39,7 +39,10 @@ internal sealed partial class EngineRuntimeService
             ? box.Parts.Select(part => part with { Center = part.Center - offset }).ToArray() : [];
         if (_physicsEnabled)
         {
-            _obstacles = _boxes.Values.Where(other => !other.Shape.Dynamic && !other.Shape.Moving && !other.Shape.IsTrigger &&
+            _oneWay = _boxes.Values.Where(other => other.Shape.OneWay && box.Shape.CanCollide(other.Shape))
+                .SelectMany(other => other.Parts).ToArray();
+            _oneWayIndex = _oneWay.Length > 16 ? new CollisionIndex(_oneWay) : null;
+            _obstacles = _boxes.Values.Where(other => !other.Shape.OneWay && !other.Shape.Dynamic && !other.Shape.Moving && !other.Shape.IsTrigger &&
                 box.Shape.CanCollide(other.Shape)).SelectMany(other => other.Parts).ToArray();
             _collisionIndex = _obstacles.Length > 16 ? new CollisionIndex(_obstacles) : null;
             _playerPose = origin;
@@ -64,6 +67,7 @@ internal sealed partial class EngineRuntimeService
         _hasFocus = active;
         if (active) return;
         _jumpHeld = _jumpQueued = false;
+        _bufferTicks = _graceTicks = 0;
         _keys = 0;
         _resetFocus = true;
     }

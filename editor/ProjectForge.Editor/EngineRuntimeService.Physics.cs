@@ -9,13 +9,20 @@ internal sealed partial class EngineRuntimeService
     private bool _physicsEnabled;
     private bool _driveX, _driveY;
     private bool _jumpHeld, _jumpQueued;
+    private WorldBox[] _oneWay = [];
+    private CollisionIndex? _oneWayIndex;
+    private int _bufferTicks, _graceTicks, _dropTicks;
     internal bool PlatformControls => CanJump && _playerShape.Platformer;
     internal bool CanJump => _physicsEnabled && _controlledEntity != 0 && _playerShape.Gravity != 0;
 
     /// <summary>Latch one impulse per press, including a tap between updates.</summary>
     internal void SetJumpKey(bool down)
     {
-        if (down && !_jumpHeld && _hasFocus && CanJump) _jumpQueued = true;
+        if (down && !_jumpHeld && _hasFocus && CanJump)
+        {
+            _jumpQueued = true;
+            _bufferTicks = PlatformControls ? 7 : 1;
+        }
         _jumpHeld = down;
     }
 
@@ -43,12 +50,23 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Scale impulse by mass for a consistent launch speed in either gravity direction.</summary>
     private void TryJump()
     {
-        _jumpQueued = false;
         int direction = Math.Sign(_playerShape.Gravity);
         var state = PlayerBodyState();
         if (direction == 0) return;
-        if (!(direction * state.Y >= -0.1f && HasFooting(direction, _obstacles, _collisionIndex)) &&
+        bool onShelf = direction > 0 && _dropTicks == 0 && state.Y >= -0.1f && HasFooting(1, _oneWay, _oneWayIndex);
+        if (PlatformControls && onShelf && (_keys & (17 << 2)) != 0)
+        {
+            ThrowIfFailed(ForgeNative.DropThrough2D(_engine, _world, _controlledEntity), "Forge_DropThrough2D");
+            _dropTicks = 8;
+            _jumpQueued = false;
+            _graceTicks = _bufferTicks = 0;
+            return;
+        }
+        if (_graceTicks == 0 && !onShelf &&
+            !(direction * state.Y >= -0.1f && HasFooting(direction, _obstacles, _collisionIndex)) &&
             !PlatformFooting(direction, state.Y)) return;
+        _jumpQueued = false;
+        _graceTicks = _bufferTicks = 0;
         float impulse = state.Mass * (-direction * (float)_playerShape.JumpSpeed - state.Y);
         ThrowIfFailed(ForgeNative.ApplyPhysicsImpulse2D(_engine, _world, _controlledEntity, 0, impulse),
             "Forge_ApplyPhysicsImpulse2D");
@@ -114,6 +132,18 @@ internal sealed partial class EngineRuntimeService
         ObserveTriggers(_previousCenter, center);
         bool moving = center != _previousCenter;
         _previousCenter = center;
+        // Count simulation ticks only: pauses and render-only frames must not expire input.
+        if (_bufferTicks > 0 && --_bufferTicks == 0) _jumpQueued = false;
+        if (_dropTicks > 0) _dropTicks--;
+        if (PlatformControls)
+        {
+            int sign = Math.Sign(_playerShape.Gravity);
+            var vy = PlayerBodyState().Y;
+            if (sign * vy >= -0.1f && (HasFooting(sign, _obstacles, _collisionIndex) ||
+                (sign > 0 && _dropTicks == 0 && HasFooting(1, _oneWay, _oneWayIndex))))
+                _graceTicks = 5;
+            else if (_graceTicks > 0) _graceTicks--;
+        }
         return moving;
     }
 
@@ -130,6 +160,8 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Scale local geometry once. The native ECS supplies world position and rotation.</summary>
     private unsafe void AttachPhysics(ForgeSceneEntity entity, ulong handle, SceneBox2D shape, ForgeTransform2D transform)
     {
+        if (shape.OneWay && transform.RotationDegrees % 360 != 0)
+            throw new InvalidDataException(EditorLocalization.Get("OneWayHelp"));
         var parts = shape.Parts(transform with { PositionX = 0, PositionY = 0, RotationDegrees = 0 });
         if (parts.Length is < 1 or > 4096 ||
             parts.Any(p => p.HalfX is < 0.5 or > 50000 || p.HalfY is < 0.5 or > 50000))
@@ -142,6 +174,7 @@ internal sealed partial class EngineRuntimeService
             {
                 X = (float)part.Center.X / UnitsPerMetre, Y = (float)part.Center.Y / UnitsPerMetre,
                 HalfX = (float)part.HalfX / UnitsPerMetre, HalfY = (float)part.HalfY / UnitsPerMetre,
+                Flags = shape.OneWay ? 2u : 0u,
                 Density = (float)shape.Density, Friction = (float)shape.Friction, Restitution = (float)shape.Bounce, Layer = (uint)(shape.Layer - 1), Mask = (uint)shape.CollidesWith
             };
         }
@@ -184,6 +217,11 @@ internal struct BodyState
 
 internal static partial class ForgeNative
 {
+    /// <summary>Request a brief per-body bypass of one-way supports.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_DropThrough2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint DropThrough2D(ulong engine, ulong world, ulong entity);
+
     /// <summary>Apply a single impulse at the body center.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_ApplyPhysicsImpulse2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

@@ -42,7 +42,11 @@ bool valid(const BodyDescription& body) {
         || !bounded(body.gravity_scale, 100.0f) || !bounded(body.linear_damping, 100.0f)
         || body.linear_damping < 0 || !bounded(body.angular_damping, 100.0f)
         || body.angular_damping < 0 || body.boxes.empty() || body.boxes.size() > max_shapes) return false;
-    for (const auto& box : body.boxes) if (!valid(box)) return false;
+    for (const auto& box : body.boxes) {
+        if (!valid(box)) return false;
+        if (box.one_way && (box.sensor || body.motion != Motion::Static || body.boxes.size() != 1 ||
+            body.angle != 0 || box.angle != 0)) return false;
+    }
     return true;
 }
 
@@ -62,11 +66,43 @@ b2BodyType native_motion(Motion motion) {
     }
     return b2_staticBody;
 }
+// Stable node addresses are assigned as shape user data. Callbacks read only pre-step state.
+struct ContactState {
+    bool platform{};
+    float top{};
+    float bottom{};
+    float vertical{};
+    int bypass{};
+};
+
+// Positive Y points down in the editor. Only the upper face supports a descending body.
+bool accepts(b2ShapeId a, b2ShapeId b, b2Vec2 normal) {
+    const auto* first = static_cast<const ContactState*>(b2Shape_GetUserData(a));
+    const auto* second = static_cast<const ContactState*>(b2Shape_GetUserData(b));
+    if (!first || !second || (!first->platform && !second->platform)) return true;
+    const auto& floor = first->platform ? *first : *second;
+    const auto& rider = first->platform ? *second : *first;
+    const float up = first->platform ? -normal.y : normal.y;
+    return up > 0.6f && rider.bypass == 0 && rider.vertical >= -0.05f &&
+        rider.bottom <= floor.top + 0.06f;
+}
+
+// Reject ordinary solver contacts from below.
+void filter_contact(b2ShapeId a, b2ShapeId b, b2Manifold* manifold, void*) {
+    if (!accepts(a, b, manifold->normal)) manifold->pointCount = 0;
+}
+
+// Apply the same rule to continuous time-of-impact tests.
+bool filter_sweep(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2 normal, void*) {
+    return accepts(a, b, normal);
+}
 } // namespace
 
 struct World::Impl {
     b2WorldId world{};
     std::unordered_map<BodyId, b2BodyId> bodies;
+    std::unordered_map<BodyId, ContactState> contacts;
+    std::size_t platform_count{};
     // The native world owns all bodies and shapes.
     ~Impl() { std::lock_guard lock(backend_mutex); if (b2World_IsValid(world)) b2DestroyWorld(world); }
 };
@@ -79,6 +115,7 @@ World::World(Vec2 gravity) : impl_(std::make_unique<Impl>()) {
     definition.workerCount = 1;
     impl_->world = b2CreateWorld(&definition);
     if (!b2World_IsValid(impl_->world)) throw std::runtime_error("Cannot create 2D world");
+    b2World_SetPreSolveCallback(impl_->world, filter_contact, filter_sweep, nullptr);
 }
 
 World::~World() = default;
@@ -101,6 +138,10 @@ BodyId World::create(const BodyDescription& description) {
     const auto body = b2CreateBody(impl_->world, &definition);
     if (!b2Body_IsValid(body)) return 0;
     try {
+        auto& contact = impl_->contacts[id];
+        const auto& first = description.boxes.front();
+        contact.platform = first.one_way;
+        contact.top = description.position.y + first.center.y - first.half_extent.y;
         for (const auto& box : description.boxes) {
             auto shape = b2DefaultShapeDef();
             shape.density = box.density;
@@ -109,16 +150,21 @@ BodyId World::create(const BodyDescription& description) {
             shape.filter.categoryBits = std::uint64_t{1} << box.layer;
             shape.filter.maskBits = box.mask;
             shape.isSensor = box.sensor;
+            shape.userData = &contact;
+            shape.enablePreSolveEvents = box.one_way;
             const auto polygon = b2MakeOffsetBox(box.half_extent.x, box.half_extent.y,
                 {box.center.x, box.center.y}, b2MakeRot(box.angle));
             if (!b2Shape_IsValid(b2CreatePolygonShape(body, &shape, &polygon))) {
                 b2DestroyBody(body);
+                impl_->contacts.erase(id);
                 return 0;
             }
         }
         impl_->bodies.emplace(id, body);
+        if (contact.platform) ++impl_->platform_count;
     } catch (...) {
         b2DestroyBody(body);
+        impl_->contacts.erase(id);
         throw;
     }
     return id;
@@ -129,6 +175,8 @@ bool World::destroy(BodyId id) {
     const auto it = impl_->bodies.find(id);
     if (it == impl_->bodies.end()) return false;
     b2DestroyBody(it->second);
+    if (impl_->contacts.at(id).platform) --impl_->platform_count;
+    impl_->contacts.erase(id);
     impl_->bodies.erase(it);
     return true;
 }
@@ -163,9 +211,31 @@ bool World::velocity(BodyId id, Vec2 value) {
     return true;
 }
 
+// Wake only this rider and move it clear of the surface.
+bool World::drop_through(BodyId id) {
+    std::lock_guard lock(backend_mutex);
+    const auto it = impl_->bodies.find(id);
+    if (it == impl_->bodies.end() || b2Body_GetType(it->second) != b2_dynamicBody) return false;
+    impl_->contacts.at(id).bypass = 8;
+    const auto velocity_now = b2Body_GetLinearVelocity(it->second);
+    b2Body_SetLinearVelocity(it->second, {velocity_now.x, 2.0f});
+    return true;
+}
+
 void World::step() {
     std::lock_guard lock(backend_mutex);
+    if (impl_->platform_count != 0) {
+        for (const auto& [id, body] : impl_->bodies) {
+            if (b2Body_GetType(body) != b2_dynamicBody) continue;
+            auto& data = impl_->contacts.at(id);
+            data.bottom = b2Body_ComputeBounds(body).upperBound.y;
+            data.vertical = b2Body_GetLinearVelocity(body).y;
+        }
+    }
     b2World_Step(impl_->world, 1.0f / 60.0f, 4);
+    if (impl_->platform_count != 0) {
+        for (auto& entry : impl_->contacts) if (entry.second.bypass > 0) --entry.second.bypass;
+    }
 }
 
 } // namespace forge::physics2d

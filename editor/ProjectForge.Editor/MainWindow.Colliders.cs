@@ -50,6 +50,7 @@ public partial class MainWindow
         BodyFrictionInput.Text = (shape?.Friction ?? 0.4).ToString("G", CultureInfo.CurrentCulture);
         BodyBounceInput.Text = (shape?.Bounce ?? 0).ToString("G", CultureInfo.CurrentCulture);
         BodyGravityInput.Text = (shape?.Gravity ?? 1).ToString("G", CultureInfo.CurrentCulture);
+        OneWayInput.IsChecked = shape?.OneWay ?? false;
         MovingPlatform.IsChecked = shape?.Moving ?? false;
         TravelXInput.Text = (shape is { Moving: true } route ? route.TravelX : 100).ToString("G", CultureInfo.CurrentCulture);
         TravelYInput.Text = (shape?.TravelY ?? 0).ToString("G", CultureInfo.CurrentCulture);
@@ -145,6 +146,14 @@ public partial class MainWindow
                 return;
             }
             var mask = SceneBox2D.Read(entity)?.Mask;
+            bool oneWay = OneWayInput.IsChecked == true;
+            if (oneWay && (trigger || dynamicBody || MovingPlatform.IsChecked == true ||
+                sender == ColliderAuto || sender == ColliderPaint || (mask != null && sender != ColliderRect) ||
+                ForgeSceneTransform2D.Read(entity).RotationDegrees % 360 != 0))
+            {
+                SetStatus(EditorLocalization.Get("OneWayHelp"));
+                return;
+            }
             int resolution = 16 << Math.Clamp(MaskSizeChoice.SelectedIndex, 0, 3);
             if (mask != null) mask = SceneBox2D.ResizeMask(mask, resolution);
             if (sender == ColliderAuto || sender == ColliderPaint)
@@ -157,7 +166,7 @@ public partial class MainWindow
             }
             if (sender == ColliderRect) mask = null;
             next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true,
-                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds);
+                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();

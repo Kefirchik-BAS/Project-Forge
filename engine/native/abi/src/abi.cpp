@@ -1279,11 +1279,11 @@ extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody2D(
         body.boxes.reserve(count);
         for (uint32_t i = 0; i < count; ++i) {
             const auto& b = boxes[i];
-            if (b.layer >= 8 || b.mask > 255 || (b.flags & ~FORGE_PHYSICS_SENSOR) != 0)
+            if (b.layer >= 8 || b.mask > 255 || (b.flags & ~(FORGE_PHYSICS_SENSOR | FORGE_PHYSICS_ONE_WAY)) != 0)
                 return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid shape layer, mask or flags.");
             body.boxes.push_back({{b.center_x,b.center_y},{b.half_width,b.half_height},b.angle_radians,
                 b.density,b.friction,b.restitution,static_cast<uint8_t>(b.layer),static_cast<uint8_t>(b.mask),
-                (b.flags & FORGE_PHYSICS_SENSOR) != 0});
+                (b.flags & FORGE_PHYSICS_SENSOR) != 0, (b.flags & FORGE_PHYSICS_ONE_WAY) != 0});
         }
         const auto id = target.physics->create(body);
         if (!id) {
@@ -1306,6 +1306,19 @@ extern "C" ForgeResult FORGE_CALL Forge_RemovePhysicsBody2D(
     return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
         if (!target.physics->destroy(id)) return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: body missing from solver.");
         target.physics_bodies.erase(entity);
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, entity);
+#endif
+}
+
+/// Bypass one-way contacts on a single body without changing the level or collision layers.
+extern "C" ForgeResult FORGE_CALL Forge_DropThrough2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
+        if (!target.physics->drop_through(id)) return physics_error(FORGE_INVALID_ARGUMENT, "Expected dynamic body.");
         return FORGE_OK;
     });
 #else

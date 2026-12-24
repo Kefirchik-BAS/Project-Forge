@@ -293,6 +293,30 @@ public partial class MainWindow
                 for (int tick = 1; tick < 60; tick++) lift.Step();
                 if (Math.Abs(FloorX()) > 0.02) throw new Exception("Platform drift");
             }
+            var shelf = SceneBox2D.Write(sensor, new SceneBox2D(150, 6, OneWay: true));
+            var below = ForgeSceneTransform2D.Write(falling, origin with { PositionY = 80 });
+            using (var pass = new EngineRuntimeService(directory, [below, floor, shelf]))
+            {
+                pass.ConfigureMovement(below, 100, "WASD");
+                pass.SetPaused(true);
+                pass.SetPreviewFocus(true);
+                double Y() => pass.CaptureSnapshot().Single(e => e.Id == below.Id).Transform.PositionY;
+                for (int tick = 0; tick < 10; tick++) pass.Step();
+                pass.SetJumpKey(true);
+                pass.Step();
+                pass.SetJumpKey(false);
+                for (int tick = 0; tick < 42; tick++) pass.Step();
+                if (Y() >= 10) throw new Exception($"Blocked below shelf: {Y()}");
+                for (int tick = 0; tick < 80; tick++) pass.Step();
+                if (Math.Abs(Y() - 27) > 2) throw new Exception($"One-way landing: {Y()}");
+                pass.SetMovementKey(2, true);
+                pass.SetJumpKey(true);
+                pass.Step();
+                pass.SetJumpKey(false);
+                pass.SetMovementKey(2, false);
+                for (int tick = 0; tick < 50; tick++) pass.Step();
+                if (Math.Abs(Y() - 80) > 2) throw new Exception($"Drop through: {Y()}");
+            }
             using var physics = new EngineRuntimeService(directory, [falling, floor, sensor]);
             physics.ConfigureMovement(falling, 100, "WASD");
             physics.SetPaused(true);

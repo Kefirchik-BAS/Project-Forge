@@ -61,6 +61,7 @@ internal sealed partial class RuntimePreviewWindow
         private static readonly Pen PlatformPen = new(Brushes.LimeGreen, 1.5);
         internal Point Origin;
         internal double Zoom;
+        private static readonly Pen OneWayPen = new(Brushes.Yellow, 1.5);
         private static readonly Pen Solid = new(Brushes.DeepSkyBlue, 1.5);
         private static readonly Pen Dynamic = new(Brushes.Orange, 1.5);
         private static readonly Pen Sensor = new(Brushes.HotPink, 1.5);
@@ -78,7 +79,7 @@ internal sealed partial class RuntimePreviewWindow
             }
             foreach (var (shape, parts) in Shapes)
             {
-                var pen = shape.Moving ? PlatformPen : shape.IsTrigger ? Sensor : shape.Dynamic ? Dynamic : Solid;
+                var pen = shape.OneWay ? OneWayPen : shape.Moving ? PlatformPen : shape.IsTrigger ? Sensor : shape.Dynamic ? Dynamic : Solid;
                 foreach (var part in parts)
                 {
                     var center = Origin + part.Center * Zoom;
