@@ -8,7 +8,7 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    private sealed record PanelSizes(double Left = 235, double Right = 270, double Bottom = 175);
+    private sealed record PanelSizes(double Left = 235, double Right = 270, double Bottom = 175, int Step = 16, bool Snap = false, bool Visible = true);
 #if !FORGE_EDITOR_TEST
     private static readonly string LayoutPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProjectForge", "layout.json");
@@ -35,7 +35,7 @@ public partial class MainWindow
         if (!LeftGrip.IsVisible) return;
         var cols = EditorLayoutGrid.ColumnDefinitions;
         var sizes = new PanelSizes(cols[0].Width.Value, cols[4].Width.Value,
-            EditorLayoutGrid.RowDefinitions[2].Height.Value);
+            EditorLayoutGrid.RowDefinitions[2].Height.Value, _gridStep, _snapAlways, _showGrid);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(LayoutPath)!);
@@ -50,6 +50,13 @@ public partial class MainWindow
     {
         if (!open) SavePanels();
         var sizes = reset ? new PanelSizes() : LoadPanels();
+        if (open && !reset)
+        {
+            _gridStep = sizes.Step is 4 or 8 or 16 or 32 or 64 ? sizes.Step : 16;
+            _snapAlways = sizes.Snap;
+            _showGrid = sizes.Visible;
+            RefreshGridMenu();
+        }
         var cols = EditorLayoutGrid.ColumnDefinitions;
         var rows = EditorLayoutGrid.RowDefinitions;
         LeftGrip.IsVisible = RightGrip.IsVisible = OutputGrip.IsVisible = open;

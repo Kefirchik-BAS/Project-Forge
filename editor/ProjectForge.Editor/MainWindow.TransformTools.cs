@@ -124,8 +124,8 @@ public partial class MainWindow
         var y = t.PositionY + delta.Y / _cameraZoom;
         return t with
         {
-            PositionX = Math.Clamp(snap ? Math.Round(x / 16) * 16 : x, -10000, 10000),
-            PositionY = Math.Clamp(snap ? Math.Round(y / 16) * 16 : y, -10000, 10000)
+            PositionX = Math.Clamp(snap ? SnapWorld(x) : x, -10000, 10000),
+            PositionY = Math.Clamp(snap ? SnapWorld(y) : y, -10000, 10000)
         };
     }
 
@@ -141,8 +141,8 @@ public partial class MainWindow
             var dy = raw.Y / _cameraZoom;
             if (snap && pointer != _dragStartPointer)
             {
-                dx = Math.Round((_dragStartTransform.PositionX + dx) / 16) * 16 - _dragStartTransform.PositionX;
-                dy = Math.Round((_dragStartTransform.PositionY + dy) / 16) * 16 - _dragStartTransform.PositionY;
+                dx = SnapWorld((_dragStartTransform.PositionX + dx)) - _dragStartTransform.PositionX;
+                dy = SnapWorld((_dragStartTransform.PositionY + dy)) - _dragStartTransform.PositionY;
             }
             (dx, dy) = LimitGroupDelta(_dragGroupTransforms, dx, dy);
             var ids = _dragSelection.ToHashSet();
@@ -190,6 +190,7 @@ public partial class MainWindow
     private void OnViewportCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
         _isPanning = false;
+        FinishBox(null);
         FinishTransform(true);
     }
 }

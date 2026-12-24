@@ -200,7 +200,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(selectionIds: SelectedIds()); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(selectionIds: SelectedIds()); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
@@ -792,7 +792,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_currentScene is null || _dragEntityId.HasValue || _isPanning) return;
+        if (_currentScene is null || _dragEntityId.HasValue || _isPanning || _marquee is not null) return;
         var properties = e.GetCurrentPoint(SceneCanvas).Properties;
         if (properties.IsMiddleButtonPressed)
         {
@@ -804,8 +804,9 @@ public partial class MainWindow : Window
             return;
         }
         if (!properties.IsLeftButtonPressed) return;
+        SceneCanvas.Focus();
         var point = e.GetPosition(SceneCanvas);
-        if (TryPlaceSprite(point, e.KeyModifiers.HasFlag(KeyModifiers.Shift), e.KeyModifiers.HasFlag(KeyModifiers.Control)))
+        if (TryPlaceSprite(point, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift), e.KeyModifiers.HasFlag(KeyModifiers.Control)))
         {
             e.Handled = true;
             return;
@@ -815,6 +816,12 @@ public partial class MainWindow : Window
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             if (hit is not null) ToggleSelection(hit.Id);
+            else
+            {
+                StartBox(point, true);
+                _captured = e.Pointer;
+                e.Pointer.Capture(SceneCanvas);
+            }
             e.Handled = true;
             return;
         }
@@ -823,7 +830,9 @@ public partial class MainWindow : Window
         var entity = tool == DragTool.Move ? hit : selected;
         if (entity is null)
         {
-            RefreshHierarchy();
+            StartBox(point, false);
+            _captured = e.Pointer;
+            e.Pointer.Capture(SceneCanvas);
             e.Handled = true;
             return;
         }
@@ -858,8 +867,14 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_marquee is not null)
+        {
+            UpdateBox(e.GetPosition(SceneCanvas));
+            e.Handled = true;
+            return;
+        }
         if (_placementAsset is not null && !_isPanning)
-            UpdatePlacementGhost(e.GetPosition(SceneCanvas), e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            UpdatePlacementGhost(e.GetPosition(SceneCanvas), _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         if (_isPanning)
         {
             _cameraOffset = _panStartOffset + (e.GetPosition(SceneCanvas) - _panStartPointer);
@@ -872,7 +887,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        PreviewTransform(e.GetPosition(SceneCanvas), e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        PreviewTransform(e.GetPosition(SceneCanvas), (_snapAlways && _tool == DragTool.Move) || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
 
         e.Handled = true;
     }
@@ -882,6 +897,12 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_marquee is not null)
+        {
+            FinishBox(e.GetPosition(SceneCanvas));
+            e.Handled = true;
+            return;
+        }
         if (_isPanning)
         {
             _isPanning = false;
@@ -911,6 +932,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
+        if (_marquee is not null) { e.Handled = true; return; }
         if (_dragEntityId.HasValue) return;
         if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0) return;
         var pointer = e.GetPosition(SceneCanvas);
@@ -923,7 +945,7 @@ public partial class MainWindow : Window
             pointer.X - center.X - worldX * nextZoom,
             pointer.Y - center.Y - worldY * nextZoom);
         RenderScene();
-        UpdatePlacementGhost(pointer, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        UpdatePlacementGhost(pointer, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         SetStatus(EditorLocalization.Format("ViewportZoom", _cameraZoom * 100));
         e.Handled = true;
     }
@@ -1318,8 +1340,9 @@ public partial class MainWindow : Window
         var height = SceneGridCanvas.Bounds.Height;
         if (width <= 0 || height <= 0) return;
 
-        const double worldSpacing = 80;
-        var spacing = worldSpacing * _cameraZoom;
+        if (!_showGrid) return;
+        var spacing = _gridStep * _cameraZoom;
+        while (spacing < 12) spacing *= 2;
         var originX = width / 2 + _cameraOffset.X;
         var originY = height / 2 + _cameraOffset.Y;
         var firstX = originX - Math.Ceiling(originX / spacing) * spacing;
@@ -1358,6 +1381,18 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_marquee is not null)
+        {
+            if (e.Key == Key.Escape) FinishBox(null);
+            e.Handled = true;
+            return;
+        }
+        if (SceneCanvas.IsFocused && (e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift) &&
+            NudgeSelection(e.Key, e.KeyModifiers == KeyModifiers.Shift))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && _placementAsset is not null)
         {
             CancelSpritePlacement();

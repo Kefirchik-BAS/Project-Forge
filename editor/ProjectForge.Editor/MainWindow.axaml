@@ -38,6 +38,17 @@
           <MenuItem x:Name="ToFront" Header="{DynamicResource BringFront}" IsEnabled="False" Click="OnLayerClick"/>
           <MenuItem x:Name="ToBack" Header="{DynamicResource SendBack}" IsEnabled="False" Click="OnLayerClick"/>
         </MenuItem>
+        <MenuItem x:Name="GridMenu">
+          <MenuItem Header="4 × 4" Tag="4" Click="OnGridOption"/>
+          <MenuItem Header="8 × 8" Tag="8" Click="OnGridOption"/>
+          <MenuItem Header="16 × 16" Tag="16" Click="OnGridOption"/>
+          <MenuItem Header="32 × 32" Tag="32" Click="OnGridOption"/>
+          <MenuItem Header="64 × 64" Tag="64" Click="OnGridOption"/>
+          <Separator/>
+          <MenuItem Header="{DynamicResource SnapGroup}" Click="OnSnapGroup"/>
+          <MenuItem x:Name="GridLock" Click="OnGridOption"/>
+          <MenuItem x:Name="GridVisibility" Click="OnGridOption"/>
+        </MenuItem>
         <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="{DynamicResource ResetPanels}" Click="OnResetPanels"/><Separator/><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
       </Menu></DockPanel>
     </Border>
@@ -227,7 +238,7 @@
             <Border Grid.Row="1" Background="#242834" BorderBrush="#474C5A" BorderThickness="1" CornerRadius="7">
               <Grid>
                 <Canvas x:Name="SceneGridCanvas" IsHitTestVisible="False" />
-                <Canvas x:Name="SceneCanvas" PointerExited="OnPlacementExited" PointerCaptureLost="OnViewportCaptureLost" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" PointerWheelChanged="OnSceneCanvasPointerWheelChanged" />
+                <Canvas x:Name="SceneCanvas" Focusable="True" PointerExited="OnPlacementExited" PointerCaptureLost="OnViewportCaptureLost" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" PointerWheelChanged="OnSceneCanvasPointerWheelChanged" />
                 <Border IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="#E01B2130" Padding="8,4" CornerRadius="4" Margin="8">
                   <TextBlock Text="{DynamicResource TransformHelp}" FontSize="11" Foreground="#C5D1DE" TextWrapping="Wrap"/>
                 </Border>
