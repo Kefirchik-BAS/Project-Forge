@@ -27,6 +27,11 @@
           <MenuItem x:Name="UndoMenu" IsEnabled="False" Header="{DynamicResource MenuUndo}" Click="OnEditClick" />
           <MenuItem x:Name="RedoMenu" IsEnabled="False" Header="{DynamicResource MenuRedo}" Click="OnEditClick" />
           <Separator />
+          <MenuItem x:Name="CopyObjectsMenu" Header="{DynamicResource CopyObjectsMenu}" Click="OnObjectClipboardClick"/>
+          <MenuItem x:Name="CutObjectsMenu" Header="{DynamicResource CutObjectsMenu}" Click="OnObjectClipboardClick"/>
+          <MenuItem x:Name="PasteObjectsMenu" Header="{DynamicResource PasteObjectsMenu}" IsEnabled="False" Click="OnObjectClipboardClick"/>
+          <MenuItem x:Name="PasteOriginalMenu" Header="{DynamicResource PasteOriginalMenu}" IsEnabled="False" Click="OnObjectClipboardClick"/>
+          <MenuItem x:Name="FocusObjectsMenu" Header="{DynamicResource FocusObjectsMenu}" Click="OnObjectClipboardClick"/>
           <MenuItem Header="{DynamicResource MenuDuplicate}" Click="OnEditClick" />
           <MenuItem x:Name="SelectVisibleMenu" Header="{DynamicResource SelectVisibleMenu}" Click="OnEditClick"/>
           <Separator/>

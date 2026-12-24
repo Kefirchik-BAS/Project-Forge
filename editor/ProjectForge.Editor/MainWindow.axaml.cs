@@ -173,6 +173,7 @@ public partial class MainWindow : Window
         StopRuntime();
         SceneCanvas.Children.Clear();
         ClearSpriteCache();
+        ClearObjectClipboard();
         _currentProject = null;
         ResetHistory();
         _savedScene = null;
@@ -963,7 +964,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        var bounds = _currentScene.Entities.Select(entity =>
+        FitObjects(_currentScene.Entities);
+    }
+
+    /// <summary>Frames the specified object origins without changing their world coordinates.</summary>
+    private void FitObjects(ForgeSceneEntity[] objects)
+    {
+        var bounds = objects.Select(entity =>
         {
             var transform = ForgeSceneTransform2D.Read(entity);
             return (X: transform.PositionX, Y: transform.PositionY);
@@ -993,6 +1000,7 @@ public partial class MainWindow : Window
         StopRuntime();
         SceneCanvas.Children.Clear();
         ClearSpriteCache();
+        ClearObjectClipboard();
         _currentProject = project;
         ResetHistory();
         _savedScene = scene;
