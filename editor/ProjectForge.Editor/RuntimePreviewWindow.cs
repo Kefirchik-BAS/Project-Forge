@@ -24,7 +24,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly TextBlock _movementHint = new()
     {
         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(10, 4),
-        MaxWidth = 370, TextTrimming = TextTrimming.CharacterEllipsis
+        TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, FontSize = 13
     };
     private readonly Button _pause = new();
     private readonly Button _step = new();
@@ -59,6 +59,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         _cameraZoom = camera.Zoom;
         _followRequested = camera.Target.HasValue;
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
+        // Use the system UI font with Cyrillic coverage, including in self-contained builds.
+        if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
         Width = 960;
         Height = 640;
         MinWidth = 480;
@@ -68,9 +70,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         layout.RowDefinitions.Add(new RowDefinition(new GridLength(1, GridUnitType.Star)));
-        var header = new DockPanel
+        var header = new WrapPanel
         {
-            LastChildFill = false,
             Margin = new Thickness(12, 7)
         };
         _fitButton = new Button
@@ -80,7 +81,6 @@ internal sealed partial class RuntimePreviewWindow : Window
             MinWidth = 88
         };
         _fitButton.Click += OnFitViewClick;
-        DockPanel.SetDock(_fitButton, Dock.Right);
         header.Children.Add(_fitButton);
         _nativeRendererButton = new Button
         {
@@ -90,17 +90,16 @@ internal sealed partial class RuntimePreviewWindow : Window
             IsEnabled = OperatingSystem.IsWindows()
         };
         _nativeRendererButton.Click += OnNativeRendererClick;
-        DockPanel.SetDock(_nativeRendererButton, Dock.Right);
         header.Children.Add(_nativeRendererButton);
         _headerText = new TextBlock
         {
             Text = EditorLocalization.Get("RuntimePreviewHeader"),
             Foreground = new SolidColorBrush(Color.Parse("#DCE5EF")),
-            FontSize = 11,
+            FontSize = 13, Margin = new Thickness(8, 4), TextWrapping = TextWrapping.Wrap,
             FontWeight = FontWeight.SemiBold,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
         };
-        header.Children.Add(_headerText);
+        header.Children.Insert(0, _headerText);
         layout.Children.Add(new Border
         {
             Background = new SolidColorBrush(Color.Parse("#222837")),
@@ -142,13 +141,15 @@ internal sealed partial class RuntimePreviewWindow : Window
             button.Padding = new Thickness(10, 5);
             controls.Children.Add(button);
         }
-        controls.Children.Add(_movementHint);
+        var footer = new StackPanel();
+        footer.Children.Add(controls);
+        footer.Children.Add(_movementHint);
         Activated += (_, _) => _runtimeService.SetPreviewFocus(true);
         Deactivated += (_, _) => _runtimeService.SetPreviewFocus(false);
         AddHandler(KeyDownEvent, OnMovementKey, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnMovementKey, RoutingStrategies.Tunnel);
-        Grid.SetRow(controls, 2);
-        layout.Children.Add(controls);
+        Grid.SetRow(footer, 2);
+        layout.Children.Add(footer);
         KeyDown += OnPreviewShortcut;
         Content = layout;
         ApplyLanguage();
@@ -162,6 +163,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         SetPlaybackState(_paused);
         _movementHint.Text = _runtimeService.ControlledName is { } name
             ? $"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   {name}" : EditorLocalization.Get("PreviewSelectToMove");
+        if (_runtimeService.CanJump) _movementHint.Text += "   ·   " + EditorLocalization.Get("JumpHint");
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         _headerText.Text = IsNativeRendererVisible
             ? EditorLocalization.Format("RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
@@ -189,6 +191,12 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (_runtimeService.ControlledName is null) return;
         bool down = e.RoutedEvent == KeyDownEvent;
         if (down && (e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Meta)) != 0) return;
+        if (e.Key == Key.Space && _runtimeService.CanJump)
+        {
+            _runtimeService.SetJumpKey(down);
+            e.Handled = true;
+            return;
+        }
         int code = SceneMovementKeys.FindSlot(_runtimeService.MovementKeys, e.PhysicalKey, e.Key);
         if (code < 0) return;
         _runtimeService.SetMovementKey(code, down);
@@ -336,7 +344,8 @@ internal sealed partial class RuntimePreviewWindow : Window
             _nativeRendererButton.Content = EditorLocalization.Get("ButtonGpuDiagnostics");
             _fitButton.IsEnabled = true;
             var unavailable = EditorLocalization.Get("RuntimePreviewGpuUnavailable");
-            _headerText.Text = string.IsNullOrWhiteSpace(error) ? unavailable : $"{unavailable}: {error}";
+            _headerText.Text = unavailable;
+            ToolTip.SetTip(_headerText, error);
         });
     }
 
@@ -354,7 +363,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         catch (Exception exception)
         {
-            _headerText.Text = $"{EditorLocalization.Get("RuntimePreviewGpuUnavailable")}: {exception.Message}";
+            _headerText.Text = EditorLocalization.Get("RuntimePreviewGpuUnavailable");
+            ToolTip.SetTip(_headerText, exception.Message);
         }
         finally
         {
@@ -441,7 +451,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         Control content = bitmap is null
             ? new TextBlock
             {
-                Text = entity.SpriteAssetPath is null ? entity.Id.ToString("N")[..8] : "Missing sprite",
+                Text = entity.SpriteAssetPath is null ? entity.Id.ToString("N")[..8] : EditorLocalization.Get("PreviewMissingSprite"),
                 Foreground = Brushes.White,
                 FontSize = 10,
                 TextAlignment = TextAlignment.Center,

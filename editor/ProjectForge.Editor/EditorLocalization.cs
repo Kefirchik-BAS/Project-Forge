@@ -57,6 +57,8 @@ internal static class EditorLocalization
         ["MovementKeysError"] = ("Укажите четыре разные латинские буквы: вверх, влево, вниз, вправо.", "Enter four different Latin letters: up, left, down, right."),
         ["PlayerSpeedError"] = ("Введите скорость от 1 до 10 000 единиц в секунду.", "Enter a speed from 1 to 10,000 units per second."),
         ["PreviewSelectToMove"] = ("Для управления выделите активный объект перед F5", "Select an active object before F5 to move it"),
+        ["PreviewMissingSprite"] = ("Нет спрайта", "Missing sprite"),
+        ["JumpHint"] = ("Пробел — прыжок", "Space — jump"),
         ["PreviewStop"] = ("Стоп", "Stop"),
         ["PreviewClosed"] = ("Предпросмотр остановлен", "Preview stopped"),
         ["PreviewActiveCount"] = ("Предпросмотр запущен. Активных объектов", "Preview running. Active objects"),
@@ -64,7 +66,7 @@ internal static class EditorLocalization
         ["EntityAdded"] = ("Создан объект «{0}»", "Created object “{0}”"),
         ["NothingSelected"] = ("Ничего не выбрано", "Nothing selected"), ["DefaultProjectName"] = ("Моя первая игра", "My First Game"),
         ["DeleteProjectTitle"] = ("Удаление проекта", "Delete project"), ["DeleteProjectMessage"] = ("Проект «{0}» и все файлы в его папке будут безвозвратно удалены. Продолжить?", "Project “{0}” and all files in its folder will be permanently deleted. Continue?"),
-        ["RuntimePreviewWindowTitle"] = ("Project Forge — Предпросмотр игры", "Project Forge — Runtime Preview"), ["RuntimePreviewHeader"] = ("ИГРОВОЙ ПРОЦЕСС ECS • ПРОСМОТР 2D", "NATIVE ECS RUNTIME • 2D PREVIEW"), ["RuntimePreviewGpuUnavailable"] = ("Нативный GPU-рендерер недоступен в этой сборке", "Native GPU renderer is unavailable in this build"), ["RuntimePreviewNativeRenderer"] = ("Нативный рендерер: {0}", "Native renderer: {0}"), ["ButtonGpuDiagnostics"] = ("GPU-диагностика", "GPU diagnostics"), ["Button2DPreview"] = ("Просмотр 2D", "2D preview"), ["ButtonFitView"] = ("Вписать всё", "Fit all"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonResume"] = ("Продолжить", "Resume"), ["ButtonStep"] = ("Шаг", "Step"), ["Cancel"] = ("Отмена", "Cancel"), ["DeletePermanently"] = ("Удалить навсегда", "Delete permanently"), ["UnsafeProjectPath"] = ("Путь проекта не прошёл проверку безопасности.", "The project path failed safety validation."), ["CouldNotDeleteProject"] = ("Не удалось удалить проект", "Could not delete project"), ["CouldNotOpenRecent"] = ("Не удалось открыть недавний проект", "Could not open recent project")
+        ["RuntimePreviewWindowTitle"] = ("Project Forge — Предпросмотр игры", "Project Forge — Runtime Preview"), ["RuntimePreviewHeader"] = ("Предпросмотр игры · 2D", "NATIVE ECS RUNTIME • 2D PREVIEW"), ["RuntimePreviewGpuUnavailable"] = ("Нативный GPU-рендерер недоступен в этой сборке", "Native GPU renderer is unavailable in this build"), ["RuntimePreviewNativeRenderer"] = ("Нативный рендерер: {0}", "Native renderer: {0}"), ["ButtonGpuDiagnostics"] = ("GPU-диагностика", "GPU diagnostics"), ["Button2DPreview"] = ("Просмотр 2D", "2D preview"), ["ButtonFitView"] = ("Вписать всё", "Fit all"), ["ButtonPause"] = ("Пауза", "Pause"), ["ButtonResume"] = ("Продолжить", "Resume"), ["ButtonStep"] = ("Шаг", "Step"), ["Cancel"] = ("Отмена", "Cancel"), ["DeletePermanently"] = ("Удалить навсегда", "Delete permanently"), ["UnsafeProjectPath"] = ("Путь проекта не прошёл проверку безопасности.", "The project path failed safety validation."), ["CouldNotDeleteProject"] = ("Не удалось удалить проект", "Could not delete project"), ["CouldNotOpenRecent"] = ("Не удалось открыть недавний проект", "Could not open recent project")
     };
     /// <summary>Translates common editor status and log messages for the selected language.</summary>
     public static string Translate(string message)
@@ -190,6 +192,10 @@ internal static class EditorLocalization
             ["ResizeShape"] = ("Применить", "Apply"),
             ["ColliderOffset"] = ("Смещение центра X / Y", "Center offset X / Y"),
             ["DynamicBody"] = ("Динамическое тело (Box2D)", "Dynamic body (Box2D)"),
+            ["BodyLock"] = ("Запретить вращение", "Lock rotation"),
+            ["PresetWood"] = ("Дерево", "Wood"),
+            ["PresetRubber"] = ("Резина", "Rubber"),
+            ["PresetIce"] = ("Лёд", "Ice"),
             ["BodyDensity"] = ("Плотность, кг/м²", "Density, kg/m²"),
             ["BodyFriction"] = ("Трение", "Friction"),
             ["BodyBounce"] = ("Упругость", "Restitution"),

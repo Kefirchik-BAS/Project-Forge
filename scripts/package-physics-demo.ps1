@@ -31,6 +31,10 @@ for ($i = 0; $i -lt 4; $i++) {
     } else {
         $box.schema_version = 5
         $box.data = @{width=40; height=44; offset_x=0; offset_y=0; layer=1; collides_with=255}
+        if ($i -eq 3) {
+            $box.schema_version = 7
+            $box.data += @{density=1; friction=0.4; bounce=0; gravity=1; fixed_rotation=$true}
+        }
     }
 }
 $project | ConvertTo-Json -Depth 20 | Set-Content "$demo/Project.forgeproj" -Encoding utf8NoBOM

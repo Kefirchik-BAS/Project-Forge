@@ -167,6 +167,10 @@ public partial class MainWindow
         if (!ReferenceEquals(baseline, _currentScene) || ColliderTrigger.IsChecked == true)
             throw new Exception("Trigger undo");
         ColliderDynamic.IsChecked = true;
+        BodyLockInput.IsChecked = true;
+        OnBodyPreset(new Button { Tag = "rubber" }, new RoutedEventArgs());
+        if (!BoxOffset(BodyBounceInput.Text, out var presetBounce) || presetBounce != 0.85)
+            throw new Exception("Rubber preset");
         BodyDensityInput.Text = "2,5";
         BodyGravityInput.Text = "-1";
         BodyFrictionInput.Text = "0,25";
@@ -175,7 +179,7 @@ public partial class MainWindow
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Invalid restitution accepted");
         BodyBounceInput.Text = "0.75";
         OnColliderClick(ColliderApply, new RoutedEventArgs());
-        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { Dynamic: true, Density: 2.5, Friction: 0.25, Gravity: -1, Bounce: 0.75 })
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { Dynamic: true, Density: 2.5, Friction: 0.25, Gravity: -1, Bounce: 0.75, FixedRotation: true })
             throw new Exception("Dynamic inspector");
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene) || ColliderDynamic.IsChecked == true)
@@ -247,7 +251,7 @@ public partial class MainWindow
         VerifyTriggerPreview(directory, player, obstacle);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
-            var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true, Density: 2.5));
+            var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true, Density: 2.5, FixedRotation: true));
             var floor = SceneBox2D.Write(ForgeSceneTransform2D.Write(obstacle, origin with { PositionY = 100 }),
                 new SceneBox2D(300, 20));
             var sensor = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
@@ -275,6 +279,17 @@ public partial class MainWindow
             physics.SetPreviewFocus(false);
             physics.Step();
             if (Math.Abs(physics.PlayerBodyState().X) > 0.2) throw new Exception("Dynamic focus release");
+            physics.SetPreviewFocus(true);
+            physics.SetJumpKey(true);
+            physics.Step();
+            float launch = physics.PlayerBodyState().Y;
+            if (launch > -5 || launch < -6.1f) throw new Exception($"Launch velocity {launch}");
+            physics.SetJumpKey(false);
+            physics.SetJumpKey(true);
+            physics.Step();
+            if (physics.PlayerBodyState().Y <= launch) throw new Exception("Air jump");
+            for (int tick = 0; tick < 120; tick++) physics.Step();
+            if (Math.Abs(physics.PlayerBodyState().Y) > 0.1) throw new Exception("Held jump repeated");
             if (ForgeSceneTransform2D.Read(falling).PositionY != 0) throw new Exception("Preview mutated scene");
         }
         RefreshHierarchy();
@@ -339,6 +354,60 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Check Cyrillic glyph coverage and both languages in the actual F5 window at minimum width.</summary>
+    private static async Task VerifyPreviewTextAsync(RuntimePreviewWindow window)
+    {
+        double oldWidth = window.Width;
+        var language = EditorLocalization.Get("PreviewStop") == "Stop" ? "en" : "ru";
+        try
+        {
+            window.Width = window.MinWidth;
+            EditorLocalization.Apply("en");
+            window.ApplyLanguage();
+            if (window.Title != "Project Forge — Runtime Preview") throw new Exception("English preview title");
+            EditorLocalization.Apply("ru");
+            window.ApplyLanguage();
+            await Task.Delay(150);
+            var header = window.GetVisualDescendants().OfType<TextBlock>()
+                .Single(t => t.Text == "Предпросмотр игры · 2D");
+            // Compare rendered glyphs so identical missing-character boxes cannot pass.
+            string RenderLetter(char letter)
+            {
+                var sample = new TextBlock
+                {
+                    FontFamily = header.FontFamily, FontWeight = header.FontWeight, FontSize = 26,
+                    Foreground = Avalonia.Media.Brushes.White, Text = letter.ToString()
+                };
+                sample.Measure(new Size(48, 48));
+                sample.Arrange(new Rect(0, 0, 48, 48));
+                using var raster = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(48, 48));
+                raster.Render(sample);
+                using var buffer = new MemoryStream();
+                raster.Save(buffer, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                return Convert.ToBase64String(buffer.ToArray());
+            }
+            const string letters = " АЯаяЁёЖй";
+            if (letters.Select(RenderLetter).Distinct().Count() != letters.Length)
+                throw new Exception("Missing Cyrillic glyphs");
+            if (window.Title != "Project Forge — Предпросмотр игры" || header.Bounds.Width <= 0 ||
+                !window.GetVisualDescendants().OfType<Button>().Any(b => b.Content?.ToString() == "Продолжить  F7"))
+                throw new Exception("Russian preview controls");
+            if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") == "1")
+            {
+                Directory.CreateDirectory("out/editor-views");
+                using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));
+                image.Render(window);
+                image.Save("out/editor-views/preview-ru.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
+        }
+        finally
+        {
+            window.Width = oldWidth;
+            EditorLocalization.Apply(language);
+            window.ApplyLanguage();
+        }
+    }
+
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
@@ -393,6 +462,7 @@ public partial class MainWindow
         var preview = _runtimePreview ?? throw new Exception("Example preview missing");
         OnPauseRuntimeClick(this, new RoutedEventArgs());
         runtime.SetPreviewFocus(true);
+        await VerifyPreviewTextAsync(preview);
         var initial = runtime.CaptureSnapshot();
         var initialRobot = initial.Single(e => e.Id == playerId);
         if (!preview.FollowingCamera || initialRobot.SpriteAssetPath != clip.Frames[0])

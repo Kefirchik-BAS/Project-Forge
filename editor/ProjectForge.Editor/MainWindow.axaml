@@ -328,6 +328,12 @@
               </Grid>
               <CheckBox x:Name="ColliderDynamic" Content="{DynamicResource DynamicBody}" ToolTip.Tip="{DynamicResource DynamicHint}"/>
               <StackPanel Spacing="4" IsVisible="{Binding IsChecked, ElementName=ColliderDynamic}">
+                <CheckBox x:Name="BodyLockInput" Content="{DynamicResource BodyLock}"/>
+                <WrapPanel>
+                  <Button Content="{DynamicResource PresetWood}" Tag="wood" Click="OnBodyPreset" Margin="2"/>
+                  <Button Content="{DynamicResource PresetRubber}" Tag="rubber" Click="OnBodyPreset" Margin="2"/>
+                  <Button Content="{DynamicResource PresetIce}" Tag="ice" Click="OnBodyPreset" Margin="2"/>
+                </WrapPanel>
                 <Grid ColumnDefinitions="*,85">
                   <TextBlock Text="{DynamicResource BodyDensity}" FontSize="11" VerticalAlignment="Center"/>
                   <TextBox Grid.Column="1" x:Name="BodyDensityInput" Text="1" ToolTip.Tip="0.01 … 1000"/>
