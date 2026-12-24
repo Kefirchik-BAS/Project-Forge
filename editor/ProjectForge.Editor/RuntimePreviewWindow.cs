@@ -154,7 +154,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         SetPlaybackState(_paused);
         _movementHint.Text = _runtimeService.ControlledName is { } name
-            ? $"WASD / ↑ ← ↓ →   ·   {name}" : EditorLocalization.Get("PreviewSelectToMove");
+            ? $"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   {name}" : EditorLocalization.Get("PreviewSelectToMove");
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         _headerText.Text = IsNativeRendererVisible
             ? EditorLocalization.Format("RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
@@ -181,15 +181,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (_runtimeService.ControlledName is null) return;
         bool down = e.RoutedEvent == KeyDownEvent;
         if (down && (e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Meta)) != 0) return;
-        int code = e.PhysicalKey switch
-        {
-            PhysicalKey.W => 0, PhysicalKey.A => 1, PhysicalKey.S => 2, PhysicalKey.D => 3,
-            _ => e.Key switch
-            {
-                Key.W => 0, Key.A => 1, Key.S => 2, Key.D => 3,
-                Key.Up => 4, Key.Left => 5, Key.Down => 6, Key.Right => 7, _ => -1
-            }
-        };
+        int code = SceneMovementKeys.FindSlot(_runtimeService.MovementKeys, e.PhysicalKey, e.Key);
         if (code < 0) return;
         _runtimeService.SetMovementKey(code, down);
         e.Handled = true;

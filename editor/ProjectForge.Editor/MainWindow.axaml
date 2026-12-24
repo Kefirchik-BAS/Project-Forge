@@ -231,6 +231,12 @@
                 <Button x:Name="AssignPlayer" IsEnabled="False" HorizontalAlignment="Stretch" Click="OnPlayerClick"/>
                 <Button x:Name="ClearPlayer" Grid.Column="1" IsEnabled="False" Content="{DynamicResource PlayerReset}" Click="OnPlayerClick"/>
               </Grid>
+              <TextBlock Text="{DynamicResource MovementKeysLabel}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBox x:Name="MovementKeysInput" Text="WASD" MaxLength="16" IsEnabled="False"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <Button x:Name="ApplyMovementKeys" IsEnabled="False" Content="{DynamicResource MovementKeysApply}" HorizontalAlignment="Stretch" Click="OnMovementKeysClick"/>
+                <Button x:Name="ResetMovementKeys" Grid.Column="1" IsEnabled="False" Content="{DynamicResource MovementKeysReset}" Click="OnMovementKeysClick"/>
+              </Grid>
             </StackPanel>
           </Border>
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">

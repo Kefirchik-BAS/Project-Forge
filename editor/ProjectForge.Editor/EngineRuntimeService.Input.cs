@@ -10,16 +10,19 @@ internal sealed partial class EngineRuntimeService
     private byte _keys, _sentKeys;
     private bool _hasFocus, _sentFocus, _resetFocus;
     internal string? ControlledName { get; private set; }
+    internal string MovementKeys { get; private set; } = SceneMovementKeys.Default;
 
-    /// <summary>Maps WASD and arrows to local actions for one active scene object.</summary>
-    internal unsafe void ConfigureMovement(ForgeSceneEntity? selected, double speed)
+    /// <summary>Maps configured physical letters and arrows to local actions for one active scene object.</summary>
+    internal unsafe void ConfigureMovement(ForgeSceneEntity? selected, double speed, string keys)
     {
         if (selected is null || !selected.Enabled) return;
+        if (!SceneMovementKeys.TryNormalize(keys, out var valid)) throw new ArgumentException("Invalid movement keys.", nameof(keys));
+        MovementKeys = valid;
         var binding = _entityHandles.FirstOrDefault(item => item.Key == selected.Id);
         if (binding.Value == 0) return;
         var map = stackalloc PreviewBinding[8];
         for (ushort i = 0; i < 8; i++)
-            map[i] = new PreviewBinding { Action = (uint)(i % 4 + 1), Device = 1, Control = (ushort)(i + 1) };
+            map[i] = new PreviewBinding { Action = (uint)(i % 4 + 1), Device = 1, Control = SceneMovementKeys.HidUsage(MovementKeys, i) };
         ThrowIfFailed(ForgeNative.ConfigureInput(_engine, _world, (IntPtr)map, 8), "Forge_ConfigureDigitalInput");
         _movementSpeed = speed;
         _controlledEntity = binding.Value;
@@ -63,7 +66,7 @@ internal sealed partial class EngineRuntimeService
         {
             int mask = 1 << i;
             if (((_sentKeys ^ _keys) & mask) == 0) continue;
-            ThrowIfFailed(ForgeNative.InputButton(_engine, _world, 1, (ushort)(i + 1),
+            ThrowIfFailed(ForgeNative.InputButton(_engine, _world, 1, SceneMovementKeys.HidUsage(MovementKeys, i),
                 (byte)((_keys & mask) == 0 ? 0 : 1)), "Forge_QueueInputButton");
         }
         _sentKeys = _keys;

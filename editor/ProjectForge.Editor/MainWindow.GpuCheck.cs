@@ -17,7 +17,8 @@ public partial class MainWindow
         var player = ScenePlayer.Read(_currentScene);
         var controlled = diagnostic ? entities[1] :
             entities.FirstOrDefault(entity => entity.Id == (player.Id ?? _selectedEntityId));
-        _runtimeService.ConfigureMovement(controlled, diagnostic ? ScenePlayer.DefaultSpeed : player.Speed);
+        _runtimeService.ConfigureMovement(controlled, diagnostic ? ScenePlayer.DefaultSpeed : player.Speed,
+            diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(_currentScene));
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService);
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
         _runtimePreview.StepRequested += OnStepRuntimeClick;

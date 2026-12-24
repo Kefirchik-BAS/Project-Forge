@@ -50,6 +50,7 @@ public partial class MainWindow
     /// <summary>Displays the current assignment and preserves the speed when changing player.</summary>
     private void RefreshPlayer()
     {
+        RefreshMovementKeys();
         var player = ScenePlayer.Read(_currentScene);
         var entity = _currentScene?.Entities.FirstOrDefault(item => item.Id == player.Id);
         PlayerName.Text = entity is null ? EditorLocalization.Get("PlayerAuto") :

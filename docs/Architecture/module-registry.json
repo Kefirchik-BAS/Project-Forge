@@ -342,7 +342,7 @@
       "external_contracts": [],
       "specification": "docs/Modules/Input-Specification.md",
       "notes": [
-        "INPUT-01: native digital input verified in PR 22; INPUT-02: isolated World/ABI 1.4 bridge under verification; window adapter, C# SDK, axes and remapping pending."
+        "INPUT-01/02/03 verified by PRs 22–24: digital input, isolated World ABI 1.4, focused game preview. INPUT-04 scene-local four-letter movement remapping under verification; full action maps, user-level profiles, axes and C# SDK pending."
       ],
       "process_role": "engine_host"
     },
