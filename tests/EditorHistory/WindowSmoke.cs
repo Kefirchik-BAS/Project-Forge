@@ -257,6 +257,13 @@ public partial class MainWindow
             ForgeSceneTransform2D.Read(duplicates[1]) != GroupTranslation(tB, 24, 24))
             throw new Exception("Duplicate selection in layer order");
         var layered = _currentScene;
+        RefreshHierarchy(original);
+        var popup = ShowLayerMenu(ScreenCenter(ForgeSceneTransform2D.Read(duplicates[0])));
+        await Task.Delay(100);
+        if (popup is null || !popup.IsOpen || _selectedEntityId != duplicates[0].Id ||
+            popup.Items.Count < 8) throw new Exception("Context menu on topmost object");
+        popup.Close();
+        RefreshHierarchy(selectionIds: duplicates.Select(item => item.Id).ToArray());
         OnLayerClick(ToBack, new RoutedEventArgs());
         if (!_currentScene!.Entities.Take(2).SequenceEqual(duplicates) || LowerLayer.IsEnabled || !RaiseLayer.IsEnabled)
             throw new Exception("Send group to back");

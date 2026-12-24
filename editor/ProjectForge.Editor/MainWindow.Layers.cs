@@ -86,9 +86,9 @@ public partial class MainWindow
     }
 
     /// <summary>Builds a fresh localized context menu, targeting the front visible marker or the current group.</summary>
-    private void ShowLayerMenu(Point point)
+    private ContextMenu? ShowLayerMenu(Point point)
     {
-        if (_currentScene is null) return;
+        if (_currentScene is null) return null;
         var hit = _currentScene.Entities.LastOrDefault(item =>
             !_hiddenObjects.Contains(item.Id) && IsPointInsideEntityMarker(item, point));
         if (hit is not null && !IsSelected(hit.Id)) RefreshHierarchy(hit.Id);
@@ -124,5 +124,6 @@ public partial class MainWindow
         Add("RevealAll", () => OnViewStateClick(RevealAll, new RoutedEventArgs()));
         Add("UnlockAll", () => OnViewStateClick(UnlockAll, new RoutedEventArgs()));
         menu.Open(SceneCanvas);
+        return menu;
     }
 }
