@@ -148,8 +148,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfFailed(
             ForgeNative.UpdateWorld(_engine, _world, frameDeltaSeconds, ref result),
             "Forge_UpdateWorld");
-        MovePreviewObject(result.StepsExecuted);
-        AdvanceSpriteAnimations(result.StepsExecuted);
+        var moving = MovePreviewObject(result.StepsExecuted);
+        AdvanceSpriteAnimations(result.StepsExecuted, moving);
         return result;
     }
 
@@ -391,8 +391,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         FlushMovementKeys();
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world), "Forge_StepWorld");
-        MovePreviewObject(1);
-        AdvanceSpriteAnimations(1);
+        var moving = MovePreviewObject(1);
+        AdvanceSpriteAnimations(1, moving);
     }
 
     /// <summary>

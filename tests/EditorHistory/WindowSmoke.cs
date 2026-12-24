@@ -89,12 +89,95 @@ public partial class MainWindow
             throw new Exception("Example re-enable follow");
         StopRuntime();
         if (HasChanges || !await SaveCurrentAsync()) throw new Exception("Example save");
-        VerifySheetImport(project, playerId, clip);
+        await VerifyMotionModeAsync(project, playerId, clip);
+        VerifySheetImport(project, playerId, clip with { MotionOnly = true });
         if (!await SaveCurrentAsync()) throw new Exception("Sheet animation save");
         var saved = await _projectService.LoadMainSceneAsync(project);
         if (SceneSpriteAnimation.Read(saved.Entities.Single(e => e.Id == playerId))?.Frames.Length != 6)
             throw new Exception("Sheet animation persistence");
 
+    }
+
+    /// <summary>Checks frame order edits, versioned motion playback, pause/step, focus loss and preview bounds.</summary>
+    private async Task VerifyMotionModeAsync(ForgeProjectManifest project, Guid playerId, SceneSpriteAnimation original)
+    {
+        RefreshHierarchy(playerId);
+        AnimationFrameList.SelectedIndex = 1;
+        if (!MoveAnimationFrameUp.IsEnabled || MoveAnimationFrameDown.IsEnabled)
+            throw new Exception("Frame reorder controls");
+        OnAnimationClick(MoveAnimationFrameUp, new RoutedEventArgs());
+        if (!SceneSpriteAnimation.Read(_currentScene!.Entities.Single(e => e.Id == playerId))!.Frames
+            .SequenceEqual(original.Frames.Reverse()))
+            throw new Exception("Frame move up");
+        MoveHistory(false);
+        if (!SceneSpriteAnimation.Read(_currentScene!.Entities.Single(e => e.Id == playerId))!.Frames
+            .SequenceEqual(original.Frames))
+            throw new Exception("Frame order undo");
+        MoveHistory(true);
+        AnimationFrameList.SelectedIndex = 0;
+        OnAnimationClick(MoveAnimationFrameDown, new RoutedEventArgs());
+        if (!SceneSpriteAnimation.Read(_currentScene!.Entities.Single(e => e.Id == playerId))!.Frames
+            .SequenceEqual(original.Frames))
+            throw new Exception("Frame move down");
+
+        AnimationMotionOnly.IsChecked = true;
+        OnAnimationClick(ApplyAnimation, new RoutedEventArgs());
+        if (SceneSpriteAnimation.Read(_currentScene!.Entities.Single(e => e.Id == playerId))?.MotionOnly != true)
+            throw new Exception("Motion mode edit");
+        MoveHistory(false);
+        if (SceneSpriteAnimation.Read(_currentScene!.Entities.Single(e => e.Id == playerId))?.MotionOnly != false)
+            throw new Exception("Motion mode undo");
+        MoveHistory(true);
+        if (!await SaveCurrentAsync()) throw new Exception("Motion mode save");
+        var saved = await _projectService.LoadMainSceneAsync(project);
+        var robot = saved.Entities.Single(e => e.Id == playerId);
+        if (SceneSpriteAnimation.Read(robot)?.MotionOnly != true ||
+            robot.Components.Single(c => c.TypeId == SceneSpriteAnimation.TypeId).SchemaVersion != 2)
+            throw new Exception("Motion mode reload");
+        var root = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var template = await _projectService.CreatePrefabAsync(project, "Motion test", robot);
+        if (SceneSpriteAnimation.Read(await _projectService.InstantiatePrefabAsync(project, template))?.MotionOnly != true)
+            throw new Exception("Motion prefab persistence");
+
+        OnRunClick(this, new RoutedEventArgs());
+        var runtime = _runtimeService ?? throw new Exception("Motion preview");
+        var preview = _runtimePreview ?? throw new Exception("Motion window");
+        OnPauseRuntimeClick(this, new RoutedEventArgs());
+        runtime.SetPreviewFocus(true);
+        for (var i = 0; i < 10; i++) OnStepRuntimeClick(this, new RoutedEventArgs());
+        if (runtime.CaptureSnapshot().Single(e => e.Id == playerId).SpriteAssetPath != original.Frames[0])
+            throw new Exception("Idle animation advanced");
+        preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
+        for (var i = 0; i < 10; i++) OnStepRuntimeClick(this, new RoutedEventArgs());
+        if (runtime.CaptureSnapshot().Single(e => e.Id == playerId).SpriteAssetPath != original.Frames[1])
+            throw new Exception("Moving animation did not advance");
+        preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, PhysicalKey = PhysicalKey.D });
+        if (runtime.CaptureSnapshot().Single(e => e.Id == playerId).SpriteAssetPath != original.Frames[1])
+            throw new Exception("Paused release changed animation before step");
+        OnStepRuntimeClick(this, new RoutedEventArgs());
+        if (runtime.CaptureSnapshot().Single(e => e.Id == playerId).SpriteAssetPath != original.Frames[0])
+            throw new Exception("Stopped animation did not reset");
+        preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
+        for (var i = 0; i < 10; i++) OnStepRuntimeClick(this, new RoutedEventArgs());
+        runtime.SetPreviewFocus(false);
+        OnStepRuntimeClick(this, new RoutedEventArgs());
+        if (runtime.CaptureSnapshot().Single(e => e.Id == playerId).SpriteAssetPath != original.Frames[0])
+            throw new Exception("Unfocused animation did not reset");
+        StopRuntime();
+
+        var boundaryRobot = ForgeSceneTransform2D.Write(robot, ForgeTransform2D.Default with { PositionX = 9999 });
+        boundaryRobot = (original with { FramesPerSecond = 60, MotionOnly = true }).Write(boundaryRobot);
+        using var boundary = new EngineRuntimeService(root, [boundaryRobot]);
+        boundary.ConfigureMovement(boundaryRobot, 180, "WASD");
+        boundary.SetPaused(true);
+        boundary.SetPreviewFocus(true);
+        boundary.SetMovementKey(3, true);
+        boundary.Step();
+        if (boundary.CaptureSnapshot().Single().SpriteAssetPath != original.Frames[1])
+            throw new Exception("Actual movement at boundary");
+        boundary.Step();
+        if (boundary.CaptureSnapshot().Single().SpriteAssetPath != original.Frames[0])
+            throw new Exception("Clamped animation did not reset");
     }
 
     /// <summary>Verifies invalid grids leave assets untouched and valid grids append row-major pixel-exact frames.</summary>
@@ -125,7 +208,7 @@ public partial class MainWindow
             ?? throw new Exception("Missing sheet clip");
         if (changed.Frames.Length != original.Frames.Length + 4 ||
             !changed.Frames.Take(2).SequenceEqual(original.Frames) ||
-            changed.FramesPerSecond != original.FramesPerSecond || changed.Loop != original.Loop ||
+            changed.FramesPerSecond != original.FramesPerSecond || changed.Loop != original.Loop || changed.MotionOnly != original.MotionOnly ||
             Directory.GetFiles(folder).Length != count + 4 || !File.ReadAllBytes(sourcePath).SequenceEqual(originalBytes))
             throw new Exception("Sheet import append or source preservation");
 

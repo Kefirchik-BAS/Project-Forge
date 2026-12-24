@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace ProjectForge.Editor;
 
 /// <summary>Versioned, bounded sequence of project-local sprite frames at an integer playback rate.</summary>
-internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop)
+internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop, bool MotionOnly = false)
 {
     internal const string TypeId = "forge.sprite_animation2d";
     internal const int MaxFrames = 256;
@@ -15,7 +15,7 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     {
         var component = entity.Components.FirstOrDefault(item => item.TypeId == TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion != 1 || component.Data.Count != 3 ||
+        if (component.SchemaVersion is not (1 or 2) || component.Data.Count != (component.SchemaVersion == 1 ? 3 : 4) ||
             !component.Data.TryGetValue("frames", out var rawFrames) ||
             !component.Data.TryGetValue("fps", out var rawRate) ||
             !component.Data.TryGetValue("loop", out var rawLoop))
@@ -42,7 +42,20 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
             _ => null
         };
         if (loop is not bool repeat) throw new InvalidDataException("Invalid 2D animation loop setting.");
-        var animation = new SceneSpriteAnimation(frames, rate, repeat);
+        bool motionOnly = false;
+        if (component.SchemaVersion == 2)
+        {
+            if (!component.Data.TryGetValue("motion_only", out var rawMotion))
+                throw new InvalidDataException("Missing 2D animation playback mode.");
+            motionOnly = rawMotion switch
+            {
+                bool value => value,
+                JsonElement { ValueKind: JsonValueKind.True } => true,
+                JsonElement { ValueKind: JsonValueKind.False } => false,
+                _ => throw new InvalidDataException("Invalid 2D animation playback mode.")
+            };
+        }
+        var animation = new SceneSpriteAnimation(frames, rate, repeat, motionOnly);
         animation.Validate();
         return animation;
     }
@@ -68,9 +81,10 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
         var component = new ForgeSceneComponent
         {
             TypeId = TypeId,
-            SchemaVersion = 1,
+            SchemaVersion = MotionOnly ? 2 : 1,
             Data = new() { ["frames"] = Frames.ToArray(), ["fps"] = FramesPerSecond, ["loop"] = Loop }
         };
+        if (MotionOnly) component.Data["motion_only"] = true;
         return entity with { Components = entity.Components.Where(item => item.TypeId != TypeId).Append(component).ToArray() };
     }
 
@@ -90,8 +104,15 @@ internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
     internal string Current => clip.Frames[(int)(_phase / 60)];
 
     /// <summary>Moves only on actual fixed simulation steps, wrapping or holding the final frame.</summary>
-    internal void Advance(uint steps)
+    internal void Advance(uint steps, bool moving = false)
     {
+        if (steps == 0) return;
+        // A stopped controlled object (or an uncontrolled object) displays the authored first frame.
+        if (clip.MotionOnly && !moving)
+        {
+            _phase = 0;
+            return;
+        }
         var next = _phase + (long)steps * clip.FramesPerSecond;
         var length = (long)clip.Frames.Length * 60;
         _phase = clip.Loop ? next % length : Math.Min(next, length - 1);

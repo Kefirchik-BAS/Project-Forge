@@ -28,7 +28,7 @@ public partial class MainWindow
             var frames = SpriteSheetImporter.Extract(Path.GetDirectoryName(project.ProjectFilePath)!,
                 sheet.AssetPath, columns, rows, SceneSpriteAnimation.MaxFrames - count);
             var clip = new SceneSpriteAnimation((current?.Frames ?? []).Concat(frames).ToArray(),
-                current?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate, current?.Loop ?? true);
+                current?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate, current?.Loop ?? true, current?.MotionOnly ?? false);
             var updated = clip.Write(entity);
             RememberScene();
             _currentScene = scene with { Entities = scene.Entities.Select(e => e.Id == updated.Id ? updated : e).ToArray() };
