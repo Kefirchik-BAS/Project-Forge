@@ -58,6 +58,8 @@ public:
     bool destroy(BodyId id);
     [[nodiscard]] std::optional<BodyState> state(BodyId id) const;
     bool impulse(BodyId id, Vec2 impulse);
+    // Set velocity for a dynamic or kinematic body at a safe point.
+    bool velocity(BodyId id, Vec2 velocity);
     // Advance precisely one 60 Hz simulation tick, with four solver substeps.
     void step();
 

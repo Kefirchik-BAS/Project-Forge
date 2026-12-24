@@ -4,6 +4,7 @@
 #include <forge/ecs/system.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 
 namespace forge::ecs {
@@ -33,6 +34,11 @@ public:
     [[nodiscard]] static forge::core::Result<WorldFrameRunner> create(
         SystemScheduler& scheduler,
         const forge::core::FixedStepConfig& config = {});
+
+    /// Optional backend stage, after FixedUpdate and before PhysicsSync.
+    using PhysicsStep = std::function<forge::core::Result<void>(World&, double)>;
+    /// Installs the stage at a safe point before simulation begins.
+    [[nodiscard]] forge::core::Result<void> set_physics_step(PhysicsStep step);
 
     /// Runs one variable frame and zero or more bounded FixedUpdate/PhysicsSync pairs.
     [[nodiscard]] forge::core::Result<FrameExecutionReport> run_frame(
@@ -74,6 +80,7 @@ private:
     std::optional<WorldId> world_id_;
     std::uint64_t frame_index_{0};
     bool executing_{false};
+    PhysicsStep physics_step_;
 };
 
 } // namespace forge::ecs

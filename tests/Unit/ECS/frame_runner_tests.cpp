@@ -86,6 +86,12 @@ void test_frame_order_and_fixed_steps(TestContext& test) {
     if (!created) return;
     auto runner = std::move(created).value();
 
+    test.expect(runner.set_physics_step([&trace](forge::ecs::World&, double dt) {
+        if (dt != 0.01) return forge::core::Result<void>::failure(
+            {forge::core::ErrorCode::InvalidArgument, "test.physics", "Wrong fixed delta."});
+        trace.push_back("Solver");
+        return forge::core::Result<void>::success();
+    }).has_value(), "Backend step is installed.");
     const auto frame = runner.run_frame(world, 0.025);
     test.expect(frame && frame.value().frame_index == 1 &&
                     frame.value().fixed_steps_executed == 2 &&
@@ -95,8 +101,8 @@ void test_frame_order_and_fixed_steps(TestContext& test) {
                 "A 25 ms frame emits two fixed steps and preserves interpolation remainder.");
 
     const std::vector<std::string> expected{
-        "PreUpdate", "FixedUpdate1", "PhysicsSync1",
-        "FixedUpdate2", "PhysicsSync2", "Update",
+        "PreUpdate", "FixedUpdate1", "Solver", "PhysicsSync1",
+        "FixedUpdate2", "Solver", "PhysicsSync2", "Update",
         "Animation", "PostUpdate", "RenderPrep"
     };
     test.expect(trace == expected,

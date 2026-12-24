@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -14,6 +15,8 @@ constexpr float max_rate = 10000.0f;
 constexpr std::size_t max_bodies = 65536;
 constexpr std::size_t max_shapes = 4096;
 std::atomic<BodyId> next_id{1};
+// The experimental backend serializes its global world pool and all operations.
+std::mutex backend_mutex;
 
 // Reject non-finite and out-of-domain values before calling the backend.
 bool bounded(float value, float limit) {
@@ -65,11 +68,12 @@ struct World::Impl {
     b2WorldId world{};
     std::unordered_map<BodyId, b2BodyId> bodies;
     // The native world owns all bodies and shapes.
-    ~Impl() { if (b2World_IsValid(world)) b2DestroyWorld(world); }
+    ~Impl() { std::lock_guard lock(backend_mutex); if (b2World_IsValid(world)) b2DestroyWorld(world); }
 };
 
 World::World(Vec2 gravity) : impl_(std::make_unique<Impl>()) {
     if (!bounded(gravity, max_rate)) throw std::invalid_argument("Invalid 2D gravity");
+    std::lock_guard lock(backend_mutex);
     auto definition = b2DefaultWorldDef();
     definition.gravity = {gravity.x, gravity.y};
     definition.workerCount = 1;
@@ -80,6 +84,7 @@ World::World(Vec2 gravity) : impl_(std::make_unique<Impl>()) {
 World::~World() = default;
 
 BodyId World::create(const BodyDescription& description) {
+    std::lock_guard lock(backend_mutex);
     if (!valid(description) || impl_->bodies.size() >= max_bodies) return 0;
     const auto id = allocate_id();
     if (id == 0) return 0;
@@ -120,6 +125,7 @@ BodyId World::create(const BodyDescription& description) {
 }
 
 bool World::destroy(BodyId id) {
+    std::lock_guard lock(backend_mutex);
     const auto it = impl_->bodies.find(id);
     if (it == impl_->bodies.end()) return false;
     b2DestroyBody(it->second);
@@ -128,6 +134,7 @@ bool World::destroy(BodyId id) {
 }
 
 std::optional<BodyState> World::state(BodyId id) const {
+    std::lock_guard lock(backend_mutex);
     const auto it = impl_->bodies.find(id);
     if (it == impl_->bodies.end()) return std::nullopt;
     const auto body = it->second;
@@ -139,6 +146,7 @@ std::optional<BodyState> World::state(BodyId id) const {
 }
 
 bool World::impulse(BodyId id, Vec2 value) {
+    std::lock_guard lock(backend_mutex);
     const auto it = impl_->bodies.find(id);
     if (it == impl_->bodies.end() || !bounded(value, max_rate)
         || b2Body_GetType(it->second) != b2_dynamicBody) return false;
@@ -146,6 +154,18 @@ bool World::impulse(BodyId id, Vec2 value) {
     return true;
 }
 
-void World::step() { b2World_Step(impl_->world, 1.0f / 60.0f, 4); }
+bool World::velocity(BodyId id, Vec2 value) {
+    std::lock_guard lock(backend_mutex);
+    const auto it = impl_->bodies.find(id);
+    if (it == impl_->bodies.end() || !bounded(value, max_rate)
+        || b2Body_GetType(it->second) == b2_staticBody) return false;
+    b2Body_SetLinearVelocity(it->second, {value.x, value.y});
+    return true;
+}
+
+void World::step() {
+    std::lock_guard lock(backend_mutex);
+    b2World_Step(impl_->world, 1.0f / 60.0f, 4);
+}
 
 } // namespace forge::physics2d
