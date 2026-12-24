@@ -64,8 +64,10 @@
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingScenes}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
-            <ComboBox x:Name="ProjectScenesList" HorizontalAlignment="Stretch" />
-            <Button Grid.Column="1" Content="{DynamicResource ButtonOpen}" Click="OnOpenSceneClick" />
+            <ComboBox x:Name="ProjectScenesList" HorizontalAlignment="Stretch" ToolTip.Tip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{DynamicResource HeadingScenes}" />
+            <Button Grid.Column="1" ToolTip.Tip="{DynamicResource ButtonOpen}" AutomationProperties.Name="{DynamicResource ButtonOpen}" Padding="8,5" Click="OnOpenSceneClick">
+              <PathIcon Width="16" Height="16" Data="M2,4 L9,4 11,6 21,6 21,9 19,9 19,8 4,8 4,16 7,10 24,10 19,20 2,20 Z"/>
+            </Button>
           </Grid>
           <TextBlock Text="{DynamicResource NewSceneName}" FontSize="10" Foreground="#B3BAC9" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
@@ -73,7 +75,10 @@
             <Button Grid.Column="1" Content="+" ToolTip.Tip="{DynamicResource CreateScene}" Click="OnCreateSceneClick" />
           </Grid>
           <Border Height="1" Background="#363D50" Margin="0,5" />
-          <TextBlock Text="{DynamicResource HeadingHierarchy}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+            <TextBlock Text="{DynamicResource HeadingHierarchy}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
+            <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
+          </Grid>
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Button Content="{DynamicResource ButtonAdd}" Padding="8,5" Click="OnAddObjectClick" />
             <Button Content="{DynamicResource ButtonDelete}" Padding="8,5" Click="OnDeleteObjectClick" />
@@ -88,7 +93,6 @@
             <Button Grid.Column="1" Content="×" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch" />
           </Grid>
           <ListBox x:Name="SceneHierarchyList" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
-          <TextBlock x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingSpriteAssets}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <ListBox x:Name="SpriteAssetsList" Height="108" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" />

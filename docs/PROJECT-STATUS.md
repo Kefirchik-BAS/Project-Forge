@@ -1,7 +1,7 @@
 # Project Forge — Project Status
 
 **Версия статуса:** 2.1  
-**Последнее обновление:** 23 декабря 2026  
+**Последнее обновление:** 24 декабря 2026  
 **Основной репозиторий:** https://github.com/Kefirchik-BAS/Project-Forge  
 **Текущая фаза:** M4 — Desktop Editor and Native ECS Runtime Preview  
 **Основная ветка:** `main`
@@ -12,7 +12,7 @@
 |---|---|---|
 | Native Core / Platform / EngineHost | Реализованная основа | Core runtime, транзакции и recovery, Windows/Linux sandbox filesystem, durable journal, EngineHost и static ModuleManager |
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
-| Native ABI | Рабочий поднабор 1.4 на проверке | Shared DLL/.so; Digital input ABI added alongside Forge_DrawSprites, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
+| Native ABI | Рабочий поднабор 1.4, CI PR №23 пройден | Shared DLL/.so; Digital input ABI added alongside Forge_DrawSprites, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
 | Поиск в иерархии | Реализовано, CI PR №19 пройден | Фильтрация по имени, счётчик совпадений, сброс скрытого выделения; данные сцены не меняются. |
 | Несколько сцен | Реализовано, CI PR №21 пройден | Создание, открытие, независимое сохранение и F5 активной сцены; Main остаётся начальной. |
 | Правка сцены | Реализовано | 100 шагов отмены и повтора, дублирование выделенного объекта, восстановление выделения. История не сохраняется между сеансами. |
