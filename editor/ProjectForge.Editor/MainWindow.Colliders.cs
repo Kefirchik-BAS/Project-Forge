@@ -33,6 +33,7 @@ public partial class MainWindow
         var toggles = CollisionFilters();
         for (int i = 0; i < toggles.Length; i++)
             toggles[i].IsChecked = ((shape?.CollidesWith ?? 255) & (1 << i)) != 0;
+        MaskSizeChoice.SelectedIndex = shape?.Mask?.Length switch { 256 => 0, 4096 => 2, 16384 => 3, _ => 1 };
         ColliderState.Text = EditorLocalization.Get(shape is null ? "NoCollider" : shape.Value.Mask is null ? "BoxShape" : "MaskShape");
         ColliderRemove.IsEnabled = shape.HasValue;
         ColliderAuto.IsEnabled = image is not null;
@@ -73,11 +74,13 @@ public partial class MainWindow
             for (int i = 0; i < toggles.Length; i++)
                 if (toggles[i].IsChecked == true) filter |= 1 << i;
             var mask = SceneBox2D.Read(entity)?.Mask;
+            int resolution = 16 << Math.Clamp(MaskSizeChoice.SelectedIndex, 0, 3);
+            if (mask != null) mask = SceneBox2D.ResizeMask(mask, resolution);
             if (sender == ColliderAuto || sender == ColliderPaint)
             {
                 var path = SceneSpriteAnimation.EditorSprite(entity);
                 var bitmap = path is null ? null : GetSpriteBitmap(path);
-                try { mask = await EditMask(bitmap, mask, sender == ColliderAuto, width / height); }
+                try { mask = await EditMask(bitmap, mask, sender == ColliderAuto, width / height, resolution); }
                 catch (Exception ex) { ReportError(EditorLocalization.Get("MaskShape"), ex); return; }
                 if (mask is null || !ReferenceEquals(scene, _currentScene) || id != _selectedEntityId) return;
             }
@@ -95,29 +98,35 @@ public partial class MainWindow
     private void DrawCollider(ForgeSceneEntity entity, ForgeTransform2D transform)
     {
         if (SceneBox2D.Read(entity) is not { } shape || (!IsSelected(entity.Id) && ShowBoxes.IsChecked != true)) return;
-        foreach (var piece in shape.Parts(transform))
+        var center = (shape with { Mask = null }).Parts(transform)[0];
+        var outline = new MaskSurface((shape.Mask ?? "1").ToCharArray(), false)
         {
-            var outline = new Border
-            {
-                Width = 2 * piece.HalfX * _cameraZoom, Height = 2 * piece.HalfY * _cameraZoom,
-                BorderThickness = new Thickness(1), BorderBrush = Brushes.Aquamarine,
-                Background = new SolidColorBrush(Color.Parse("#2038FFD4")), IsHitTestVisible = false,
-                RenderTransform = new RotateTransform(transform.RotationDegrees),
-                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative)
-            };
-            Canvas.SetLeft(outline, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + piece.Center.X * _cameraZoom - outline.Width / 2);
-            Canvas.SetTop(outline, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + piece.Center.Y * _cameraZoom - outline.Height / 2);
-            SceneCanvas.Children.Add(outline);
-        }
+            Width = 2 * center.HalfX * _cameraZoom, Height = 2 * center.HalfY * _cameraZoom,
+            RenderTransform = new RotateTransform(transform.RotationDegrees),
+            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative)
+        };
+        Canvas.SetLeft(outline, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + center.Center.X * _cameraZoom - outline.Width / 2);
+        Canvas.SetTop(outline, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + center.Center.Y * _cameraZoom - outline.Height / 2);
+        SceneCanvas.Children.Add(outline);
     }
 
     /// <summary>Changes only the visibility of unselected collider outlines.</summary>
     private void OnShowBoxes(object? sender, RoutedEventArgs args) => RenderScene();
 
+    /// <summary>Clips round strokes to the selected resolution without wrapping across rows.</summary>
+    internal static void PaintDisk(char[] cells, int x, int y, int radius, bool erase)
+    {
+        int n = (int)Math.Sqrt(cells.Length);
+        for (int j = Math.Max(0, y - radius); j <= Math.Min(n - 1, y + radius); j++)
+        for (int i = Math.Max(0, x - radius); i <= Math.Min(n - 1, x + radius); i++)
+            if ((i - x) * (i - x) + (j - y) * (j - y) <= radius * radius)
+                cells[j * n + i] = erase ? '0' : '1';
+    }
+
     /// <summary>Rasterizes a closed contour by even-odd crossings through cell centers.</summary>
     internal static void StampPolygon(char[] cells, IReadOnlyList<Point> vertices, bool erase)
     {
-        const int n = SceneBox2D.Side;
+        int n = (int)Math.Sqrt(cells.Length);
         if (vertices.Count < 3) return;
         for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++)
@@ -135,14 +144,13 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Edits a private 32 by 32 mask over the sprite. Closing or cancelling discards the draft.</summary>
-    private async Task<string?> EditMask(Bitmap? bitmap, string? original, bool auto, double ratio)
+    /// <summary>Edits a private mask over the sprite. Closing or cancelling discards the draft.</summary>
+    private async Task<string?> EditMask(Bitmap? bitmap, string? original, bool auto, double ratio, int n = SceneBox2D.Side)
     {
-        const int n = SceneBox2D.Side;
         var cells = (original ?? new string('0', n * n)).ToCharArray();
         var dialog = new Window
         {
-            Title = EditorLocalization.Get("MaskShape"), Width = 550, Height = 700,
+            Title = EditorLocalization.Get("MaskShape") + $" · {n} × {n}", Width = 590, Height = 700,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = new SolidColorBrush(Color.Parse("#242938"))
         };
         var panel = new StackPanel { Margin = new Thickness(16), Spacing = 6 };
@@ -152,18 +160,9 @@ public partial class MainWindow
         double cw = board.Width / n, ch = board.Height / n;
         if (bitmap != null) board.Children.Add(new Image { Source = bitmap, Width = board.Width, Height = board.Height,
             Stretch = Stretch.Fill, IsHitTestVisible = false });
-        var tiles = new Border[n * n];
-        var fill = new SolidColorBrush(Color.Parse("#883CE7C1"));
-        var line = new SolidColorBrush(Color.Parse("#409EABC7"));
-        for (int i = 0; i < tiles.Length; i++)
-        {
-            var tile = new Border { Width = cw, Height = ch, BorderBrush = line,
-                BorderThickness = new Thickness(0.5), IsHitTestVisible = false };
-            Canvas.SetLeft(tile, i % n * cw);
-            Canvas.SetTop(tile, i / n * ch);
-            board.Children.Add(tile);
-            tiles[i] = tile;
-        }
+        var surface = new MaskSurface(cells, true) { Width = board.Width, Height = board.Height };
+        board.Children.Add(surface);
+        var brush = new ComboBox { ItemsSource = new[] { "1", "3", "5", "9", "15" }, SelectedIndex = 0, Width = 68 };
         var threshold = new Slider { Minimum = 1, Maximum = 255, Value = 64, Width = 125 };
         var tools = new WrapPanel();
         var apply = new Button { Name = "CommitMask", Content = EditorLocalization.Get("MaskApply") };
@@ -174,16 +173,19 @@ public partial class MainWindow
         var polygon = new CheckBox { Content = EditorLocalization.Get("PolygonTool") };
         var finish = new Button { Content = EditorLocalization.Get("CloseContour"), IsEnabled = false };
         var history = new List<char[]>();
+        var redo = new Stack<char[]>();
         // Keep the draft undo stack bounded, with one snapshot per stroke.
         void SaveStroke()
         {
+            redo.Clear();
             if (history.Count >= 64) history.RemoveAt(0);
             history.Add((char[])cells.Clone());
         }
         // Refresh the overlay after a bulk edit.
         void Refresh()
         {
-            for (int i = 0; i < cells.Length; i++) tiles[i].Background = cells[i] == '1' ? fill : null;
+            surface.Cells = cells;
+            surface.InvalidateVisual();
             apply.IsEnabled = cells.Contains('1') && vertices.Count == 0;
         }
         // Show the pending contour above the mask without committing intermediate points.
@@ -227,12 +229,31 @@ public partial class MainWindow
         Tool("AutoShape", () =>
         {
             if (bitmap is null) return;
-            try { var mask = SceneBox2D.FromAlpha(bitmap, (int)threshold.Value); SaveStroke(); cells = mask.ToCharArray(); Refresh(); }
+            try { var mask = SceneBox2D.FromAlpha(bitmap, (int)threshold.Value, n); SaveStroke(); cells = mask.ToCharArray(); Refresh(); }
             catch (Exception ex) { ReportError(EditorLocalization.Get("MaskShape"), ex); }
         }).IsEnabled = bitmap is not null;
         Tool("ClearShape", () => { SaveStroke(); Array.Fill(cells, '0'); Refresh(); });
         Tool("FillShape", () => { SaveStroke(); Array.Fill(cells, '1'); Refresh(); });
-        Tool("UndoStroke", () => { if (vertices.Count > 0) { vertices.RemoveAt(vertices.Count - 1); RedrawContour(); return; } if (history.Count > 0) { cells = history[^1]; history.RemoveAt(history.Count - 1); Refresh(); } });
+        // Polygon points are provisional until the contour is closed.
+        void UndoStroke()
+        {
+            if (vertices.Count > 0) { vertices.RemoveAt(vertices.Count - 1); RedrawContour(); return; }
+            if (history.Count == 0) return;
+            redo.Push(cells);
+            cells = history[^1];
+            history.RemoveAt(history.Count - 1);
+            Refresh();
+        }
+        // Restore an entire operation without clearing the remaining redo stack.
+        void RedoStroke()
+        {
+            if (vertices.Count > 0 || redo.Count == 0) return;
+            history.Add(cells);
+            cells = redo.Pop();
+            Refresh();
+        }
+        Tool("UndoStroke", UndoStroke);
+        Tool("RedoStroke", RedoStroke);
         var controls = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
         controls.Children.Add(new TextBlock { Text = EditorLocalization.Get("AlphaThreshold"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
         controls.Children.Add(threshold);
@@ -242,6 +263,8 @@ public partial class MainWindow
         var shapeRow = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10 };
         shapeRow.Children.Add(polygon);
         shapeRow.Children.Add(finish);
+        shapeRow.Children.Add(new TextBlock { Text = EditorLocalization.Get("BrushWidth"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+        shapeRow.Children.Add(brush);
         panel.Children.Add(shapeRow);
         panel.Children.Add(board);
         var footer = new WrapPanel();
@@ -252,7 +275,14 @@ public partial class MainWindow
         string? result = null;
         cancel.Click += (_, _) => dialog.Close();
         apply.Click += (_, _) => { result = new string(cells); dialog.Close(); };
-        dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) dialog.Close(); };
+        dialog.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) dialog.Close();
+            else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Z) UndoStroke();
+            else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Y) RedoStroke();
+            else return;
+            e.Handled = true;
+        };
         bool painting = false, clearing = false;
         int lastX = -1, lastY = -1;
         // Interpolate fast mouse motions to avoid gaps in a stroke.
@@ -263,11 +293,12 @@ public partial class MainWindow
             int steps = Math.Max(1, Math.Max(Math.Abs(x - lastX), Math.Abs(y - lastY)));
             for (int j = 1; j <= steps; j++)
             {
-                int index = (int)Math.Round(lastY + (y - lastY) * (double)j / steps) * n +
-                            (int)Math.Round(lastX + (x - lastX) * (double)j / steps);
-                cells[index] = clearing ? '0' : '1';
-                tiles[index].Background = clearing ? null : fill;
+                int cy = (int)Math.Round(lastY + (y - lastY) * (double)j / steps);
+                int cx = (int)Math.Round(lastX + (x - lastX) * (double)j / steps);
+                int radius = brush.SelectedIndex switch { 1 => 1, 2 => 2, 3 => 4, 4 => 7, _ => 0 };
+                PaintDisk(cells, cx, cy, radius, clearing);
             }
+            surface.InvalidateVisual();
             lastX = x; lastY = y;
             apply.IsEnabled = cells.Contains('1') && vertices.Count == 0;
         }
@@ -293,7 +324,7 @@ public partial class MainWindow
         board.PointerMoved += (_, e) => { if (painting) Paint(e.GetPosition(board)); };
         board.PointerReleased += (_, e) => { painting = false; e.Pointer.Capture(null); };
         board.PointerCaptureLost += (_, _) => painting = false;
-        if (auto && bitmap != null) { SaveStroke(); cells = SceneBox2D.FromAlpha(bitmap, 64).ToCharArray(); }
+        if (auto && bitmap != null) { SaveStroke(); cells = SceneBox2D.FromAlpha(bitmap, 64, n).ToCharArray(); }
         Refresh();
         await dialog.ShowDialog(this);
         return result;

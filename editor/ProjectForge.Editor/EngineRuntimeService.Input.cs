@@ -7,6 +7,7 @@ internal sealed partial class EngineRuntimeService
 {
     private readonly Dictionary<Guid, (SceneBox2D Shape, WorldBox[] Parts)> _boxes = new();
     private WorldBox[] _movingBox = [];
+    private CollisionIndex? _collisionIndex;
     private WorldBox[] _obstacles = [];
     private ulong _controlledEntity;
     private double _movementSpeed;
@@ -36,6 +37,7 @@ internal sealed partial class EngineRuntimeService
         _obstacles = _movingBox.Length == 0 ? [] : _boxes
             .Where(pair => pair.Key != selected.Id && box.Shape.CanCollide(pair.Value.Shape))
             .SelectMany(pair => pair.Value.Parts).ToArray();
+        _collisionIndex = _obstacles.Length > 16 ? new CollisionIndex(_obstacles) : null;
         ControlledName = selected.Name;
     }
 
@@ -110,7 +112,7 @@ internal sealed partial class EngineRuntimeService
             var ny = Math.Clamp(py + y * unit, -10000, 10000);
             if (_movingBox.Length > 0 && _obstacles.Length > 0)
             {
-                var next = WorldBox.Move(_movingBox, _obstacles, new(px, py), new(nx - px, ny - py));
+                var next = WorldBox.Move(_movingBox, _obstacles, new(px, py), new(nx - px, ny - py), _collisionIndex);
                 nx = Math.Clamp(next.X, -10000, 10000);
                 ny = Math.Clamp(next.Y, -10000, 10000);
             }
