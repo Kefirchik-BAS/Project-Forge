@@ -9,6 +9,7 @@ internal sealed partial class EngineRuntimeService
     private WorldBox[] _movingBox = [];
     private CollisionIndex? _collisionIndex;
     private WorldBox[] _obstacles = [];
+    private Guid _controlledId;
     private ulong _controlledEntity;
     private double _movementSpeed;
     private byte _keys, _sentKeys;
@@ -30,6 +31,7 @@ internal sealed partial class EngineRuntimeService
             map[i] = new PreviewBinding { Action = (uint)(i % 4 + 1), Device = 1, Control = SceneMovementKeys.HidUsage(MovementKeys, i) };
         ThrowIfFailed(ForgeNative.ConfigureInput(_engine, _world, (IntPtr)map, 8), "Forge_ConfigureDigitalInput");
         _movementSpeed = speed;
+        _controlledId = selected.Id;
         _controlledEntity = binding.Value;
         var origin = ForgeSceneTransform2D.Read(selected);
         var offset = new Avalonia.Vector(origin.PositionX, origin.PositionY);

@@ -1,0 +1,91 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class RuntimePreviewWindow
+{
+    private readonly Button _physicsButton = new();
+    private readonly TextBlock _physicsStats = new()
+    {
+        Margin = new Thickness(10, 2), IsVisible = false, TextWrapping = TextWrapping.Wrap, FontSize = 12
+    };
+    internal bool PhysicsVisible { get; private set; }
+    internal int VisibleParts { get; private set; }
+
+    /// <summary>Toggle diagnostics without advancing the simulation, including while paused.</summary>
+    private void TogglePhysics()
+    {
+        if (_nativeHost?.IsVisible == true) return;
+        PhysicsVisible = !PhysicsVisible;
+        RefreshPhysicsButton();
+        Render(_lastSnapshot);
+    }
+
+    /// <summary>Hide the 2D overlay while the native child surface owns the viewport.</summary>
+    private void RefreshPhysicsButton()
+    {
+        _physicsButton.IsEnabled = _nativeHost?.IsVisible != true;
+        _physicsButton.Content = EditorLocalization.Get(PhysicsVisible ? "HidePhysics" : "ShowPhysics") + "  F8";
+        _physicsStats.IsVisible = PhysicsVisible && _physicsButton.IsEnabled;
+    }
+
+    /// <summary>Batch all compound collider outlines into one non-interactive visual.</summary>
+    private void DrawPhysics()
+    {
+        VisibleParts = 0;
+        if (!PhysicsVisible) return;
+        var layer = new PhysicsLayer
+        {
+            Width = _canvas.Bounds.Width, Height = _canvas.Bounds.Height, IsHitTestVisible = false,
+            Origin = new Point(_canvas.Bounds.Width / 2 + _cameraOffset.X, _canvas.Bounds.Height / 2 + _cameraOffset.Y),
+            Zoom = _cameraZoom
+        };
+        foreach (var item in _lastSnapshot)
+        {
+            if (_runtimeService.PreviewGeometry(item) is not { } entry) continue;
+            layer.Shapes.Add(entry);
+            VisibleParts += entry.Parts.Length;
+        }
+        _canvas.Children.Add(layer);
+        _physicsStats.Text = EditorLocalization.Format("ShapeStats", (object)VisibleParts) + _runtimeService.BodyDiagnostics();
+    }
+
+    /// <summary>Draw the same oriented rectangles used by collisions and sensors.</summary>
+    private sealed class PhysicsLayer : Control
+    {
+        internal readonly List<(SceneBox2D Shape, WorldBox[] Parts)> Shapes = new();
+        internal Point Origin;
+        internal double Zoom;
+        private static readonly Pen Solid = new(Brushes.DeepSkyBlue, 1.5);
+        private static readonly Pen Dynamic = new(Brushes.Orange, 1.5);
+        private static readonly Pen Sensor = new(Brushes.HotPink, 1.5);
+
+        /// <summary>Transform local axes into screen coordinates and cull offscreen parts.</summary>
+        public override void Render(DrawingContext context)
+        {
+            foreach (var (shape, parts) in Shapes)
+            {
+                var pen = shape.IsTrigger ? Sensor : shape.Dynamic ? Dynamic : Solid;
+                foreach (var part in parts)
+                {
+                    var center = Origin + part.Center * Zoom;
+                    double radius = (part.HalfX + part.HalfY) * Zoom;
+                    if (center.X < -radius || center.Y < -radius ||
+                        center.X > Width + radius || center.Y > Height + radius) continue;
+                    var u = part.U * (part.HalfX * Zoom);
+                    var v = part.V * (part.HalfY * Zoom);
+                    var a = center - u - v;
+                    var b = center + u - v;
+                    var c = center + u + v;
+                    var d = center - u + v;
+                    context.DrawLine(pen, a, b);
+                    context.DrawLine(pen, b, c);
+                    context.DrawLine(pen, c, d);
+                    context.DrawLine(pen, d, a);
+                }
+            }
+        }
+    }
+}

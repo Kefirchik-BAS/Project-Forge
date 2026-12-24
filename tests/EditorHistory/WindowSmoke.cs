@@ -167,6 +167,8 @@ public partial class MainWindow
         if (!ReferenceEquals(baseline, _currentScene) || ColliderTrigger.IsChecked == true)
             throw new Exception("Trigger undo");
         ColliderDynamic.IsChecked = true;
+        BodyPlatformInput.IsChecked = true;
+        BodyJumpInput.Text = "7,5";
         BodyLockInput.IsChecked = true;
         OnBodyPreset(new Button { Tag = "rubber" }, new RoutedEventArgs());
         if (!BoxOffset(BodyBounceInput.Text, out var presetBounce) || presetBounce != 0.85)
@@ -179,7 +181,7 @@ public partial class MainWindow
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Invalid restitution accepted");
         BodyBounceInput.Text = "0.75";
         OnColliderClick(ColliderApply, new RoutedEventArgs());
-        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { Dynamic: true, Density: 2.5, Friction: 0.25, Gravity: -1, Bounce: 0.75, FixedRotation: true })
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { Dynamic: true, Density: 2.5, Friction: 0.25, Gravity: -1, Bounce: 0.75, FixedRotation: true, Platformer: true, JumpSpeed: 7.5 })
             throw new Exception("Dynamic inspector");
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene) || ColliderDynamic.IsChecked == true)
@@ -251,7 +253,7 @@ public partial class MainWindow
         VerifyTriggerPreview(directory, player, obstacle);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
-            var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true, Density: 2.5, FixedRotation: true));
+            var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true, Density: 2.5, FixedRotation: true, Platformer: true, JumpSpeed: 7.5));
             var floor = SceneBox2D.Write(ForgeSceneTransform2D.Write(obstacle, origin with { PositionY = 100 }),
                 new SceneBox2D(300, 20));
             var sensor = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
@@ -280,10 +282,11 @@ public partial class MainWindow
             physics.Step();
             if (Math.Abs(physics.PlayerBodyState().X) > 0.2) throw new Exception("Dynamic focus release");
             physics.SetPreviewFocus(true);
+            physics.SetMovementKey(0, true);
             physics.SetJumpKey(true);
             physics.Step();
             float launch = physics.PlayerBodyState().Y;
-            if (launch > -5 || launch < -6.1f) throw new Exception($"Launch velocity {launch}");
+            if (launch > -7 || launch < -7.6f) throw new Exception($"Launch velocity {launch}");
             physics.SetJumpKey(false);
             physics.SetJumpKey(true);
             physics.Step();
@@ -463,6 +466,12 @@ public partial class MainWindow
         OnPauseRuntimeClick(this, new RoutedEventArgs());
         runtime.SetPreviewFocus(true);
         await VerifyPreviewTextAsync(preview);
+        preview.Render(runtime.CaptureSnapshot());
+        preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F8 });
+        if (!preview.PhysicsVisible || preview.VisibleParts < 4) throw new Exception("F8 collider display");
+        await Task.Delay(100);
+        preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F8 });
+        if (preview.PhysicsVisible || preview.VisibleParts != 0) throw new Exception("F8 collider cleanup");
         var initial = runtime.CaptureSnapshot();
         var initialRobot = initial.Single(e => e.Id == playerId);
         if (!preview.FollowingCamera || initialRobot.SpriteAssetPath != clip.Frames[0])
