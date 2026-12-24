@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="WindowSmoke.cs" />
+    <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <Compile Include="../../editor/ProjectForge.Editor/EditHistory.cs" Link="EditHistory.cs" />
   </ItemGroup>
 </Project>

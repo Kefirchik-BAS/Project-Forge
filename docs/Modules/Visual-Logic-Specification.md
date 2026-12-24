@@ -130,3 +130,17 @@ Stable graph diagnostics include graph schema invalid, missing node/port, incomp
 - Native calls, filesystem, process, network and editor authority are unavailable unless a separately reviewed node capability is granted through the host.
 - Imported/custom node definitions are untrusted and must pass schema, version and provenance checks before registration.
 - Debugger snapshots are read-only and bounded; graph data cannot bypass Tool Broker permissions.
+
+## 16. Реализованный вертикальный срез VL-01
+
+Managed-библиотека `engine/managed/ProjectForge.VisualLogic` не зависит от Avalonia, native ABI и файловой системы. `GraphJson` принимает forgeGraph v1 (UTF-8 до 1 МиБ), сохраняет неизвестные payloads и не исполняет источник. `GraphCompiler` публикует только IR v1 поддерживаемого подмножества:
+
+- `forge.event.start` (один), `forge.event.trigger_enter` (один на UUID сущности, свойство `entity_id`); payload parameters в этом срезе пусты.
+- `forge.variable.set_int`, `forge.variable.add_int`, `forge.flow.branch_int_ge` с `variable_id` и Int32 `value`.
+- `forge.flow.message` с текстом до 300 символов и `forge.flow.end`.
+- Flow-порты: `in` (multiple), `out` (single), у ветвления вместо out — `true` и `false`. Событие не имеет входа, end не имеет выхода. Все выходы должны быть соединены; недостижимые узлы и циклы отклоняются.
+- До 256 узлов, 512 соединений, 32 локальных Int32 переменных, 64 событий. Функции, exposed parameters, другие типы и версии отклоняются с диагностикой GRAPH_*; исходник не переписывается.
+- `CompiledGraph.Instantiate` создаёт независимое состояние; результат события содержит последнее сообщение и путь исполнения. Лимит шагов (до 256), checked-арифметика, атомарное применение значений: неуспешный dispatch ничего не фиксирует. Никаких внешних полномочий.
+- `tests/EditorHistory/VisualLogicSmoke.cs` проверяет компиляцию, round-trip, раздельные миры, ветвление, ошибки ссылок, портов, циклов, типов, неизвестных узлов и бюджеты.
+
+Это пока не весь Visual Logic, не редактор и не интеграция с runtime F5/Game.exe. Следующий срез: получение события от игрового мира, сохранение графа в проекте, подключение к экспорту и визуальная настройка.

@@ -1,0 +1,231 @@
+using System.Text.Json;
+
+namespace ProjectForge.VisualLogic;
+
+/// <summary>Stable error identifiers with source graph/node context for editor diagnostics.</summary>
+public sealed class GraphDiagnosticException(string code, Guid graphId, Guid? nodeId, string detail)
+    : Exception($"{code} · {graphId:D} · {nodeId?.ToString("D") ?? "-"} · {detail}")
+{
+    public string Code { get; } = code;
+    public Guid GraphId { get; } = graphId;
+    public Guid? NodeId { get; } = nodeId;
+}
+
+/// <summary>Built-in, permission-free node types available in IR version 1.</summary>
+public static class GraphNodeTypes
+{
+    public const string Start = "forge.event.start";
+    public const string TriggerEnter = "forge.event.trigger_enter";
+    public const string Message = "forge.flow.message";
+    public const string SetInt = "forge.variable.set_int";
+    public const string AddInt = "forge.variable.add_int";
+    public const string BranchIntGe = "forge.flow.branch_int_ge";
+    public const string End = "forge.flow.end";
+
+    /// <summary>Returns the fixed flow ports for a supported node. There are no arbitrary executable node payloads.</summary>
+    public static GraphPort[] Ports(string type)
+    {
+        static GraphPort Input() => new() { Id = "in", Direction = "input", DataType = "Flow", Cardinality = "multiple" };
+        static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
+        return type switch
+        {
+            Start or TriggerEnter => [Output("out")],
+            Message or SetInt or AddInt => [Input(), Output("out")],
+            BranchIntGe => [Input(), Output("true"), Output("false")],
+            End => [Input()],
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
+        };
+    }
+}
+
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End }
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message);
+
+/// <summary>Immutable compiled IR owned by the compiler; each world creates its own mutable instance.</summary>
+public sealed class CompiledGraph
+{
+    public const int IrVersion = 1;
+    public Guid GraphId { get; }
+    internal Instruction[] Instructions { get; }
+    internal Dictionary<Guid, int> VariableSlots { get; }
+    internal int[] InitialValues { get; }
+    internal int Start { get; }
+    internal Dictionary<Guid, int> TriggerEntries { get; }
+
+    internal CompiledGraph(Guid graphId, Instruction[] instructions, Dictionary<Guid, int> slots, int[] values,
+        int start, Dictionary<Guid, int> triggers)
+    {
+        GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
+        Start = start; TriggerEntries = triggers;
+    }
+
+    /// <summary>Creates isolated graph state with a bounded dispatch budget, never sharing world variables.</summary>
+    public GraphInstance Instantiate(int maxSteps = GraphCompiler.MaxNodes) => new(this, maxSteps);
+}
+
+/// <summary>Validates source node types, ports, cardinality, references and acyclic execution before publishing IR.</summary>
+public static class GraphCompiler
+{
+    public const int MaxNodes = 256;
+    private const int MaxVariables = 32;
+    private const int MaxEvents = 64;
+
+    /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null)
+    {
+        GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
+        if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(graph.Name) || graph.Name.Length > 120 || graph.Nodes is null || graph.Nodes.Length is < 1 or > MaxNodes ||
+            graph.Variables is null || graph.Variables.Length > MaxVariables || graph.Events is null || graph.Events.Length is < 1 or > MaxEvents ||
+            graph.Connections is null || graph.Connections.Length > MaxNodes * 2 || graph.Functions is not { Length: 0 } ||
+            graph.ExposedParameters is not { Length: 0 })
+            throw Error("GRAPH_FORMAT", null, "Unsupported or out-of-bounds graph document.");
+        var ids = new HashSet<Guid>();
+        bool Unique(Guid id) => id != Guid.Empty && ids.Add(id);
+        var slots = new Dictionary<Guid, int>();
+        var values = new List<int>();
+        foreach (var variable in graph.Variables)
+        {
+            if (variable is null || !Unique(variable.Id) || string.IsNullOrWhiteSpace(variable.Name) ||
+                variable.Name.Length > 80 || variable.DataType != "Int32" || variable.Exposed == true)
+                throw Error("GRAPH_VARIABLE", null, "Only unique local Int32 variables are supported.");
+            int value = 0;
+            if (variable.DefaultValue is JsonElement def && (def.ValueKind != JsonValueKind.Number || !def.TryGetInt32(out value)))
+                throw Error("GRAPH_TYPE", null, "Variable default must be Int32.");
+            slots.Add(variable.Id, values.Count);
+            values.Add(value);
+        }
+
+        var nodes = new Dictionary<Guid, int>();
+        var ports = new Dictionary<Guid, Dictionary<string, GraphPort>>();
+        for (int i = 0; i < graph.Nodes.Length; i++)
+        {
+            var node = graph.Nodes[i];
+            if (node is null || !Unique(node.Id) || node.NodeVersion != 1 || node.Position is null ||
+                !double.IsFinite(node.Position.X) || !double.IsFinite(node.Position.Y) ||
+                Math.Abs(node.Position.X) > 100000 || Math.Abs(node.Position.Y) > 100000 || node.Properties is null)
+                throw Error("GRAPH_NODE", node?.Id, "Invalid node identity, version or position.");
+            GraphPort[] contract;
+            try { contract = GraphNodeTypes.Ports(node.NodeTypeId); }
+            catch (ArgumentOutOfRangeException) { throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node type."); }
+            if (node.Ports is not { } authored || authored.Length != contract.Length)
+                throw Error("GRAPH_PORT", node.Id, "Missing or unexpected flow ports.");
+            var table = new Dictionary<string, GraphPort>(StringComparer.Ordinal);
+            foreach (var port in authored)
+            {
+                if (port is null || contract.FirstOrDefault(p => p.Id == port.Id) is not { } expected ||
+                    port.Direction != expected.Direction || port.DataType != expected.DataType ||
+                    (port.Cardinality ?? "single") != expected.Cardinality || port.DefaultValue is not null || !table.TryAdd(port.Id, port))
+                    throw Error("GRAPH_PORT", node.Id, "Incompatible port contract.");
+            }
+            nodes.Add(node.Id, i);
+            ports.Add(node.Id, table);
+        }
+        var edges = new Dictionary<(Guid Node, string Port), int>();
+        var inputs = new HashSet<(Guid From, string Port, Guid To)>();
+        foreach (var edge in graph.Connections)
+        {
+            if (edge is null || !Unique(edge.Id) || !nodes.ContainsKey(edge.FromNodeId) ||
+                !nodes.TryGetValue(edge.ToNodeId, out var destination) ||
+                string.IsNullOrEmpty(edge.FromPortId) || string.IsNullOrEmpty(edge.ToPortId) ||
+                !ports[edge.FromNodeId].TryGetValue(edge.FromPortId, out var output) || output.Direction != "output" ||
+                !ports[edge.ToNodeId].TryGetValue(edge.ToPortId, out var input) || input.Direction != "input" || input.DataType != output.DataType ||
+                !edges.TryAdd((edge.FromNodeId, edge.FromPortId), destination) ||
+                !inputs.Add((edge.FromNodeId, edge.FromPortId, edge.ToNodeId)))
+                throw Error("GRAPH_CONNECTION", edge?.FromNodeId, "Invalid connection or output cardinality.");
+        }
+        int Next(GraphNode node, string port) => edges.TryGetValue((node.Id, port), out int index) ? index :
+            throw Error("GRAPH_CONNECTION", node.Id, $"Missing connection: {port}.");
+        void Exact(GraphNode node, params string[] names)
+        {
+            if (node.Properties.Count != names.Length || names.Any(name => !node.Properties.ContainsKey(name)))
+                throw Error("GRAPH_PROPERTY", node.Id, "Unexpected or missing node property.");
+        }
+        Guid Identity(GraphNode node, string key)
+        {
+            if (!node.Properties.TryGetValue(key, out var value) || value.ValueKind != JsonValueKind.String ||
+                !value.TryGetGuid(out var id) || id == Guid.Empty)
+                throw Error("GRAPH_REFERENCE", node.Id, $"Invalid identity: {key}.");
+            return id;
+        }
+        int IntValue(GraphNode node, string key)
+        {
+            if (!node.Properties.TryGetValue(key, out var value) || value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int number))
+                throw Error("GRAPH_TYPE", node.Id, $"Property {key} must be Int32.");
+            return number;
+        }
+        var instructions = new Instruction[graph.Nodes.Length];
+        for (int i = 0; i < graph.Nodes.Length; i++)
+        {
+            var node = graph.Nodes[i];
+            var op = node.NodeTypeId switch
+            {
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter => Op.Entry,
+                GraphNodeTypes.Message => Op.Message,
+                GraphNodeTypes.SetInt => Op.SetInt,
+                GraphNodeTypes.AddInt => Op.AddInt,
+                GraphNodeTypes.BranchIntGe => Op.BranchGe,
+                GraphNodeTypes.End => Op.End,
+                _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
+            };
+            int next = op == Op.End ? -1 : Next(node, op == Op.BranchGe ? "true" : "out");
+            int other = op == Op.BranchGe ? Next(node, "false") : -1;
+            int slot = -1, value = 0;
+            string? message = null;
+            if (op is Op.SetInt or Op.AddInt or Op.BranchGe)
+            {
+                Exact(node, "variable_id", "value");
+                if (!slots.TryGetValue(Identity(node, "variable_id"), out slot))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Variable does not exist.");
+                value = IntValue(node, "value");
+            }
+            else if (op == Op.Message)
+            {
+                Exact(node, "text");
+                var text = node.Properties["text"];
+                if (text.ValueKind != JsonValueKind.String || text.GetString() is not { Length: > 0 and <= 300 } content)
+                    throw Error("GRAPH_TYPE", node.Id, "Message must be a nonempty string of up to 300 characters.");
+                message = content;
+            }
+            else if (node.NodeTypeId == GraphNodeTypes.TriggerEnter)
+            {
+                Exact(node, "entity_id");
+                var target = Identity(node, "entity_id");
+                if (sceneTriggers is not null && !sceneTriggers.Contains(target))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
+            }
+            else Exact(node);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message);
+        }
+
+        int start = -1;
+        var triggers = new Dictionary<Guid, int>();
+        var entries = new HashSet<int>();
+        foreach (var entry in graph.Events)
+        {
+            if (entry is null || !Unique(entry.Id) || string.IsNullOrWhiteSpace(entry.Name) ||
+                entry.PayloadParameters is not { Length: 0 } || !nodes.TryGetValue(entry.EntryNodeId, out int index) ||
+                !entries.Add(index) || graph.Nodes[index].NodeTypeId != entry.EventTypeId)
+                throw Error("GRAPH_EVENT", entry?.EntryNodeId, "Invalid or duplicate event entry.");
+            if (entry.EventTypeId == GraphNodeTypes.Start && start == -1) start = index;
+            else if (entry.EventTypeId == GraphNodeTypes.TriggerEnter &&
+                triggers.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
+            else throw Error("GRAPH_EVENT", entry.EntryNodeId, "Unsupported or duplicate event type/target.");
+        }
+        // Tri-colour DFS rejects every cycle and any unreachable source node. The fixed node cap bounds recursion.
+        var colour = new byte[instructions.Length];
+        void Visit(int index)
+        {
+            if (index < 0 || colour[index] == 2) return;
+            if (colour[index] == 1) throw Error("GRAPH_CYCLE", instructions[index].Node, "Execution contains a cycle.");
+            colour[index] = 1;
+            Visit(instructions[index].Next);
+            Visit(instructions[index].FalseNext);
+            colour[index] = 2;
+        }
+        foreach (int entry in entries) Visit(entry);
+        for (int i = 0; i < colour.Length; i++)
+            if (colour[i] == 0) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event.");
+        return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers);
+    }
+}
