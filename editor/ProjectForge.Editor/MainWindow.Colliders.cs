@@ -51,6 +51,7 @@ public partial class MainWindow
         BodyBounceInput.Text = (shape?.Bounce ?? 0).ToString("G", CultureInfo.CurrentCulture);
         BodyGravityInput.Text = (shape?.Gravity ?? 1).ToString("G", CultureInfo.CurrentCulture);
         TriggerActionChoice.SelectedIndex = shape?.TriggerAction ?? 0;
+        TriggerAmountInput.Text = (shape?.TriggerAmount ?? 25).ToString(CultureInfo.InvariantCulture);
         OneWayInput.IsChecked = shape?.OneWay ?? false;
         MovingPlatform.IsChecked = shape?.Moving ?? false;
         TravelXInput.Text = (shape is { Moving: true } route ? route.TravelX : 100).ToString("G", CultureInfo.CurrentCulture);
@@ -104,6 +105,14 @@ public partial class MainWindow
                 if (toggles[i].IsChecked == true) filter |= 1 << i;
             bool trigger = ColliderTrigger.IsChecked == true;
             bool dynamicBody = ColliderDynamic.IsChecked == true;
+            int action = trigger ? Math.Max(0, TriggerActionChoice.SelectedIndex) : 0;
+            int amount = 25;
+            if (action is 4 or 5 && (!int.TryParse(TriggerAmountInput.Text, NumberStyles.None,
+                    CultureInfo.InvariantCulture, out amount) || amount is < 1 or > 100))
+            {
+                SetStatus(EditorLocalization.Get("HealthAmountRange"));
+                return;
+            }
             double dx = 0, dy = 0, seconds = 2;
             if (MovingPlatform.IsChecked == true)
             {
@@ -167,7 +176,7 @@ public partial class MainWindow
             }
             if (sender == ColliderRect) mask = null;
             next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true,
-                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, trigger ? Math.Max(0, TriggerActionChoice.SelectedIndex) : 0);
+                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, action, amount);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();
