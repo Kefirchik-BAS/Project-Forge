@@ -166,6 +166,19 @@ public partial class MainWindow
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene) || ColliderTrigger.IsChecked == true)
             throw new Exception("Trigger undo");
+        MovingPlatform.IsChecked = true;
+        TravelXInput.Text = "0";
+        TravelYInput.Text = "0";
+        OnColliderClick(ColliderApply, new RoutedEventArgs());
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Empty route");
+        TravelXInput.Text = "-40,5";
+        TravelTimeInput.Text = "2,5";
+        OnColliderClick(ColliderApply, new RoutedEventArgs());
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { TravelX: -40.5, TravelSeconds: 2.5 })
+            throw new Exception("Platform inspector");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || MovingPlatform.IsChecked == true)
+            throw new Exception("Platform undo");
         ColliderDynamic.IsChecked = true;
         BodyPlatformInput.IsChecked = true;
         BodyJumpInput.Text = "7,5";
@@ -259,6 +272,27 @@ public partial class MainWindow
             var sensor = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
                 { Id = Guid.NewGuid(), Name = "Sensor", Enabled = true }, origin with { PositionY = 40 }),
                 new SceneBox2D(100, 4, IsTrigger: true));
+            var movingFloor = SceneBox2D.Write(floor, new SceneBox2D(300, 20, TravelX: 40, TravelSeconds: 2));
+            using (var lift = new EngineRuntimeService(directory, [falling, movingFloor]))
+            {
+                lift.ConfigureMovement(falling, 100, "WASD");
+                // Inspect live ECS poses rather than the planned path.
+                double FloorX() => lift.CaptureSnapshot().Single(e => e.Id == floor.Id).Transform.PositionX;
+                for (int batch = 0; batch < 24; batch++) lift.Update(5.0 / 60);
+                if (Math.Abs(FloorX() - 40) > 0.02) throw new Exception($"Platform endpoint {FloorX()}");
+                lift.SetPaused(true);
+                // Paused worlds only accept manual steps. Inspect the frozen pose across frame intervals.
+                System.Threading.Thread.Sleep(50);
+                if (Math.Abs(FloorX() - 40) > 0.02) throw new Exception("Platform pause");
+                for (int tick = 0; tick < 60; tick++) lift.Step();
+                if (Math.Abs(FloorX() - 20) > 0.02) throw new Exception("Platform return");
+                lift.SetPreviewFocus(true);
+                lift.SetJumpKey(true);
+                lift.Step();
+                if (lift.PlayerBodyState().Y > -7) throw new Exception("Platform jump");
+                for (int tick = 1; tick < 60; tick++) lift.Step();
+                if (Math.Abs(FloorX()) > 0.02) throw new Exception("Platform drift");
+            }
             using var physics = new EngineRuntimeService(directory, [falling, floor, sensor]);
             physics.ConfigureMovement(falling, 100, "WASD");
             physics.SetPaused(true);

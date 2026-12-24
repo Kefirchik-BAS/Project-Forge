@@ -8,8 +8,10 @@ namespace ProjectForge.Editor;
 /// <summary>Local dimensions, center offset and collision filtering for a compound 2D shape.</summary>
 internal readonly record struct SceneBox2D(double Width, double Height, string? Mask = null, double OffsetX = 0, double OffsetY = 0, int Layer = 1, int CollidesWith = 255, bool IsTrigger = false, bool Dynamic = false,
     double Density = 1, double Friction = 0.4, double Bounce = 0, double Gravity = 1, bool FixedRotation = false,
-    bool Platformer = false, double JumpSpeed = 6)
+    bool Platformer = false, double JumpSpeed = 6,
+    double TravelX = 0, double TravelY = 0, double TravelSeconds = 2)
 {
+    internal bool Moving => TravelX != 0 || TravelY != 0;
     internal const int Side = 32;
     internal const string TypeId = "forge.collider2d.box";
 
@@ -18,7 +20,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
     {
         var c = entity.Components.FirstOrDefault(x => x.TypeId == TypeId);
         if (c is null) return null;
-        if (c.SchemaVersion is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8) || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) + (c.SchemaVersion >= 2 ? 4 : 0) + (c.SchemaVersion == 4 ? 1 : c.SchemaVersion == 8 ? 7 : c.SchemaVersion == 7 ? 5 : c.SchemaVersion == 6 ? 4 : 0) || !c.Data.TryGetValue("width", out var w) ||
+        if (c.SchemaVersion is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9) || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) + (c.SchemaVersion >= 2 ? 4 : 0) + (c.SchemaVersion == 9 ? 3 : c.SchemaVersion == 4 ? 1 : c.SchemaVersion == 8 ? 7 : c.SchemaVersion == 7 ? 5 : c.SchemaVersion == 6 ? 4 : 0) || !c.Data.TryGetValue("width", out var w) ||
             !c.Data.TryGetValue("height", out var h)) throw new InvalidDataException("Invalid 2D box component.");
         var mask = c.Data.TryGetValue("mask", out var value) ? value switch
         {
@@ -67,6 +69,15 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
                 return number;
             throw new InvalidDataException($"Invalid physics property: {key}");
         }
+        if (c.SchemaVersion == 9)
+        {
+            double dx = Material("travel_x", 0, -10000, 10000);
+            double dy = Material("travel_y", 0, -10000, 10000);
+            double seconds = Material("travel_seconds", 2, 0.1, 600);
+            if (!ValidRoute(dx, dy, seconds)) throw new InvalidDataException("Invalid platform route.");
+            return new SceneBox2D(Dimension(w), Dimension(h), mask, Offset(x), Offset(y),
+                Integer(layer, 1, 8), Integer(filter, 0, 255), TravelX: dx, TravelY: dy, TravelSeconds: seconds);
+        }
         return new SceneBox2D(Dimension(w), Dimension(h), mask, Offset(x), Offset(y),
             Integer(layer, 1, 8), Integer(filter, 0, 255), trigger, c.SchemaVersion >= 5,
             Material("density", 1, 0.01, 1000),
@@ -76,6 +87,11 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
             c.SchemaVersion >= 8 && ReadFlag("platformer"),
             c.SchemaVersion >= 8 ? Material("jump_speed", 6, 0.1, 30) : 6);
     }
+
+    /// <summary>Bound travel to 20 metres per second and reject empty paths.</summary>
+    internal static bool ValidRoute(double dx, double dy, double seconds) =>
+        seconds is >= 0.1 and <= 600 && (dx != 0 || dy != 0) &&
+        Math.Sqrt(dx * dx + dy * dy) <= 1000 * seconds;
 
     /// <summary>Rejects strings, non-finite numbers and impractical dimensions.</summary>
     private static double Number(object? value) => value switch
@@ -114,10 +130,11 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         {
             bool variable = b.Mask != null && b.Mask.Length != Side * Side;
             if (b.Dynamic && b.IsTrigger) throw new InvalidDataException("A dynamic collider cannot be a trigger.");
-            bool extended = b.Dynamic || b.IsTrigger || variable || b.OffsetX != 0 || b.OffsetY != 0 || b.Layer != 1 || b.CollidesWith != 255;
+            if (b.Moving && (b.Dynamic || b.IsTrigger)) throw new InvalidDataException("Invalid moving platform mode.");
+            bool extended = b.Moving || b.Dynamic || b.IsTrigger || variable || b.OffsetX != 0 || b.OffsetY != 0 || b.Layer != 1 || b.CollidesWith != 255;
             var component = new ForgeSceneComponent
             {
-                TypeId = TypeId, SchemaVersion = b.Dynamic ? 8 : b.IsTrigger ? 4 : variable ? 3 : extended ? 2 : 1,
+                TypeId = TypeId, SchemaVersion = b.Moving ? 9 : b.Dynamic ? 8 : b.IsTrigger ? 4 : variable ? 3 : extended ? 2 : 1,
                 Data = new() { ["width"] = Dimension(b.Width), ["height"] = Dimension(b.Height) }
             };
             if (b.Mask is string mask) component.Data["mask"] = mask;
@@ -129,6 +146,12 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
                 component.Data["collides_with"] = Integer(b.CollidesWith, 0, 255);
             }
             if (b.IsTrigger) component.Data["is_trigger"] = true;
+            if (b.Moving)
+            {
+                component.Data["travel_x"] = b.TravelX;
+                component.Data["travel_y"] = b.TravelY;
+                component.Data["travel_seconds"] = b.TravelSeconds;
+            }
             if (b.Dynamic)
             {
                 component.Data["density"] = b.Density;

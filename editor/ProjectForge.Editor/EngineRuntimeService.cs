@@ -91,7 +91,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             ThrowIfFailed(ForgeNative.CreateWorld(_engine, ref worldConfig, out _world), "Forge_CreateWorld");
 
             var enabledEntities = sceneEntities.Where(e => e.Enabled).ToArray();
-            if (enabledEntities.Any(e => SceneBox2D.Read(e)?.Dynamic == true)) EnablePhysics();
+            if (enabledEntities.Any(e => SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true })) EnablePhysics();
             foreach (var sceneEntity in enabledEntities)
             {
                 if (SceneBox2D.Read(sceneEntity) is { } box)
@@ -145,15 +145,38 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public ForgeUpdateResult Update(double frameDeltaSeconds)
     {
         ThrowIfDisposed();
+        // Split only platform worlds, retaining the native five-step catch-up budget.
+        if (_platforms.Count == 0 || frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
+            return UpdateSlice(frameDeltaSeconds);
+        double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);
+        uint steps = 0;
+        ForgeUpdateResult last = default;
+        for (int i = 0; i < 5 && remaining > 1e-12; i++)
+        {
+            double slice = Math.Min(remaining, 1.0 / 60);
+            last = UpdateSlice(slice);
+            steps += last.StepsExecuted;
+            remaining -= slice;
+        }
+        last.StepsExecuted = steps;
+        if (frameDeltaSeconds > 5.0 / 60) last.BacklogClamped = 1;
+        return last;
+    }
+
+    /// <summary>Advance one input and motion sample, counting only executed simulation ticks.</summary>
+    private ForgeUpdateResult UpdateSlice(double frameDeltaSeconds)
+    {
         var result = new ForgeUpdateResult
         {
             StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
         };
         FlushMovementKeys();
         DriveBody();
+        DrivePlatforms();
         ThrowIfFailed(
             ForgeNative.UpdateWorld(_engine, _world, frameDeltaSeconds, ref result),
             "Forge_UpdateWorld");
+        _platformTick += result.StepsExecuted;
         var moving = MovePreviewObject(result.StepsExecuted);
         AdvanceSpriteAnimations(result.StepsExecuted, moving);
         return result;
@@ -397,7 +420,9 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         FlushMovementKeys();
         DriveBody();
+        DrivePlatforms();
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world), "Forge_StepWorld");
+        _platformTick++;
         var moving = MovePreviewObject(1);
         AdvanceSpriteAnimations(1, moving);
     }

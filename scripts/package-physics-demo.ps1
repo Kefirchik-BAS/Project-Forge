@@ -25,7 +25,9 @@ for ($i = 0; $i -lt 4; $i++) {
     $pose.scale_x = 1
     $pose.scale_y = 1
     if ($i -eq 0) {
-        $entity.name = 'Платформа'
+        $entity.name = 'Движущаяся платформа'
+        $box.schema_version = 9
+        $box.data = @{width=40; height=44; offset_x=0; offset_y=0; layer=1; collides_with=255; travel_x=45; travel_y=0; travel_seconds=3}
         $pose.scale_x = 7
         $pose.scale_y = 0.6
     } else {
