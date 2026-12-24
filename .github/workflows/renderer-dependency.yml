@@ -130,6 +130,6 @@ jobs:
             install -Dm755 out/renderer/_deps/forge_bgfx-build/cmake/bgfx/shaderc out/forge-tools/shaderc
             mode="из исходников"
           fi
-          echo "Компилятор шейдеров — $mode. Сборка нативного рендерера — $((SECONDS-start)) с." >> "$GITHUB_STEP_SUMMARY"
+          echo "Компилятор шейдеров — $mode. Сборка нативного рендерера — $((SECONDS-start)) с. Параллельных задач — $jobs." >> "$GITHUB_STEP_SUMMARY"
       - name: Проверка запуска рендерера Ubuntu в Xvfb
         run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 out/renderer/renderer-smoke/forge_renderer_smoke
