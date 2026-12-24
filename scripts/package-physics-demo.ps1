@@ -11,7 +11,7 @@ $project.name = 'Box2D — свободное падение'
 $project.default_scene = '23d2648f-6385-4c45-ade3-6dd83dd6f60e'
 $scene.scene_id = $project.default_scene
 $scene.name = 'Гравитация'
-$scene.settings = @{}
+$scene.settings = @{'forge.player.entity'=$scene.entities[3].id; 'forge.player.speed'=180}
 # Маяк служит опорой. Два кристалла образуют стопку, робот падает рядом.
 $positions = @(@(0,120), @(-50,-40), @(-50,-145), @(55,-100))
 if ($scene.entities.Count -ne 4) { throw 'Изменился исходный пример' }

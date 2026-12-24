@@ -29,6 +29,10 @@ public partial class MainWindow
         ColliderH.Text = (shape?.Height ?? Math.Min(h, w / ratio)).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetX.Text = (shape?.OffsetX ?? 0).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetY.Text = (shape?.OffsetY ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        BodyDensityInput.Text = (shape?.Density ?? 1).ToString("G", CultureInfo.CurrentCulture);
+        BodyFrictionInput.Text = (shape?.Friction ?? 0.4).ToString("G", CultureInfo.CurrentCulture);
+        BodyBounceInput.Text = (shape?.Bounce ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        BodyGravityInput.Text = (shape?.Gravity ?? 1).ToString("G", CultureInfo.CurrentCulture);
         ColliderDynamic.IsChecked = shape?.Dynamic ?? false;
         ColliderTrigger.IsChecked = shape?.IsTrigger ?? false;
         ColliderLayerChoice.SelectedIndex = (shape?.Layer ?? 1) - 1;
@@ -82,6 +86,22 @@ public partial class MainWindow
                 SetStatus(EditorLocalization.Get("DynamicTriggerConflict"));
                 return;
             }
+            // Read the draft before opening a modal mask editor.
+            double ReadBody(TextBox field, double fallback) => dynamicBody
+                ? BoxOffset(field.Text, out var value) ? value : double.NaN
+                : fallback;
+            double density = ReadBody(BodyDensityInput, 1);
+            double friction = ReadBody(BodyFrictionInput, 0.4);
+            double bounce = ReadBody(BodyBounceInput, 0);
+            double gravity = ReadBody(BodyGravityInput, 1);
+            if (!(density is >= 0.01 and <= 1000 &&
+                  friction is >= 0 and <= 10 &&
+                  bounce is >= 0 and <= 1 &&
+                  gravity is >= -100 and <= 100))
+            {
+                SetStatus(EditorLocalization.Get("BodyRange"));
+                return;
+            }
             var mask = SceneBox2D.Read(entity)?.Mask;
             int resolution = 16 << Math.Clamp(MaskSizeChoice.SelectedIndex, 0, 3);
             if (mask != null) mask = SceneBox2D.ResizeMask(mask, resolution);
@@ -94,7 +114,7 @@ public partial class MainWindow
                 if (mask is null || !ReferenceEquals(scene, _currentScene) || id != _selectedEntityId) return;
             }
             if (sender == ColliderRect) mask = null;
-            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody);
+            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();

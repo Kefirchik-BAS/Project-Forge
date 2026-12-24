@@ -19,7 +19,8 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Maps configured physical letters and arrows to local actions for one active scene object.</summary>
     internal unsafe void ConfigureMovement(ForgeSceneEntity? selected, double speed, string keys)
     {
-        if (_physicsEnabled || selected is null || !selected.Enabled) return;
+        if (selected is null || !selected.Enabled) return;
+        if (_physicsEnabled && SceneBox2D.Read(selected) is not { Dynamic: true }) return;
         if (!SceneMovementKeys.TryNormalize(keys, out var valid)) throw new ArgumentException("Invalid movement keys.", nameof(keys));
         MovementKeys = valid;
         var binding = _entityHandles.FirstOrDefault(item => item.Key == selected.Id);
@@ -34,6 +35,16 @@ internal sealed partial class EngineRuntimeService
         var offset = new Avalonia.Vector(origin.PositionX, origin.PositionY);
         _movingBox = _boxes.TryGetValue(selected.Id, out var box)
             ? box.Parts.Select(part => part with { Center = part.Center - offset }).ToArray() : [];
+        if (_physicsEnabled)
+        {
+            _playerPose = origin;
+            _playerShape = box.Shape;
+            _previousCenter = offset;
+            ConfigureTriggers(selected.Id, box.Shape);
+            ObserveTriggers(offset, offset);
+            ControlledName = selected.Name;
+            return;
+        }
         _obstacles = _movingBox.Length == 0 ? [] : _boxes
             .Where(pair => pair.Key != selected.Id && !box.Shape.IsTrigger && !pair.Value.Shape.IsTrigger && box.Shape.CanCollide(pair.Value.Shape))
             .SelectMany(pair => pair.Value.Parts).ToArray();
@@ -96,6 +107,7 @@ internal sealed partial class EngineRuntimeService
     private bool MovePreviewObject(uint steps)
     {
         if (_controlledEntity == 0 || steps == 0) return false;
+        if (_physicsEnabled) return ObserveBody();
         int x = _hasFocus ? Held(4) - Held(2) : 0;
         int y = _hasFocus ? Held(3) - Held(1) : 0;
         if (x == 0 && y == 0 && _triggerZones.Length == 0) return false;
