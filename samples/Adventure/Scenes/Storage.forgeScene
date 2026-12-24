@@ -1,0 +1,325 @@
+{
+  "format": "forge-scene",
+  "schema_version": 1,
+  "scene_id": "6b967ce5-0c2e-59c7-bf27-2aede237134b",
+  "name": "Хранилище",
+  "settings": {
+    "forge.player.entity": "027fb7c7-38ec-58ef-8032-e4c76c3316ae",
+    "forge.player.speed": 180,
+    "forge.camera.target": "027fb7c7-38ec-58ef-8032-e4c76c3316ae",
+    "forge.camera.zoom": 1
+  },
+  "entities": [
+    {
+      "id": "6b85caca-f300-5fb3-a4dc-fcf994747943",
+      "name": "Верхняя граница",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 0,
+            "position_y": -145,
+            "rotation_degrees": 0,
+            "scale_x": 10,
+            "scale_y": 0.3
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 64,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": "903d63a5-8573-5216-b118-038432c0f9f7",
+      "name": "Нижняя граница",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 0,
+            "position_y": 145,
+            "rotation_degrees": 0,
+            "scale_x": 10,
+            "scale_y": 0.3
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 64,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": "19220cf7-27ca-5f09-81d5-34ca55602d21",
+      "name": "Левая граница",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -320,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 0.2,
+            "scale_y": 8
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 64,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": "f0057fc0-57cb-587c-a993-37b209df37d2",
+      "name": "Правая граница",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 320,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 0.2,
+            "scale_y": 8
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 64,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": "5f27ae1c-69b7-5e95-96b1-bd349a245349",
+      "name": "Кристалл 1",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -100,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/crystal.png"
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 11,
+          "data": {
+            "width": 40,
+            "height": 44,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "action": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "4a41272a-e5db-57da-acdb-45b7012ba88d",
+      "name": "Кристалл 2",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 100,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/crystal.png"
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 11,
+          "data": {
+            "width": 40,
+            "height": 44,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "action": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "e3beefe4-69bd-5a8d-a86b-4174a750e125",
+      "name": "Маяк — финиш",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 260,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/beacon.png"
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 11,
+          "data": {
+            "width": 40,
+            "height": 44,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "action": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "dd282fe9-c673-515b-beb1-c102a0831ea4",
+      "name": "Обратный портал",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -260,
+            "position_y": -90,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/beacon.png"
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 14,
+          "data": {
+            "width": 40,
+            "height": 44,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "action": 7,
+            "target_scene": "ed8d8131-0273-5e57-8818-6f4841f97653"
+          }
+        }
+      ]
+    },
+    {
+      "id": "027fb7c7-38ec-58ef-8032-e4c76c3316ae",
+      "name": "Робот",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -260,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/robot-01.png"
+          }
+        },
+        {
+          "type_id": "forge.sprite_animation2d",
+          "schema_version": 1,
+          "data": {
+            "frames": [
+              "Assets/Sprites/robot-01.png",
+              "Assets/Sprites/robot-02.png"
+            ],
+            "fps": 6,
+            "loop": true
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 36,
+            "height": 40
+          }
+        }
+      ]
+    }
+  ]
+}

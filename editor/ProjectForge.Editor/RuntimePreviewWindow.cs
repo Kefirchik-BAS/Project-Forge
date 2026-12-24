@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -27,6 +28,17 @@ internal sealed partial class RuntimePreviewWindow : Window
         TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, FontSize = 13
     };
     private readonly TextBlock _gameStatus = new() { Margin = new Thickness(10, 4), FontSize = 16, Foreground = Brushes.Gold, IsVisible = false };
+    private readonly ProgressBar _healthMeter = new()
+    {
+        Minimum = 0, Maximum = 100, Width = 160, Height = 8, Margin = new Thickness(10, 4),
+        Foreground = new SolidColorBrush(Color.Parse("#70D59D")), IsVisible = false
+    };
+    private readonly ProgressBar _goalMeter = new()
+    {
+        Minimum = 0, Maximum = 1, Width = 120, Height = 8, Margin = new Thickness(10, 4),
+        Foreground = new SolidColorBrush(Color.Parse("#FFD36B")), IsVisible = false
+    };
+    private readonly WrapPanel _meters = new() { IsVisible = false };
     private readonly Button _retry = new() { IsVisible = false };
     internal event EventHandler<RoutedEventArgs>? RetryRequested;
     private readonly Button _pause = new();
@@ -148,6 +160,9 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         var footer = new StackPanel();
         footer.Children.Add(_gameStatus);
+        _meters.Children.Add(_healthMeter);
+        _meters.Children.Add(_goalMeter);
+        footer.Children.Add(_meters);
         footer.Children.Add(controls);
         footer.Children.Add(_movementHint);
         footer.Children.Add(_physicsStats);
@@ -233,6 +248,19 @@ internal sealed partial class RuntimePreviewWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>Updates accessible HUD meters from the current world, including after retry or a level transition.</summary>
+    private void RefreshGameMeters()
+    {
+        _healthMeter.IsVisible = _runtimeService.HasHealthZones;
+        _healthMeter.Value = _runtimeService.PlayerHealth;
+        AutomationProperties.SetName(_healthMeter, EditorLocalization.Format("GameHealth", _runtimeService.PlayerHealth));
+        _goalMeter.IsVisible = _runtimeService.GoalCount > 0;
+        _goalMeter.Maximum = Math.Max(1, _runtimeService.GoalCount);
+        _goalMeter.Value = _runtimeService.CollectedCount;
+        AutomationProperties.SetName(_goalMeter, EditorLocalization.Format("GameCount", _runtimeService.CollectedCount, _runtimeService.GoalCount));
+        _meters.IsVisible = _healthMeter.IsVisible || _goalMeter.IsVisible;
+    }
+
     /// <summary>
     /// Draws a frame from Transform2D and Sprite2D values read directly from the native ECS World.
     /// </summary>
@@ -240,6 +268,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         _gameStatus.Text = _gameMode && _paused ? EditorLocalization.Get("ButtonPause") + " · Esc" : _runtimeService.GameStatus();
         _gameStatus.IsVisible = !string.IsNullOrEmpty(_gameStatus.Text);
+        RefreshGameMeters();
         _retry.IsVisible = _runtimeService.GameEnded;
         _retry.Content = EditorLocalization.Get(_runtimeService.RetryCheckpoint is null ? "GameRetry" : "GameCheckpointRetry");
         _lastSnapshot = entities.ToArray();

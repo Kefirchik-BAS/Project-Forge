@@ -293,6 +293,7 @@ internal static class EditorLocalization
             ["HeadingScenes"] = ("СЦЕНЫ", "SCENES"),
             ["NewSceneName"] = ("Имя новой сцены", "New scene name"),
             ["CreateScene"] = ("Создать сцену", "Create scene"),
+            ["DuplicateScene"] = ("Копировать выбранную сцену", "Duplicate selected scene"),
             ["SceneOpened"] = ("Открыта сцена «{0}»", "Opened scene “{0}”"),
             ["SceneOpenFailed"] = ("Не удалось открыть или создать сцену", "Could not open or create scene"),
             ["HeadingAnimation"] = ("АНИМАЦИЯ 2D", "2D ANIMATION"),

@@ -18,6 +18,9 @@ internal sealed partial class EngineRuntimeService
     private PreviewCheckpoint? _checkpoint;
     internal PreviewCheckpoint? RetryCheckpoint => GameLost ? _checkpoint : null;
     internal int PlayerHealth { get; private set; } = 100;
+    internal bool HasHealthZones => _hasHealthZones;
+    internal int CollectedCount => _collected.Count;
+    internal int GoalCount => _goalCount;
 
     /// <summary>Consumed pickups are hidden from runtime snapshots, never from authored scenes.</summary>
     private bool IsConsumedPickup(Guid id) => _collected.Contains(id) || _consumedHealing.Contains(id);

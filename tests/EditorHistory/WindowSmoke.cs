@@ -690,9 +690,12 @@ public partial class MainWindow
             game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
             for (int i = 0; i < 80 && !Displays(EditorLocalization.Get("GameWon")); i++) await Task.Delay(100);
             if (!Displays(EditorLocalization.Get("GameWon"))) throw new Exception("Collect did not finish");
+            var meter = game.GetVisualDescendants().OfType<ProgressBar>().Single(bar => bar.IsVisible);
+            if (meter.Value != 2 || meter.Maximum != 2) throw new Exception("Collect HUD progress");
             game.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GameRetry"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (!Displays(EditorLocalization.Format("GameCount", 0, 2))) throw new Exception("Game reset");
+            if (!Displays(EditorLocalization.Format("GameCount", 0, 2)) || meter.Value != 0)
+                throw new Exception("Game reset");
         }
         finally { game.Close(); }
 
@@ -764,6 +767,32 @@ public partial class MainWindow
             throw new Exception("Missing portal target exported");
         }
         catch (InvalidDataException) { }
+        // A copied level keeps the scene settings and portal target, with newly mapped identities.
+        other = new SceneCamera(secondActor.Id, 1.5).Write(other with
+        {
+            Entities = [secondActor, other.Entities[1] with { ParentId = secondActor.Id, Enabled = false }]
+        });
+        other = SceneMovementKeys.Write(other, "IJKL");
+        await service.SaveSceneAsync(multi, other);
+        var originalBytes = File.ReadAllBytes(other.SceneFilePath);
+        var copy = await service.DuplicateSceneAsync(multi, Path.GetFileName(other.SceneFilePath), "Копия уровня");
+        copy = await service.LoadSceneAsync(multi, Path.GetFileName(copy.SceneFilePath));
+        if (copy.Name != "Копия уровня" || copy.SceneId == other.SceneId ||
+            copy.Entities.Length != 2 || copy.Entities.Any(entity => other.Entities.Any(old => old.Id == entity.Id)) ||
+            copy.Entities[1].ParentId != copy.Entities[0].Id || copy.Entities[1].Enabled ||
+            ScenePlayer.Read(copy) != new ScenePlayer(copy.Entities[0].Id, 600) ||
+            SceneCamera.Read(copy) != new SceneCamera(copy.Entities[0].Id, 1.5) ||
+            SceneMovementKeys.Read(copy) != "IJKL" ||
+            SceneBox2D.Read(copy.Entities[1])?.TargetScene != main.SceneId ||
+            !originalBytes.SequenceEqual(File.ReadAllBytes(other.SceneFilePath)))
+            throw new Exception("Duplicate scene did not preserve content or remap identities");
+        try
+        {
+            _ = await service.DuplicateSceneAsync(multi, Path.GetFileName(other.SceneFilePath), "КОПИЯ УРОВНЯ");
+            throw new Exception("Duplicate scene overwrote existing file");
+        }
+        catch (IOException) { }
+        ProjectService.ValidateSceneTransitions(await service.LoadSceneCatalogAsync(multi));
         // Duplicate non-default scene UUIDs must be rejected before publishing anything.
         File.Copy(other.SceneFilePath, Path.Combine(Path.GetDirectoryName(other.SceneFilePath)!, "Duplicate.forgeScene"));
         try
@@ -774,9 +803,63 @@ public partial class MainWindow
         catch (InvalidDataException) { }
     }
 
+    /// <summary>Completes the bundled Adventure example using its authored scene files and fixed-step runtime.</summary>
+    private static async Task VerifyAdventureAsync()
+    {
+        var service = new ProjectService();
+        var directory = Path.GetFullPath("samples/Adventure");
+        var project = await service.OpenAsync(Path.Combine(directory, "Project.forgeproj"));
+        var levels = await service.LoadSceneCatalogAsync(project);
+        ProjectService.ValidateSceneTransitions(levels);
+        if (levels.Length != 2) throw new Exception("Adventure scene count");
+        var start = levels.Single(level => level.SceneId == project.DefaultScene);
+        EngineRuntimeService Start(ForgeSceneManifest level, PreviewCheckpoint? checkpoint = null)
+        {
+            var player = ScenePlayer.Read(level);
+            var session = EngineRuntimeService.StartScene(directory, level.Entities,
+                level.Entities.Single(entity => entity.Id == player.Id), player.Speed,
+                SceneMovementKeys.Read(level), checkpoint);
+            session.SetPaused(true);
+            session.SetPreviewFocus(true);
+            return session;
+        }
+        Guid destination;
+        using (var lab = Start(start))
+        {
+            lab.SetMovementKey(3, true);
+            for (int tick = 0; tick < 240 && !lab.GameEnded && lab.PendingScene is null; tick++) lab.Step();
+            if (lab.PendingScene is not Guid target || lab.GameEnded || lab.PlayerHealth != 85 ||
+                !lab.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")))
+                throw new Exception("Adventure laboratory could not reach portal");
+            destination = target;
+        }
+        using (var storage = Start(levels.Single(level => level.SceneId == destination)))
+        {
+            storage.SetMovementKey(3, true);
+            for (int tick = 0; tick < 240 && !storage.GameEnded; tick++) storage.Step();
+            if (!storage.GameWon || storage.GameLost) throw new Exception("Adventure storage could not finish");
+        }
+        PreviewCheckpoint? saved;
+        using (var hazard = Start(start))
+        {
+            hazard.SetMovementKey(3, true);
+            for (int tick = 0; tick < 120; tick++) hazard.Step();
+            hazard.SetMovementKey(3, false);
+            hazard.SetMovementKey(2, true);
+            for (int tick = 0; tick < 40 && !hazard.GameEnded; tick++) hazard.Step();
+            saved = hazard.RetryCheckpoint;
+            if (!hazard.GameLost || saved == null) throw new Exception("Adventure hazard / checkpoint");
+        }
+        using var retry = Start(start, saved);
+        if (retry.GameEnded || retry.PlayerHealth != 100 ||
+            !retry.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")))
+            throw new Exception("Adventure checkpoint retry");
+    }
+
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
+        await VerifyAdventureAsync();
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));

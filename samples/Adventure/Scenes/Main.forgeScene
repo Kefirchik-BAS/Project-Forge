@@ -1,0 +1,338 @@
+{
+  "format": "forge-scene",
+  "schema_version": 1,
+  "scene_id": "ed8d8131-0273-5e57-8818-6f4841f97653",
+  "name": "Лаборатория",
+  "settings": {
+    "forge.player.entity": "765cfb31-968c-5370-946a-a792a497038b",
+    "forge.player.speed": 180,
+    "forge.camera.target": "765cfb31-968c-5370-946a-a792a497038b",
+    "forge.camera.zoom": 1
+  },
+  "entities": [
+    {
+      "id": "0d900b7a-c1f1-5a72-a9a4-60a83bbde3b0",
+      "name": "Верхняя граница",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 0,
+            "position_y": -145,
+            "rotation_degrees": 0,
+            "scale_x": 10,
+            "scale_y": 0.3
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 64,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": "57863dec-e143-57ff-984b-a52065d5957f",
+      "name": "Нижняя граница",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 0,
+            "position_y": 145,
+            "rotation_degrees": 0,
+            "scale_x": 10,
+            "scale_y": 0.3
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 64,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": "33dea9ab-f2d4-5221-878b-44defba69439",
+      "name": "Левая граница",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -320,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 0.2,
+            "scale_y": 8
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 64,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": "21d8d046-9eec-5303-b9eb-6d2999025815",
+      "name": "Правая граница",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 320,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 0.2,
+            "scale_y": 8
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 64,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "id": "8e857910-698c-5025-990b-6093426d791a",
+      "name": "Контрольная точка",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -160,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 13,
+          "data": {
+            "width": 40,
+            "height": 44,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "action": 6
+          }
+        }
+      ]
+    },
+    {
+      "id": "311fe676-d14f-5ed6-a1fe-76fd2bd2597e",
+      "name": "Урон −40",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -70,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 12,
+          "data": {
+            "width": 40,
+            "height": 44,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "action": 4,
+            "amount": 40
+          }
+        }
+      ]
+    },
+    {
+      "id": "19ae5403-3a35-5012-bf94-26e3b1111191",
+      "name": "Аптечка +25",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 20,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 12,
+          "data": {
+            "width": 40,
+            "height": 44,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "action": 5,
+            "amount": 25
+          }
+        }
+      ]
+    },
+    {
+      "id": "a46fbfad-90c5-59b4-894e-d8a67f8eec00",
+      "name": "Опасная зона",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 100,
+            "position_y": 96,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 11,
+          "data": {
+            "width": 70,
+            "height": 42,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "action": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "a0cd4562-ea3b-5561-942a-631692556c6e",
+      "name": "Портал в хранилище",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 260,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/beacon.png"
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 14,
+          "data": {
+            "width": 40,
+            "height": 44,
+            "offset_x": 0,
+            "offset_y": 0,
+            "layer": 1,
+            "collides_with": 255,
+            "action": 7,
+            "target_scene": "6b967ce5-0c2e-59c7-bf27-2aede237134b"
+          }
+        }
+      ]
+    },
+    {
+      "id": "765cfb31-968c-5370-946a-a792a497038b",
+      "name": "Робот",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -260,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/robot-01.png"
+          }
+        },
+        {
+          "type_id": "forge.sprite_animation2d",
+          "schema_version": 1,
+          "data": {
+            "frames": [
+              "Assets/Sprites/robot-01.png",
+              "Assets/Sprites/robot-02.png"
+            ],
+            "fps": 6,
+            "loop": true
+          }
+        },
+        {
+          "type_id": "forge.collider2d.box",
+          "schema_version": 1,
+          "data": {
+            "width": 36,
+            "height": 40
+          }
+        }
+      ]
+    }
+  ]
+}
