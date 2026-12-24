@@ -179,3 +179,9 @@ The first native backend foundation is present in `engine/native/renderer`:
 - Current `Forge_RenderFrame` emits only a native bgfx debug-text diagnostic overlay with backend name and ECS entity count.
 
 Not implemented yet: a dedicated render thread/scheduler, GPU buffer handles, shader compilation/cache, camera transforms, SpriteBatch, texture-backed sprite submission, render graph, device-loss recovery, GPU timing and pixel-readback validation. The native-window smoke test now passes on Windows 2022 using the D3D11 backend and on Ubuntu 24.04 using OpenGL 4.3 under Xvfb/Mesa software rendering. It verifies device/swap-chain creation, backend query, diagnostic frame submission, resize and teardown; it does not perform pixel readback or measure physical-GPU performance. The Avalonia Windows child-HWND viewport is compile-verified but still needs a manual interactive check. Linux has an X11 backend and smoke surface, but no Avalonia X11 display-handle adapter yet. A successful source build is not runtime device or pixel-output verification.
+
+### CAMERA-01 — камера предпросмотра 2D
+
+Редактор сохраняет цель по UUID сущности в настройках сцены (`forge.camera.target`) и начальный масштаб (`forge.camera.zoom`, 0.15–4). Старые сцены без этих настроек открываются со свободной камерой. При удалении цели оба значения удаляются в той же операции истории. Отключённая или отсутствующая в runtime цель не вызывает ошибку.
+
+Каждый кадр F5 центрируется по текущему native Transform2D из ECS snapshot, а не по редактируемому объекту или выделению. Avalonia grid/markers и native sprite view используют один центр и масштаб. При слежении колесо масштабирует вокруг цели; средняя кнопка или Fit All в Avalonia освобождают камеру. Переключатель в игровом окне восстанавливает слежение без изменения сцены. GPU diagnostics всегда стартует со свободной камерой. Это редакторский вертикальный срез, а не новая ABI или полноценная runtime Camera ECS-система.

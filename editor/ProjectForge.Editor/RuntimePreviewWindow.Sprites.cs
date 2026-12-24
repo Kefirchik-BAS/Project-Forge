@@ -74,8 +74,8 @@ internal sealed partial class RuntimePreviewWindow
                     Rgba = image is not null ? 0xFFFFFFFFu : item.SpriteAssetPath is null ? 0x28617EFFu : 0xC85656FFu
                 };
             }
-            _runtimeService.RenderNativeFrame((float)(-_cameraOffset.X / _cameraZoom),
-                (float)(-_cameraOffset.Y / _cameraZoom), (float)_cameraZoom, _commands, count);
+            var center = CameraCenter;
+            _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
             SubmittedSprites = count;
         }
         catch (Exception error)

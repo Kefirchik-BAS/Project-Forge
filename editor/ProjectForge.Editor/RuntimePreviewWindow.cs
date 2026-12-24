@@ -51,10 +51,13 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>
     /// Creates a separate preview surface so the editor workspace remains available while the runtime runs.
     /// </summary>
-    public RuntimePreviewWindow(string projectDirectory, EngineRuntimeService runtimeService)
+    public RuntimePreviewWindow(string projectDirectory, EngineRuntimeService runtimeService, SceneCamera camera)
     {
         _projectDirectory = Path.GetFullPath(projectDirectory);
         _runtimeService = runtimeService;
+        _authoredCamera = camera;
+        _cameraZoom = camera.Zoom;
+        _followRequested = camera.Target.HasValue;
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         Width = 960;
         Height = 640;
@@ -131,7 +134,9 @@ internal sealed partial class RuntimePreviewWindow : Window
         _pause.Click += (_, args) => PauseRequested?.Invoke(this, args);
         _step.Click += (_, args) => StepRequested?.Invoke(this, args);
         _stop.Click += (_, _) => Close();
-        foreach (var button in new[] { _pause, _step, _stop })
+        _followCameraButton.Click += (_, _) => ToggleFollowCamera();
+        _followCameraButton.IsEnabled = camera.Target.HasValue;
+        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton })
         {
             button.Margin = new Thickness(3);
             button.Padding = new Thickness(10, 5);
@@ -162,6 +167,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             ? EditorLocalization.Format("RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
             : EditorLocalization.Get("RuntimePreviewHeader");
         _fitButton.Content = EditorLocalization.Get("ButtonFitView");
+        _followCameraButton.Content = EditorLocalization.Get(FollowingCamera ? "CameraFollowOn" : "CameraFollowOff");
         _nativeRendererButton.Content = _nativeHost?.IsVisible == true
             ? EditorLocalization.Get("Button2DPreview")
             : EditorLocalization.Get("ButtonGpuDiagnostics");
@@ -208,6 +214,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
     {
         _lastSnapshot = entities.ToArray();
+        UpdateFollowCamera();
         if (IsNativeRendererVisible)
         {
             RenderSprites();
@@ -475,6 +482,13 @@ internal sealed partial class RuntimePreviewWindow : Window
     private void OnCanvasPointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
         if (_canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0) return;
+        if (FollowingCamera)
+        {
+            _cameraZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), 0.15, 4.0);
+            Render(_lastSnapshot);
+            e.Handled = true;
+            return;
+        }
         var pointer = e.GetPosition(_canvas);
         var center = new Point(_canvas.Bounds.Width / 2, _canvas.Bounds.Height / 2);
         var worldX = (pointer.X - center.X - _cameraOffset.X) / _cameraZoom;
@@ -494,6 +508,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(_canvas).Properties.IsMiddleButtonPressed) return;
+        ReleaseFollowCamera();
         _isPanning = true;
         _panStartPointer = e.GetPosition(_canvas);
         _panStartOffset = _cameraOffset;
@@ -533,6 +548,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     private void OnFitViewClick(object? sender, RoutedEventArgs e)
     {
+        ReleaseFollowCamera();
         if (_lastSnapshot.Count == 0)
         {
             _cameraZoom = 1.0;

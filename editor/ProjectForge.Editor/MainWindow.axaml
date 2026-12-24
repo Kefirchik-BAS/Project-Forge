@@ -248,6 +248,20 @@
               </Grid>
             </StackPanel>
           </Border>
+          <Border Classes="card" Padding="12">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{DynamicResource CameraHeading}" FontWeight="SemiBold" Foreground="#FFA572"/>
+              <TextBlock x:Name="CameraTarget" TextWrapping="Wrap" FontSize="12"/>
+              <Grid ColumnDefinitions="*,84" ColumnSpacing="6">
+                <TextBlock Text="{DynamicResource CameraZoomLabel}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12"/>
+                <TextBox x:Name="CameraZoomInput" MaxLength="16" Grid.Column="1" IsEnabled="False" Text="1"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <Button x:Name="AssignCamera" IsEnabled="False" HorizontalAlignment="Stretch" Click="OnCameraClick"/>
+                <Button x:Name="ClearCamera" Grid.Column="1" IsEnabled="False" Content="{DynamicResource CameraClear}" Click="OnCameraClick"/>
+              </Grid>
+            </StackPanel>
+          </Border>
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource HeadingTransform}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
