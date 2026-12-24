@@ -50,11 +50,12 @@ internal sealed partial class RuntimePreviewWindow
     {
         try
         {
-            if (_lastSnapshot.Count > _commands.Length)
+            if (_lastSnapshot.Count(item => item.Visible) > _commands.Length)
                 throw new InvalidOperationException("GPU preview limit exceeded (4096 sprites).");
             int count = 0;
             foreach (var item in _lastSnapshot)
             {
+                if (!item.Visible) continue;
                 var t = item.Transform;
                 var image = item.SpriteAssetPath is null ? null : GetBitmap(item.SpriteAssetPath);
                 var ratio = image is null ? 1 : image.PixelSize.Width / (double)image.PixelSize.Height;

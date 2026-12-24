@@ -46,6 +46,10 @@ public sealed partial class ProjectService
         scene.Entities.Where(entity => SceneBox2D.Read(entity) is { IsTrigger: true })
             .Select(entity => entity.Id).ToHashSet();
 
+    /// <summary>Visual graph commands target entities that actually exist in the runtime world.</summary>
+    internal static HashSet<Guid> GraphEntities(ForgeSceneManifest scene) =>
+        scene.Entities.Where(entity => entity.Enabled).Select(entity => entity.Id).ToHashSet();
+
     /// <summary>Only other scenes in the validated catalog are legal graph transition targets.</summary>
     internal static HashSet<Guid> GraphSceneTargets(ForgeSceneManifest scene, IEnumerable<ForgeSceneManifest> catalog) =>
         catalog.Where(level => level.SceneId != scene.SceneId).Select(level => level.SceneId).ToHashSet();
@@ -79,7 +83,7 @@ public sealed partial class ProjectService
         var source = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
-        return new(source.Document, source.Bytes, GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets));
+        return new(source.Document, source.Bytes, GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene)));
     }
 
     /// <summary>Validates graph snapshots for every level before preview/export; the whole catalog is bounded.</summary>
@@ -106,7 +110,7 @@ public sealed partial class ProjectService
     {
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets);
+        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene));
         var path = GraphFilePath(project, scene.SceneId, true);
         var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
         if (current?.Digest != expectedDigest) throw new IOException("The graph has changed on disk; reopen it before saving.");

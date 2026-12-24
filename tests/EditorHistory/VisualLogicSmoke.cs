@@ -204,6 +204,54 @@ internal static class VisualLogicSmoke
         if (zero.ReadInt(variable) != 12 || zero.ReadInt(operandVariable) != 0)
             throw new Exception("Variable divide-by-zero mutated state");
 
+        // A visibility command is typed and isolated, with exact scene-target validation.
+        Guid visualId = Guid.NewGuid();
+        var hideVisual = Node(GraphNodeTypes.SetVisible, ("entity_id", visualId), ("visible", false));
+        var visualGraph = graph with
+        {
+            Nodes = graph.Nodes.Append(hideVisual).ToArray(),
+            Connections = graph.Connections.Where(edge => edge.FromNodeId != start.Id)
+                .Append(Connect(start, "out", hideVisual)).Append(Connect(hideVisual, "out", set)).ToArray()
+        };
+        var visualProgram = GraphCompiler.Compile(visualGraph, sceneEntities: new HashSet<Guid> { visualId });
+        if (!visualProgram.Instantiate().Start().Commands.SequenceEqual(new[]
+            { new GraphGameCommand(GraphGameCommandKind.SetVisible, EntityId: visualId, Visible: false) }))
+            throw new Exception("Typed visibility command");
+        Reject(() => GraphCompiler.Compile(visualGraph, sceneEntities: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(visualGraph with
+        {
+            Nodes = visualGraph.Nodes.Select(n => n.Id == hideVisual.Id ? n with
+            { Properties = new(n.Properties) { ["visible"] = JsonSerializer.SerializeToElement(1) } } : n).ToArray()
+        }), "GRAPH_TYPE");
+        var visualBounded = visualProgram.Instantiate(2);
+        Reject(() => visualBounded.Start(), "GRAPH_BUDGET");
+        if (visualBounded.ReadInt(variable) != 10) throw new Exception("Visibility event mutated state on budget fault");
+
+        // A variable message reads the live numeric value and can be explicitly cleared.
+        GraphNode IntegerMessage(GraphNode node, string prefix) => node with
+        { NodeTypeId = GraphNodeTypes.MessageInt, Ports = GraphNodeTypes.Ports(GraphNodeTypes.MessageInt),
+            Properties = new() { ["text"] = JsonSerializer.SerializeToElement(prefix),
+                ["variable_id"] = JsonSerializer.SerializeToElement(variable) } };
+        var hudGraph = graph with
+        {
+            Nodes = graph.Nodes.Select(n => n.Id == win.Id || n.Id == keep.Id ? IntegerMessage(n, "Счёт: ")
+                : n.Id == intro.Id ? n with { NodeTypeId = GraphNodeTypes.ClearMessage,
+                    Ports = GraphNodeTypes.Ports(GraphNodeTypes.ClearMessage), Properties = new() } : n).ToArray()
+        };
+        var hud = GraphCompiler.Compile(hudGraph).Instantiate();
+        if (hud.Start().Message != "" || hud.Enter(trigger).Message != "Счёт: 1" ||
+            hud.Enter(trigger).Message != "Счёт: 2" || hud.Enter(Guid.NewGuid()).Message is not null)
+            throw new Exception("Variable HUD / clear message");
+        Reject(() => GraphCompiler.Compile(hudGraph with
+        {
+            Nodes = hudGraph.Nodes.Select(n => n.Id == win.Id ? IntegerMessage(n, new string('x', 281)) : n).ToArray()
+        }), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(hudGraph with
+        {
+            Nodes = hudGraph.Nodes.Select(n => n.Id == win.Id ? n with
+            { Properties = new(n.Properties) { ["variable_id"] = JsonSerializer.SerializeToElement(Guid.NewGuid()) } } : n).ToArray()
+        }), "GRAPH_REFERENCE");
+
         // Gameplay commands are inert typed results until the whole bounded event succeeds.
         var health = Node(GraphNodeTypes.ChangeHealth, ("value", -25));
         var finish = Node(GraphNodeTypes.Win);

@@ -365,7 +365,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     transform.RotationDegrees,
                     transform.ScaleX,
                     transform.ScaleY),
-                ReadSpriteAssetPath(pair.Value), pair.Name));
+                ReadSpriteAssetPath(pair.Value), pair.Name, !_hiddenVisuals.Contains(pair.Key)));
         }
 
         return snapshots;
@@ -813,7 +813,7 @@ internal static partial class ForgeNative
 /// <summary>
 /// Immutable scene object state read back from the native ECS World for runtime presentation.
 /// </summary>
-internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name);
+internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true);
 
 
 /// <summary>Native ABI 1.3 sprite command with a 40-byte stride.</summary>

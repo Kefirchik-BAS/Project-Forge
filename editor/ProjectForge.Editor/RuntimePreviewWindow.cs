@@ -310,7 +310,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (!_gameMode) DrawGrid();
         foreach (var entity in _lastSnapshot)
         {
-            DrawEntity(entity);
+            if (entity.Visible) DrawEntity(entity);
         }
         DrawPhysics();
     }
@@ -559,6 +559,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             RenderTransform = new RotateTransform(transform.RotationDegrees),
             RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
             Child = content,
+            Tag = entity.Id,
             IsHitTestVisible = false
         };
 
