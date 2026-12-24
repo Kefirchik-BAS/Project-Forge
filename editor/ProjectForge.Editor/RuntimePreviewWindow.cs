@@ -21,6 +21,11 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly EngineRuntimeService _runtimeService;
     private readonly Canvas _canvas;
     private readonly TextBlock _headerText;
+    private readonly TextBlock _movementHint = new()
+    {
+        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(10, 4),
+        MaxWidth = 370, TextTrimming = TextTrimming.CharacterEllipsis
+    };
     private readonly Button _pause = new();
     private readonly Button _step = new();
     private readonly Button _stop = new();
@@ -130,6 +135,11 @@ internal sealed partial class RuntimePreviewWindow : Window
             button.Padding = new Thickness(10, 5);
             controls.Children.Add(button);
         }
+        controls.Children.Add(_movementHint);
+        Activated += (_, _) => _runtimeService.SetPreviewFocus(true);
+        Deactivated += (_, _) => _runtimeService.SetPreviewFocus(false);
+        AddHandler(KeyDownEvent, OnMovementKey, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnMovementKey, RoutingStrategies.Tunnel);
         Grid.SetRow(controls, 2);
         layout.Children.Add(controls);
         KeyDown += OnPreviewShortcut;
@@ -143,6 +153,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     public void ApplyLanguage()
     {
         SetPlaybackState(_paused);
+        _movementHint.Text = _runtimeService.ControlledName is { } name
+            ? $"WASD / ↑ ← ↓ →   ·   {name}" : EditorLocalization.Get("PreviewSelectToMove");
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         _headerText.Text = IsNativeRendererVisible
             ? EditorLocalization.Format("RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
@@ -161,6 +173,26 @@ internal sealed partial class RuntimePreviewWindow : Window
         _step.Content = EditorLocalization.Get("ButtonStep") + "  F6";
         _step.IsEnabled = paused;
         _stop.Content = EditorLocalization.Get("PreviewStop") + "  Shift+F5";
+    }
+
+    /// <summary>Normalizes keys only inside this window. Physical codes keep WASD working in Russian layout.</summary>
+    private void OnMovementKey(object? sender, KeyEventArgs e)
+    {
+        if (_runtimeService.ControlledName is null) return;
+        bool down = e.RoutedEvent == KeyDownEvent;
+        if (down && (e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Meta)) != 0) return;
+        int code = e.PhysicalKey switch
+        {
+            PhysicalKey.W => 0, PhysicalKey.A => 1, PhysicalKey.S => 2, PhysicalKey.D => 3,
+            _ => e.Key switch
+            {
+                Key.W => 0, Key.A => 1, Key.S => 2, Key.D => 3,
+                Key.Up => 4, Key.Left => 5, Key.Down => 6, Key.Right => 7, _ => -1
+            }
+        };
+        if (code < 0) return;
+        _runtimeService.SetMovementKey(code, down);
+        e.Handled = true;
     }
 
     /// <summary>Routes playback keys while the preview owns keyboard focus.</summary>

@@ -1,0 +1,124 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class EngineRuntimeService
+{
+    private ulong _controlledEntity;
+    private byte _keys, _sentKeys;
+    private bool _hasFocus, _sentFocus, _resetFocus;
+    internal string? ControlledName { get; private set; }
+
+    /// <summary>Maps WASD and arrows to local actions for one active scene object.</summary>
+    internal unsafe void ConfigureMovement(ForgeSceneEntity? selected)
+    {
+        if (selected is null || !selected.Enabled) return;
+        var binding = _entityHandles.FirstOrDefault(item => item.Key == selected.Id);
+        if (binding.Value == 0) return;
+        var map = stackalloc PreviewBinding[8];
+        for (ushort i = 0; i < 8; i++)
+            map[i] = new PreviewBinding { Action = (uint)(i % 4 + 1), Device = 1, Control = (ushort)(i + 1) };
+        ThrowIfFailed(ForgeNative.ConfigureInput(_engine, _world, (IntPtr)map, 8), "Forge_ConfigureDigitalInput");
+        _controlledEntity = binding.Value;
+        ControlledName = selected.Name;
+    }
+
+    /// <summary>Invalidates all held keys immediately on focus loss, including during pause.</summary>
+    internal void SetPreviewFocus(bool active)
+    {
+        _hasFocus = active;
+        if (active) return;
+        _keys = 0;
+        _resetFocus = true;
+    }
+
+    /// <summary>Stores the latest physical state, coalescing keyboard auto-repeat.</summary>
+    internal void SetMovementKey(int index, bool down)
+    {
+        if (!_hasFocus || index is < 0 or > 7) return;
+        var mask = 1 << index;
+        _keys = (byte)(down ? _keys | mask : _keys & ~mask);
+    }
+
+    /// <summary>Queues at most ten events before an update or a manual simulation step.</summary>
+    private void FlushMovementKeys()
+    {
+        if (_controlledEntity == 0) return;
+        if (_resetFocus)
+        {
+            ThrowIfFailed(ForgeNative.InputFocus(_engine, _world, 0), "Forge_QueueInputFocus");
+            _resetFocus = _sentFocus = false;
+            _sentKeys = 0;
+        }
+        if (!_hasFocus) return;
+        if (!_sentFocus)
+        {
+            ThrowIfFailed(ForgeNative.InputFocus(_engine, _world, 1), "Forge_QueueInputFocus");
+            _sentFocus = true;
+        }
+        for (int i = 0; i < 8; i++)
+        {
+            int mask = 1 << i;
+            if (((_sentKeys ^ _keys) & mask) == 0) continue;
+            ThrowIfFailed(ForgeNative.InputButton(_engine, _world, 1, (ushort)(i + 1),
+                (byte)((_keys & mask) == 0 ? 0 : 1)), "Forge_QueueInputButton");
+        }
+        _sentKeys = _keys;
+    }
+
+    /// <summary>Reads the held flag from the current native input snapshot.</summary>
+    private int Held(uint action)
+    {
+        ThrowIfFailed(ForgeNative.ReadAction(_engine, _world, action, out var flags), "Forge_GetDigitalAction");
+        return (int)(flags & 1);
+    }
+
+    /// <summary>Moves at 180 units per second in the 60 Hz preview World, without touching scene data.</summary>
+    private void MovePreviewObject(uint steps)
+    {
+        if (_controlledEntity == 0 || !_hasFocus || steps == 0) return;
+        int x = Held(4) - Held(2);
+        int y = Held(3) - Held(1);
+        if (x == 0 && y == 0) return;
+        var transform = new ForgeAbiTransform2D { StructSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>() };
+        ThrowIfFailed(ForgeNative.GetEntityTransform2D(_engine, _world, _controlledEntity, ref transform),
+            "Forge_GetEntityTransform2D");
+        double distance = steps * 3.0 / Math.Sqrt(x * x + y * y);
+        transform.PositionX = Math.Clamp(transform.PositionX + x * distance, -10000, 10000);
+        transform.PositionY = Math.Clamp(transform.PositionY + y * distance, -10000, 10000);
+        ThrowIfFailed(ForgeNative.SetEntityTransform2D(_engine, _world, _controlledEntity, ref transform),
+            "Forge_SetEntityTransform2D");
+    }
+}
+
+/// <summary>Eight-byte ABI 1.4 action binding.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PreviewBinding
+{
+    internal uint Action;
+    internal ushort Device, Control;
+}
+
+internal static partial class ForgeNative
+{
+    /// <summary>Installs the World-local action map.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_ConfigureDigitalInput")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint ConfigureInput(ulong engine, ulong world, IntPtr bindings, uint count);
+
+    /// <summary>Queues a preview focus change.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_QueueInputFocus")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint InputFocus(ulong engine, ulong world, byte active);
+
+    /// <summary>Queues one normalized physical control change.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_QueueInputButton")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint InputButton(ulong engine, ulong world, ushort device, ushort control, byte down);
+
+    /// <summary>Returns the current flags for a World action.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetDigitalAction")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint ReadAction(ulong engine, ulong world, uint action, out uint flags);
+}

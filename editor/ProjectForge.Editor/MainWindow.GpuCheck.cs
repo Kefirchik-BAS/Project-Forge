@@ -14,6 +14,8 @@ public partial class MainWindow
         _runtimeService = new EngineRuntimeService(
             projectDirectory,
             entities);
+        var controlled = diagnostic ? entities[1] : entities.FirstOrDefault(entity => entity.Id == _selectedEntityId);
+        _runtimeService.ConfigureMovement(controlled);
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService);
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
         _runtimePreview.StepRequested += OnStepRuntimeClick;

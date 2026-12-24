@@ -30,6 +30,7 @@ internal static class EditorLocalization
             ["Redone"] = ("Изменение повторено", "Edit redone"),
             ["Duplicated"] = ("Копия объекта создана", "Object duplicated"),
         ["PreviewAccessDenied"] = ("Нет доступа к проекту «{0}». Проверьте права на чтение папки и запись журнала проекта. {1}", "Access denied for project “{0}”. Check folder read access and project journal write access. {1}"),
+        ["PreviewSelectToMove"] = ("Для управления выделите активный объект перед F5", "Select an active object before F5 to move it"),
         ["PreviewStop"] = ("Стоп", "Stop"),
         ["PreviewClosed"] = ("Предпросмотр остановлен", "Preview stopped"),
         ["PreviewActiveCount"] = ("Предпросмотр запущен. Активных объектов", "Preview running. Active objects"),

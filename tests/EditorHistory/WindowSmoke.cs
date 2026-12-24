@@ -190,9 +190,29 @@ public partial class MainWindow
             }
             preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F7 });
             if (!_runtimePaused || !StepRuntimeButton.IsEnabled) throw new Exception("Preview pause");
+            var runtime = _runtimeService ?? throw new Exception("Missing preview service");
+            runtime.SetPreviewFocus(true);
+            var baseline = runtime.CaptureSnapshot().Single(item => item.Id == spriteEntity).Transform;
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.D });
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Right });
             var before = _runtimeFixedStepCount;
             preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F6 });
             if (_runtimeFixedStepCount != before + 1 || !_runtimePaused) throw new Exception("Paused step");
+            var movedOnce = runtime.CaptureSnapshot().Single(item => item.Id == spriteEntity).Transform;
+            if (movedOnce.PositionX != baseline.PositionX + 3) throw new Exception("WASD movement");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, Key = Key.D });
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Up });
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F6 });
+            var diagonal = runtime.CaptureSnapshot().Single(item => item.Id == spriteEntity).Transform;
+            if (Math.Abs(diagonal.PositionX - movedOnce.PositionX - 3 / Math.Sqrt(2)) > 0.00001 ||
+                diagonal.PositionY >= movedOnce.PositionY) throw new Exception("Arrow and diagonal movement");
+            runtime.SetPreviewFocus(false);
+            runtime.SetPreviewFocus(true);
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F6 });
+            if (runtime.CaptureSnapshot().Single(item => item.Id == spriteEntity).Transform != diagonal)
+                throw new Exception("Movement continued after focus loss");
+            if (ForgeSceneTransform2D.Read(_currentScene.Entities.Single(item => item.Id == spriteEntity)) != baseline)
+                throw new Exception("Preview modified editor transform");
             preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F7 });
             if (_runtimePaused) throw new Exception("Preview resume");
             preview.Close();
