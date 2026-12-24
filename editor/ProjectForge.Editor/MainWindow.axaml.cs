@@ -631,6 +631,8 @@ public partial class MainWindow : Window
         RememberScene();
         if (ScenePlayer.Read(_currentScene).Id == removedId)
             _currentScene = new ScenePlayer(null, ScenePlayer.DefaultSpeed).Write(_currentScene);
+        if (SceneCamera.Read(_currentScene).Target == removedId)
+            _currentScene = SceneCamera.Default.Write(_currentScene);
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities
@@ -768,6 +770,7 @@ public partial class MainWindow : Window
         RefreshAnimationInspector(entity);
         UpdatePrefabInspector(entity);
         RefreshPlayer();
+        RefreshCamera();
     }
 
     /// <summary>Clears inspector fields and disables editing when no object is selected.</summary>
@@ -786,6 +789,7 @@ public partial class MainWindow : Window
         RefreshAnimationInspector(null);
         UpdatePrefabInspector(null);
         RefreshPlayer();
+        RefreshCamera();
     }
 
 

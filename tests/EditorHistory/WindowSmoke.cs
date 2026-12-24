@@ -274,10 +274,23 @@ public partial class MainWindow
             OnPlayerClick(AssignPlayer, new RoutedEventArgs());
             var expectedPlayer = new ScenePlayer(secondEntityId, 240.5);
             if (ScenePlayer.Read(_currentScene) != expectedPlayer) throw new Exception("Assign player");
+            CameraZoomInput.Text = "1,5";
+            OnCameraClick(AssignCamera, new RoutedEventArgs());
+            var expectedCamera = new SceneCamera(secondEntityId, 1.5);
+            if (SceneCamera.Read(_currentScene) != expectedCamera) throw new Exception("Assign camera");
+            CameraZoomInput.Text = "5";
+            OnCameraClick(AssignCamera, new RoutedEventArgs());
+            if (SceneCamera.Read(_currentScene) != expectedCamera) throw new Exception("Invalid camera zoom");
+            OnCameraClick(ClearCamera, new RoutedEventArgs());
+            if (SceneCamera.Read(_currentScene) != SceneCamera.Default) throw new Exception("Clear camera");
+            MoveHistory(false);
+            if (SceneCamera.Read(_currentScene) != expectedCamera) throw new Exception("Undo camera reset");
             OnDeleteObjectClick(this, new RoutedEventArgs());
             if (ScenePlayer.Read(_currentScene).Id.HasValue) throw new Exception("Dangling player");
+            if (SceneCamera.Read(_currentScene) != SceneCamera.Default) throw new Exception("Dangling camera");
             MoveHistory(false);
             if (ScenePlayer.Read(_currentScene) != expectedPlayer) throw new Exception("Undo player deletion");
+            if (SceneCamera.Read(_currentScene) != expectedCamera) throw new Exception("Undo camera deletion");
             MovementKeysInput.Text = "W W S D";
             OnMovementKeysClick(ApplyMovementKeys, new RoutedEventArgs());
             if (SceneMovementKeys.Read(_currentScene) != "WASD") throw new Exception("Duplicate movement key accepted");
@@ -310,11 +323,13 @@ public partial class MainWindow
                 _currentScene.SceneId != mainId || !_currentScene.Entities.Select(item => item.Id).SequenceEqual(mainEntities))
                 throw new Exception("Main scene was overwritten");
             if (ScenePlayer.Read(_currentScene).Id.HasValue) throw new Exception("Player leaked across scenes");
+            if (SceneCamera.Read(_currentScene) != SceneCamera.Default) throw new Exception("Camera leaked across scenes");
             if (SceneMovementKeys.Read(_currentScene) != "WASD") throw new Exception("Bindings leaked across scenes");
             if (!await SwitchSceneAsync(() => _projectService.LoadSceneAsync(project, "Вторая сцена.forgeScene")) ||
                 _currentScene.SceneId != secondId || _currentScene.Entities.Single().Id != secondEntityId)
                 throw new Exception("Reload separate scene");
             if (ScenePlayer.Read(_currentScene) != expectedPlayer) throw new Exception("Player persistence");
+            if (SceneCamera.Read(_currentScene) != expectedCamera) throw new Exception("Camera persistence");
             if (SceneMovementKeys.Read(_currentScene) != "IJKL") throw new Exception("Binding persistence");
             if (SceneMovementKeys.HidUsage("WASD", 0) != 0x1A || SceneMovementKeys.HidUsage("IJKL", 3) != 0x0F || SceneMovementKeys.HidUsage("WASD", 7) != 0x4F)
                 throw new Exception("USB HID movement usages");
@@ -327,6 +342,9 @@ public partial class MainWindow
             _runtimeService.SetPreviewFocus(true);
             var remappedPreview = _runtimePreview ?? throw new Exception("Missing remapped preview");
             var position = _runtimeService.CaptureSnapshot().Single().Transform.PositionX;
+            if (!remappedPreview.FollowingCamera || remappedPreview.CameraZoom != 1.5 ||
+                Math.Abs(remappedPreview.CameraCenter.X - position) > 0.00001)
+                throw new Exception("Initial camera focus");
             remappedPreview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.D });
             OnStepRuntimeClick(this, new RoutedEventArgs());
             if (_runtimeService.CaptureSnapshot().Single().Transform.PositionX != position)
@@ -335,11 +353,25 @@ public partial class MainWindow
             OnStepRuntimeClick(this, new RoutedEventArgs());
             if (Math.Abs(_runtimeService.CaptureSnapshot().Single().Transform.PositionX - position - 240.5 / 60) > 0.00001)
                 throw new Exception("Player speed or remapped physical key");
+            if (Math.Abs(remappedPreview.CameraCenter.X - position - 240.5 / 60) > 0.00001)
+                throw new Exception("Camera must follow native fixed step");
+            remappedPreview.ToggleFollowCamera();
+            if (remappedPreview.FollowingCamera) throw new Exception("Free camera mode");
+            var freeCenter = remappedPreview.CameraCenter;
             remappedPreview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, PhysicalKey = PhysicalKey.L });
             remappedPreview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Right });
             OnStepRuntimeClick(this, new RoutedEventArgs());
             if (Math.Abs(_runtimeService.CaptureSnapshot().Single().Transform.PositionX - position - 2 * 240.5 / 60) > 0.00001)
                 throw new Exception("Arrow alternative after remapping");
+            if (!remappedPreview.CameraCenter.Equals(freeCenter)) throw new Exception("Free camera moved with player");
+            remappedPreview.ToggleFollowCamera();
+            if (!remappedPreview.FollowingCamera || Math.Abs(remappedPreview.CameraCenter.X -
+                _runtimeService.CaptureSnapshot().Single().Transform.PositionX) > 0.00001)
+                throw new Exception("Resume camera follow");
+            remappedPreview.Render(Array.Empty<RuntimeEntitySnapshot>());
+            if (remappedPreview.FollowingCamera) throw new Exception("Missing camera target");
+            remappedPreview.Render(_runtimeService.CaptureSnapshot());
+            if (!remappedPreview.FollowingCamera) throw new Exception("Restored camera target");
             StopRuntime();
             // The final scene exercises authored frame editing, persistence and actual native Sprite2D updates.
             const string secondFrame = "Assets/Sprites/test2.png";
