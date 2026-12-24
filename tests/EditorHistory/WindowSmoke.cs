@@ -64,6 +64,21 @@ public partial class MainWindow
         foreach (var size in new[] { 16, 32, 64, 128 })
         {
             var draft = new string('0', size * size).ToCharArray();
+            StampRegion(draft, 5, 5, 1, 1, false, false);
+            StampRegion(draft, 2, 2, 4, 4, false, true);
+            if (!FloodMask(draft, 3, 3, false) || FloodMask(draft, 3, 3, false) ||
+                draft.Count(c => c == '1') != 25) throw new Exception("Enclosed fill");
+            draft[0] = '1';
+            draft[size - 1] = '1';
+            FloodMask(draft, 1, 1, true);
+            if (draft.Count(c => c == '1') != 2) throw new Exception("Diagonal leak");
+            Array.Fill(draft, '0');
+            StampRegion(draft, 0, 0, 4, 4, true, false);
+            if (draft.Count(c => c == '1') != 21) throw new Exception("Ellipse");
+            StampRegion(draft, 4, 4, 0, 0, true, true);
+            FloodMask(draft, 0, 0, false);
+            if (draft.Contains('0')) throw new Exception("Full fill");
+            FloodMask(draft, 0, 0, true);
             PaintDisk(draft, 0, 0, 2, false);
             if (draft.Count(c => c == '1') != 6 || draft[size - 1] != '0') throw new Exception("Clipped brush");
             PaintDisk(draft, 0, 0, 1, true);

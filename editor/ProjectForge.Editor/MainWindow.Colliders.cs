@@ -128,6 +128,46 @@ public partial class MainWindow
     /// <summary>Changes only the visibility of unselected collider outlines.</summary>
     private void OnShowBoxes(object? sender, RoutedEventArgs args) => RenderScene();
 
+    /// <summary>Fills only cells connected by an edge. Mark on enqueue to visit each cell once.</summary>
+    internal static bool FloodMask(char[] cells, int x, int y, bool erase)
+    {
+        int n = (int)Math.Sqrt(cells.Length);
+        int start = y * n + x;
+        char value = erase ? '0' : '1';
+        if (cells[start] == value) return false;
+        var queue = new Queue<int>();
+        // Schedule an unfilled neighbor.
+        void Visit(int index)
+        {
+            if (cells[index] == value) return;
+            cells[index] = value;
+            queue.Enqueue(index);
+        }
+        Visit(start);
+        while (queue.TryDequeue(out int i))
+        {
+            if (i % n > 0) Visit(i - 1);
+            if (i % n < n - 1) Visit(i + 1);
+            if (i >= n) Visit(i - n);
+            if (i + n < cells.Length) Visit(i + n);
+        }
+        return true;
+    }
+
+    /// <summary>Stamps an inclusive drag box or an inscribed ellipse using cell centers.</summary>
+    internal static void StampRegion(char[] cells, int ax, int ay, int bx, int by, bool ellipse, bool erase)
+    {
+        int n = (int)Math.Sqrt(cells.Length);
+        double width = Math.Abs(ax - bx) + 1, height = Math.Abs(ay - by) + 1;
+        for (int y = Math.Min(ay, by); y <= Math.Max(ay, by); y++)
+        for (int x = Math.Min(ax, bx); x <= Math.Max(ax, bx); x++)
+        {
+            double dx = (2 * x - ax - bx) / width, dy = (2 * y - ay - by) / height;
+            if (!ellipse || dx * dx + dy * dy <= 1)
+                cells[y * n + x] = erase ? '0' : '1';
+        }
+    }
+
     /// <summary>Clips round strokes to the selected resolution without wrapping across rows.</summary>
     internal static void PaintDisk(char[] cells, int x, int y, int radius, bool erase)
     {
@@ -186,7 +226,13 @@ public partial class MainWindow
         var vertices = new List<Point>();
         var overlay = new Canvas { Width = board.Width, Height = board.Height, IsHitTestVisible = false };
         board.Children.Add(overlay);
-        var polygon = new CheckBox { Content = EditorLocalization.Get("PolygonTool") };
+        var mode = new ComboBox
+        {
+            Name = "MaskTool", SelectedIndex = 0, Width = 165,
+            ItemsSource = new[] { "MaskBrush", "PolygonTool", "MaskBucket", "MaskRect", "MaskEllipse" }
+                .Select(key => EditorLocalization.Get(key)).ToArray()
+        };
+        mode.SelectedIndex = 0;
         var finish = new Button { Content = EditorLocalization.Get("CloseContour"), IsEnabled = false };
         var history = new List<char[]>();
         var redo = new Stack<char[]>();
@@ -226,7 +272,12 @@ public partial class MainWindow
             finish.IsEnabled = vertices.Count >= 3;
             apply.IsEnabled = vertices.Count == 0 && cells.Contains('1');
         }
-        polygon.Click += (_, _) => { vertices.Clear(); RedrawContour(); };
+        mode.SelectionChanged += (_, _) =>
+        {
+            vertices.Clear();
+            brush.IsEnabled = mode.SelectedIndex == 0;
+            RedrawContour();
+        };
         finish.Click += (_, _) =>
         {
             SaveStroke();
@@ -278,7 +329,7 @@ public partial class MainWindow
         panel.Children.Add(controls);
         panel.Children.Add(tools);
         var shapeRow = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10 };
-        shapeRow.Children.Add(polygon);
+        controls.Children.Add(mode);
         shapeRow.Children.Add(finish);
         shapeRow.Children.Add(new TextBlock { Text = EditorLocalization.Get("BrushWidth"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
         shapeRow.Children.Add(brush);
@@ -308,20 +359,30 @@ public partial class MainWindow
         string? result = null;
         cancel.Click += (_, _) => dialog.Close();
         apply.Click += (_, _) => { result = new string(cells); dialog.Close(); };
+        bool painting = false, clearing = false;
+        char[]? baseline = null;
+        int anchorX = 0, anchorY = 0;
         dialog.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) dialog.Close();
+            else if (painting) return;
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Z) UndoStroke();
             else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Y) RedoStroke();
             else return;
             e.Handled = true;
         };
-        bool painting = false, clearing = false;
         int lastX = -1, lastY = -1;
         // Interpolate fast mouse motions to avoid gaps in a stroke.
         void Paint(Point at)
         {
             int x = Math.Clamp((int)(at.X / cw), 0, n - 1), y = Math.Clamp((int)(at.Y / ch), 0, n - 1);
+            if (baseline != null)
+            {
+                baseline.CopyTo(cells, 0);
+                StampRegion(cells, anchorX, anchorY, x, y, mode.SelectedIndex == 4, clearing);
+                Refresh();
+                return;
+            }
             if (lastX < 0) { lastX = x; lastY = y; }
             int steps = Math.Max(1, Math.Max(Math.Abs(x - lastX), Math.Abs(y - lastY)));
             for (int j = 1; j <= steps; j++)
@@ -337,7 +398,8 @@ public partial class MainWindow
         }
         board.PointerPressed += (_, e) =>
         {
-            if (polygon.IsChecked == true)
+            if (painting) return;
+            if (mode.SelectedIndex == 1)
             {
                 var at = e.GetPosition(board);
                 if (e.GetCurrentPoint(board).Properties.IsRightButtonPressed)
@@ -348,15 +410,34 @@ public partial class MainWindow
                 RedrawContour();
                 return;
             }
-            SaveStroke();
+            var point = e.GetPosition(board);
+            anchorX = Math.Clamp((int)(point.X / cw), 0, n - 1);
+            anchorY = Math.Clamp((int)(point.Y / ch), 0, n - 1);
             clearing = erase.IsChecked == true || e.GetCurrentPoint(board).Properties.IsRightButtonPressed;
+            if (mode.SelectedIndex == 2)
+            {
+                if (cells[anchorY * n + anchorX] == (clearing ? '0' : '1')) return;
+                SaveStroke();
+                FloodMask(cells, anchorX, anchorY, clearing);
+                Refresh();
+                return;
+            }
+            SaveStroke();
+            baseline = mode.SelectedIndex >= 3 ? history[^1] : null;
             lastX = -1; painting = true;
             e.Pointer.Capture(board);
             Paint(e.GetPosition(board));
         };
         board.PointerMoved += (_, e) => { if (painting) Paint(e.GetPosition(board)); };
-        board.PointerReleased += (_, e) => { painting = false; e.Pointer.Capture(null); };
-        board.PointerCaptureLost += (_, _) => painting = false;
+        board.PointerReleased += (_, e) =>
+        {
+            if (!painting) return;
+            Paint(e.GetPosition(board));
+            painting = false;
+            baseline = null;
+            e.Pointer.Capture(null);
+        };
+        board.PointerCaptureLost += (_, _) => { painting = false; baseline = null; };
         if (auto && bitmap != null) { SaveStroke(); cells = SceneBox2D.FromAlpha(bitmap, 64, n).ToCharArray(); }
         Refresh();
         await dialog.ShowDialog(this);
