@@ -25,6 +25,7 @@ internal sealed partial class EngineRuntimeService
     internal bool GameWon { get; private set; }
     internal bool GameLost { get; private set; }
     internal bool GameEnded => GameWon || GameLost;
+    internal Guid? PendingScene { get; private set; }
 
     /// <summary>Show progress only for scenes with gameplay actions.</summary>
     internal string GameStatus()
@@ -38,7 +39,7 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Builds static trigger indexes once for only reciprocally allowed collider pairs.</summary>
-    private void ConfigureTriggers(Guid player, SceneBox2D shape)
+    private void ConfigureTriggers(Guid player, SceneBox2D shape, Vector origin)
     {
         _insideTriggers.Clear();
         _collected.Clear();
@@ -46,13 +47,18 @@ internal sealed partial class EngineRuntimeService
         _checkpoint = null;
         PlayerHealth = 100;
         GameWon = GameLost = _lockedFinish = false;
+        PendingScene = null;
         _triggerEvents.Clear();
         _discardedTriggerEvents = 0;
         _triggerZones = _movingBox.Length == 0 ? [] : _boxes
             .Where(pair => pair.Key != player && (shape.IsTrigger || pair.Value.Shape.IsTrigger) &&
                 shape.CanCollide(pair.Value.Shape))
-            .OrderBy(pair => pair.Value.Shape.TriggerAction == 3 ? 7 : pair.Value.Shape.TriggerAction).ThenBy(pair => pair.Key)
+            .OrderBy(pair => pair.Value.Shape.TriggerAction == 3 ? 8 : pair.Value.Shape.TriggerAction).ThenBy(pair => pair.Key)
             .Select(pair => (pair.Key, new CollisionIndex(pair.Value.Parts))).ToArray();
+        // Spawn inside a portal without immediately bouncing back. Leave and re-enter to activate.
+        foreach (var zone in _triggerZones)
+            if (_boxes[zone.Id].Shape.TriggerAction == 7 && _movingBox.Any(piece => zone.Index.HasOverlap(piece, origin)))
+                _insideTriggers.Add(zone.Id);
         _goalCount = _triggerZones.Count(zone => _boxes[zone.Id].Shape.TriggerAction == 1);
         _hasHealthZones = _triggerZones.Any(zone => _boxes[zone.Id].Shape.TriggerAction is 4 or 5);
     }
@@ -61,7 +67,7 @@ internal sealed partial class EngineRuntimeService
     private void QueueTrigger(Guid other, bool entered, Vector position)
     {
         // Apply actions before log truncation. A collected item disappears only in this session.
-        if (entered && !GameEnded)
+        if (entered && !GameEnded && PendingScene is null)
         {
             var shape = _boxes[other].Shape;
             switch (shape.TriggerAction)
@@ -81,6 +87,9 @@ internal sealed partial class EngineRuntimeService
                     break;
                 case 6:
                     _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray());
+                    break;
+                case 7:
+                    PendingScene = shape.TargetScene;
                     break;
                 case 3:
                     GameWon = _collected.Count == _goalCount;

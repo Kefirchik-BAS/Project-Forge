@@ -65,6 +65,18 @@ public sealed partial class ProjectService
         return catalog.ToArray();
     }
 
+    /// <summary>Validates enabled portals against the exact runtime catalog, not filesystem paths.</summary>
+    internal static void ValidateSceneTransitions(IEnumerable<ForgeSceneManifest> scenes)
+    {
+        var all = scenes.ToArray();
+        var ids = all.Select(scene => scene.SceneId).ToHashSet();
+        foreach (var scene in all)
+        foreach (var entity in scene.Entities.Where(entity => entity.Enabled))
+            if (SceneBox2D.Read(entity) is { TriggerAction: 7, TargetScene: Guid target } &&
+                (target == scene.SceneId || !ids.Contains(target)))
+                throw new InvalidDataException(EditorLocalization.Format("ScenePortalInvalid", scene.Name, entity.Name));
+    }
+
     /// <summary>Creates a new, empty scene with a new UUID without replacing any existing file or the default scene.</summary>
     public async Task<ForgeSceneManifest> CreateSceneAsync(ForgeProjectManifest project, string sceneName)
     {

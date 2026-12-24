@@ -10,6 +10,7 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    private Guid? _portalTarget;
     /// <summary>Change only the draft material. Gravity and rotation are independent of presets.</summary>
     private void OnBodyPreset(object? sender, RoutedEventArgs args)
     {
@@ -52,6 +53,8 @@ public partial class MainWindow
         BodyGravityInput.Text = (shape?.Gravity ?? 1).ToString("G", CultureInfo.CurrentCulture);
         TriggerActionChoice.SelectedIndex = shape?.TriggerAction ?? 0;
         TriggerAmountInput.Text = (shape?.TriggerAmount ?? 25).ToString(CultureInfo.InvariantCulture);
+        _portalTarget = shape?.TargetScene;
+        PortalTargetStatus.Text = EditorLocalization.Get(_portalTarget.HasValue ? "PortalTargetSet" : "PortalTargetMissing");
         OneWayInput.IsChecked = shape?.OneWay ?? false;
         MovingPlatform.IsChecked = shape?.Moving ?? false;
         TravelXInput.Text = (shape is { Moving: true } route ? route.TravelX : 100).ToString("G", CultureInfo.CurrentCulture);
@@ -107,6 +110,12 @@ public partial class MainWindow
             bool dynamicBody = ColliderDynamic.IsChecked == true;
             int action = trigger ? Math.Max(0, TriggerActionChoice.SelectedIndex) : 0;
             int amount = 25;
+            var target = action == 7 ? _portalTarget : null;
+            if (action == 7 && (!target.HasValue || target == scene.SceneId))
+            {
+                SetStatus(EditorLocalization.Get("PortalTargetMissing"));
+                return;
+            }
             if (action is 4 or 5 && (!int.TryParse(TriggerAmountInput.Text, NumberStyles.None,
                     CultureInfo.InvariantCulture, out amount) || amount is < 1 or > 100))
             {
@@ -176,7 +185,7 @@ public partial class MainWindow
             }
             if (sender == ColliderRect) mask = null;
             next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true,
-                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, action, amount);
+                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, action, amount, target);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();
