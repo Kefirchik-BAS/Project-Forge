@@ -673,7 +673,8 @@ public partial class MainWindow
             File.WriteAllText(Path.Combine(root, file), "fixture");
         File.WriteAllText(Path.Combine(root, "Engine/runtime-files.txt"), "ProjectForge.Editor.exe");
         Directory.CreateDirectory(Path.Combine(root, "Game"));
-        var exe = ProjectService.ExportGame(root, root, project, scene);
+        File.WriteAllText(Path.Combine(root, "box2d.txt"), "fixture");
+        var exe = await ProjectService.ExportGameAsync(root, root, project, scene);
         var bundle = Path.GetDirectoryName(exe)!;
         if (!File.Exists(exe) || Path.GetFileName(bundle) != "Game-2" || File.Exists(Path.Combine(bundle, "Editor/unrelated.txt")))
             throw new Exception("Export isolation");
@@ -694,6 +695,43 @@ public partial class MainWindow
             if (!Displays(EditorLocalization.Format("GameCount", 0, 2))) throw new Exception("Game reset");
         }
         finally { game.Close(); }
+
+        // Export another project with an unsaved secondary scene selected as the entry point.
+        var service = new ProjectService();
+        var multi = await service.CreateAsync(root, "Multi Scene");
+        var main = await service.LoadMainSceneAsync(multi);
+        var other = await service.CreateSceneAsync(multi, "Уровень 2");
+        var spriteRoot = Path.Combine(Path.GetDirectoryName(multi.ProjectFilePath)!, "Assets", "Sprites");
+        // Valid tiny PNG reused by one scene, plus an asset referenced only by the other scene.
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJk0AAAAASUVORK5CYII=");
+        File.WriteAllBytes(Path.Combine(spriteRoot, "shared.png"), png);
+        File.WriteAllBytes(Path.Combine(spriteRoot, "main-only.png"), png);
+        main = main with { Entities = [
+            ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Shared" }, "Assets/Sprites/shared.png"),
+            ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Main only" }, "Assets/Sprites/main-only.png")
+        ] };
+        await service.SaveMainSceneAsync(multi, main);
+        var draft = other with { Entities = [ForgeSceneSprite2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Unsaved" }, "Assets/Sprites/shared.png")] };
+        var multiExe = await ProjectService.ExportGameAsync(root, root, multi, draft);
+        var exported = await service.OpenAsync(Path.Combine(Path.GetDirectoryName(multiExe)!, "Data", "Project.forgeproj"));
+        var exportedScenes = await service.LoadSceneCatalogAsync(exported);
+        if (exported.DefaultScene != other.SceneId || exportedScenes.Length != 2 ||
+            exportedScenes.Single(s => s.SceneId == other.SceneId).Entities.Single().Name != "Unsaved" ||
+            exportedScenes.Single(s => s.SceneId == main.SceneId).Entities.Length != 2 ||
+            Directory.GetFiles(Path.Combine(Path.GetDirectoryName(exported.ProjectFilePath)!, "Assets", "Sprites")).Length != 2 ||
+            !File.Exists(Path.Combine(Path.GetDirectoryName(exported.ProjectFilePath)!, "Assets", "Sprites", "main-only.png")) ||
+            (await service.LoadSceneAsync(multi, "Уровень 2.forgeScene")).Entities.Length != 0 ||
+            (await service.OpenAsync(multi.ProjectFilePath)).DefaultScene != main.SceneId)
+            throw new Exception("Multi-scene export snapshot");
+        // Duplicate non-default scene UUIDs must be rejected before publishing anything.
+        File.Copy(other.SceneFilePath, Path.Combine(Path.GetDirectoryName(other.SceneFilePath)!, "Duplicate.forgeScene"));
+        try
+        {
+            _ = await ProjectService.ExportGameAsync(root, root, multi, draft);
+            throw new Exception("Duplicate scene UUID exported");
+        }
+        catch (InvalidDataException) { }
     }
 
     /// <summary>Opens a fresh copy of the bundled editable example and checks the combined preview workflow.</summary>
