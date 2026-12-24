@@ -7,7 +7,23 @@
     "forge.player.entity": "027fb7c7-38ec-58ef-8032-e4c76c3316ae",
     "forge.player.speed": 180,
     "forge.camera.target": "027fb7c7-38ec-58ef-8032-e4c76c3316ae",
-    "forge.camera.zoom": 1
+    "forge.camera.zoom": 1,
+    "forge.ui.hud": {
+      "version": 1,
+      "texts": [
+        {
+          "id": "c5c67041-bf7f-5849-ab52-6f2d155f19fb",
+          "text": "ЭКСПЕДИЦИЯ · СКЛАД",
+          "anchor": 0,
+          "offset_x": 16,
+          "offset_y": 12,
+          "width": 380,
+          "height": 42,
+          "font_size": 20,
+          "color": "#A6E5FF"
+        }
+      ]
+    }
   },
   "entities": [
     {

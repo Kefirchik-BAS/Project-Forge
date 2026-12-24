@@ -1,5 +1,6 @@
 using Avalonia;
 using ProjectForge.VisualLogic;
+using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
 
@@ -10,7 +11,7 @@ internal sealed partial class EngineRuntimeService
 {
     /// <summary>Builds a fresh world and optionally restores a valid checkpoint from the same scene.</summary>
     internal static EngineRuntimeService StartScene(string directory, ForgeSceneEntity[] entities,
-        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null)
+        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null)
     {
         if (checkpoint is { } saved && player is { Enabled: true } actor && actor.Id == saved.Player &&
             entities.Any(e => e.Id == saved.Zone && e.Enabled && SceneBox2D.Read(e) is { TriggerAction: 6 }))
@@ -30,6 +31,7 @@ internal sealed partial class EngineRuntimeService
         try
         {
             world.InitializeLogic(graph);
+            world.InitializeHud(hud);
             world.ConfigureMovement(player, speed, keys, checkpoint);
             // No controlled player is also a valid graph scene. Start remains idempotent.
             world.StartLogic();

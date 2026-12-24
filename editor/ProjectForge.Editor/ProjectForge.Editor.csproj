@@ -13,6 +13,7 @@
   <ItemGroup>
     <AvaloniaResource Include="Assets/project-forge-icon.png" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
+    <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />

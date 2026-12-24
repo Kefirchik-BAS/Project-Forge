@@ -1,0 +1,38 @@
+using ProjectForge.GameUI;
+
+/// <summary>Portable independent GameUI layout smoke, including different screen aspects and malformed input.</summary>
+internal static class HudLayoutSmoke
+{
+    internal static void Run()
+    {
+        var item = new HudText { Id = Guid.NewGuid(), Text = "Привет", Anchor = HudAnchor.TopRight,
+            OffsetX = 12, OffsetY = 20, Width = 160, Height = 40, FontSize = 20, Color = "#FFCC80" };
+        var center = item with { Id = Guid.NewGuid(), Anchor = HudAnchor.Center, OffsetX = -20, OffsetY = 15 };
+        var bottom = item with { Id = Guid.NewGuid(), Anchor = HudAnchor.BottomLeft, OffsetX = 960, OffsetY = 540 };
+        var document = new HudDocument { Version = 1, Texts = [item, center, bottom] };
+        var reference = HudLayout.Arrange(document, 960, 540);
+        if (reference.Length != 3 || reference[0].X != 788 || reference[0].Y != 20 ||
+            reference[1].X != 380 || reference[1].Y != 265 || reference[2].X != 800 || reference[2].Y != 0)
+            throw new Exception("HUD anchors or edge clamp");
+        var large = HudLayout.Arrange(document, 1920, 1080);
+        if (large[0].X != 1576 || large[0].Width != 320 || large[0].FontSize != 40)
+            throw new Exception("HUD resolution scale");
+        var portrait = HudLayout.Arrange(document, 540, 960);
+        if (portrait.Any(p => p.X < 0 || p.Y < 0 || p.X + p.Width > 540 || p.Y + p.Height > 960) ||
+            portrait[0].FontSize != 11.25 || HudLayout.Arrange(document, double.NaN, 500).Length != 0)
+            throw new Exception("HUD portrait layout");
+        foreach (var invalid in new[]
+        {
+            document with { Version = 2 },
+            document with { Texts = [item, item] },
+            document with { Texts = [item with { FontSize = double.PositiveInfinity }] },
+            document with { Texts = [item with { Color = "#bad" }] },
+            document with { Texts = [item with { Text = new string('x', 301) }] },
+            document with { Texts = [item with { Anchor = (HudAnchor)99 }] }
+        })
+        {
+            try { HudLayout.Validate(invalid); throw new Exception("Invalid HUD accepted"); }
+            catch (InvalidDataException) { }
+        }
+    }
+}
