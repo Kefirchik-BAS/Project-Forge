@@ -26,10 +26,10 @@ public partial class MainWindow
         var entity = _currentScene?.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
         var count = entity is null ? 0 : SceneSpriteAnimation.Read(entity)?.Frames.Length ?? 0;
         AddAnimationFrame.IsEnabled = entity is not null && count < SceneSpriteAnimation.MaxFrames &&
-            SpriteAssetsList.SelectedItem is SpriteAssetEntry;
+            _assetPreviewBitmap is not null && SpriteAssetsList.SelectedItem is SpriteAssetEntry;
         ImportSheetFrames.IsEnabled = SheetColumns.IsEnabled = SheetRows.IsEnabled =
             entity is not null && count <= SceneSpriteAnimation.MaxFrames - 2 &&
-            SpriteAssetsList.SelectedItem is SpriteAssetEntry;
+            _assetPreviewBitmap is not null && SpriteAssetsList.SelectedItem is SpriteAssetEntry;
         var index = AnimationFrameList.SelectedIndex;
         RemoveAnimationFrame.IsEnabled = entity is not null && index >= 0 && index < count;
         MoveAnimationFrameUp.IsEnabled = entity is not null && index > 0 && index < count;

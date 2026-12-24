@@ -180,6 +180,67 @@ public partial class MainWindow
             throw new Exception("Clamped animation did not reset");
     }
 
+    /// <summary>Exercises the selected resource preview, filename filter, refresh and one-click placement.</summary>
+    private async Task VerifySpriteBrowserAsync(string asset, string target)
+    {
+        var before = _currentScene!;
+        var selection = _selectedEntityId;
+        if (_assetPreviewBitmap is null || SpriteAssetPreview.Source is null || !PlaceSpriteButton.IsEnabled)
+            throw new Exception("Selected asset preview");
+        SpriteAssetSearch.Text = "TEST";
+        await Task.Delay(100);
+        if (SpriteAssetsList.Items.Count != 1 || _assetPreviewBitmap is null || _selectedEntityId != selection)
+            throw new Exception("Sprite filter match");
+        SpriteAssetSearch.Text = "no-matching-file";
+        await Task.Delay(100);
+        if (SpriteAssetsList.Items.Count != 0 || AssignSpriteButton.IsEnabled || PlaceSpriteButton.IsEnabled ||
+            SpriteAssetPreview.Source is not null || !ReferenceEquals(before, _currentScene))
+            throw new Exception("Sprite filter should not change scene");
+        RefreshSpriteAssets(asset);
+        await Task.Delay(100);
+        if (!string.IsNullOrEmpty(SpriteAssetSearch.Text) || !PlaceSpriteButton.IsEnabled)
+            throw new Exception("Revealing imported asset");
+        var broken = Path.Combine(Path.GetDirectoryName(target)!, "broken.png");
+        File.WriteAllText(broken, "not a PNG");
+        RefreshSpriteAssets("Assets/Sprites/broken.png");
+        if (AssignSpriteButton.IsEnabled || PlaceSpriteButton.IsEnabled || _assetPreviewBitmap is not null)
+            throw new Exception("Corrupt image cannot be placed");
+        File.Copy(target, broken, true);
+        OnRefreshSpriteAssetsClick(this, new RoutedEventArgs());
+        if (!AssignSpriteButton.IsEnabled || _assetPreviewBitmap is null)
+            throw new Exception("Refresh repaired image");
+        File.Delete(broken);
+        RefreshSpriteAssets(asset);
+        OnPlaceSpriteClick(this, new RoutedEventArgs());
+        if (_placementAsset != asset || !SpritePlacementHint.IsVisible) throw new Exception("Placement arm");
+        OnPlaceSpriteClick(this, new RoutedEventArgs());
+        if (_placementAsset is not null || SpritePlacementHint.IsVisible || !ReferenceEquals(before, _currentScene))
+            throw new Exception("Placement cancel");
+        var zoom = _cameraZoom;
+        var offset = _cameraOffset;
+        _cameraZoom = 2;
+        _cameraOffset = new Point(35, -20);
+        OnPlaceSpriteClick(this, new RoutedEventArgs());
+        var point = ScreenCenter(new ForgeTransform2D(35, -18, 0, 1, 1));
+        if (!TryPlaceSprite(point, true)) throw new Exception("Placement click not consumed");
+        var placed = _currentScene!.Entities[^1];
+        var transform = ForgeSceneTransform2D.Read(placed);
+        if (_currentScene.Entities.Length != before.Entities.Length + 1 || _selectedEntityId != placed.Id ||
+            placed.Id == selection || transform.PositionX != 32 || transform.PositionY != -16 ||
+            ForgeSceneSprite2D.ReadAssetPath(placed) != asset || _placementAsset is not null ||
+            SpritePlacementHint.IsVisible || TryPlaceSprite(point, false))
+            throw new Exception("Placement world coordinates / one shot");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || _selectedEntityId != selection)
+            throw new Exception("Undo placement");
+        MoveHistory(true);
+        if (_currentScene!.Entities[^1].Id != placed.Id) throw new Exception("Redo placement");
+        MoveHistory(false);
+        _cameraZoom = zoom;
+        _cameraOffset = offset;
+        RenderScene();
+    }
+
     /// <summary>Verifies invalid grids leave assets untouched and valid grids append row-major pixel-exact frames.</summary>
     private void VerifySheetImport(ForgeProjectManifest project, Guid playerId, SceneSpriteAnimation original)
     {
@@ -364,6 +425,7 @@ public partial class MainWindow
             RefreshSpriteAssets(asset);
             if (!AssignSpriteButton.IsEnabled || SpriteAssetsList.Items.Count != 1)
                 throw new Exception("Sprite resource listing");
+            await VerifySpriteBrowserAsync(asset, target);
             OnAssignSpriteClick(this, new RoutedEventArgs());
             if (ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities[^1]) != asset || !RemoveSpriteButton.IsEnabled)
                 throw new Exception("Existing sprite assignment");

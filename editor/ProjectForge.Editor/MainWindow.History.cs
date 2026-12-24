@@ -12,6 +12,7 @@ public partial class MainWindow
     private void RememberScene()
     {
         if (_currentScene is null) return;
+        CancelSpritePlacement();
         _history.Record((_currentScene, _selectedEntityId));
         UpdateHistoryMenu();
     }
@@ -26,6 +27,7 @@ public partial class MainWindow
     /// <summary>Prevents edits and drag state from crossing project boundaries.</summary>
     private void ResetHistory()
     {
+        CancelSpritePlacement();
         _dragEntityId = null;
         _beforeDrag = null;
         _history.Clear();
@@ -37,6 +39,7 @@ public partial class MainWindow
     {
         if (_currentScene is null || _dragEntityId.HasValue ||
             !(redo ? _history.CanRedo : _history.CanUndo)) return;
+        CancelSpritePlacement();
         var state = _history.Move((_currentScene, _selectedEntityId), redo);
         _currentScene = state.Scene;
         RefreshHierarchy(state.Selection);
