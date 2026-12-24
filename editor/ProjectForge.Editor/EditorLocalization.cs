@@ -19,6 +19,15 @@ internal static class EditorLocalization
     private static string _language = "ru";
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
+            ["GraphChangeScene"] = ("Перейти в сцену", "Change scene"),
+            ["GraphSceneTarget"] = ("Целевая сцена", "Target scene"),
+            ["GraphSceneInvalid"] = ("Создайте и выберите другую сцену проекта.", "Create and select another scene in this project."),
+            ["GraphTimer"] = ("Таймер", "Timer"),
+            ["GraphTimerTicks"] = ("Интервал в тиках (60 = 1 секунда)", "Interval in ticks (60 = 1 second)"),
+            ["GraphTimerRepeat"] = ("Повторять", "Repeat"),
+            ["GraphTimerOnce"] = ("Один раз", "Once"),
+            ["GraphTimerSummary"] = ("{0} тиков · {1}", "{0} ticks · {1}"),
+            ["GraphTimerInvalid"] = ("Интервал таймера должен быть от 1 до 36000 тиков.", "Timer interval must be between 1 and 36000 ticks."),
             ["GraphDebugShow"] = ("Отладка графа", "Graph debugger"),
             ["GraphDebugHide"] = ("Скрыть отладку", "Hide debugger"),
             ["GraphDebugLastEvent"] = ("Последнее исполненное событие", "Last executed event"),

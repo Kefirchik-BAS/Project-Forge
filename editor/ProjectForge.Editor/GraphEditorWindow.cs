@@ -15,6 +15,7 @@ internal sealed class GraphEditorWindow : Window
     private readonly SceneGraphDraft _draft;
     private readonly ForgeProjectManifest _project;
     private readonly ForgeSceneManifest _scene;
+    private readonly ForgeSceneManifest[] _targets;
     private readonly string? _digest;
     private readonly Canvas _canvas = new() { Background = new SolidColorBrush(Color.Parse("#191D27")) };
     private readonly ScrollViewer _scroll;
@@ -33,11 +34,13 @@ internal sealed class GraphEditorWindow : Window
     private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers) : new(source.Document, triggers);
+        _targets = (catalog ?? []).Where(level => level.SceneId != scene.SceneId).ToArray();
+        var targetIds = ProjectService.GraphSceneTargets(scene, _targets);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds) : new(source.Document, triggers, targetIds);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -153,11 +156,11 @@ internal sealed class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.Timer => "GraphTimer",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.BranchIntGe => "GraphBranch",
         GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
-        GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", _ => type
+        GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene", _ => type
     });
     private static string PortLabel(string port) => T(port switch
     {
@@ -266,6 +269,11 @@ internal sealed class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
         if (SceneGraphDraft.IsTrigger(node.NodeTypeId))
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
+        if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
+            return _targets.FirstOrDefault(level => level.SceneId == SceneGraphDraft.ReadId(node, "scene_id"))?.Name ?? T("GraphMissing");
+        if (node.NodeTypeId == GraphNodeTypes.Timer)
+            return EditorLocalization.Format("GraphTimerSummary", SceneGraphDraft.ReadValue(node, "interval_ticks"),
+                T(node.Properties.TryGetValue("repeat", out var repeat) && repeat.ValueKind == System.Text.Json.JsonValueKind.True ? "GraphTimerRepeat" : "GraphTimerOnce"));
         if (node.NodeTypeId == GraphNodeTypes.ChangeHealth) return SceneGraphDraft.ReadValue(node, "value");
         if (SceneGraphDraft.IsInteger(node.NodeTypeId))
             return (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"))
@@ -309,7 +317,7 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null; ComboBox? reference = null;
+        TextBox? text = null, number = null; ComboBox? reference = null; CheckBox? repeatTimer = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -336,6 +344,24 @@ internal sealed class GraphEditorWindow : Window
                 _inspector.Children.Add(number);
             }
         }
+        else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
+        {
+            var choices = _targets.Select(level => new Choice(level.SceneId, level.Name + " (" + Path.GetFileName(level.SceneFilePath) + ")")).ToArray();
+            var active = SceneGraphDraft.ReadId(node, "scene_id");
+            reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphSceneTarget")));
+            _inspector.Children.Add(reference);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.Timer)
+        {
+            _inspector.Children.Add(Label(T("GraphTimerTicks")));
+            number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "interval_ticks") };
+            _inspector.Children.Add(number);
+            repeatTimer = new CheckBox { Content = T("GraphTimerRepeat"),
+                IsChecked = node.Properties.TryGetValue("repeat", out var repeat) && repeat.ValueKind == System.Text.Json.JsonValueKind.True };
+            _inspector.Children.Add(repeatTimer);
+        }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeHealth)
         {
             _inspector.Children.Add(Label(T("GraphHealthRange")));
@@ -348,7 +374,7 @@ internal sealed class GraphEditorWindow : Window
             int value = 0;
             if (number is not null && !int.TryParse(number.Text, out value))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value);
+            _draft.SetProperties(id, text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true);
             Refresh();
         })));
     }
@@ -417,8 +443,9 @@ public partial class MainWindow
         try
         {
             var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+            var catalog = await _projectService.LoadSceneCatalogAsync(project, scene);
             if (!ReferenceEquals(scene, _currentScene)) return;
-            var window = new GraphEditorWindow(project, scene, source);
+            var window = new GraphEditorWindow(project, scene, source, catalog);
             if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }

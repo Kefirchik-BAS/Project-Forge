@@ -139,5 +139,61 @@ internal static class VisualLogicSmoke
             Nodes = actions.Nodes.Select(n => n.Id == health.Id
                 ? n with { Properties = new() { ["value"] = JsonSerializer.SerializeToElement(-101) } } : n).ToArray()
         }), "GRAPH_TYPE");
+
+        var timerA = Node(GraphNodeTypes.Timer, ("interval_ticks", 2), ("repeat", true));
+        var timerB = Node(GraphNodeTypes.Timer, ("interval_ticks", 2), ("repeat", false));
+        var clockGraph = graph with
+        {
+            Nodes = graph.Nodes.Append(timerA).Append(timerB).ToArray(),
+            Events = graph.Events.Append(Entry(timerA)).Append(Entry(timerB)).ToArray(),
+            Connections = graph.Connections.Append(Connect(timerA, "out", add)).Append(Connect(timerB, "out", add)).ToArray()
+        };
+        var clockProgram = GraphCompiler.Compile(clockGraph);
+        if (!clockProgram.HasTimers) throw new Exception("Timer declaration");
+        var clock = clockProgram.Instantiate();
+        if (clock.AdvanceTimerTick().Length != 0) throw new Exception("Unstarted graph clock advanced");
+        clock.Start();
+        if (clock.AdvanceTimerTick().Length != 0 || !clock.AdvanceTimerTick().SequenceEqual(new[] { timerA.Id, timerB.Id }))
+            throw new Exception("Timer interval or deterministic order");
+        if (clock.FireTimer(timerA.Id, 256).Message != "Ещё один" ||
+            clock.FireTimer(timerA.Id, 256).Trace.Length != 0 ||
+            clock.FireTimer(timerB.Id, 256).Message != "Собрано" || clock.ReadInt(variable) != 2)
+            throw new Exception("Timer dispatch or duplicate");
+        if (clock.AdvanceTimerTick().Length != 0 || !clock.AdvanceTimerTick().SequenceEqual(new[] { timerA.Id }))
+            throw new Exception("Repeated or one-shot timer");
+        Reject(() => clock.FireTimer(timerA.Id, 2), "GRAPH_BUDGET");
+        if (clock.ReadInt(variable) != 2) throw new Exception("Timer fault mutated variables");
+        var separateClock = clockProgram.Instantiate();
+        separateClock.Start();
+        if (separateClock.AdvanceTimerTick().Length != 0 || separateClock.ReadInt(variable) != 0)
+            throw new Exception("Timer state shared between worlds");
+        Reject(() => GraphCompiler.Compile(clockGraph with
+        {
+            Nodes = clockGraph.Nodes.Select(n => n.Id == timerA.Id
+                ? n with { Properties = new(n.Properties) { ["interval_ticks"] = JsonSerializer.SerializeToElement(0) } } : n).ToArray()
+        }), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(clockGraph with
+        {
+            Nodes = clockGraph.Nodes.Select(n => n.Id == timerB.Id
+                ? n with { Properties = new(n.Properties) { ["repeat"] = JsonSerializer.SerializeToElement("yes") } } : n).ToArray()
+        }), "GRAPH_TYPE");
+
+        var destination = Guid.NewGuid();
+        var go = Node(GraphNodeTypes.ChangeScene, ("scene_id", destination));
+        var transition = graph with
+        {
+            Nodes = graph.Nodes.Append(go).ToArray(),
+            Connections = graph.Connections.Where(edge => edge.FromNodeId != intro.Id)
+                .Append(Connect(intro, "out", go)).Append(Connect(go, "out", end)).ToArray()
+        };
+        var travel = GraphCompiler.Compile(transition, new HashSet<Guid> { trigger }, new HashSet<Guid> { destination }).Instantiate();
+        if (!travel.Start().Commands.SequenceEqual(new[] { new GraphGameCommand(GraphGameCommandKind.ChangeScene, SceneId: destination) }))
+            throw new Exception("Graph scene transition typed command");
+        Reject(() => GraphCompiler.Compile(transition, new HashSet<Guid> { trigger }, new HashSet<Guid>()), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(transition with
+        {
+            Nodes = transition.Nodes.Select(n => n.Id == go.Id
+                ? n with { Properties = new() { ["scene_id"] = JsonSerializer.SerializeToElement(Guid.Empty) } } : n).ToArray()
+        }), "GRAPH_REFERENCE");
     }
 }

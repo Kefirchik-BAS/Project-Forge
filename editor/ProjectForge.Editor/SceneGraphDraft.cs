@@ -10,16 +10,17 @@ internal sealed class SceneGraphDraft
     [
         GraphNodeTypes.Start, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.BranchIntGe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene
     ];
     private readonly HashSet<Guid> _triggers;
+    private readonly HashSet<Guid> _sceneTargets;
     private readonly EditHistory<GraphDocument> _history = new();
     internal GraphDocument Document { get; private set; }
     internal bool CanUndo => _history.CanUndo;
     internal bool CanRedo => _history.CanRedo;
 
     /// <summary>Rejects unsupported source versions without changing their files. Known incomplete graphs can be repaired.</summary>
-    internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers)
+    internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null)
     {
         if (document.Format != "forge-graph" || document.SchemaVersion != 1 || document.GraphId == Guid.Empty ||
             document.Nodes is null || document.Nodes.Length > GraphCompiler.MaxNodes ||
@@ -37,17 +38,18 @@ internal sealed class SceneGraphDraft
             throw new InvalidDataException(EditorLocalization.Get("GraphUnsupported"));
         Document = document;
         _triggers = triggers;
+        _sceneTargets = sceneTargets ?? [];
     }
 
     /// <summary>Creates a complete, runnable first draft with a start event and a visible message.</summary>
-    internal static SceneGraphDraft Create(string name, HashSet<Guid> triggers)
+    internal static SceneGraphDraft Create(string name, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null)
     {
         var label = string.IsNullOrWhiteSpace(name) ? "Logic" : name[..Math.Min(name.Length, 120)];
         var draft = new SceneGraphDraft(new GraphDocument
         {
             Format = "forge-graph", SchemaVersion = 1, GraphId = Guid.NewGuid(), Name = label,
             Variables = [], Functions = [], Events = [], Nodes = [], Connections = [], ExposedParameters = []
-        }, triggers);
+        }, triggers, sceneTargets);
         var start = draft.AddNode(GraphNodeTypes.Start, 40, 50);
         var message = draft.AddNode(GraphNodeTypes.Message, 300, 50);
         var end = draft.AddNode(GraphNodeTypes.End, 560, 50);
@@ -66,7 +68,7 @@ internal sealed class SceneGraphDraft
 
     internal void Undo(bool redo) => Document = _history.Move(Document, redo);
     internal GraphNode? Find(Guid id) => Document.Nodes.FirstOrDefault(n => n.Id == id);
-    internal CompiledGraph Compile() => GraphCompiler.Compile(Document, _triggers);
+    internal CompiledGraph Compile() => GraphCompiler.Compile(Document, _triggers, _sceneTargets);
 
     /// <summary>Creates a bounded local Int32 declaration with a stable identity.</summary>
     internal Guid AddVariable(string name, int value)
@@ -105,7 +107,7 @@ internal sealed class SceneGraphDraft
 
     internal static bool IsInteger(string type) => type is GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.BranchIntGe;
     internal static bool IsTrigger(string type) => type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit;
-    internal static bool IsEvent(string type) => type == GraphNodeTypes.Start || IsTrigger(type);
+    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer || IsTrigger(type);
     internal static Guid? ReadId(GraphNode node, string key) =>
         node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
     internal static string ReadValue(GraphNode node, string key) =>
@@ -129,6 +131,17 @@ internal sealed class SceneGraphDraft
             if (trigger == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphNoTrigger"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(trigger);
         }
+        else if (type == GraphNodeTypes.ChangeScene)
+        {
+            var target = _sceneTargets.OrderBy(id => id).FirstOrDefault();
+            if (target == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphSceneInvalid"));
+            properties["scene_id"] = JsonSerializer.SerializeToElement(target);
+        }
+        else if (type == GraphNodeTypes.Timer)
+        {
+            properties["interval_ticks"] = JsonSerializer.SerializeToElement(60);
+            properties["repeat"] = JsonSerializer.SerializeToElement(true);
+        }
         else if (type == GraphNodeTypes.ChangeHealth)
             properties["value"] = JsonSerializer.SerializeToElement(-10);
         else if (IsInteger(type))
@@ -147,7 +160,7 @@ internal sealed class SceneGraphDraft
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
-    internal void SetProperties(Guid id, string text, Guid? reference, int value)
+    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         var properties = new Dictionary<string, JsonElement>();
@@ -162,6 +175,18 @@ internal sealed class SceneGraphDraft
                 Document.Nodes.Any(n => n.Id != id && n.NodeTypeId == node.NodeTypeId && ReadId(n, "entity_id") == trigger))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNoTrigger"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(trigger);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
+        {
+            if (reference is not Guid target || !_sceneTargets.Contains(target))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphSceneInvalid"));
+            properties["scene_id"] = JsonSerializer.SerializeToElement(target);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.Timer)
+        {
+            if (value is < 1 or > GraphCompiler.MaxTimerTicks) throw new InvalidOperationException(EditorLocalization.Get("GraphTimerInvalid"));
+            properties["interval_ticks"] = JsonSerializer.SerializeToElement(value);
+            properties["repeat"] = JsonSerializer.SerializeToElement(repeat);
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeHealth)
         {

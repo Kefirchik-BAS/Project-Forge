@@ -46,6 +46,18 @@ public sealed partial class ProjectService
         scene.Entities.Where(entity => SceneBox2D.Read(entity) is { IsTrigger: true })
             .Select(entity => entity.Id).ToHashSet();
 
+    /// <summary>Only other scenes in the validated catalog are legal graph transition targets.</summary>
+    internal static HashSet<Guid> GraphSceneTargets(ForgeSceneManifest scene, IEnumerable<ForgeSceneManifest> catalog) =>
+        catalog.Where(level => level.SceneId != scene.SceneId).Select(level => level.SceneId).ToHashSet();
+
+    /// <summary>Loads target identities when a graph actually contains a scene transition, including during scene duplication.</summary>
+    private static async Task<IReadOnlySet<Guid>?> ResolveGraphTargetsAsync(ForgeProjectManifest project, ForgeSceneManifest scene, GraphDocument document)
+    {
+        if (document.Nodes?.Any(node => node?.NodeTypeId == GraphNodeTypes.ChangeScene) != true) return null;
+        var catalog = await new ProjectService().LoadSceneCatalogAsync(project).ConfigureAwait(false);
+        return GraphSceneTargets(scene, catalog);
+    }
+
     /// <summary>Reads one immutable source snapshot, bounded even if another editor changes the file.</summary>
     internal static async Task<SceneGraphSource?> ReadSceneGraphSourceAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
     {
@@ -62,10 +74,12 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Compiles the exact graph source for the owning scene without changing either file.</summary>
-    internal static async Task<SceneGraphAsset?> LoadSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
+    internal static async Task<SceneGraphAsset?> LoadSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene, IReadOnlySet<Guid>? targets = null)
     {
         var source = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
-        return source is null ? null : new(source.Document, source.Bytes, GraphCompiler.Compile(source.Document, GraphTriggers(scene)));
+        if (source is null) return null;
+        targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
+        return new(source.Document, source.Bytes, GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets));
     }
 
     /// <summary>Validates graph snapshots for every level before preview/export; the whole catalog is bounded.</summary>
@@ -77,7 +91,7 @@ public sealed partial class ProjectService
         long total = 0;
         foreach (var scene in catalog)
         {
-            var graph = await LoadSceneGraphAsync(project, scene).ConfigureAwait(false);
+            var graph = await LoadSceneGraphAsync(project, scene, GraphSceneTargets(scene, catalog)).ConfigureAwait(false);
             if (graph is null) continue;
             if ((total += graph.Bytes.Length) > 16L * 1024 * 1024 || !graphIds.Add(graph.Document.GraphId))
                 throw new InvalidDataException("Duplicate graph identity or graph catalog size exceeded.");
@@ -91,7 +105,8 @@ public sealed partial class ProjectService
         GraphDocument document, string? expectedDigest)
     {
         var bytes = GraphJson.Serialize(document);
-        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene));
+        var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
+        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets);
         var path = GraphFilePath(project, scene.SceneId, true);
         var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
         if (current?.Digest != expectedDigest) throw new IOException("The graph has changed on disk; reopen it before saving.");

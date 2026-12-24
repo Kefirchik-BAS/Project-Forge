@@ -145,8 +145,10 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public ForgeUpdateResult Update(double frameDeltaSeconds)
     {
         ThrowIfDisposed();
-        // Split only platform worlds, retaining the native five-step catch-up budget.
-        if ((_platforms.Count == 0 && !PlatformControls) || frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
+        // Split platform and timer worlds to preserve event ordering within the native five-step catch-up budget.
+        ResetLogicBudget();
+        if ((_platforms.Count == 0 && !PlatformControls && _logic?.HasTimers != true) ||
+            frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);
         uint steps = 0;
@@ -157,6 +159,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             last = UpdateSlice(slice);
             steps += last.StepsExecuted;
             remaining -= slice;
+            if (GameEnded || PendingScene is not null) break;
         }
         last.StepsExecuted = steps;
         if (frameDeltaSeconds > 5.0 / 60) last.BacklogClamped = 1;
@@ -166,7 +169,6 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// <summary>Advance one input and motion sample, counting only executed simulation ticks.</summary>
     private ForgeUpdateResult UpdateSlice(double frameDeltaSeconds)
     {
-        ResetLogicBudget();
         var result = new ForgeUpdateResult
         {
             StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
@@ -180,6 +182,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         _platformTick += result.StepsExecuted;
         var moving = MovePreviewObject(result.StepsExecuted);
         AdvanceSpriteAnimations(result.StepsExecuted, moving);
+        AdvanceLogicTimers(result.StepsExecuted);
         return result;
     }
 
@@ -428,6 +431,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         _platformTick++;
         var moving = MovePreviewObject(1);
         AdvanceSpriteAnimations(1, moving);
+        AdvanceLogicTimers(1);
     }
 
     /// <summary>
