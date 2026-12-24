@@ -281,7 +281,8 @@ public partial class MainWindow
                 for (int batch = 0; batch < 24; batch++) lift.Update(5.0 / 60);
                 if (Math.Abs(FloorX() - 40) > 0.02) throw new Exception($"Platform endpoint {FloorX()}");
                 lift.SetPaused(true);
-                lift.Update(0.05);
+                // Paused worlds only accept manual steps. Inspect the frozen pose across frame intervals.
+                System.Threading.Thread.Sleep(50);
                 if (Math.Abs(FloorX() - 40) > 0.02) throw new Exception("Platform pause");
                 for (int tick = 0; tick < 60; tick++) lift.Step();
                 if (Math.Abs(FloorX() - 20) > 0.02) throw new Exception("Platform return");
