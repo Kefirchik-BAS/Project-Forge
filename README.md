@@ -32,6 +32,10 @@ pwsh -File scripts/run-editor.ps1
 dotnet run --project editor/ProjectForge.Editor/ProjectForge.Editor.csproj --configuration Release
 ```
 
+## Готовый 2D-пример
+
+Обычная сборка Windows содержит **Examples/2D-Demo/Project.forgeproj**: откройте его в редакторе, нажмите F5 и двигайте робота WASD или стрелками. Уже настроены два кадра анимации, камера слежения и шаблон кристалла. [Инструкция и исходный пример](samples/2D-Demo/README.md). Диагностическая сборка GPU остаётся отдельной.
+
 ## Управление 2D viewport
 
 - «Игрок» — назначение объекта, скорость, четыре клавиши движения (по умолчанию WASD), стрелки всегда доступны; вступает в силу при F5.

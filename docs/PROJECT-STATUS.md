@@ -24,7 +24,7 @@
 | Управление игрой | Реализовано | Кнопки в окне игры, F7, F6, Shift+F5, освобождение сессии при закрытии окна. |
 | Runtime preview | Рабочий прототип | Run/Pause/Resume/Stop, native ECS World и отдельное окно, отображающее native Transform2D/Sprite2D snapshots |
 | Инструменты сцены | Реализовано | Перемещение, вращение и пропорциональный масштаб с привязкой по Shift, отмена жеста по Esc. |
-| 2D camera | CAMERA-01 на проверке CI | Цель и масштаб сохраняются отдельно для сцены; F5 центрируется по текущему ECS transform, доступен свободный режим. Это preview camera, не универсальная Camera ECS component. |
+| 2D camera | CAMERA-01 реализовано, CI PR №30 пройден | Цель и масштаб сохраняются отдельно для сцены; F5 центрируется по текущему ECS transform, доступен свободный режим. Это preview camera, не универсальная Camera ECS component. |
 | Viewport navigation | Реализовано | Zoom around cursor, middle-button pan, Fit All, camera-aware grid, transformed hit testing и screen-to-world dragging |
 | Localization / UX | Реализовано в базовом объёме | Русский язык по умолчанию, English switch, project launcher, contrast fixes, inspector scrolling, keyboard shortcuts |
 | Renderer backend | Native diagnostic vertical slice implemented | Backend-neutral Renderer facade, bgfx device/swap-chain/frame foundation, ABI 1.2 lifecycle calls and optional Windows NativeControlHost child-HWND diagnostic viewport; native device/swap-chain/frame/resize/teardown and texture lifecycle/recreation smoke passes on Windows D3D11 and Linux OpenGL 4.3; opaque RGBA8 GPU texture create/destroy API, bounded upload and process-unique handle IDs are implemented; C++ SpriteBatch, embedded shaders and Linux X11 pixel checks passed. Diagnostic editor now submits ECS sprites through ABI 1.3 |
@@ -32,6 +32,7 @@
 | Шаблоны объектов | Реализовано, CI PR №28 пройден | Сохранение отдельного 2D-объекта в Prefabs/*.forgePrefab и вставка независимой копии в любую сцену с новым UUID и undo/redo; связанные экземпляры, иерархии и overrides ещё не реализованы. |
 | Animation | Первый срез, CI PR №29 пройден | Последовательность PNG/JPEG кадров в инспекторе, FPS 1–60, цикл или остановка на последнем кадре, сохранение/undo, воспроизведение через native Sprite2D в F5. Полноценный Animation runtime, atlas/skeleton/blending ещё впереди. |
 | Physics / Audio | Не реализованы | Спецификации и архитектурные контракты есть; production runtime systems ещё предстоит создать |
+| 2D-пример | DEMO-01 на проверке CI | Готовый проект с анимированным роботом, маяками, шаблоном и камерой; открывается из Examples обычного Windows-пакета. |
 | Packaging | Базовая сборка | Windows self-contained x64 package создаётся CI; Linux build проверяет native modules и editor |
 
 **Важное разграничение:** Avalonia 2D остаётся основным и резервным Runtime Preview. На Windows отдельный GPU Diagnostics режим может использовать bgfx через child HWND, если Editor собран с `-EnableNativeRenderer`; он показывает только нативный диагностический overlay (backend и число ECS entities), а не игровые спрайты. Native device/swap-chain creation, frame submission, resize and teardown now pass in CI on Windows 2022 (D3D11) and Ubuntu 24.04 (OpenGL 4.3 under Xvfb/Mesa software rendering). Linux X11 pixel readback verified FF0000, 7F0080 and 151E28. Physical GPU behavior and performance remain unverified.

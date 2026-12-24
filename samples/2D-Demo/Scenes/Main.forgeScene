@@ -1,0 +1,130 @@
+{
+  "format": "forge-scene",
+  "schema_version": 1,
+  "scene_id": "51c31af7-a75f-5613-92ad-147a6825cba8",
+  "name": "Площадка",
+  "settings": {
+    "forge.player.entity": "ec10c446-b15b-5a6e-8f4c-4efdd32a111d",
+    "forge.player.speed": 180.0,
+    "forge.camera.target": "ec10c446-b15b-5a6e-8f4c-4efdd32a111d",
+    "forge.camera.zoom": 1.0
+  },
+  "entities": [
+    {
+      "id": "29658894-0f89-5a96-ba27-cedad9b5b47b",
+      "name": "Маяк",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 190,
+            "position_y": -95,
+            "rotation_degrees": 0,
+            "scale_x": 1.1,
+            "scale_y": 1.1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/beacon.png"
+          }
+        }
+      ]
+    },
+    {
+      "id": "42c05862-1a87-5b34-9b5f-e665ea40ec26",
+      "name": "Кристалл",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": -180,
+            "position_y": -100,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/crystal.png"
+          }
+        }
+      ]
+    },
+    {
+      "id": "f2916b7a-f2fa-50a3-a166-b801e15877d0",
+      "name": "Кристалл (копия)",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 160,
+            "position_y": 145,
+            "rotation_degrees": 0,
+            "scale_x": 1,
+            "scale_y": 1
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/crystal.png"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ec10c446-b15b-5a6e-8f4c-4efdd32a111d",
+      "name": "Робот",
+      "parent_id": null,
+      "enabled": true,
+      "components": [
+        {
+          "type_id": "forge.transform2d",
+          "schema_version": 1,
+          "data": {
+            "position_x": 0,
+            "position_y": 0,
+            "rotation_degrees": 0,
+            "scale_x": 1.3,
+            "scale_y": 1.3
+          }
+        },
+        {
+          "type_id": "forge.sprite2d",
+          "schema_version": 1,
+          "data": {
+            "asset_path": "Assets/Sprites/robot-01.png"
+          }
+        },
+        {
+          "type_id": "forge.sprite_animation2d",
+          "schema_version": 1,
+          "data": {
+            "frames": [
+              "Assets/Sprites/robot-01.png",
+              "Assets/Sprites/robot-02.png"
+            ],
+            "fps": 6,
+            "loop": true
+          }
+        }
+      ]
+    }
+  ]
+}
