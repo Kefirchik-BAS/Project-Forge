@@ -1081,11 +1081,15 @@ public partial class MainWindow
                 preview.Show();
                 try
                 {
+                    await Task.Delay(100);
                     preview.Render(graphWorld.CaptureSnapshot());
                     var debug = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"));
                     debug.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text?.Contains(EditorLocalization.Get("GraphDebugTrace")) == true))
-                        throw new Exception("Graph debugger UI");
+                    // ScrollViewer materializes its newly visible content during the next layout pass.
+                    await Task.Delay(150);
+                    if (debug.Content?.ToString() != EditorLocalization.Get("GraphDebugHide") ||
+                        !preview.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsVisible && label.Text?.Contains(EditorLocalization.Get("GraphDebugTrace")) == true))
+                        throw new Exception("Graph debugger UI: " + debug.Content);
                 }
                 finally { preview.Close(); }
             }
