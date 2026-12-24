@@ -29,8 +29,10 @@ internal sealed partial class EngineRuntimeService
         var world = new EngineRuntimeService(directory, entities);
         try
         {
-            world.StartLogic(graph);
+            world.InitializeLogic(graph);
             world.ConfigureMovement(player, speed, keys, checkpoint);
+            // No controlled player is also a valid graph scene. Start remains idempotent.
+            world.StartLogic();
             return world;
         }
         catch { world.Dispose(); throw; }

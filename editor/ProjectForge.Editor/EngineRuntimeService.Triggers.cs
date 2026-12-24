@@ -18,7 +18,7 @@ internal sealed partial class EngineRuntimeService
     private PreviewCheckpoint? _checkpoint;
     internal PreviewCheckpoint? RetryCheckpoint => GameLost ? _checkpoint : null;
     internal int PlayerHealth { get; private set; } = 100;
-    internal bool HasHealthZones => _hasHealthZones;
+    internal bool HasHealthZones => _hasHealthZones || _logicHasHealth;
     internal int CollectedCount => _collected.Count;
     internal int GoalCount => _goalCount;
 
@@ -36,7 +36,7 @@ internal sealed partial class EngineRuntimeService
         if (GameLost) return EditorLocalization.Get("GameLost");
         if (GameWon) return EditorLocalization.Get("GameWon");
         string count = _goalCount == 0 ? "" : EditorLocalization.Format("GameCount", _collected.Count, _goalCount);
-        string health = _hasHealthZones ? EditorLocalization.Format("GameHealth", PlayerHealth) : "";
+        string health = HasHealthZones ? EditorLocalization.Format("GameHealth", PlayerHealth) : "";
         return string.Join(" · ", new[] { health, count, _checkpoint is null ? "" : EditorLocalization.Get("GameCheckpoint"), _lockedFinish ? EditorLocalization.Get("GameLocked") : "" }
             .Where(x => x.Length != 0));
     }
@@ -70,10 +70,11 @@ internal sealed partial class EngineRuntimeService
     private void QueueTrigger(Guid other, bool entered, Vector position)
     {
         // Apply actions before log truncation. A collected item disappears only in this session.
+        if (!GameEnded && PendingScene is null) ObserveLogicTrigger(other, entered);
         if (entered && !GameEnded && PendingScene is null)
         {
-            ObserveLogicEnter(other);
             var shape = _boxes[other].Shape;
+            // A graph terminal outcome suppresses this trigger's preset action.
             switch (shape.TriggerAction)
             {
                 case 1:

@@ -19,6 +19,12 @@ internal static class EditorLocalization
     private static string _language = "ru";
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
+            ["GraphTriggerExit"] = ("Выход из триггера", "Trigger exit"),
+            ["GraphHealth"] = ("Изменить здоровье", "Change health"),
+            ["GraphWin"] = ("Победа", "Win"),
+            ["GraphLose"] = ("Поражение", "Lose"),
+            ["GraphHealthRange"] = ("Изменение здоровья: −100…100", "Health change: −100…100"),
+            ["GraphHealthInvalid"] = ("Изменение здоровья должно быть от −100 до 100.", "Health change must be between −100 and 100."),
             ["GraphUpdateVariable"] = ("Изменить переменную", "Update variable"),
             ["GraphDeleteVariable"] = ("Удалить переменную", "Delete variable"),
             ["GraphVariableUsed"] = ("Сначала переназначьте узлы, использующие эту переменную.", "Reassign every node using this variable first."),

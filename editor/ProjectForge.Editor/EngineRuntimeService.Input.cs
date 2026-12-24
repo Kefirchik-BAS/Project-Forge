@@ -50,6 +50,7 @@ internal sealed partial class EngineRuntimeService
             _previousCenter = offset;
             ConfigureTriggers(selected.Id, box.Shape, offset);
             RestoreCheckpoint(checkpoint);
+            StartLogic();
             ObserveTriggers(offset, offset);
             ControlledName = selected.Name;
             return;
@@ -60,6 +61,7 @@ internal sealed partial class EngineRuntimeService
         _collisionIndex = _obstacles.Length > 16 ? new CollisionIndex(_obstacles) : null;
         ConfigureTriggers(selected.Id, box.Shape, offset);
         RestoreCheckpoint(checkpoint);
+        StartLogic();
         ControlledName = selected.Name;
     }
 

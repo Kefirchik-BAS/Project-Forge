@@ -922,6 +922,43 @@ public partial class MainWindow
             saved = hazard.RetryCheckpoint;
             if (!hazard.GameLost || saved == null) throw new Exception("Adventure hazard / checkpoint");
         }
+        // A graph can control gameplay, including its initial health before trigger observation.
+        var actionDraft = SceneGraphDraft.Create("Gameplay", ProjectService.GraphTriggers(start));
+        var startNode = actionDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var messageNode = actionDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var endNode = actionDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var startHealth = actionDraft.AddNode(GraphNodeTypes.ChangeHealth, 200, 200);
+        actionDraft.SetProperties(startHealth, "", null, -30);
+        actionDraft.Connect(startNode, "out", startHealth);
+        actionDraft.Connect(startHealth, "out", messageNode);
+        var portalId = start.Entities.Single(e => SceneBox2D.Read(e) is { TriggerAction: 7 }).Id;
+        var portalEvent = actionDraft.AddNode(GraphNodeTypes.TriggerEnter, 0, 400);
+        actionDraft.SetProperties(portalEvent, "", portalId, 0);
+        var healNode = actionDraft.AddNode(GraphNodeTypes.ChangeHealth, 200, 400);
+        actionDraft.SetProperties(healNode, "", null, 20);
+        var winNode = actionDraft.AddNode(GraphNodeTypes.Win, 400, 400);
+        actionDraft.Connect(portalEvent, "out", healNode);
+        actionDraft.Connect(healNode, "out", winNode);
+        actionDraft.Connect(winNode, "out", endNode);
+        var damageId = start.Entities.Single(e => SceneBox2D.Read(e) is { TriggerAction: 4 }).Id;
+        var exitNode = actionDraft.AddNode(GraphNodeTypes.TriggerExit, 0, 600);
+        actionDraft.SetProperties(exitNode, "", damageId, 0);
+        var exitMessage = actionDraft.AddNode(GraphNodeTypes.Message, 200, 600);
+        actionDraft.SetProperties(exitMessage, "Выход из зоны", null, 0);
+        actionDraft.Connect(exitNode, "out", exitMessage);
+        actionDraft.Connect(exitMessage, "out", endNode);
+        var playerSettings = ScenePlayer.Read(start);
+        using (var scripted = EngineRuntimeService.StartScene(directory, start.Entities,
+            start.Entities.Single(e => e.Id == playerSettings.Id), playerSettings.Speed,
+            SceneMovementKeys.Read(start), graph: actionDraft.Compile()))
+        {
+            if (!scripted.HasHealthZones || scripted.PlayerHealth != 70) throw new Exception("Graph start health");
+            scripted.SetPaused(true); scripted.SetPreviewFocus(true); scripted.SetMovementKey(3, true);
+            for (int tick = 0; tick < 240 && !scripted.GameEnded && scripted.PendingScene is null; tick++) scripted.Step();
+            if (!scripted.GameWon || scripted.GameLost || scripted.PendingScene is not null || scripted.PlayerHealth != 75 || scripted.LogicStatus != "Выход из зоны")
+                throw new Exception("Graph exit, win overrides portal and applies health");
+        }
+
         using var retry = Start(start, saved);
         if (retry.GameEnded || retry.PlayerHealth != 100 ||
             !retry.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")))
@@ -1018,6 +1055,13 @@ public partial class MainWindow
             FindButton("GraphCheck").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == EditorLocalization.Get("GraphValid")))
                 throw new Exception("Graph UI validation");
+            if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") == "1")
+            {
+                using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width, (int)dialog.Bounds.Height));
+                bitmap.Render(dialog);
+                Directory.CreateDirectory("out/editor-views");
+                bitmap.Save("out/editor-views/visual-logic.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
             FindButton("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (await Task.WhenAny(opened, Task.Delay(5000)) != opened || !await opened)
                 throw new Exception("Graph UI did not save");
