@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class EngineRuntimeService
 {
-    private readonly Dictionary<Guid, WorldBox[]> _boxes = new();
+    private readonly Dictionary<Guid, (SceneBox2D Shape, WorldBox[] Parts)> _boxes = new();
     private WorldBox[] _movingBox = [];
     private WorldBox[] _obstacles = [];
     private ulong _controlledEntity;
@@ -32,8 +32,10 @@ internal sealed partial class EngineRuntimeService
         var origin = ForgeSceneTransform2D.Read(selected);
         var offset = new Avalonia.Vector(origin.PositionX, origin.PositionY);
         _movingBox = _boxes.TryGetValue(selected.Id, out var box)
-            ? box.Select(part => part with { Center = part.Center - offset }).ToArray() : [];
-        _obstacles = _boxes.Where(pair => pair.Key != selected.Id).SelectMany(pair => pair.Value).ToArray();
+            ? box.Parts.Select(part => part with { Center = part.Center - offset }).ToArray() : [];
+        _obstacles = _movingBox.Length == 0 ? [] : _boxes
+            .Where(pair => pair.Key != selected.Id && box.Shape.CanCollide(pair.Value.Shape))
+            .SelectMany(pair => pair.Value.Parts).ToArray();
         ControlledName = selected.Name;
     }
 

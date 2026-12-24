@@ -31,7 +31,7 @@ public partial class MainWindow
         StampPolygon(cells, [new(2,2), new(6,2), new(6,6), new(2,6)], true);
         if (cells[31] != '1' || cells[31 * 32] != '1' || cells[1023] != '0' || cells[3 * 32 + 3] != '0')
             throw new Exception("Concave polygon mask");
-        var custom = SceneBox2D.Write(robot, new SceneBox2D(64, 64, new string(cells)));
+        var custom = SceneBox2D.Write(robot, new SceneBox2D(64, 64, new string(cells), -3.5, 6, 8, 3));
         var file = await _projectService.CreatePrefabAsync(project, "MaskTest", custom);
         var saved = await _projectService.InstantiatePrefabAsync(project, file);
         if (SceneBox2D.Read(saved) != SceneBox2D.Read(custom)) throw new Exception("Mask prefab");
@@ -68,6 +68,22 @@ public partial class MainWindow
             throw new Exception("Collider inspector");
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Collider undo");
+        ColliderOffsetX.Text = "-2,5";
+        ColliderOffsetY.Text = "4";
+        ColliderLayerChoice.SelectedIndex = 2;
+        foreach (var toggle in CollisionFilters()) toggle.IsChecked = false;
+        ColliderFilter2.IsChecked = true;
+        OnColliderClick(ColliderApply, new RoutedEventArgs());
+        var edited = _currentScene!.Entities.Single(e => e.Id == robot.Id);
+        if (SceneBox2D.Read(edited) is not { OffsetX: -2.5, OffsetY: 4, Layer: 3, CollidesWith: 2 } ||
+            edited.Components.Single(c => c.TypeId == SceneBox2D.TypeId).SchemaVersion != 2)
+            throw new Exception("Collider offsets and layer inspector");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Collider settings undo");
+        MoveHistory(true);
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) != SceneBox2D.Read(edited))
+            throw new Exception("Collider settings redo");
+        MoveHistory(false);
         var origin = new ForgeTransform2D(0, 0, 0, 1, 1);
         var body = new SceneBox2D(4, 4).Parts(origin);
         var gap = new string('1', 384) + new string('0', 256) + new string('1', 384);
@@ -86,15 +102,41 @@ public partial class MainWindow
         var player = SceneBox2D.Write(ForgeSceneTransform2D.Write(robot, origin), new SceneBox2D(4, 4));
         var obstacle = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
             { Id = Guid.NewGuid(), Name = "Wall", Enabled = true }, origin with { PositionX = 50 }), new SceneBox2D(1, 100));
-        using var sim = new EngineRuntimeService(directory, [player, obstacle]);
-        sim.ConfigureMovement(player, 10000, "WASD");
-        sim.SetPaused(true);
-        sim.SetPreviewFocus(true);
-        sim.SetMovementKey(3, true);
-        sim.Step();
-        sim.Step();
-        if (Math.Abs(sim.CaptureSnapshot().Single(e => e.Id == player.Id).Transform.PositionX - 47.5) > 1e-6)
+        // A v1 shape retains the original centered, all-layers behavior.
+        if (SceneBox2D.Read(player) is not { OffsetX: 0, OffsetY: 0, Layer: 1, CollidesWith: 255 })
+            throw new Exception("Legacy collider defaults");
+        var rotatedOffset = new SceneBox2D(4, 4, null, 3, -2).Parts(new ForgeTransform2D(50, 20, 90, 2, 3))[0];
+        if (Math.Abs(rotatedOffset.Center.X - 56) > 1e-6 || Math.Abs(rotatedOffset.Center.Y - 26) > 1e-6)
+            throw new Exception("Scaled and rotated local collider offset");
+        var playerShape = new SceneBox2D(4, 4, null, 5, 0, 1, 2);
+        var wallShape = new SceneBox2D(1, 100, null, 4, 0, 2, 1);
+        // Execute actual fixed-step preview movement in separate Worlds to verify reciprocal filtering.
+        double Move(ForgeSceneEntity moving, ForgeSceneEntity target)
+        {
+            using var sim = new EngineRuntimeService(directory, [moving, target]);
+            sim.ConfigureMovement(moving, 10000, "WASD");
+            sim.SetPaused(true);
+            sim.SetPreviewFocus(true);
+            sim.SetMovementKey(3, true);
+            sim.Step();
+            sim.Step();
+            return sim.CaptureSnapshot().Single(e => e.Id == moving.Id).Transform.PositionX;
+        }
+        if (Math.Abs(Move(player, obstacle) - 47.5) > 1e-6)
             throw new Exception("F5 high speed wall collision");
+        var moving = SceneBox2D.Write(player, playerShape);
+        var target = SceneBox2D.Write(obstacle, wallShape);
+        if (Math.Abs(Move(moving, target) - 46.5) > 1e-6)
+            throw new Exception("F5 local offset contact");
+        if (Move(moving, SceneBox2D.Write(obstacle, wallShape with { CollidesWith = 0 })) < 300 ||
+            Move(SceneBox2D.Write(player, playerShape with { CollidesWith = 1 }), target) < 300)
+            throw new Exception("F5 reciprocal layer filtering");
+        try
+        {
+            _ = SceneBox2D.Write(player, playerShape with { CollidesWith = 256 });
+            throw new Exception("Invalid filter accepted");
+        }
+        catch (InvalidDataException) { }
         RefreshHierarchy();
     }
 

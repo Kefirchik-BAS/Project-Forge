@@ -5,8 +5,8 @@ using Avalonia.Platform;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Local dimensions of a centered box. Rotation expands its world-axis envelope.</summary>
-internal readonly record struct SceneBox2D(double Width, double Height, string? Mask = null)
+/// <summary>Local dimensions, center offset and collision filtering for a compound 2D shape.</summary>
+internal readonly record struct SceneBox2D(double Width, double Height, string? Mask = null, double OffsetX = 0, double OffsetY = 0, int Layer = 1, int CollidesWith = 255)
 {
     internal const int Side = 32;
     internal const string TypeId = "forge.collider2d.box";
@@ -16,36 +16,75 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
     {
         var c = entity.Components.FirstOrDefault(x => x.TypeId == TypeId);
         if (c is null) return null;
-        if (c.SchemaVersion != 1 || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) || !c.Data.TryGetValue("width", out var w) ||
+        if (c.SchemaVersion is not (1 or 2) || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) + (c.SchemaVersion == 2 ? 4 : 0) || !c.Data.TryGetValue("width", out var w) ||
             !c.Data.TryGetValue("height", out var h)) throw new InvalidDataException("Invalid 2D box component.");
-        var mask = c.Data.TryGetValue("mask", out var value) ? value?.ToString() ?? "" : null;
+        var mask = c.Data.TryGetValue("mask", out var value) ? value switch
+        {
+            string str => str,
+            JsonElement { ValueKind: JsonValueKind.String } json => json.GetString()!,
+            _ => throw new InvalidDataException("Invalid 2D collision mask type.")
+        } : null;
         if (mask != null && (mask.Length != Side * Side || !mask.Contains('1') || mask.Any(ch => ch != '0' && ch != '1')))
             throw new InvalidDataException("Invalid 2D collision mask.");
-        return new SceneBox2D(Dimension(w), Dimension(h), mask);
+        if (c.SchemaVersion == 1) return new SceneBox2D(Dimension(w), Dimension(h), mask);
+        if (!c.Data.TryGetValue("offset_x", out var x) || !c.Data.TryGetValue("offset_y", out var y) ||
+            !c.Data.TryGetValue("layer", out var layer) || !c.Data.TryGetValue("collides_with", out var filter))
+            throw new InvalidDataException("Missing collision settings.");
+        return new SceneBox2D(Dimension(w), Dimension(h), mask, Offset(x), Offset(y),
+            Integer(layer, 1, 8), Integer(filter, 0, 255));
     }
 
     /// <summary>Rejects strings, non-finite numbers and impractical dimensions.</summary>
-    private static double Dimension(object? value)
-    {
-        double n = value switch
+    private static double Number(object? value) => value switch
         {
             double d => d, int i => i, long l => l, float f => f,
             JsonElement j when j.ValueKind == JsonValueKind.Number && j.TryGetDouble(out var v) => v,
             _ => double.NaN
         };
-        return n is >= 0.1 and <= 20000 ? n : throw new InvalidDataException("Invalid 2D box dimension.");
+
+    /// <summary>Validates local dimensions before rendering or allocation.</summary>
+    private static double Dimension(object? value) =>
+        Number(value) is >= 0.1 and <= 20000 ? Number(value) : throw new InvalidDataException("Invalid 2D box dimension.");
+
+    /// <summary>Bounds local offsets independently of positive collider dimensions.</summary>
+    private static double Offset(object? value) =>
+        Number(value) is >= -10000 and <= 10000 ? Number(value) : throw new InvalidDataException("Invalid collider offset.");
+
+    /// <summary>Checks an integer layer or bit mask, rejecting fractional values and strings.</summary>
+    private static int Integer(object? value, int minimum, int maximum)
+    {
+        double n = Number(value);
+        return n >= minimum && n <= maximum && n == Math.Truncate(n)
+            ? (int)n : throw new InvalidDataException("Invalid collision layer or filter.");
     }
+
+    /// <summary>Both shapes must allow the other shape's layer; zero mask permits no collisions.</summary>
+    internal bool CanCollide(SceneBox2D other) =>
+        (CollidesWith & (1 << (other.Layer - 1))) != 0 &&
+        (other.CollidesWith & (1 << (Layer - 1))) != 0;
 
     /// <summary>Replaces just this component without mutating undo snapshots.</summary>
     internal static ForgeSceneEntity Write(ForgeSceneEntity entity, SceneBox2D? box)
     {
         var components = entity.Components.Where(c => c.TypeId != TypeId).ToList();
-        if (box is { } b) components.Add(new ForgeSceneComponent
+        if (box is { } b)
         {
-            TypeId = TypeId, SchemaVersion = 1,
-            Data = new() { ["width"] = Dimension(b.Width), ["height"] = Dimension(b.Height) }
-        });
-        if (box?.Mask is string mask) components[^1].Data["mask"] = mask;
+            bool extended = b.OffsetX != 0 || b.OffsetY != 0 || b.Layer != 1 || b.CollidesWith != 255;
+            var component = new ForgeSceneComponent
+            {
+                TypeId = TypeId, SchemaVersion = extended ? 2 : 1,
+                Data = new() { ["width"] = Dimension(b.Width), ["height"] = Dimension(b.Height) }
+            };
+            if (b.Mask is string mask) component.Data["mask"] = mask;
+            if (extended)
+            {
+                component.Data["offset_x"] = Offset(b.OffsetX);
+                component.Data["offset_y"] = Offset(b.OffsetY);
+                component.Data["layer"] = Integer(b.Layer, 1, 8);
+                component.Data["collides_with"] = Integer(b.CollidesWith, 0, 255);
+            }
+            components.Add(component);
+        }
         var result = entity with { Components = components.ToArray() };
         _ = Read(result);
         return result;
@@ -84,7 +123,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         var radians = t.RotationDegrees * Math.PI / 180;
         var u = new Vector(Math.Cos(radians), Math.Sin(radians));
         var v = new Vector(-u.Y, u.X);
-        var center = new Vector(t.PositionX, t.PositionY);
+        var center = new Vector(t.PositionX, t.PositionY) + u * (OffsetX * t.ScaleX) + v * (OffsetY * t.ScaleY);
         var w = Width * Math.Abs(t.ScaleX);
         var h = Height * Math.Abs(t.ScaleY);
         if (Mask is null) return [new(center, u, v, w / 2, h / 2)];

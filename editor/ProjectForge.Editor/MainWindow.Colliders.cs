@@ -10,6 +10,11 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Returns the eight layer toggles in bit order.</summary>
+    private CheckBox[] CollisionFilters() =>
+        [ColliderFilter1, ColliderFilter2, ColliderFilter3, ColliderFilter4,
+         ColliderFilter5, ColliderFilter6, ColliderFilter7, ColliderFilter8];
+
     /// <summary>Restores local size and reflects the saved mask, without creating components on selection.</summary>
     private void RefreshCollider(ForgeSceneEntity? entity)
     {
@@ -22,6 +27,12 @@ public partial class MainWindow
         var h = image is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio));
         ColliderW.Text = (shape?.Width ?? Math.Min(w, h * ratio)).ToString("G", CultureInfo.CurrentCulture);
         ColliderH.Text = (shape?.Height ?? Math.Min(h, w / ratio)).ToString("G", CultureInfo.CurrentCulture);
+        ColliderOffsetX.Text = (shape?.OffsetX ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        ColliderOffsetY.Text = (shape?.OffsetY ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        ColliderLayerChoice.SelectedIndex = (shape?.Layer ?? 1) - 1;
+        var toggles = CollisionFilters();
+        for (int i = 0; i < toggles.Length; i++)
+            toggles[i].IsChecked = ((shape?.CollidesWith ?? 255) & (1 << i)) != 0;
         ColliderState.Text = EditorLocalization.Get(shape is null ? "NoCollider" : shape.Value.Mask is null ? "BoxShape" : "MaskShape");
         ColliderRemove.IsEnabled = shape.HasValue;
         ColliderAuto.IsEnabled = image is not null;
@@ -31,6 +42,11 @@ public partial class MainWindow
     private static bool BoxDimension(string? input, out double value) =>
         double.TryParse(input?.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
             CultureInfo.InvariantCulture, out value) && value is >= 0.1 and <= 20000;
+
+    /// <summary>Allows signed local centers with either decimal separator.</summary>
+    private static bool BoxOffset(string? input, out double value) =>
+        double.TryParse(input?.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+            CultureInfo.InvariantCulture, out value) && value is >= -10000 and <= 10000;
 
     /// <summary>Commits a shape only after the user applies the edit.</summary>
     private async void OnColliderClick(object? sender, RoutedEventArgs args)
@@ -46,6 +62,16 @@ public partial class MainWindow
                 SetStatus(EditorLocalization.Get("BoxRange"));
                 return;
             }
+            if (!BoxOffset(ColliderOffsetX.Text, out var offsetX) || !BoxOffset(ColliderOffsetY.Text, out var offsetY) ||
+                ColliderLayerChoice.SelectedIndex is < 0 or > 7)
+            {
+                SetStatus(EditorLocalization.Get("ColliderSettingsRange"));
+                return;
+            }
+            int layer = ColliderLayerChoice.SelectedIndex + 1, filter = 0;
+            var toggles = CollisionFilters();
+            for (int i = 0; i < toggles.Length; i++)
+                if (toggles[i].IsChecked == true) filter |= 1 << i;
             var mask = SceneBox2D.Read(entity)?.Mask;
             if (sender == ColliderAuto || sender == ColliderPaint)
             {
@@ -56,7 +82,7 @@ public partial class MainWindow
                 if (mask is null || !ReferenceEquals(scene, _currentScene) || id != _selectedEntityId) return;
             }
             if (sender == ColliderRect) mask = null;
-            next = new SceneBox2D(width, height, mask);
+            next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();

@@ -137,3 +137,18 @@ Security:
 - Invalid or extreme user-provided physics values are rejected or clamped only where the API explicitly defines clamping.
 - Physics backends do not access project files or launch processes.
 - Backend faults are diagnosed and isolated; corrupted simulation state is not published as valid.
+
+
+### Editor preview collision filter (implemented subset)
+
+The managed F5 kinematic preview uses a static compound collider snapshot. The
+scene component `forge.collider2d.box` v1 has width, height and an optional
+32×32 occupancy mask. Version 2 additionally requires finite local
+`offset_x`, `offset_y` (−10000…10000), integer `layer` (1…8) and
+`collides_with` (0…255, bit 0 corresponds to layer 1). Default center is (0,0),
+layer 1 and mask 255; default settings continue to serialize in v1.
+Local offset scales and rotates with the entity. A pair blocks movement only
+when each shape's mask includes the other layer. A zero filter blocks no
+movement. Disabled entities are omitted. The same geometry drives editor
+overlay and F5 continuous collision checks. This is not a native dynamics
+solver, a trigger event system, or a full Box2D integration.

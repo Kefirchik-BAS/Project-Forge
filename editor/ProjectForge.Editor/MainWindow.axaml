@@ -321,11 +321,38 @@
                 <TextBox x:Name="ColliderW" Text="64"/>
                 <TextBox x:Name="ColliderH" Text="36" Grid.Column="1"/>
               </Grid>
+              <TextBlock Text="{DynamicResource ColliderOffset}" FontSize="11"/>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+                <TextBox x:Name="ColliderOffsetX" Text="0"/>
+                <TextBox x:Name="ColliderOffsetY" Text="0" Grid.Column="1"/>
+              </Grid>
+              <TextBlock Text="{DynamicResource ColliderLayer}" FontSize="11"/>
+              <ComboBox x:Name="ColliderLayerChoice" SelectedIndex="0" HorizontalAlignment="Stretch">
+                <ComboBoxItem Content="1"/>
+                <ComboBoxItem Content="2"/>
+                <ComboBoxItem Content="3"/>
+                <ComboBoxItem Content="4"/>
+                <ComboBoxItem Content="5"/>
+                <ComboBoxItem Content="6"/>
+                <ComboBoxItem Content="7"/>
+                <ComboBoxItem Content="8"/>
+              </ComboBox>
+              <TextBlock Text="{DynamicResource ColliderFilter}" FontSize="11"/>
+              <WrapPanel>
+                <CheckBox x:Name="ColliderFilter1" Content="1" IsChecked="True" Margin="2"/>
+                <CheckBox x:Name="ColliderFilter2" Content="2" IsChecked="True" Margin="2"/>
+                <CheckBox x:Name="ColliderFilter3" Content="3" IsChecked="True" Margin="2"/>
+                <CheckBox x:Name="ColliderFilter4" Content="4" IsChecked="True" Margin="2"/>
+                <CheckBox x:Name="ColliderFilter5" Content="5" IsChecked="True" Margin="2"/>
+                <CheckBox x:Name="ColliderFilter6" Content="6" IsChecked="True" Margin="2"/>
+                <CheckBox x:Name="ColliderFilter7" Content="7" IsChecked="True" Margin="2"/>
+                <CheckBox x:Name="ColliderFilter8" Content="8" IsChecked="True" Margin="2"/>
+              </WrapPanel>
               <WrapPanel>
                 <Button x:Name="ColliderRect" Content="{DynamicResource BoxShape}" Margin="2" Click="OnColliderClick"/>
                 <Button x:Name="ColliderAuto" Content="{DynamicResource AutoShape}" Margin="2" Click="OnColliderClick"/>
                 <Button x:Name="ColliderPaint" Content="{DynamicResource PaintShape}" Margin="2" Click="OnColliderClick"/>
-                <Button Content="{DynamicResource ResizeShape}" Margin="2" Click="OnColliderClick"/>
+                <Button x:Name="ColliderApply" Content="{DynamicResource ResizeShape}" Margin="2" Click="OnColliderClick"/>
                 <Button x:Name="ColliderRemove" Content="{DynamicResource ButtonDelete}" Margin="2" Click="OnColliderClick"/>
               </WrapPanel>
               <TextBlock Text="{DynamicResource BoxHelp}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>
