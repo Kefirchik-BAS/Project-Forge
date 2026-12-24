@@ -48,6 +48,7 @@ internal sealed partial class RuntimePreviewWindow
         var text = new StringBuilder(EditorLocalization.Get("GraphDebugLastEvent")).Append(": ")
             .AppendLine(string.IsNullOrEmpty(snapshot.EventType) ? "—" : EditorLocalization.Get(snapshot.EventType));
         if (snapshot.EntityId is Guid entity) text.AppendLine(entity.ToString("D"));
+        if (snapshot.Key is not null) text.AppendLine(GraphEditorWindow.KeyLabel(snapshot.Key));
         if (snapshot.Error is not null) text.AppendLine(snapshot.Error);
         text.Append(EditorLocalization.Get("GraphVariables")).AppendLine(":");
         foreach (var variable in snapshot.Variables)

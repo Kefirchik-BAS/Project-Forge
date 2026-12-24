@@ -195,5 +195,33 @@ internal static class VisualLogicSmoke
             Nodes = transition.Nodes.Select(n => n.Id == go.Id
                 ? n with { Properties = new() { ["scene_id"] = JsonSerializer.SerializeToElement(Guid.Empty) } } : n).ToArray()
         }), "GRAPH_REFERENCE");
+
+        var pressed = Node(GraphNodeTypes.KeyDown, ("key", "A"));
+        var released = Node(GraphNodeTypes.KeyUp, ("key", "A"));
+        var keys = graph with
+        {
+            Nodes = graph.Nodes.Append(pressed).Append(released).ToArray(),
+            Events = graph.Events.Append(Entry(pressed)).Append(Entry(released)).ToArray(),
+            Connections = graph.Connections.Append(Connect(pressed, "out", add)).Append(Connect(released, "out", add)).ToArray()
+        };
+        var keyProgram = GraphCompiler.Compile(keys);
+        var keyInstance = keyProgram.Instantiate();
+        keyInstance.Start();
+        if (!keyProgram.HasKeyBindings || !keyInstance.HasKeyEvent("A", true) || !keyInstance.HasKeyEvent("A", false) ||
+            keyInstance.KeyChanged("B", true, 256).Trace.Length != 0 ||
+            keyInstance.KeyChanged("A", true, 256).Message != "Ещё один" ||
+            keyInstance.KeyChanged("A", false, 256).Message != "Собрано" || keyInstance.ReadInt(variable) != 2)
+            throw new Exception("Graph keyboard bindings");
+        var duplicateKey = Node(GraphNodeTypes.KeyDown, ("key", "A"));
+        Reject(() => GraphCompiler.Compile(keys with
+        {
+            Nodes = keys.Nodes.Append(duplicateKey).ToArray(), Events = keys.Events.Append(Entry(duplicateKey)).ToArray(),
+            Connections = keys.Connections.Append(Connect(duplicateKey, "out", end)).ToArray()
+        }), "GRAPH_EVENT");
+        Reject(() => GraphCompiler.Compile(keys with
+        {
+            Nodes = keys.Nodes.Select(n => n.Id == pressed.Id
+                ? n with { Properties = new() { ["key"] = JsonSerializer.SerializeToElement("Escape") } } : n).ToArray()
+        }), "GRAPH_TYPE");
     }
 }

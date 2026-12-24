@@ -19,6 +19,15 @@ internal static class EditorLocalization
     private static string _language = "ru";
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
+            ["GraphKey_Space"] = ("Пробел", "Space"),
+            ["GraphKey_Up"] = ("↑ Вверх", "↑ Up"),
+            ["GraphKey_Down"] = ("↓ Вниз", "↓ Down"),
+            ["GraphKey_Left"] = ("← Влево", "← Left"),
+            ["GraphKey_Right"] = ("→ Вправо", "→ Right"),
+            ["GraphKeyDown"] = ("Клавиша нажата", "Key pressed"),
+            ["GraphKeyUp"] = ("Клавиша отпущена", "Key released"),
+            ["GraphKeyPhysical"] = ("Физическая клавиша", "Physical key"),
+            ["GraphKeyInvalid"] = ("Выберите поддерживаемую клавишу, не занятую этим событием.", "Choose a supported key not used by this event."),
             ["GraphChangeScene"] = ("Перейти в сцену", "Change scene"),
             ["GraphSceneTarget"] = ("Целевая сцена", "Target scene"),
             ["GraphSceneInvalid"] = ("Создайте и выберите другую сцену проекта.", "Create and select another scene in this project."),

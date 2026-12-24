@@ -147,7 +147,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         // Split platform and timer worlds to preserve event ordering within the native five-step catch-up budget.
         ResetLogicBudget();
-        if ((_platforms.Count == 0 && !PlatformControls && _logic?.HasTimers != true) ||
+        if ((_platforms.Count == 0 && !PlatformControls && _logic?.HasTimers != true && _logic?.HasKeyBindings != true) ||
             frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);
@@ -180,7 +180,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
             ForgeNative.UpdateWorld(_engine, _world, frameDeltaSeconds, ref result),
             "Forge_UpdateWorld");
         _platformTick += result.StepsExecuted;
-        var moving = MovePreviewObject(result.StepsExecuted);
+        AdvanceGraphInput(result.StepsExecuted);
+        var moving = !GameEnded && PendingScene is null && MovePreviewObject(result.StepsExecuted);
         AdvanceSpriteAnimations(result.StepsExecuted, moving);
         AdvanceLogicTimers(result.StepsExecuted);
         return result;
@@ -429,7 +430,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
         DrivePlatforms();
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world), "Forge_StepWorld");
         _platformTick++;
-        var moving = MovePreviewObject(1);
+        AdvanceGraphInput(1);
+        var moving = !GameEnded && PendingScene is null && MovePreviewObject(1);
         AdvanceSpriteAnimations(1, moving);
         AdvanceLogicTimers(1);
     }

@@ -18,6 +18,8 @@ public static class GraphNodeTypes
     public const string TriggerEnter = "forge.event.trigger_enter";
     public const string TriggerExit = "forge.event.trigger_exit";
     public const string Timer = "forge.event.timer";
+    public const string KeyDown = "forge.event.key_down";
+    public const string KeyUp = "forge.event.key_up";
     public const string Message = "forge.flow.message";
     public const string SetInt = "forge.variable.set_int";
     public const string AddInt = "forge.variable.add_int";
@@ -35,7 +37,7 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or Timer => [Output("out")],
+            Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp => [Output("out")],
             Message or SetInt or AddInt or ChangeHealth or Win or Lose or ChangeScene => [Input(), Output("out")],
             BranchIntGe => [Input(), Output("true"), Output("false")],
             End => [Input()],
@@ -55,6 +57,7 @@ public sealed class CompiledGraph
     public Guid GraphId { get; }
     public bool HasHealthCommands => Instructions.Any(i => i.Code == Op.ChangeHealth);
     public bool HasTimers => Timers.Length != 0;
+    public bool HasKeyBindings => KeyDownEntries.Count != 0 || KeyUpEntries.Count != 0;
     internal Instruction[] Instructions { get; }
     internal Dictionary<Guid, int> VariableSlots { get; }
     internal Dictionary<Guid, string> VariableNames { get; }
@@ -64,14 +67,18 @@ public sealed class CompiledGraph
     internal Dictionary<Guid, int> TriggerEntries { get; }
     internal Dictionary<Guid, int> TriggerExits { get; }
     internal TimerEntry[] Timers { get; }
+    internal Dictionary<string, int> KeyDownEntries { get; }
+    internal Dictionary<string, int> KeyUpEntries { get; }
 
     internal CompiledGraph(Guid graphId, Instruction[] instructions, Dictionary<Guid, int> slots, int[] values,
         int start, Dictionary<Guid, int> triggers, Dictionary<Guid, int> exits,
-        Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers)
+        Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
+        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
         VariableNames = variableNames; NodeTypes = nodeTypes; Timers = timers;
+        KeyDownEntries = keyDowns; KeyUpEntries = keyUps;
     }
 
     /// <summary>Creates isolated graph state with a bounded dispatch budget, never sharing world variables.</summary>
@@ -176,7 +183,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.Timer => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.SetInt => Op.SetInt,
                 GraphNodeTypes.AddInt => Op.AddInt,
@@ -222,6 +229,14 @@ public static class GraphCompiler
                     throw Error("GRAPH_TYPE", node.Id, "Message must be a nonempty string of up to 300 characters.");
                 message = content;
             }
+            else if (node.NodeTypeId is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp)
+            {
+                Exact(node, "key");
+                var key = node.Properties["key"];
+                if (key.ValueKind != JsonValueKind.String || !GraphInputKeys.IsSupported(key.GetString()))
+                    throw Error("GRAPH_TYPE", node.Id, "Unsupported physical graph key.");
+                message = key.GetString();
+            }
             else if (node.NodeTypeId == GraphNodeTypes.Timer)
             {
                 Exact(node, "interval_ticks", "repeat");
@@ -245,6 +260,8 @@ public static class GraphCompiler
         var triggers = new Dictionary<Guid, int>();
         var exits = new Dictionary<Guid, int>();
         var timers = new List<TimerEntry>();
+        var keyDowns = new Dictionary<string, int>(StringComparer.Ordinal);
+        var keyUps = new Dictionary<string, int>(StringComparer.Ordinal);
         var entries = new HashSet<int>();
         foreach (var entry in graph.Events)
         {
@@ -260,6 +277,8 @@ public static class GraphCompiler
             else if (entry.EventTypeId == GraphNodeTypes.Timer)
                 timers.Add(new(graph.Nodes[index].Id, index, instructions[index].Value,
                     graph.Nodes[index].Properties["repeat"].GetBoolean()));
+            else if (entry.EventTypeId == GraphNodeTypes.KeyDown && keyDowns.TryAdd(instructions[index].Message!, index)) { }
+            else if (entry.EventTypeId == GraphNodeTypes.KeyUp && keyUps.TryAdd(instructions[index].Message!, index)) { }
             else throw Error("GRAPH_EVENT", entry.EntryNodeId, "Unsupported or duplicate event type/target.");
         }
         // Tri-colour DFS rejects every cycle and any unreachable source node. The fixed node cap bounds recursion.
@@ -277,6 +296,6 @@ public static class GraphCompiler
         for (int i = 0; i < colour.Length; i++)
             if (colour[i] == 0) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event.");
         return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits,
-            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray());
+            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps);
     }
 }

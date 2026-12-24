@@ -32,6 +32,7 @@ internal sealed class GraphEditorWindow : Window
     private double _originX, _originY;
     private bool _saving;
     private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
+    private sealed record KeyOption(string Key, string Label) { public override string ToString() => Label; }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
     internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null)
@@ -156,12 +157,19 @@ internal sealed class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.Timer => "GraphTimer",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.BranchIntGe => "GraphBranch",
         GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene", _ => type
     });
+    /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
+    internal static string KeyLabel(string key) => key switch
+    {
+        "Space" or "Up" or "Down" or "Left" or "Right" => T("GraphKey_" + key),
+        _ => key
+    };
+
     private static string PortLabel(string port) => T(port switch
     {
         "in" => "GraphInput", "out" => "GraphOutput", "true" => "GraphTrue", "false" => "GraphFalse", _ => port
@@ -269,6 +277,7 @@ internal sealed class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
         if (SceneGraphDraft.IsTrigger(node.NodeTypeId))
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
+        if (SceneGraphDraft.IsKeyEvent(node.NodeTypeId)) return KeyLabel(SceneGraphDraft.ReadValue(node, "key"));
         if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
             return _targets.FirstOrDefault(level => level.SceneId == SceneGraphDraft.ReadId(node, "scene_id"))?.Name ?? T("GraphMissing");
         if (node.NodeTypeId == GraphNodeTypes.Timer)
@@ -317,7 +326,7 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null; ComboBox? reference = null; CheckBox? repeatTimer = null;
+        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null; CheckBox? repeatTimer = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -344,6 +353,14 @@ internal sealed class GraphEditorWindow : Window
                 _inspector.Children.Add(number);
             }
         }
+        else if (SceneGraphDraft.IsKeyEvent(node.NodeTypeId))
+        {
+            var keys = GraphInputKeys.All.Select(key => new KeyOption(key, KeyLabel(key))).ToArray();
+            keyChoice = new ComboBox { ItemsSource = keys, SelectedIndex = Array.FindIndex(keys, option => option.Key == SceneGraphDraft.ReadValue(node, "key")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphKeyPhysical")));
+            _inspector.Children.Add(keyChoice);
+        }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
         {
             var choices = _targets.Select(level => new Choice(level.SceneId, level.Name + " (" + System.IO.Path.GetFileName(level.SceneFilePath) + ")")).ToArray();
@@ -368,13 +385,13 @@ internal sealed class GraphEditorWindow : Window
             number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "value") };
             _inspector.Children.Add(number);
         }
-        if (text is null && reference is null && number is null) return;
+        if (text is null && reference is null && number is null && keyChoice is null) return;
         _inspector.Children.Add(MakeButton("GraphApply", () => TryEdit(() =>
         {
             int value = 0;
             if (number is not null && !int.TryParse(number.Text, out value))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true);
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true);
             Refresh();
         })));
     }

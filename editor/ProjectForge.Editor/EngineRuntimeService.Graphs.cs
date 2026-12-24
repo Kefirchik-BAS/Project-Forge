@@ -4,7 +4,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>Read-only snapshot of the last successful dispatch and any subsequent graph fault.</summary>
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
-    GraphVariableValue[] Variables, string? Message, string? Error);
+    GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null);
 
 internal sealed partial class EngineRuntimeService
 {
@@ -15,6 +15,7 @@ internal sealed partial class EngineRuntimeService
     private GraphDispatchResult? _logicLast;
     private string _logicEvent = "";
     private Guid? _logicEventEntity;
+    private string? _logicEventKey;
     private LogicDebugSnapshot? _logicStoppedSnapshot;
     internal bool HasLogicGraph { get; private set; }
     internal long LogicRevision { get; private set; }
@@ -22,7 +23,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Copies the current graph state only when the editor debugger requests it.</summary>
     internal LogicDebugSnapshot? InspectLogic() => _logicStoppedSnapshot ?? (_logic is { } graph
         ? new(_logicEvent, _logicEventEntity, graph.DescribeTrace(_logicLast?.Trace ?? []),
-            graph.InspectVariables(), _logicMessage, _logicFault) : null);
+            graph.InspectVariables(), _logicMessage, _logicFault, _logicEventKey) : null);
 
     /// <summary>Last graph-authored text or the isolated runtime fault, visible in the preview and standalone HUD.</summary>
     internal string? LogicStatus => _logicFault ?? _logicMessage;
@@ -72,7 +73,7 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Commits the graph presentation result only after the compiler runtime accepts the whole event.</summary>
-    private void ApplyLogicResult(GraphDispatchResult result, string eventType, Guid? entity)
+    private void ApplyLogicResult(GraphDispatchResult result, string eventType, Guid? entity, string? key = null)
     {
         _logicBudget -= result.Trace.Length;
         if (result.Trace.Length != 0)
@@ -80,6 +81,7 @@ internal sealed partial class EngineRuntimeService
             _logicLast = result;
             _logicEvent = eventType;
             _logicEventEntity = entity;
+            _logicEventKey = key;
             LogicRevision++;
         }
         if (result.Message is not null) _logicMessage = result.Message;
@@ -106,6 +108,7 @@ internal sealed partial class EngineRuntimeService
         _logicFault = EditorLocalization.Format("LogicFault", error.Code, error.NodeId?.ToString("D") ?? "-");
         _logicStoppedSnapshot = InspectLogic();
         _logic = null;
+        ClearGraphInput();
         LogicRevision++;
         Console.Error.WriteLine(error);
     }

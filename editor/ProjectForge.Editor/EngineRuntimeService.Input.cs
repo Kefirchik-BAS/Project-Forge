@@ -70,6 +70,7 @@ internal sealed partial class EngineRuntimeService
     {
         _hasFocus = active;
         if (active) return;
+        ClearGraphInput();
         _jumpHeld = _jumpQueued = false;
         _bufferTicks = _graceTicks = 0;
         _keys = 0;

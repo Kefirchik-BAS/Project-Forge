@@ -224,9 +224,10 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Normalizes keys only inside this window. Physical codes keep WASD working in Russian layout.</summary>
     private void OnMovementKey(object? sender, KeyEventArgs e)
     {
-        if (_runtimeService.ControlledName is null) return;
         bool down = e.RoutedEvent == KeyDownEvent;
         if (down && (e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Meta)) != 0) return;
+        bool graphHandled = !(_gameMode && _paused) && ReadGraphKey(e) is { } graphKey && _runtimeService.SetGraphKey(graphKey, down);
+        if (_runtimeService.ControlledName is null) { e.Handled = graphHandled; return; }
         if (e.Key == Key.Space && _runtimeService.CanJump)
         {
             _runtimeService.SetJumpKey(down);
@@ -234,9 +235,20 @@ internal sealed partial class RuntimePreviewWindow : Window
             return;
         }
         int code = SceneMovementKeys.FindSlot(_runtimeService.MovementKeys, e.PhysicalKey, e.Key);
-        if (code < 0) return;
+        if (code < 0) { e.Handled = graphHandled; return; }
         _runtimeService.SetMovementKey(code, down);
         e.Handled = true;
+    }
+
+    /// <summary>Maps physical alphabetic, digit and navigation keys to stable graph names; logical fallback only when no physical key exists.</summary>
+    private static string? ReadGraphKey(KeyEventArgs e)
+    {
+        string name = e.PhysicalKey == default ? e.Key.ToString() : e.PhysicalKey.ToString();
+        if (name.Length == 6 && name.StartsWith("Digit", StringComparison.Ordinal)) name = name[5..];
+        else if (name.Length == 2 && name[0] == 'D' && char.IsAsciiDigit(name[1])) name = name[1..];
+        else if (name.StartsWith("Arrow", StringComparison.Ordinal)) name = name[5..];
+        else if (name == "Return") name = "Enter";
+        return ProjectForge.VisualLogic.GraphInputKeys.IsSupported(name) ? name : null;
     }
 
     /// <summary>Routes playback keys while the preview owns keyboard focus.</summary>
