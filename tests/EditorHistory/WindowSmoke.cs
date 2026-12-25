@@ -2044,16 +2044,50 @@ public partial class MainWindow
         if(scene.Entities.Length!=7 || SceneHud.Read(scene).Texts.Length!=3 ||
             graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetVelocity2D)!=4 ||
             graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.ApplyImpulse2D)!=2 ||
+            graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.BranchBodySpeed2D)!=1 ||
             !sourceScene.SequenceEqual(File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene"))) ||
             File.Exists(Path.Combine(source,"Assets/Sprites/MotionLab-Panel.png")) ||
             !File.ReadAllText(Path.Combine(directory,"README.md")).Contains("F8"))
             throw new Exception("Motion lab source/template isolation");
         using(var panel=SkiaSharp.SKBitmap.Decode(Path.Combine(directory,"Assets/Sprites/MotionLab-Panel.png")))
             if(panel is null || panel.Width!=64 || panel.Height!=64) throw new Exception("Motion lab asset");
+        // The condition references an enabled dynamic entity and survives graph copy remapping.
+        var condition=graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchBodySpeed2D);
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия движения");
+        var copyGraph=await ProjectService.LoadSceneGraphAsync(project,copy) ?? throw new Exception("Motion copy graph");
+        if(SceneGraphDraft.ReadId(copyGraph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchBodySpeed2D),"entity_id")!=
+            copy.Entities.Single(e=>e.Name==damped.Name).Id) throw new Exception("Speed condition copy remap");
+        var sourceGraph=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var dialog=new GraphEditorWindow(project,scene,sourceGraph);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var search=dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="FindGraphNodeText");
+            search.Text=condition.Id.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var target=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="BodySpeedTargetInput");
+            var threshold=dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="BodySpeedThresholdInput");
+            if(target.Items.Count!=3 || !target.SelectedItem!.ToString()!.Contains(damped.Name) || threshold.Text!="5")
+                throw new Exception("Speed inspector target/threshold");
+            threshold.Text="12"; Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(!dialog.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="BodySpeedThresholdInput" && t.Text=="12"))
+                throw new Exception("Speed inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(!dialog.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="BodySpeedThresholdInput" && t.Text=="5"))
+                throw new Exception("Speed inspector undo");
+        }
+        finally { dialog.Close(false); await opened; }
         if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")!="1")
         {
-            using var off=new EngineRuntimeService(directory,scene.Entities.Where(e=>SceneBox2D.Read(e) is { Dynamic:false }));
+            var statics=scene.Entities.Where(e=>SceneBox2D.Read(e) is { Dynamic:false }).ToArray();
+            using var off=EngineRuntimeService.StartScene(directory,statics,null,100,"WASD",graph:graph.Compiled);
             if(off.PreviewMotion(off.CaptureSnapshot()).Any()) throw new Exception("Unsupported motion diagnostics");
+            off.SetPaused(true);
+            for(int i=0;i<10;i++) off.Step();
+            if(off.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS")!=true || off.CaptureSnapshot().Count!=statics.Length)
+                throw new Exception("Unavailable speed treated as zero instead of isolated graph fault");
             return;
         }
         using var world=EngineRuntimeService.StartScene(directory,scene.Entities,robot,player.Speed,
@@ -2076,7 +2110,8 @@ public partial class MainWindow
             var after=world.PreviewMotion(world.CaptureSnapshot()).ToArray();
             if(after.Single(m=>m.Id==free.Id).Velocity.X<1.5 ||
                 after.Single(m=>m.Id==damped.Id).Velocity.Length>.2 ||
-                Math.Abs(after.Single(m=>m.Id==damped.Id).Angular)>.2)
+                Math.Abs(after.Single(m=>m.Id==damped.Id).Angular)>.2 ||
+                world.CaptureSnapshot().Single(e=>e.Id==damped.Id).Presentation?.OpacityPercent!=35)
                 throw new Exception("Motion lab damping not observed");
             if(!world.SetGraphKey("R",true)) throw new Exception("Motion lab R binding");
             world.Step();
@@ -2095,6 +2130,11 @@ public partial class MainWindow
             preview.Render(world.CaptureSnapshot());
             if(preview.VisibleMotionVectors!=2 || world.LogicStatus!=EditorLocalization.Get("MotionLabImpulse"))
                 throw new Exception("Motion lab impulse/F8");
+            // The visual timer reads the next committed native sample and brightens a relaunched body.
+            world.SetGraphKey("R",false); world.SetGraphKey("R",true);
+            for(int i=0;i<7;i++) world.Step();
+            if(world.CaptureSnapshot().Single(e=>e.Id==damped.Id).Presentation?.OpacityPercent!=100)
+                throw new Exception("Live body speed condition true branch");
             preview.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.F8 });
             if(preview.PhysicsVisible || preview.VisibleMotionVectors!=0 || !authored.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
                 throw new Exception("Motion F8 cleanup/source preservation");

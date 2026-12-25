@@ -66,6 +66,18 @@ public sealed partial class ProjectService
         AddPair("R",GraphNodeTypes.SetVelocity2D,16,0,230,"MotionLabRelaunched");
         AddPair("X",GraphNodeTypes.SetVelocity2D,0,0,410,"MotionLabStopped");
         AddPair("I",GraphNodeTypes.ApplyImpulse2D,5,0,590,"MotionLabImpulse");
+        // A live speed query drives appearance without modifying physics.
+        var timer=draft.AddNode(GraphNodeTypes.Timer,40,770);
+        draft.SetProperties(timer,"",null,10,repeat:true);
+        var condition=draft.AddNode(GraphNodeTypes.BranchBodySpeed2D,260,770);
+        draft.SetProperties(condition,"",damped.Id,5);
+        var bright=draft.AddNode(GraphNodeTypes.SetOpacity,480,750);
+        var dim=draft.AddNode(GraphNodeTypes.SetOpacity,480,900);
+        draft.SetProperties(bright,"",damped.Id,100);
+        draft.SetProperties(dim,"",damped.Id,35);
+        draft.Connect(timer,"out",condition);
+        draft.Connect(condition,"true",bright); draft.Connect(condition,"false",dim);
+        draft.Connect(bright,"out",end); draft.Connect(dim,"out",end);
         draft.Move(end,940,50);
         await SaveSceneAsync(project,scene);
         await SaveSceneGraphAsync(project,scene,draft.Document,null);

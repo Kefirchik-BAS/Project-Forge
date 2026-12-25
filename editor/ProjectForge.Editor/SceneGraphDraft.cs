@@ -11,7 +11,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
-        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
+        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
@@ -215,6 +215,13 @@ internal sealed class SceneGraphDraft
             properties["damping_percent"] = JsonSerializer.SerializeToElement(70);
             properties["collide_connected"] = JsonSerializer.SerializeToElement(false);
         }
+        else if (type == GraphNodeTypes.BranchBodySpeed2D)
+        {
+            var target=_dynamicBodies.OrderBy(id=>id).FirstOrDefault();
+            if(target==Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphBodySpeedInvalid"));
+            properties["entity_id"]=JsonSerializer.SerializeToElement(target);
+            properties["speed_tenths"]=JsonSerializer.SerializeToElement(10);
+        }
         else if (type is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
         {
             var owner = _solidBodies.Where(_sceneEntities.Contains).OrderBy(id => id).FirstOrDefault();
@@ -402,6 +409,13 @@ internal sealed class SceneGraphDraft
             properties["hertz_tenths"] = JsonSerializer.SerializeToElement(jointHertzTenths);
             properties["damping_percent"] = JsonSerializer.SerializeToElement(jointDampingPercent);
             properties["collide_connected"] = JsonSerializer.SerializeToElement(jointCollideConnected);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.BranchBodySpeed2D)
+        {
+            if(reference is not Guid target || !_dynamicBodies.Contains(target) || !GraphNodeTypes.ValidBodySpeedThreshold(value))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphBodySpeedInvalid"));
+            properties["entity_id"]=JsonSerializer.SerializeToElement(target);
+            properties["speed_tenths"]=JsonSerializer.SerializeToElement(value);
         }
         else if (node.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
         {

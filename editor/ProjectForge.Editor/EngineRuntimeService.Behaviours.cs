@@ -210,10 +210,7 @@ internal sealed partial class EngineRuntimeService
             {
                 if (!owner._physicsEnabled || !owner._boxes.TryGetValue(entity.Value, out var box) || box.Shape.IsTrigger)
                     return false;
-                var state = new BodyState { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<BodyState>() };
-                if (ForgeNative.GetPhysicsBodyState2D(owner._engine, owner._world, handle, ref state) != 0 ||
-                    !float.IsFinite(state.X) || !float.IsFinite(state.Y) || !float.IsFinite(state.Angular) ||
-                    !float.IsFinite(state.Mass) || state.Mass < 0) return false;
+                if (!owner.TryReadPhysicsState(handle,out var state)) return false;
                 var motion = box.Shape.Moving ? PhysicsMotion2D.Kinematic : box.Shape.Dynamic ? PhysicsMotion2D.Dynamic : PhysicsMotion2D.Static;
                 value = (T)(object)new PhysicsBody2D(motion, state.X, state.Y, state.Angular, state.Mass);
                 return true;

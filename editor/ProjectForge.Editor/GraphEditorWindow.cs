@@ -213,7 +213,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -426,6 +426,9 @@ internal sealed partial class GraphEditorWindow : Window
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing"))
                 + " → " + (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"other_entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + SceneGraphDraft.ReadValue(node,"length");
+        if (node.NodeTypeId == GraphNodeTypes.BranchBodySpeed2D)
+            return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing"))
+                + " ≥ " + SceneGraphDraft.ReadValue(node,"speed_tenths") + " × 0.1 m/s";
         if (node.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + (node.NodeTypeId == GraphNodeTypes.BranchJointLength2D ? " ≥ " + SceneGraphDraft.ReadValue(node, "length") : "");
@@ -889,6 +892,20 @@ internal sealed partial class GraphEditorWindow : Window
             { _inspector.Children.Add(Label(T(pair.Label))); _inspector.Children.Add(pair.Input); }
             _inspector.Children.Add(visualFlag); _inspector.Children.Add(jointCollideFlag);
             _inspector.Children.Add(Label(T("GraphCreateJointHelp")));
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.BranchBodySpeed2D)
+        {
+            var ids=ProjectService.GraphDynamicBodies(_scene);
+            var choices=_scene.Entities.Where(e=>ids.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name)).ToArray();
+            var active=SceneGraphDraft.ReadId(node,"entity_id");
+            reference=new ComboBox { Name="BodySpeedTargetInput",ItemsSource=choices,SelectedIndex=Array.FindIndex(choices,c=>c.Id==active),
+                HorizontalAlignment=HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphImpulseTarget")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphBodySpeedHelp")));
+            _inspector.Children.Add(Label(T("GraphBodySpeedThreshold")));
+            number=new TextBox { Name="BodySpeedThresholdInput",Text=SceneGraphDraft.ReadValue(node,"speed_tenths") };
+            _inspector.Children.Add(number);
         }
         else if (node.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
         {

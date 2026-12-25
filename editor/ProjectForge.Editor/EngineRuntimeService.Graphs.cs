@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphAreaReader, IGraphJointReader
+internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -56,7 +56,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
-        { RayReader = _physicsEnabled ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null };
+        { RayReader = _physicsEnabled ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null };
 
     /// <summary>Read the current ECS positions and native solver geometry, excluding the source's body.</summary>
     bool IGraphRayReader.TryReadRay(in GraphRayQuery query, out bool hit)
@@ -88,6 +88,17 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
             query.Layer, query.Mask, query.IncludeSensors);
         if (!TryReadPhysicsArea(in area, center, out var entities)) return false;
         overlap = entities.Length != 0;
+        return true;
+    }
+
+    /// <summary>Reads native linear speed for a current dynamic body, in SI.</summary>
+    bool IGraphBodySpeedReader.TryReadBodySpeed(Guid entity,out double speed)
+    {
+        speed=0;
+        if (!_physicsEnabled || !_boxes.TryGetValue(entity,out var body) ||
+            !body.Shape.Dynamic || body.Shape.IsTrigger || !TryFindGraphBody(entity,out ulong handle) ||
+            !TryReadPhysicsState(handle,out var state)) return false;
+        speed=Math.Sqrt((double)state.X*state.X+(double)state.Y*state.Y);
         return true;
     }
 
