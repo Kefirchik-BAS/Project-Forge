@@ -247,6 +247,109 @@ public partial class MainWindow
         Console.WriteLine("3D graph motion: XYZ UI, copy, dynamic solver commands, source isolation PASS");
     }
 
+    /// <summary>Exercise live sphere branch/count, inspector, filters, source exclusion, copy and old ABI handling.</summary>
+    private async Task VerifySphere3DGraphAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Сферическая область 3D");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var center=new ScenePrimitive3D(Guid.NewGuid(),"Центр",true,"cube",Vector3.Zero,Vector3.Zero,Vector3.One,0x55AAEE);
+        center=center with{Body=SceneBody3D.DefaultFor(center) with{Motion="dynamic",GravityFactor=0,LinearDamping=0}};
+        var fixedBody=new ScenePrimitive3D(Guid.NewGuid(),"Статика",true,"cube",new(1.3f,0,0),Vector3.Zero,Vector3.One,0xCC8844);
+        fixedBody=fixedBody with{Body=SceneBody3D.DefaultFor(fixedBody)};
+        var moving=new ScenePrimitive3D(Guid.NewGuid(),"Динамика",true,"cube",new(-1.3f,0,0),Vector3.Zero,Vector3.One,0x55BB66);
+        moving=moving with{Body=SceneBody3D.DefaultFor(moving) with{Motion="dynamic",GravityFactor=0}};
+        var disabled=center with{Id=Guid.NewGuid(),Enabled=false};
+        var alias2D=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=center.Id,Name="2D alias",Enabled=true},new ForgeTransform2D(8,3,0,1,1));
+        scene=ScenePrimitives3D.Write(scene with{Entities=[alias2D]},[center,fixedBody,moving,disabled]);
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneObjects3D:ProjectService.GraphObjects3D(scene),dynamicBodies3D:ProjectService.GraphDynamicBodies3D(scene));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        var count=draft.AddVariable("Все тела",-1);var dynamicCount=draft.AddVariable("Динамические",-1);var state=draft.AddVariable("Перекрытие",-1);
+        Guid Read(Guid variable,int mask,int x)
+        {
+            var node=draft.AddNode(GraphNodeTypes.ReadSphereCount3D,x,100);
+            draft.SetProperties(node,"",center.Id,mask,secondaryValue:10,otherEntity:variable);return node;
+        }
+        var read=Read(count,3,260);var readDynamic=Read(dynamicCount,2,520);
+        var branch=draft.AddNode(GraphNodeTypes.BranchSphere3D,780,100);
+        draft.SetProperties(branch,"",center.Id,1,secondaryValue:10);
+        draft.Connect(start,"out",read);draft.Connect(read,"out",readDynamic);draft.Connect(readDynamic,"out",branch);
+        foreach(var (port,value,y) in new[]{("true",1,60),("false",0,250)})
+        {
+            var set=draft.AddNode(GraphNodeTypes.SetInt,1040,y);draft.SetProperties(set,"",state,value);
+            draft.Connect(branch,port,set);draft.Connect(set,"out",end);
+        }
+        var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);draft.SetProperties(timer,"",null,1);draft.Connect(timer,"out",read);
+        var entry=draft.AddNode(GraphNodeTypes.KeyDown,40,500);draft.SetProperties(entry,"M",null,0);
+        var move=draft.AddNode(GraphNodeTypes.SetVelocity3D,300,500);draft.SetProperties(move,"",center.Id,0,secondaryValue:40);
+        draft.Connect(entry,"out",move);draft.Connect(move,"out",end);
+        draft.Move(end,1300,220);var saved=draft.Document;
+        try{draft.SetProperties(read,"",disabled.Id,3,secondaryValue:10,otherEntity:count);throw new Exception("Disabled sphere center");}catch(InvalidOperationException){}
+        try{draft.SetProperties(branch,"",center.Id,3,secondaryValue:0);throw new Exception("Zero sphere radius");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(saved,draft.Document)||GraphEditorWindow.PaletteCategory(GraphNodeTypes.ReadSphereCount3D)!=3)
+            throw new Exception("Sphere graph editor state");
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,saved,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Sphere graph source");
+        var dialog=new GraphEditorWindow(project,scene,source);var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var search=dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText");
+            search.Text=readDynamic.ToString("D");await Task.Delay(60);Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            ComboBox Choice(string name)=>dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name==name);
+            TextBox Radius()=>dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Sphere3DRadiusInput");
+            if(Choice("Sphere3DCenterInput").Items.Count!=3||Choice("Sphere3DMaskInput").SelectedIndex!=1||
+                Choice("Sphere3DVariableInput").SelectedItem?.ToString()!="Динамические"||Radius().Text!="10")
+                throw new Exception("Sphere graph inspector");
+            Radius().Text="17";Choice("Sphere3DMaskInput").SelectedIndex=0;
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Radius().Text!="17"||Choice("Sphere3DMaskInput").SelectedIndex!=0)throw new Exception("Sphere radius/mask edit");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Radius().Text!="10"||Choice("Sphere3DMaskInput").SelectedIndex!=1)throw new Exception("Sphere radius/mask undo");
+        }
+        finally{dialog.Close(false);await opened;}
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"3D sphere copy");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Sphere graph copy");
+        var newCenter=ScenePrimitives3D.Read(copy).Single(p=>p.Name==center.Name&&p.Enabled);
+        if(!ProjectService.GraphReferences3D(copied.Document).SetEquals([newCenter.Id])||newCenter.Id==center.Id)
+            throw new Exception("Sphere graph UUID remap");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        bool expected=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        using(var absent=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[center with{Body=null}]))
+            if(absent.InspectLogic()?.Error is not { } unavailable||!unavailable.Contains("GRAPH_PHYSICS")||
+                absent.InspectLogic()!.Variables.Any(v=>v.Value!=-1))throw new Exception("Missing sphere solver interpreted as miss");
+        EngineRuntimeService world;
+        try{world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[center,fixedBody,moving,disabled]);}
+        catch(NotSupportedException) when(!expected){return;}
+        using(world)
+        {
+            if(!expected)throw new Exception("Unexpected Jolt");
+            if(EngineRuntimeService.QueryNativeAbiMinor()<20)
+            {
+                if(world.InspectLogic()?.Error is not { } legacy||!legacy.Contains("GRAPH_PHYSICS")||
+                    world.InspectLogic()!.Variables.Any(v=>v.Value!=-1))throw new Exception("Legacy sphere query");
+                return;
+            }
+            int Value(Guid id)=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value;
+            if(Value(count)!=2||Value(dynamicCount)!=1||Value(state)!=1||world.InspectLogic()?.Error is not null)
+                throw new Exception("Sphere actual filter/source exclusion");
+            world.SetPaused(true);world.SetPreviewFocus(true);
+            if(!world.SetGraphKey("M",true))throw new Exception("Sphere movement key");
+            for(int i=0;i<60;i++)world.Step();
+            world.SetGraphKey("M",false);world.Step();
+            if(Value(count)!=0||Value(dynamicCount)!=0||Value(state)!=0||world.InspectLogic()?.Error is not null||
+                world.CaptureSnapshot().Single().Transform!=ForgeSceneTransform2D.Read(alias2D))
+                throw new Exception("Sphere graph failed to observe live geometry");
+        }
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source.Digest)
+            throw new Exception("Sphere graph changed source");
+        Console.WriteLine("3D sphere graph: live count, branch, mask, own collider exclusion, editor, remap and source isolation PASS");
+    }
+
     /// <summary>Verify native linear and angular magnitudes at exact thresholds, graph editor, remap and live stop.</summary>
     private async Task VerifySpeed3DGraphAsync(DirectoryInfo root)
     {

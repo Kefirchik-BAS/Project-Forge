@@ -9,7 +9,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader
+internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -59,7 +59,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
-        { RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, BodySpeed3DReader = _world3D != 0 ? this : null, TransformReader = this };
+        { RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, Sphere3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, BodySpeed3DReader = _world3D != 0 ? this : null, TransformReader = this };
 
     /// <summary>Read any existing native object pose, without taking ownership away from physics, input or scripts.</summary>
     bool IGraphTransformReader.TryReadTransform(Guid entity,out GraphTransformSample sample)
@@ -101,6 +101,18 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
             return false;
         hit = result.Entity.HasValue;
         return true;
+    }
+
+    /// <summary>Read the current centre pose and Jolt sphere count, excluding the centre's own collider.</summary>
+    bool IGraphSphere3DReader.TryReadSphere3D(in GraphSphere3DQuery query,out int count)
+    {
+        count=0;
+        if(_disposed||_world3D==0||!GraphNodeTypes.ValidRay3DMask(query.Mask)||!GraphNodeTypes.ValidSphere3DRadius(query.RadiusTenths)||
+            !TryReadGraphPosition3D(query.Center,out var center,out bool hasBody))return false;
+        var sphere=new SphereOverlap3DQuery(center,query.RadiusTenths*.1f,(Raycast3DMask)query.Mask,
+            hasBody?new Scene3DObjectId(query.Center):null);
+        if(!TryQueryScene3DSphere(in sphere,out var objects))return false;
+        count=objects.Length;return true;
     }
 
     /// <summary>Resolve only currently enabled 3D objects; read pose from their separate native world.</summary>

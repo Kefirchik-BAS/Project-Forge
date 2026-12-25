@@ -44,6 +44,17 @@ public interface IGraphRayReader
 /// <summary>Finite segment between scene-local 3D object identities, not 2D entities.</summary>
 public readonly record struct GraphRay3DQuery(Guid From, Guid To, int Mask);
 
+/// <summary>Sphere centred on a live 3D object; attached source collider is ignored by the host.</summary>
+public readonly record struct GraphSphere3DQuery(Guid Center,int RadiusTenths,int Mask);
+
+/// <summary>Read-only complete count from the scene's Jolt solver; unavailable is not empty.</summary>
+public interface IGraphSphere3DReader
+{
+    /// <summary>Returns the number of unique overlapping live colliders, in range 0–256.</summary>
+    bool TryReadSphere3D(in GraphSphere3DQuery query,out int count);
+}
+
+
 /// <summary>Optional immutable read-only adapter for the owning native 3D solver.</summary>
 public interface IGraphRay3DReader
 {
@@ -119,6 +130,9 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 
     /// <summary>Separate provider for 3D scene-local geometry.</summary>
     public IGraphRay3DReader? Ray3DReader { get; init; }
+
+    /// <summary>Optional spherical overlap provider from the scene's live 3D solver.</summary>
+    public IGraphSphere3DReader? Sphere3DReader { get; init; }
 
     /// <summary>Optional world-local area provider; unavailable does not mean empty.</summary>
     public IGraphAreaReader? AreaReader { get; init; }
@@ -418,6 +432,16 @@ public sealed class GraphInstance
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "3D segment query unavailable.");
                         index = intersected ? instruction.Next : instruction.FalseNext;
                         continue;
+                    }
+                    case Op.BranchSphere3D:
+                    case Op.ReadSphereCount3D:
+                    {
+                        var query=new GraphSphere3DQuery(instruction.Target,instruction.SecondaryValue,instruction.Value);
+                        if(game?.Sphere3DReader is not { } reader||!reader.TryReadSphere3D(in query,out int count)||count is <0 or >256)
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D sphere overlap unavailable.");
+                        if(instruction.Code==Op.BranchSphere3D)
+                        {index=count>0?instruction.Next:instruction.FalseNext;continue;}
+                        values[instruction.Slot]=count;break;
                     }
                     case Op.BranchArea:
                     {
