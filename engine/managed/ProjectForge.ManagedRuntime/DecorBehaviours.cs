@@ -101,3 +101,33 @@ public sealed class OrbitDecoration : GameBehaviour
         return _center != Entity.Id && World.TryGetEntity(_center, out var center) && center.TryGet(out pose);
     }
 }
+
+
+/// <summary>Trusted additional decorative object that moves using the same configured directional actions.</summary>
+public sealed class MoveDecoration : GameBehaviour
+{
+    private readonly double _speed;
+
+    /// <summary>Creates a non-physical movement behaviour at 1–1000 world units per second.</summary>
+    public MoveDecoration(double speed)
+    {
+        if (!double.IsFinite(speed) || speed is < 1 or > 1000)
+            throw new ArgumentOutOfRangeException(nameof(speed));
+        _speed = speed;
+    }
+
+    /// <summary>Applies normalized held input to its own permitted native transform; no collision or raw keyboard access.</summary>
+    protected override void OnFixedUpdate(float seconds)
+    {
+        if (!World.TryGetMovementInput(out var input)) return;
+        int x = input.X, y = input.Y;
+        if (x == 0 && y == 0) return;
+        var pose = Entity.Get<Transform2D>();
+        double step = _speed * seconds / Math.Sqrt(x * x + y * y);
+        Entity.Set(pose with
+        {
+            X = Math.Clamp(pose.X + x * step, -10000, 10000),
+            Y = Math.Clamp(pose.Y + y * step, -10000, 10000)
+        });
+    }
+}

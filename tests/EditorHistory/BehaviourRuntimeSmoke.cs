@@ -4,11 +4,18 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityComponentReader, IEntityComponentWriter
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
         private readonly Dictionary<EntityId, Transform2D> _poses = new();
+        internal MovementInput Input;
+        internal bool HasInput;
+        public bool TryReadMovement(out MovementInput input)
+        {
+            input = HasInput ? Input : default;
+            return HasInput;
+        }
         public bool TryResolve(EntityId id, out uint generation) => Generations.TryGetValue(id, out generation);
         public bool IsAlive(EntityId entity, uint generation) => Generations.TryGetValue(entity, out uint value) && value == generation;
         public bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent
@@ -70,7 +77,7 @@ internal static class BehaviourRuntimeSmoke
         var view = probe.WorldAccess;
         if (view.Id != world.WorldId || !view.TryGetEntity(other, out var otherHandle) ||
             otherHandle.Id != other || !otherHandle.IsValid || otherHandle.WorldId != view.Id ||
-            view.TryGetEntity(default, out _) || view.TryGetEntity(new EntityId(Guid.NewGuid()), out _))
+            view.TryGetMovementInput(out _) || view.TryGetEntity(default, out _) || view.TryGetEntity(new EntityId(Guid.NewGuid()), out _))
             throw new Exception("World identity or lookup");
         var waiting = runtime.InspectBindings().Single();
         if (runtime.BindingCount != 1 || waiting.BindingId != token || waiting.Enabled || waiting.Started || waiting.Faulted)
@@ -98,11 +105,13 @@ internal static class BehaviourRuntimeSmoke
             probe.Entity.TrySet(next with { Y = double.NaN }) || probe.Entity.TrySet(new Unsupported(1)) ||
             default(Entity).TrySet(next) || probe.Entity.Get<Transform2D>() != next)
             throw new Exception("Typed write validation or copy semantics");
+        world.HasInput = true; world.Input = new(false, false, false, true);
+        if (!view.TryGetMovementInput(out var input) || input.X != 1 || input.Y != 0) throw new Exception("Movement sample unavailable");
         bool crossThreadValid = true, crossThreadRejected = false;
         // A dedicated OS thread avoids thread-pool task inlining while the caller waits.
         var worker = new Thread(() =>
         {
-            crossThreadValid = probe.Entity.IsValid || probe.Entity.TrySet(next) || view.TryGetEntity(other, out _);
+            crossThreadValid = probe.Entity.IsValid || probe.Entity.TrySet(next) || view.TryGetEntity(other, out _) || view.TryGetMovementInput(out _);
             try { runtime.Update(.1f); }
             catch (InvalidOperationException) { crossThreadRejected = true; }
         });
@@ -120,7 +129,7 @@ internal static class BehaviourRuntimeSmoke
             var secondProbe = new Probe([]);
             secondRuntime.Attach(id, 9, secondProbe);
             if (!secondProbe.WorldAccess.TryGetEntity(id, out var secondHandle) || secondHandle.WorldId == view.Id ||
-                secondProbe.WorldAccess.TryGetEntity(other, out _) || !view.TryGetEntity(id, out var firstHandle) ||
+                secondProbe.WorldAccess.TryGetEntity(other, out _) || secondProbe.WorldAccess.TryGetMovementInput(out _) || !view.TryGetEntity(id, out var firstHandle) ||
                 firstHandle.WorldId == secondHandle.WorldId || !firstHandle.IsValid || !secondHandle.IsValid)
                 throw new Exception("World lookup leaked across worlds");
         }
@@ -184,7 +193,7 @@ internal static class BehaviourRuntimeSmoke
 
         runtime.Dispose();
         runtime.Dispose();
-        if (view.TryGetEntity(id, out _) || replacement.IsValid || otherHandle.IsValid)
+        if (view.TryGetEntity(id, out _) || view.TryGetMovementInput(out _) || replacement.IsValid || otherHandle.IsValid)
             throw new Exception("Disposed world lookup remained live");
         Equal(reentrant, "create", "enable", "start", "update", "disable", "destroy");
         Equal(healthy, "create", "enable", "start", "update", "fixed", "fixed", "update", "fixed", "disable", "destroy");
@@ -216,6 +225,26 @@ internal static class BehaviourRuntimeSmoke
             if (orbiting.Entity.Get<Transform2D>() != position || orbitWorld.DrainDiagnostics().Length != 0)
                 throw new Exception("Missing center changed orbit or faulted");
             world.Generations[other] = 1;
+        }
+
+        // A normalized input-driven decoration moves at the same speed on a diagonal and stops on opposing input.
+        using (var movementWorld = new BehaviourRuntime(world))
+        {
+            var moving = new MoveDecoration(120);
+            movementWorld.Attach(id, 2, moving);
+            moving.Entity.Set(new Transform2D(0, 0, 15, 2, 1));
+            world.Input = new(true, false, false, true);
+            movementWorld.FixedUpdate(.25f);
+            var moved = moving.Entity.Get<Transform2D>();
+            if (Math.Abs(moved.X - 30 / Math.Sqrt(2)) > .001 || Math.Abs(moved.Y + 30 / Math.Sqrt(2)) > .001 ||
+                moved.RotationDegrees != 15 || moved.ScaleX != 2)
+                throw new Exception("Normalized movement or unrelated transform fields");
+            world.Input = new(true, true, true, true);
+            movementWorld.FixedUpdate(.25f);
+            world.HasInput = false;
+            movementWorld.FixedUpdate(.25f);
+            if (moving.Entity.Get<Transform2D>() != moved || movementWorld.DrainDiagnostics().Length != 0)
+                throw new Exception("Opposing or unavailable input moved the decoration");
         }
 
         using var phases = new BehaviourRuntime(world);

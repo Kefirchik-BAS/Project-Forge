@@ -1431,13 +1431,17 @@ public partial class MainWindow
         var spin = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "rotate");
         var bob = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "bob");
         var orbiter = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "orbit");
+        var mover = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "input_move");
         var player = scene.Entities.Single(e => e.Id == ScenePlayer.Read(scene).Id);
-        if (SceneBox2D.Read(orbiter) is not null || SceneBox2D.Read(spin) is not null || SceneBox2D.Read(bob) is not null || SceneBox2D.Read(player) is null ||
+        if (SceneBox2D.Read(mover) is not null || SceneBox2D.Read(orbiter) is not null || SceneBox2D.Read(spin) is not null || SceneBox2D.Read(bob) is not null || SceneBox2D.Read(player) is null ||
             !original.SequenceEqual(File.ReadAllBytes(sourceScene)) || SceneCamera.Read(scene).Target != player.Id)
             throw new Exception("Decoration template data or source isolation");
         var prefab = await _projectService.InstantiatePrefabAsync(project, "BobbingCrystal.forgePrefab");
         if (prefab.Id == bob.Id || SceneDecorBehaviour.Read(prefab) != SceneDecorBehaviour.Read(bob) || SceneBox2D.Read(prefab) != null)
             throw new Exception("Decoration template prefab");
+        var movementPrefab = await _projectService.InstantiatePrefabAsync(project, "MovingCrystal.forgePrefab");
+        if (movementPrefab.Id == mover.Id || SceneDecorBehaviour.Read(movementPrefab) != SceneDecorBehaviour.Read(mover))
+            throw new Exception("Movement decoration prefab");
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         if (!File.ReadAllText(Path.Combine(directory, "README.md")).Contains("F10"))
             throw new Exception("Decoration tutorial instructions missing");
@@ -1445,13 +1449,26 @@ public partial class MainWindow
         world.SetPaused(true);
         for (int tick = 0; tick < 15; tick++) world.Step();
         var state = world.CaptureSnapshot();
-        if (world.BehaviourCount != 3 || world.DrainBehaviourDiagnostics().Length != 0 ||
+        if (world.BehaviourCount != 4 || world.DrainBehaviourDiagnostics().Length != 0 ||
             Math.Abs(state.Single(e => e.Id == spin.Id).Transform.RotationDegrees - 22.5) > .001 ||
             Math.Abs(state.Single(e => e.Id == bob.Id).Transform.PositionY - (-46)) > .001 ||
             Math.Abs(state.Single(e => e.Id == orbiter.Id).Transform.PositionX - 105 * Math.Cos(-3 * Math.PI / 8)) > .001 ||
             Math.Abs(state.Single(e => e.Id == orbiter.Id).Transform.PositionY - 105 * Math.Sin(-3 * Math.PI / 8)) > .001 ||
             ForgeSceneTransform2D.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == bob.Id)).PositionY != -70)
             throw new Exception("Decoration template did not simulate or modified authored scene");
+        var baseline = state.Single(e => e.Id == mover.Id).Transform;
+        world.SetPreviewFocus(true);
+        world.SetMovementKey(3, true); // configured right
+        for (int tick = 0; tick < 10; tick++) world.Step();
+        var moved = world.CaptureSnapshot().Single(e => e.Id == mover.Id).Transform;
+        if (Math.Abs(moved.PositionX - baseline.PositionX - 15) > .001 ||
+            moved.PositionY != baseline.PositionY || world.DrainBehaviourDiagnostics().Length != 0)
+            throw new Exception("C# movement did not read native held input");
+        world.SetPreviewFocus(false); // focus loss must invalidate input even during pause
+        world.Step();
+        var stopped = world.CaptureSnapshot().Single(e => e.Id == mover.Id).Transform;
+        if (stopped != moved || ForgeSceneTransform2D.Read(mover).PositionX != 70)
+            throw new Exception("Focus loss failed to stop movement or edited authored scene");
     }
 
     /// <summary>Checks independent new projects from both bundled examples without changing original files.</summary>
@@ -2137,6 +2154,17 @@ public partial class MainWindow
         MoveHistory(false);
         if (SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == spin.Id)).HasValue)
             throw new Exception("Orbit undo");
+        DecorMode.SelectedIndex = 3;
+        DecorMovementSpeed.Text = "120";
+        OnDecorBehaviourClick(ApplyDecor, new RoutedEventArgs());
+        var authoredMovement = _currentScene!.Entities.Single(e => e.Id == spin.Id);
+        if (!DecorMovementSpeed.IsVisible || DecorRotation.IsVisible || DecorRadius.IsVisible ||
+            SceneDecorBehaviour.Read(authoredMovement) is not { Mode: "input_move", Rate: 120, Amplitude: 0 } ||
+            authoredMovement.Components.Single(c => c.TypeId == SceneDecorBehaviour.TypeId).SchemaVersion != 3)
+            throw new Exception("Movement behaviour authoring and active fields");
+        MoveHistory(false);
+        if (SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == spin.Id)).HasValue)
+            throw new Exception("Movement behaviour undo");
         DecorMode.SelectedIndex = 0;
         DecorRotation.Text = "90";
         OnDecorBehaviourClick(ApplyDecor, new RoutedEventArgs());

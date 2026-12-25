@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityComponentReader, IEntityComponentWriter
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -41,6 +41,20 @@ internal sealed partial class EngineRuntimeService
             fixed (byte* pointer = bytes)
                 return ForgeNative.GetEntityUuid(owner._engine, owner._world, handle, (IntPtr)pointer) == 0 &&
                     new Guid(bytes, bigEndian: true) == entity.Value;
+        }
+
+        /// <summary>Reads the same four native action flags used by player movement; focus loss yields neutral input.</summary>
+        public bool TryReadMovement(out MovementInput input)
+        {
+            input = default;
+            if (owner._disposed || owner._world == 0 || owner._controlledEntity == 0) return false;
+            if (!owner._hasFocus || owner._resetFocus) return true;
+            if (ForgeNative.ReadAction(owner._engine, owner._world, 1, out uint up) != 0 ||
+                ForgeNative.ReadAction(owner._engine, owner._world, 2, out uint left) != 0 ||
+                ForgeNative.ReadAction(owner._engine, owner._world, 3, out uint down) != 0 ||
+                ForgeNative.ReadAction(owner._engine, owner._world, 4, out uint right) != 0) return false;
+            input = new((up & 1) != 0, (left & 1) != 0, (down & 1) != 0, (right & 1) != 0);
+            return true;
         }
 
         /// <summary>Read a typed copy directly from Native Core. Unsupported component types return false.</summary>

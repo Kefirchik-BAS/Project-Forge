@@ -12,6 +12,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     {
         "rotate" => double.IsFinite(Rate) && Math.Abs(Rate) <= 720 && Amplitude == 0,
         "orbit" => double.IsFinite(Rate) && Math.Abs(Rate) <= 720 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
+        "input_move" => double.IsFinite(Rate) && Rate is >= 1 and <= 1000 && Amplitude == 0,
         "bob" => double.IsFinite(Rate) && Rate is >= .1 and <= 5 && double.IsFinite(Amplitude) && Amplitude is >= 1 and <= 500,
         _ => false
     };
@@ -21,7 +22,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     {
         var component = entity.Components.FirstOrDefault(c => c.TypeId == TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion is not (1 or 2) || component.Data.Count != 3 ||
+        if (component.SchemaVersion is not (1 or 2 or 3) || component.Data.Count != 3 ||
             !component.Data.TryGetValue("mode", out var raw) ||
             !component.Data.TryGetValue("rate", out var rate) ||
             !component.Data.TryGetValue("amplitude", out var amplitude))
@@ -33,9 +34,12 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
             _ => null
         };
         var settings = new SceneDecorBehaviour(mode ?? "", Number(rate), Number(amplitude));
-        if (!settings.IsValid || (component.SchemaVersion == 2) != (settings.Mode == "orbit")) throw new InvalidDataException("Invalid decoration behaviour settings.");
+        if (!settings.IsValid || component.SchemaVersion != settings.Version) throw new InvalidDataException("Invalid decoration behaviour settings.");
         return settings;
     }
+
+    /// <summary>Only the newly introduced modes use independent schema versions.</summary>
+    private int Version => Mode switch { "orbit" => 2, "input_move" => 3, _ => 1 };
 
     /// <summary>Reads strictly numeric fields from authored data or JSON, never strings.</summary>
     private static double Number(object? raw) => raw switch
@@ -52,7 +56,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         if (!IsValid) throw new ArgumentException("Invalid decoration behaviour.");
-        var component = new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = Mode == "orbit" ? 2 : 1,
+        var component = new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = Version,
             Data = new() { ["mode"] = Mode, ["rate"] = Rate, ["amplitude"] = Amplitude } };
         return entity with { Components = entity.Components.Where(c => c.TypeId != TypeId).Append(component).ToArray() };
     }
@@ -65,6 +69,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     internal GameBehaviour? Create(Guid? center) => Mode switch
     {
         "rotate" when IsValid => new RotateDecoration(Rate),
+        "input_move" when IsValid => new MoveDecoration(Rate),
         "bob" when IsValid => new BobDecoration(Rate, Amplitude),
         "orbit" when IsValid => center is Guid target && target != Guid.Empty ? new OrbitDecoration(new EntityId(target), Rate, Amplitude) : null,
         _ => throw new InvalidOperationException("Unsupported decoration behaviour.")
