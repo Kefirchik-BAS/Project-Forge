@@ -54,6 +54,14 @@ public sealed partial class ProjectService
                 File.Copy(file, Path.Combine(stage, "Assets", "Sprites", info.Name));
             }
             ProjectAudioAssets.CopyTemplate(root, stage);
+            // Preserve only referenced local meshes, including disabled instances.
+            ProjectMeshAssets.ValidateCatalog(root, scenes);
+            foreach (string asset in scenes.SelectMany(ScenePrimitives3D.Read).Select(p => p.AssetPath)
+                         .OfType<string>().Distinct(StringComparer.Ordinal))
+            {
+                var copy = ProjectMeshAssets.Import(stage, Path.Combine(root, asset));
+                if (copy.Path != asset) throw new InvalidDataException("Template mesh name changed during copy.");
+            }
             var prefabEntities = new List<ForgeSceneEntity>();
             foreach (var file in ListPrefabFiles(source))
             {
@@ -89,6 +97,7 @@ public sealed partial class ProjectService
             if (nightGardenExample) await BuildNightGardenExampleAsync(copied);
             var copiedScenes = await LoadSceneCatalogAsync(copied);
             ValidateSceneTransitions(copiedScenes);
+            ProjectMeshAssets.ValidateCatalog(stage, copiedScenes);
             _ = await LoadSceneGraphsAsync(copied, copiedScenes);
             foreach (var entity in copiedScenes.SelectMany(scene => scene.Entities).Concat(prefabEntities))
             {

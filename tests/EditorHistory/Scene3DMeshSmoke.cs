@@ -48,6 +48,11 @@ public partial class MainWindow
         var preview=Find<Scene3DCanvas>("Scene3DPreview");
         if(preview.Items is not [{Kind:"obj"}]||preview.Assets?[first.Path].Length!=2)
             throw new Exception("Imported OBJ unavailable in authoring viewport");
+        dialog.SelectAt(new Point(2,2));
+        if(Find<ListBox>("Scene3DObjects").SelectedIndex!=-1)throw new Exception("OBJ blank viewport selection");
+        dialog.SelectAt(new Point(preview.Bounds.Width/2,preview.Bounds.Height/2));
+        if(Find<ListBox>("Scene3DObjects").SelectedIndex!=0||preview.Selected!=preview.Items[0].Id)
+            throw new Exception("OBJ surface picking");
         Find<TextBox>("Scene3DColor").Text="AABBCC";Find<TextBox>("Scene3DNumber6").Text="2";
         await Task.Delay(70);CaptureTestWindow(dialog,"3d-obj-authoring");
         Find<Button>("Scene3DApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);

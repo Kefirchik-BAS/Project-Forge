@@ -25,6 +25,12 @@ public partial class MainWindow
         var initial=await _projectService.LoadMainSceneAsync(project);
         var cube=new ScenePrimitive3D(Guid.NewGuid(),"Куб камеры",true,"cube",Vector3.Zero,Vector3.Zero,Vector3.One,0xF5A040);
         var baseline=ScenePrimitives3D.Write(initial,[cube]);
+        var back=cube with { Id=Guid.NewGuid(),Position=new(0,0,-1) };
+        var hidden=cube with { Id=Guid.NewGuid(),Position=new(0,0,2),Enabled=false };
+        var hitCanvas=new Scene3DCanvas { Items=[back,cube,hidden],Camera=p };
+        hitCanvas.Measure(new Size(500,350));hitCanvas.Arrange(new Rect(0,0,500,350));
+        if(hitCanvas.Pick(new Point(250,175))!=cube.Id||hitCanvas.Pick(new Point(2,2)) is not null)
+            throw new Exception("3D picking depth, disabled object or blank viewport");
         var authored=SceneCamera3D.Write(baseline,p);
         if(SceneCamera3D.Read(initial) is not null||SceneCamera3D.Read(authored)!=p||
             SceneCamera3D.Read(SceneCamera3D.Write(authored,null)) is not null)
@@ -52,6 +58,15 @@ public partial class MainWindow
         var dialog=OwnedWindows.OfType<Scene3DWindow>().Single();
         T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
         void Click(Window w,string name)=>Find<Button>(w,name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var canvas=Find<Scene3DCanvas>(dialog,"Scene3DPreview");
+        dialog.SelectAt(new Point(2,2));
+        if(Find<ListBox>(dialog,"Scene3DObjects").SelectedIndex!=-1)throw new Exception("3D blank selection");
+        dialog.SelectAt(new Point(canvas.Bounds.Width/2,canvas.Bounds.Height/2));
+        if(Find<ListBox>(dialog,"Scene3DObjects").SelectedIndex!=0||canvas.Selected!=cube.Id)throw new Exception("3D viewport selection");
+        var toggle=Find<CheckBox>(dialog,"Scene3DGameView");toggle.IsChecked=false;
+        if(canvas.Camera is not null||!Find<Slider>(dialog,"Scene3DOrbit").IsEnabled)throw new Exception("Independent edit orbit");
+        Find<Slider>(dialog,"Scene3DOrbit").Value=90;toggle.IsChecked=true;
+        if(canvas.Camera!=p||Find<Slider>(dialog,"Scene3DOrbit").IsEnabled)throw new Exception("Game camera restored after editor orbit");
         Click(dialog,"Scene3DOpenCamera");await Task.Delay(120);
         var camera=dialog.OwnedWindows.OfType<SceneCamera3DWindow>().Single();
         Find<TextBox>(camera,"Scene3DCameraNumber6").Text="10";await Task.Delay(60);
