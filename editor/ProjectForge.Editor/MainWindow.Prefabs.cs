@@ -76,6 +76,7 @@ public partial class MainWindow
             if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } path &&
                 (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null))
                 throw new InvalidDataException("Prefab sprite is unavailable.");
+            SceneSpriteRegion.ValidateAssets(Path.GetDirectoryName(project.ProjectFilePath)!,[entity]);
             if (SceneAnimationLibrary.AllFrames(entity).Any(frame => !IsUsableSpriteAsset(frame)))
                 throw new InvalidDataException("A prefab animation frame is unavailable.");
             RememberScene();

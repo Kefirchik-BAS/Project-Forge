@@ -43,6 +43,11 @@ public partial class MainWindow
             SetStatus(EditorLocalization.Get("SpriteUnavailable"));
             return;
         }
+        // The entity brush still creates whole images. Do not silently paint the entire atlas from a cropped object.
+        if(hit is not null&&SceneSpriteRegion.Displayed(hit).HasValue)
+        {
+            SetStatus(EditorLocalization.Get("SpriteRegionPickHint"));return;
+        }
         ArmBrush(path, StampColliderInput.IsChecked == true);
         SetStatus(EditorLocalization.Format("PickSpriteDone", Path.GetFileName(path)));
     }

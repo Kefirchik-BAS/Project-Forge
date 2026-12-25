@@ -37,9 +37,10 @@ public partial class MainWindow
         var shape = entity is null ? null : SceneBox2D.Read(entity);
         var path = entity is null ? null : SceneSpriteAnimation.EditorSprite(entity);
         var image = path is null ? null : GetSpriteBitmap(path);
-        var ratio = image is null ? 64.0 / 36 : (double)image.PixelSize.Width / image.PixelSize.Height;
-        var w = image is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio));
-        var h = image is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio));
+        var pixels=SceneSpriteRegion.Pixels(image,entity is null?null:SceneSpriteRegion.Displayed(entity));
+        var ratio = pixels is not {} dimension ? 64.0 / 36 : (double)dimension.Width / dimension.Height;
+        var w = pixels is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio));
+        var h = pixels is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio));
         ColliderW.Text = (shape?.Width ?? Math.Min(w, h * ratio)).ToString("G", CultureInfo.CurrentCulture);
         ColliderH.Text = (shape?.Height ?? Math.Min(h, w / ratio)).ToString("G", CultureInfo.CurrentCulture);
         ColliderOffsetX.Text = (shape?.OffsetX ?? 0).ToString("G", CultureInfo.CurrentCulture);
@@ -75,7 +76,7 @@ public partial class MainWindow
         MaskSizeChoice.SelectedIndex = shape?.Mask?.Length switch { 256 => 0, 4096 => 2, 16384 => 3, _ => 1 };
         ColliderState.Text = EditorLocalization.Get(shape is null ? "NoCollider" : shape.Value.Mask is null ? "BoxShape" : "MaskShape");
         ColliderRemove.IsEnabled = shape.HasValue;
-        ColliderAuto.IsEnabled = image is not null;
+        ColliderAuto.IsEnabled = pixels.HasValue;
     }
 
     /// <summary>Shows only the settings used by the selected gameplay action.</summary>
@@ -213,7 +214,9 @@ public partial class MainWindow
             {
                 var path = SceneSpriteAnimation.EditorSprite(entity);
                 var bitmap = path is null ? null : GetSpriteBitmap(path);
-                try { mask = await EditMask(bitmap, mask, sender == ColliderAuto, width / height, resolution, SceneAnimationLibrary.AllFrames(entity)); }
+                var region=SceneSpriteRegion.Displayed(entity);
+                if(!SceneSpriteRegion.Pixels(bitmap,region).HasValue) bitmap=null;
+                try { mask = await EditMask(bitmap, mask, sender == ColliderAuto, width / height, resolution, SceneAnimationLibrary.AllFrames(entity),region); }
                 catch (Exception ex) { ReportError(EditorLocalization.Get("MaskShape"), ex); return; }
                 if (mask is null || !ReferenceEquals(scene, _currentScene) || id != _selectedEntityId) return;
             }
@@ -335,7 +338,7 @@ public partial class MainWindow
     }
 
     /// <summary>Edits a private mask over the sprite. Closing or cancelling discards the draft.</summary>
-    private async Task<string?> EditMask(Bitmap? bitmap, string? original, bool auto, double ratio, int n = SceneBox2D.Side, string[]? animationFrames = null)
+    private async Task<string?> EditMask(Bitmap? bitmap, string? original, bool auto, double ratio, int n = SceneBox2D.Side, string[]? animationFrames = null,TileSourceRect? region=null)
     {
         var cells = (original ?? new string('0', n * n)).ToCharArray();
         var dialog = new Window
@@ -348,7 +351,7 @@ public partial class MainWindow
         var board = new Canvas { Width = 448 * Math.Min(1, ratio), Height = 448 * Math.Min(1, 1 / ratio),
             Background = new SolidColorBrush(Color.Parse("#171B27")), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center };
         double cw = board.Width / n, ch = board.Height / n;
-        if (bitmap != null) board.Children.Add(new Image { Source = bitmap, Width = board.Width, Height = board.Height,
+        if (bitmap != null) board.Children.Add(new Image { Source = SceneSpriteRegion.Image(bitmap,region), Width = board.Width, Height = board.Height,
             Stretch = Stretch.Fill, IsHitTestVisible = false });
         var surface = new MaskSurface(cells, true) { Width = board.Width, Height = board.Height };
         board.Children.Add(surface);
@@ -432,7 +435,7 @@ public partial class MainWindow
         Tool("AutoShape", () =>
         {
             if (bitmap is null) return;
-            try { var mask = SceneBox2D.FromAlpha(bitmap, (int)threshold.Value, n); SaveStroke(); cells = mask.ToCharArray(); Refresh(); }
+            try { var mask = SceneBox2D.FromAlpha(bitmap, (int)threshold.Value, n,region); SaveStroke(); cells = mask.ToCharArray(); Refresh(); }
             catch (Exception ex) { ReportError(EditorLocalization.Get("MaskShape"), ex); }
         }).IsEnabled = bitmap is not null;
         // A static collider can enclose every authored pose, or retain only cells present in every pose.

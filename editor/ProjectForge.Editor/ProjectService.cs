@@ -255,6 +255,7 @@ public sealed partial class ProjectService
             _ = SceneSpriteAnimation.Read(entity);
             _ = SceneDecorBehaviour.Read(entity);
             _ = SceneSpritePresentation.Read(entity);
+            _ = SceneSpriteRegion.Read(entity);
             var transform = ForgeSceneTransform2D.Read(entity);
             if (!double.IsFinite(transform.PositionX) ||
                 !double.IsFinite(transform.PositionY) ||

@@ -1288,11 +1288,12 @@ public partial class MainWindow : Window
     {
         var assetPath = SceneSpriteAnimation.EditorSprite(entity);
         var bitmap = assetPath is null ? null : GetSpriteBitmap(assetPath);
-        if (bitmap is not null)
+        var region=SceneSpriteRegion.Displayed(entity);
+        if (bitmap is not null&&SceneSpriteRegion.Pixels(bitmap,region).HasValue)
         {
             return new Image
             {
-                Source = bitmap,
+                Source = SceneSpriteRegion.Image(bitmap,region),
                 // Preserve the explicitly authored nonuniform scale, not the original aspect twice.
                 Stretch = Stretch.Fill,
                 Opacity = (SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default).Opacity,

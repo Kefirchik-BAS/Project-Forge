@@ -148,6 +148,7 @@ public sealed partial class ProjectService
         {
             SceneHud.ValidateImageReferences(projectDirectory, scene);
             SceneTileMap.ValidateAssets(projectDirectory, scene);
+            SceneSpriteRegion.ValidateAssets(projectDirectory,scene.Entities);
             var graph = await LoadSceneGraphAsync(project, scene, GraphSceneTargets(scene, catalog)).ConfigureAwait(false);
             if (graph is null) continue;
             if ((total += graph.Bytes.Length) > 16L * 1024 * 1024 || !graphIds.Add(graph.Document.GraphId))
