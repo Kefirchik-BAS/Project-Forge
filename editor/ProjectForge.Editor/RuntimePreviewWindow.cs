@@ -75,7 +75,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         var items = scene is null ? Array.Empty<ScenePrimitive3D>() : ScenePrimitives3D.Read(scene);
         _scene3DAssets = ProjectMeshAssets.Load(_projectDirectory,items);
-        _runtimeService.ConfigureScene3D(items);
+        _runtimeService.ConfigureScene3D(items,SceneMovementKeys.Read(scene));
         _sceneCamera = scene is null ? null : SceneCamera3D.Read(scene);
         _scene3DConfigured = true;
         RebuildScene3D(_runtimeService.CaptureScene3D());
@@ -322,7 +322,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         if (down && (e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Meta)) != 0) return;
         bool graphHandled = !(_gameMode && _paused) && ReadGraphKey(e) is { } graphKey && _runtimeService.SetGraphKey(graphKey, down);
-        if (_runtimeService.ControlledName is null) { e.Handled = graphHandled; return; }
+        if (_runtimeService.ControlledName is null && !_runtimeService.HasScene3DMovement) { e.Handled = graphHandled; return; }
         if (e.Key == Key.Space && _runtimeService.CanJump)
         {
             _runtimeService.SetJumpKey(down);

@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 
 namespace ProjectForge.Editor;
@@ -22,7 +23,7 @@ public partial class MainWindow
         var items = ScenePrimitives3D.Read(scene);
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         const string asset = ProjectMeshAssets.Prefix + "Crystal.obj";
-        if (items.Length != 7 || items.Count(p => p.AssetPath == asset && p.AngularVelocity != Vector3.Zero) != 3 ||
+        if (items.Length != 7 || items.Count(p => p.AssetPath == asset && p.AngularVelocity != Vector3.Zero) != 3 || items.Count(p=>p.ControlSpeed==2)!=1 ||
             items.Select(p => p.Id).Intersect(ScenePrimitives3D.Read(other).Select(p => p.Id)).Any() ||
             project.ProjectId == independent.ProjectId || scene.SceneId == other.SceneId ||
             SceneCamera3D.Read(scene) is null || SceneHud.Read(scene).Texts.Length != 2 ||
@@ -56,7 +57,7 @@ public partial class MainWindow
             // The authored 3D and 2D UUID namespaces are intentionally independent.
             var crystal = items.First(p => p.AssetPath == asset);
             var overlay = new ForgeSceneEntity { Id=crystal.Id,Name="2D namespace",Enabled=true };
-            var mixed = scene with { Entities=[overlay] };
+            var mixed = SceneMovementKeys.Write(scene with { Entities=[overlay] },"IJKL");
             StartPreview(directory, mixed.Entities, false, runtimeScene: mixed);
             try
             {
@@ -68,9 +69,13 @@ public partial class MainWindow
                 nativeSupportForExport = native;
                 if (runtime.NativeScene3DCount != (native ? 7 : 0) || runtime.CaptureSnapshot().Count != 1)
                     throw new Exception("Native 3D World or independent 2D UUID scope");
+                // Explicitly advance a native tick so slow CI hosts need not deliver a timer tick before this assertion.
+                if(native){runtime.Update(1.0/60);view.Render(runtime.CaptureSnapshot());}
                 var original = runtime.CaptureScene3D();
                 if (!ReferenceEquals(original,runtime.CaptureScene3D())) throw new Exception("Unchanged pose snapshot was rebuilt");
                 var moved = crystal.Position + new Vector3(.75f,0,0);
+                if (runtime.HasScene3DMovement!=native || native && runtime.MovementKeys!="IJKL")
+                    throw new Exception("3D movement setup and scene-local bindings");
                 if (native && original.Single(p=>p.Id==crystal.Id).Rotation==crystal.Rotation)
                     throw new Exception("F5 author rotation did not advance");
                 if (!native && !original.SequenceEqual(items))
@@ -102,6 +107,26 @@ public partial class MainWindow
                         original.Single(p=>p.Id==crystal.Id).Position!=crystal.Position ||
                         runtime.CaptureSnapshot().Single().Transform.PositionX!=0)
                         throw new Exception("Native 3D pose was not reflected in the software scene or affected 2D");
+                    // Actual F5 keyboard route, remapped physical letters and normalized diagonal.
+                    runtime.SetPreviewFocus(true);
+                    void Key3D(PhysicalKey key,bool down)=>view.RaiseEvent(new KeyEventArgs {PhysicalKey=key,Key=key==PhysicalKey.ArrowRight?Key.Right:Key.None,RoutedEvent=down?KeyDownEvent:KeyUpEvent});
+                    Key3D(PhysicalKey.I,true);Key3D(PhysicalKey.L,true);
+                    runtime.Step();
+                    var diagonal=runtime.CaptureScene3D().Single(p=>p.Id==crystal.Id).Position-moved;
+                    if(diagonal.X<=0||diagonal.Z>=0||diagonal.Y!=0||Math.Abs(diagonal.Length()-2f/60)>.0001f)
+                        throw new Exception("3D remapped diagonal movement");
+                    Key3D(PhysicalKey.I,false);Key3D(PhysicalKey.L,false);
+                    runtime.Step();
+                    var stopped=runtime.CaptureScene3D().Single(p=>p.Id==crystal.Id).Position;
+                    Key3D(PhysicalKey.ArrowRight,true);
+                    runtime.Step();
+                    var arrow=runtime.CaptureScene3D().Single(p=>p.Id==crystal.Id).Position;
+                    if(Math.Abs(arrow.X-stopped.X-2f/60)>.0001f||arrow.Z!=stopped.Z)
+                        throw new Exception("3D permanent arrow movement");
+                    runtime.SetPreviewFocus(false);runtime.Step();
+                    if(runtime.CaptureScene3D().Single(p=>p.Id==crystal.Id).Position!=arrow)
+                        throw new Exception("3D focus loss did not clear movement");
+                    runtime.SetPreviewFocus(true);
                     if (!runtime.TrySetScene3DPose(crystal.Id,crystal.Position,crystal.Rotation,crystal.Scale))
                         throw new Exception("Restore runtime 3D pose for screenshot");
                     runtime.SetPaused(false);
@@ -145,6 +170,16 @@ public partial class MainWindow
                 var gameCrystal=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.First(p=>p.AssetPath==asset);
                 if ((gameCrystal.Rotation!=items.First(p=>p.Id==gameCrystal.Id).Rotation)!=nativeSupportForExport)
                     throw new Exception("Standalone authored rotation or static fallback");
+                game.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.D});
+                for(int i=0;i<20;i++)
+                {
+                    await Task.Delay(50);
+                    if(!nativeSupportForExport || game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.First(p=>p.Id==gameCrystal.Id).Position.X>gameCrystal.Position.X)break;
+                }
+                game.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.D});
+                var afterMove=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.First(p=>p.Id==gameCrystal.Id);
+                if (nativeSupportForExport ? afterMove.Position.X<=gameCrystal.Position.X || afterMove.Position.Z!=gameCrystal.Position.Z : afterMove.Position!=gameCrystal.Position)
+                    throw new Exception("Exported game movement or static fallback");
                 CaptureTestWindow(game, "3d-laboratory-game");
             }
             finally { game.Close(); }
@@ -153,6 +188,6 @@ public partial class MainWindow
         if (!sourceScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
             !sourceMesh.SequenceEqual(File.ReadAllBytes(Path.Combine(directory, asset))))
             throw new Exception("3D lab testing changed original project");
-        Console.WriteLine("3D laboratory: independent projects, native poses and fixed-step rotation or static fallback, F5 HUD, exact export and player PASS");
+        Console.WriteLine("3D laboratory: independent projects, native poses and fixed-step rotation and movement or static fallback, F5 HUD, exact export and player PASS");
     }
 }
