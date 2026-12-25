@@ -84,7 +84,8 @@ internal sealed class TileMapEditorWindow : Window
     private readonly Button _undo,_redo;
     private readonly TilePaintSurface _surface;
     private readonly TileSwatch _preview;
-    private readonly Button _clearRegion;
+    private readonly Button _clearRegion,_previousRegion,_nextRegion;
+    private readonly Dictionary<string,TileSourceRect> _lastRegions=new(StringComparer.Ordinal);
     private TileSourceRect? _region;
     private int _x=-Columns/2,_y=-Rows/2;
     private sealed record AssetChoice(string Path) { public override string ToString()=>System.IO.Path.GetFileName(Path); }
@@ -127,11 +128,13 @@ internal sealed class TileMapEditorWindow : Window
             {Width=28,Height=28};
         _clearRegion=Button("TileMapWholeSprite",()=>{_surface.Cancel();_region=null;RefreshBrush();RefreshStatus(null);});
         _clearRegion.Name="TileMapWholeSprite";
+        _previousRegion=Button("TileMapPreviousRegion",()=>StepRegion(-1));_previousRegion.Name="TileMapPreviousRegion";
+        _nextRegion=Button("TileMapNextRegion",()=>StepRegion(1));_nextRegion.Name="TileMapNextRegion";
         _asset.SelectionChanged+=(_,_)=>{_surface.Cancel();_region=null;RefreshBrush();};
         RefreshBrush();
         Add(_preview);Add(_asset);
         Add(new TextBlock{Text=T("TileMapCellSize"),VerticalAlignment=VerticalAlignment.Center});Add(_size);Add(_solid);
-        Add(_mode);
+        Add(_mode);Add(_clearRegion);
         _undo=Button("GraphUndo",()=>{_draft.Undo(false);RefreshStatus(null);});_undo.Name="TileMapUndo";
         _redo=Button("GraphRedo",()=>{_draft.Undo(true);RefreshStatus(null);});_redo.Name="TileMapRedo";
         var nav=new WrapPanel { Orientation=Orientation.Horizontal };
@@ -161,7 +164,7 @@ internal sealed class TileMapEditorWindow : Window
         palette.Click+=async(_,_)=>await OpenPaletteAsync();
         var atlas=new Button{Name="TileMapAtlas",Content=T("TileAtlasTitle"),Margin=new Thickness(3)};
         atlas.Click+=async(_,_)=>await OpenAtlasAsync();
-        layers.Children.Add(palette);layers.Children.Add(atlas);layers.Children.Add(_clearRegion);
+        layers.Children.Add(palette);layers.Children.Add(atlas);layers.Children.Add(_previousRegion);layers.Children.Add(_nextRegion);
         var controls=new StackPanel{Spacing=3,Children={toolbar,nav,layers,filters}};
         var grid=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto")};
         grid.Children.Add(controls);
@@ -205,11 +208,11 @@ internal sealed class TileMapEditorWindow : Window
         _surface.Cancel();
         if(_asset.SelectedItem is not AssetChoice chosen||_cache.Get(chosen.Path) is not {} image)
         {RefreshStatus(T("SpriteUnavailable"));return;}
-        var dialog=new TileAtlasWindow(_directory,chosen.Path,image);
+        var dialog=new TileAtlasWindow(_directory,chosen.Path,image,_region??(_lastRegions.TryGetValue(chosen.Path,out var previous)?previous:null));
         var result=await dialog.ShowDialog<TileAtlasResult?>(this);
         if(result?.Region is {} region)
         {
-            _region=region;RefreshBrush();RefreshStatus(null);return;
+            _region=region;_lastRegions[chosen.Path]=region;RefreshBrush();RefreshStatus(null);return;
         }
         var paths=result?.Files;
         if(paths is not {Length:>0}) return;
@@ -229,7 +232,9 @@ internal sealed class TileMapEditorWindow : Window
         if(tile is null){RefreshStatus(T("TileMapPickEmpty"));return;}
         var match=_asset.Items.OfType<AssetChoice>().FirstOrDefault(c=>c.Path==tile.AssetPath);
         if(match is null){RefreshStatus(T("SpriteUnavailable"));return;}
-        _asset.SelectedItem=match;_solid.IsChecked=tile.Solid;_region=tile.Region;RefreshBrush();
+        _asset.SelectedItem=match;_solid.IsChecked=tile.Solid;_region=tile.Region;
+        if(_region is {} region) _lastRegions[tile.AssetPath]=region;
+        RefreshBrush();
         RefreshStatus(EditorLocalization.Format("TileMapPicked",match.ToString()));
     }
 
@@ -238,7 +243,25 @@ internal sealed class TileMapEditorWindow : Window
     {
         _preview.InvalidateVisual();
         _clearRegion.IsEnabled=_region.HasValue;
+        _previousRegion.IsEnabled=_nextRegion.IsEnabled=TryCurrentAtlas(out _,out _);
         _preview.SetValue(ToolTip.TipProperty,_region is {} r?EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):null);
+    }
+
+    /// <summary>Resolve the current aligned atlas for fast next/previous brush selection.</summary>
+    private bool TryCurrentAtlas(out string path,out PixelSize pixels)
+    {
+        path="";pixels=default;
+        if(_region is not {} region||_asset.SelectedItem is not AssetChoice chosen||
+            _cache.Get(chosen.Path) is not {} image||!region.TryGetGrid(image.PixelSize,out _)) return false;
+        path=chosen.Path;pixels=image.PixelSize;return true;
+    }
+
+    /// <summary>Change only the active brush, without adding a scene history entry.</summary>
+    private void StepRegion(int direction)
+    {
+        if(!TryCurrentAtlas(out var path,out var pixels)||_region is not {} region) return;
+        _surface.Cancel();_region=region.Step(pixels,direction);_lastRegions[path]=_region.Value;
+        RefreshBrush();RefreshStatus(null);
     }
 
     /// <summary>Round-trippable bounded integer world cell size.</summary>
@@ -256,7 +279,7 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Show count and current operation errors; invalidate only the single paint surface.</summary>
     private void RefreshStatus(string? error)
     {
-        _status.Text=error??EditorLocalization.Format("TileMapCount",_draft.Count,SceneTileMap.MaxCells)+" · "+T("TileMapHint")+(_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"");
+        _status.Text=error??EditorLocalization.Format("TileMapCount",_draft.Count,SceneTileMap.MaxCells)+(_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+T("TileMapHint");
         _undo.IsEnabled=_draft.CanUndo;_redo.IsEnabled=_draft.CanRedo;_surface.InvalidateVisual();
     }
 
