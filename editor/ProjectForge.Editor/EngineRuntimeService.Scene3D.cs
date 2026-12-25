@@ -25,6 +25,9 @@ internal sealed partial class EngineRuntimeService
         if (snapshot.Length > ScenePrimitives3D.Limit || snapshot.Any(p => !p.IsValid) ||
             snapshot.Select(p => p.Id).Distinct().Count() != snapshot.Length)
             throw new InvalidDataException("Invalid 3D scene pose collection.");
+        bool needsPhysics=snapshot.Any(p=>p.Enabled && p.Body.HasValue);
+        if(needsPhysics && NativeAbiMinor()<17)
+            throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsUnavailable"));
         // Older engines retain the existing static 3D rendering path and never load 1.16 symbols.
         if (!SupportsNativeScene3D || !snapshot.Any(p => p.Enabled))
         {
@@ -43,6 +46,13 @@ internal sealed partial class EngineRuntimeService
                 FixedDeltaSeconds = 1.0/60, MaxSubsteps = 5, TimeScale = 1
             };
             ThrowIfFailed(ForgeNative.CreateWorld(_engine, ref config, out staged), "Forge_CreateWorld(3D)");
+            if(needsPhysics)
+            {
+                var gravity=new ForgeAbiPhysics3DConfig {StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DConfig>(),Y=-9.81f};
+                var result=ForgeNative.EnablePhysics3D(_engine,staged,ref gravity);
+                if(result==16)throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsUnavailable"));
+                ThrowIfFailed(result,"Forge_EnablePhysics3D");
+            }
             foreach (var item in snapshot.Where(p => p.Enabled))
             {
                 var pose = ForgeAbiTransform3D.From(item);
@@ -53,6 +63,12 @@ internal sealed partial class EngineRuntimeService
                     Marshal.Copy(uuid, 0, pointer, 16);
                     ThrowIfFailed(ForgeNative.CreateEntity3D(_engine, staged, pointer, ref pose, out ulong handle),
                         $"Forge_CreateEntity3D({item.Id})");
+                    if(item.Body is { } body)
+                    {
+                        var desc=ForgeAbiPhysics3DBodyDesc.From(body);
+                        ThrowIfFailed(ForgeNative.AttachPhysicsBody3D(_engine,staged,handle,ref desc),
+                            $"Forge_AttachPhysicsBody3D({item.Id})");
+                    }
                     handles.Add(item.Id, handle);
                 }
                 finally { Marshal.FreeHGlobal(pointer); }
@@ -101,7 +117,7 @@ internal sealed partial class EngineRuntimeService
         if (!_scene3DHandles.TryGetValue(id, out ulong handle)) return false;
         var candidate = _scene3DSnapshot.Single(p => p.Id == id) with
         { Position = position, Rotation = rotation, Scale = scale };
-        if (!candidate.IsValid) return false;
+        if (!candidate.IsValid || candidate.Body.HasValue) return false;
         var pose = ForgeAbiTransform3D.From(candidate);
         ThrowIfFailed(ForgeNative.SetEntityTransform3D(_engine, _world3D, handle, ref pose),
             $"Forge_SetEntityTransform3D({id})");
@@ -146,7 +162,7 @@ internal sealed partial class EngineRuntimeService
         float dt=steps/60f;
         foreach (var item in CaptureScene3D())
         {
-            if (!item.Enabled) continue;
+            if (!item.Enabled || item.Body.HasValue) continue;
             var rotation=item.Rotation;var position=item.Position;
             if (item.AngularVelocity!=Vector3.Zero)
             {
@@ -215,4 +231,40 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi", EntryPoint = "Forge_SetEntityTransform3D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint SetEntityTransform3D(ulong engine,ulong world,ulong entity,ref ForgeAbiTransform3D pose);
+}
+
+/// <summary>ABI 1.17 fixed-layout gravity configuration.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DConfig
+{
+    internal uint StructSize;
+    internal float X,Y,Z;
+}
+
+/// <summary>ABI 1.17 fixed-layout explicitly sized body description.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DBodyDesc
+{
+    internal uint StructSize,Motion,Shape,Reserved;
+    internal float HalfX,HalfY,HalfZ,Radius,VX,VY,VZ,Density,Friction,Restitution,GravityFactor;
+
+    internal static ForgeAbiPhysics3DBodyDesc From(SceneBody3D b) => new()
+    {
+        StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DBodyDesc>(),
+        Motion=b.Motion=="dynamic"?3u:1u,Shape=b.Shape=="sphere"?2u:1u,
+        HalfX=b.HalfExtent.X,HalfY=b.HalfExtent.Y,HalfZ=b.HalfExtent.Z,Radius=b.Radius,
+        VX=b.Velocity.X,VY=b.Velocity.Y,VZ=b.Velocity.Z,Density=b.Density,
+        Friction=b.Friction,Restitution=b.Restitution,GravityFactor=b.GravityFactor
+    };
+}
+
+internal static partial class ForgeNative
+{
+    [LibraryImport("forge_abi",EntryPoint="Forge_EnablePhysics3D")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint EnablePhysics3D(ulong engine,ulong world,ref ForgeAbiPhysics3DConfig config);
+
+    [LibraryImport("forge_abi",EntryPoint="Forge_AttachPhysicsBody3D")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint AttachPhysicsBody3D(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc);
 }
