@@ -230,6 +230,178 @@ public partial class MainWindow
         return entity.Id;
     }
 
+    /// <summary>Real library modal and tools retain a precise atlas cell without modifying source files or other cells.</summary>
+    private async Task VerifyRegionAuthoringAsync(ForgeProjectManifest project, Guid animationId)
+    {
+        const string asset = SpriteRegionTestAsset;
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var path = Path.Combine(directory, asset);
+        byte[] source = File.ReadAllBytes(path);
+        var left = new TileSourceRect(0, 0, 8, 16);
+        var right = new TileSourceRect(8, 0, 8, 16);
+        var baseline = _currentScene!;
+        var oldStep = _gridStep;
+        var oldCollider = StampColliderInput.IsChecked;
+        _gridStep = 64;
+        Point At(double x, double y) => ScreenCenter(new ForgeTransform2D(x, y, 0, 1, 1));
+        ForgeSceneEntity[] Added() => _currentScene!.Entities.Skip(baseline.Entities.Length).ToArray();
+        void UndoToBaseline()
+        {
+            CancelSpritePlacement();
+            for (int i = 0; i < 16 && !ReferenceEquals(_currentScene, baseline); i++) MoveHistory(false);
+            if (!ReferenceEquals(_currentScene, baseline)) throw new Exception("Atlas tools could not undo to baseline");
+        }
+
+        RefreshSpriteAssets(asset);
+        if (!SelectLibraryRegionButton.IsEnabled || ClearLibraryRegionButton.IsEnabled ||
+            PreviousLibraryRegionButton.IsEnabled || NextLibraryRegionButton.IsEnabled)
+            throw new Exception("Initial library region controls");
+        SelectLibraryRegionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(80);
+        var dialog = OwnedWindows.OfType<TileAtlasWindow>().Single();
+        try
+        {
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "TileAtlasRows").Text = "1";
+            await Task.Delay(60);
+            var view = dialog.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "TileAtlasPreview");
+            double side = Math.Min(view.Bounds.Width, view.Bounds.Height);
+            var pos = view.TranslatePoint(new Point((view.Bounds.Width - side) / 2 + side * .75,
+                view.Bounds.Height / 2), dialog) ?? throw new Exception("Library atlas preview geometry");
+            var pointer = new Pointer(54, PointerType.Mouse, true);
+            view.RaiseEvent(new PointerPressedEventArgs(view, pointer, dialog, pos, 1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
+            dialog.GetVisualDescendants().OfType<Button>().Single(c => c.Name == "TileAtlasSelectRegion")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(80);
+        }
+        finally { if (dialog.IsVisible) dialog.Close(null); }
+        if (_assetRegion != right || SpriteAssetPreview.Source is not CroppedBitmap ||
+            !ClearLibraryRegionButton.IsEnabled || !NextLibraryRegionButton.IsEnabled ||
+            !ReferenceEquals(baseline, _currentScene)) throw new Exception("Library modal crop selection");
+        CaptureTestWindow(this, "sprite-library-atlas-region");
+        // Search and explicit refresh retain a valid selected region, but another asset must not inherit it.
+        SpriteAssetSearch.Text = "sprite-region-only";
+        await Task.Delay(50);
+        if (_assetRegion != right) throw new Exception("Library filter lost valid crop");
+        OnRefreshSpriteAssetsClick(this, new RoutedEventArgs());
+        if (_assetRegion != right) throw new Exception("Library refresh lost valid crop");
+        SpriteAssetSearch.Text = "";
+        await Task.Delay(50);
+
+        // A free placement (and repeat) uses the region in both ghost and committed object.
+        var p = At(704, 640);
+        var q = At(768, 640);
+        OnPlaceSpriteClick(this, new RoutedEventArgs());
+        UpdatePlacementGhost(p, false);
+        if (_ghostEntity is null || SceneSpriteRegion.Read(_ghostEntity) != right ||
+            _ghost?.Child is not Image { Source: CroppedBitmap })
+            throw new Exception("Regional placement ghost");
+        if (!TryPlaceSprite(p, false, true) || _placementRegion != right ||
+            !TryPlaceSprite(q, false) || Added().Length != 2 || Added().Any(e => SceneSpriteRegion.Read(e) != right))
+            throw new Exception("Regional placement and repeat");
+        UndoToBaseline();
+
+        // A stamp and freehand brush share geometry but distinguish two cells of the same original atlas.
+        StampColliderInput.IsChecked = true;
+        OnStampSpriteClick(this, new RoutedEventArgs());
+        TryPlaceSprite(p, true);
+        TryPlaceSprite(q, true);
+        var stamped = Added();
+        if (stamped.Length != 2 || stamped.Any(e => SceneSpriteRegion.Read(e) != right ||
+            SceneBox2D.Read(e) is not { Width: 64, Height: 128 } ||
+            ForgeSceneTransform2D.Read(e).ScaleX != .5))
+            throw new Exception("Regional stamp geometry or collider");
+        PreviousLibraryRegionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_assetRegion != left) throw new Exception("Previous atlas cell");
+        OnPaintSpriteClick(this, new RoutedEventArgs());
+        if (!BeginBrushStroke(p)) throw new Exception("Regional brush start");
+        await FinishBrushStrokeAsync(q);
+        var painted = Added().Skip(2).ToArray();
+        if (painted.Length != 2 || painted.Any(e => SceneSpriteRegion.Read(e) != left) ||
+            _placementRegion != left || _assetRegion != left)
+            throw new Exception("Regional brush confused two source cells or lost repeat");
+        var paintedScene = _currentScene!;
+        if (!BeginBrushStroke(p)) throw new Exception("Regional repeat start");
+        await FinishBrushStrokeAsync(q);
+        if (!ReferenceEquals(paintedScene, _currentScene)) throw new Exception("Exact regional duplicates changed scene");
+        NextLibraryRegionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_assetRegion != right || _placementRegion != right || !_brushMode ||
+            !ReferenceEquals(paintedScene, _currentScene))
+            throw new Exception("Atlas next did not switch active brush independently");
+        NextLibraryRegionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_assetRegion != left || _placementRegion != left) throw new Exception("Atlas brush did not wrap");
+        ClearLibraryRegionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_assetRegion.HasValue || _placementAsset is not null || SpriteAssetPreview.Source is CroppedBitmap)
+            throw new Exception("Whole asset brush reset");
+        StampColliderInput.IsChecked = true;
+        OnPaintSpriteClick(this, new RoutedEventArgs());
+        if (!BeginBrushStroke(p)) throw new Exception("Whole-image brush start");
+        await FinishBrushStrokeAsync(p);
+        var whole = Added()[^1];
+        if (Added().Length != 5 || SceneSpriteRegion.Read(whole).HasValue)
+            throw new Exception("Whole atlas confused with regional grid sprites");
+        var all = _currentScene!;
+        var geometry = GridSpriteGeometry.Fit(8, 16, _gridStep);
+        var cells = new[] { (11, 10), (12, 10) };
+        if (!GridErasePolicy.Select(all, asset, _gridStep, geometry, cells, new HashSet<Guid>(), left)
+            .SetEquals(painted.Select(e => e.Id)))
+            throw new Exception("Region-specific erase policy");
+        // Actual eraser protects a fixed object and leaves other regions/whole atlas at the same origin.
+        SetLibraryRegion(left);
+        _fixedObjects.Add(painted[1].Id);
+        try
+        {
+            OnEraseSpriteClick(this, new RoutedEventArgs());
+            if (!BeginBrushStroke(p)) throw new Exception("Regional eraser start");
+            await FinishBrushStrokeAsync(q);
+            if (Added().Length != 4 || Added().Any(e => e.Id == painted[0].Id) ||
+                !Added().Any(e => e.Id == painted[1].Id) ||
+                !stamped.All(e => Added().Any(a => a.Id == e.Id)) || !Added().Any(e => e.Id == whole.Id) ||
+                !_eraseMode || _placementRegion != left)
+                throw new Exception("Regional eraser touched a different source or protected object");
+            var erased = _currentScene!;
+            MoveHistory(false);
+            if (!ReferenceEquals(all, _currentScene)) throw new Exception("Regional erase undo");
+            MoveHistory(true);
+            if (!ReferenceEquals(erased, _currentScene)) throw new Exception("Regional erase redo");
+        }
+        finally { _fixedObjects.Remove(painted[1].Id); }
+        UndoToBaseline();
+
+        // Eyedropper samples the initial animation frame region instead of the whole underlying atlas.
+        var animation = baseline.Entities.Single(e => e.Id == animationId);
+        OnPickSpriteClick(this, new RoutedEventArgs());
+        PickSceneSprite(ScreenCenter(ForgeSceneTransform2D.Read(animation)));
+        if (_assetRegion != SceneSpriteRegion.Displayed(animation) || _placementRegion != _assetRegion ||
+            _placementAsset != AnimationAtlasTestAsset || !_brushMode || !ReferenceEquals(baseline, _currentScene))
+            throw new Exception("Regional eyedropper from animation");
+        CancelSpritePlacement();
+        RefreshSpriteAssets(asset);
+        if (_assetRegion.HasValue || SpriteAssetPreview.Source is CroppedBitmap)
+            throw new Exception("Different library asset inherited a region");
+        // Group assignment records the exact region on every selected entity and preserves animation data.
+        var selected = baseline.Entities.Where(e => e.Id == animationId || ForgeSceneSprite2D.ReadAssetPath(e) == asset)
+            .Select(e => e.Id).ToArray();
+        if (selected.Length != 2) throw new Exception("Regional group fixture");
+        RefreshHierarchy(selectionIds: selected);
+        SetLibraryRegion(right);
+        OnAssignSpriteClick(this, new RoutedEventArgs());
+        if (_currentScene!.Entities.Where(e => selected.Contains(e.Id)).Any(e =>
+            SceneSpriteRegion.Read(e) != right || ForgeSceneSprite2D.ReadAssetPath(e) != asset) ||
+            !SceneAnimationLibrary.AllVisualFrames(_currentScene.Entities.Single(e => e.Id == animationId))
+                .SequenceEqual(SceneAnimationLibrary.AllVisualFrames(animation)))
+            throw new Exception("Regional group assignment or animation preservation");
+        UndoToBaseline();
+        if (!source.SequenceEqual(File.ReadAllBytes(path)) ||
+            Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "sprite-region-only-*.png").Any())
+            throw new Exception("Atlas authoring created or modified asset files");
+        _gridStep = oldStep;
+        StampColliderInput.IsChecked = oldCollider;
+        RefreshSpriteAssets();
+        RefreshHierarchy(animationId);
+        Console.WriteLine("Atlas region authoring: real library modal, search/refresh, placement/repeat, stamped and brushed geometry, row-major switching, exact whole/region eraser and protection, undo/redo, animated eyedropper and group apply PASS");
+    }
+
     /// <summary>Actual managed/native entity-only cropped batch; both sprites share one uploaded atlas.</summary>
     private async Task VerifyGpuStaticRegionsAsync(string directory)
     {

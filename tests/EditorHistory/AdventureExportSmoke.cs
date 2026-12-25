@@ -93,6 +93,7 @@ public partial class MainWindow
         await VerifyTileMapAuthoringAsync(project);
         var regionEntity=await VerifyStaticSpriteRegionAsync(project);
         var animationAtlasEntity=await VerifyAnimationAtlasAsync(project);
+        await VerifyRegionAuthoringAsync(project, animationAtlasEntity);
         if(!await SaveCurrentAsync()) throw new Exception("Save edited HUD");
         if(!await SwitchSceneAsync(()=>_projectService.LoadMainSceneAsync(project))) throw new Exception("Return to first scene");
 

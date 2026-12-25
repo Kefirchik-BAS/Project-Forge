@@ -166,9 +166,16 @@
             </Border>
             <TextBlock Grid.Column="1" x:Name="SpriteAssetDetails" FontSize="11" Foreground="#B3BAC9" TextWrapping="Wrap" VerticalAlignment="Center"/>
           </Grid>
+          <Button x:Name="SelectLibraryRegionButton" Content="{DynamicResource SpriteRegionSelect}" IsEnabled="False" Click="OnLibraryRegionClick" HorizontalAlignment="Stretch"/>
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="4">
+            <Button x:Name="PreviousLibraryRegionButton" Content="◀" ToolTip.Tip="{DynamicResource SpriteRegionPrevious}" AutomationProperties.Name="{DynamicResource SpriteRegionPrevious}" IsEnabled="False" Click="OnLibraryRegionClick"/>
+            <Button Grid.Column="1" x:Name="ClearLibraryRegionButton" Content="{DynamicResource SpriteRegionClear}" IsEnabled="False" Click="OnLibraryRegionClick" HorizontalAlignment="Stretch"/>
+            <Button Grid.Column="2" x:Name="NextLibraryRegionButton" Content="▶" ToolTip.Tip="{DynamicResource SpriteRegionNext}" AutomationProperties.Name="{DynamicResource SpriteRegionNext}" IsEnabled="False" Click="OnLibraryRegionClick"/>
+          </Grid>
           <Button x:Name="ImportLibraryButton" Content="{DynamicResource ImportLibrary}" Click="OnImportLibraryClick" IsEnabled="False" HorizontalAlignment="Stretch"/>
           <Button x:Name="PlaceSpriteButton" Content="{DynamicResource PlaceSprite}" IsEnabled="False" Click="OnPlaceSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="StampSpriteButton" Content="{DynamicResource StampSprite}" IsEnabled="False" Click="OnStampSpriteClick" HorizontalAlignment="Stretch"/>
+
           <Button x:Name="PaintSpriteButton" Content="{DynamicResource PaintSprite}" IsEnabled="False" Click="OnPaintSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="PickSpriteButton" Content="{DynamicResource PickSprite}" IsEnabled="False" Click="OnPickSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="EraseSpriteButton" Content="{DynamicResource EraseSprite}" IsEnabled="False" Click="OnEraseSpriteClick" HorizontalAlignment="Stretch"/>

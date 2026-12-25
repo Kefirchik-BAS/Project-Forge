@@ -22,14 +22,15 @@ public partial class MainWindow
         if (_currentScene is null || _dragEntityId.HasValue || _switching || _confirming || _saving ||
             SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry ||
             _assetPreviewBitmap is null || !IsUsableSpriteAsset(entry.AssetPath)) return;
-        ArmBrush(entry.AssetPath, StampColliderInput.IsChecked == true);
+        ArmBrush(entry.AssetPath, StampColliderInput.IsChecked == true,region: _assetRegion);
         SetStatus(EditorLocalization.Get("BrushHint"));
     }
 
     /// <summary>Restores the selected brush after each successful atomic edit.</summary>
-    private void ArmBrush(string path, bool collider, bool erase = false)
+    private void ArmBrush(string path, bool collider, bool erase = false, TileSourceRect? region = null)
     {
         _placementAsset = path;
+        _placementRegion = region;
         _brushMode = true;
         _eraseMode = erase;
         _stampCollider = collider;
@@ -64,6 +65,7 @@ public partial class MainWindow
         if (_brushStroke is not { } stroke || _placementAsset is not string path) return;
         ExtendBrushStroke(point);
         var collider = _stampCollider;
+        var region = _placementRegion;
         var scene = _currentScene;
         CancelBrushStroke();
         SpritePlacementMessage.Text = EditorLocalization.Get(_eraseMode ? "EraseHint" : "BrushHint");
@@ -77,10 +79,10 @@ public partial class MainWindow
             await EraseGridCellsAsync(path, stroke.Cells);
             return;
         }
-        if (CommitGridCells(path, stroke.Cells, collider) &&
+        if (CommitGridCells(path, stroke.Cells, collider, region) &&
             _currentScene?.SceneId == scene?.SceneId &&
             SpriteAssetsList.SelectedItem is SpriteAssetEntry selected && selected.AssetPath == path)
-            ArmBrush(path, collider);
+            ArmBrush(path, collider, region: region);
     }
 
     /// <summary>Discards a draft before releasing capture; capture-loss callbacks cannot commit it.</summary>
