@@ -82,6 +82,10 @@ public interface IWorldPhysicsBodyWriter
     bool TrySetPhysicsVelocity(EntityId entity, uint generation, float x, float y);
     /// <summary>Attempts to apply a center-of-mass impulse to a validated dynamic body.</summary>
     bool TryApplyPhysicsImpulse(EntityId entity, uint generation, float x, float y);
+    /// <summary>Optional angular command; older host adapters remain source-compatible.</summary>
+    bool TrySetPhysicsAngularVelocity(EntityId entity, uint generation, float value) => false;
+    /// <summary>Optional angular impulse command.</summary>
+    bool TryApplyPhysicsAngularImpulse(EntityId entity, uint generation, float value) => false;
 }
 
 /// <summary>Optional host adapter for the owning solver's bounded solid-contact snapshot.</summary>
@@ -314,6 +318,18 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             ValidPhysicsVector(x,y) && TryGetLiveEntity(entity,out _) &&
             owner._world is IWorldPhysicsBodyWriter writer &&
             writer.TryApplyPhysicsImpulse(entity.Id,entity.Generation,x,y);
+
+        /// <summary>Sets free-body angular speed only on the current simulation thread and world.</summary>
+        public bool TrySetPhysicsAngularVelocity2D(Entity entity, float radiansPerSecond) =>
+            ValidPhysicsVector(radiansPerSecond,0) && TryGetLiveEntity(entity,out _) &&
+            owner._world is IWorldPhysicsBodyWriter writer &&
+            writer.TrySetPhysicsAngularVelocity(entity.Id,entity.Generation,radiansPerSecond);
+
+        /// <summary>Applies angular impulse using validated current identity and SI units.</summary>
+        public bool TryApplyPhysicsAngularImpulse2D(Entity entity, float impulse) =>
+            ValidPhysicsVector(impulse,0) && TryGetLiveEntity(entity,out _) &&
+            owner._world is IWorldPhysicsBodyWriter writer &&
+            writer.TryApplyPhysicsAngularImpulse(entity.Id,entity.Generation,impulse);
 
         /// <summary>Checks identity before destroying; no stale handle can break a replacement.</summary>
         public bool TryDestroyDistanceJoint2D(DistanceJoint2DHandle joint) =>

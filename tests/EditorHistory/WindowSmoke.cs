@@ -2659,6 +2659,7 @@ public partial class MainWindow
         var wall=Body("Стена",600,new SceneBox2D(20,20));
         var sensor=Body("Сенсор",800,new SceneBox2D(20,20,IsTrigger:true));
         var platform=Body("Платформа",1000,new SceneBox2D(20,20,TravelX:100));
+        var locked=Body("Блокировка вращения",1200,new SceneBox2D(20,20,Dynamic:true,Gravity:0,FixedRotation:true));
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1")
         {
@@ -2666,11 +2667,13 @@ public partial class MainWindow
             var unsupported=new NativeBehaviourProbe();
             off.AttachTrustedBehaviour(wall.Id,unsupported);
             if(unsupported.WorldAccess.TrySetPhysicsVelocity2D(unsupported.Entity,1,1) ||
-                unsupported.WorldAccess.TryApplyPhysicsImpulse2D(unsupported.Entity,1,1))
+                unsupported.WorldAccess.TryApplyPhysicsImpulse2D(unsupported.Entity,1,1) ||
+                unsupported.WorldAccess.TrySetPhysicsAngularVelocity2D(unsupported.Entity,1) ||
+                unsupported.WorldAccess.TryApplyPhysicsAngularImpulse2D(unsupported.Entity,1))
                 throw new Exception("Unavailable physics commands");
             return;
         }
-        using var world = new EngineRuntimeService(directory,[..scene.Entities,wall,sensor,platform]);
+        using var world = new EngineRuntimeService(directory,[..scene.Entities,wall,sensor,platform,locked]);
         world.SetPaused(true);
         var probe = new NativeBehaviourProbe();
         world.AttachTrustedBehaviour(free.Id,probe);
@@ -2689,7 +2692,8 @@ public partial class MainWindow
         foreach(var forbidden in new[]{wall,sensor,platform})
         {
             if(!api.TryGetEntity(new(forbidden.Id),out var entity) ||
-                api.TrySetPhysicsVelocity2D(entity,1,1) || api.TryApplyPhysicsImpulse2D(entity,1,1))
+                api.TrySetPhysicsVelocity2D(entity,1,1) || api.TryApplyPhysicsImpulse2D(entity,1,1) ||
+                api.TrySetPhysicsAngularVelocity2D(entity,1) || api.TryApplyPhysicsAngularImpulse2D(entity,1))
                 throw new Exception("Non-dynamic motion accepted");
         }
         if (api.TrySetPhysicsVelocity2D(default,1,1) || api.TryApplyPhysicsImpulse2D(probe.Entity,float.NaN,0) ||
@@ -2702,9 +2706,33 @@ public partial class MainWindow
             !api.TryApplyPhysicsImpulse2D(probe.Entity,velocity.Mass,0) ||
             !probe.Entity.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var kicked) || Math.Abs(kicked.VelocityX-4)>.01)
             throw new Exception("Native SDK velocity or impulse");
+        if (!api.TryGetEntity(new(locked.Id),out var fixedBody) ||
+            api.TrySetPhysicsAngularVelocity2D(fixedBody,1) || api.TryApplyPhysicsAngularImpulse2D(fixedBody,1) ||
+            api.TrySetPhysicsAngularVelocity2D(default,1) || api.TryApplyPhysicsAngularImpulse2D(probe.Entity,float.NaN) ||
+            api.TrySetPhysicsAngularVelocity2D(probe.Entity,10001) ||
+            api.TryApplyPhysicsAngularImpulse2D(probe.Entity,10000) ||
+            System.Threading.Tasks.Task.Run(()=>api.TrySetPhysicsAngularVelocity2D(probe.Entity,1)).GetAwaiter().GetResult())
+            throw new Exception("Invalid angular SDK command accepted");
+        // 0.4 m square: inertia mass * (width² + height²) / 12.
+        var inertia = kicked.Mass * (0.4f*0.4f + 0.4f*0.4f) / 12;
+        if (!api.TrySetPhysicsAngularVelocity2D(probe.Entity,-1) ||
+            !probe.Entity.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var angular) ||
+            Math.Abs(angular.AngularVelocity+1)>.01 ||
+            !api.TryApplyPhysicsAngularImpulse2D(probe.Entity,inertia*2) ||
+            !probe.Entity.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var spun) ||
+            Math.Abs(spun.AngularVelocity-1)>.01 || Math.Abs(spun.VelocityX-kicked.VelocityX)>.01 ||
+            Math.Abs(spun.VelocityY-kicked.VelocityY)>.01)
+            throw new Exception("Native SDK angular commands");
+        world.Step();
+        if (world.CaptureSnapshot().Single(e=>e.Id==free.Id).Transform.RotationDegrees <= a.RotationDegrees ||
+            !api.TrySetPhysicsAngularVelocity2D(probe.Entity,0) ||
+            !probe.Entity.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var stopped) ||
+            Math.Abs(stopped.AngularVelocity)>.01)
+            throw new Exception("Angular step or stop");
         var oldEntity=probe.Entity;
         world.Dispose();
-        if(api.TryApplyPhysicsImpulse2D(oldEntity,1,0) || api.TrySetPhysicsVelocity2D(oldEntity,0,0))
+        if(api.TryApplyPhysicsImpulse2D(oldEntity,1,0) || api.TrySetPhysicsVelocity2D(oldEntity,0,0) ||
+            api.TrySetPhysicsAngularVelocity2D(oldEntity,1) || api.TryApplyPhysicsAngularImpulse2D(oldEntity,1))
             throw new Exception("Disposed physics command accepted");
         using var foreign=new EngineRuntimeService(directory,scene.Entities);
         var other=new NativeBehaviourProbe();
@@ -2712,7 +2740,10 @@ public partial class MainWindow
         foreign.AttachTrustedBehaviour(free.Id,other);
         if (other.WorldAccess.TrySetPhysicsVelocity2D(other.Entity,0,0) ||
             other.WorldAccess.TryApplyPhysicsImpulse2D(other.Entity,1,1) ||
-            other.WorldAccess.TrySetPhysicsVelocity2D(oldEntity,0,0))
+            other.WorldAccess.TrySetPhysicsVelocity2D(oldEntity,0,0) ||
+            other.WorldAccess.TrySetPhysicsAngularVelocity2D(other.Entity,1) ||
+            other.WorldAccess.TryApplyPhysicsAngularImpulse2D(other.Entity,1) ||
+            other.WorldAccess.TrySetPhysicsAngularVelocity2D(oldEntity,1))
             throw new Exception("Controlled or foreign body accepted");
     }
 

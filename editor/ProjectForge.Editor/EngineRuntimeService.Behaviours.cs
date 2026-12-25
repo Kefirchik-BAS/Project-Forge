@@ -190,6 +190,31 @@ internal sealed partial class EngineRuntimeService
             return handle != 0 && ForgeNative.ApplyPhysicsImpulse2D(owner._engine,owner._world,handle,x,y) == 0;
         }
 
+        /// <summary>Exclude rotation-locked bodies before reaching the optional ABI.</summary>
+        private ulong FindWritableAngularBody(EntityId id, uint generation)
+        {
+            ulong handle = FindWritableBody(id,generation);
+            return handle != 0 && owner._boxes.TryGetValue(id.Value,out var box) && !box.Shape.FixedRotation ? handle : 0;
+        }
+
+        /// <summary>Set live angular rate, returning false for older native libraries.</summary>
+        public bool TrySetPhysicsAngularVelocity(EntityId entity, uint generation, float value)
+        {
+            ulong handle = FindWritableAngularBody(entity,generation);
+            if (handle == 0) return false;
+            try { return ForgeNative.SetPhysicsAngularVelocity2D(owner._engine,owner._world,handle,value) == 0; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+
+        /// <summary>Apply live angular impulse; native validates inertia and resulting speed.</summary>
+        public bool TryApplyPhysicsAngularImpulse(EntityId entity, uint generation, float value)
+        {
+            ulong handle = FindWritableAngularBody(entity,generation);
+            if (handle == 0) return false;
+            try { return ForgeNative.ApplyPhysicsAngularImpulse2D(owner._engine,owner._world,handle,value) == 0; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+
         /// <summary>Read a typed copy directly from Native Core. Unsupported component types return false.</summary>
         public bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent
         {
