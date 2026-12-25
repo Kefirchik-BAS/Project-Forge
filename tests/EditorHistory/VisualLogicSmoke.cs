@@ -745,6 +745,27 @@ internal static class VisualLogicSmoke
         }
         Reject(() => impulseProgram.Instantiate(maxSteps: 2).Start(), "GRAPH_BUDGET");
 
+        // Set velocity permits a deliberate stop and remains a typed, deferred event command.
+        var stopBody = Node(GraphNodeTypes.SetVelocity2D, ("entity_id", bodyId), ("x_tenths", 0), ("y_tenths", 0));
+        var velocityGraph = impulseGraph with { Nodes = [start, stopBody, end],
+            Connections = [Connect(start,"out",stopBody), Connect(stopBody,"out",end)] };
+        var velocityProgram = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(velocityGraph)),
+            sceneEntities:bodySet,dynamicBodies:bodySet);
+        if (velocityProgram.Instantiate().Start().Commands.Single() is not
+            { Kind: GraphGameCommandKind.SetVelocity2D, Value: 0, SecondaryValue: 0, EntityId: Guid stopped } ||
+            stopped != bodyId) throw new Exception("Typed stop command");
+        Reject(() => velocityProgram.Instantiate(maxSteps:2).Start(),"GRAPH_BUDGET");
+        Reject(() => GraphCompiler.Compile(velocityGraph,dynamicBodies:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        foreach(var (x,y) in new[]{(1001,0),(0,-1001),(int.MinValue,0)})
+        {
+            var invalid=stopBody with { Properties=new() {
+                ["entity_id"]=JsonSerializer.SerializeToElement(bodyId),
+                ["x_tenths"]=JsonSerializer.SerializeToElement(x),
+                ["y_tenths"]=JsonSerializer.SerializeToElement(y) } };
+            Reject(()=>GraphCompiler.Compile(velocityGraph with { Nodes=[start,invalid,end] }),"GRAPH_TYPE");
+        }
+
+
         // A variable can drive alpha after previous nodes in the current transaction; constants are strict.
         var opacity = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("percent", 35));
         var opacityGraph = impulseGraph with { Nodes = [start, opacity, end],

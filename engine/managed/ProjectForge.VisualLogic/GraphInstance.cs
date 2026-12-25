@@ -1,7 +1,7 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
@@ -255,6 +255,7 @@ public sealed class GraphInstance
                     case Op.ChangeHealth: commands.Add(new(GraphGameCommandKind.ChangeHealth, instruction.Value)); break;
                     case Op.PlayerSpeed: commands.Add(new(GraphGameCommandKind.PlayerSpeed, instruction.Value)); break;
                     case Op.SetOpacity: commands.Add(new(GraphGameCommandKind.SetOpacity, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
+                    case Op.SetVelocity2D: commands.Add(new(GraphGameCommandKind.SetVelocity2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
                     case Op.ApplyImpulse2D: commands.Add(new(GraphGameCommandKind.ApplyImpulse2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
                     case Op.Win: commands.Add(new(GraphGameCommandKind.Win)); break;
                     case Op.Lose: commands.Add(new(GraphGameCommandKind.Lose)); break;

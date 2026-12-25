@@ -213,7 +213,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -412,7 +412,7 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.MessageInt)
             return SceneGraphDraft.ReadValue(node, "text") + "[" +
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
-        if (node.NodeTypeId == GraphNodeTypes.ApplyImpulse2D)
+        if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) +
                 $" · ({SceneGraphDraft.ReadValue(node, "x_tenths")}, {SceneGraphDraft.ReadValue(node, "y_tenths")})";
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
@@ -908,21 +908,22 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(number);
             }
         }
-        else if (node.NodeTypeId == GraphNodeTypes.ApplyImpulse2D)
+        else if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
         {
+            bool velocity = node.NodeTypeId == GraphNodeTypes.SetVelocity2D;
             var ids = ProjectService.GraphDynamicBodies(_scene);
             var choices = _scene.Entities.Where(e => ids.Contains(e.Id)).Select(e => new Choice(e.Id, e.Name)).ToArray();
             var active = SceneGraphDraft.ReadId(node, "entity_id");
-            reference = new ComboBox { Name = "ImpulseTargetInput", ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+            reference = new ComboBox { Name = velocity ? "VelocityTargetInput" : "ImpulseTargetInput", ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
             _inspector.Children.Add(Label(T("GraphImpulseTarget")));
             _inspector.Children.Add(reference);
-            _inspector.Children.Add(Label(T("GraphImpulseHelp")));
-            _inspector.Children.Add(Label(T("GraphImpulseX")));
-            number = new TextBox { Name = "ImpulseXInput", Text = SceneGraphDraft.ReadValue(node, "x_tenths") };
+            _inspector.Children.Add(Label(T(velocity ? "GraphVelocityHelp" : "GraphImpulseHelp")));
+            _inspector.Children.Add(Label(T(velocity ? "GraphVelocityX" : "GraphImpulseX")));
+            number = new TextBox { Name = velocity ? "VelocityXInput" : "ImpulseXInput", Text = SceneGraphDraft.ReadValue(node, "x_tenths") };
             _inspector.Children.Add(number);
-            _inspector.Children.Add(Label(T("GraphImpulseY")));
-            secondaryNumber = new TextBox { Name = "ImpulseYInput", Text = SceneGraphDraft.ReadValue(node, "y_tenths") };
+            _inspector.Children.Add(Label(T(velocity ? "GraphVelocityY" : "GraphImpulseY")));
+            secondaryNumber = new TextBox { Name = velocity ? "VelocityYInput" : "ImpulseYInput", Text = SceneGraphDraft.ReadValue(node, "y_tenths") };
             _inspector.Children.Add(secondaryNumber);
         }
         else if (node.NodeTypeId == GraphNodeTypes.PlayerSpeed)

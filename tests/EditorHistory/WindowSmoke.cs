@@ -2945,11 +2945,25 @@ public partial class MainWindow
         Guid second = draft.AddNode(GraphNodeTypes.ApplyImpulse2D, 240, 240);
         draft.SetProperties(second, "", body.Id, 0, secondaryValue: -20);
         draft.Connect(timer, "out", second); draft.Connect(second, "out", end);
+        var velocityTimer=draft.AddNode(GraphNodeTypes.Timer,0,440);
+        draft.SetProperties(velocityTimer,"",null,4,repeat:false);
+        var speed=draft.AddNode(GraphNodeTypes.SetVelocity2D,240,440);
+        draft.SetProperties(speed,"",body.Id,-30,secondaryValue:10);
+        draft.Connect(velocityTimer,"out",speed); draft.Connect(speed,"out",end);
+        var stopTimer=draft.AddNode(GraphNodeTypes.Timer,0,640);
+        draft.SetProperties(stopTimer,"",null,6,repeat:false);
+        var stop=draft.AddNode(GraphNodeTypes.SetVelocity2D,240,640);
+        draft.SetProperties(stop,"",body.Id,0,secondaryValue:0);
+        draft.Connect(stopTimer,"out",stop); draft.Connect(stop,"out",end);
         var prior = draft.Document;
         try { draft.SetProperties(second, "", wall.Id, 1); throw new Exception("Static target accepted"); }
         catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphImpulseTargetInvalid")) { }
         try { draft.SetProperties(second, "", body.Id, 0); throw new Exception("Zero impulse accepted"); }
         catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphImpulseInvalid")) { }
+        try { draft.SetProperties(speed,"",body.Id,1001); throw new Exception("Invalid velocity accepted"); }
+        catch(InvalidOperationException error) when(error.Message==EditorLocalization.Get("GraphVelocityInvalid")) { }
+        try { draft.SetProperties(speed,"",wall.Id,0); throw new Exception("Static velocity target accepted"); }
+        catch(InvalidOperationException error) when(error.Message==EditorLocalization.Get("GraphImpulseTargetInvalid")) { }
         if (!ReferenceEquals(prior, draft.Document)) throw new Exception("Rejected impulse edited graph");
         draft.SetProperties(second, "", body.Id, 5, secondaryValue: -20);
         draft.Undo(false);
@@ -2983,6 +2997,19 @@ public partial class MainWindow
             await Task.Delay(60);
             if (!dialog.GetVisualDescendants().OfType<TextBox>().Any(t => t.Name == "ImpulseYInput" && t.Text == "-20"))
                 throw new Exception("Impulse inspector undo");
+            search.Text=stop.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var vx=dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="VelocityXInput");
+            var vy=dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="VelocityYInput");
+            if(vx.Text!="0" || vy.Text!="0" || dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="VelocityTargetInput").Items.Count!=1)
+                throw new Exception("Velocity inspector zero-stop");
+            vx.Text="-70"; vy.Text="20";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(!dialog.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="VelocityXInput" && t.Text=="-70"))
+                throw new Exception("Velocity inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(!dialog.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="VelocityXInput" && t.Text=="0"))
+                throw new Exception("Velocity inspector undo");
             dialog.Close(false);
             await opened;
         }
@@ -2992,7 +3019,7 @@ public partial class MainWindow
         var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Impulse copy");
         var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
         var copiedBody = copy.Entities.Single(e => e.Name == body.Name);
-        if (copiedBody.Id == body.Id || copied is null || copied.Document.Nodes.Where(n => n.NodeTypeId == GraphNodeTypes.ApplyImpulse2D)
+        if (copiedBody.Id == body.Id || copied is null || copied.Document.Nodes.Where(n => n.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
             .Any(n => SceneGraphDraft.ReadId(n, "entity_id") != copiedBody.Id))
             throw new Exception("Impulse copy target remapping");
         var staticScene = scene with { Entities = [SceneBox2D.Write(body, new SceneBox2D(20, 20)), wall] };
@@ -3026,6 +3053,19 @@ public partial class MainWindow
                 world.CaptureSnapshot().Single(e => e.Id == body.Id).Transform.PositionX <= 0 ||
                 world.LogicStatus?.Contains("GRAPH_PHYSICS") == true)
                 throw new Exception("Impulse repeated or solver position did not change");
+            world.Step();
+            if(Math.Abs(State().VelocityX+3)>.001 || Math.Abs(State().VelocityY-1)>.001)
+                throw new Exception("Graph velocity didn't replace native linear vector");
+            world.Step();
+            if(Math.Abs(State().VelocityX+3)>.001 || Math.Abs(State().VelocityY-1)>.001)
+                throw new Exception("Velocity timer repeated");
+            world.Step();
+            if(Math.Abs(State().VelocityX)>.001 || Math.Abs(State().VelocityY)>.001)
+                throw new Exception("Graph stop didn't zero native velocity");
+            var stopped=world.CaptureSnapshot().Single(e=>e.Id==body.Id).Transform;
+            world.Step();
+            if(world.CaptureSnapshot().Single(e=>e.Id==body.Id).Transform != stopped)
+                throw new Exception("Body continued moving after graph stop");
         }
         if (!original.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))) throw new Exception("Impulse mutated source scene");
     }
