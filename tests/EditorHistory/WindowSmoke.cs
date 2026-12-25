@@ -301,8 +301,19 @@ public partial class MainWindow
         OnColliderClick(ColliderApply, new RoutedEventArgs());
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Invalid restitution accepted");
         BodyBounceInput.Text = "0.75";
+        BodyAngularDampingInput.Text = "101";
         OnColliderClick(ColliderApply, new RoutedEventArgs());
-        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { Dynamic: true, Density: 2.5, Friction: 0.25, Gravity: -1, Bounce: 0.75, FixedRotation: true, Platformer: true, JumpSpeed: 7.5 })
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Invalid damping accepted");
+        BodyAngularDampingInput.Text = "3,5";
+        BodyLinearDampingInput.Text = "2";
+        BodyInitialVelocityXInput.Text = "-125,5";
+        BodyInitialVelocityYInput.Text = "25";
+        BodyInitialAngularVelocityInput.Text = "5";
+        OnColliderClick(ColliderApply, new RoutedEventArgs());
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Locked angular velocity accepted");
+        BodyInitialAngularVelocityInput.Text = "0";
+        OnColliderClick(ColliderApply, new RoutedEventArgs());
+        if (SceneBox2D.Read(_currentScene!.Entities.Single(e => e.Id == robot.Id)) is not { Dynamic: true, Density: 2.5, Friction: 0.25, Gravity: -1, Bounce: 0.75, FixedRotation: true, Platformer: true, JumpSpeed: 7.5, LinearDamping: 2, AngularDamping: 3.5, InitialVelocityX: -125.5, InitialVelocityY: 25 })
             throw new Exception("Dynamic inspector");
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene) || ColliderDynamic.IsChecked == true)
@@ -2504,6 +2515,51 @@ public partial class MainWindow
     }
 
     /// <summary>Checks joint authoring, inspector, copy and native deferred graph break.</summary>
+    /// <summary>Checks authored motion persistence and actual Box2D velocity/damping.</summary>
+    private async Task VerifyBodyMotionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Проверка движения тел");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var motion = new SceneBox2D(20, 20, Dynamic: true, Gravity: 0,
+            InitialVelocityX: 100, InitialVelocityY: -25, InitialAngularVelocity: 90);
+        ForgeSceneEntity Body(string name, double y, SceneBox2D box) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name=name, Enabled=true },
+                new ForgeTransform2D(0,y,0,1,1)), box);
+        var free = Body("Свободное", 0, motion);
+        var damped = Body("Демпфирование", 200, motion with { LinearDamping=4, AngularDamping=4 });
+        var legacy = Body("Без скорости",400,new SceneBox2D(20,20,Dynamic:true,Gravity:0));
+        scene = scene with { Entities = [free,damped,legacy] };
+        await _projectService.SaveSceneAsync(project,scene);
+        scene = await _projectService.LoadMainSceneAsync(project);
+        if (SceneBox2D.Read(scene.Entities.Single(e=>e.Id==free.Id)) != motion ||
+            SceneBox2D.Read(scene.Entities.Single(e=>e.Id==damped.Id)) != (motion with { LinearDamping=4, AngularDamping=4 }) ||
+            scene.Entities.Single(e=>e.Id==free.Id).Components.Single(c=>c.TypeId==SceneBox2D.TypeId).SchemaVersion != 15 ||
+            scene.Entities.Single(e=>e.Id==legacy.Id).Components.Single(c=>c.TypeId==SceneBox2D.TypeId).SchemaVersion != 8)
+            throw new Exception("Motion schema roundtrip");
+        foreach (var invalid in new[] { motion with { LinearDamping=101 }, motion with { InitialVelocityX=double.NaN },
+            motion with { FixedRotation=true }, motion with { Dynamic=false } })
+        {
+            try { _ = SceneBox2D.Write(free,invalid); throw new Exception("Invalid body motion accepted"); }
+            catch (InvalidDataException) { }
+        }
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        using var world = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities);
+        world.SetPaused(true);
+        var probe = new NativeBehaviourProbe();
+        world.AttachTrustedBehaviour(free.Id,probe);
+        if (!probe.Entity.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var initial) ||
+            Math.Abs(initial.VelocityX-2)>0.01 || Math.Abs(initial.VelocityY+0.5)>0.01 || Math.Abs(initial.AngularVelocity-Math.PI/2)>0.01)
+            throw new Exception($"Initial native velocity {initial}");
+        for (int tick=0;tick<60;tick++) world.Step();
+        var snapshot = world.CaptureSnapshot();
+        var a=snapshot.Single(e=>e.Id==free.Id).Transform;
+        var b=snapshot.Single(e=>e.Id==damped.Id).Transform;
+        if (Math.Abs(a.PositionX-100)>2 || Math.Abs(a.PositionY+25)>2 ||
+            Math.Abs(a.RotationDegrees-90)>2 || b.PositionX is < 10 or > 40 ||
+            b.RotationDegrees is < 5 or > 40 || b.PositionY is < 185 or > 200)
+            throw new Exception($"Motion integration free={a}, damped={b}");
+    }
+
     private async Task VerifyJointGraphAsync(DirectoryInfo root)
     {
         var project = await _projectService.CreateAsync(root.FullName, "Граф соединений");
@@ -3910,6 +3966,7 @@ public partial class MainWindow
         await VerifyRayGraphAsync(root);
         await VerifyAreaGraphAsync(root);
         await VerifyJointGraphAsync(root);
+        await VerifyBodyMotionAsync(root);
         await VerifyDistanceJointSceneAsync(root);
         await VerifyContactExampleAsync(root);
         await VerifyRayExampleAsync(root);

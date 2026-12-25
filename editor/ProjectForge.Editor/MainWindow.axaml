@@ -502,6 +502,26 @@
                   <TextBlock Text="{DynamicResource BodyGravity}" FontSize="11" VerticalAlignment="Center"/>
                   <TextBox Grid.Column="1" x:Name="BodyGravityInput" Text="1" ToolTip.Tip="-100 … 100"/>
                 </Grid>
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource BodyLinearDamping}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyLinearDampingInput" Text="0" ToolTip.Tip="0 … 100"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource BodyAngularDamping}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyAngularDampingInput" Text="0" ToolTip.Tip="0 … 100"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource BodyInitialVelocityX}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyInitialVelocityXInput" Text="0" ToolTip.Tip="-10000 … 10000"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource BodyInitialVelocityY}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyInitialVelocityYInput" Text="0" ToolTip.Tip="-10000 … 10000"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,85">
+                  <TextBlock Text="{DynamicResource BodyInitialAngularVelocity}" FontSize="11" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" x:Name="BodyInitialAngularVelocityInput" Text="0" ToolTip.Tip="-10000 … 10000"/>
+                </Grid>
               </StackPanel>
               <CheckBox x:Name="ColliderTrigger" Click="OnTriggerModeChanged" Content="{DynamicResource TriggerMode}" IsChecked="False"/>
               <TextBlock Text="{DynamicResource ColliderLayer}" FontSize="11"/>

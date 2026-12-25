@@ -274,7 +274,11 @@ internal sealed partial class EngineRuntimeService
                 Density = (float)shape.Density, Friction = (float)shape.Friction, Restitution = (float)shape.Bounce, Layer = (uint)(shape.Layer - 1), Mask = (uint)shape.CollidesWith
             };
         }
-        var body = new PhysicsBody { Size = (uint)sizeof(PhysicsBody), Motion = shape.Moving ? 2u : shape.Dynamic ? 3u : 1u, Flags = shape.FixedRotation ? 1u : 0u, GravityScale = (float)shape.Gravity };
+        var body = new PhysicsBody { Size = (uint)sizeof(PhysicsBody), Motion = shape.Moving ? 2u : shape.Dynamic ? 3u : 1u, Flags = shape.FixedRotation ? 1u : 0u, GravityScale = (float)shape.Gravity,
+            VelocityX = (float)shape.InitialVelocityX / UnitsPerMetre,
+            VelocityY = (float)shape.InitialVelocityY / UnitsPerMetre,
+            AngularVelocity = (float)(shape.InitialAngularVelocity * Math.PI / 180),
+            LinearDamping = (float)shape.LinearDamping, AngularDamping = (float)shape.AngularDamping };
         fixed (PhysicsBox* data = boxes)
         {
             uint result = ForgeNative.AttachPhysicsBody2D(_engine, _world, handle, ref body, (IntPtr)data, (uint)boxes.Length);
