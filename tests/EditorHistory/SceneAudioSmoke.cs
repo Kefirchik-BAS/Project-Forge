@@ -1,0 +1,112 @@
+using System.Buffers.Binary;
+using System.Text.Json;
+using ProjectForge.Editor;
+using ProjectForge.VisualLogic;
+
+/// <summary>Graph command routing, bounds, and actual optional native silent scene playback.</summary>
+internal static class SceneAudioSmoke
+{
+    internal static void Run()
+    {
+        const string asset = "Assets/Audio/clip-Тест.wav";
+        GraphNode Node(string type, params (string Key, object Value)[] props) => new()
+        {
+            Id = Guid.NewGuid(), NodeTypeId = type, NodeVersion = 1,
+            Position = new() { X = 0, Y = 0 }, Ports = GraphNodeTypes.Ports(type),
+            Properties = props.ToDictionary(p => p.Key, p => JsonSerializer.SerializeToElement(p.Value))
+        };
+        GraphEvent Entry(GraphNode node) => new()
+        {
+            Id = Guid.NewGuid(), Name = node.NodeTypeId, EntryNodeId = node.Id, EventTypeId = node.NodeTypeId, PayloadParameters = []
+        };
+        GraphConnection Wire(GraphNode from, GraphNode to) => new()
+        { Id = Guid.NewGuid(), FromNodeId = from.Id, FromPortId = "out", ToNodeId = to.Id, ToPortId = "in" };
+        var start = Node(GraphNodeTypes.Start);
+        var play = Node(GraphNodeTypes.PlayAudio, ("asset_path", asset), ("volume", 65));
+        var key = Node(GraphNodeTypes.KeyDown, ("key", "Space"));
+        var stop = Node(GraphNodeTypes.StopAudio, ("asset_path", asset));
+        var end = Node(GraphNodeTypes.End);
+        var graph = new GraphDocument
+        {
+            Format = "forge-graph", SchemaVersion = 1, GraphId = Guid.NewGuid(), Name = "Audio",
+            Variables = [], Functions = [], ExposedParameters = [], Events = [Entry(start), Entry(key)],
+            Nodes = [start, play, key, stop, end],
+            Connections = [Wire(start, play), Wire(play, end), Wire(key, stop), Wire(stop, end)]
+        };
+        var compiled = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(graph)));
+        var instance = compiled.Instantiate();
+        var command = instance.Start().Commands.Single();
+        if (command.Kind != GraphGameCommandKind.PlayAudio || command.AudioAsset != asset ||
+            command.Value != 65 || !compiled.AudioAssets.SequenceEqual(new[] { asset }))
+            throw new Exception("Graph audio play command");
+        var stopCommand = instance.KeyChanged("Space", true, GraphCompiler.MaxNodes).Commands.Single();
+        if (stopCommand.Kind != GraphGameCommandKind.StopAudio || stopCommand.AudioAsset != asset)
+            throw new Exception("Graph audio stop command");
+        foreach (var bad in new[] { "../clip.wav", "Assets/Audio/../clip.wav", "Assets/Audio/a:b.wav",
+            "Assets/Audio/CON.wav", "Assets/Audio/COM1.wav", "Assets/Audio/a\\b.wav", "Assets/Audio/ x.wav", "Assets/Audio/a.mp3" })
+        {
+            var broken = play with { Properties = new(play.Properties) { ["asset_path"] = JsonSerializer.SerializeToElement(bad) } };
+            try
+            {
+                _ = GraphCompiler.Compile(graph with { Nodes = [start, broken, key, stop, end] });
+                throw new Exception("Unsafe audio path accepted: " + bad);
+            }
+            catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
+        }
+        var loud = play with { Properties = new(play.Properties) { ["volume"] = JsonSerializer.SerializeToElement(101) } };
+        try
+        {
+            _ = GraphCompiler.Compile(graph with { Nodes = [start, loud, key, stop, end] });
+            throw new Exception("Unsafe audio volume accepted");
+        }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_TYPE") { }
+
+        string directory = Path.Combine(Path.GetTempPath(), "forge-scene-audio-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            try { ProjectAudioAssets.ValidateGraphClips(directory, compiled); throw new Exception("Missing graph clip accepted"); }
+            catch (InvalidDataException) { }
+            var parent = ProjectAudioAssets.AudioDirectory(directory, true)!;
+            // Silence-only RIFF fixture, 4,800 mono frames; no audible output.
+            byte[] data = new byte[44 + 9600];
+            "RIFF"u8.CopyTo(data);
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), (uint)data.Length - 8);
+            "WAVEfmt "u8.CopyTo(data.AsSpan(8));
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(16), 16);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(20), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(22), 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(24), 48000);
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(28), 96000);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(32), 2);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(34), 16);
+            "data"u8.CopyTo(data.AsSpan(36));
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(40), 9600);
+            File.WriteAllBytes(Path.Combine(parent, Path.GetFileName(asset)), data);
+            ProjectAudioAssets.ValidateGraphClips(directory, compiled);
+
+            if (Environment.GetEnvironmentVariable("FORGE_TEST_AUDIO") != "1") return;
+            using var audio = SceneAudioPlayback.Open(directory, compiled, silent: true)
+                ?? throw new Exception("Scene silent backend unavailable");
+            audio.Apply(command);
+            audio.AdvanceSilent(1024);
+            var active = audio.Inspect(asset) ?? throw new Exception("Scene voice missing");
+            if (!active.Playing || active.Frame == 0) throw new Exception("Scene voice did not advance");
+            audio.SetPaused(true);
+            audio.AdvanceSilent(1024);
+            if (audio.Inspect(asset) is not { Playing: false } paused || paused.Frame != active.Frame)
+                throw new Exception("Paused scene audio advanced");
+            audio.SetPaused(false);
+            if (audio.Inspect(asset) is not { Playing: true }) throw new Exception("Scene audio did not resume");
+            audio.SetPaused(true);
+            audio.Apply(stopCommand);
+            audio.SetPaused(false);
+            if (audio.Inspect(asset) is not { Playing: false, Frame: 0 }) throw new Exception("Stopped audio resumed");
+            audio.Apply(command);
+            audio.AdvanceSilent(1024);
+            audio.Apply(command);
+            if (audio.Inspect(asset) is not { Playing: true, Frame: 0 }) throw new Exception("Repeated play did not rewind");
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+}

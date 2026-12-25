@@ -9,6 +9,7 @@ internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, Grap
 internal sealed partial class EngineRuntimeService
 {
     private GraphInstance? _logic;
+    private SceneAudioPlayback? _sceneAudio;
     private readonly HashSet<Guid> _hiddenVisuals = new();
     private int _logicBudget = GraphCompiler.MaxNodes;
     private string? _logicMessage, _logicFault;
@@ -93,6 +94,10 @@ internal sealed partial class EngineRuntimeService
             if (GameEnded || PendingScene is not null) break;
             switch (command.Kind)
             {
+                case GraphGameCommandKind.PlayAudio:
+                case GraphGameCommandKind.StopAudio:
+                    _sceneAudio?.Apply(command);
+                    break;
                 case GraphGameCommandKind.ChangeHealth:
                     PlayerHealth = Math.Clamp(PlayerHealth + command.Value, 0, 100);
                     GameLost = PlayerHealth == 0;

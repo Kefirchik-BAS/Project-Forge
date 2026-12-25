@@ -86,6 +86,33 @@ public sealed partial class ProjectService
                 if (!ForgeSceneSprite2D.IsValidAssetPath(asset)) throw new InvalidDataException(asset);
                 CopyGameFile(projectFolder, asset, Path.Combine(data, asset));
             }
+            // Export exactly the graph-referenced local audio, not the entire authoring library.
+            var audioPaths = graphs.Values.SelectMany(g => g.Compiled.AudioAssets).Distinct(StringComparer.Ordinal).ToArray();
+            if (audioPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != audioPaths.Length ||
+                audioPaths.Length > ProjectAudioAssets.MaxFiles)
+                throw new InvalidDataException("Ambiguous or oversized exported audio catalog.");
+            long audioBytes = 0;
+            foreach (var asset in audioPaths)
+            {
+                using var input = ProjectAudioAssets.OpenGraphClip(projectFolder, asset);
+                long expected = input.Length;
+                if (expected is <= 0 or > ProjectForge.Audio.WaveClip.MaxFileBytes ||
+                    (audioBytes += expected) > ProjectAudioAssets.MaxLibraryBytes)
+                    throw new InvalidDataException("Export audio size limit exceeded.");
+                string destination = Path.Combine(data, asset);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                var buffer = new byte[65536];
+                for (long remaining = expected; remaining > 0;)
+                {
+                    int count = (int)Math.Min(remaining, buffer.Length);
+                    input.ReadExactly(buffer.AsSpan(0, count));
+                    file.Write(buffer, 0, count);
+                    remaining -= count;
+                }
+                if (input.ReadByte() != -1) throw new InvalidDataException("Audio changed during export.");
+                _ = ProjectForge.Audio.WaveClip.Read(file);
+            }
             File.WriteAllText(Path.Combine(data, "Project.forgeproj"),
                 JsonSerializer.Serialize(project with { DefaultScene = scene.SceneId, AssetRoots = ["Assets"] }, JsonOptions));
             // UUID filenames avoid collisions when the active scene becomes Main in the exported project.

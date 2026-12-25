@@ -23,3 +23,4 @@ HudLayoutSmoke.Run();
 
 await AudioAssetSmoke.RunAsync();
 AudioPlaybackSmoke.Run();
+SceneAudioSmoke.Run();
