@@ -264,7 +264,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Group stable type namespaces without altering the supported node catalog or serialization.</summary>
     internal static int PaletteCategory(string type) => type.Split('.')[1] switch
     {
-        "event"=>1, "flow" or "variable" or "session"=>2, "physics2d"=>3,
+        "event"=>1, "flow" or "variable" or "session"=>2, "physics2d" or "physics3d"=>3,
         "sprite" or "animation" or "transform2d" or "light2d" or "particle2d"=>4, "game" or "player"=>5,
         "camera"=>6, "ui"=>7, "audio"=>8, _=>0
     };
