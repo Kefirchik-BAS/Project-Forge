@@ -499,6 +499,34 @@ bool World::velocity(BodyId id, Vec2 value) {
     return true;
 }
 
+// Angular commands require an unlocked, inertial dynamic body.
+bool World::angular_velocity(BodyId id, float value) {
+    std::lock_guard lock(backend_mutex);
+    const auto it = impl_->bodies.find(id);
+    if (it == impl_->bodies.end() || !bounded(value, max_rate)) return false;
+    const auto body = it->second;
+    if (b2Body_GetType(body) != b2_dynamicBody || b2Body_GetMotionLocks(body).angularZ
+        || b2Body_GetRotationalInertia(body) <= 0.0f) return false;
+    b2Body_SetAngularVelocity(body, value);
+    return true;
+}
+
+bool World::angular_impulse(BodyId id, float value) {
+    std::lock_guard lock(backend_mutex);
+    const auto it = impl_->bodies.find(id);
+    if (it == impl_->bodies.end() || !bounded(value, max_rate)) return false;
+    const auto body = it->second;
+    if (b2Body_GetType(body) != b2_dynamicBody || b2Body_GetMotionLocks(body).angularZ) return false;
+    const auto inertia = b2Body_GetRotationalInertia(body);
+    if (inertia <= 0.0f) return false;
+    // Reject excessive resulting speed before changing the solver (including tiny bodies).
+    const auto result = static_cast<double>(b2Body_GetAngularVelocity(body))
+        + static_cast<double>(value) / inertia;
+    if (!std::isfinite(result) || std::abs(result) > max_rate) return false;
+    b2Body_ApplyAngularImpulse(body, value, true);
+    return true;
+}
+
 // Wake only this rider and move it clear of the surface.
 bool World::drop_through(BodyId id) {
     std::lock_guard lock(backend_mutex);
