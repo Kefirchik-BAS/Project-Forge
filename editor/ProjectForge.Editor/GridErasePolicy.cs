@@ -46,7 +46,7 @@ internal static class GridErasePolicy
 
         var remaining = cells.Select(cell => ((double)cell.X * step, (double)cell.Y * step)).ToHashSet();
         var result = new HashSet<Guid>();
-        foreach (var entity in scene.Entities.Reverse())
+        foreach (var entity in SceneSpritePresentation.DrawOrder(scene.Entities, SceneDepthSort.Read(scene)).Reverse())
         {
             if (ForgeSceneSprite2D.ReadAssetPath(entity) != path || SceneSpriteRegion.Read(entity) != region) continue;
             var t = ForgeSceneTransform2D.Read(entity);

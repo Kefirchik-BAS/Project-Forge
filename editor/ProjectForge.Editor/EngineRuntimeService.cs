@@ -30,6 +30,12 @@ internal sealed partial class EngineRuntimeService : IDisposable
     private readonly List<(Guid Key, ulong Value, string Name)> _entityHandles = new();
     public int ActiveObjectCount => _entityHandles.Count;
     internal SceneTileMap TileMap { get; private set; } = SceneTileMap.Empty;
+    internal bool DepthSortEnabled { get; private set; }
+
+    /// <summary>Shared stable back-to-front order uses current ECS positions in both preview backends.</summary>
+    internal IEnumerable<RuntimeEntitySnapshot> DrawOrder(IEnumerable<RuntimeEntitySnapshot> snapshots) =>
+        snapshots.OrderBy(item => item.Presentation?.RenderLayer ?? 0)
+            .ThenBy(item => DepthSortEnabled ? (item.Presentation ?? SceneSpritePresentation.Default).Depth(item.Transform) : 0);
 
     // Scene presentation state, initialized from the authored settings; graph changes are session-local.
     private readonly Dictionary<Guid, SceneSpritePresentation> _presentations = new();

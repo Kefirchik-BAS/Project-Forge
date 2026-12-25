@@ -82,7 +82,7 @@ internal sealed partial class RuntimePreviewWindow
                 }
             }
             AppendTiles(false);
-            foreach (var item in _lastSnapshot)
+            foreach (var item in _runtimeService.DrawOrder(_lastSnapshot))
             {
                 if (!_runtimeService.ShouldDrawRuntimeSprite(item)) continue;
                 if (count>=_commands.Length) throw new InvalidOperationException("GPU preview sprite/tile capacity exceeded.");

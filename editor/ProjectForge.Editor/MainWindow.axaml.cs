@@ -839,7 +839,7 @@ public partial class MainWindow : Window
             return;
         }
         var selected = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId && CanPick(item.Id));
-        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities).Reverse().FirstOrDefault(item => CanPick(item.Id) && IsPointInsideEntityMarker(item, point));
+        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities, SceneDepthSort.Read(_currentScene)).Reverse().FirstOrDefault(item => CanPick(item.Id) && IsPointInsideEntityMarker(item, point));
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             if (hit is not null) ToggleSelection(hit.Id);
@@ -1340,7 +1340,7 @@ public partial class MainWindow : Window
             SceneCanvas.Children.Add(new TileMapCanvas(tiles, new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom), _cameraZoom, GetSpriteBitmap)
                 { Width=SceneCanvas.Bounds.Width, Height=SceneCanvas.Bounds.Height, IsHitTestVisible=false });
 
-        foreach (var entity in SceneSpritePresentation.DrawOrder(entities))
+        foreach (var entity in SceneSpritePresentation.DrawOrder(entities, SceneDepthSort.Read(_currentScene)))
         {
             if (_hiddenObjects.Contains(entity.Id)) continue;
             var transform = ForgeSceneTransform2D.Read(entity);

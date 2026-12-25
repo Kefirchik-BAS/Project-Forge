@@ -11,7 +11,7 @@ internal sealed partial class EngineRuntimeService
 {
     /// <summary>Builds a fresh world and optionally restores a valid checkpoint from the same scene.</summary>
     internal static EngineRuntimeService StartScene(string directory, ForgeSceneEntity[] entities,
-        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null, SceneTileMap? tileMap = null)
+        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null, SceneTileMap? tileMap = null, bool depthSort = false)
     {
         if (checkpoint is { } saved && player is { Enabled: true } actor && actor.Id == saved.Player &&
             entities.Any(e => e.Id == saved.Zone && e.Enabled && SceneBox2D.Read(e) is { TriggerAction: 6 }))
@@ -31,7 +31,7 @@ internal sealed partial class EngineRuntimeService
         // their hidden snapshots retain valid IDs for SDK ray queries, contacts and F8 diagnostics.
         tileMap ??= SceneTileMap.Empty;
         var tileBodies=SceneTileCollision.Build(tileMap,entities);
-        var world = new EngineRuntimeService(directory, entities.Concat(tileBodies)) { TileMap = tileMap };
+        var world = new EngineRuntimeService(directory, entities.Concat(tileBodies)) { TileMap = tileMap, DepthSortEnabled = depthSort };
         world._hiddenVisuals.UnionWith(tileBodies.Select(body=>body.Id));
         world.SessionState = checkpoint?.SharedState?.Clone() ?? session ?? new GraphSessionState();
         try

@@ -89,7 +89,7 @@ public partial class MainWindow
     private ContextMenu? ShowLayerMenu(Point point)
     {
         if (_currentScene is null) return null;
-        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities).LastOrDefault(item =>
+        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities, SceneDepthSort.Read(_currentScene)).LastOrDefault(item =>
             !_hiddenObjects.Contains(item.Id) && IsPointInsideEntityMarker(item, point));
         if (hit is not null && !IsSelected(hit.Id)) RefreshHierarchy(hit.Id);
         var menu = new ContextMenu();
