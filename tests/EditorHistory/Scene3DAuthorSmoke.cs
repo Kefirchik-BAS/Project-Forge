@@ -11,6 +11,86 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise filtered 3D selection by UUID, invalid-input guards and editing the correct draft.</summary>
+    private async Task VerifyScene3DSearchAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"3D поиск");
+        var baseline=await _projectService.LoadMainSceneAsync(project);
+        var cube=new ScenePrimitive3D(Guid.NewGuid(),"Куб",true,"cube",Vector3.Zero,Vector3.Zero,Vector3.One,0xF08040);
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Пол",true,"plane",new(0,-.52f,0),Vector3.Zero,new(5,1,5),0x637789);
+        var disabled=cube with {Id=Guid.NewGuid(),Enabled=false,Position=new(2,0,0)};
+        var scene=ScenePrimitives3D.Write(baseline,[cube,floor,disabled]);
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        _currentProject=project;_currentScene=scene;
+        try
+        {
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+            var dialog=OwnedWindows.OfType<Scene3DWindow>().Single();
+            T Control<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            void Click(string name)=>Control<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var search=Control<TextBox>("Scene3DSearch");var list=Control<ListBox>("Scene3DObjects");
+            var name=Control<TextBox>("Scene3DName");var enabled=Control<CheckBox>("Scene3DEnabled");
+            var canvas=Control<Scene3DCanvas>("Scene3DPreview");
+            var count=Control<TextBlock>("Scene3DObjectCount");var scale=Control<TextBox>("Scene3DNumber6");
+            var apply=Control<Button>("Scene3DApply");
+            search.Text="пОЛ";await Task.Delay(60);
+            if(list.Items.Count!=1||canvas.Items.Length!=3||canvas.Selected is not null||!count.Text!.Contains("1")||
+                !count.Text.Contains("3"))throw new Exception("Filtered list must not alter geometry");
+            list.SelectedIndex=0;await Task.Delay(30);
+            if(canvas.Selected!=floor.Id||name.Text!="Пол")throw new Exception("Filtered index selected wrong draft");
+            search.Text="нет такого объекта";await Task.Delay(30);
+            if(list.Items.Count!=0||canvas.Selected is not null||!apply.IsEnabled)throw new Exception($"Empty 3D filter: rows={list.Items.Count}, selected={canvas.Selected}, apply={apply.IsEnabled}");
+            search.Text="plane";await Task.Delay(30);
+            if(list.Items.Count!=1)throw new Exception("Search by raw primitive type");
+            Click("Scene3DClearSearch");await Task.Delay(30);
+            if(list.Items.Count!=3)throw new Exception("Clear 3D filter");
+            list.SelectedIndex=1;await Task.Delay(30);scale.Text="0";await Task.Delay(30);
+            if(apply.IsEnabled)throw new Exception("Invalid draft allowed Apply");
+            list.SelectedIndex=0;await Task.Delay(30);
+            if(canvas.Selected!=floor.Id||list.SelectedIndex!=1||scale.Text!="0"||apply.IsEnabled)
+                throw new Exception("List selection lost invalid draft");
+            search.Text="Куб";await Task.Delay(30);
+            if(list.Items.Count!=3||canvas.Selected!=floor.Id||scale.Text!="0"||apply.IsEnabled||!string.IsNullOrEmpty(search.Text))
+                throw new Exception("Filter lost invalid draft");
+            scale.Text="5";await Task.Delay(30);
+            search.Text=disabled.Id.ToString();await Task.Delay(30);
+            if(list.Items.Count!=1)throw new Exception("Search by stable 3D UUID");
+            list.SelectedIndex=0;await Task.Delay(30);
+            if(canvas.Selected!=disabled.Id||enabled.IsChecked!=false)throw new Exception("Disabled object not selectable");
+            name.Text="Скрытый куб";await Task.Delay(30);
+            if(canvas.Selected!=disabled.Id||list.Items.Count!=1)throw new Exception("UUID selection after rename");
+            // Canvas picking is independent of the filtered list; it reveals its selected row.
+            Point? pick=null;
+            for(double y=8;y<canvas.Bounds.Height&&pick is null;y+=8)
+                for(double x=8;x<canvas.Bounds.Width;x+=8)
+                    if(canvas.Pick(new Point(x,y))==cube.Id){pick=new Point(x,y);break;}
+            if(pick is null)throw new Exception("No visible cube for search test");
+            dialog.SelectAt(pick.Value);await Task.Delay(30);
+            if(canvas.Selected!=cube.Id||list.Items.Count!=3||!string.IsNullOrEmpty(search.Text))throw new Exception("Canvas did not reveal filtered object");
+            search.Text="Пол";await Task.Delay(30);list.SelectedIndex=0;await Task.Delay(30);name.Text="Основание";await Task.Delay(30);
+            if(canvas.Selected!=floor.Id||list.Items.Count!=3||!string.IsNullOrEmpty(search.Text))
+                throw new Exception("Rename hid the current editor selection");
+            search.Text="Основание";await Task.Delay(30);Click("Scene3DCopy");await Task.Delay(30);
+            if(canvas.Items.Length!=4||list.Items.Count!=2||canvas.Selected==floor.Id)throw new Exception("Filtered duplicate");
+            Click("Scene3DDelete");await Task.Delay(30);
+            if(canvas.Items.Length!=3||list.Items.Count!=1||canvas.Selected!=floor.Id)throw new Exception("Filtered delete");
+            Click("Scene3DApply");await Task.Delay(100);
+            var result=ScenePrimitives3D.Read(_currentScene!);
+            if(result.Length!=3||result[0]!=cube||result[1]!=(floor with {Name="Основание"})||
+                result[2]!=(disabled with{Name="Скрытый куб"}))throw new Exception("Filtered edits touched wrong object");
+            MoveHistory(false);
+            if(!ReferenceEquals(_currentScene,scene))throw new Exception("3D search edits undo");
+            MoveHistory(true);
+            if(!ScenePrimitives3D.Read(_currentScene!).SequenceEqual(result))throw new Exception("3D search edits redo");
+            if(!ScenePrimitives3D.Read(scene).SequenceEqual([cube,floor,disabled]))throw new Exception("Search mutated source");
+        }
+        finally
+        {
+            foreach(var dialog in OwnedWindows.OfType<Scene3DWindow>().ToArray())dialog.Close();
+            _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
+        }
+    }
+
     /// <summary>Exercise strict scene roundtrip, copy identities, geometry, modal editing and undo/redo.</summary>
     private async Task VerifyScene3DAuthorAsync(DirectoryInfo root)
     {

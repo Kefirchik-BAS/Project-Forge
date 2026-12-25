@@ -15,6 +15,8 @@ internal sealed class Scene3DWindow : Window
     private readonly ForgeSceneManifest _source;
     private readonly List<ScenePrimitive3D> _draft;
     private readonly ListBox _list = new() { Name="Scene3DObjects", MinHeight=120,MaxHeight=180 };
+    private readonly TextBox _search = new() { Name="Scene3DSearch", MaxLength=96 };
+    private readonly TextBlock _count = new() { Name="Scene3DObjectCount" };
     private readonly TextBox _name = new() { Name="Scene3DName", MaxLength=80 };
     private readonly CheckBox _enabled = new() { Name="Scene3DEnabled" };
     private readonly TextBox[] _numbers = Enumerable.Range(0,12).Select(i=>new TextBox { Name="Scene3DNumber"+i }).ToArray();
@@ -28,6 +30,8 @@ internal sealed class Scene3DWindow : Window
     private readonly Scene3DCanvas _canvas = new() { Name="Scene3DPreview", ClipToBounds=true, MinHeight=250 };
     private readonly StackPanel _fields = new() { Spacing=6 };
     private bool _refreshing;
+    private Guid? _selectedId;
+    private string _query="";
     private SceneCamera3D? _camera;
     private SceneLighting3D? _lighting;
     private readonly string _projectDirectory;
@@ -102,7 +106,12 @@ internal sealed class Scene3DWindow : Window
         }
         _fields.Children.Add(_bodyFields);
         _fields.Children.Add(Label(T("Scene3DRgb")));_fields.Children.Add(_rgb);_fields.Children.Add(_status);
-        var left=new StackPanel { Spacing=8,Children={buttons,_assetStatus,_list,_fields} };
+        _search.PlaceholderText=T("Scene3DSearch");
+        var clearSearch=Button("ClearHierarchySearch","Scene3DClearSearch");
+        clearSearch.Click+=(_,_)=>_search.Text="";
+        var searchRow=new Grid {ColumnDefinitions=new("*,Auto"),ColumnSpacing=4};
+        searchRow.Children.Add(_search);Grid.SetColumn(clearSearch,1);searchRow.Children.Add(clearSearch);
+        var left=new StackPanel { Spacing=8,Children={buttons,_assetStatus,searchRow,_count,_list,_fields} };
         var orbit=new Slider { Name="Scene3DOrbit",Minimum=-180,Maximum=180,Value=30,Width=125 };
         var elevation=new Slider {Name="Scene3DElevation",Minimum=-85,Maximum=85,Value=SceneMeshBatch.DefaultElevation,Width=125};
         var zoom=new Slider {Name="Scene3DZoom",Minimum=.5,Maximum=2.5,Value=1,Width=125};
@@ -249,7 +258,8 @@ internal sealed class Scene3DWindow : Window
         var layout=new Grid { RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(14),RowSpacing=9 };
         layout.Children.Add(title);Grid.SetRow(editor,1);layout.Children.Add(editor);Grid.SetRow(footer,2);layout.Children.Add(footer);
         Content=layout;
-        _list.SelectionChanged+=(_,_)=>LoadFields();
+        _list.SelectionChanged+=(_,_)=>ChangeSelection();
+        _search.TextChanged+=(_,_)=>ChangeSearch();
         foreach(var field in _numbers.Concat(_bodyNumbers).Append(_name).Append(_rgb).Append(_controlSpeed))field.TextChanged+=(_,_)=>CommitFields();
         _enabled.IsCheckedChanged+=(_,_)=>CommitFields();
         _bodyMode.SelectionChanged+=(_,_)=>{_bodyFields.IsVisible=_bodyMode.SelectedIndex>0;CommitFields();};
@@ -264,7 +274,7 @@ internal sealed class Scene3DWindow : Window
     {
         if(_canvas.Camera is not null||_moveXZ.IsChecked!=true||!CommitFields()||_objectDrag is not null)return false;
         SelectAt(point);
-        int index=_list.SelectedIndex;
+        int index=SelectedDraftIndex();
         if(index<0)return false;
         var item=_draft[index];var camera=_canvas.ViewCamera();
         var projection=new SceneProjection3D(camera,_canvas.Bounds.Width,_canvas.Bounds.Height);
@@ -323,7 +333,15 @@ internal sealed class Scene3DWindow : Window
     {
         if(!CommitFields())return;
         Guid? id=_canvas.Pick(point);
-        _list.SelectedIndex=id is { } hit?_draft.FindIndex(p=>p.Id==hit):-1;
+        if(id==_selectedId)return;
+        var row=FindRow(id);
+        if(id.HasValue&&row is null)RebuildList(id,reveal:true);
+        else
+        {
+            _refreshing=true;_list.SelectedItem=row;_selectedId=id;_refreshing=false;
+            if(row is not null)_list.ScrollIntoView(row);
+        }
+        LoadFields();
     }
 
     /// <summary>Add a bounded primitive with predictable default placement and visible colours.</summary>
@@ -341,7 +359,7 @@ internal sealed class Scene3DWindow : Window
     /// <summary>Duplicate the selected draft with a fresh scene-local ID.</summary>
     private void Duplicate()
     {
-        int i=_list.SelectedIndex;if(i<0||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+        int i=SelectedDraftIndex();if(i<0||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
         var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Position=p.Position with { X=Math.Clamp(p.Position.X+1,-100,100) } });
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
         RefreshList(_draft.Count-1);
@@ -362,27 +380,90 @@ internal sealed class Scene3DWindow : Window
     /// <summary>Remove only a local 3D draft item; no 2D entity or asset is affected.</summary>
     private void RemoveSelected()
     {
-        int i=_list.SelectedIndex;if(i<0)return;
+        int i=SelectedDraftIndex();if(i<0)return;
+        int row=_list.SelectedIndex;
         if(_camera is { } camera&&camera.FollowId==_draft[i].Id)
         {
             _camera=camera with { FollowId=null };
             if(_canvas.Camera is not null)_canvas.Camera=_camera;
         }
-        _draft.RemoveAt(i);RefreshList(Math.Min(i,_draft.Count-1));
+        _draft.RemoveAt(i);
+        var matches=_draft.Where(Matches).ToArray();
+        RebuildList(matches.Length==0?null:matches[Math.Clamp(row,0,matches.Length-1)].Id,reveal:false);LoadFields();
     }
 
-    /// <summary>Rebuild selection without applying intermediate input values.</summary>
-    private void RefreshList(int index)
+    /// <summary>Resolve the selection by stable scene-local UUID, never by filtered row position.</summary>
+    private int SelectedDraftIndex()=>_selectedId is { } id?_draft.FindIndex(p=>p.Id==id):-1;
+
+    /// <summary>Match a localized name/type, raw kind, asset path, or UUID, independently of letter case.</summary>
+    private bool Matches(ScenePrimitive3D item)=>_query.Length==0||
+        Display(item).Contains(_query,StringComparison.OrdinalIgnoreCase)||
+        item.Kind.Contains(_query,StringComparison.OrdinalIgnoreCase)||
+        item.Id.ToString().Contains(_query,StringComparison.OrdinalIgnoreCase)||
+        (item.AssetPath?.Contains(_query,StringComparison.OrdinalIgnoreCase)??false);
+
+    /// <summary>Find a visible row by UUID, independent of the current list order.</summary>
+    private ListBoxItem? FindRow(Guid? id)=>_list.Items.OfType<ListBoxItem>().FirstOrDefault(row=>row.Tag is Guid actual&&actual==id);
+
+    /// <summary>Rebuild only list rows. Revealing a canvas selection or a new object clears a conflicting filter.</summary>
+    private void RebuildList(Guid? selected,bool reveal)
     {
         _refreshing=true;
-        _list.ItemsSource=_draft.Select(p=>new ListBoxItem { Content=Display(p) }).ToArray();
-        _list.SelectedIndex=index;_refreshing=false;LoadFields();
+        if(reveal&&selected is { } id&&_draft.Any(p=>p.Id==id&&!Matches(p)))
+        {
+            _query="";_search.Text="";
+        }
+        var rows=_draft.Where(Matches).Select(p=>new ListBoxItem { Content=Display(p),Tag=p.Id }).ToArray();
+        var row=rows.FirstOrDefault(r=>r.Tag is Guid rowId&&rowId==selected);
+        _list.ItemsSource=rows;_list.SelectedItem=row;
+        _selectedId=row?.Tag is Guid actual?actual:null;
+        _count.Text=string.Format(T("FilteredObjectCount"),rows.Length,_draft.Count);
+        _refreshing=false;
+        if(reveal&&row is not null&&IsVisible)_list.ScrollIntoView(row);
+    }
+
+    /// <summary>Apply a list search only while the current draft fields are valid.</summary>
+    private void ChangeSearch()
+    {
+        if(_refreshing)return;
+        string requested=(_search.Text??"").Trim();
+        if(requested==_query)return;
+        if(!CommitFields())
+        {
+            _refreshing=true;_search.Text=_query;_refreshing=false;return;
+        }
+        _query=requested;
+        RebuildList(_selectedId,reveal:false);LoadFields();
+    }
+
+    /// <summary>Reject moving away from invalid input, retaining both selection and the editable text.</summary>
+    private void ChangeSelection()
+    {
+        if(_refreshing)return;
+        Guid? requested=(_list.SelectedItem as ListBoxItem)?.Tag is Guid id?id:null;
+        if(requested==_selectedId)return;
+        if(!CommitFields())
+        {
+            _refreshing=true;
+            _list.SelectedItem=FindRow(_selectedId);
+            _refreshing=false;return;
+        }
+        _refreshing=true;
+        _list.SelectedItem=FindRow(requested);
+        _selectedId=(_list.SelectedItem as ListBoxItem)?.Tag is Guid next?next:null;
+        _refreshing=false;LoadFields();
+    }
+
+    /// <summary>Refresh after adding or duplicating a draft item and reveal its row.</summary>
+    private void RefreshList(int index)
+    {
+        RebuildList(index>=0&&index<_draft.Count?_draft[index].Id:null,reveal:true);LoadFields();
     }
 
     /// <summary>Load the selected valid snapshot and update the canvas selection.</summary>
     private void LoadFields()
     {
-        if(_refreshing)return;_refreshing=true;int i=_list.SelectedIndex;
+        if(_refreshing)return;_refreshing=true;int i=SelectedDraftIndex();
         _fields.IsEnabled=i>=0;
         if(i>=0)
         {
@@ -404,7 +485,7 @@ internal sealed class Scene3DWindow : Window
     /// <summary>Update live only for a complete valid edit; invalid drafts cannot be applied.</summary>
     private bool CommitFields()
     {
-        if(_refreshing)return true;int i=_list.SelectedIndex;if(i<0)return true;
+        if(_refreshing)return true;int i=SelectedDraftIndex();if(i<0)return true;
         var values=new float[12];
         bool valid=true;
         for(int j=0;j<12;j++)valid &= float.TryParse((_numbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out values[j]);
@@ -425,7 +506,10 @@ internal sealed class Scene3DWindow : Window
         _apply.IsEnabled=valid;_status.Text=valid?"":T(body.HasValue?"Scene3DBodyInvalid":"Scene3DInvalid");
         if(!valid)return false;
         _draft[i]=candidate;
-        if(_list.SelectedItem is ListBoxItem row)row.Content=Display(candidate);
+        // Never let renaming or changing a type hide the object currently being edited.
+        if(!Matches(candidate))RebuildList(candidate.Id,reveal:true);
+        else if(FindRow(candidate.Id) is { } row)
+            row.Content=Display(candidate);
         RefreshPreview();return true;
     }
 
@@ -436,7 +520,7 @@ internal sealed class Scene3DWindow : Window
         bool budget=ProjectMeshAssets.WithinBudget(_draft,_meshAssets);
         _assetStatus.Text=!budget?T("Scene3DMeshBudget"):missing.Length>0?T("Scene3DMeshMissing")+": "+string.Join(", ",missing):"";
         if(!budget){_apply.IsEnabled=false;return;}
-        _canvas.Items=_draft.ToArray();_canvas.Selected=_list.SelectedIndex>=0?_draft[_list.SelectedIndex].Id:null;
+        _canvas.Items=_draft.ToArray();_canvas.Selected=_selectedId;
         _canvas.InvalidateVisual();
     }
 
