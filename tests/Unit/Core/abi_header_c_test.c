@@ -36,6 +36,7 @@ int main(void)
                    "Physics distance joint state layout");
     _Static_assert(sizeof(ForgeDigitalBinding) == 8 && offsetof(ForgeDigitalBinding, control) == 6, "Input binding layout changed");
     _Static_assert(sizeof(ForgeSpriteDraw) == 40, "Sprite layout changed");
+    _Static_assert(sizeof(ForgeSpriteRegionDraw) == 56, "Sprite region layout changed");
     _Static_assert(sizeof(ForgeTexture2DDesc) == 20 && _Alignof(ForgeTexture2DDesc) == 4,
                    "ForgeTexture2DDesc layout changed");
     _Static_assert(offsetof(ForgeTexture2DDesc, width) == 4, "Texture width offset changed");
@@ -59,6 +60,17 @@ int main(void)
     _Static_assert(FORGE_INTERNAL_ERROR == 15, "FORGE_INTERNAL_ERROR value is permanent");
     _Static_assert(FORGE_UNSUPPORTED == 16, "FORGE_UNSUPPORTED value is appended");
 
+    /* The new function is linkable from C and rejects bad batches even without a backend. */
+    ForgeSpriteRegionDraw region = {0};
+    region.u1 = region.v1 = 1.0f;
+    if (Forge_DrawSpriteRegions(0, 0.0f, 0.0f, 1.0f, NULL, 1) != FORGE_INVALID_ARGUMENT ||
+        Forge_DrawSpriteRegions(0, 0.0f, 0.0f, 1.0f, &region, 4097) != FORGE_INVALID_ARGUMENT ||
+        Forge_DrawSpriteRegions(0, 0.0f, 0.0f, 0.0f, &region, 1) != FORGE_INVALID_ARGUMENT)
+        return 2;
+    const ForgeResult without_renderer = Forge_DrawSpriteRegions(0, 0.0f, 0.0f, 1.0f, NULL, 0);
+    if (without_renderer != FORGE_UNSUPPORTED && without_renderer != FORGE_INVALID_HANDLE)
+        return 3;
+
     ForgeApiVersion version = {0};
     version.struct_size = (uint32_t)sizeof(version);
     if (Forge_GetApiVersion(&version) != FORGE_OK)
@@ -66,7 +78,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 11 ||
+    if (version.abi_major != 1 || version.abi_minor != 12 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

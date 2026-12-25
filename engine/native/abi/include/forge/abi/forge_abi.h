@@ -604,6 +604,19 @@ FORGE_API ForgeResult FORGE_CALL Forge_DrawSprites(
     ForgeEngineHandle engine, float camera_x, float camera_y, float zoom,
     const ForgeSpriteDraw* sprites, uint32_t count);
 
+/// @brief ABI 1.12 region command; the legacy ForgeSpriteDraw layout remains unchanged.
+typedef struct ForgeSpriteRegionDraw
+{
+    ForgeSpriteDraw sprite;
+    float u0, v0, u1, v1;
+} ForgeSpriteRegionDraw;
+
+/// @brief Draws normalized texture sampling regions (constant U/V allowed) in one ordered mixed-region batch.
+/// @remarks Uses the same active-frame/thread/4096-command contract as Forge_DrawSprites.
+FORGE_API ForgeResult FORGE_CALL Forge_DrawSpriteRegions(
+    ForgeEngineHandle engine, float camera_x, float camera_y, float zoom,
+    const ForgeSpriteRegionDraw* sprites, uint32_t count);
+
 /// @brief Begins an explicit render frame on the graphics API owner thread.
 FORGE_API ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
 

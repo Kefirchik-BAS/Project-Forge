@@ -228,6 +228,11 @@ World, scene, entity, component, operation and Forge-owned diagnostic-buffer fun
 Вызывается между Forge_BeginFrame и Forge_EndFrame в потоке владельца. Камера задаётся центром и положительным масштабом. Массив ForgeSpriteDraw (40 байт на элемент, flags = 0) заимствуется на время вызова. Максимум 4096 элементов. Порядок внутри слоя стабилен, поворот в градусах по часовой стрелке, цвет 0xRRGGBBAA с непреумноженной альфой. Без bgfx возвращается FORGE_UNSUPPORTED.
 
 
+### Forge_DrawSpriteRegions (ABI 1.12)
+
+Отдельная команда 56 байт: прежняя ForgeSpriteDraw 40 байт и четыре float UV (u0, v0, u1, v1), конечные и неубывающие в [0,1]; совпадающие границы позволяют растянуть один texel. Координаты геометрии, цвет, alpha, порядок слоёв и камера не меняются; в одном batch могут быть разные регионы одной текстуры. Старая функция сохраняет UV 0,0–1,1 и прежний ABI. Лимит 4096, активный кадр и поток владельца; без renderer — UNSUPPORTED.
+
+
 ### Цифровой ввод (ABI 1.4)
 
 Четыре новых вызова: Forge_ConfigureDigitalInput, Forge_QueueInputFocus,

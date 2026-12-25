@@ -1,3 +1,4 @@
+#include <type_traits>
 #include <forge/abi/forge_abi.h>
 #include <forge/abi/abi_mapping.hpp>
 #include <forge/core/uuid.hpp>
@@ -213,7 +214,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        11,
+        12,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -2141,38 +2142,55 @@ extern "C" ForgeResult FORGE_CALL Forge_BeginFrame(const ForgeEngineHandle engin
 }
 
 /// Copies the caller's batch into backend-neutral commands before submitting it on the owner thread.
-extern "C" ForgeResult FORGE_CALL Forge_DrawSprites(
+template <typename Command>
+static ForgeResult draw_sprite_batch(
     const ForgeEngineHandle engine, const float camera_x, const float camera_y, const float zoom,
-    const ForgeSpriteDraw* sprites, const std::uint32_t count) {
+    const Command* sprites, const std::uint32_t count) {
     if (count > 4096U || (count != 0 && !sprites) || !std::isfinite(camera_x) ||
         !std::isfinite(camera_y) || !std::isfinite(zoom) || zoom <= 0) {
-        set_thread_error("Forge_DrawSprites: invalid camera or batch.");
+        set_thread_error(std::is_same_v<Command, ForgeSpriteRegionDraw> ? "Forge_DrawSpriteRegions: invalid camera or batch." : "Forge_DrawSprites: invalid camera or batch.");
         return FORGE_INVALID_ARGUMENT;
     }
 #if defined(FORGE_RENDERER_HAS_BGFX)
     try {
         const auto session = find_session(engine);
         if (!session) {
-            set_thread_error("Forge_DrawSprites: invalid engine.");
+            set_thread_error(std::is_same_v<Command, ForgeSpriteRegionDraw> ? "Forge_DrawSpriteRegions: invalid engine." : "Forge_DrawSprites: invalid engine.");
             return FORGE_INVALID_HANDLE;
         }
         std::lock_guard lock(session->renderer_mutex);
         if (session->state.load() != FORGE_ENGINE_STATE_READY || !session->renderer ||
             !session->render_frame_active || !session->renderer->is_owner_thread()) {
-            set_thread_error("Forge_DrawSprites: expected active frame on renderer thread.");
+            set_thread_error(std::is_same_v<Command, ForgeSpriteRegionDraw> ? "Forge_DrawSpriteRegions: expected active frame on renderer thread." : "Forge_DrawSprites: expected active frame on renderer thread.");
             return FORGE_INVALID_STATE;
         }
         std::vector<forge::renderer::Sprite2D> batch;
         batch.reserve(count);
         for (std::uint32_t i = 0; i < count; ++i) {
-            const auto& s = sprites[i];
+            const auto& command = sprites[i];
+            const auto& s = [&]() -> const ForgeSpriteDraw& {
+                if constexpr (std::is_same_v<Command, ForgeSpriteRegionDraw>) return command.sprite;
+                else return command;
+            }();
             if (s.flags != 0 || !s.texture || !std::isfinite(s.x) || !std::isfinite(s.y) ||
                 !std::isfinite(s.degrees) || !std::isfinite(s.width) || !std::isfinite(s.height) ||
                 s.width <= 0 || s.height <= 0) {
-                set_thread_error("Forge_DrawSprites: invalid sprite.");
+                set_thread_error(std::is_same_v<Command, ForgeSpriteRegionDraw> ? "Forge_DrawSpriteRegions: invalid sprite." : "Forge_DrawSprites: invalid sprite.");
                 return FORGE_INVALID_ARGUMENT;
             }
-            batch.push_back({s.texture, s.x, s.y, s.width, s.height, s.degrees, s.layer, s.rgba});
+            forge::renderer::Sprite2D draw{s.texture, s.x, s.y, s.width, s.height, s.degrees, s.layer, s.rgba};
+            if constexpr (std::is_same_v<Command, ForgeSpriteRegionDraw>) {
+                if (!std::isfinite(command.u0) || !std::isfinite(command.v0) ||
+                    !std::isfinite(command.u1) || !std::isfinite(command.v1) ||
+                    command.u0 < 0 || command.v0 < 0 || command.u1 > 1 || command.v1 > 1 ||
+                    command.u0 > command.u1 || command.v0 > command.v1) {
+                    set_thread_error("Forge_DrawSpriteRegions: invalid normalized UV rectangle.");
+                    return FORGE_INVALID_ARGUMENT;
+                }
+                draw.u0 = command.u0; draw.v0 = command.v0;
+                draw.u1 = command.u1; draw.v1 = command.v1;
+            }
+            batch.push_back(draw);
         }
         std::string error;
         if (!session->renderer->draw_sprites({camera_x, camera_y, zoom}, batch, error)) {
@@ -2181,17 +2199,31 @@ extern "C" ForgeResult FORGE_CALL Forge_DrawSprites(
         }
         return FORGE_OK;
     } catch (const std::bad_alloc&) {
-        set_thread_error("Forge_DrawSprites: allocation failed.");
+        set_thread_error(std::is_same_v<Command, ForgeSpriteRegionDraw> ? "Forge_DrawSpriteRegions: allocation failed." : "Forge_DrawSprites: allocation failed.");
         return FORGE_OUT_OF_MEMORY;
     } catch (...) {
-        set_thread_error("Forge_DrawSprites: unexpected failure.");
+        set_thread_error(std::is_same_v<Command, ForgeSpriteRegionDraw> ? "Forge_DrawSpriteRegions: unexpected failure." : "Forge_DrawSprites: unexpected failure.");
         return FORGE_INTERNAL_ERROR;
     }
 #else
     (void)engine;
-    set_thread_error("Forge_DrawSprites: renderer unavailable.");
+    set_thread_error(std::is_same_v<Command, ForgeSpriteRegionDraw> ? "Forge_DrawSpriteRegions: renderer unavailable." : "Forge_DrawSprites: renderer unavailable.");
     return FORGE_UNSUPPORTED;
 #endif
+}
+
+/// Legacy full-texture commands are routed through the same bounded batch implementation.
+extern "C" ForgeResult FORGE_CALL Forge_DrawSprites(
+    const ForgeEngineHandle engine, const float camera_x, const float camera_y, const float zoom,
+    const ForgeSpriteDraw* sprites, const std::uint32_t count) {
+    return draw_sprite_batch(engine, camera_x, camera_y, zoom, sprites, count);
+}
+
+/// Region commands add normalized UV bounds without changing the existing ABI stride.
+extern "C" ForgeResult FORGE_CALL Forge_DrawSpriteRegions(
+    const ForgeEngineHandle engine, const float camera_x, const float camera_y, const float zoom,
+    const ForgeSpriteRegionDraw* sprites, const std::uint32_t count) {
+    return draw_sprite_batch(engine, camera_x, camera_y, zoom, sprites, count);
 }
 
 /// Renders a bounded native diagnostic overlay for the selected ECS World.
