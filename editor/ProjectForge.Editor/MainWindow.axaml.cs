@@ -106,6 +106,7 @@ public partial class MainWindow : Window
         // Box2D example directory is packaged only in the experimental physics build.
         TemplateContactOption.IsEnabled = TemplateDemoOption.IsEnabled && BundledTemplate("Box2D") is not null;
         TemplateRayOption.IsEnabled = TemplateContactOption.IsEnabled;
+        TemplateAreaOption.IsEnabled = TemplateContactOption.IsEnabled;
         Log("Project Forge editor started.");
     }
 
@@ -139,11 +140,12 @@ public partial class MainWindow : Window
             bool decorExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 4;
             bool contactExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 5;
             bool rayExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 6;
-            if ((contactExample || rayExample) && BundledTemplate("Box2D") is null)
+            bool areaExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 7;
+            if ((contactExample || rayExample || areaExample) && BundledTemplate("Box2D") is null)
                 throw new NotSupportedException(EditorLocalization.Get("PhysicsBuildRequired"));
             var template = _currentProject is null ? ProjectTemplateChoice.SelectedIndex switch
             {
-                1 or 3 or 4 or 5 or 6 => BundledTemplate("2D-Demo"),
+                1 or 3 or 4 or 5 or 6 or 7 => BundledTemplate("2D-Demo"),
                 2 => BundledTemplate("Adventure"),
                 _ => null
             } : null;
@@ -151,7 +153,7 @@ public partial class MainWindow : Window
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
             var project = await SwitchAsync(() => template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
-                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample));
+                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample));
             if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath);
             RefreshRecentProjects();
