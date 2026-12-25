@@ -86,6 +86,23 @@ public sealed partial class ProjectService
                 if (!ForgeSceneSprite2D.IsValidAssetPath(asset)) throw new InvalidDataException(asset);
                 CopyGameFile(projectFolder, asset, Path.Combine(data, asset));
             }
+            // Export exactly the graph-referenced local audio, not the entire authoring library.
+            var audioPaths = graphs.Values.SelectMany(g => g.Compiled.AudioAssets).Distinct(StringComparer.Ordinal).ToArray();
+            if (audioPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != audioPaths.Length ||
+                audioPaths.Length > ProjectAudioAssets.MaxFiles)
+                throw new InvalidDataException("Ambiguous or oversized exported audio catalog.");
+            long audioBytes = 0;
+            foreach (var asset in audioPaths)
+            {
+                using var input = ProjectAudioAssets.OpenGraphClip(projectFolder, asset);
+                if ((audioBytes += input.Length) > ProjectAudioAssets.MaxLibraryBytes)
+                    throw new InvalidDataException("Export audio size limit exceeded.");
+                string destination = Path.Combine(data, asset);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                input.CopyTo(file);
+                _ = ProjectForge.Audio.WaveClip.Read(file);
+            }
             File.WriteAllText(Path.Combine(data, "Project.forgeproj"),
                 JsonSerializer.Serialize(project with { DefaultScene = scene.SceneId, AssetRoots = ["Assets"] }, JsonOptions));
             // UUID filenames avoid collisions when the active scene becomes Main in the exported project.

@@ -1,4 +1,5 @@
 using ProjectForge.Audio;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -132,6 +133,32 @@ internal static class ProjectAudioAssets
             input.CopyTo(output);
             _ = WaveClip.Read(output);
         }
+    }
+
+    /// <summary>Returns metadata for a graph clip without loading its PCM payload.</summary>
+    internal static WaveClipInfo ReadGraphClip(string projectDirectory, string relative)
+    {
+        using var stream = OpenGraphClip(projectDirectory, relative);
+        return WaveClip.Read(stream);
+    }
+
+    /// <summary>Opens a validated canonical graph asset path under the flat project library.</summary>
+    internal static FileStream OpenGraphClip(string projectDirectory, string relative)
+    {
+        if (!GraphCompiler.IsAudioAssetPath(relative))
+            throw new InvalidDataException("Invalid graph audio asset path.");
+        var directory = AudioDirectory(projectDirectory, false) ??
+            throw new InvalidDataException("Audio folder missing.");
+        return OpenRegular(Path.Combine(directory, relative["Assets/Audio/".Length..]));
+    }
+
+    /// <summary>Validates all explicitly referenced clips and the scene's aggregate PCM budget.</summary>
+    internal static void ValidateGraphClips(string directory, CompiledGraph graph)
+    {
+        long total = 0;
+        foreach (var path in graph.AudioAssets)
+            if ((total += ReadGraphClip(directory, path).DataBytes) > WaveClip.MaxFileBytes)
+                throw new InvalidDataException("Scene audio exceeds its 64 MiB PCM budget.");
     }
 
     /// <summary>Loads only the selected validated local WAV payload, not arbitrary paths.</summary>

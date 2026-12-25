@@ -10,5 +10,6 @@ if (Test-Path -LiteralPath $destination) { throw 'Audio package destination alre
 Copy-Item -LiteralPath $source -Destination $destination -Recurse
 Copy-Item -LiteralPath 'out/audio/Release/forge_audio.dll' -Destination (Join-Path $destination 'Editor/forge_audio.dll')
 Copy-Item -LiteralPath 'third_party/licenses/miniaudio.txt' -Destination (Join-Path $destination 'Editor/miniaudio-license.txt')
-# The authoring-only backend is intentionally not exported to games at this stage.
+# Include the optional backend and its license in the standalone Game.exe runtime.
+Add-Content -LiteralPath (Join-Path $destination 'Engine/runtime-files.txt') -Value @('forge_audio.dll', 'miniaudio-license.txt') -Encoding utf8NoBOM
 if (!(Test-Path -LiteralPath (Join-Path $destination 'Editor/forge_audio.dll') -PathType Leaf)) { throw 'Audio backend missing' }

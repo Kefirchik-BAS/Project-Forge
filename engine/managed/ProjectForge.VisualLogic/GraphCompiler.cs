@@ -43,6 +43,8 @@ public static class GraphNodeTypes
     public const string ChangeScene = "forge.game.change_scene";
     public const string SetVisible = "forge.game.set_visible";
     public const string SetHudVisible = "forge.ui.set_visible";
+    public const string PlayAudio = "forge.audio.play";
+    public const string StopAudio = "forge.audio.stop";
     public const string StoreSessionInt = "forge.session.store_int";
     public const string LoadSessionInt = "forge.session.load_int";
 
@@ -66,7 +68,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible or StoreSessionInt or LoadSessionInt => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible or StoreSessionInt or LoadSessionInt or PlayAudio or StopAudio => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -74,7 +76,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -87,6 +89,9 @@ public sealed class CompiledGraph
     public bool HasTimers => Timers.Length != 0;
     public bool HasKeyBindings => KeyDownEntries.Count != 0 || KeyUpEntries.Count != 0;
     public bool HasUiBindings => UiClickEntries.Count != 0;
+    /// <summary>Returns a copy of the explicitly referenced project-local clips.</summary>
+    public string[] AudioAssets => Instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio)
+        .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
     internal bool HasSessionCommands { get; }
     internal Instruction[] Instructions { get; }
     internal Dictionary<Guid, int> VariableSlots { get; }
@@ -121,6 +126,23 @@ public sealed class CompiledGraph
 public static class GraphCompiler
 {
     public const int MaxNodes = 256;
+    public const int MaxAudioClips = 16;
+
+    /// <summary>Canonical flat project WAV path; excludes traversal, alternate streams, and ambiguous filenames.</summary>
+    public static bool IsAudioAssetPath(string? path)
+    {
+        const string prefix = "Assets/Audio/";
+        if (path is null || !path.StartsWith(prefix, StringComparison.Ordinal) ||
+            path[prefix.Length..] is not { Length: > 4 and <= 100 } name ||
+            !name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) return false;
+        string stem = name[..^4];
+        if (stem.Trim() != stem || stem.Length == 0 || stem.EndsWith('.') ||
+            stem.Any(c => !char.IsLetterOrDigit(c) && c is not ('-' or '_' or ' ' or '.'))) return false;
+        string first = stem.Split('.')[0].TrimEnd().ToUpperInvariant();
+        return first is not ("CON" or "PRN" or "AUX" or "NUL") &&
+            !(first.Length == 4 && (first.StartsWith("COM", StringComparison.Ordinal) ||
+                first.StartsWith("LPT", StringComparison.Ordinal)) && char.IsDigit(first[3]));
+    }
     public const int MaxTimerTicks = 36000;
     private const int MaxVariables = 32;
     private const int MaxEvents = 64;
@@ -238,6 +260,8 @@ public static class GraphCompiler
                 GraphNodeTypes.ChangeScene => Op.ChangeScene,
                 GraphNodeTypes.SetVisible => Op.SetVisible,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
+                GraphNodeTypes.PlayAudio => Op.PlayAudio,
+                GraphNodeTypes.StopAudio => Op.StopAudio,
                 GraphNodeTypes.StoreSessionInt => Op.StoreSessionInt,
                 GraphNodeTypes.LoadSessionInt => Op.LoadSessionInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
@@ -275,6 +299,21 @@ public static class GraphCompiler
                 if (key.ValueKind != JsonValueKind.String || !GraphSessionState.IsValidKey(key.GetString()))
                     throw Error("GRAPH_TYPE", node.Id, "Invalid session key.");
                 message = key.GetString();
+            }
+            else if (op is Op.PlayAudio or Op.StopAudio)
+            {
+                if (op == Op.PlayAudio) Exact(node, "asset_path", "volume");
+                else Exact(node, "asset_path");
+                var asset = node.Properties["asset_path"];
+                if (asset.ValueKind != JsonValueKind.String || !IsAudioAssetPath(asset.GetString()))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Invalid project audio asset path.");
+                message = asset.GetString();
+                if (op == Op.PlayAudio)
+                {
+                    value = IntValue(node, "volume");
+                    if (value is < 0 or > 100)
+                        throw Error("GRAPH_TYPE", node.Id, "Audio volume must be between 0 and 100.");
+                }
             }
             else if (op == Op.SetHudVisible)
             {
@@ -364,6 +403,10 @@ public static class GraphCompiler
             instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot);
         }
 
+        var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio)
+            .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
+        if (audio.Length > MaxAudioClips || audio.Distinct(StringComparer.OrdinalIgnoreCase).Count() != audio.Length)
+            throw Error("GRAPH_REFERENCE", null, "Audio clip limit or ambiguous filename.");
         int start = -1;
         var triggers = new Dictionary<Guid, int>();
         var exits = new Dictionary<Guid, int>();
