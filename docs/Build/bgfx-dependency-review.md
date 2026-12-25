@@ -42,8 +42,18 @@ This configures and builds the optional bgfx-enabled shared ABI before launching
 
 - Normal builds remain unchanged and do not fetch bgfx.
 - Renderer dependency configuration is activated only with `-DFORGE_ENABLE_BGFX_RENDERER=ON`.
-- FetchContent uses the immutable `bgfx.cmake` commit above; its nested dependencies use the immutable commits listed above.
+- FetchContent uses SHA256-checked GitHub source archives of the same four immutable commits instead of downloading complete Git histories. The wrapper's own declarations of bx, bimg and bgfx are overridden only for the retrieval method; the pinned source revisions do not change. The optional local source overrides remain supported.
+- Archive SHA256 (retrieved 2026-12-25):
+  - bgfx.cmake: `8413ae2c14d713ccbeb88fe5ef7af95f2f64600f9bfa34707439d0c10e5055f4`
+  - bx: `c405d024c9dc11c5bbe8227c073b33f2d927ffc57927a6489283905172231e58`
+  - bimg: `9b294fc76ca5adef5cadb72bc3a8a1b58d333735a2dfd79ef8ff3ec29978e8d6`
+  - bgfx: `f4151c2b454d8aa18ddf878be7348ca713bab38ecf87bf400e1807749a1ac9e0`
+- Without a Git worktree the wrapper reads its bundled `bgfx/src/version.h` for display/version metadata; that generated header may refer to an earlier revision. The pinned archive URL and SHA256 above, not the display version, identify the exact source provenance. The Forge integration does not install the wrapper package.
 - No prebuilt third-party binaries are downloaded or copied into editor release packages by this change.
+
+### Archive retrieval verification (2026-12-25)
+
+A clean Linux CMake 3.31.6 configure with X11/OpenGL, all four downloaded archives checked by CMake, finished in about 27 seconds in the development environment. A full cold Release source build compiled shaderc, the four Forge shaders, bgfx, forge_renderer, forge_abi_shared and the forge_renderer_smoke executable; its shared-library dependencies resolved. A second configure with all four local source overrides and FETCHCONTENT_FULLY_DISCONNECTED=ON succeeded, and a default renderer-OFF configure did not enter FetchContent. Native window execution on the local sandbox was blocked by the X server's socket restriction; Windows/Linux runtime smoke remains a mandatory CI gate. The source pin and shader cache invalidation remain unchanged in principle (the changed CMake file changes the existing hash-based cache key).
 
 ## Security and release status
 

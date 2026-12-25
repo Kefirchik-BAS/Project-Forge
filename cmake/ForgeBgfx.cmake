@@ -31,12 +31,25 @@ set(BIMG_CONFIG_PARSE_ENABLE OFF CACHE BOOL "" FORCE)
 set(BIMG_CONFIG_USE_WIC OFF CACHE BOOL "" FORCE)
 set(BIMG_CONFIG_USE_STB_IMAGE OFF CACHE BOOL "" FORCE)
 
-FetchContent_Declare(
-    forge_bgfx
-    GIT_REPOSITORY https://github.com/bkaradzic/bgfx.cmake.git
-    GIT_TAG bde764cb5c705241fb9cb1bab22cc9e7327e61cb
-    GIT_SHALLOW FALSE
-)
+# The wrapper declares these three exact commits itself. Declare them first so CMake
+# fetches bounded, SHA256-checked source archives rather than cloning four full histories.
+# Local FETCHCONTENT_SOURCE_DIR_* overrides remain available for offline builds.
+FetchContent_Declare(bx
+    URL https://codeload.github.com/bkaradzic/bx/tar.gz/48c6256c69b6e365357ff5d7c05dbafe91ad7b9a
+    URL_HASH SHA256=c405d024c9dc11c5bbe8227c073b33f2d927ffc57927a6489283905172231e58
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
+FetchContent_Declare(bimg
+    URL https://codeload.github.com/bkaradzic/bimg/tar.gz/8ac8ecf85671fb4923bf8e4ca53c1af38563298a
+    URL_HASH SHA256=9b294fc76ca5adef5cadb72bc3a8a1b58d333735a2dfd79ef8ff3ec29978e8d6
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
+FetchContent_Declare(bgfx
+    URL https://codeload.github.com/bkaradzic/bgfx/tar.gz/991098b5e9bd56d09c09c8d97ed144b098557d86
+    URL_HASH SHA256=f4151c2b454d8aa18ddf878be7348ca713bab38ecf87bf400e1807749a1ac9e0
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
+FetchContent_Declare(forge_bgfx
+    URL https://codeload.github.com/bkaradzic/bgfx.cmake/tar.gz/bde764cb5c705241fb9cb1bab22cc9e7327e61cb
+    URL_HASH SHA256=8413ae2c14d713ccbeb88fe5ef7af95f2f64600f9bfa34707439d0c10e5055f4
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
 
 FetchContent_MakeAvailable(forge_bgfx)
 
