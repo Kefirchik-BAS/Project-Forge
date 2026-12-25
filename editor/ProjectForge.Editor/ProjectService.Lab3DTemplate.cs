@@ -42,7 +42,7 @@ public sealed partial class ProjectService
             Shape("Lab3DCrystal", "obj", new(2.6f, 1.8f, -1.5f), new(0, 45, 0), new(.42f, .5f, .42f), 0xB8B8FF, asset, new(0,30,0)),
         };
         scene = ScenePrimitives3D.Write(scene with { Name = EditorLocalization.Get("Lab3DTitle") }, items);
-        scene = SceneCamera3D.Write(scene, new SceneCamera3D(new(7, 5.2f, 9), new(0, .9f, 0), 48, .1f, 60));
+        scene = SceneCamera3D.Write(scene, new SceneCamera3D(new(7, 5.2f, 9), new(0, .9f, 0), 48, .1f, 60, items[2].Id));
         scene = SceneHud.Write(scene, new HudDocument
         {
             Version = 1,

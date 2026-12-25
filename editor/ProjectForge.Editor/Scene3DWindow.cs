@@ -174,7 +174,13 @@ internal sealed class Scene3DWindow : Window
     /// <summary>Remove only a local 3D draft item; no 2D entity or asset is affected.</summary>
     private void RemoveSelected()
     {
-        int i=_list.SelectedIndex;if(i<0)return;_draft.RemoveAt(i);RefreshList(Math.Min(i,_draft.Count-1));
+        int i=_list.SelectedIndex;if(i<0)return;
+        if(_camera is { } camera&&camera.FollowId==_draft[i].Id)
+        {
+            _camera=camera with { FollowId=null };
+            if(_canvas.Camera is not null)_canvas.Camera=_camera;
+        }
+        _draft.RemoveAt(i);RefreshList(Math.Min(i,_draft.Count-1));
     }
 
     /// <summary>Rebuild selection without applying intermediate input values.</summary>

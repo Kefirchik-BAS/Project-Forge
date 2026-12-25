@@ -62,7 +62,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly Button _nativeRendererButton;
     private readonly Grid _viewportGrid;
     private SceneMeshBatch? _sceneMesh;
-    private SceneCamera3D? _sceneCamera;
+    private SceneCamera3D? _sceneCamera, _authoredSceneCamera;
+    private System.Numerics.Vector3 _cameraFollowOrigin;
     private Scene3DCanvas? _scene3DPreview;
 
     private bool _scene3DConfigured;
@@ -76,7 +77,9 @@ internal sealed partial class RuntimePreviewWindow : Window
         var items = scene is null ? Array.Empty<ScenePrimitive3D>() : ScenePrimitives3D.Read(scene);
         _scene3DAssets = ProjectMeshAssets.Load(_projectDirectory,items);
         _runtimeService.ConfigureScene3D(items,SceneMovementKeys.Read(scene));
-        _sceneCamera = scene is null ? null : SceneCamera3D.Read(scene);
+        _sceneCamera = _authoredSceneCamera = scene is null ? null : SceneCamera3D.Read(scene);
+        _cameraFollowOrigin = _authoredSceneCamera?.FollowId is Guid follow
+            ? items.Single(p=>p.Id==follow).Position : default;
         _scene3DConfigured = true;
         RebuildScene3D(_runtimeService.CaptureScene3D());
     }
@@ -93,6 +96,10 @@ internal sealed partial class RuntimePreviewWindow : Window
     private void RebuildScene3D(ScenePrimitive3D[] items)
     {
         _renderedScene3D = items;
+        _sceneCamera=_authoredSceneCamera;
+        if (_authoredSceneCamera is { } camera && camera.FollowId is Guid follow &&
+            items.FirstOrDefault(p=>p.Id==follow) is { Enabled:true } target)
+            _sceneCamera=camera.FollowDisplacement(target.Position-_cameraFollowOrigin);
         _sceneMesh = new SceneMeshBatch(items,_scene3DAssets);
         if (_sceneMesh.IsEmpty) _sceneMesh = null;
         if (_sceneMesh is null && _scene3DPreview is not null)

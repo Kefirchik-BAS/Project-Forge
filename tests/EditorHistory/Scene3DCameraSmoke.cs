@@ -36,7 +36,7 @@ public partial class MainWindow
             SceneCamera3D.Read(SceneCamera3D.Write(authored,null)) is not null)
             throw new Exception("Camera default/explicit roundtrip");
         foreach(var invalid in new[]{p with { Eye=Vector3.Zero },p with { Eye=new(0,5,0) },p with { Fov=1 },
-            p with { Far=.5f },p with { Eye=new(float.NaN,0,0) }})
+            p with { Far=.5f },p with { Eye=new(float.NaN,0,0) },p with { FollowId=Guid.Empty },p with { FollowId=Guid.NewGuid() }})
         {
             try{SceneCamera3D.Write(baseline,invalid);throw new Exception("Invalid perspective camera accepted");}
             catch(InvalidDataException){}
@@ -72,7 +72,8 @@ public partial class MainWindow
         Find<TextBox>(camera,"Scene3DCameraNumber6").Text="10";await Task.Delay(60);
         if(Find<Button>(camera,"Scene3DCameraApply").IsEnabled)throw new Exception("Camera dialog accepted invalid FOV");
         Find<TextBox>(camera,"Scene3DCameraNumber6").Text="75";await Task.Delay(60);
-        var draft=p with { Fov=75 };
+        Find<ComboBox>(camera,"Scene3DCameraFollow").SelectedIndex=1;
+        var draft=p with { Fov=75,FollowId=cube.Id };
         if(!Find<Button>(camera,"Scene3DCameraApply").IsEnabled||Find<Scene3DCanvas>(camera,"Scene3DCameraPreview").Camera!=draft)
             throw new Exception("Camera preview did not update");
         Click(camera,"Scene3DCameraApply");await Task.Delay(100);
@@ -83,6 +84,19 @@ public partial class MainWindow
             throw new Exception("Camera-only edit was not applied");
         MoveHistory(false);if(SceneCamera3D.Read(_currentScene!)!=p)throw new Exception("Camera undo");
         MoveHistory(true);if(SceneCamera3D.Read(_currentScene!)!=draft)throw new Exception("Camera redo");
+        await _projectService.SaveSceneAsync(project,_currentScene!);
+        var followed=await _projectService.DuplicateSceneAsync(project,"Main.forgeScene","Копия следящей камеры");
+        var copiedId=ScenePrimitives3D.Read(followed).Single().Id;
+        if(copiedId==cube.Id||SceneCamera3D.Read(followed)!=(draft with {FollowId=copiedId}))
+            throw new Exception("3D camera copy target remap");
+        await _projectService.SaveSceneAsync(project,loaded);
+        var beforeRemove=_currentScene;
+        OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(100);
+        var removal=OwnedWindows.OfType<Scene3DWindow>().Single();
+        Click(removal,"Scene3DDelete");Click(removal,"Scene3DApply");await Task.Delay(100);
+        if(ScenePrimitives3D.Read(_currentScene!).Length!=0||SceneCamera3D.Read(_currentScene!)?.FollowId is not null)
+            throw new Exception("Removing followed 3D object did not clear camera reference");
+        MoveHistory(false);if(!ReferenceEquals(beforeRemove,_currentScene))throw new Exception("Follow removal undo");
         var mesh=new SceneMeshBatch(ScenePrimitives3D.Read(_currentScene!));
         if(mesh.Camera(800,600,authored:draft).VerticalFovDegrees!=75||
             mesh.Camera(400,800,authored:draft).EyeZ!=5)throw new Exception("Custom native framing");
