@@ -4,7 +4,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -25,6 +25,15 @@ internal static class BehaviourRuntimeSmoke
         internal EntityId[]? AreaIds;
         internal OverlapArea2DQuery LastArea;
         internal int AreaReads;
+        internal WorldDistanceJointSample JointSample;
+        internal bool JointAvailable;
+        internal int JointReads;
+        public bool TryReadDistanceJoint(EntityId entity, uint generation, out WorldDistanceJointSample sample)
+        {
+            JointReads++;
+            sample = JointSample;
+            return JointAvailable && IsAlive(entity, generation);
+        }
         public bool TryReadArea(in OverlapArea2DQuery query, out EntityId[] entities)
         {
             AreaReads++;
@@ -427,12 +436,64 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Disposed area world");
     }
 
+    /// <summary>Rejects stale, foreign, disposed and malformed joint samples before exposing endpoints.</summary>
+    private static void VerifyDistanceJoint()
+    {
+        var world = new TestLifetime();
+        var id = new EntityId(Guid.NewGuid());
+        var target = new EntityId(Guid.NewGuid());
+        world.Generations[id] = world.Generations[target] = 1;
+        using var runtime = new BehaviourRuntime(world);
+        var probe = new Probe([]);
+        runtime.Attach(id, 1, probe);
+        var view = probe.WorldAccess;
+        if (view.TryGetDistanceJoint2D(probe.Entity, out var state) || state != default)
+            throw new Exception("Unavailable joint");
+        world.JointAvailable = true;
+        var valid = new WorldDistanceJointSample(target, 100, 120, true, false);
+        world.JointSample = valid;
+        if (!view.TryGetDistanceJoint2D(probe.Entity, out state) || state.Owner.Id != id ||
+            state.Target.Id != target || !state.Target.IsValid || !state.Spring || state.CollideConnected ||
+            state.CurrentLength != 120 || state.RestLength != 100)
+            throw new Exception("Joint snapshot");
+        var oldTarget = state.Target;
+        world.Generations[target] = 2;
+        if (!view.TryGetDistanceJoint2D(probe.Entity, out state) || oldTarget.IsValid || !state.Target.IsValid)
+            throw new Exception("Joint target generation");
+        foreach (var invalid in new[] { valid with { Target = id }, valid with { Target = default },
+            valid with { RestLength = 0 }, valid with { RestLength = double.NaN },
+            valid with { CurrentLength = -1 }, valid with { CurrentLength = double.PositiveInfinity } })
+        {
+            world.JointSample = invalid;
+            if (view.TryGetDistanceJoint2D(probe.Entity, out state) || state != default)
+                throw new Exception("Malformed joint sample");
+        }
+        world.JointSample = valid;
+        int reads = world.JointReads;
+        var foreign = new TestLifetime();
+        foreign.Generations[id] = 1;
+        using var foreignRuntime = new BehaviourRuntime(foreign);
+        var foreignProbe = new Probe([]);
+        foreignRuntime.Attach(id, 1, foreignProbe);
+        bool crossThread = true;
+        var thread = new Thread(() => crossThread = view.TryGetDistanceJoint2D(probe.Entity, out _));
+        thread.Start(); thread.Join();
+        world.Generations[id] = 2;
+        if (crossThread || view.TryGetDistanceJoint2D(foreignProbe.Entity, out state) || state != default ||
+            view.TryGetDistanceJoint2D(probe.Entity, out state) || state != default || world.JointReads != reads)
+            throw new Exception("Invalid joint lease");
+        runtime.Dispose();
+        if (view.TryGetDistanceJoint2D(probe.Entity, out state) || state != default)
+            throw new Exception("Disposed joint world");
+    }
+
     internal static void Run()
     {
         VerifyContactCallbacks();
         VerifySensorCallbacks();
         VerifyRaycast();
         VerifyArea();
+        VerifyDistanceJoint();
         var world = new TestLifetime();
         var id = new EntityId(Guid.NewGuid());
         var other = new EntityId(Guid.NewGuid());

@@ -432,3 +432,15 @@ if (World.TryOverlapArea2D(query, entities, out int count))
 ```
 
 API доступен в доверенных C# GameBehaviour в F5/Game.exe; визуальный граф VL-27 использует тот же native запрос.
+
+### SDK-19: чтение соединения расстояния Physics 2D
+
+`World.TryGetDistanceJoint2D(Entity owner, out DistanceJoint2DState state)` возвращает снимок действующего авторского соединения из Box2D (ABI 1.10), включая паузу: владелец, второе живое тело, заданная и фактическая длины в единицах сцены, режим пружины и столкновения пары. Проверяются мир, поток, поколения и числовые поля. Если связь отсутствует, конец отключён, мир уничтожен или Box2D недоступен, возвращается `false` и `default`. Нативные handles не выдаются, создание/удаление из C# — отдельный этап.
+
+```csharp
+if (World.TryGetDistanceJoint2D(Entity, out var joint))
+{
+    double stretch = joint.CurrentLength - joint.RestLength;
+    // Use stretch in behaviour; both joint endpoints belong to this world.
+}
+```

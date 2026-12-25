@@ -2041,6 +2041,13 @@ public partial class MainWindow
         using var world = EngineRuntimeService.StartScene(directory, scene.Entities, robot, player.Speed,
             SceneMovementKeys.Read(scene), hud: SceneHud.Read(scene));
         world.SetPaused(true);
+        var probe = new NativeBehaviourProbe();
+        world.AttachTrustedBehaviour(rigid.Id, probe);
+        if (!probe.WorldAccess.TryGetDistanceJoint2D(probe.Entity, out var joint) || joint.Spring ||
+            !probe.WorldAccess.TryGetEntity(new(spring.Id), out var springEntity) ||
+            !probe.WorldAccess.TryGetDistanceJoint2D(springEntity, out var springJoint) || !springJoint.Spring ||
+            joint.Target.Id.Value != SceneDistanceJoint2D.Read(rigid)!.Value.Target)
+            throw new Exception("Native joint SDK");
         var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Read(scene));
         preview.Show();
         try
@@ -2057,6 +2064,9 @@ public partial class MainWindow
                 !world.TryReadDistanceJoint(spring.Id, out _, out double relaxed) || Math.Abs(initialLength-relaxed) < 10 ||
                 snapshot.Single(e => e.Id == rigid.Id).Transform == initial.Single(e => e.Id == rigid.Id).Transform)
                 throw new Exception($"Joint lab motion rigid={measured} spring initial={initialLength}");
+            if (!probe.WorldAccess.TryGetDistanceJoint2D(springEntity, out var after) ||
+                Math.Abs(after.CurrentLength-springJoint.CurrentLength) < 10)
+                throw new Exception("Native joint SDK live length");
             var geometry = world.PreviewJoints(snapshot).ToArray();
             if (geometry.Length != 2 || geometry.Count(j => j.Spring) != 1 ||
                 geometry.Any(j => Math.Abs(new Avalonia.Vector(j.End.X-j.Start.X,j.End.Y-j.Start.Y).Length-j.Length) > 1))

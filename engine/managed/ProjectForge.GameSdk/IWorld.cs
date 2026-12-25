@@ -33,6 +33,10 @@ public interface IWorld
     /// </summary>
     bool TryOverlapArea2D(in OverlapArea2DQuery query, Span<Entity> destination, out int requiredCount)
     { requiredCount = 0; return false; }
+    /// <summary>Reads an authored live distance joint owned by an entity in this world, including paused worlds.
+    /// Returns false with a default sample for no joint, disabled endpoint, unsupported solver or stale entity.</summary>
+    bool TryGetDistanceJoint2D(Entity owner, out DistanceJoint2DState state) { state = default; return false; }
+
 }
 
 /// <summary>Read-only snapshot of the current native Sprite2D asset reference (including the current animation frame).</summary>
@@ -79,3 +83,9 @@ public readonly record struct OverlapArea2DQuery(double CenterX, double CenterY,
         double.IsFinite(AngleRadians) && Math.Abs(AngleRadians) <= 100 &&
         Layer is >= 1 and <= 8 && Mask is >= 0 and <= 255;
 }
+
+
+/// <summary>Read-only native distance constraint snapshot; all distances are world units.
+/// Owner and target are live, world-local generation-checked entities.</summary>
+public readonly record struct DistanceJoint2DState(Entity Owner, Entity Target, double RestLength,
+    double CurrentLength, bool Spring, bool CollideConnected);

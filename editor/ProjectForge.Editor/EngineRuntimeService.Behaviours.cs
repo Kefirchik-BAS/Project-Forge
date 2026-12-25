@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -126,6 +126,18 @@ internal sealed partial class EngineRuntimeService
             for (int i = 0; i < handles.Length; i++)
                 if (!_reverseHandles.TryGetValue(handles[i], out ids[i]) || !IsAlive(ids[i], 1)) return false;
             entities = ids;
+            return true;
+        }
+
+        /// <summary>Reads solver-backed joint state and resolves both authored endpoints in the live world.</summary>
+        public bool TryReadDistanceJoint(EntityId entity, uint generation, out WorldDistanceJointSample sample)
+        {
+            sample = default;
+            if (Find(entity, generation) == 0 || !owner._distanceJoints.TryGetValue(entity.Value, out var entry) ||
+                !IsAlive(new EntityId(entry.Description.Target), 1) ||
+                !owner.TryReadDistanceJoint(entity.Value, out double rest, out double length)) return false;
+            sample = new(new EntityId(entry.Description.Target), rest, length,
+                entry.Description.Spring, entry.Description.CollideConnected);
             return true;
         }
 
