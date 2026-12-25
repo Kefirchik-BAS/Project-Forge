@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        19,
+        20,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1624,6 +1624,58 @@ extern "C" ForgeResult FORGE_CALL Forge_QueryPhysics3DSegment(
     });
 #else
     return unsupported_physics3d(engine,world,query,out_hit);
+#endif
+}
+
+/// Read unique entities intersecting the Jolt sphere, without partial writes.
+extern "C" ForgeResult FORGE_CALL Forge_OverlapPhysicsSphere3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics3DSphereQuery* query,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if (!query || !required_count || (!buffer && capacity!=0) || capacity>forge::physics3d::max_bodies)
+        return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid sphere query or output.");
+    if (query->struct_size<sizeof(*query))
+        return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: undersized sphere query.");
+    return with_physics3d_world(engine,world,[&](WorldSession& target) {
+        if (!target.physics3d || target.physics3d_sync_failed)
+            return physics3d_error(FORGE_INVALID_STATE,"Physics3D: solver not available.");
+        forge::physics3d::BodyId ignore{};
+        if (query->ignore_entity) {
+            const auto entity=target.entities.find(query->ignore_entity);
+            if (entity==target.entities.end() || !target.world->is_alive(entity->second))
+                return physics3d_error(FORGE_INVALID_HANDLE,"Physics3D: invalid ignored Entity.");
+            const auto body=target.physics3d_bodies.find(query->ignore_entity);
+            if (body==target.physics3d_bodies.end())
+                return physics3d_error(FORGE_NOT_FOUND,"Physics3D: ignored entity has no body.");
+            ignore=body->second;
+        }
+        std::vector<forge::physics3d::BodyId> hits;
+        if (!target.physics3d->query_sphere_overlap({{query->center_x,query->center_y,query->center_z},
+            query->radius,query->mask,ignore},hits))
+            return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid sphere geometry or filter.");
+        std::vector<ForgeEntityHandle> handles;
+        handles.reserve(hits.size());
+        for (const auto& [handle,body]:target.physics3d_bodies) {
+            if (!std::binary_search(hits.begin(),hits.end(),body)) continue;
+            const auto entity=target.entities.find(handle);
+            if (entity==target.entities.end() || !target.world->is_alive(entity->second))
+                return physics3d_error(FORGE_INVALID_STATE,"Physics3D: overlap entity unavailable.");
+            handles.push_back(handle);
+        }
+        if (handles.size()!=hits.size())
+            return physics3d_error(FORGE_INVALID_STATE,"Physics3D: overlap binding unavailable.");
+        std::sort(handles.begin(),handles.end());
+        const auto count=static_cast<uint32_t>(handles.size());
+        if (capacity<count) {
+            *required_count=count;
+            return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: sphere output too small.");
+        }
+        if (count) std::copy(handles.begin(),handles.end(),buffer);
+        *required_count=count;
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,query,buffer,capacity,required_count);
 #endif
 }
 

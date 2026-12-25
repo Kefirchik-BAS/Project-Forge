@@ -119,6 +119,38 @@ int main() {
     require(queries.destroy(static_box)&&queries.query_segment({{0,8,0},{0,-4,0},1,0},hit)&&hit.body==tied,
         "destroyed geometry cannot be queried");
 
+    // Actual narrow-phase overlap: multiple solids, mask, exclusion and exact corner miss.
+    std::vector<BodyId> overlaps;
+    require(queries.query_sphere_overlap({{0,2,0},2,3,0},overlaps)&&
+        overlaps==std::vector<BodyId>{dynamic_sphere,tied},"sphere overlaps sorted live IDs");
+    require(queries.query_sphere_overlap({{0,2,0},2,1,0},overlaps)&&
+        overlaps==std::vector<BodyId>{tied},"sphere static-only mask");
+    require(queries.query_sphere_overlap({{0,2,0},2,2,0},overlaps)&&
+        overlaps==std::vector<BodyId>{dynamic_sphere},"sphere dynamic-only mask");
+    require(queries.query_sphere_overlap({{0,2,0},2,3,dynamic_sphere},overlaps)&&
+        overlaps==std::vector<BodyId>{tied},"sphere ignore owned body");
+    const auto before_overlap=overlaps;
+    require(!queries.query_sphere_overlap({{0,0,0},0,3,0},overlaps)&&overlaps==before_overlap&&
+        !queries.query_sphere_overlap({{0,0,0},1,3,static_box},overlaps)&&overlaps==before_overlap&&
+        !queries.query_sphere_overlap({{0,0,0},1,3,falling},overlaps)&&overlaps==before_overlap&&
+        !queries.query_sphere_overlap({{0,0,0},1,4,0},overlaps)&&overlaps==before_overlap,
+        "invalid sphere overlap preserves result");
+    require(queries.query_sphere_overlap({{1.3f,1.3f,1.3f},0.4f,1,0},overlaps)&&overlaps.empty(),
+        "sphere misses exact box corner despite bounding boxes intersecting");
+    require(queries.query_sphere_overlap({{0,4,0},0.1f,2,0},overlaps)&&
+        overlaps==std::vector<BodyId>{dynamic_sphere}&&queries.tick()==0,"sphere inside solid without stepping");
+    require(queries.destroy(tied)&&queries.query_sphere_overlap({{0,0,0},1,1,0},overlaps)&&overlaps.empty(),
+        "sphere never reports destroyed body");
+    advance(queries,180);
+    require(queries.query_sphere_overlap({{0,4,0},0.1f,2,0},overlaps)&&
+        overlaps==std::vector<BodyId>{dynamic_sphere},"sphere overlap after resting simulation");
+    require(queries.set_velocity(dynamic_sphere,{4,0,0}),"move queried sphere");
+    advance(queries,60);
+    require(queries.query_sphere_overlap({{0,4,0},0.1f,2,0},overlaps)&&overlaps.empty()&&
+        queries.query_sphere_overlap({queries.state(dynamic_sphere)->position,0.1f,2,0},overlaps)&&
+        overlaps==std::vector<BodyId>{dynamic_sphere},"sphere overlap follows live solver geometry");
+
+
     // Initial quaternion and collision of a moving sphere against a solid wall.
     World wall_world({0,0,0});
     BodyDescription wall=ground();

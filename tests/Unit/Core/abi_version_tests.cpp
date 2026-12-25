@@ -1,6 +1,7 @@
 #include <forge/abi/forge_abi.h>
 
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <cstdint>
@@ -18,6 +19,8 @@ bool verify_physics3d(ForgeEngineHandle engine)
     ForgePhysics3DBodyDesc box{sizeof(box),FORGE_PHYSICS_STATIC,FORGE_PHYSICS3D_BOX,0,4,.5f,4,.5f,0,0,0,1000,.5f,0,1};
     ForgePhysics3DMotionDesc motion{sizeof(motion),0,3,0,.05f,0};
     ForgePhysics3DSegmentQuery segment{sizeof(segment),3,0,0,8,0,0,-2,0};
+    ForgePhysics3DSphereQuery overlap{sizeof(overlap),3,0,0,2,0,3};
+    std::array<ForgeEntityHandle,4> overlap_hits{99,98,97,96};uint32_t overlap_count=77;
     ForgePhysics3DSegmentHit segment_hit{};segment_hit.struct_size=sizeof(segment_hit);
     ForgePhysics3DBodyState state{};
     state.struct_size=sizeof(state);
@@ -31,7 +34,9 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_AttachPhysicsBody3DWithMotion(engine,0,0,&box,&motion)==FORGE_UNSUPPORTED &&
         Forge_SetPhysicsBody3DAngularVelocity(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
         Forge_ApplyPhysicsBody3DAngularImpulse(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
-        Forge_QueryPhysics3DSegment(engine,0,&segment,&segment_hit)==FORGE_UNSUPPORTED;
+        Forge_QueryPhysics3DSegment(engine,0,&segment,&segment_hit)==FORGE_UNSUPPORTED &&
+        Forge_OverlapPhysicsSphere3D(engine,0,&overlap,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
+        overlap_count==77 && overlap_hits[0]==99;
 #else
     ForgeWorldConfig config{sizeof(config),FORGE_WORLD_KIND_3D,1.0/60.0,4,1,0};
     ForgeWorldHandle world{}, other{}, flat{}, slow{};
@@ -89,6 +94,32 @@ bool verify_physics3d(ForgeEngineHandle engine)
     segment_hit.struct_size=1;
     if (Forge_QueryPhysics3DSegment(engine,world,&segment,&segment_hit)!=FORGE_BUFFER_TOO_SMALL ||
         segment_hit.fraction!=1) return false;
+    // Sphere count discovery, deterministic handles, no partial result on undersized/invalid output.
+    if (Forge_OverlapPhysicsSphere3D(engine,world,&overlap,nullptr,0,&overlap_count)!=FORGE_BUFFER_TOO_SMALL ||
+        overlap_count!=2 || Forge_OverlapPhysicsSphere3D(engine,world,&overlap,overlap_hits.data(),1,&overlap_count)!=FORGE_BUFFER_TOO_SMALL ||
+        overlap_count!=2 || overlap_hits!=std::array<ForgeEntityHandle,4>{99,98,97,96}) return false;
+    if (Forge_OverlapPhysicsSphere3D(engine,world,&overlap,overlap_hits.data(),4,&overlap_count)!=FORGE_OK ||
+        overlap_count!=2 || overlap_hits[0]!=std::min(floor,sphere) || overlap_hits[1]!=std::max(floor,sphere) ||
+        overlap_hits[2]!=97 || overlap_hits[3]!=96) return false;
+    const auto overlap_previous=overlap_hits;overlap_count=77;
+    overlap.ignore_entity=foreign;
+    if (Forge_OverlapPhysicsSphere3D(engine,world,&overlap,overlap_hits.data(),4,&overlap_count)!=FORGE_INVALID_HANDLE ||
+        overlap_count!=77 || overlap_hits!=overlap_previous) return false;
+    overlap.ignore_entity=0;overlap.radius=std::numeric_limits<float>::quiet_NaN();
+    if (Forge_OverlapPhysicsSphere3D(engine,world,&overlap,overlap_hits.data(),4,&overlap_count)!=FORGE_INVALID_ARGUMENT ||
+        overlap_count!=77 || overlap_hits!=overlap_previous) return false;
+    overlap.radius=3;overlap.struct_size=4;
+    if (Forge_OverlapPhysicsSphere3D(engine,world,&overlap,overlap_hits.data(),4,&overlap_count)!=FORGE_BUFFER_TOO_SMALL ||
+        overlap_count!=77 || overlap_hits!=overlap_previous) return false;
+    overlap.struct_size=sizeof(overlap);overlap.mask=2;
+    if (Forge_OverlapPhysicsSphere3D(engine,world,&overlap,overlap_hits.data(),4,&overlap_count)!=FORGE_OK ||
+        overlap_count!=1 || overlap_hits[0]!=sphere) return false;
+    overlap.ignore_entity=sphere;
+    if (Forge_OverlapPhysicsSphere3D(engine,world,&overlap,nullptr,0,&overlap_count)!=FORGE_OK || overlap_count!=0)
+        return false;
+    overlap.ignore_entity=0;overlap.mask=3;overlap.center_x=30;
+    if (Forge_OverlapPhysicsSphere3D(engine,world,&overlap,nullptr,0,&overlap_count)!=FORGE_OK || overlap_count!=0)
+        return false;
     ForgeTransform3D pose{};pose.struct_size=sizeof(pose);
     if (Forge_SetWorldPaused(engine,world,1)!=FORGE_OK ||
         Forge_StepWorld(engine,world)!=FORGE_OK ||
@@ -736,7 +767,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 19 ||
+        version.abi_major != 1 || version.abi_minor != 20 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
