@@ -323,6 +323,14 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsContacts2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
 
+/// @brief ABI 1.7: copy unique, sorted EntityHandles overlapping a sensor body's sensor shapes.
+/// @details Same bounded/no-partial-write buffer contract as Forge_GetPhysicsContacts2D.
+/// Uses the latest solver step, filters out sensor visitors and destroyed shapes; a non-sensor body
+/// returns INVALID_ARGUMENT. OFF builds return UNSUPPORTED.
+FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsSensorOverlaps2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle sensor,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
+
 /// @brief ABI 1.4 normalized keyboard (USB HID) and mouse button identifiers.
 #define FORGE_INPUT_KEYBOARD ((uint16_t)1)
 #define FORGE_INPUT_MOUSE    ((uint16_t)2)

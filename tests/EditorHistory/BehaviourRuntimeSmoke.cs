@@ -4,7 +4,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -16,6 +16,12 @@ internal static class BehaviourRuntimeSmoke
         internal bool HasInput;
         internal EntityId[]? Contacts;
         internal int ContactReads;
+        internal EntityId[]? SensorVisitors;
+        public bool TryReadSensorOverlaps(EntityId entity, uint generation, out EntityId[] visitors)
+        {
+            visitors = SensorVisitors ?? [];
+            return SensorVisitors is not null && IsAlive(entity, generation);
+        }
         public bool TryReadSolidContacts(EntityId entity, uint generation, out EntityId[] contacts)
         {
             ContactReads++;
@@ -266,12 +272,32 @@ internal static class BehaviourRuntimeSmoke
         if (!probe.Entity.TryGetSolidContacts(contactBuffer, out required) || required != 0)
             throw new Exception("Empty contact snapshot");
         world.Contacts = [other];
+        var sensorBuffer = new Entity[] { probe.Entity, probe.Entity };
+        if (probe.Entity.TryGetSensorOverlaps(sensorBuffer, out required) || required != 0 ||
+            default(Entity).TryGetSensorOverlaps(sensorBuffer, out required) || required != 0)
+            throw new Exception("Unavailable sensor reader");
+        world.SensorVisitors = [other];
+        if (probe.Entity.TryGetSensorOverlaps(Span<Entity>.Empty, out required) || required != 1 ||
+            !probe.Entity.TryGetSensorOverlaps(sensorBuffer, out required) || required != 1 ||
+            sensorBuffer[0].Id != other || sensorBuffer[0].WorldId != view.Id || !sensorBuffer[0].IsValid ||
+            sensorBuffer[1].Id != id)
+            throw new Exception("Sensor snapshot size or ownership");
+        world.SensorVisitors = [other, new(Guid.NewGuid())];
+        if (probe.Entity.TryGetSensorOverlaps(sensorBuffer, out required) || required != 0 || sensorBuffer[1].Id != id)
+            throw new Exception("Invalid sensor snapshot published");
+        world.SensorVisitors = [other, other];
+        if (probe.Entity.TryGetSensorOverlaps(sensorBuffer, out required) || required != 0)
+            throw new Exception("Duplicate sensor snapshot");
+        world.SensorVisitors = [];
+        if (!probe.Entity.TryGetSensorOverlaps(sensorBuffer, out required) || required != 0)
+            throw new Exception("Empty sensor snapshot");
+        world.SensorVisitors = [other];
         bool crossThreadValid = true, crossThreadRejected = false;
         // A dedicated OS thread avoids thread-pool task inlining while the caller waits.
         var worker = new Thread(() =>
         {
             crossThreadValid = probe.Entity.IsValid || probe.Entity.TrySet(next) || view.TryGetEntity(other, out _) || view.TryGetMovementInput(out _);
-            crossThreadValid |= probe.Entity.TryGetSolidContacts(contactBuffer, out _);
+            crossThreadValid |= probe.Entity.TryGetSolidContacts(contactBuffer, out _) || probe.Entity.TryGetSensorOverlaps(sensorBuffer, out _);
             using var wrongThreadQuery = view.Query<Transform2D>();
             crossThreadValid |= wrongThreadQuery.GetEnumerator().MoveNext();
             try { runtime.Update(.1f); }
@@ -300,7 +326,7 @@ internal static class BehaviourRuntimeSmoke
         world.Generations[id] = 2;
         runtime.Update(.1f);
         Equal(calls, "create", "enable", "start", "fixed", "update", "disable", "enable", "update", "disable", "destroy");
-        if (probe.Entity.IsValid || probe.Entity.TryGet<Transform2D>(out _) || probe.Entity.TrySet(next) || probe.Entity.TryGetSolidContacts(contactBuffer, out _) || runtime.Destroy(token)) throw new Exception("Stale binding retained");
+        if (probe.Entity.IsValid || probe.Entity.TryGet<Transform2D>(out _) || probe.Entity.TrySet(next) || probe.Entity.TryGetSolidContacts(contactBuffer, out _) || probe.Entity.TryGetSensorOverlaps(sensorBuffer, out _) || runtime.Destroy(token)) throw new Exception("Stale binding retained");
         if (!view.TryGetEntity(id, out var replacement) || !replacement.IsValid || replacement.Id != id || !otherHandle.IsValid)
             throw new Exception("World did not resolve actual replacement generation");
         try { runtime.Attach(id, 1, new Probe([])); throw new Exception("Stale generation accepted"); }

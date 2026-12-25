@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -71,6 +71,20 @@ internal sealed partial class EngineRuntimeService
             ulong handle = Find(entity, generation);
             if (handle == 0 || !owner._boxes.TryGetValue(entity.Value, out var box) || box.Shape.IsTrigger ||
                 !owner.TryReadPhysicsContactHandles(handle, out var native)) return false;
+            var ids = new EntityId[native.Length];
+            for (int i = 0; i < native.Length; i++)
+                if (!_reverseHandles.TryGetValue(native[i], out ids[i])) return false;
+            contacts = ids;
+            return true;
+        }
+
+        /// <summary>Reads only actual native sensor visitors, preserving legacy trigger gameplay behaviour.</summary>
+        public bool TryReadSensorOverlaps(EntityId sensor, uint generation, out EntityId[] contacts)
+        {
+            contacts = [];
+            ulong handle = Find(sensor, generation);
+            if (handle == 0 || !owner._boxes.TryGetValue(sensor.Value, out var box) || !box.Shape.IsTrigger ||
+                !owner.TryReadPhysicsSensorHandles(handle, out var native)) return false;
             var ids = new EntityId[native.Length];
             for (int i = 0; i < native.Length; i++)
                 if (!_reverseHandles.TryGetValue(native[i], out ids[i])) return false;

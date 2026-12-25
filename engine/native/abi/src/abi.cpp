@@ -213,7 +213,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        6,
+        7,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1369,16 +1369,18 @@ extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsBodyState2D(
 #endif
 }
 
-/// Copies a bounded, generation-safe snapshot without mutating the solver or ECS.
-extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsContacts2D(
+/// Shared output contract for the two bounded native physics-neighbor snapshots.
+static ForgeResult copy_physics_neighbors(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
-    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count) {
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count, bool sensor) {
 #if defined(FORGE_PHYSICS_HAS_BOX2D)
     using namespace forge::physics2d;
     if (!required_count || (!buffer && capacity != 0) || capacity > max_contact_pairs)
         return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid contact output.");
     return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
-        const auto snapshot = target.physics->contacting(id);
+        const auto snapshot = sensor ? target.physics->overlapping(id) : target.physics->contacting(id);
+        if (snapshot.status == ContactStatus::NotSensor)
+            return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: body has no sensor shape.");
         if (snapshot.status == ContactStatus::ResourceExhausted)
             return physics_error(FORGE_RESOURCE_EXHAUSTED, "Physics2D: contact pair limit exceeded.");
         if (snapshot.status != ContactStatus::Success)
@@ -1404,8 +1406,22 @@ extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsContacts2D(
         return FORGE_OK;
     });
 #else
-    return unsupported_physics(engine, world, entity, buffer, capacity, required_count);
+    return unsupported_physics(engine, world, entity, buffer, capacity, required_count, sensor);
 #endif
+}
+
+/// Copies solid contacts without mutating the solver or ECS.
+extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsContacts2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count) {
+    return copy_physics_neighbors(engine, world, entity, buffer, capacity, required_count, false);
+}
+
+/// Copies sensor overlaps without mutating the solver or ECS.
+extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsSensorOverlaps2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle sensor,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count) {
+    return copy_physics_neighbors(engine, world, sensor, buffer, capacity, required_count, true);
 }
 
 /// Adds or replaces an entity's project-relative Sprite2D asset reference.

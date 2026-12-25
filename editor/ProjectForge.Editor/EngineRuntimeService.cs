@@ -130,7 +130,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     ForgeNative.SetEntityTransform2D(_engine, _world, entityHandle, ref nativeTransform),
                     $"Forge_SetEntityTransform2D({sceneEntity.Id})");
 
-                if (_physicsEnabled && _boxes.TryGetValue(sceneEntity.Id, out var collider) && !collider.Shape.IsTrigger)
+                if (_physicsEnabled && _boxes.TryGetValue(sceneEntity.Id, out var collider))
                     AttachPhysics(sceneEntity, entityHandle, collider.Shape, sceneTransform);
                 InitializeSprite(sceneEntity, entityHandle);
                 if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);

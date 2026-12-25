@@ -511,7 +511,8 @@ public partial class MainWindow
         var falling = Create("Rider", 0, new SceneBox2D(20, 20, Dynamic: true, FixedRotation: true, Platformer: true));
         var floor = Create("Floor", 100, new SceneBox2D(300, 20));
         var sensor = Create("Sensor", 80, new SceneBox2D(100, 4, IsTrigger: true));
-        using var physics = new EngineRuntimeService(directory, [falling, floor, sensor]);
+        var thinSensor = Create("Thin legacy sensor", 80, new SceneBox2D(.2, 4, IsTrigger: true));
+        using var physics = new EngineRuntimeService(directory, [falling, floor, sensor, thinSensor]);
         physics.ConfigureMovement(falling, 100, "WASD");
         var probe = new NativeBehaviourProbe();
         physics.AttachTrustedBehaviour(falling.Id, probe);
@@ -520,8 +521,14 @@ public partial class MainWindow
         physics.AttachTrustedBehaviour(falling.Id, riderContacts);
         physics.AttachTrustedBehaviour(floor.Id, floorContacts);
         if (!probe.WorldAccess.TryGetEntity(new(floor.Id), out var floorHandle) ||
-            !probe.WorldAccess.TryGetEntity(new(sensor.Id), out var sensorHandle))
+            !probe.WorldAccess.TryGetEntity(new(sensor.Id), out var sensorHandle) ||
+            !probe.WorldAccess.TryGetEntity(new(thinSensor.Id), out var thinHandle))
             throw new Exception("SDK solver fixture");
+        var visitors = new ProjectForge.GameSdk.Entity[] { floorHandle, sensorHandle };
+        if (!sensorHandle.TryGetSensorOverlaps(visitors, out int overlapCount) || overlapCount != 0 ||
+            probe.Entity.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 0 ||
+            thinHandle.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 0)
+            throw new Exception("Initial sensor snapshot / unsupported shapes");
         var solidContacts = new ProjectForge.GameSdk.Entity[] { floorHandle, sensorHandle };
         if (!probe.Entity.TryGetSolidContacts(solidContacts, out int contactCount) || contactCount != 0 ||
             sensorHandle.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 0)
@@ -534,6 +541,10 @@ public partial class MainWindow
             !floorHandle.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 1 ||
             solidContacts[0].Id.Value != falling.Id)
             throw new Exception("SDK solid contacts not sourced from the live solver");
+        if (sensorHandle.TryGetSensorOverlaps(Span<ProjectForge.GameSdk.Entity>.Empty, out overlapCount) || overlapCount != 1 ||
+            !sensorHandle.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 1 ||
+            visitors[0].Id.Value != falling.Id || !visitors[0].IsValid || visitors[1].Id.Value != sensor.Id)
+            throw new Exception("SDK sensor overlap not sourced from live solver");
         if (!riderContacts.Edges.SequenceEqual([(true, floor.Id)]) ||
             !floorContacts.Edges.SequenceEqual([(true, falling.Id)]))
             throw new Exception("SDK solid contact begin or sensor filtering");
@@ -543,13 +554,18 @@ public partial class MainWindow
         if (!riderContacts.Edges.SequenceEqual([(true, floor.Id), (false, floor.Id)]) ||
             !floorContacts.Edges.SequenceEqual([(true, falling.Id), (false, falling.Id)]))
             throw new Exception("SDK solid contact end");
+        if (!sensorHandle.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 0)
+            throw new Exception("SDK sensor departure");
         physics.SetPaused(false);
         for (int frame = 0; frame < 60; frame++) physics.Update(3.0 / 60);
         if (!riderContacts.Edges.SequenceEqual([(true, floor.Id), (false, floor.Id), (true, floor.Id)]) ||
             !floorContacts.Edges.SequenceEqual([(true, falling.Id), (false, falling.Id), (true, falling.Id)]))
             throw new Exception("SDK solid contact catch-up");
+        if (!sensorHandle.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 1 || visitors[0].Id.Value != falling.Id)
+            throw new Exception("SDK sensor reentry");
         physics.Dispose();
-        if (probe.Entity.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 0)
+        if (probe.Entity.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 0 ||
+            sensorHandle.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 0)
             throw new Exception("Disposed solver snapshot");
     }
 

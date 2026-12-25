@@ -40,6 +40,13 @@ public interface IEntitySolidContactReader
     bool TryReadSolidContacts(EntityId entity, uint generation, out EntityId[] contacts);
 }
 
+/// <summary>Optional adapter for a native sensor body's bounded last-step visitor snapshot.</summary>
+public interface IEntitySensorOverlapReader
+{
+    /// <summary>Returns unique non-sensor visitor identities, or false if unavailable.</summary>
+    bool TryReadSensorOverlaps(EntityId sensor, uint generation, out EntityId[] visitors);
+}
+
 /// <summary>Optional typed read adapter to the real ECS; returned components are copies.</summary>
 public interface IEntityComponentReader
 {
@@ -198,10 +205,17 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         _world is IEntityComponentWriter writer && writer.TryWrite(id, generation, in value);
 
     /// <summary>Validates the snapshot and every generation before publishing any destination elements.</summary>
-    bool IEntityLease.TryReadSolidContacts(EntityId id, uint generation, Span<Entity> destination, out int requiredCount)
+    bool IEntityLease.TryReadSolidContacts(EntityId id, uint generation, Span<Entity> destination, out int requiredCount) =>
+        TryCopyNeighborSnapshot(id, generation, false, destination, out requiredCount);
+
+    bool IEntityLease.TryReadSensorOverlaps(EntityId id, uint generation, Span<Entity> destination, out int requiredCount) =>
+        TryCopyNeighborSnapshot(id, generation, true, destination, out requiredCount);
+
+    /// <summary>Maintains identical caller-buffer semantics for contact and sensor snapshots.</summary>
+    private bool TryCopyNeighborSnapshot(EntityId id, uint generation, bool sensor, Span<Entity> destination, out int requiredCount)
     {
         requiredCount = 0;
-        if (!TryResolveSolidContacts(id, generation, out var resolved)) return false;
+        if (!TryResolveNeighborSnapshot(id, generation, sensor, out var resolved)) return false;
         requiredCount = resolved.Length;
         if (destination.Length < requiredCount) return false;
         resolved.AsSpan().CopyTo(destination);
@@ -209,13 +223,15 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     }
 
     /// <summary>Produces a complete validated snapshot; failures are not equivalent to no contacts.</summary>
-    private bool TryResolveSolidContacts(EntityId id, uint generation, out Entity[] resolved)
+    private bool TryResolveNeighborSnapshot(EntityId id, uint generation, bool sensor, out Entity[] resolved)
     {
         resolved = [];
-        if (!((IEntityLease)this).IsAlive(id, generation) ||
-            _world is not IEntitySolidContactReader reader ||
-            !reader.TryReadSolidContacts(id, generation, out var contacts) ||
-            contacts is null || contacts.Length > MaxQueryEntities) return false;
+        if (!((IEntityLease)this).IsAlive(id, generation)) return false;
+        EntityId[]? contacts = null;
+        bool read = sensor
+            ? _world is IEntitySensorOverlapReader overlapReader && overlapReader.TryReadSensorOverlaps(id, generation, out contacts)
+            : _world is IEntitySolidContactReader reader && reader.TryReadSolidContacts(id, generation, out contacts);
+        if (!read || contacts is null || contacts.Length > MaxQueryEntities) return false;
         if (contacts.Length == 0) return true;
         var entities = new Entity[contacts.Length];
         var seen = new HashSet<EntityId>();
@@ -364,7 +380,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 var key = (owner.Id, owner.Generation);
                 if (!contactSamples.TryGetValue(key, out var contacts))
                 {
-                    contacts = TryResolveSolidContacts(owner.Id, owner.Generation, out var current) ? current : null;
+                    contacts = TryResolveNeighborSnapshot(owner.Id, owner.Generation, false, out var current) ? current : null;
                     if (contacts is not null)
                         Array.Sort(contacts, (left, right) => left.Id.Value.CompareTo(right.Id.Value));
                     contactSamples.Add(key, contacts);

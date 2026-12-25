@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.6.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.7.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -244,3 +244,8 @@ fixed substep. Формат и коды перечислены в Native ABI Fun
 ### Контакты Physics 2D (ABI 1.6)
 
 Forge_GetPhysicsContacts2D — read-only снимок уникальных EntityHandle по фактическим solver contacts последнего завершённого fixed step (в том числе F6). Не AABB и не геометрический overlap: Box2D использует speculative contact points, которые могут быть разделены. Сенсоры и manifold, подавленные pre-solve, исключены. Удаление тела немедленно удаляет его из последующих запросов. Лимит 4096 raw pairs и ёмкости буфера; при превышении лимита RESOURCE_EXHAUSTED, при коротком буфере BUFFER_TOO_SMALL и требуемый размер без частичной записи. OFF сохраняет экспорт и возвращает UNSUPPORTED. Старые сигнатуры и layout 1.5 не изменены; события enter/exit — отдельный этап.
+
+
+### Сенсоры Physics 2D (ABI 1.7)
+
+`Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, buffer, capacity, required_count)` дополняет ABI 1.6 без изменения прежних сигнатур. Читает объединение посетителей всех sensor-shapes тела из поддерживаемого Box2D снимка последнего завершённого шага (включая F6). Исключает другие сенсоры и уничтоженные формы; учитывает маски и фильтры, дедуплицирует тела, сортирует EntityHandle. Это не произвольный геометрический overlap/raycast и не очередь событий. Лимит 4096 raw overlaps суммарно по формам; правила размера, ошибок и атомарного заполнения буфера совпадают с Forge_GetPhysicsContacts2D. Тело без sensor-shapes возвращает INVALID_ARGUMENT; при сборке OFF сохраняется экспорт с UNSUPPORTED.
