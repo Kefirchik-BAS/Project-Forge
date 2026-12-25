@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -38,6 +39,14 @@ struct BodyDescription {
     std::vector<Box> boxes;
 };
 
+// Bounded snapshot of the solver's solid contact pairs, deduplicated by BodyId.
+inline constexpr std::size_t max_contact_pairs = 4096;
+enum class ContactStatus { Success, InvalidBody, ResourceExhausted, BackendError };
+struct ContactSnapshot {
+    ContactStatus status{};
+    std::vector<BodyId> bodies;
+};
+
 struct BodyState {
     Vec2 position{};
     Vec2 velocity{};
@@ -58,6 +67,9 @@ public:
     [[nodiscard]] BodyId create(const BodyDescription& description);
     bool destroy(BodyId id);
     [[nodiscard]] std::optional<BodyState> state(BodyId id) const;
+    // Read solver contacts at the last completed step (including speculative contacts).
+    // Sensors are excluded; returned body IDs are unique and sorted.
+    [[nodiscard]] ContactSnapshot contacting(BodyId id) const;
     // Ignore one-way supports briefly, without affecting other bodies.
     bool drop_through(BodyId id);
     bool impulse(BodyId id, Vec2 impulse);

@@ -33,6 +33,13 @@ public interface IWorldMovementReader
     bool TryReadMovement(out MovementInput input);
 }
 
+/// <summary>Optional host adapter for the owning solver's bounded solid-contact snapshot.</summary>
+public interface IEntitySolidContactReader
+{
+    /// <summary>Returns unique contact identities from the latest completed step, not a sensor or overlap query.</summary>
+    bool TryReadSolidContacts(EntityId entity, uint generation, out EntityId[] contacts);
+}
+
 /// <summary>Optional typed read adapter to the real ECS; returned components are copies.</summary>
 public interface IEntityComponentReader
 {
@@ -187,6 +194,26 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     bool IEntityLease.TryWrite<T>(EntityId id, uint generation, in T value) =>
         ((IEntityLease)this).IsAlive(id, generation) &&
         _world is IEntityComponentWriter writer && writer.TryWrite(id, generation, in value);
+
+    /// <summary>Validates the snapshot and every generation before publishing any destination elements.</summary>
+    bool IEntityLease.TryReadSolidContacts(EntityId id, uint generation, Span<Entity> destination, out int requiredCount)
+    {
+        requiredCount = 0;
+        if (!((IEntityLease)this).IsAlive(id, generation) ||
+            _world is not IEntitySolidContactReader reader ||
+            !reader.TryReadSolidContacts(id, generation, out var contacts) ||
+            contacts is null || contacts.Length > MaxQueryEntities) return false;
+        // Reject inconsistent host data instead of publishing a partial or cross-world snapshot.
+        var resolved = new Entity[contacts.Length];
+        var seen = new HashSet<EntityId>();
+        for (int i = 0; i < contacts.Length; i++)
+            if (contacts[i] == id || !seen.Add(contacts[i]) || !_worldView.TryGetEntity(contacts[i], out resolved[i]))
+                return false;
+        requiredCount = resolved.Length;
+        if (destination.Length < requiredCount) return false;
+        resolved.AsSpan().CopyTo(destination);
+        return true;
+    }
 
     /// <summary>Attaches a fresh behaviour instance and executes create/optional enable on the owner thread.</summary>
     public Guid Attach(EntityId entity, uint generation, GameBehaviour behaviour, bool enabled = true)

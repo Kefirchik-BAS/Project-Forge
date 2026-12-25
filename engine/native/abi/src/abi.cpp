@@ -213,7 +213,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        5,
+        6,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1366,6 +1366,45 @@ extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsBodyState2D(
     });
 #else
     return unsupported_physics(engine, world, entity, out_state);
+#endif
+}
+
+/// Copies a bounded, generation-safe snapshot without mutating the solver or ECS.
+extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsContacts2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    using namespace forge::physics2d;
+    if (!required_count || (!buffer && capacity != 0) || capacity > max_contact_pairs)
+        return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid contact output.");
+    return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
+        const auto snapshot = target.physics->contacting(id);
+        if (snapshot.status == ContactStatus::ResourceExhausted)
+            return physics_error(FORGE_RESOURCE_EXHAUSTED, "Physics2D: contact pair limit exceeded.");
+        if (snapshot.status != ContactStatus::Success)
+            return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: contact snapshot unavailable.");
+        std::vector<ForgeEntityHandle> handles;
+        handles.reserve(snapshot.bodies.size());
+        for (const auto& [handle, body] : target.physics_bodies) {
+            if (std::binary_search(snapshot.bodies.begin(), snapshot.bodies.end(), body)) {
+                if (!target.entities.contains(handle) || !target.world->is_alive(target.entities.at(handle)))
+                    return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: stale contact entity.");
+                handles.push_back(handle);
+            }
+        }
+        if (handles.size() != snapshot.bodies.size())
+            return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: missing contact entity.");
+        const auto count = static_cast<uint32_t>(handles.size());
+        if (capacity < count) {
+            *required_count = count;
+            return physics_error(FORGE_BUFFER_TOO_SMALL, "Physics2D: contact output too small.");
+        }
+        if (count != 0) std::copy(handles.begin(), handles.end(), buffer);
+        *required_count = count;
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, entity, buffer, capacity, required_count);
 #endif
 }
 

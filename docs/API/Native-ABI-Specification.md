@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.5.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.6.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -239,4 +239,8 @@ fixed substep. Формат и коды перечислены в Native ABI Fun
 
 ### Экспериментальная физика 2D (ABI 1.5)
 
-Новые экспорты доступны во всех сборках, но backend активируется только при `FORGE_ENABLE_BOX2D=ON`; без него возвращается FORGE_UNSUPPORTED. World владеет решателем, тело принадлежит конкретной сущности этого мира. Гравитация, размеры тел, скорости и импульсы задаются в SI, положение ECS преобразуется через units_per_metre, угол в градусах. Встроенный solver stage исполняется между FixedUpdate и PhysicsSync, включая одиночный шаг. Пока тело прикреплено, прямой SetEntityTransform2D отклоняется для сохранения единственного источника состояния. См. каталог функций; native события, managed/editor-интеграция и serializable physics components ещё не реализованы.
+Новые экспорты доступны во всех сборках, но backend активируется только при `FORGE_ENABLE_BOX2D=ON`; без него возвращается FORGE_UNSUPPORTED. World владеет решателем, тело принадлежит конкретной сущности этого мира. Гравитация, размеры тел, скорости и импульсы задаются в SI, положение ECS преобразуется через units_per_metre, угол в градусах. Встроенный solver stage исполняется между FixedUpdate и PhysicsSync, включая одиночный шаг. Пока тело прикреплено, прямой SetEntityTransform2D отклоняется для сохранения единственного источника состояния. См. каталог функций; экспериментальный F5 и SDK читают состояние тела, native события и полноценная сериализация физических компонентов ECS остаются будущими этапами.
+
+### Контакты Physics 2D (ABI 1.6)
+
+Forge_GetPhysicsContacts2D — read-only снимок уникальных EntityHandle по фактическим solver contacts последнего завершённого fixed step (в том числе F6). Не AABB и не геометрический overlap: Box2D использует speculative contact points, которые могут быть разделены. Сенсоры и manifold, подавленные pre-solve, исключены. Удаление тела немедленно удаляет его из последующих запросов. Лимит 4096 raw pairs и ёмкости буфера; при превышении лимита RESOURCE_EXHAUSTED, при коротком буфере BUFFER_TOO_SMALL и требуемый размер без частичной записи. OFF сохраняет экспорт и возвращает UNSUPPORTED. Старые сигнатуры и layout 1.5 не изменены; события enter/exit — отдельный этап.

@@ -27,9 +27,49 @@ BodyDescription box(Motion motion, Vec2 position, Vec2 extent) {
 void advance(World& world, int ticks) {
     for (int i = 0; i < ticks; ++i) world.step();
 }
+// Inspect real solver snapshots, not ECS bounds or sensor overlap.
+void contact_contract() {
+    World world;
+    const auto floor = world.create(box(Motion::Static, {0, -0.5f}, {20, 0.5f}));
+    auto compound = box(Motion::Dynamic, {0, 3}, {0.5f, 0.5f});
+    compound.fixed_rotation = true;
+    compound.boxes.front().center = {-0.5f, 0};
+    compound.boxes.push_back(compound.boxes.front());
+    compound.boxes.back().center = {0.5f, 0};
+    const auto rider = world.create(compound);
+    auto sensor = box(Motion::Static, {0, 0.5f}, {2, 1});
+    sensor.boxes.front().sensor = true;
+    const auto trigger = world.create(sensor);
+    require(floor && rider && trigger, "contact fixtures");
+    require(world.contacting(rider).status == ContactStatus::Success &&
+        world.contacting(rider).bodies.empty(), "no contacts before step");
+    advance(world, 180);
+    const auto snapshot = world.contacting(rider);
+    require(snapshot.status == ContactStatus::Success &&
+        snapshot.bodies == std::vector<BodyId>{floor}, "compound duplicates and sensor excluded");
+    require(world.contacting(floor).bodies == std::vector<BodyId>{rider}, "reciprocal contact");
+    require(world.contacting(trigger).bodies.empty(), "sensor has no solid contacts");
+    World other;
+    require(other.contacting(rider).status == ContactStatus::InvalidBody, "contact world isolation");
+    require(world.destroy(floor) && world.contacting(floor).status == ContactStatus::InvalidBody &&
+        world.contacting(rider).bodies.empty(), "destroyed contact disappears");
+    require(snapshot.bodies == std::vector<BodyId>{floor}, "snapshot owns immutable copy");
+    // Two distinct supports under a compound body: order is by stable ID, not backend traversal.
+    World supports;
+    const auto right = supports.create(box(Motion::Static, {0.5f, -0.5f}, {0.5f, 0.5f}));
+    const auto left = supports.create(box(Motion::Static, {-0.5f, -0.5f}, {0.5f, 0.5f}));
+    auto ignored = box(Motion::Static, {0, 0}, {2, 1});
+    ignored.boxes.front().mask = 0;
+    require(supports.create(ignored) != 0, "filtered support");
+    const auto pair = supports.create(compound);
+    advance(supports, 180);
+    require(supports.contacting(pair).bodies == std::vector<BodyId>{right, left}, "unique sorted, filtered contacts");
+
+}
 } // namespace
 
 int main() {
+    contact_contract();
     World world;
     auto floor = box(Motion::Static, {0, -0.5f}, {20, 0.5f});
     require(world.create(floor) != 0, "floor creation");

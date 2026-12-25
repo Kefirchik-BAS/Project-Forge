@@ -14,12 +14,14 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
         // Authoring-only structural set is fixed for this slice; retain the list for painter order and index it once for scripts.
         private readonly Dictionary<Guid, ulong> _handles = owner._entityHandles.ToDictionary(item => item.Key, item => item.Value);
+
+        private readonly Dictionary<ulong, EntityId> _reverseHandles = owner._entityHandles.ToDictionary(item => item.Value, item => new EntityId(item.Key));
 
         private readonly EntityId[] _catalog = owner._entityHandles.Select(item => new EntityId(item.Key)).ToArray();
 
@@ -60,6 +62,33 @@ internal sealed partial class EngineRuntimeService
                 ForgeNative.ReadAction(owner._engine, owner._world, 4, out uint right) != 0) return false;
             input = new((up & 1) != 0, (left & 1) != 0, (down & 1) != 0, (right & 1) != 0);
             return true;
+        }
+
+        /// <summary>Reads the current native solver contact snapshot, resolving only handles in this scene.</summary>
+        public unsafe bool TryReadSolidContacts(EntityId entity, uint generation, out EntityId[] contacts)
+        {
+            contacts = [];
+            ulong handle = Find(entity, generation);
+            if (handle == 0 || !owner._physicsEnabled || !owner._boxes.TryGetValue(entity.Value, out var box) || box.Shape.IsTrigger)
+                return false;
+            try
+            {
+                const uint BufferTooSmall = 6;
+                uint status = ForgeNative.GetPhysicsContacts2D(owner._engine, owner._world, handle, IntPtr.Zero, 0, out uint count);
+                if (status == 0) return count == 0;
+                if (status != BufferTooSmall || count == 0 || count > BehaviourRuntime.MaxQueryEntities) return false;
+                var native = new ulong[count];
+                fixed (ulong* ptr = native)
+                    if (ForgeNative.GetPhysicsContacts2D(owner._engine, owner._world, handle, (IntPtr)ptr, count, out uint actual) != 0 ||
+                        actual != count) return false;
+                var ids = new EntityId[count];
+                for (int i = 0; i < native.Length; i++)
+                    if (!_reverseHandles.TryGetValue(native[i], out ids[i])) return false;
+                contacts = ids;
+                return true;
+            }
+            // An older compatible native library can lack this additive export.
+            catch (EntryPointNotFoundException) { return false; }
         }
 
         /// <summary>Read a typed copy directly from Native Core. Unsupported component types return false.</summary>

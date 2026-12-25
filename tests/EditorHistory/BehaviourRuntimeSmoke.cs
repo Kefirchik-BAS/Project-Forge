@@ -4,7 +4,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -14,6 +14,12 @@ internal static class BehaviourRuntimeSmoke
         private readonly Dictionary<EntityId, Transform2D> _poses = new();
         internal MovementInput Input;
         internal bool HasInput;
+        internal EntityId[]? Contacts;
+        public bool TryReadSolidContacts(EntityId entity, uint generation, out EntityId[] contacts)
+        {
+            contacts = Contacts ?? [];
+            return Contacts is not null && IsAlive(entity, generation);
+        }
         public bool TryReadMovement(out MovementInput input)
         {
             input = HasInput ? Input : default;
@@ -158,11 +164,33 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Typed write validation or copy semantics");
         world.HasInput = true; world.Input = new(false, false, false, true);
         if (!view.TryGetMovementInput(out var input) || input.X != 1 || input.Y != 0) throw new Exception("Movement sample unavailable");
+        // Unavailable/short/invalid snapshots never modify caller memory.
+        var contactBuffer = new Entity[] { probe.Entity, probe.Entity };
+        if (probe.Entity.TryGetSolidContacts(contactBuffer, out int required) || required != 0 ||
+            default(Entity).TryGetSolidContacts(contactBuffer, out required) || required != 0)
+            throw new Exception("Unavailable contact reader");
+        world.Contacts = [other];
+        if (probe.Entity.TryGetSolidContacts(Span<Entity>.Empty, out required) || required != 1 ||
+            !probe.Entity.TryGetSolidContacts(contactBuffer, out required) || required != 1 ||
+            contactBuffer[0].Id != other || contactBuffer[0].WorldId != view.Id || !contactBuffer[0].IsValid ||
+            contactBuffer[1].Id != id)
+            throw new Exception("Contact snapshot size or ownership");
+        world.Contacts = [other, new(Guid.NewGuid())];
+        if (probe.Entity.TryGetSolidContacts(contactBuffer, out required) || required != 0 || contactBuffer[1].Id != id)
+            throw new Exception("Invalid contact snapshot published");
+        world.Contacts = [other, other];
+        if (probe.Entity.TryGetSolidContacts(contactBuffer, out required) || required != 0)
+            throw new Exception("Duplicate contact snapshot");
+        world.Contacts = [];
+        if (!probe.Entity.TryGetSolidContacts(contactBuffer, out required) || required != 0)
+            throw new Exception("Empty contact snapshot");
+        world.Contacts = [other];
         bool crossThreadValid = true, crossThreadRejected = false;
         // A dedicated OS thread avoids thread-pool task inlining while the caller waits.
         var worker = new Thread(() =>
         {
             crossThreadValid = probe.Entity.IsValid || probe.Entity.TrySet(next) || view.TryGetEntity(other, out _) || view.TryGetMovementInput(out _);
+            crossThreadValid |= probe.Entity.TryGetSolidContacts(contactBuffer, out _);
             using var wrongThreadQuery = view.Query<Transform2D>();
             crossThreadValid |= wrongThreadQuery.GetEnumerator().MoveNext();
             try { runtime.Update(.1f); }
@@ -191,7 +219,7 @@ internal static class BehaviourRuntimeSmoke
         world.Generations[id] = 2;
         runtime.Update(.1f);
         Equal(calls, "create", "enable", "start", "fixed", "update", "disable", "enable", "update", "disable", "destroy");
-        if (probe.Entity.IsValid || probe.Entity.TryGet<Transform2D>(out _) || probe.Entity.TrySet(next) || runtime.Destroy(token)) throw new Exception("Stale binding retained");
+        if (probe.Entity.IsValid || probe.Entity.TryGet<Transform2D>(out _) || probe.Entity.TrySet(next) || probe.Entity.TryGetSolidContacts(contactBuffer, out _) || runtime.Destroy(token)) throw new Exception("Stale binding retained");
         if (!view.TryGetEntity(id, out var replacement) || !replacement.IsValid || replacement.Id != id || !otherHandle.IsValid)
             throw new Exception("World did not resolve actual replacement generation");
         try { runtime.Attach(id, 1, new Probe([])); throw new Exception("Stale generation accepted"); }
@@ -246,7 +274,7 @@ internal static class BehaviourRuntimeSmoke
 
         runtime.Dispose();
         runtime.Dispose();
-        if (view.TryGetEntity(id, out _) || view.TryGetMovementInput(out _) || replacement.IsValid || otherHandle.IsValid)
+        if (view.TryGetEntity(id, out _) || view.TryGetMovementInput(out _) || replacement.IsValid || otherHandle.IsValid || replacement.TryGetSolidContacts(contactBuffer, out _))
             throw new Exception("Disposed world lookup remained live");
         Equal(reentrant, "create", "enable", "start", "update", "disable", "destroy");
         Equal(healthy, "create", "enable", "start", "update", "fixed", "fixed", "update", "fixed", "disable", "destroy");

@@ -314,6 +314,15 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsVelocity2D(
 FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBodyState2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, ForgePhysics2DBodyState* out_state);
 
+/// @brief ABI 1.6: copy unique, sorted EntityHandles for solid solver contacts (including speculative pairs).
+/// @details NULL/0 is a size query; capacity is capped at 4096. BUFFER_TOO_SMALL sets
+/// required_count and leaves the buffer untouched. Other errors leave both outputs untouched.
+/// Sensors are excluded; a snapshot reflects the latest completed solver step, not an overlap test.
+/// OFF builds return UNSUPPORTED.
+FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsContacts2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
+
 /// @brief ABI 1.4 normalized keyboard (USB HID) and mouse button identifiers.
 #define FORGE_INPUT_KEYBOARD ((uint16_t)1)
 #define FORGE_INPUT_MOUSE    ((uint16_t)2)
