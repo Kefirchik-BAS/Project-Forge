@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
     private readonly HashSet<Guid> _triggers;
@@ -301,7 +301,7 @@ internal sealed class SceneGraphDraft
             properties["percent"] = JsonSerializer.SerializeToElement(150);
         else if (type == GraphNodeTypes.ChangeHealth)
             properties["value"] = JsonSerializer.SerializeToElement(-10);
-        else if (type == GraphNodeTypes.ApplyImpulse2D)
+        else if (type is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
         {
             var entity = _dynamicBodies.OrderBy(id => id).FirstOrDefault();
             if (entity == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphImpulseTargetInvalid"));
@@ -501,12 +501,14 @@ internal sealed class SceneGraphDraft
             if (value is < 15 or > 400) throw new InvalidOperationException(EditorLocalization.Get("GraphZoomInvalid"));
             properties["percent"] = JsonSerializer.SerializeToElement(value);
         }
-        else if (node.NodeTypeId == GraphNodeTypes.ApplyImpulse2D)
+        else if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
         {
             if (reference is not Guid entity || !_dynamicBodies.Contains(entity))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphImpulseTargetInvalid"));
-            if (!GraphNodeTypes.ValidImpulse(value, secondaryValue))
+            if (node.NodeTypeId == GraphNodeTypes.ApplyImpulse2D && !GraphNodeTypes.ValidImpulse(value, secondaryValue))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphImpulseInvalid"));
+            if (node.NodeTypeId == GraphNodeTypes.SetVelocity2D && !GraphNodeTypes.ValidVelocity(value, secondaryValue))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVelocityInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             properties["x_tenths"] = JsonSerializer.SerializeToElement(value);
             properties["y_tenths"] = JsonSerializer.SerializeToElement(secondaryValue);

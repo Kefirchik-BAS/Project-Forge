@@ -64,6 +64,8 @@ public static class GraphNodeTypes
     public const string ChangeHealth = "forge.game.change_health";
     public const string PlayerSpeed = "forge.player.speed_percent";
     public const string ApplyImpulse2D = "forge.physics2d.apply_impulse";
+    public const string SetVelocity2D = "forge.physics2d.set_velocity";
+    public const int MaxVelocityTenths = 1000;
     public const int MaxImpulseTenths = 1000;
     public const string Win = "forge.game.win";
     public const string Lose = "forge.game.lose";
@@ -103,6 +105,9 @@ public static class GraphNodeTypes
     public static bool ValidImpulse(int x, int y) => x is >= -MaxImpulseTenths and <= MaxImpulseTenths &&
         y is >= -MaxImpulseTenths and <= MaxImpulseTenths && (x != 0 || y != 0);
 
+    /// <summary>Validates signed speed axes in tenths of metres per second, including a complete stop.</summary>
+    public static bool ValidVelocity(int x, int y) => x is >= -MaxVelocityTenths and <= MaxVelocityTenths && y is >= -MaxVelocityTenths and <= MaxVelocityTenths;
+
     /// <summary>Identifies comparisons whose two flow ports must both be wired.</summary>
     public static bool IsBranch(string type) => type is BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe;
 
@@ -123,7 +128,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -131,7 +136,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -338,6 +343,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ChangeHealth => Op.ChangeHealth,
                 GraphNodeTypes.PlayerSpeed => Op.PlayerSpeed,
                 GraphNodeTypes.ApplyImpulse2D => Op.ApplyImpulse2D,
+                GraphNodeTypes.SetVelocity2D => Op.SetVelocity2D,
                 GraphNodeTypes.Win => Op.Win,
                 GraphNodeTypes.Lose => Op.Lose,
                 GraphNodeTypes.ChangeScene => Op.ChangeScene,
@@ -510,17 +516,19 @@ public static class GraphCompiler
                 if (sceneEntities is not null && !sceneEntities.Contains(target))
                     throw Error("GRAPH_REFERENCE", node.Id, "Camera target is not an enabled scene entity.");
             }
-            else if (op == Op.ApplyImpulse2D)
+            else if (op is Op.ApplyImpulse2D or Op.SetVelocity2D)
             {
                 Exact(node, "entity_id", "x_tenths", "y_tenths");
                 target = Identity(node, "entity_id");
                 if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
                     (dynamicBodies is not null && !dynamicBodies.Contains(target)))
-                    throw Error("GRAPH_REFERENCE", node.Id, "Impulse target must be an enabled dynamic 2D body.");
+                    throw Error("GRAPH_REFERENCE", node.Id, "Physics command target must be an enabled dynamic 2D body.");
                 value = IntValue(node, "x_tenths");
                 secondaryValue = IntValue(node, "y_tenths");
-                if (!GraphNodeTypes.ValidImpulse(value, secondaryValue))
+                if (op == Op.ApplyImpulse2D && !GraphNodeTypes.ValidImpulse(value, secondaryValue))
                     throw Error("GRAPH_TYPE", node.Id, "Impulse axes must be between -1000 and 1000 tenths of N*s, not both zero.");
+                if (op == Op.SetVelocity2D && !GraphNodeTypes.ValidVelocity(value, secondaryValue))
+                    throw Error("GRAPH_TYPE", node.Id, "Velocity axes must be between -1000 and 1000 tenths of m/s.");
             }
             else if (op == Op.PlayerSpeed)
             {

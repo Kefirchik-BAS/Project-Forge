@@ -252,7 +252,8 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                         throw new GraphDiagnosticException("GRAPH_PHYSICS", _logic?.GraphId ?? Guid.Empty, null, "Distance joint break unavailable.");
                     break;
                 case GraphGameCommandKind.ApplyImpulse2D:
-                    ApplyGraphImpulse(command);
+                case GraphGameCommandKind.SetVelocity2D:
+                    ApplyGraphMotion(command);
                     break;
                 case GraphGameCommandKind.PlayerSpeed:
                     SetPlayerSpeedPercent(command.Value);
@@ -287,15 +288,17 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
         }
     }
 
-    /// <summary>Applies an accepted graph impulse at an event boundary; solver remains pose authority.</summary>
-    private void ApplyGraphImpulse(GraphGameCommand command)
+    /// <summary>Applies an accepted graph motion command at an event boundary; solver remains pose authority.</summary>
+    private void ApplyGraphMotion(GraphGameCommand command)
     {
+        bool velocity = command.Kind == GraphGameCommandKind.SetVelocity2D;
         if (!_physicsEnabled || command.EntityId is not Guid id || !_boxes.TryGetValue(id, out var box) ||
             !box.Shape.Dynamic || box.Shape.IsTrigger || box.Shape.Moving ||
-            !GraphNodeTypes.ValidImpulse(command.Value, command.SecondaryValue) ||
+            !(velocity ? GraphNodeTypes.ValidVelocity(command.Value, command.SecondaryValue) : GraphNodeTypes.ValidImpulse(command.Value, command.SecondaryValue)) ||
             !TryFindGraphBody(id, out ulong handle) ||
-            ForgeNative.ApplyPhysicsImpulse2D(_engine, _world, handle, command.Value / 10f, command.SecondaryValue / 10f) != 0)
-            throw new GraphDiagnosticException("GRAPH_PHYSICS", _logic?.GraphId ?? Guid.Empty, null, "Dynamic 2D body impulse unavailable.");
+            (velocity ? ForgeNative.SetPhysicsVelocity2D(_engine, _world, handle, command.Value / 10f, command.SecondaryValue / 10f) :
+                ForgeNative.ApplyPhysicsImpulse2D(_engine, _world, handle, command.Value / 10f, command.SecondaryValue / 10f)) != 0)
+            throw new GraphDiagnosticException("GRAPH_PHYSICS", _logic?.GraphId ?? Guid.Empty, null, velocity ? "Dynamic 2D body velocity unavailable." : "Dynamic 2D body impulse unavailable.");
     }
 
     /// <summary>Resolve a scene-local entity to its current opaque solver handle.</summary>
