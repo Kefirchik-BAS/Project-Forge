@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -137,9 +137,35 @@ internal sealed partial class EngineRuntimeService
                 !IsAlive(new EntityId(entry.Description.Target), 1) ||
                 !owner.TryReadDistanceJoint(entity.Value, out double rest, out double length)) return false;
             sample = new(new EntityId(entry.Description.Target), rest, length,
-                entry.Description.Spring, entry.Description.CollideConnected);
+                entry.Description.Spring, entry.Description.CollideConnected, entry.Token);
             return true;
         }
+
+        /// <summary>Resolves an opaque constraint token to its live owner and actual solver state.</summary>
+        public bool TryReadDistanceJoint(Guid token, out EntityId entity, out WorldDistanceJointSample sample)
+        {
+            entity = default; sample = default;
+            if (!owner._distanceJointOwners.TryGetValue(token, out var id) ||
+                !TryReadDistanceJoint(new EntityId(id), 1, out sample) || sample.Token != token) return false;
+            entity = new EntityId(id);
+            return true;
+        }
+
+        /// <summary>Validate entity leases before entering the native joint creation path.</summary>
+        public bool TryCreateDistanceJoint(in DistanceJoint2DDescription description, out Guid token)
+        {
+            token = default;
+            if (description.Owner.WorldId != WorldId || description.Target.WorldId != WorldId ||
+                !description.Owner.IsValid || !description.Target.IsValid ||
+                Find(description.Owner.Id, 1) == 0 || Find(description.Target.Id, 1) == 0) return false;
+            var joint = new SceneDistanceJoint2D(description.Target.Id.Value, description.AnchorX, description.AnchorY,
+                description.TargetAnchorX, description.TargetAnchorY, description.Length, description.Spring,
+                description.Hertz, description.Damping, description.CollideConnected);
+            return owner.TryCreateRuntimeJoint(description.Owner.Id.Value, joint, out token);
+        }
+
+        /// <summary>Remove a runtime-only joint; the source scene remains untouched.</summary>
+        public bool TryDestroyDistanceJoint(Guid token) => owner.TryDestroyRuntimeJoint(token);
 
         /// <summary>Read a typed copy directly from Native Core. Unsupported component types return false.</summary>
         public bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent
