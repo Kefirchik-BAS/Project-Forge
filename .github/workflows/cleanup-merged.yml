@@ -35,10 +35,22 @@ jobs:
             --jq '.[] | select(.protected == false) | [.name, .commit.sha] | @tsv' > branches.tsv
           gh api --paginate "repos/$repo/pulls?state=closed&base=main&per_page=100" \
             --jq '.[] | select(.merged_at != null and .head.repo.full_name == .base.repo.full_name) | [.head.ref, .head.sha] | @tsv' > merged.tsv
+          cut -f1 merged.tsv > merged-names.txt
           while IFS=$'\t' read -r branch sha; do
             [[ "$branch" != main && "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
             grep -Fxq -- "$branch" open.txt && continue
-            grep -Fxq -- "$branch"$'\t'"$sha" merged.tsv || continue
+            if ! grep -Fxq -- "$branch"$'\t'"$sha" merged.tsv; then
+              # Для резервной копии нужны слитый исходный PR и вся история копии в main.
+              [[ "$branch" =~ ^dot/[a-z0-9][a-z0-9-]*-recovered$ ]] || continue
+              original="${branch%-recovered}"
+              # Ветка аудиобэкенда в PR №88 имела более длинное имя.
+              if [[ "$original" == dot/native-audio ]]; then original=dot/native-audio-backend; fi
+              grep -Fxq -- "$original" merged-names.txt || continue
+              grep -Fxq -- "$original" open.txt && continue
+              # Сравнение использует зафиксированный SHA. Ошибка API оставляет ветку на месте.
+              status=$(gh api "repos/$repo/compare/main...$sha" --jq '.status') || continue
+              [[ "$status" == behind || "$status" == identical ]] || continue
+            fi
             ref="refs/heads/$branch"
             git check-ref-format "$ref" || continue
             # Если поступил новый коммит, Git отклонит удаление.
