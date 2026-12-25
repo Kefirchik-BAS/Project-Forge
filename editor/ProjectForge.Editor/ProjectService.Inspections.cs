@@ -161,6 +161,8 @@ public sealed partial class ProjectService
             foreach (var asset in SceneTileMap.Read(scene).Assets)
                 if (ReferenceMissing(asset))
                     Issue("PI_SPRITE_MISSING", location + " · TileMap2D · " + asset, "InspectSpriteMissing");
+            foreach(var asset in SceneTileMap.Read(scene).InvalidRegionAssets(directory))
+                Issue("PI_TILE_REGION",location+" · TileMap2D · "+asset,"TileRegionInvalid");
             var hud = SceneHud.Read(scene);
             foreach (var image in hud.Images)
                 if (ReferenceMissing(image.AssetPath))

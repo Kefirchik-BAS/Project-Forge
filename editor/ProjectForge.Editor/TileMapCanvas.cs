@@ -20,14 +20,20 @@ internal sealed class TileMapCanvas(SceneTileMap map, Point cameraCenter, double
         {
             var bounds = map.BoundsOf(cell);
             var dest = new Rect((bounds.X-world.X)*zoom,(bounds.Y-world.Y)*zoom, bounds.Width*zoom,bounds.Height*zoom);
-            DrawTile(context, bitmap(cell.AssetPath), dest);
+            DrawTile(context, bitmap(cell.AssetPath), dest,cell.Region);
         }
     }
 
     /// <summary>Draw a full cell or an explicit missing-image marker.</summary>
-    internal static void DrawTile(DrawingContext context, Bitmap? image, Rect dest)
+    internal static void DrawTile(DrawingContext context, Bitmap? image, Rect dest,TileSourceRect? region=null)
     {
-        if (image is not null) context.DrawImage(image, dest);
-        else context.DrawRectangle(Brushes.IndianRed, null, dest);
+        if(image is null||region is {} crop&&!crop.Fits(image.PixelSize))
+            context.DrawRectangle(Brushes.IndianRed,null,dest);
+        else if(region is {} source)
+        {
+            using(context.PushRenderOptions(new RenderOptions{BitmapInterpolationMode=BitmapInterpolationMode.None}))
+                context.DrawImage(image,source.ToImageRect(image.PixelSize,image.Size),dest);
+        }
+        else context.DrawImage(image,dest);
     }
 }

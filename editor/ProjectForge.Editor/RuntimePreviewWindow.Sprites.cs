@@ -8,9 +8,11 @@ internal sealed partial class RuntimePreviewWindow
 {
     private readonly Dictionary<string, ulong> _gpuTextures = new(StringComparer.OrdinalIgnoreCase);
     private readonly ForgeSpriteDraw[] _commands = new ForgeSpriteDraw[4096];
+    private readonly ForgeSpriteRegionDraw[] _regionCommands=new ForgeSpriteRegionDraw[4096];
     private long _textureBytes;
     internal int SubmittedSprites { get; private set; }
-    internal bool UploadedImage => _gpuTextures.Keys.Any(path => path.Length > 0);
+    internal int UploadedImageCount => _gpuTextures.Keys.Count(path=>path.Length>0);
+    internal bool UploadedImage => UploadedImageCount>0;
 
     /// <summary>Converts a decoded asset once to straight-alpha RGBA and caches its device handle.</summary>
     private unsafe ulong TextureFor(string path, Bitmap? bitmap)
@@ -57,18 +59,25 @@ internal sealed partial class RuntimePreviewWindow
             var map=_runtimeService.TileMap;
             var view=_viewportGrid.Bounds;
             var visible=new Rect(center.X-view.Width/(2*CameraZoom),center.Y-view.Height/(2*CameraZoom),view.Width/CameraZoom,view.Height/CameraZoom);
+            void Append(ForgeSpriteDraw sprite,TileSourceRect? region=null,PixelSize pixels=default)
+            {
+                _commands[count]=sprite;
+                if(map.HasRegions) _regionCommands[count]=ForgeSpriteRegionDraw.Create(sprite,region,pixels);
+                count++;
+            }
             void AppendTiles(bool foreground)
             {
                 foreach(var cell in map.Visible(visible,foreground))
                 {
                     if (count>=_commands.Length) throw new InvalidOperationException("GPU preview tile map capacity exceeded.");
                     var tileImage=GetBitmap(cell.AssetPath);
-                    _commands[count++]=new ForgeSpriteDraw
+                    if(cell.Region is {} crop&&(tileImage is null||!crop.Fits(tileImage.PixelSize))) tileImage=null;
+                    Append(new ForgeSpriteDraw
                     {
                         Texture=TextureFor(tileImage is null ? "" : cell.AssetPath,tileImage),
                         X=cell.X*map.CellSize,Y=cell.Y*map.CellSize,Width=map.CellSize,Height=map.CellSize,
                         Layer=foreground?1000:-1000,Flags=0,Rgba=tileImage is not null ? 0xFFFFFFFFu : 0xC85656FFu
-                    };
+                    },tileImage is null?null:cell.Region,tileImage?.PixelSize??default);
                 }
             }
             AppendTiles(false);
@@ -81,17 +90,18 @@ internal sealed partial class RuntimePreviewWindow
                 var position = appearance.Position(t, center);
                 var image = item.SpriteAssetPath is null ? null : GetBitmap(item.SpriteAssetPath);
                 var size = SpritePreviewGeometry.BaseSize(image?.PixelSize);
-                _commands[count++] = new ForgeSpriteDraw
+                Append(new ForgeSpriteDraw
                 {
                     Texture = TextureFor(image is null ? "" : item.SpriteAssetPath!, image),
                     X = (float)position.X, Y = (float)position.Y,
                     Width = (float)(size.Width * t.ScaleX), Height = (float)(size.Height * t.ScaleY),
                     Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = 0,
                     Rgba = (image is not null ? 0xFFFFFF00u : item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
-                };
+                });
             }
             AppendTiles(true);
-            _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
+            if(map.HasRegions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count);
+            else _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
             SubmittedSprites = count;
         }
         catch (Exception error)

@@ -42,7 +42,7 @@ internal sealed class TileMapPaintStroke(TileMapPaintMode mode,(int X,int Y) ori
         Cells=cells;
     }
 
-    /// <summary>Four-neighbor fill matches both texture and solidity, and cannot escape the current page or layer.</summary>
+    /// <summary>Four-neighbor fill matches texture, source region and solidity, and cannot escape the current page or layer.</summary>
     private (int X,int Y)[] Flood((int X,int Y) start)
     {
         var match=draft.ValueAt(start,layer);
@@ -53,7 +53,7 @@ internal sealed class TileMapPaintStroke(TileMapPaintMode mode,(int X,int Y) ori
         while(waiting.TryDequeue(out var cell))
         {
             var tile=draft.ValueAt(cell,layer);
-            if(tile?.AssetPath!=match?.AssetPath||tile?.Solid!=match?.Solid) continue;
+            if(tile?.AssetPath!=match?.AssetPath||tile?.Solid!=match?.Solid||tile?.Region!=match?.Region) continue;
             result.Add(cell);
             foreach(var next in new[]{(cell.X-1,cell.Y),(cell.X+1,cell.Y),(cell.X,cell.Y-1),(cell.X,cell.Y+1)})
                 if(InPage(next)&&seen.Add(next)) waiting.Enqueue(next);

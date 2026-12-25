@@ -104,7 +104,7 @@ public partial class MainWindow
             if(_runtimeScene?.SceneId!=storage.SceneId || !_runtimePaused || _currentScene?.SceneId!=main.SceneId ||
                 _runtimeService?.SessionState.Read("Экспедиция.Этап")!=7 ||
                 _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7") ||
-                _runtimeService.TileMap.Cells.Count!=3 ||
+                _runtimeService.TileMap.Cells.Count!=4 ||
                 !_runtimePreview.GetVisualDescendants().OfType<TileMapCanvas>().Select(c=>c.Foreground).SequenceEqual([false,true]))
                 throw new Exception("Edited Adventure F5/F6 cross-scene state");
             CaptureTestWindow(_runtimePreview,"adventure-edited-f5");
@@ -162,9 +162,11 @@ public partial class MainWindow
         var levels=await _projectService.LoadSceneCatalogAsync(exported);
         if(exported.DefaultScene!=main.SceneId || levels.Length!=2 ||
             SceneHud.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Texts[0].Text!=exportedLabel ||
-            SceneTileMap.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Cells.Count!=3 ||
+            SceneTileMap.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Cells.Count!=4 ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/tile-only.png")) ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/foreground-only.png")) ||
+            !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/tile-atlas.png")) ||
+            SceneTileMap.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Cells.Single(c=>c.Layer==3).Region!=new TileSourceRect(4,0,4,2) ||
             SceneHud.Read(await _projectService.LoadSceneAsync(project,Path.GetFileName(storage.SceneFilePath))).Texts[0].Text!=savedLabel)
             throw new Exception("Export start and unsaved storage snapshot");
         var savedRoot=Path.Combine(root.FullName,"Saves");
