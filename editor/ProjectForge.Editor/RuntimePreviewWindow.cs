@@ -55,6 +55,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly Button _fitButton;
     private readonly Button _nativeRendererButton;
     private readonly Grid _viewportGrid;
+    private readonly HudPreviewCanvas _authoredHud = new();
     private readonly NativeRenderSurfaceHost? _nativeHost;
     private bool _nativeRendererActive;
     private readonly Dictionary<string, Bitmap> _bitmaps = new(StringComparer.OrdinalIgnoreCase);
@@ -137,6 +138,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _canvas.SizeChanged += OnCanvasSizeChanged;
         _viewportGrid = new Grid();
         _viewportGrid.Children.Add(_canvas);
+        _viewportGrid.Children.Add(_authoredHud);
         if (OperatingSystem.IsWindows())
         {
             _nativeHost = new NativeRenderSurfaceHost(TryCreateNativeRenderer, DestroyNativeRenderer)
@@ -287,6 +289,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
     {
         RefreshLogicDebugger();
+        _authoredHud.SetDocument(_runtimeService.Hud);
+        _authoredHud.IsVisible = _nativeHost?.IsVisible != true;
         _logicText.Text = _runtimeService.LogicStatus;
         _logicText.IsVisible = !string.IsNullOrEmpty(_logicText.Text);
         _gameStatus.Text = _gameMode && _paused ? EditorLocalization.Get("ButtonPause") + " · Esc" : _runtimeService.GameStatus();
@@ -349,6 +353,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _nativeHost.IsVisible = showNative;
         RefreshPhysicsButton();
         _canvas.IsVisible = !showNative;
+        _authoredHud.IsVisible = !showNative;
         _nativeRendererButton.Content = showNative
             ? EditorLocalization.Get("Button2DPreview")
             : EditorLocalization.Get("ButtonGpuDiagnostics");

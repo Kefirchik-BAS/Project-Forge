@@ -4,6 +4,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
 using ProjectForge.VisualLogic;
+using ProjectForge.GameUI;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -709,6 +710,14 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(root, "Engine/runtime-files.txt"), "ProjectForge.Editor.exe");
         Directory.CreateDirectory(Path.Combine(root, "Game"));
         File.WriteAllText(Path.Combine(root, "box2d.txt"), "fixture");
+        // An unsaved authored HUD must travel in the exact exported scene snapshot.
+        const string authoredText = "Победите в испытании";
+        var authored = new HudDocument { Version = 1, Texts = [new HudText
+        {
+            Id = Guid.NewGuid(), Text = authoredText, Anchor = HudAnchor.TopRight, OffsetX = 16, OffsetY = 16,
+            Width = 280, Height = 70, FontSize = 20, Color = "#FFFFFF"
+        }] };
+        scene = SceneHud.Write(scene, authored);
         var exe = await ProjectService.ExportGameAsync(root, root, project, scene);
         var bundle = Path.GetDirectoryName(exe)!;
         if (!File.Exists(exe) || Path.GetFileName(bundle) != "Game-2" || File.Exists(Path.Combine(bundle, "Editor/unrelated.txt")))
@@ -721,6 +730,7 @@ public partial class MainWindow
             if (game.GetVisualDescendants().OfType<Button>().Any(b => b.IsVisible && b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow")))
                 throw new Exception("Debugger visible in exported game");
             bool Displays(string message) => game.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == message);
+            if (!Displays(authoredText)) throw new Exception("Authored HUD absent from exported game");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
             if (!Displays(EditorLocalization.Get("ButtonPause") + " · Esc")) throw new Exception("Game pause");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
@@ -778,6 +788,10 @@ public partial class MainWindow
         plainTrigger = SceneBox2D.Write(plainTrigger, SceneBox2D.Read(plainTrigger)!.Value with { TriggerAction = 0, TargetScene = null });
         main = new ScenePlayer(firstActor.Id, 600).Write(main with { Entities = [firstActor, plainTrigger] });
         other = new ScenePlayer(secondActor.Id, 600).Write(other with { Entities = [secondActor, Portal(main.SceneId, 0)] });
+        HudDocument LevelHud(string text) => authored with
+        { Texts = [authored.Texts[0] with { Id = Guid.NewGuid(), Text = text }] };
+        main = SceneHud.Write(main, LevelHud("HUD первого уровня"));
+        other = SceneHud.Write(other, LevelHud("HUD второго уровня"));
         await service.SaveMainSceneAsync(multi, main);
         await service.SaveSceneAsync(multi, other);
         var travelDraft = new SceneGraphDraft(MessageGraph("Граф первого уровня", main.Entities[1].Id),
@@ -827,11 +841,13 @@ public partial class MainWindow
             portalGame.Show();
             await Task.Delay(150);
             bool DisplaysLogic(string text) => portalGame.GetVisualDescendants().OfType<TextBlock>().Any(block => block.IsVisible && block.Text == text);
-            if (!DisplaysLogic("Граф первого уровня")) throw new Exception("Standalone graph start");
+            if (!DisplaysLogic("Граф первого уровня") || !DisplaysLogic("HUD первого уровня")) throw new Exception("Standalone graph/HUD start");
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.D });
             for (int i = 0; i < 50 && !portalGame.Title!.EndsWith(other.Name); i++) await Task.Delay(80);
-            if (!portalGame.Title!.EndsWith(other.Name) || !DisplaysLogic("Граф второго уровня"))
-                throw new Exception("Portal did not open second level with its graph");
+            await Task.Delay(100);
+            if (!portalGame.Title!.EndsWith(other.Name) || !DisplaysLogic("Граф второго уровня") ||
+                !DisplaysLogic("HUD второго уровня") || DisplaysLogic("HUD первого уровня"))
+                throw new Exception("Portal did not open second level with its graph and HUD");
             // Player spawns inside the return portal; it must not immediately transition again.
             await Task.Delay(250);
             if (!portalGame.Title!.EndsWith(other.Name)) throw new Exception("Portal spawn bounced");
@@ -840,8 +856,10 @@ public partial class MainWindow
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, PhysicalKey = PhysicalKey.D });
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, PhysicalKey = PhysicalKey.A });
             for (int i = 0; i < 50 && !portalGame.Title!.EndsWith(main.Name); i++) await Task.Delay(80);
-            if (!portalGame.Title!.EndsWith(main.Name) || !DisplaysLogic("Граф первого уровня"))
-                throw new Exception("Portal return did not open first level with its graph");
+            await Task.Delay(100);
+            if (!portalGame.Title!.EndsWith(main.Name) || !DisplaysLogic("Граф первого уровня") ||
+                !DisplaysLogic("HUD первого уровня") || DisplaysLogic("HUD второго уровня"))
+                throw new Exception("Portal return did not open first level with its graph and HUD");
         }
         finally { portalGame.Close(); }
         var invalid = main with { Entities = [firstActor, Portal(Guid.NewGuid(), 50)] };
@@ -903,7 +921,7 @@ public partial class MainWindow
         var project = await service.OpenAsync(Path.Combine(directory, "Project.forgeproj"));
         var levels = await service.LoadSceneCatalogAsync(project);
         ProjectService.ValidateSceneTransitions(levels);
-        if (levels.Length != 2) throw new Exception("Adventure scene count");
+        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 1)) throw new Exception("Adventure scene count / HUD");
         var events = DescribeSceneEvents(levels.Single(level => level.SceneId == project.DefaultScene), levels);
         if (events.Length != 5 || !events.Any(row => row.Label.Contains(levels.Single(level => level.SceneId != project.DefaultScene).Name)) ||
             !events.Any(row => row.Label.Contains("25")))
@@ -1333,8 +1351,51 @@ public partial class MainWindow
         finally { if (dialog.IsVisible) dialog.Close(false); }
     }
 
+    /// <summary>Exercises the actual HUD editor dialog and persisted HUD data without publishing source changes.</summary>
+    private async Task VerifyHudEditorAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "HUD editor smoke");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var previous = SceneHud.Read(scene);
+        var dialog = new HudEditorWindow(previous);
+        var opened = dialog.ShowDialog<HudDocument?>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            Find("HudAdd").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == EditorLocalization.Get("HudDefaultText")))
+                throw new Exception("HUD preview text");
+            Find("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(opened, Task.Delay(5000)) != opened) throw new Exception("HUD dialog timeout");
+            var document = await opened ?? throw new Exception("HUD dialog save");
+            if (previous.Texts.Length != 0 || document.Texts.Length != 1) throw new Exception("HUD dialog isolation");
+            scene = SceneHud.Write(scene, document);
+            await _projectService.SaveSceneAsync(project, scene);
+            var reloaded = await _projectService.LoadMainSceneAsync(project);
+            if (!SceneHud.Read(reloaded).Texts.SequenceEqual(document.Texts)) throw new Exception("HUD persistence");
+            var copy = await _projectService.DuplicateSceneAsync(project, "Main.forgeScene", "HUD copy");
+            if (!SceneHud.Read(copy).Texts.SequenceEqual(document.Texts)) throw new Exception("HUD scene copy");
+            using var runtime = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,
+                reloaded.Entities, null, 1, SceneMovementKeys.Default, hud: SceneHud.Read(reloaded));
+            var preview = new RuntimePreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, runtime, SceneCamera.Read(reloaded));
+            preview.Show();
+            try
+            {
+                await Task.Delay(150);
+                preview.Render(runtime.CaptureSnapshot());
+                if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == document.Texts[0].Text))
+                    throw new Exception("HUD in F5 preview");
+            }
+            finally { preview.Close(); }
+        }
+        finally { if (dialog.IsVisible) dialog.Close(null); }
+    }
+
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
+        await VerifyHudEditorAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyAdventureAsync();
         await VerifyTemplateCopiesAsync(root);

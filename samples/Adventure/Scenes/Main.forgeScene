@@ -7,7 +7,23 @@
     "forge.player.entity": "765cfb31-968c-5370-946a-a792a497038b",
     "forge.player.speed": 180,
     "forge.camera.target": "765cfb31-968c-5370-946a-a792a497038b",
-    "forge.camera.zoom": 1
+    "forge.camera.zoom": 1,
+    "forge.ui.hud": {
+      "version": 1,
+      "texts": [
+        {
+          "id": "63b819d2-f45f-589a-9271-6a066bf2a35b",
+          "text": "ЭКСПЕДИЦИЯ · ЛАБОРАТОРИЯ",
+          "anchor": 0,
+          "offset_x": 16,
+          "offset_y": 12,
+          "width": 380,
+          "height": 42,
+          "font_size": 20,
+          "color": "#A6E5FF"
+        }
+      ]
+    }
   },
   "entities": [
     {

@@ -32,6 +32,7 @@ public sealed partial class ProjectService
             IsMain(fileName) != (scene.SceneId == project.DefaultScene))
             throw new InvalidDataException("The scene is invalid or has an inconsistent default scene identity.");
         ValidateSceneEntities(scene.Entities);
+        _ = SceneHud.Read(scene);
         return scene with { SceneFilePath = path };
     }
 
@@ -57,6 +58,7 @@ public sealed partial class ProjectService
                     !Path.GetFullPath(active.SceneFilePath).Equals(scene.SceneFilePath, comparison))
                     throw new InvalidDataException("Active scene no longer matches the saved scene.");
                 ValidateSceneEntities(active.Entities);
+                _ = SceneHud.Read(active);
                 scene = active;
                 replaced = true;
             }
@@ -141,6 +143,7 @@ public sealed partial class ProjectService
         var path = ScenePath(project, fileName);
         var scene = contents with { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
         ValidateSceneEntities(scene.Entities);
+        _ = SceneHud.Read(scene);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         bool graphCreated = false;
         try
@@ -180,6 +183,7 @@ public sealed partial class ProjectService
         if (scene.SceneId != existing.SceneId)
             throw new InvalidDataException("The scene identity changed on disk; saving would overwrite another scene.");
         ValidateSceneEntities(scene.Entities);
+        _ = SceneHud.Read(scene);
         await WriteJsonAtomicallyAsync(path, scene);
     }
 
