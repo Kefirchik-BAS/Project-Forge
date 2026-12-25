@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -89,6 +89,24 @@ internal sealed partial class EngineRuntimeService
             for (int i = 0; i < native.Length; i++)
                 if (!_reverseHandles.TryGetValue(native[i], out ids[i])) return false;
             contacts = ids;
+            return true;
+        }
+
+        /// <summary>Resolve the optional excluded entity and the nearest native hit in this world only.</summary>
+        public bool TryReadRaycast(in Raycast2DQuery query, out WorldRaycastSample sample)
+        {
+            sample = default;
+            ulong ignored = 0;
+            if (query.Ignore.WorldId != Guid.Empty || query.Ignore.Id.Value != Guid.Empty)
+            {
+                if (query.Ignore.WorldId != WorldId || !query.Ignore.IsValid) return false;
+                ignored = Find(query.Ignore.Id, 1);
+                if (ignored == 0) return false;
+            }
+            if (owner._disposed || !owner.TryReadPhysicsRay(in query, ignored, out var hit)) return false;
+            if (hit.Hit == 0) return true;
+            if (!_reverseHandles.TryGetValue(hit.Entity, out var id) || !IsAlive(id, 1)) return false;
+            sample = new(true, id, hit.X, hit.Y, hit.NormalX, hit.NormalY, hit.Fraction);
             return true;
         }
 

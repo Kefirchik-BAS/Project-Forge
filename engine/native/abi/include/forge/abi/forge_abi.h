@@ -331,6 +331,46 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsSensorOverlaps2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle sensor,
     ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
 
+/// @brief Include sensor shapes in an otherwise solid-only geometric ray query.
+#define FORGE_PHYSICS_RAY_INCLUDE_SENSORS ((uint32_t)1)
+
+/// @brief ABI 1.8: line segment in scene world units. Layer is 0..7, mask is 0..255.
+/// @details ignore_entity is zero or an alive entity in the same World. Shape masks also filter this layer.
+typedef struct ForgePhysics2DRay
+{
+    uint32_t struct_size;
+    uint32_t layer;
+    uint32_t mask;
+    uint32_t flags;
+    ForgeEntityHandle ignore_entity;
+    double start_x;
+    double start_y;
+    double end_x;
+    double end_y;
+} ForgePhysics2DRay;
+
+/// @brief ABI 1.8: closest hit in scene world units, unit normal, fraction in (0,1].
+/// @details A successful miss has hit=0 and zero other fields (except struct_size).
+typedef struct ForgePhysics2DRayHit
+{
+    uint32_t struct_size;
+    uint32_t hit;
+    ForgeEntityHandle entity;
+    double position_x;
+    double position_y;
+    float normal_x;
+    float normal_y;
+    float fraction;
+    uint32_t reserved;
+} ForgePhysics2DRayHit;
+
+/// @brief Geometric raycast (not a solver contact or initial-overlap test).
+/// @details Errors leave output untouched. The output's struct_size is supplied by the caller.
+/// OFF builds return UNSUPPORTED. Does not advance or modify the world.
+FORGE_API ForgeResult FORGE_CALL Forge_RaycastPhysics2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DRay* query,
+    ForgePhysics2DRayHit* out_hit);
+
 /// @brief ABI 1.4 normalized keyboard (USB HID) and mouse button identifiers.
 #define FORGE_INPUT_KEYBOARD ((uint16_t)1)
 #define FORGE_INPUT_MOUSE    ((uint16_t)2)

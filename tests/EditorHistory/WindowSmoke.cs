@@ -375,6 +375,7 @@ public partial class MainWindow
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             VerifyContactSdk(directory);
+            VerifyRaycastSdk(directory);
             var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true, Density: 2.5, FixedRotation: true, Platformer: true, JumpSpeed: 7.5));
             var floor = SceneBox2D.Write(ForgeSceneTransform2D.Write(obstacle, origin with { PositionY = 100 }),
                 new SceneBox2D(300, 20));
@@ -507,6 +508,63 @@ public partial class MainWindow
         internal readonly List<(bool Entered, Guid Visitor)> Edges = [];
         protected override void OnSensorEnter(ProjectForge.GameSdk.Entity visitor) => Edges.Add((true, visitor.Id.Value));
         protected override void OnSensorExit(ProjectForge.GameSdk.Entity visitor) => Edges.Add((false, visitor.Id.Value));
+    }
+
+    /// <summary>Check the native SDK segment query, sensor filters, ignored entities and live solver poses.</summary>
+    private static void VerifyRaycastSdk(string directory)
+    {
+        ForgeSceneEntity Create(string name, double x, double y, SceneBox2D shape) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                { Id = Guid.NewGuid(), Name = name, Enabled = true }, new ForgeTransform2D(x, y, 0, 1, 1)), shape);
+        var rider = Create("Rider", 150, 100, new SceneBox2D(20, 20, Dynamic: true, FixedRotation: true));
+        var solid = Create("Solid", 40, 0, new SceneBox2D(20, 20, Layer: 2));
+        var sensor = Create("Sensor", 20, 0, new SceneBox2D(10, 10, Layer: 3, IsTrigger: true));
+        using var physics = new EngineRuntimeService(directory, [rider, solid, sensor]);
+        physics.ConfigureMovement(rider, 100, "WASD");
+        physics.SetPaused(true);
+        var probe = new NativeBehaviourProbe();
+        physics.AttachTrustedBehaviour(rider.Id, probe);
+        var world = probe.WorldAccess;
+        if (System.Runtime.InteropServices.Marshal.SizeOf<PhysicsRay>() != 56 ||
+            System.Runtime.InteropServices.Marshal.SizeOf<PhysicsRayHit>() != 48 ||
+            !world.TryGetEntity(new(solid.Id), out var solidHandle) ||
+            !world.TryGetEntity(new(sensor.Id), out var sensorHandle))
+            throw new Exception("Native ray ABI or fixture");
+        var segment = new ProjectForge.GameSdk.Raycast2DQuery(0, 0, 100, 0);
+        void Expect(ProjectForge.GameSdk.Raycast2DQuery query, Guid entity, double x, float fraction)
+        {
+            if (!world.TryRaycast2D(in query, out var hit) || !hit.HasHit || !hit.Entity.IsValid ||
+                hit.Entity.Id.Value != entity || Math.Abs(hit.X - x) > .02 || Math.Abs(hit.Y) > .02 ||
+                Math.Abs(hit.NormalX + 1) > .001 || Math.Abs(hit.NormalY) > .001 || Math.Abs(hit.Fraction - fraction) > .001)
+                throw new Exception($"Native ray mismatch: {hit}");
+        }
+        Expect(segment, solid.Id, 30, .30f);
+        Expect(segment with { IncludeSensors = true }, sensor.Id, 15, .15f);
+        Expect(segment with { IncludeSensors = true, Ignore = sensorHandle }, solid.Id, 30, .30f);
+        Expect(segment with { IncludeSensors = true, Mask = 2 }, solid.Id, 30, .30f);
+        Expect(segment with { IncludeSensors = true, Mask = 4 }, sensor.Id, 15, .15f);
+        if (!world.TryRaycast2D(segment with { Ignore = solidHandle }, out var miss) || miss != default ||
+            !world.TryRaycast2D(segment with { Mask = 0 }, out miss) || miss != default ||
+            !world.TryRaycast2D(segment with { StartX = 40 }, out miss) || miss != default)
+            throw new Exception("Native ray completed miss or initial overlap");
+        var vertical = new ProjectForge.GameSdk.Raycast2DQuery(150, 0, 150, 400);
+        if (!world.TryRaycast2D(vertical, out var before) || !before.HasHit ||
+            before.Entity.Id.Value != rider.Id || Math.Abs(before.Y - 90) > .02)
+            throw new Exception("Native ray initial live pose");
+        for (int tick = 0; tick < 30; tick++) physics.Step();
+        if (!world.TryRaycast2D(vertical, out var after) || !after.HasHit ||
+            after.Entity.Id.Value != rider.Id || after.Y <= before.Y + 5)
+            throw new Exception("Native ray did not follow live physics pose");
+        // Engine ABI supports only one active engine session per process.
+        physics.Dispose();
+        if (world.TryRaycast2D(segment, out miss) || miss != default || solidHandle.IsValid)
+            throw new Exception("Disposed native ray world");
+        using var legacy = new EngineRuntimeService(directory, [solid, sensor]);
+        var legacyProbe = new NativeBehaviourProbe();
+        legacy.AttachTrustedBehaviour(solid.Id, legacyProbe);
+        if (legacyProbe.WorldAccess.TryRaycast2D(segment, out miss) || miss != default ||
+            legacyProbe.WorldAccess.TryRaycast2D(segment with { Ignore = solidHandle }, out miss) || miss != default)
+            throw new Exception("Legacy world or stale entity accepted");
     }
 
     /// <summary>Exercises the SDK contact buffer against actual native solver contacts, including a sensor.</summary>

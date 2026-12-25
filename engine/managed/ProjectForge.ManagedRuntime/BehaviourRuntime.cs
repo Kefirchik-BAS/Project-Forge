@@ -33,6 +33,17 @@ public interface IWorldMovementReader
     bool TryReadMovement(out MovementInput input);
 }
 
+/// <summary>Host-only ray intersection sample; a successful miss is default.</summary>
+public readonly record struct WorldRaycastSample(bool HasHit, EntityId Entity, double X, double Y,
+    float NormalX, float NormalY, float Fraction);
+
+/// <summary>Optional host adapter for a finite segment query against live native physics geometry.</summary>
+public interface IWorldRaycastReader
+{
+    /// <summary>Returns a copy of the nearest hit, or default on a completed miss.</summary>
+    bool TryReadRaycast(in Raycast2DQuery query, out WorldRaycastSample sample);
+}
+
 /// <summary>Optional host adapter for the owning solver's bounded solid-contact snapshot.</summary>
 public interface IEntitySolidContactReader
 {
@@ -143,6 +154,30 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             return !owner._disposed && Environment.CurrentManagedThreadId == owner._ownerThread &&
                 owner._world.WorldId == Id && owner._world is IWorldMovementReader reader &&
                 reader.TryReadMovement(out input);
+        }
+        /// <summary>Checks world ownership, optional exclusion and the complete host sample before returning it.</summary>
+        public bool TryRaycast2D(in Raycast2DQuery query, out Raycast2DHit hit)
+        {
+            hit = default;
+            if (owner._disposed || Environment.CurrentManagedThreadId != owner._ownerThread ||
+                owner._world.WorldId != Id || !query.IsValid ||
+                owner._world is not IWorldRaycastReader reader) return false;
+            if (query.Ignore.WorldId != Guid.Empty || query.Ignore.Id.Value != Guid.Empty)
+            {
+                if (query.Ignore.WorldId != Id || !query.Ignore.IsValid ||
+                    !TryGetEntity(query.Ignore.Id, out var ignored) ||
+                    ignored.Generation != query.Ignore.Generation) return false;
+            }
+            if (!reader.TryReadRaycast(in query, out var sample)) return false;
+            if (!sample.HasHit) return sample == default;
+            float normalSquared = sample.NormalX * sample.NormalX + sample.NormalY * sample.NormalY;
+            if (sample.Entity.Value == Guid.Empty || sample.Entity == query.Ignore.Id ||
+                !double.IsFinite(sample.X) || !double.IsFinite(sample.Y) ||
+                !float.IsFinite(normalSquared) || normalSquared is < .98f or > 1.02f ||
+                !float.IsFinite(sample.Fraction) || sample.Fraction is <= 0 or > 1 ||
+                !TryGetEntity(sample.Entity, out var entity)) return false;
+            hit = new(true, entity, sample.X, sample.Y, sample.NormalX, sample.NormalY, sample.Fraction);
+            return true;
         }
     }
 

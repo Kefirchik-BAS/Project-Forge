@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using ProjectForge.GameSdk;
 
 namespace ProjectForge.Editor;
 
@@ -180,6 +181,32 @@ internal sealed partial class EngineRuntimeService
         catch (EntryPointNotFoundException) { return false; }
     }
 
+    /// <summary>Use the actual native solver segment query; no fallback to editor boxes.</summary>
+    private bool TryReadPhysicsRay(in Raycast2DQuery query, ulong ignore, out PhysicsRayHit hit)
+    {
+        hit = default;
+        if (!_physicsEnabled || !query.IsValid) return false;
+        var native = new PhysicsRay
+        {
+            Size = (uint)Marshal.SizeOf<PhysicsRay>(), Layer = (uint)(query.Layer - 1),
+            Mask = (uint)query.Mask, Flags = query.IncludeSensors ? 1u : 0u, Ignore = ignore,
+            StartX = query.StartX, StartY = query.StartY, EndX = query.EndX, EndY = query.EndY
+        };
+        var result = new PhysicsRayHit { Size = (uint)Marshal.SizeOf<PhysicsRayHit>() };
+        try
+        {
+            if (ForgeNative.RaycastPhysics2D(_engine, _world, ref native, ref result) != 0 ||
+                result.Size != Marshal.SizeOf<PhysicsRayHit>() || result.Hit > 1 || result.Reserved != 0 ||
+                (result.Hit == 0 ? result.Entity != 0 || result.X != 0 || result.Y != 0 ||
+                    result.NormalX != 0 || result.NormalY != 0 || result.Fraction != 0 : result.Entity == 0))
+                return false;
+            hit = result;
+            return true;
+        }
+        // Older compatible native libraries do not provide this additive export.
+        catch (EntryPointNotFoundException) { return false; }
+    }
+
     /// <summary>Enable gravity only for worlds that explicitly request dynamic simulation.</summary>
     private unsafe void EnablePhysics()
     {
@@ -258,8 +285,33 @@ internal struct BodyState
     internal float X, Y, Angular, Mass;
 }
 
+/// <summary>ABI 1.8 fixed-layout finite segment, in world units.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PhysicsRay
+{
+    internal uint Size, Layer, Mask, Flags;
+    internal ulong Ignore;
+    internal double StartX, StartY, EndX, EndY;
+}
+
+/// <summary>ABI 1.8 nearest intersection; no native pointer or reference escapes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PhysicsRayHit
+{
+    internal uint Size, Hit;
+    internal ulong Entity;
+    internal double X, Y;
+    internal float NormalX, NormalY, Fraction;
+    internal uint Reserved;
+}
+
 internal static partial class ForgeNative
 {
+    /// <summary>Queries the native solver's current geometry without stepping or mutating the world.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_RaycastPhysics2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint RaycastPhysics2D(ulong engine, ulong world, ref PhysicsRay query, ref PhysicsRayHit hit);
+
     /// <summary>Request a brief per-body bypass of one-way supports.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_DropThrough2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

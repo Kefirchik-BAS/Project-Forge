@@ -208,6 +208,85 @@ bool verify_sensor_overlaps(ForgeEngineHandle engine)
 #endif
 }
 
+/// @brief Raycast ABI: world units, filters, ownership, paused reads, movement, no partial output.
+bool verify_raycasts(ForgeEngineHandle engine)
+{
+    ForgeWorldConfig config{sizeof(ForgeWorldConfig), FORGE_WORLD_KIND_2D, 1.0 / 60.0, 4, 1.0, 0};
+    ForgeWorldHandle world{};
+    if (Forge_CreateWorld(engine, &config, &world) != FORGE_OK) return false;
+    ForgePhysics2DRay ray{sizeof(ForgePhysics2DRay), 0, 255, 0, 0, 0,0,100,0};
+    struct Extended { ForgePhysics2DRayHit hit; uint64_t tail; };
+    Extended output{{sizeof(Extended), 99, 123, 44, 55, 6, 7, 8, 9}, 0xabcdef1234567890ULL};
+#ifndef FORGE_EXPECT_BOX2D
+    return Forge_RaycastPhysics2D(engine, world, &ray, &output.hit) == FORGE_UNSUPPORTED &&
+        output.hit.hit == 99 && output.hit.entity == 123 && output.tail == 0xabcdef1234567890ULL &&
+        Forge_DestroyWorld(engine, world) == FORGE_OK;
+#else
+    ForgeWorldHandle other{};
+    if (Forge_RaycastPhysics2D(engine, world, &ray, &output.hit) != FORGE_INVALID_STATE ||
+        output.hit.hit != 99 || output.hit.entity != 123 ||
+        Forge_CreateWorld(engine, &config, &other) != FORGE_OK) return false;
+    ForgePhysics2DConfig settings{sizeof(ForgePhysics2DConfig), 0, 0, 10};
+    if (Forge_EnablePhysics2D(engine, world, &settings) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine, other, &settings) != FORGE_OK) return false;
+    ForgeEntityHandle target{}, sensor{}, empty{}, foreign{};
+    ForgePhysics2DBodyDesc fixed{sizeof(ForgePhysics2DBodyDesc), FORGE_PHYSICS_STATIC, 0, 0,0,0,0,0,0};
+    ForgePhysics2DBodyDesc moving{sizeof(ForgePhysics2DBodyDesc), FORGE_PHYSICS_DYNAMIC, FORGE_PHYSICS_FIXED_ROTATION, -1,0,0,0,0,0};
+    ForgePhysics2DBox shape{0,0,.5f,1,0,1,.3f,0,1,1,0};
+    ForgePhysics2DBox zone{0,0,.5f,1,0,1,.3f,0,0,255,FORGE_PHYSICS_SENSOR};
+    ForgeTransform2D target_pose{sizeof(ForgeTransform2D), 40,0,0,1,1};
+    ForgeTransform2D sensor_pose{sizeof(ForgeTransform2D), 20,0,0,1,1};
+    if (Forge_CreateEntity(engine, world, nullptr, &target) != FORGE_OK ||
+        Forge_CreateEntity(engine, world, nullptr, &sensor) != FORGE_OK ||
+        Forge_CreateEntity(engine, world, nullptr, &empty) != FORGE_OK ||
+        Forge_CreateEntity(engine, other, nullptr, &foreign) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine, world, target, &target_pose) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine, world, sensor, &sensor_pose) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, world, target, &moving, &shape, 1) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, world, sensor, &fixed, &zone, 1) != FORGE_OK) return false;
+    auto read = [&]() { output.hit.struct_size = sizeof(Extended); return Forge_RaycastPhysics2D(engine, world, &ray, &output.hit); };
+    if (read() != FORGE_OK || output.hit.hit != 1 || output.hit.entity != target ||
+        std::abs(output.hit.position_x - 35) > .05 || std::abs(output.hit.fraction - .35f) > .001f ||
+        output.hit.normal_x > -.99f || output.hit.reserved != 0 ||
+        output.tail != 0xabcdef1234567890ULL || output.hit.struct_size != sizeof(ForgePhysics2DRayHit)) return false;
+    ray.flags = FORGE_PHYSICS_RAY_INCLUDE_SENSORS;
+    if (read() != FORGE_OK || output.hit.entity != sensor || std::abs(output.hit.position_x - 15) > .05) return false;
+    ray.ignore_entity = sensor;
+    if (read() != FORGE_OK || output.hit.entity != target) return false;
+    ray.ignore_entity = empty;
+    if (read() != FORGE_OK || output.hit.entity != sensor) return false;
+    ray.ignore_entity = foreign;
+    if (read() != FORGE_INVALID_HANDLE || output.hit.entity != sensor) return false;
+    ray.ignore_entity = 0; ray.flags = 0; ray.mask = 0;
+    if (read() != FORGE_OK || output.hit.hit != 0 || output.hit.entity != 0 ||
+        output.hit.position_x != 0 || output.hit.normal_x != 0 || output.hit.fraction != 0) return false;
+    ray.mask = 255;
+    if (Forge_SetWorldPaused(engine, world, 1) != FORGE_OK || read() != FORGE_OK || output.hit.entity != target) return false;
+    for (int i = 0; i < 60; ++i) if (Forge_StepWorld(engine, world) != FORGE_OK) return false;
+    if (read() != FORGE_OK || output.hit.entity != target || std::abs(output.hit.position_x - 25) > .05) return false;
+    const auto marker = output.hit.position_x;
+    ray.end_x = std::numeric_limits<double>::infinity();
+    if (read() != FORGE_INVALID_ARGUMENT || output.hit.position_x != marker) return false;
+    ray.end_x = 0;
+    if (read() != FORGE_INVALID_ARGUMENT || output.hit.position_x != marker) return false;
+    ray.end_x = 100; ray.layer = 8;
+    if (read() != FORGE_INVALID_ARGUMENT || output.hit.position_x != marker) return false;
+    ray.layer = 0; ray.flags = 2;
+    if (read() != FORGE_INVALID_ARGUMENT || output.hit.position_x != marker) return false;
+    ray.flags = 0; ray.struct_size = 1;
+    if (read() != FORGE_BUFFER_TOO_SMALL || output.hit.position_x != marker) return false;
+    ray.struct_size = sizeof(ray); output.hit.struct_size = 1;
+    if (Forge_RaycastPhysics2D(engine, world, &ray, &output.hit) != FORGE_BUFFER_TOO_SMALL || output.hit.position_x != marker ||
+        Forge_RaycastPhysics2D(engine, world, nullptr, &output.hit) != FORGE_INVALID_ARGUMENT ||
+        Forge_RaycastPhysics2D(engine, world, &ray, nullptr) != FORGE_INVALID_ARGUMENT) return false;
+    if (Forge_SetWorldPaused(engine, world, 0) != FORGE_OK || Forge_DestroyEntity(engine, world, target) != FORGE_OK ||
+        read() != FORGE_OK || output.hit.hit != 0) return false;
+    ray.ignore_entity = target;
+    if (read() != FORGE_INVALID_HANDLE || output.hit.hit != 0 || output.tail != 0xabcdef1234567890ULL) return false;
+    return Forge_DestroyWorld(engine, world) == FORGE_OK && Forge_DestroyWorld(engine, other) == FORGE_OK;
+#endif
+}
+
 /// @brief Verifies version discovery, diagnostics and forward-compatible output semantics.
 /// @return Zero when the process-independent ABI queries follow their contracts.
 int main()
@@ -222,7 +301,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 7 ||
+        version.abi_major != 1 || version.abi_minor != 8 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -379,7 +458,7 @@ int main()
         return 20;
     }
 
-    if (!(verify_physics(engine) && verify_sensor_overlaps(engine))) {
+    if (!(verify_physics(engine) && verify_sensor_overlaps(engine) && verify_raycasts(engine))) {
         std::cerr << "Physics ABI test failed.\n";
         (void)Forge_Shutdown(engine);
         std::filesystem::remove_all(project_root, filesystem_error);
