@@ -5111,6 +5111,40 @@ public partial class MainWindow
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Appearance fixture history");
 
+        // A lower-Y object is behind another within one layer, even when stored later.
+        var upper = ForgeSceneTransform2D.Write(first, pose with { PositionY = 10 });
+        var lower = ForgeSceneTransform2D.Write(second, pose with { PositionY = 30 });
+        var elevated = (SceneSpritePresentation.Default with { RenderLayer = 1 }).Write(upper);
+        var offset = (SceneSpritePresentation.Default with { SortOffsetY = 30 }).Write(upper);
+        if (SceneSpritePresentation.DrawOrder([lower, upper]).Last().Id != upper.Id ||
+            SceneSpritePresentation.DrawOrder([lower, upper], true).Last().Id != lower.Id ||
+            SceneSpritePresentation.DrawOrder([lower, elevated], true).Last().Id != elevated.Id ||
+            SceneSpritePresentation.DrawOrder([offset, lower], true).Last().Id != upper.Id ||
+            SceneSpritePresentation.DrawOrder([first, second], true).Last().Id != second.Id ||
+            SceneSpritePresentation.Read(offset)?.SortOffsetY != 30 ||
+            offset.Components.Single(c => c.TypeId == SceneSpritePresentation.TypeId).SchemaVersion != 3)
+            throw new Exception("Depth sort order, layer precedence, ties or v3 serialization");
+        RememberScene();
+        _currentScene = baseline with { Entities = [lower, upper] };
+        RefreshHierarchy(upper.Id);
+        var manual = _currentScene;
+        if (!DepthSortInput.IsEnabled || DepthSortInput.IsChecked == true) throw new Exception("Depth sort default");
+        DepthSortInput.IsChecked = true;
+        OnDepthSortClick(DepthSortInput, new RoutedEventArgs());
+        var depthScene = _currentScene!;
+        var depthMarkers = SceneCanvas.Children.OfType<Border>().Where(marker => Equals(marker.Tag, upper.Id) || Equals(marker.Tag, lower.Id));
+        if (!SceneDepthSort.Read(depthScene) || !depthMarkers.Select(marker => (Guid)marker.Tag!).SequenceEqual([upper.Id, lower.Id]))
+            throw new Exception("Depth sort did not affect editor drawing");
+        _ = ShowLayerMenu(ScreenCenter(pose));
+        if (_selectedEntityId != lower.Id) throw new Exception("Depth sort context picker ignored foreground");
+        MoveHistory(false);
+        if (!ReferenceEquals(manual, _currentScene) || DepthSortInput.IsChecked == true) throw new Exception("Depth sort undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(depthScene, _currentScene) || DepthSortInput.IsChecked != true) throw new Exception("Depth sort redo");
+        MoveHistory(false);
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Depth sort fixture history");
+
         // Use an independent temporary project for disk roundtrips; do not save the editor's active scene.
         var root = Directory.CreateTempSubdirectory("forge-appearance-");
         try
@@ -5158,6 +5192,51 @@ public partial class MainWindow
             }
             if (SceneSpritePresentation.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single()) != appearance)
                 throw new Exception("Appearance invalid edit corrupted saved data");
+            // Save and reload a v3 baseline and scene option; duplicate retains both.
+            var depthSaved = SceneDepthSort.Write(scene with { Entities = [offset, lower] }, true);
+            await _projectService.SaveSceneAsync(project, depthSaved);
+            var depthLoaded = await _projectService.LoadMainSceneAsync(project);
+            if (!SceneDepthSort.Read(depthLoaded) || SceneSpritePresentation.Read(depthLoaded.Entities[0])?.SortOffsetY != 30)
+                throw new Exception("Depth sort save/load");
+            var depthCopy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Depth copy");
+            if (!SceneDepthSort.Read(depthCopy) || SceneSpritePresentation.Read(depthCopy.Entities[0])?.SortOffsetY != 30)
+                throw new Exception("Depth sort scene copy");
+            foreach (var invalid in new object[] { "true", 1, JsonSerializer.SerializeToElement(1) })
+            {
+                try
+                {
+                    await _projectService.SaveSceneAsync(project, depthSaved with { Settings = new(depthSaved.Settings) { [SceneDepthSort.Key] = invalid } });
+                    throw new Exception("Invalid depth sort setting accepted");
+                }
+                catch (InvalidDataException) { }
+            }
+            foreach (var invalid in new object[] { "30", 10001, -10001, true })
+            {
+                var invalidEntity = offset with { Components = offset.Components.Select(component => component.TypeId == SceneSpritePresentation.TypeId
+                    ? component with { Data = new(component.Data) { ["sort_offset_y"] = invalid } } : component).ToArray() };
+                try
+                {
+                    await _projectService.SaveSceneAsync(project, depthSaved with { Entities = [invalidEntity, lower] });
+                    throw new Exception("Invalid stored sort offset accepted");
+                }
+                catch (InvalidDataException) { }
+            }
+            using (var world = EngineRuntimeService.StartScene(directory, [lower, upper], upper, 180, "WASD", depthSort: true))
+            {
+                if (!world.DepthSortEnabled || world.DrawOrder(world.CaptureSnapshot()).Last().Id != lower.Id)
+                    throw new Exception("Initial runtime depth order");
+                world.SetPaused(true);
+                world.SetPreviewFocus(true);
+                world.SetMovementKey(2, true);
+                for (int tick = 0; tick < 30; tick++) world.Step();
+                world.SetMovementKey(2, false);
+                if (world.DrawOrder(world.CaptureSnapshot()).Last().Id != upper.Id)
+                    throw new Exception("Depth order did not follow live movement");
+            }
+            using (var world = EngineRuntimeService.StartScene(directory, [lower, upper], upper, 180, "WASD"))
+                if (world.DepthSortEnabled || world.DrawOrder(world.CaptureSnapshot()).Last().Id != upper.Id)
+                    throw new Exception("Legacy runtime order changed");
+
         }
         finally { root.Delete(true); }
     }

@@ -332,7 +332,10 @@
           <Border Classes="card" Padding="6"><Expander Header="{DynamicResource SpritePresentationHeading}" IsExpanded="False" HorizontalAlignment="Stretch">
             <StackPanel Spacing="6">
               <TextBlock Text="{DynamicResource SpritePresentationHelp}" FontSize="11" TextWrapping="Wrap"/>
-              <Grid ColumnDefinitions="*,74" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+              <CheckBox x:Name="DepthSortInput" IsEnabled="False" Click="OnDepthSortClick">
+                <TextBlock Text="{DynamicResource DepthSortLabel}" TextWrapping="Wrap"/>
+              </CheckBox>
+              <Grid ColumnDefinitions="*,74" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
                 <TextBlock Text="{DynamicResource SpriteOpacityLabel}" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
                 <TextBox x:Name="SpriteOpacityInput" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
                 <TextBlock Text="{DynamicResource SpriteParallaxXLabel}" Grid.Row="1" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
@@ -341,6 +344,8 @@
                 <TextBox x:Name="SpriteParallaxYInput" Grid.Row="2" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
                 <TextBlock Text="{DynamicResource SpriteRenderLayerLabel}" Grid.Row="3" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
                 <TextBox x:Name="SpriteRenderLayerInput" Grid.Row="3" Grid.Column="1" Text="0" MaxLength="5" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource SpriteSortOffsetLabel}" Grid.Row="4" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteSortOffsetInput" Grid.Row="4" Grid.Column="1" Text="0" MaxLength="6" IsEnabled="False"/>
               </Grid>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <Button x:Name="ApplySpritePresentation" Content="{DynamicResource SpritePresentationApply}" IsEnabled="False" Click="OnSpritePresentationClick"/>

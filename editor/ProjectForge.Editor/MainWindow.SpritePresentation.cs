@@ -14,7 +14,10 @@ public partial class MainWindow
         SpriteParallaxXInput.Text = settings.ParallaxXPercent.ToString(CultureInfo.InvariantCulture);
         SpriteParallaxYInput.Text = settings.ParallaxYPercent.ToString(CultureInfo.InvariantCulture);
         SpriteRenderLayerInput.Text = settings.RenderLayer.ToString(CultureInfo.InvariantCulture);
-        SpriteRenderLayerInput.IsEnabled = SpriteOpacityInput.IsEnabled = SpriteParallaxXInput.IsEnabled = SpriteParallaxYInput.IsEnabled =
+        SpriteSortOffsetInput.Text = settings.SortOffsetY.ToString(CultureInfo.InvariantCulture);
+        DepthSortInput.IsChecked = SceneDepthSort.Read(_currentScene);
+        DepthSortInput.IsEnabled = _currentScene is not null;
+        SpriteSortOffsetInput.IsEnabled = SpriteRenderLayerInput.IsEnabled = SpriteOpacityInput.IsEnabled = SpriteParallaxXInput.IsEnabled = SpriteParallaxYInput.IsEnabled =
             ApplySpritePresentation.IsEnabled = entity is not null;
         ResetSpritePresentation.IsEnabled = authored.HasValue;
     }
@@ -34,7 +37,8 @@ public partial class MainWindow
                 !int.TryParse(SpriteParallaxXInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
                 !int.TryParse(SpriteParallaxYInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ||
                 !int.TryParse(SpriteRenderLayerInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int layer) ||
-                !(next = new(opacity, x, y, layer)).IsValid)
+                !int.TryParse(SpriteSortOffsetInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int offset) ||
+                !(next = new(opacity, x, y, layer, offset)).IsValid)
             {
                 SetStatus(EditorLocalization.Get("SpritePresentationInvalid"));
                 return;
@@ -46,5 +50,20 @@ public partial class MainWindow
         _currentScene = scene with { Entities = scene.Entities.Select(item => item.Id == entity.Id ? updated : item).ToArray() };
         RefreshHierarchy(entity.Id);
         SetStatus(EditorLocalization.Get("SpritePresentationUpdated"));
+    }
+    /// <summary>Changes order for this scene as one reversible edit, without moving any objects.</summary>
+    private void OnDepthSortClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is not { } scene || _dragEntityId.HasValue || _switching || _confirming || _saving)
+        {
+            DepthSortInput.IsChecked = SceneDepthSort.Read(_currentScene);
+            return;
+        }
+        bool enabled = DepthSortInput.IsChecked == true;
+        if (enabled == SceneDepthSort.Read(scene)) return;
+        RememberScene();
+        _currentScene = SceneDepthSort.Write(scene, enabled);
+        RenderScene();
+        SetStatus(EditorLocalization.Get("DepthSortUpdated"));
     }
 }

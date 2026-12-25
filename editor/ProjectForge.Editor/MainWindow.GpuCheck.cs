@@ -23,7 +23,7 @@ public partial class MainWindow
             diagnostic ? ScenePlayer.DefaultSpeed : player.Speed,
             diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(level), checkpoint,
             !diagnostic && level is not null ? _runtimeGraphs?.GetValueOrDefault(level.SceneId)?.Compiled : null,
-            diagnostic ? null : SceneHud.Read(level), session, diagnostic ? null : SceneTileMap.Read(level));
+            diagnostic ? null : SceneHud.Read(level), session, diagnostic ? null : SceneTileMap.Read(level), !diagnostic && SceneDepthSort.Read(level));
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
             diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;

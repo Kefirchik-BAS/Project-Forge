@@ -355,7 +355,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (_runtimeService.TileMap.HasBackground)
             _canvas.Children.Add(new TileMapCanvas(_runtimeService.TileMap, CameraCenter, _cameraZoom, GetBitmap)
                 { Width=_canvas.Bounds.Width, Height=_canvas.Bounds.Height, IsHitTestVisible=false });
-        foreach (var entity in _lastSnapshot.OrderBy(item => item.Presentation?.RenderLayer ?? 0))
+        foreach (var entity in _runtimeService.DrawOrder(_lastSnapshot))
         {
             if (_runtimeService.ShouldDrawRuntimeSprite(entity)) DrawEntity(entity);
         }

@@ -26,7 +26,7 @@ public partial class MainWindow
     private void PickSceneSprite(Point point)
     {
         if (!_spritePickerMode || _currentScene is null || _switching || _saving || _confirming) return;
-        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities).LastOrDefault(entity =>
+        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities, SceneDepthSort.Read(_currentScene)).LastOrDefault(entity =>
             !_hiddenObjects.Contains(entity.Id) && IsPointInsideEntityMarker(entity, point));
         var path = hit is null ? null : SceneSpriteAnimation.EditorSprite(hit);
         if (path is null || !IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null)

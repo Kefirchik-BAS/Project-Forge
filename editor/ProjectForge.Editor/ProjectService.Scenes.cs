@@ -77,6 +77,7 @@ public sealed partial class ProjectService
         ValidateSceneEntities(scene.Entities);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
+        _ = SceneDepthSort.Read(scene);
         return scene with { SceneFilePath = path };
     }
 
@@ -104,6 +105,7 @@ public sealed partial class ProjectService
                 ValidateSceneEntities(active.Entities);
                 _ = SceneHud.Read(active);
                 _ = SceneTileMap.Read(active);
+                _ = SceneDepthSort.Read(active);
                 scene = active;
                 replaced = true;
             }
@@ -227,6 +229,7 @@ public sealed partial class ProjectService
         ValidateSceneEntities(scene.Entities);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
+        _ = SceneDepthSort.Read(scene);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         bool graphCreated = false;
         try
@@ -268,6 +271,7 @@ public sealed partial class ProjectService
         ValidateSceneEntities(scene.Entities);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
+        _ = SceneDepthSort.Read(scene);
         await WriteJsonAtomicallyAsync(path, scene);
     }
 
