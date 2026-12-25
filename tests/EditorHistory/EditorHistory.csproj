@@ -7,6 +7,8 @@
     <Compile Remove="WindowSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
+    <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />
     <Compile Include="../../editor/ProjectForge.Editor/EditHistory.cs" Link="EditHistory.cs" />
+    <Compile Include="../../editor/ProjectForge.Editor/ProjectAudioAssets.cs" Link="ProjectAudioAssets.cs" />
   </ItemGroup>
 </Project>

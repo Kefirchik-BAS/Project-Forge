@@ -52,6 +52,7 @@ public sealed partial class ProjectService
                     throw new InvalidDataException("Template assets exceed allowed limits or are redirected.");
                 File.Copy(file, Path.Combine(stage, "Assets", "Sprites", info.Name));
             }
+            ProjectAudioAssets.CopyTemplate(root, stage);
             var prefabEntities = new List<ForgeSceneEntity>();
             foreach (var file in ListPrefabFiles(source))
             {

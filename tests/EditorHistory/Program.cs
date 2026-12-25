@@ -20,3 +20,5 @@ if (history.CanUndo || history.CanRedo) throw new Exception("Project isolation")
 VisualLogicSmoke.Run();
 
 HudLayoutSmoke.Run();
+
+await AudioAssetSmoke.RunAsync();
