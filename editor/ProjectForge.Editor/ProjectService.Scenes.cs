@@ -78,6 +78,7 @@ public sealed partial class ProjectService
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
         _ = SceneDepthSort.Read(scene);
+        _ = ScenePrimitives3D.Read(scene);
         _ = SceneLighting2D.Ambient(scene);
         return scene with { SceneFilePath = path };
     }
@@ -107,6 +108,7 @@ public sealed partial class ProjectService
                 _ = SceneHud.Read(active);
                 _ = SceneTileMap.Read(active);
                 _ = SceneDepthSort.Read(active);
+                _ = ScenePrimitives3D.Read(active);
                 _ = SceneLighting2D.Ambient(active);
                 scene = active;
                 replaced = true;
@@ -177,6 +179,7 @@ public sealed partial class ProjectService
             }, ids)).ToArray(),
             Settings = new Dictionary<string, object?>(source.Settings ?? new())
         };
+        duplicate = ScenePrimitives3D.Write(duplicate, ScenePrimitives3D.Read(source).Select(p => p with { Id = Guid.NewGuid() }).ToArray());
         // Known scene-local references follow copied objects; scene-to-scene portals remain pointed at their original targets.
         duplicate = new ScenePlayer(player.Id is Guid playerId ? ids[playerId] : null, player.Speed).Write(duplicate);
         duplicate = (camera with { Target = camera.Target is Guid cameraId ? ids[cameraId] : null }).Write(duplicate);
@@ -232,6 +235,7 @@ public sealed partial class ProjectService
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
         _ = SceneDepthSort.Read(scene);
+        _ = ScenePrimitives3D.Read(scene);
         _ = SceneLighting2D.Ambient(scene);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         bool graphCreated = false;
@@ -275,6 +279,7 @@ public sealed partial class ProjectService
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
         _ = SceneDepthSort.Read(scene);
+        _ = ScenePrimitives3D.Read(scene);
         _ = SceneLighting2D.Ambient(scene);
         await WriteJsonAtomicallyAsync(path, scene);
     }

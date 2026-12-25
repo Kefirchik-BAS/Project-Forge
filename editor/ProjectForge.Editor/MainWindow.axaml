@@ -124,6 +124,7 @@
           <Button Content="{DynamicResource SceneEvents}" HorizontalAlignment="Stretch" Click="OnSceneEventsClick"/>
           <Button Content="{DynamicResource GraphEditor}" HorizontalAlignment="Stretch" Click="OnSceneGraphClick"/>
           <Button Content="{DynamicResource HudEditor}" HorizontalAlignment="Stretch" Click="OnSceneHudClick"/>
+          <Button Content="{DynamicResource Scene3D}" HorizontalAlignment="Stretch" Click="OnScene3DClick"/>
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
             <TextBlock Text="{DynamicResource HeadingHierarchy}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
