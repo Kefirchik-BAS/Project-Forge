@@ -4,17 +4,33 @@ internal sealed partial class EngineRuntimeService
 {
     private readonly Dictionary<Guid, PointLight2D> _pointLights = new();
     private readonly HashSet<Guid> _lightOnlyEntities = new();
+    private readonly Dictionary<Guid, ShadowBox2D> _shadowBoxes = new();
     internal int AmbientLight { get; private set; } = 100;
 
     /// <summary>Registers enabled authored lights independently of the ECS graphics and physics components.</summary>
     private void InitializeLight(ForgeSceneEntity entity)
     {
-        if (SceneLighting2D.Read(entity) is not { } settings) return;
-        if (_pointLights.Count >= SceneLighting2D.Limit) throw new InvalidDataException(EditorLocalization.Get("LightLimit"));
-        _pointLights.Add(entity.Id, settings);
-        if (entity.Components.All(c => c.TypeId is "forge.transform2d" or SceneParticleEmitter.TypeId or SceneLighting2D.TypeId))
+        var light = SceneLighting2D.Read(entity);
+        var shadow = SceneShadow2D.Read(entity);
+        if (light is { } settings)
+        {
+            if (_pointLights.Count >= SceneLighting2D.Limit) throw new InvalidDataException(EditorLocalization.Get("LightLimit"));
+            _pointLights.Add(entity.Id, settings);
+        }
+        if (shadow is { } box)
+        {
+            if (_shadowBoxes.Count >= SceneShadow2D.Limit) throw new InvalidDataException(EditorLocalization.Get("ShadowLimit"));
+            _shadowBoxes.Add(entity.Id, box);
+        }
+        if ((light.HasValue || shadow.HasValue) &&
+            entity.Components.All(c => c.TypeId is "forge.transform2d" or SceneParticleEmitter.TypeId or SceneLighting2D.TypeId or SceneShadow2D.TypeId))
             _lightOnlyEntities.Add(entity.Id);
     }
+
+    /// <summary>Derives current world rectangles; hidden, disabled and consumed objects no longer block lights.</summary>
+    internal ShadowCaster2D[] CaptureShadowCasters(IEnumerable<RuntimeEntitySnapshot> snapshots) =>
+        snapshots.Where(item => item.Visible && _shadowBoxes.ContainsKey(item.Id))
+            .Select(item => _shadowBoxes[item.Id].ToWorld(item.Transform)).ToArray();
 
     /// <summary>Uses the live ECS snapshot already captured for this rendered frame; hidden and consumed sources are omitted.</summary>
     internal LightSource2D[] CaptureLights(IEnumerable<RuntimeEntitySnapshot> snapshots) =>

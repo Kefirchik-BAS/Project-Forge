@@ -33,7 +33,8 @@ public sealed partial class ProjectService
         scene = SceneLighting2D.WriteAmbient(scene with
         {
             Name = EditorLocalization.Get("NightGardenName"),
-            Entities = scene.Entities.Select(e => e.Id == player.Id ? player : e.Id == goal.Id ? goal : e)
+            Entities = scene.Entities.Select(e => e.Id == player.Id ? player : e.Id == goal.Id ? goal :
+                ForgeSceneSprite2D.ReadAssetPath(e) == "Assets/Sprites/Garden-Tree.png" ? SceneShadow2D.Write(e, new ShadowBox2D(22, 38, 0, 32)) : e)
                 .Concat(posts).Append(left).Append(right).ToArray()
         }, 22);
 
@@ -80,6 +81,8 @@ public sealed partial class ProjectService
         await SaveSceneAsync(project, scene);
         await SaveSceneGraphAsync(project, scene, draft.Document, null);
         await CreatePrefabAsync(project, "NightLamp", left);
+        var tree = scene.Entities.First(e => SceneShadow2D.Read(e).HasValue);
+        await CreatePrefabAsync(project, "NightTree", tree);
         await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "README.md"),
             "# " + scene.Name + "\n\n" + EditorLocalization.Get("NightGardenInstructions") + "\n");
     }

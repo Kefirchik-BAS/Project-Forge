@@ -18,7 +18,7 @@ internal sealed partial class RuntimePreviewWindow
 
     /// <summary>Produces a shared world-space light mask for the current camera and exact live ECS snapshot.</summary>
     private byte[]? LightPixels(Rect visible) => _lightMap.Get(visible, _runtimeService.AmbientLight,
-        _runtimeService.CaptureLights(_lastSnapshot));
+        _runtimeService.CaptureLights(_lastSnapshot), _runtimeService.CaptureShadowCasters(_lastSnapshot));
 
     /// <summary>Converts one immutable straight RGBA mask to the premultiplied BGRA Avalonia bitmap only on changes.</summary>
     private void DrawLighting()

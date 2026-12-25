@@ -17,7 +17,7 @@ internal sealed partial class EngineRuntimeService
         if (SceneParticleEmitter.Read(entity) is not { } settings) return;
         _particles.Add(entity.Id, settings);
         _particleHandles.Add(entity.Id, handle);
-        if (entity.Components.All(c => c.TypeId is "forge.transform2d" or SceneParticleEmitter.TypeId or SceneLighting2D.TypeId))
+        if (entity.Components.All(c => c.TypeId is "forge.transform2d" or SceneParticleEmitter.TypeId or SceneLighting2D.TypeId or SceneShadow2D.TypeId))
             _particleOnlyEntities.Add(entity.Id);
     }
 
