@@ -23,6 +23,7 @@ public partial class MainWindow
             LightTintInput.IsEnabled = ApplyPointLight.IsEnabled = entity is not null;
         RemovePointLight.IsEnabled = value.HasValue;
         LightStatus.Text = value.HasValue ? EditorLocalization.Get("LightConfigured") : EditorLocalization.Get("LightNone");
+        RefreshShadowBox(entity);
     }
 
     /// <summary>Applies an ambient-only scene change as one undoable operation.</summary>

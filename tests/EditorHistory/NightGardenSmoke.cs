@@ -22,12 +22,16 @@ public partial class MainWindow
         var hud = SceneHud.Read(scene);
         if (!SceneDepthSort.Read(scene) || SceneLighting2D.Ambient(scene) != 22 ||
             scene.Entities.Count(e => SceneLighting2D.Read(e).HasValue) != 4 ||
+            scene.Entities.Count(e => SceneShadow2D.Read(e).HasValue) != 2 ||
             SceneLighting2D.Read(player) is not { Radius: 155, Intensity: 100 } ||
             SceneLighting2D.Read(left) is not { Rgb: 0xFFC17A } || SceneLighting2D.Read(right) is not { Rgb: 0x7FCBFF } ||
             hud.Buttons.Length != 2 || !_projectService.ListPrefabFiles(project).Any(f => f.StartsWith("NightLamp", StringComparison.Ordinal)))
             throw new Exception("Night garden scene content");
         var prefab = _projectService.ListPrefabFiles(project).Single(name => name.StartsWith("NightLamp", StringComparison.Ordinal));
         var instance = await _projectService.InstantiatePrefabAsync(project, prefab);
+        var treePrefab = _projectService.ListPrefabFiles(project).Single(name => name.StartsWith("NightTree", StringComparison.Ordinal));
+        if (SceneShadow2D.Read(await _projectService.InstantiatePrefabAsync(project, treePrefab)) != new ShadowBox2D(22, 38, 0, 32))
+            throw new Exception("Night garden shadow tree prefab");
         if (instance.Id == left.Id || SceneLighting2D.Read(instance) != SceneLighting2D.Read(left))
             throw new Exception("Night garden light prefab lost its settings");
         byte[] source = File.ReadAllBytes(scene.SceneFilePath);
@@ -51,7 +55,7 @@ public partial class MainWindow
             int Value() => world.InspectLogic()!.Variables.Single(v => v.Id == status).Value;
             LightSource2D[] Lights() => world.CaptureLights(world.CaptureSnapshot());
             Step(1);
-            if (Value() != 1 || Lights().Length != 4 ||
+            if (Value() != 1 || Lights().Length != 4 || world.CaptureShadowCasters(world.CaptureSnapshot()).Length != 2 ||
                 !preview.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay")))
                 throw new Exception("Night garden lights did not start");
             await Task.Delay(100);

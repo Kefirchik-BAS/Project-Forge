@@ -276,6 +276,7 @@ public sealed partial class ProjectService
         SceneDistanceJoint2D.ValidateScene(entities);
         SceneParticleEmitter.ValidateScene(entities);
         SceneLighting2D.Validate(entities);
+        SceneShadow2D.Validate(entities);
         foreach (var entity in entities)
         {
             if (entity.ParentId.HasValue && !ids.Contains(entity.ParentId.Value))

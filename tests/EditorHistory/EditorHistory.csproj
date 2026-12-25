@@ -16,6 +16,7 @@
     <Compile Remove="LightingSmoke.cs" />
     <Compile Remove="NightGardenSmoke.cs" />
     <Compile Remove="LightGraphSmoke.cs" />
+    <Compile Remove="ShadowSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />

@@ -654,6 +654,25 @@
                 <Button x:Name="ApplyPointLight" Content="{DynamicResource LightApply}" Click="OnPointLightClick" IsEnabled="False"/>
                 <Button x:Name="RemovePointLight" Grid.Column="1" Content="{DynamicResource LightRemove}" Click="OnPointLightClick" IsEnabled="False"/>
               </Grid>
+              <Separator/>
+              <TextBlock Text="{DynamicResource ShadowHeading}" FontWeight="SemiBold" FontSize="12"/>
+              <TextBlock Text="{DynamicResource ShadowHelp}" FontSize="11" TextWrapping="Wrap"/>
+              <Grid ColumnDefinitions="*,72" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                <TextBlock Text="{DynamicResource ShadowWidthLabel}" FontSize="11" VerticalAlignment="Center"/>
+                <TextBox x:Name="ShadowWidthInput" Grid.Column="1" Text="64" MaxLength="4" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource ShadowHeightLabel}" Grid.Row="1" FontSize="11" VerticalAlignment="Center"/>
+                <TextBox x:Name="ShadowHeightInput" Grid.Row="1" Grid.Column="1" Text="64" MaxLength="4" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource ShadowOffsetXLabel}" Grid.Row="2" FontSize="11" VerticalAlignment="Center"/>
+                <TextBox x:Name="ShadowOffsetXInput" Grid.Row="2" Grid.Column="1" Text="0" MaxLength="5" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource ShadowOffsetYLabel}" Grid.Row="3" FontSize="11" VerticalAlignment="Center"/>
+                <TextBox x:Name="ShadowOffsetYInput" Grid.Row="3" Grid.Column="1" Text="0" MaxLength="5" IsEnabled="False"/>
+              </Grid>
+              <Button x:Name="ShadowFromCollider" Content="{DynamicResource ShadowCopyCollider}" Click="OnShadowFromColliderClick" IsEnabled="False"/>
+              <TextBlock x:Name="ShadowStatus" Text="{DynamicResource ShadowNone}" FontSize="11" TextWrapping="Wrap"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <Button x:Name="ApplyShadowBox" Content="{DynamicResource ShadowApply}" Click="OnShadowBoxClick" IsEnabled="False"/>
+                <Button x:Name="RemoveShadowBox" Grid.Column="1" Content="{DynamicResource LightRemove}" Click="OnShadowBoxClick" IsEnabled="False"/>
+              </Grid>
             </StackPanel>
           </Expander></Border>
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">

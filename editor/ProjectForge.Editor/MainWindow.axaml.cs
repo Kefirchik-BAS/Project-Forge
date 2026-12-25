@@ -1382,6 +1382,7 @@ public partial class MainWindow : Window
         if (active is not null && CanPick(active.Id))
         {
             DrawLightGuide(active);
+            DrawShadowGuide(active);
             DrawHandles(active);
         }
     }

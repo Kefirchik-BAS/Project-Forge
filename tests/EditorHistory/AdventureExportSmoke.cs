@@ -96,6 +96,7 @@ public partial class MainWindow
         await VerifyRegionAuthoringAsync(project, animationAtlasEntity);
         var particleEntity = await VerifyParticleAuthoringAsync(project);
         var lightEntity = await VerifyLightingAuthoringAsync(project);
+        var shadowEntity = await VerifyShadowAuthoringAsync(project);
         var appearanceAsset = _currentScene!.Entities.Select(ForgeSceneSprite2D.ReadAssetPath).First(path => path is not null)!;
         await VerifySpritePresentationAuthoringAsync(appearanceAsset, _currentScene!);
         Console.WriteLine("2D depth sort: opt-in inspector, stable baseline, context picking, undo/redo, persistence and live movement PASS");
@@ -187,6 +188,7 @@ public partial class MainWindow
             SceneParticleEmitter.Read(levels.Single(level => level.SceneId == storage.SceneId).Entities.Single(e => e.Id == particleEntity)) is not { Rate: 60, Rgb: 0xFFAA00 } ||
             SceneLighting2D.Ambient(levels.Single(level => level.SceneId == storage.SceneId)) != 35 ||
             SceneLighting2D.Read(levels.Single(level => level.SceneId == storage.SceneId).Entities.Single(e => e.Id == lightEntity)) is not { Radius: 200, Intensity: 100 } ||
+            SceneShadow2D.Read(levels.Single(level => level.SceneId == storage.SceneId).Entities.Single(e => e.Id == shadowEntity)) != new ShadowBox2D(40, 70, 3, -5) ||
             SceneAnimationLibrary.AllVisualFrames(levels.Single(level=>level.SceneId==storage.SceneId).Entities.Single(e=>e.Id==animationAtlasEntity)).Count(f=>f.Region.HasValue)!=2 ||
             SceneSpriteRegion.Read(levels.Single(level=>level.SceneId==storage.SceneId).Entities.Single(e=>e.Id==regionEntity))!=new TileSourceRect(8,0,8,16) ||
             File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/brush-only.png")) ||
