@@ -259,7 +259,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
-        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
@@ -462,8 +462,8 @@ internal sealed partial class GraphEditorWindow : Window
                 + " · " + SceneGraphDraft.ReadValue(node,"angular_units");
         if (GraphNodeTypes.IsTransformCommand(node.NodeTypeId))
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) +
-                (GraphNodeTypes.IsPositionCommand(node.NodeTypeId)
-                    ? $" · ({SceneGraphDraft.ReadValue(node, "x")}, {SceneGraphDraft.ReadValue(node, "y")})" + (node.NodeTypeId == GraphNodeTypes.Translate2D ? " ×0.1" : "")
+                (GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId)
+                    ? $" · ({SceneGraphDraft.ReadValue(node, "x")}, {SceneGraphDraft.ReadValue(node, "y")})" + (node.NodeTypeId == GraphNodeTypes.Translate2D ? " ×0.1" : node.NodeTypeId == GraphNodeTypes.SetScale2D ? "%" : "")
                     : $" · {SceneGraphDraft.ReadValue(node, "degrees")}" + (node.NodeTypeId == GraphNodeTypes.Rotate2D ? " ×0.1°" : "°"));
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
         if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
@@ -1009,7 +1009,8 @@ internal sealed partial class GraphEditorWindow : Window
         }
         else if (GraphNodeTypes.IsTransformCommand(node.NodeTypeId))
         {
-            bool position = GraphNodeTypes.IsPositionCommand(node.NodeTypeId);
+            bool pair = GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId);
+            bool scale = node.NodeTypeId == GraphNodeTypes.SetScale2D;
             bool relative = node.NodeTypeId is GraphNodeTypes.Translate2D or GraphNodeTypes.Rotate2D;
             var ids = ProjectService.GraphTransformTargets(_scene);
             var choices = _scene.Entities.Where(e => ids.Contains(e.Id)).Select(e => new Choice(e.Id, e.Name)).ToArray();
@@ -1018,13 +1019,13 @@ internal sealed partial class GraphEditorWindow : Window
                 SelectedIndex = Array.FindIndex(choices, c => c.Id == active), HorizontalAlignment = HorizontalAlignment.Stretch };
             _inspector.Children.Add(Label(T("GraphTransformTargetInvalid")));
             _inspector.Children.Add(reference);
-            _inspector.Children.Add(Label(T(position ? (relative ? "GraphTranslateHelp" : "GraphPositionHelp") : (relative ? "GraphRotateHelp" : "GraphRotationHelp"))));
-            _inspector.Children.Add(Label(position ? (relative ? "ΔX ×0.1" : "X") : (relative ? "Δ° ×0.1" : "°")));
-            number = new TextBox { Name = "TransformValueInput", Text = SceneGraphDraft.ReadValue(node, position ? "x" : "degrees"), MaxLength = 6 };
+            _inspector.Children.Add(Label(T(scale ? "GraphScaleHelp" : pair ? (relative ? "GraphTranslateHelp" : "GraphPositionHelp") : (relative ? "GraphRotateHelp" : "GraphRotationHelp"))));
+            _inspector.Children.Add(Label(scale ? "X %" : pair ? (relative ? "ΔX ×0.1" : "X") : (relative ? "Δ° ×0.1" : "°")));
+            number = new TextBox { Name = "TransformValueInput", Text = SceneGraphDraft.ReadValue(node, pair ? "x" : "degrees"), MaxLength = 6 };
             _inspector.Children.Add(number);
-            if (position)
+            if (pair)
             {
-                _inspector.Children.Add(Label(relative ? "ΔY ×0.1" : "Y"));
+                _inspector.Children.Add(Label(scale ? "Y %" : relative ? "ΔY ×0.1" : "Y"));
                 secondaryNumber = new TextBox { Name = "TransformYInput", Text = SceneGraphDraft.ReadValue(node, "y"), MaxLength = 6 };
                 _inspector.Children.Add(secondaryNumber);
             }

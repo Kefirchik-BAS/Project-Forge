@@ -28,9 +28,11 @@ public partial class MainWindow
         var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
         var position=draft.AddNode(GraphNodeTypes.SetPosition2D,240,40);
         var rotation=draft.AddNode(GraphNodeTypes.SetRotation2D,480,40);
+        var scale=draft.AddNode(GraphNodeTypes.SetScale2D,720,40);
+        draft.SetProperties(scale,"",actor.Id,200,secondaryValue:150);
         draft.SetProperties(position,"",actor.Id,120,secondaryValue:-45);
         draft.SetProperties(rotation,"",actor.Id,90);
-        draft.Connect(start,"out",position); draft.Connect(position,"out",rotation); draft.Connect(rotation,"out",msg);
+        draft.Connect(start,"out",position); draft.Connect(position,"out",rotation); draft.Connect(rotation,"out",scale); draft.Connect(scale,"out",msg);
         var timer=draft.AddNode(GraphNodeTypes.Timer,0,240);
         draft.SetProperties(timer,"",null,1,repeat:false);
         var reset=draft.AddNode(GraphNodeTypes.SetRotation2D,240,240);
@@ -100,6 +102,10 @@ public partial class MainWindow
             await Select(rotation);
             dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformValueInput").Text="-90";
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Select(scale);
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformValueInput").Text="125";
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformYInput").Text="175";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Select(turn);
             dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformValueInput").Text="15";
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -120,7 +126,7 @@ public partial class MainWindow
                 var snapshot=world.CaptureSnapshot().Single(e=>e.Id==actor.Id);
                 var transform = snapshot.Transform;
                 if(Math.Abs(transform.PositionX-x)>1e-8 || Math.Abs(transform.PositionY-y)>1e-8 ||
-                    Math.Abs(transform.RotationDegrees-angle)>1e-8 || transform.ScaleX!=2 || transform.ScaleY!=1.5 || world.InspectLogic()?.Error is not null)
+                    Math.Abs(transform.RotationDegrees-angle)>1e-8 || Math.Abs(transform.ScaleX-1.25)>1e-8 || Math.Abs(transform.ScaleY-1.75)>1e-8 || world.InspectLogic()?.Error is not null)
                     throw new Exception("Graph transform live pose or scale");
             }
             Check(-90); world.Step(); Check(0);
@@ -148,7 +154,7 @@ public partial class MainWindow
         if(copyActor.Id==actor.Id || duplicate.Document.Nodes.Where(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))
             .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copyActor.Id) || !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
             throw new Exception("Transform graph scene remap or authoring pose changed");
-        Console.WriteLine("Visual transform: real inspector, absolute and relative native pose, bounds, blocked targets, remap PASS");
+        Console.WriteLine("Visual transform: real inspector, absolute and relative native pose, scale, bounds, blocked targets, remap PASS");
     }
     /// <summary>Verify the generated no-code template, two live cycles and reset through a real HUD button.</summary>
     private async Task VerifyGraphDecorTemplateAsync(DirectoryInfo root)
