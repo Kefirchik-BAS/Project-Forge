@@ -27,7 +27,10 @@ internal sealed class GraphEditorWindow : Window
     private readonly TextBox _variableName = new() { MaxLength = 80 };
     private readonly TextBox _variableInitial = new() { Text = "0" };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold };
-    private readonly Button _undo, _redo, _delete, _disconnect, _save;
+    private readonly TextBox _findText = new() { Name = "FindGraphNodeText", MaxLength = 120 };
+    private readonly ComboBox _findResults = new() { Name = "FindGraphNodeResults", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _findNode;
+    private readonly Button _undo, _redo, _delete, _duplicate, _disconnect, _save;
     private readonly Dictionary<Guid, Border> _cards = new();
     private readonly List<Line> _lines = new();
     private Guid? _selected;
@@ -79,6 +82,8 @@ internal sealed class GraphEditorWindow : Window
             if (_selected is Guid id) { _draft.Remove(id); _selected = null; _armed = null; Refresh(); }
         });
         toolbar.Children.Add(_delete);
+        _duplicate = MakeButton("GraphDuplicateNode", () => TryEdit(DuplicateSelection));
+        toolbar.Children.Add(_duplicate);
         _disconnect = MakeButton("GraphDisconnect", () =>
         {
             if (_armed is { } output) { _draft.Disconnect(output.Id, output.Port); _armed = null; Refresh(); }
@@ -94,6 +99,18 @@ internal sealed class GraphEditorWindow : Window
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
         body.Children.Add(_scroll);
         var side = new StackPanel { Spacing = 10 };
+        side.Children.Add(Label(T("GraphFindNodes"), true));
+        _findText.PlaceholderText = T("GraphFindHint");
+        side.Children.Add(_findText);
+        side.Children.Add(_findResults);
+        _findNode = MakeButton("GraphFindGo", () =>
+        {
+            if (_findResults.SelectedItem is Choice result) { _armed = null; FocusNode(result.Id); }
+        });
+        side.Children.Add(_findNode);
+        _findText.TextChanged += (_, _) => RefreshNodeFinder();
+        _findResults.SelectionChanged += (_, _) => _findNode.IsEnabled = _findResults.SelectedItem is Choice;
+        side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
         side.Children.Add(Label(T("GraphProperties"), true));
         side.Children.Add(_inspector);
         side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
@@ -198,7 +215,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
         GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
-        GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
+        GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
     /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
     internal static string KeyLabel(string key) => key switch
@@ -228,6 +245,7 @@ internal sealed class GraphEditorWindow : Window
         foreach (var node in _draft.Document.Nodes) AddCard(node);
         DrawEdges();
         RefreshInspector();
+        RefreshNodeFinder();
         var selectedZone = (_cameraZone.SelectedItem as Choice)?.Id;
         // A pickup disappears before Exit. Terminal actions also cannot guarantee the restore event.
         var zones = _scene.Entities.Where(e => IsCameraZone(e) && _draft.CanAddCameraZone(e.Id))
@@ -250,6 +268,42 @@ internal sealed class GraphEditorWindow : Window
         _status.Text = _armed is { } output
             ? EditorLocalization.Format("GraphArmed", PortLabel(output.Port)) : T("GraphHelp");
         RefreshSelection();
+    }
+
+    /// <summary>Lists matching localized node labels, summaries, stable type IDs and UUIDs without changing the graph.</summary>
+    private void RefreshNodeFinder()
+    {
+        string query = _findText.Text?.Trim() ?? "";
+        var selected = (_findResults.SelectedItem as Choice)?.Id;
+        var choices = _draft.Document.Nodes.Select(node =>
+        {
+            string label = NodeLabel(node.NodeTypeId), summary = Summary(node);
+            string id = node.Id.ToString("D");
+            string detail = summary.Replace('\r', ' ').Replace('\n', ' ');
+            if (detail.Length > 90) detail = detail[..90] + "…";
+            return (Id: node.Id, Search: label + " " + summary + " " + node.NodeTypeId + " " + id,
+                Label: label + " · " + detail + " [" + id[..8] + "]");
+        }).Where(node => node.Search.Contains(query, StringComparison.OrdinalIgnoreCase))
+          .Select(node => new Choice(node.Id, node.Label)).ToArray();
+        _findResults.ItemsSource = choices;
+        _findResults.SelectedIndex = choices.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(choices, item => item.Id == selected));
+        _findNode.IsEnabled = choices.Length != 0;
+    }
+
+    /// <summary>Creates a disconnected copy beside the selected node, looking for a non-overlapping cell.</summary>
+    private void DuplicateSelection()
+    {
+        if (_selected is not Guid id || _draft.Find(id) is not { } source || !_draft.CanDuplicate(id)) return;
+        double x = source.Position.X <= 99760 ? source.Position.X + 240 : source.Position.X - 240;
+        double direction = source.Position.Y <= 0 ? 1 : -1;
+        double y = source.Position.Y;
+        while (_draft.Document.Nodes.Any(node => Math.Abs(node.Position.X - x) < CardWidth + 10 &&
+            Math.Abs(node.Position.Y - y) < CardHeight + 10)) y += direction * 160;
+        if (Math.Abs(y) > 100000) throw new InvalidOperationException(T("GraphDuplicateUnavailable"));
+        Guid copy = _draft.Duplicate(id, x, y);
+        _selected = copy; _armed = null;
+        Refresh();
+        FocusNode(copy);
     }
 
     /// <summary>Renders each node as a card with fixed-position ports and a draggable header.</summary>
@@ -327,6 +381,12 @@ internal sealed class GraphEditorWindow : Window
     }
 
     /// <summary>Provides a concise value preview while details remain editable in the inspector.</summary>
+    /// <summary>Localized labels for the three allowed gameplay snapshot counters.</summary>
+    private static string GameCounterLabel(string source) => T(source switch
+    {
+        "health" => "GraphGameHealth", "collected" => "GraphGameCollected", "goal" => "GraphGameGoal", _ => "GraphMissing"
+    });
+
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
@@ -339,6 +399,9 @@ internal sealed class GraphEditorWindow : Window
                 loop.ValueKind == System.Text.Json.JsonValueKind.True) label += " · " + T("GraphAudioLoop");
             return label;
         }
+        if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
+            return GameCounterLabel(SceneGraphDraft.ReadValue(node, "source")) + " · " +
+                (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
         if (GraphNodeTypes.IsSession(node.NodeTypeId))
             return SceneGraphDraft.ReadValue(node, "key") + " · " +
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
@@ -396,6 +459,7 @@ internal sealed class GraphEditorWindow : Window
         foreach (var (id, card) in _cards)
             card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : _selected == id ? Brushes.Gold : Brushes.SlateGray;
         _delete.IsEnabled = _selected.HasValue;
+        _duplicate.IsEnabled = _selected is Guid selectedId && _draft.CanDuplicate(selectedId);
         _disconnect.IsEnabled = _armed.HasValue;
     }
 
@@ -451,6 +515,21 @@ internal sealed class GraphEditorWindow : Window
                 _inspector.Children.Add(loopAudio);
             }
             _inspector.Children.Add(Label(T("GraphAudioHelp")));
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
+        {
+            var choices = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name)).ToArray();
+            var active = SceneGraphDraft.ReadId(node, "variable_id");
+            reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphVariableName")));
+            _inspector.Children.Add(reference);
+            var sources = new[] { "health", "collected", "goal" }.Select(source => new KeyOption(source, GameCounterLabel(source))).ToArray();
+            keyChoice = new ComboBox { ItemsSource = sources, SelectedIndex = Array.FindIndex(sources, item => item.Key == SceneGraphDraft.ReadValue(node, "source")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphGameSource")));
+            _inspector.Children.Add(keyChoice);
+            _inspector.Children.Add(Label(T("GraphGameReadHelp")));
         }
         else if (GraphNodeTypes.IsSession(node.NodeTypeId))
         {

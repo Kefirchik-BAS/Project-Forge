@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera
     ];
     private readonly HashSet<Guid> _triggers;
@@ -140,6 +140,13 @@ internal sealed class SceneGraphDraft
             if (type is GraphNodeTypes.PlayAudio or GraphNodeTypes.SetAudioVolume) properties["volume"] = JsonSerializer.SerializeToElement(100);
             if (type == GraphNodeTypes.PlayAudio) properties["loop"] = JsonSerializer.SerializeToElement(false);
         }
+        else if (type == GraphNodeTypes.ReadGameInt)
+        {
+            if (variables.Length == 0)
+                variables = [new GraphVariable { Id = Guid.NewGuid(), Name = EditorLocalization.Get("GraphCounter"), DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(0) }];
+            properties["variable_id"] = JsonSerializer.SerializeToElement(variables[0].Id);
+            properties["source"] = JsonSerializer.SerializeToElement("health");
+        }
         else if (GraphNodeTypes.IsSession(type))
         {
             if (variables.Length == 0)
@@ -236,6 +243,13 @@ internal sealed class SceneGraphDraft
             properties["asset_path"] = JsonSerializer.SerializeToElement(text);
             if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.SetAudioVolume) properties["volume"] = JsonSerializer.SerializeToElement(value);
             if (node.NodeTypeId == GraphNodeTypes.PlayAudio) properties["loop"] = JsonSerializer.SerializeToElement(loopAudio);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
+        {
+            if (!GraphNodeTypes.IsGameReadSource(text) || reference is not Guid variable || !Document.Variables.Any(v => v.Id == variable))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphGameReadInvalid"));
+            properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
+            properties["source"] = JsonSerializer.SerializeToElement(text);
         }
         else if (GraphNodeTypes.IsSession(node.NodeTypeId))
         {
@@ -358,6 +372,21 @@ internal sealed class SceneGraphDraft
             next.Connect(command, "out", end);
             return command;
         }
+    }
+
+    /// <summary>Only ordinary nodes can be cloned; unique event registrations and their links are never copied.</summary>
+    internal bool CanDuplicate(Guid id) => Document.Nodes.Length < GraphCompiler.MaxNodes &&
+        Find(id) is { } node && !IsEvent(node.NodeTypeId);
+
+    /// <summary>Clones one node's authored value fields at a new position, with a new UUID and no incident edges.</summary>
+    internal Guid Duplicate(Guid id, double x, double y)
+    {
+        if (!CanDuplicate(id) || Find(id) is not { } source)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphDuplicateUnavailable"));
+        var copy = source with { Id = Guid.NewGuid(), Position = Position(x, y), Properties = new(source.Properties),
+            Ports = GraphNodeTypes.Ports(source.NodeTypeId) };
+        Change(Document with { Nodes = Document.Nodes.Append(copy).ToArray() });
+        return copy.Id;
     }
 
     /// <summary>Moves a node without changing runtime data.</summary>

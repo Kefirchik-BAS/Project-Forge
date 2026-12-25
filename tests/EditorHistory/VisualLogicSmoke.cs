@@ -409,6 +409,36 @@ internal static class VisualLogicSmoke
             Nodes = toggleHud.Nodes.Select(n => n.Id == hideHud.Id
                 ? n with { Properties = new() { ["element_id"] = JsonSerializer.SerializeToElement(buttonId), ["visible"] = JsonSerializer.SerializeToElement(1) } } : n).ToArray()
         }), "GRAPH_TYPE");
+        // A gameplay counter is an immutable host snapshot, including after a deferred ChangeHealth command.
+        var readHealth = Node(GraphNodeTypes.ReadGameInt, ("variable_id", variable), ("source", "health"));
+        var readCollected = Node(GraphNodeTypes.ReadGameInt, ("variable_id", variable), ("source", "collected"));
+        var readGoal = Node(GraphNodeTypes.ReadGameInt, ("variable_id", variable), ("source", "goal"));
+        var healthChange = Node(GraphNodeTypes.ChangeHealth, ("value", -10));
+        var gameGraph = graph with
+        {
+            Nodes = [start, healthChange, readHealth, enter, readCollected, end],
+            Events = [Entry(start), Entry(enter)],
+            Connections = [Connect(start, "out", healthChange), Connect(healthChange, "out", readHealth),
+                Connect(readHealth, "out", end), Connect(enter, "out", readCollected), Connect(readCollected, "out", end)]
+        };
+        var gameProgram = GraphCompiler.Compile(gameGraph, new HashSet<Guid> { trigger });
+        var gameInstance = gameProgram.Instantiate();
+        Reject(() => gameInstance.Start(), "GRAPH_CONTEXT");
+        if (gameInstance.ReadInt(variable) != 10) throw new Exception("Unavailable snapshot committed graph state");
+        Reject(() => gameInstance.Start(new GraphGameSnapshot(101, 2, 5)), "GRAPH_CONTEXT");
+        var gameStart = gameInstance.Start(new GraphGameSnapshot(75, 2, 5));
+        if (gameInstance.ReadInt(variable) != 75 || gameStart.Commands.Single().Kind != GraphGameCommandKind.ChangeHealth)
+            throw new Exception("Game snapshot or deferred command");
+        gameInstance.Enter(trigger, game: new GraphGameSnapshot(65, 3, 5));
+        if (gameInstance.ReadInt(variable) != 3) throw new Exception("Fresh gameplay sample on new event");
+        var goalProgram = GraphCompiler.Compile(graph with { Nodes = [start, readGoal, end],
+            Events = [Entry(start)], Connections = [Connect(start, "out", readGoal), Connect(readGoal, "out", end)] }).Instantiate();
+        goalProgram.Start(new GraphGameSnapshot(100, 0, 5));
+        if (goalProgram.ReadInt(variable) != 5) throw new Exception("Goal count read");
+        Reject(() => GraphCompiler.Compile(gameGraph with { Nodes = gameGraph.Nodes.Select(n => n.Id == readHealth.Id
+            ? n with { Properties = new() { ["variable_id"] = JsonSerializer.SerializeToElement(variable), ["source"] = JsonSerializer.SerializeToElement("arbitrary") } }
+            : n).ToArray() }, new HashSet<Guid> { trigger }), "GRAPH_TYPE");
+
         var session = new GraphSessionState();
         GraphDocument SessionWriter(string key, int value)
         {

@@ -51,9 +51,9 @@ internal sealed partial class EngineRuntimeService
                 throw new GraphDiagnosticException("GRAPH_INPUT_OVERFLOW", graph.GraphId, null, "Graph input transition queue overflow.");
             while (!GameEnded && PendingScene is null && _graphKeyQueue.TryDequeue(out var edge))
                 if (edge.Key is { } key)
-                    ApplyLogicResult(graph.KeyChanged(key, edge.Pressed, _logicBudget), edge.Pressed ? "GraphKeyDown" : "GraphKeyUp", null, key);
+                    ApplyLogicResult(graph.KeyChanged(key, edge.Pressed, _logicBudget, CaptureGraphGameSnapshot()), edge.Pressed ? "GraphKeyDown" : "GraphKeyUp", null, key);
                 else
-                    ApplyLogicResult(graph.ClickUi(edge.Button, _logicBudget), "GraphUiClick", edge.Button);
+                    ApplyLogicResult(graph.ClickUi(edge.Button, _logicBudget, CaptureGraphGameSnapshot()), "GraphUiClick", edge.Button);
         }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
     }
