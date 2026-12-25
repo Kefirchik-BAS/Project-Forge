@@ -88,6 +88,7 @@ internal sealed class GraphEditorWindow : Window
         _redo = MakeButton("GraphRedo", () => { _draft.Undo(true); _armed = null; Refresh(); });
         toolbar.Children.Add(_undo); toolbar.Children.Add(_redo);
         toolbar.Children.Add(MakeButton("GraphCheck", Validate));
+        toolbar.Children.Add(MakeButton("GraphHome", GoToStart));
         root.Children.Add(toolbar);
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
@@ -105,7 +106,7 @@ internal sealed class GraphEditorWindow : Window
             FocusNode(zoom);
             // Keep the entry and exit nodes visible next to their commands on a desktop-sized canvas.
             if (_cards.TryGetValue(zoom, out var card))
-                _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card) - 290), Math.Max(0, Canvas.GetTop(card) - 32));
+                _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card) - 256), Math.Max(0, Canvas.GetTop(card) - 32));
         }));
         side.Children.Add(Label(T("GraphCameraZone"), true));
         _cameraZone.PlaceholderText = T("GraphZoneUnavailable");
@@ -211,6 +212,10 @@ internal sealed class GraphEditorWindow : Window
         "in" => "GraphInput", "out" => "GraphOutput", "true" => "GraphTrue", "false" => "GraphFalse", _ => port
     });
 
+    /// <summary>Only reusable scene triggers can supply both halves of a camera zone.</summary>
+    internal static bool IsCameraZone(ForgeSceneEntity entity) => entity.Enabled &&
+        SceneBox2D.Read(entity) is { IsTrigger: true, TriggerAction: 0 or 4 or 6 };
+
     /// <summary>Updates the selection and variable list, and draws a scrollable node layout and edge paths.</summary>
     private void Refresh()
     {
@@ -224,7 +229,8 @@ internal sealed class GraphEditorWindow : Window
         DrawEdges();
         RefreshInspector();
         var selectedZone = (_cameraZone.SelectedItem as Choice)?.Id;
-        var zones = _scene.Entities.Where(e => e.Enabled && _draft.CanAddCameraZone(e.Id))
+        // A pickup disappears before Exit. Terminal actions also cannot guarantee the restore event.
+        var zones = _scene.Entities.Where(e => IsCameraZone(e) && _draft.CanAddCameraZone(e.Id))
             .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
         _cameraZone.ItemsSource = zones;
         _cameraZone.SelectedIndex = zones.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(zones, z => z.Id == selectedZone));
@@ -233,6 +239,13 @@ internal sealed class GraphEditorWindow : Window
         var variables = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name + " = " + (v.DefaultValue?.ToString() ?? "0"))).ToArray();
         _variablePicker.ItemsSource = variables;
         _variablePicker.SelectedIndex = Array.FindIndex(variables, v => v.Id == selectedVariable);
+        // After undoing a template the scroll position can point into an empty row.
+        var offset = _scroll.Offset;
+        var view = _scroll.Viewport;
+        if (view.Width > 0 && view.Height > 0 && _cards.Count > 0 &&
+            !_cards.Values.Any(card => new Rect(offset.X, offset.Y, view.Width, view.Height).Contains(
+                new Point(Canvas.GetLeft(card) + CardWidth / 2, Canvas.GetTop(card) + CardHeight / 2))))
+            GoToStart();
         _undo.IsEnabled = _draft.CanUndo; _redo.IsEnabled = _draft.CanRedo;
         _status.Text = _armed is { } output
             ? EditorLocalization.Format("GraphArmed", PortLabel(output.Port)) : T("GraphHelp");
@@ -594,6 +607,15 @@ internal sealed class GraphEditorWindow : Window
             ProjectAudioAssets.ValidateGraphClips(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_project.ProjectFilePath))!, compiled);
             _status.Text = T("GraphValid");
         });
+    }
+
+    /// <summary>Return to the first event without changing the selection, edges or undo stack.</summary>
+    private void GoToStart()
+    {
+        var entry = _draft.Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.Start)
+            ?? _draft.Document.Nodes.FirstOrDefault();
+        if (entry != null && _cards.TryGetValue(entry.Id, out var card))
+            _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card) - 20), Math.Max(0, Canvas.GetTop(card) - 24));
     }
 
     /// <summary>Highlights the invalid node and scrolls it into view.</summary>
