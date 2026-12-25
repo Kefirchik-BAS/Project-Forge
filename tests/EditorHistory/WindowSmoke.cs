@@ -1543,6 +1543,80 @@ public partial class MainWindow
         catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
     }
 
+    /// <summary>Named clips round-trip with stable IDs; only the runtime cursor changes when a graph selects them.</summary>
+    private async Task VerifyAnimationLibraryAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Библиотека клипов", Path.GetFullPath("samples/2D-Demo"));
+        var scene = await _projectService.CreateSceneAsync(project, "Clip selection");
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string first = "Assets/Sprites/robot-01.png", second = "Assets/Sprites/robot-02.png",
+            third = "Assets/Sprites/alternate.png", last = "Assets/Sprites/alternate2.png";
+        File.Copy(Path.Combine(directory, first), Path.Combine(directory, third));
+        File.Copy(Path.Combine(directory, second), Path.Combine(directory, last));
+        var legacy = new SceneSpriteAnimation([first, second], 60, true).Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Actor" });
+        var original = SceneAnimationLibrary.Read(legacy)!;
+        Guid alternate = Guid.NewGuid();
+        var library = original with { Clips = original.Clips.Append(new NamedSpriteClip(alternate, "Движение", new([third, last], 60, true))).ToArray() };
+        var entity = library.Write(legacy);
+        scene = scene with { Entities = [entity] };
+        await _projectService.SaveSceneAsync(project, scene);
+        var reloaded = await _projectService.LoadSceneAsync(project, Path.GetFileName(scene.SceneFilePath));
+        var saved = SceneAnimationLibrary.Read(reloaded.Entities.Single())!;
+        if (saved.DefaultId != original.DefaultId || saved.Clips.Length != 2 || saved.Find(alternate)?.Name != "Движение" ||
+            SceneSpriteAnimation.EditorSprite(reloaded.Entities.Single()) != first ||
+            !SceneAnimationLibrary.AllFrames(entity).SequenceEqual(new[] { first, second, third, last }))
+            throw new Exception("Clip catalog persistence");
+        var prefab = await _projectService.CreatePrefabAsync(project, "Clip library", entity);
+        if (SceneAnimationLibrary.Read(await _projectService.InstantiatePrefabAsync(project, prefab))?.Find(alternate)?.Clip.Frames[0] != third)
+            throw new Exception("Clip prefab persistence");
+        if (!(await _projectService.InspectSpriteAssetsAsync(project)).Any(row => row.AssetPath == last && row.Status == AssetAuditStatus.Used))
+            throw new Exception("Noninitial clip missing from audit");
+
+        var draft = SceneGraphDraft.Create("Clips", [], sceneEntities: ProjectService.GraphEntities(scene),
+            sceneAnimations: ProjectService.GraphAnimations(scene), animationClips: ProjectService.GraphAnimationClips(scene));
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        foreach (var (ticks, clip) in new[] { (2, alternate), (3, alternate), (5, original.DefaultId) })
+        {
+            Guid timer = draft.AddNode(GraphNodeTypes.Timer, 0, 100 + ticks * 50);
+            draft.SetProperties(timer, "", null, ticks, repeat: false);
+            Guid select = draft.AddNode(GraphNodeTypes.SelectAnimation, 200, 100 + ticks * 50);
+            draft.SetProperties(select, "", entity.Id, 0, animationClipId: clip);
+            draft.Connect(timer, "out", select); draft.Connect(select, "out", end);
+        }
+        var source = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default, graph: source.Compiled))
+        {
+            world.SetPaused(true);
+            foreach (string expected in new[] { first, second, third, last, third, first, second, first })
+            {
+                if (world.CaptureSnapshot().Single().SpriteAssetPath != expected)
+                    throw new Exception("Native clip switch or same-clip idempotence");
+                world.Step();
+            }
+        }
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Clip selection copy");
+        var copiedGraph = await ProjectService.LoadSceneGraphAsync(project, copy);
+        if (copiedGraph is null || copiedGraph.Document.Nodes.Where(n => n.NodeTypeId == GraphNodeTypes.SelectAnimation)
+            .Any(n => SceneGraphDraft.ReadId(n, "entity_id") != copy.Entities.Single().Id ||
+                SceneAnimationLibrary.Read(copy.Entities.Single())!.Find(SceneGraphDraft.ReadId(n, "clip_id")) is null))
+            throw new Exception("Clip graph duplication");
+        var withoutAlternate = scene with { Entities = [original.Write(entity)] };
+        try { await ProjectService.LoadSceneGraphAsync(project, withoutAlternate); throw new Exception("Removed clip accepted"); }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
+
+        // Exercise the real export staging entry point with inert runtime placeholders, not an external installer.
+        string runtime = Path.Combine(root.FullName, "ClipExportRuntime");
+        Directory.CreateDirectory(Path.Combine(runtime, "Engine"));
+        Directory.CreateDirectory(Path.Combine(runtime, "Editor"));
+        File.WriteAllText(Path.Combine(runtime, "Project Forge.exe"), "fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/forge_abi.dll"), "fixture");
+        File.WriteAllText(Path.Combine(runtime, "Engine/runtime-files.txt"), "");
+        File.WriteAllText(Path.Combine(runtime, "box2d.txt"), "fixture");
+        string output = Path.GetDirectoryName(await ProjectService.ExportGameAsync(runtime, root.FullName, project, scene))!;
+        if (!File.Exists(Path.Combine(output, "Data", last)) || !File.Exists(Path.Combine(output, "Data", third)))
+            throw new Exception("Noninitial clip assets absent from export");
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -2373,6 +2447,7 @@ public partial class MainWindow
         await VerifySpriteAuditAsync(root);
         await VerifyProjectInspectionAsync(root);
         await VerifyAnimationGraphAsync(root);
+        await VerifyAnimationLibraryAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
@@ -3509,6 +3584,25 @@ public partial class MainWindow
             if (motion.Current != secondFrame) throw new Exception("Reverse motion playback");
             motion.Advance(1, false);
             if (motion.Current != thirdFrame) throw new Exception("Reverse motion rest frame");
+            OnAnimationLibraryClick(DuplicateAnimationClip, new RoutedEventArgs());
+            var library = SceneAnimationLibrary.Read(_currentScene!.Entities.Single())!;
+            if (library.Clips.Length != 2 || library.DefaultId != SceneAnimationLibrary.LegacyId ||
+                _animationClipId == library.DefaultId || _animationClipId is null)
+                throw new Exception("Clip duplication UI");
+            Guid duplicatedId = _animationClipId.Value;
+            AnimationClipName.Text = "Второй";
+            OnAnimationLibraryClick(RenameAnimationClip, new RoutedEventArgs());
+            OnAnimationLibraryClick(DefaultAnimationClip, new RoutedEventArgs());
+            if (SceneAnimationLibrary.Read(_currentScene.Entities.Single())?.DefaultId != duplicatedId)
+                throw new Exception("Clip default UI");
+            MoveHistory(false);
+            if (SceneAnimationLibrary.Read(_currentScene.Entities.Single())?.DefaultId != SceneAnimationLibrary.LegacyId)
+                throw new Exception("Clip default undo");
+            MoveHistory(true);
+            if (!await SaveCurrentAsync()) throw new Exception("Clip library UI save");
+            var loadedLibrary = SceneAnimationLibrary.Read((await _projectService.LoadSceneAsync(project, "Вторая сцена.forgeScene")).Entities.Single());
+            if (loadedLibrary?.DefaultId != duplicatedId || loadedLibrary.Find(duplicatedId)?.Name != "Второй")
+                throw new Exception("Clip library UI persistence");
             if (!await SwitchSceneAsync(() => _projectService.LoadMainSceneAsync(project)))
                 throw new Exception("Return to Main");
             if (Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") == "1")

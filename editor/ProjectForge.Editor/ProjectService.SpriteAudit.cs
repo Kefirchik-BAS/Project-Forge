@@ -26,7 +26,7 @@ public sealed partial class ProjectService
         void RecordEntity(ForgeSceneEntity entity, string source)
         {
             Record(ForgeSceneSprite2D.ReadAssetPath(entity), source + " · Sprite2D");
-            foreach (var frame in SceneSpriteAnimation.Read(entity)?.Frames ?? [])
+            foreach (var frame in SceneAnimationLibrary.AllFrames(entity))
                 Record(frame, source + " · Animation");
         }
         foreach (var scene in scenes)

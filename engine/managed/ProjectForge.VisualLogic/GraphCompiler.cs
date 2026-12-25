@@ -46,6 +46,7 @@ public static class GraphNodeTypes
     public const string ResetCamera = "forge.camera.reset";
     public const string SetVisible = "forge.game.set_visible";
     public const string ControlAnimation = "forge.animation.control";
+    public const string SelectAnimation = "forge.animation.select_clip";
 
     /// <summary>Maps the stable authored action to its bounded runtime command value.</summary>
     public static bool TryAnimationAction(string? action, out GraphAnimationAction parsed)
@@ -90,7 +91,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or ControlAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -98,8 +99,8 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false);
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation }
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
 /// <summary>Immutable compiled IR owned by the compiler; each world creates its own mutable instance.</summary>
@@ -170,7 +171,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -285,6 +286,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ResetCamera => Op.ResetCamera,
                 GraphNodeTypes.SetVisible => Op.SetVisible,
                 GraphNodeTypes.ControlAnimation => Op.ControlAnimation,
+                GraphNodeTypes.SelectAnimation => Op.SelectAnimation,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
                 GraphNodeTypes.PlayAudio => Op.PlayAudio,
                 GraphNodeTypes.StopAudio => Op.StopAudio,
@@ -299,7 +301,7 @@ public static class GraphCompiler
             int other = branch ? Next(node, "false") : -1;
             int slot = -1, value = 0, operandSlot = -1;
             string? message = null;
-            Guid target = Guid.Empty;
+            Guid target = Guid.Empty, secondaryTarget = Guid.Empty;
             bool loopAudio = false;
             if (GraphNodeTypes.IsInteger(node.NodeTypeId))
             {
@@ -385,6 +387,16 @@ public static class GraphCompiler
                 value = IntValue(node, "percent");
                 if (value is < 15 or > 400)
                     throw Error("GRAPH_TYPE", node.Id, "Camera zoom must be between 15 and 400 percent.");
+            }
+            else if (op == Op.SelectAnimation)
+            {
+                Exact(node, "entity_id", "clip_id");
+                target = Identity(node, "entity_id");
+                secondaryTarget = Identity(node, "clip_id");
+                if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
+                    (sceneAnimations is not null && !sceneAnimations.Contains(target)) ||
+                    (animationClips is not null && (!animationClips.TryGetValue(target, out var clips) || !clips.Contains(secondaryTarget))))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Animation clip is not authored on this enabled scene entity.");
             }
             else if (op == Op.ControlAnimation)
             {
@@ -472,7 +484,7 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget);
         }
 
         var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)

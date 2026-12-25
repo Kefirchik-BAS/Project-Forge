@@ -78,7 +78,7 @@ public sealed partial class ProjectService
             foreach (var entity in catalog.SelectMany(level => level.Entities))
             {
                 if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } sprite) paths.Add(sprite.Replace('\\', '/'));
-                if (SceneSpriteAnimation.Read(entity) is { } clip) paths.UnionWith(clip.Frames);
+                paths.UnionWith(SceneAnimationLibrary.AllFrames(entity));
             }
             foreach (var level in catalog) paths.UnionWith(SceneHud.Read(level).Images.Select(image => image.AssetPath));
             foreach (var asset in paths)

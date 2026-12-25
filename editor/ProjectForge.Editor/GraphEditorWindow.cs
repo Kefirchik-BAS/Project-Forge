@@ -51,7 +51,8 @@ internal sealed class GraphEditorWindow : Window
         var hudButtons = ProjectService.GraphButtons(scene);
         var hudElements = ProjectService.GraphHudElements(scene);
         var animations = ProjectService.GraphAnimations(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations);
+        var animationClips = ProjectService.GraphAnimationClips(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -214,7 +215,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
-        GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
@@ -418,6 +419,12 @@ internal sealed class GraphEditorWindow : Window
             return (SceneHud.Elements(_scene).FirstOrDefault(item => item.Id == SceneGraphDraft.ReadId(node, "element_id"))?.Text ?? T("GraphMissing"))
                 + " · " + T(node.Properties.TryGetValue("visible", out var hudFlag) && hudFlag.ValueKind == System.Text.Json.JsonValueKind.True
                     ? "GraphVisible" : "GraphInvisible");
+        if (node.NodeTypeId == GraphNodeTypes.SelectAnimation)
+        {
+            var target = _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"));
+            var clip = target is null ? null : SceneAnimationLibrary.Read(target)?.Find(SceneGraphDraft.ReadId(node, "clip_id"));
+            return (target?.Name ?? T("GraphMissing")) + " · " + (clip?.Name ?? T("GraphMissing"));
+        }
         if (node.NodeTypeId == GraphNodeTypes.ControlAnimation)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + AnimationActionLabel(SceneGraphDraft.ReadValue(node, "action"));
@@ -483,7 +490,7 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null, operandChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
+        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -627,6 +634,32 @@ internal sealed class GraphEditorWindow : Window
                 IsChecked = node.Properties.TryGetValue("visible", out var hudFlag) && hudFlag.ValueKind == System.Text.Json.JsonValueKind.True };
             _inspector.Children.Add(visualFlag);
         }
+        else if (node.NodeTypeId == GraphNodeTypes.SelectAnimation)
+        {
+            var choices = _scene.Entities.Where(e => e.Enabled && SceneAnimationLibrary.Read(e) is not null)
+                .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+            Guid? active = SceneGraphDraft.ReadId(node, "entity_id");
+            var targetBox = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            var clipBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            reference = targetBox; clipChoice = clipBox;
+            void UpdateClips(bool initial)
+            {
+                var target = _scene.Entities.FirstOrDefault(e => e.Id == (targetBox.SelectedItem as Choice)?.Id);
+                var library = target is null ? null : SceneAnimationLibrary.Read(target);
+                var options = library?.Clips.Select(clip => new Choice(clip.Id, clip.Name + (clip.Id == library.DefaultId ? " ★" : ""))).ToArray() ?? [];
+                Guid? requested = initial ? SceneGraphDraft.ReadId(node, "clip_id") : library?.DefaultId;
+                clipBox.ItemsSource = options;
+                clipBox.SelectedIndex = Array.FindIndex(options, option => option.Id == requested);
+            }
+            UpdateClips(true);
+            targetBox.SelectionChanged += (_, _) => UpdateClips(false);
+            _inspector.Children.Add(Label(T("GraphAnimationTarget")));
+            _inspector.Children.Add(targetBox);
+            _inspector.Children.Add(Label(T("GraphAnimationClip")));
+            _inspector.Children.Add(clipBox);
+            _inspector.Children.Add(Label(T("GraphAnimationSelectHelp")));
+        }
         else if (node.NodeTypeId == GraphNodeTypes.ControlAnimation)
         {
             var choices = _scene.Entities.Where(e => e.Enabled && SceneSpriteAnimation.Read(e) is not null)
@@ -700,7 +733,7 @@ internal sealed class GraphEditorWindow : Window
             operand = operand == Guid.Empty ? null : operand;
             if (number is not null && operand is null && !int.TryParse(number.Text, out value))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true);
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id);
             Refresh();
         })));
     }

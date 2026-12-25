@@ -13,12 +13,12 @@ public partial class MainWindow
             return;
         var entity = scene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId);
         if (entity is null) return;
-        var current = SceneSpriteAnimation.Read(entity);
+        var current = SelectedAnimation(entity)?.Clip;
         var count = current?.Frames.Length ?? 0;
         var bitmap = GetSpriteBitmap(sheet.AssetPath);
         if (bitmap is null || !int.TryParse(SheetColumns.Text, out var columns) ||
             !int.TryParse(SheetRows.Text, out var rows) ||
-            !SpriteSheetImporter.IsValidGrid(bitmap.PixelSize, columns, rows, SceneSpriteAnimation.MaxFrames - count))
+            !SpriteSheetImporter.IsValidGrid(bitmap.PixelSize, columns, rows, AnimationCapacity(entity)))
         {
             SetStatus(EditorLocalization.Get("SheetGridError"));
             return;
@@ -26,11 +26,11 @@ public partial class MainWindow
         try
         {
             var frames = SpriteSheetImporter.Extract(Path.GetDirectoryName(project.ProjectFilePath)!,
-                sheet.AssetPath, columns, rows, SceneSpriteAnimation.MaxFrames - count);
+                sheet.AssetPath, columns, rows, AnimationCapacity(entity));
             var clip = new SceneSpriteAnimation((current?.Frames ?? []).Concat(frames).ToArray(),
                 current?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate, current?.Loop ?? true, current?.MotionOnly ?? false,
                 current?.PingPong ?? false, current?.Reverse ?? false);
-            var updated = clip.Write(entity);
+            var updated = WriteSelectedAnimation(entity, clip);
             RememberScene();
             _currentScene = scene with { Entities = scene.Entities.Select(e => e.Id == updated.Id ? updated : e).ToArray() };
             RefreshSpriteAssets(frames[0]);

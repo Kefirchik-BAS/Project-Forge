@@ -11,10 +11,11 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     internal const int DefaultRate = 12;
 
     /// <summary>Reads both authored CLR values and JSON on disk; rejects malformed or unsupported components.</summary>
-    internal static SceneSpriteAnimation? Read(ForgeSceneEntity entity)
+    internal static SceneSpriteAnimation? Read(ForgeSceneEntity entity) => SceneAnimationLibrary.Read(entity)?.Default.Clip;
+
+    /// <summary>Read a legacy single-clip payload without recursing through the animation library.</summary>
+    internal static SceneSpriteAnimation ReadLegacy(ForgeSceneComponent component)
     {
-        var component = entity.Components.FirstOrDefault(item => item.TypeId == TypeId);
-        if (component is null) return null;
         if (component.SchemaVersion is not (1 or 2 or 3) || component.Data.Count != (component.SchemaVersion switch { 1 => 3, 2 => 4, _ => 6 }) ||
             !component.Data.TryGetValue("frames", out var rawFrames) ||
             !component.Data.TryGetValue("fps", out var rawRate) ||
@@ -61,7 +62,7 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
         } : throw new InvalidDataException("Missing 2D animation playback flag.");
 
     /// <summary>Validates the sequence before persistence or runtime allocation.</summary>
-    private void Validate()
+    internal void Validate()
     {
         if (Frames.Length is < 1 or > MaxFrames || FramesPerSecond is < 1 or > 60 ||
             Frames.Any(path => !IsFramePath(path)))
@@ -78,6 +79,11 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         Validate();
+        if (entity.Components.Any(item => item.TypeId == TypeId && item.SchemaVersion == 4))
+        {
+            var library = SceneAnimationLibrary.Read(entity)!;
+            return library.Replace(library.DefaultId, this).Write(entity);
+        }
         var component = new ForgeSceneComponent
         {
             TypeId = TypeId,
