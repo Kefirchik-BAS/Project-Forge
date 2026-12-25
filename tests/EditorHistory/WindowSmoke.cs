@@ -2485,7 +2485,96 @@ public partial class MainWindow
             throw new Exception("Joint world restart");
     }
 
-    /// <summary>Check area authoring, inspector undo, copy and actual current-pose geometric queries.</summary>
+    /// <summary>Checks joint authoring, inspector, copy and native deferred graph break.</summary>
+    private async Task VerifyJointGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф соединений");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Body(string name, double y, bool dynamic, bool sensor = false) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name=name, Enabled=true },
+                new ForgeTransform2D(0,y,0,1,1)), new SceneBox2D(20,20,Dynamic:dynamic,IsTrigger:sensor));
+        var support = Body("Опора",0,false);
+        var owner = SceneDistanceJoint2D.Write(Body("Груз",100,true),new SceneDistanceJoint2D(support.Id,Length:50,Spring:true));
+        var sensor = Body("Сенсор",200,false,true);
+        scene = scene with { Entities = [support,owner,sensor] };
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft = SceneGraphDraft.Create("Joint",[],sceneEntities:ProjectService.GraphEntities(scene),
+            solidBodies:ProjectService.GraphSolidBodies(scene));
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var yes = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var condition = draft.AddNode(GraphNodeTypes.BranchJointLength2D,276,250);
+        var breaker = draft.AddNode(GraphNodeTypes.BreakJoint2D,520,250);
+        var no = draft.AddNode(GraphNodeTypes.Message,520,410);
+        var timer = draft.AddNode(GraphNodeTypes.Timer,40,250);
+        draft.SetProperties(condition,"",owner.Id,90);
+        draft.SetProperties(breaker,"",owner.Id,0);
+        draft.SetProperties(yes,"Разрыв",null,0); draft.SetProperties(no,"Нет связи",null,0);
+        draft.SetProperties(timer,"",null,1,repeat:true);
+        draft.Disconnect(start,"out"); draft.Connect(start,"out",condition); draft.Connect(timer,"out",condition);
+        draft.Connect(condition,"true",breaker); draft.Connect(breaker,"out",yes);
+        draft.Connect(condition,"false",no); draft.Connect(no,"out",end);
+        var saved = draft.Document;
+        try { draft.SetProperties(condition,"",owner.Id,0); throw new Exception("Invalid length accepted"); }
+        catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphJointInvalid")) { }
+        try { draft.SetProperties(breaker,"",sensor.Id,0); throw new Exception("Sensor joint accepted"); }
+        catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphJointInvalid")) { }
+        if (!ReferenceEquals(saved,draft.Document)) throw new Exception("Invalid joint changed draft");
+        draft.SetProperties(condition,"",owner.Id,110); draft.Undo(false);
+        if (!ReferenceEquals(saved,draft.Document)) throw new Exception("Joint graph undo");
+        var asset = await ProjectService.SaveSceneGraphAsync(project,scene,saved,null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var dialog = new GraphEditorWindow(project,scene,source);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "FindGraphNodeText");
+            search.Text = condition.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var selector = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="JointOwnerInput");
+            var threshold = dialog.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="JointThresholdInput");
+            if (selector.Items.Count != 2 || !selector.SelectedItem!.ToString()!.Contains("Груз") || threshold.Text!="90")
+                throw new Exception("Joint inspector condition");
+            search.Text = breaker.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            if (dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="JointOwnerInput").Items.Count!=2 ||
+                dialog.GetVisualDescendants().OfType<TextBox>().Any(c=>c.Name=="JointThresholdInput"))
+                throw new Exception("Joint inspector action");
+        }
+        finally { dialog.Close(false); await opened; }
+        var copy = await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия соединений");
+        var copyGraph = await ProjectService.LoadSceneGraphAsync(project,copy) ?? throw new Exception("Joint copy graph");
+        var copiedOwner = copy.Entities.Single(e=>e.Name==owner.Name);
+        if (copyGraph.Document.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
+            .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copiedOwner.Id) || copiedOwner.Id==owner.Id)
+            throw new Exception("Joint graph copy remap");
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var staticOwner = SceneBox2D.Write(SceneDistanceJoint2D.Write(owner,null),new SceneBox2D(20,20));
+        using(var noSolver = EngineRuntimeService.StartScene(directory,[support,staticOwner,sensor],null,100,"WASD",graph:asset.Compiled))
+            if (noSolver.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS")!=true)
+                throw new Exception("Unavailable joint treated as absent");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")!="1") return;
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_LEGACY_JOINT_ABI") == "1")
+        {
+            using var legacy = EngineRuntimeService.StartScene(directory,[support,SceneDistanceJoint2D.Write(owner,null),sensor],
+                null,100,"WASD",graph:asset.Compiled);
+            if (legacy.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS")!=true)
+                throw new Exception("Old ABI joint query treated as absent");
+            return;
+        }
+        using var world = EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled);
+        if (world.LogicStatus!="Разрыв" || world.TryReadDistanceJoint(owner.Id,out _,out _) ||
+            world.InspectLogic()?.Trace.Any(n=>n.Id==breaker)!=true)
+            throw new Exception("Graph did not break actual stretched joint");
+        world.SetPaused(true); world.Step();
+        if (world.LogicStatus!="Нет связи" || world.InspectLogic()?.Error is not null ||
+            SceneDistanceJoint2D.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e=>e.Id==owner.Id)) is null)
+            throw new Exception("Graph broken joint state or scene mutation");
+    }
+
+    /// <summary>Authors and exercises oriented area graph queries.</summary>
     private async Task VerifyAreaGraphAsync(DirectoryInfo root)
     {
         var project = await _projectService.CreateAsync(root.FullName, "Граф области");
@@ -3785,6 +3874,7 @@ public partial class MainWindow
         await VerifySensorGraphAsync(root);
         await VerifyRayGraphAsync(root);
         await VerifyAreaGraphAsync(root);
+        await VerifyJointGraphAsync(root);
         await VerifyDistanceJointSceneAsync(root);
         await VerifyContactExampleAsync(root);
         await VerifyRayExampleAsync(root);

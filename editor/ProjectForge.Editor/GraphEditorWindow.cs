@@ -213,7 +213,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -422,6 +422,9 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · ½ " + SceneGraphDraft.ReadValue(node, "half_width") + " × " + SceneGraphDraft.ReadValue(node, "half_height");
+        if (node.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
+            return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
+                + (node.NodeTypeId == GraphNodeTypes.BranchJointLength2D ? " ≥ " + SceneGraphDraft.ReadValue(node, "length") : "");
         if (SceneGraphDraft.IsContactEvent(node.NodeTypeId))
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " ↔ " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"));
@@ -861,6 +864,24 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphZoomRange")));
             number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "percent") };
             _inspector.Children.Add(number);
+        }
+        else if (node.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
+        {
+            var ids = ProjectService.GraphSolidBodies(_scene);
+            var choices = _scene.Entities.Where(e => ids.Contains(e.Id))
+                .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+            reference = new ComboBox { Name = "JointOwnerInput", ItemsSource = choices,
+                SelectedIndex = Array.FindIndex(choices, c => c.Id == SceneGraphDraft.ReadId(node, "entity_id")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphJointOwner")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphJointHelp")));
+            if (node.NodeTypeId == GraphNodeTypes.BranchJointLength2D)
+            {
+                _inspector.Children.Add(Label(T("GraphJointThreshold")));
+                number = new TextBox { Name = "JointThresholdInput", Text = SceneGraphDraft.ReadValue(node, "length"), MaxLength = 5 };
+                _inspector.Children.Add(number);
+            }
         }
         else if (node.NodeTypeId == GraphNodeTypes.ApplyImpulse2D)
         {

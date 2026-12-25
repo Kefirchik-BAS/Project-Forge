@@ -50,6 +50,10 @@ public static class GraphNodeTypes
     public const string BranchIntNe = "forge.flow.branch_int_ne";
     public const string BranchRay2D = "forge.physics2d.branch_ray";
     public const string BranchArea2D = "forge.physics2d.branch_area";
+    public const string BranchJointLength2D = "forge.physics2d.branch_joint_length";
+    public const string BreakJoint2D = "forge.physics2d.break_joint";
+    /// <summary>Length threshold in world units.</summary>
+    public static bool ValidJointThreshold(int value) => value is >= 1 and <= 50000;
     /// <summary>World-unit half extents for an authored area; native SI limits apply at runtime.</summary>
     public static bool ValidAreaExtents(int halfWidth, int halfHeight) =>
         halfWidth is >= 1 and <= 50000 && halfHeight is >= 1 and <= 50000;
@@ -118,15 +122,15 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
-            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D => [Input(), Output("true"), Output("false")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or BreakJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -326,6 +330,8 @@ public static class GraphCompiler
                 GraphNodeTypes.BranchIntNe => Op.BranchNe,
                 GraphNodeTypes.BranchRay2D => Op.BranchRay,
                 GraphNodeTypes.BranchArea2D => Op.BranchArea,
+                GraphNodeTypes.BranchJointLength2D => Op.BranchJointLength,
+                GraphNodeTypes.BreakJoint2D => Op.BreakJoint,
                 GraphNodeTypes.End => Op.End,
                 GraphNodeTypes.ChangeHealth => Op.ChangeHealth,
                 GraphNodeTypes.PlayerSpeed => Op.PlayerSpeed,
@@ -349,7 +355,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ReadGameInt => Op.ReadGameInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
-            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchArea;
+            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchArea or Op.BranchJointLength;
             int next = op == Op.End ? -1 : Next(node, branch ? "true" : "out");
             int other = branch ? Next(node, "false") : -1;
             int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0;
@@ -406,6 +412,21 @@ public static class GraphCompiler
                     sensors.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "Invalid 2D area geometry or filter.");
                 raySensors = sensors.GetBoolean();
+            }
+            else if (op is Op.BranchJointLength or Op.BreakJoint)
+            {
+                if (op == Op.BranchJointLength) Exact(node, "entity_id", "length");
+                else Exact(node, "entity_id");
+                target = Identity(node, "entity_id");
+                if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
+                    (solidBodies is not null && !solidBodies.Contains(target)))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Joint owner must be an enabled solid 2D body.");
+                if (op == Op.BranchJointLength)
+                {
+                    value = IntValue(node, "length");
+                    if (!GraphNodeTypes.ValidJointThreshold(value))
+                        throw Error("GRAPH_TYPE", node.Id, "Joint length must be between 1 and 50000 world units.");
+                }
             }
             else if (op == Op.ReadGameInt)
             {
