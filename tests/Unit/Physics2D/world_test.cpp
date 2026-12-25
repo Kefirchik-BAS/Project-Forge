@@ -27,6 +27,43 @@ BodyDescription box(Motion motion, Vec2 position, Vec2 extent) {
 void advance(World& world, int ticks) {
     for (int i = 0; i < ticks; ++i) world.step();
 }
+// Real angular motion: a one-kilogram unit square has inertia 1/6 kg*m^2.
+void angular_contract() {
+    World world({0, 0}), other({0, 0});
+    auto free = box(Motion::Dynamic, {0, 0}, {.5f, .5f});
+    const auto id = world.create(free);
+    free.position = {5, 0};
+    free.fixed_rotation = true;
+    const auto locked = world.create(free);
+    const auto fixed = world.create(box(Motion::Static, {10, 0}, {.5f, .5f}));
+    const auto kinematic = world.create(box(Motion::Kinematic, {15, 0}, {.5f, .5f}));
+    const auto tiny = world.create(box(Motion::Dynamic, {20, 0}, {.01f, .01f}));
+    require(id && locked && fixed && kinematic && tiny, "angular fixtures");
+    require(world.angular_velocity(id, 1) && near(world.state(id)->angular_velocity, 1)
+        && near(world.state(id)->angle, 0), "angular velocity sets live state without a step");
+    require(world.angular_impulse(id, 0.5f) && near(world.state(id)->angular_velocity, 4)
+        && near(world.state(id)->velocity.x, 0) && near(world.state(id)->velocity.y, 0), "inertia-dependent impulse");
+    for (auto invalid : {locked, fixed, kinematic}) {
+        require(!world.angular_velocity(invalid, 2) && !world.angular_impulse(invalid, 0.5f),
+            "no angular commands on locked, static or kinematic bodies");
+    }
+    require(!world.angular_velocity(id, std::numeric_limits<float>::quiet_NaN())
+        && !world.angular_impulse(id, std::numeric_limits<float>::infinity())
+        && !world.angular_velocity(id, 10001) && !world.angular_impulse(tiny, 100)
+        && near(world.state(id)->angular_velocity, 4), "reject invalid or excessive angular values atomically");
+    require(!other.angular_velocity(id, 1) && !other.angular_impulse(id, 1), "foreign body isolation");
+    advance(world, 15);
+    require(near(world.state(id)->angle, 1) && near(world.state(id)->position.x, 0)
+        && near(world.state(id)->position.y, 0), "rotate on fixed steps without translation");
+    require(world.angular_velocity(id, 0), "stop angular motion");
+    const auto stopped = world.state(id)->angle;
+    advance(world, 15);
+    require(near(world.state(id)->angle, stopped) && near(world.state(id)->angular_velocity, 0),
+        "angular stop persists");
+    require(world.destroy(id) && !world.angular_velocity(id, 1) && !world.angular_impulse(id, 1),
+        "stale body rejected");
+}
+
 // Inspect real solver snapshots, not ECS bounds or sensor overlap.
 void contact_contract() {
     World world;
@@ -321,6 +358,7 @@ void distance_joint_contract() {
 }
 
 int main() {
+    angular_contract();
     contact_contract();
     sensor_contract();
     ray_contract();

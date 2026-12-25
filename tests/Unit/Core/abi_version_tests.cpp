@@ -154,6 +154,60 @@ bool verify_physics(ForgeEngineHandle engine)
 #endif
 }
 
+/// @brief ABI 1.11: angular commands preserve linear motion and obey world/rotation ownership.
+bool verify_angular_commands(ForgeEngineHandle engine)
+{
+#ifndef FORGE_EXPECT_BOX2D
+    return Forge_SetPhysicsAngularVelocity2D(engine, 0, 0, 1) == FORGE_UNSUPPORTED &&
+        Forge_ApplyPhysicsAngularImpulse2D(engine, 0, 0, 1) == FORGE_UNSUPPORTED;
+#else
+    ForgeWorldConfig config{sizeof(ForgeWorldConfig), FORGE_WORLD_KIND_2D, 1.0 / 60.0, 4, 1.0, 0};
+    ForgeWorldHandle world{}, other{};
+    ForgePhysics2DConfig settings{sizeof(ForgePhysics2DConfig), 0, 0, 10};
+    if (Forge_CreateWorld(engine, &config, &world) != FORGE_OK ||
+        Forge_CreateWorld(engine, &config, &other) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine, world, &settings) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine, other, &settings) != FORGE_OK) return false;
+    ForgeEntityHandle body{}, locked{};
+    ForgePhysics2DBodyDesc moving{sizeof(ForgePhysics2DBodyDesc), FORGE_PHYSICS_DYNAMIC, 0, 0, 0, 0, 0, 0, 0};
+    ForgePhysics2DBox shape{0,0,.5f,.5f,0,1,.3f,0,0,255,0};
+    ForgeTransform2D pose{sizeof(ForgeTransform2D), 0, 0, 0, 1, 1};
+    if (Forge_CreateEntity(engine, world, nullptr, &body) != FORGE_OK ||
+        Forge_CreateEntity(engine, world, nullptr, &locked) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine, world, body, &pose) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, world, body, &moving, &shape, 1) != FORGE_OK) return false;
+    moving.flags = FORGE_PHYSICS_FIXED_ROTATION;
+    pose.position_x = 50;
+    if (Forge_SetEntityTransform2D(engine, world, locked, &pose) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, world, locked, &moving, &shape, 1) != FORGE_OK ||
+        Forge_SetWorldPaused(engine, world, 1) != FORGE_OK) return false;
+    ForgePhysics2DBodyState state{sizeof(ForgePhysics2DBodyState),0,0,0,0};
+    if (Forge_SetPhysicsAngularVelocity2D(engine, world, locked, 2) != FORGE_INVALID_ARGUMENT ||
+        Forge_ApplyPhysicsAngularImpulse2D(engine, world, locked, .5f) != FORGE_INVALID_ARGUMENT ||
+        Forge_SetPhysicsAngularVelocity2D(engine, other, body, 1) != FORGE_INVALID_HANDLE ||
+        Forge_SetPhysicsAngularVelocity2D(engine, world, body, 1) != FORGE_OK ||
+        Forge_ApplyPhysicsAngularImpulse2D(engine, world, body, .5f) != FORGE_OK ||
+        Forge_ApplyPhysicsAngularImpulse2D(engine, world, body, 10000) != FORGE_INVALID_ARGUMENT ||
+        Forge_SetPhysicsAngularVelocity2D(engine, world, body, std::numeric_limits<float>::infinity()) != FORGE_INVALID_ARGUMENT ||
+        Forge_GetPhysicsBodyState2D(engine, world, body, &state) != FORGE_OK ||
+        std::abs(state.angular_velocity - 4) > .05f || std::abs(state.velocity_x) > .001f ||
+        std::abs(state.velocity_y) > .001f ||
+        Forge_GetEntityTransform2D(engine, world, body, &pose) != FORGE_OK || pose.rotation_degrees != 0 ||
+        Forge_StepWorld(engine, world) != FORGE_OK ||
+        Forge_GetEntityTransform2D(engine, world, body, &pose) != FORGE_OK ||
+        pose.rotation_degrees < 3 || pose.rotation_degrees > 5 || std::abs(pose.position_x) > .001 ||
+        Forge_SetPhysicsAngularVelocity2D(engine, world, body, 0) != FORGE_OK ||
+        Forge_GetPhysicsBodyState2D(engine, world, body, &state) != FORGE_OK ||
+        std::abs(state.angular_velocity) > .001f ||
+        Forge_SetWorldPaused(engine, world, 0) != FORGE_OK ||
+        Forge_DestroyEntity(engine, world, body) != FORGE_OK ||
+        Forge_ApplyPhysicsAngularImpulse2D(engine, world, body, 1) != FORGE_INVALID_HANDLE ||
+        Forge_DestroyWorld(engine, world) != FORGE_OK ||
+        Forge_DestroyWorld(engine, other) != FORGE_OK) return false;
+    return true;
+#endif
+}
+
 /// @brief Exercises bounded sensor-overlap ABI with a dynamic visitor and real solver steps.
 bool verify_sensor_overlaps(ForgeEngineHandle engine)
 {
@@ -455,7 +509,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 10 ||
+        version.abi_major != 1 || version.abi_minor != 11 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -612,7 +666,7 @@ int main()
         return 20;
     }
 
-    if (!(verify_physics(engine) && verify_sensor_overlaps(engine) && verify_raycasts(engine) && verify_area_queries(engine) && verify_distance_joints(engine))) {
+    if (!(verify_physics(engine) && verify_sensor_overlaps(engine) && verify_raycasts(engine) && verify_area_queries(engine) && verify_distance_joints(engine) && verify_angular_commands(engine))) {
         std::cerr << "Physics ABI test failed.\n";
         (void)Forge_Shutdown(engine);
         std::filesystem::remove_all(project_root, filesystem_error);

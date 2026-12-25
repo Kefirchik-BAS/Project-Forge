@@ -152,6 +152,10 @@ public:
     bool impulse(BodyId id, Vec2 impulse);
     // Set velocity for a dynamic or kinematic body at a safe point.
     bool velocity(BodyId id, Vec2 velocity);
+    // Set angular speed (rad/s) on a free-rotating dynamic body, without changing its pose.
+    bool angular_velocity(BodyId id, float radians_per_second);
+    // Apply angular impulse (kg*m^2/s) without changing the linear velocity.
+    bool angular_impulse(BodyId id, float impulse);
     // Advance precisely one 60 Hz simulation tick, with four solver substeps.
     void step();
 

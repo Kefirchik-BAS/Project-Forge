@@ -213,7 +213,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        10,
+        11,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1349,6 +1349,34 @@ extern "C" ForgeResult FORGE_CALL Forge_SetPhysicsVelocity2D(
     });
 #else
     return unsupported_physics(engine, world, entity, x, y);
+#endif
+}
+
+/// Set angular velocity without changing position, linear motion, or authored transforms.
+extern "C" ForgeResult FORGE_CALL Forge_SetPhysicsAngularVelocity2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float value) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
+        if (!target.physics->angular_velocity(id, value))
+            return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid angular velocity or locked/non-dynamic body.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, entity, value);
+#endif
+}
+
+/// Apply angular impulse to the attached solver body at the same safe point as linear impulse.
+extern "C" ForgeResult FORGE_CALL Forge_ApplyPhysicsAngularImpulse2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float value) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    return with_physics_body(engine, world, entity, [&](WorldSession& target, auto id) {
+        if (!target.physics->angular_impulse(id, value))
+            return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid angular impulse or locked/non-dynamic body.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, entity, value);
 #endif
 }
 

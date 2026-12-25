@@ -310,6 +310,14 @@ FORGE_API ForgeResult FORGE_CALL Forge_ApplyPhysicsImpulse2D(
 /// @brief Set linear velocity of a dynamic or kinematic body in metres per second.
 FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsVelocity2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y);
+/// @brief ABI 1.11: set angular velocity in radians/s on a dynamic body with unlocked rotation.
+FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsAngularVelocity2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float radians_per_second);
+/// @brief ABI 1.11: apply an angular impulse in kg*m^2/s to a dynamic body with unlocked rotation.
+/// @details Both angular commands reject nonfinite/over-limit values and non-inertial bodies.
+/// The impulse also rejects resulting speed beyond 10000 rad/s. OFF builds return UNSUPPORTED.
+FORGE_API ForgeResult FORGE_CALL Forge_ApplyPhysicsAngularImpulse2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float impulse);
 /// @brief Read physics state; position and rotation are in the ECS Transform2D.
 FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBodyState2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, ForgePhysics2DBodyState* out_state);
