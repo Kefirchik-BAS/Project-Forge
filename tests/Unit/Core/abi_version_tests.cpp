@@ -69,7 +69,10 @@ bool verify_physics(ForgeEngineHandle engine)
     ForgePhysics2DConfig settings{sizeof(ForgePhysics2DConfig), 0, -9.81f, 10};
 #ifndef FORGE_EXPECT_BOX2D
     // Default builds retain ABI exports, without silently pretending physics is active.
-    return Forge_EnablePhysics2D(engine, world, &settings) == FORGE_UNSUPPORTED &&
+    uint32_t count = 77;
+    ForgeEntityHandle marker = 123;
+    return Forge_GetPhysicsContacts2D(engine, world, 0, &marker, 1, &count) == FORGE_UNSUPPORTED &&
+        count == 77 && marker == 123 && Forge_EnablePhysics2D(engine, world, &settings) == FORGE_UNSUPPORTED &&
         Forge_DestroyWorld(engine, world) == FORGE_OK;
 #else
     ForgeWorldHandle other{};
@@ -106,6 +109,22 @@ bool verify_physics(ForgeEngineHandle engine)
     if (Forge_GetEntityTransform2D(engine, world, box, &box_pose) != FORGE_OK ||
         std::abs(box_pose.position_y - 5) > 0.8 || box_pose.scale_x != 2 || box_pose.scale_y != 2)
         return false;
+    uint32_t count = 77;
+    ForgeEntityHandle contacts[2]{123, 456};
+    if (Forge_GetPhysicsContacts2D(engine, world, box, nullptr, 0, &count) != FORGE_BUFFER_TOO_SMALL ||
+        count != 1 ||
+        Forge_GetPhysicsContacts2D(engine, world, box, contacts, 0, &count) != FORGE_BUFFER_TOO_SMALL ||
+        count != 1 || contacts[0] != 123 ||
+        Forge_GetPhysicsContacts2D(engine, world, box, contacts, 2, &count) != FORGE_OK ||
+        count != 1 || contacts[0] != floor || contacts[1] != 456 ||
+        Forge_GetPhysicsContacts2D(engine, world, floor, contacts, 2, &count) != FORGE_OK ||
+        count != 1 || contacts[0] != box ||
+        Forge_GetPhysicsContacts2D(engine, other, box, contacts, 2, &count) != FORGE_INVALID_HANDLE ||
+        count != 1 || contacts[0] != box ||
+        Forge_GetPhysicsContacts2D(engine, world, box, nullptr, 1, &count) != FORGE_INVALID_ARGUMENT ||
+        Forge_GetPhysicsContacts2D(engine, world, box, contacts, 4097, &count) != FORGE_INVALID_ARGUMENT ||
+        Forge_GetPhysicsContacts2D(engine, world, box, contacts, 2, nullptr) != FORGE_INVALID_ARGUMENT)
+        return false;
     const auto rest = box_pose.position_y;
     if (Forge_SetWorldPaused(engine, world, 1) != FORGE_OK ||
         Forge_ApplyPhysicsImpulse2D(engine, world, box, 0, 10) != FORGE_OK ||
@@ -119,6 +138,8 @@ bool verify_physics(ForgeEngineHandle engine)
         Forge_SetPhysicsVelocity2D(engine, world, floor, 2, 0) != FORGE_INVALID_ARGUMENT ||
         Forge_RemovePhysicsBody2D(engine, world, box) != FORGE_OK ||
         Forge_GetPhysicsBodyState2D(engine, world, box, &state) != FORGE_NOT_FOUND ||
+        Forge_GetPhysicsContacts2D(engine, world, box, contacts, 2, &count) != FORGE_NOT_FOUND ||
+        Forge_GetPhysicsContacts2D(engine, world, floor, nullptr, 0, &count) != FORGE_OK || count != 0 ||
         Forge_SetEntityTransform2D(engine, world, box, &box_pose) != FORGE_OK ||
         Forge_AttachPhysicsBody2D(engine, world, box, &moving, &shape, 1) != FORGE_OK ||
         Forge_SetWorldPaused(engine, world, 0) != FORGE_OK ||
@@ -145,7 +166,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 5 ||
+        version.abi_major != 1 || version.abi_minor != 6 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

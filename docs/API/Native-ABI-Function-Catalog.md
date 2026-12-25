@@ -6,7 +6,7 @@
 
 ## 1. ABI conventions
 
-- ABI major/minor baseline: 1.5 (optional native Physics 2D; previous exports unchanged).
+- ABI major/minor baseline: 1.6 (optional native Physics 2D contact snapshots; previous exports unchanged).
 - Calling convention: C ABI, `cdecl` on Windows and platform C calling convention elsewhere.
 - All exported functions use `FORGE_API` and `FORGE_CALL`; declarations are inside an `extern "C"` guard when compiled as C++.
 - Every function returns `ForgeResult`; no exception crosses the boundary.
@@ -433,12 +433,13 @@ sampled once before simulation per valid UpdateWorld/StepWorld call, not per
 fixed substep. Explicit host focus is necessary after overflow or focus loss.
 The window adapter owns delivery of focus events and must not feed editor shortcuts.
 
-### Native Physics 2D (ABI 1.5, optional)
+### Native Physics 2D (ABI 1.5–1.6, optional)
 
 - `Forge_EnablePhysics2D(engine, world, config)`: only an existing 2D World with exactly 60 Hz fixed step; gravity in m/s², positive scene units per metre. Once per World.
 - `Forge_AttachPhysicsBody2D(engine, world, entity, description, boxes, count)`: 1–4096 pre-scaled local oriented boxes in metres; initial pose read from ECS (world units/degrees). One attachment per entity. Motion type, density, friction, restitution, collision layer/mask, gravity scale, damping, sensor and rotation lock.
 - `Forge_SetPhysicsVelocity2D` sets linear velocity in m/s; `Forge_ApplyPhysicsImpulse2D` applies a centre-of-mass impulse in N·s to a dynamic body.
 - `Forge_GetPhysicsBodyState2D` returns velocity, angular velocity (rad/s), mass (kg). Read position and angle with `Forge_GetEntityTransform2D`.
+- `Forge_GetPhysicsContacts2D(engine, world, entity, buffer, capacity, required_count)` (1.6): unique EntityHandles sorted numerically for solid solver contacts from the most recent tick. Includes speculative contacts, excludes sensors and suppressed manifolds; not a geometric overlap query. 4096 raw pair/capacity limit; exceeding the pair budget returns RESOURCE_EXHAUSTED without modifying outputs. Null buffer is allowed only with capacity 0; a nonempty snapshot with insufficient capacity sets required_count, returns BUFFER_TOO_SMALL, and leaves all buffer elements untouched. Empty query succeeds with count zero. Other errors leave both outputs unchanged.
 - `Forge_RemovePhysicsBody2D` detaches the body while preserving the current ECS pose. Destroying the entity or World also releases bodies. While attached, direct Transform2D writes are rejected (detach first). Body shapes and scale are immutable in this increment.
 - Solver follows every actual fixed tick, including paused F6; poses are published before PhysicsSync. Native failures and out-of-bounds poses stop the update with a diagnostic; no rollback of the solver tick is promised.
-- ABI structs: config 16 bytes, body description 36, fixed-stride box 44, state 20. Config/description/state use struct_size; output writes only known prefix. Existing ABI layouts unchanged. When built without FORGE_ENABLE_BOX2D the functions return FORGE_UNSUPPORTED. No editor/package integration yet.
+- ABI structs: config 16 bytes, body description 36, fixed-stride box 44, state 20. Config/description/state use struct_size; output writes only known prefix. Existing ABI layouts unchanged. When built without FORGE_ENABLE_BOX2D the functions return FORGE_UNSUPPORTED.

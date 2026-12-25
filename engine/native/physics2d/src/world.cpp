@@ -1,12 +1,14 @@
 #include "forge/physics2d/world.hpp"
 
 #include <box2d/box2d.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 
 namespace forge::physics2d {
 namespace {
@@ -68,6 +70,7 @@ b2BodyType native_motion(Motion motion) {
 }
 // Stable node addresses are assigned as shape user data. Callbacks read only pre-step state.
 struct ContactState {
+    BodyId id{};
     bool platform{};
     float top{};
     float bottom{};
@@ -142,6 +145,7 @@ BodyId World::create(const BodyDescription& description) {
     try {
         auto& contact = impl_->contacts[id];
         const auto& first = description.boxes.front();
+        contact.id = id;
         contact.platform = first.one_way;
         contact.top = description.position.y + first.center.y - first.half_extent.y;
         for (const auto& box : description.boxes) {
@@ -193,6 +197,42 @@ std::optional<BodyState> World::state(BodyId id) const {
     return BodyState{{position.x, position.y}, {velocity.x, velocity.y},
         b2Rot_GetAngle(b2Body_GetRotation(body)), b2Body_GetAngularVelocity(body),
         b2Body_GetMass(body)};
+}
+
+// Box2D's touching pairs may include speculative contacts; this is not an overlap query.
+ContactSnapshot World::contacting(BodyId id) const {
+    std::lock_guard lock(backend_mutex);
+    const auto it = impl_->bodies.find(id);
+    if (it == impl_->bodies.end()) return {ContactStatus::InvalidBody, {}};
+    const int capacity = b2Body_GetContactCapacity(it->second);
+    if (capacity < 0) return {ContactStatus::BackendError, {}};
+    if (static_cast<std::size_t>(capacity) > max_contact_pairs)
+        return {ContactStatus::ResourceExhausted, {}};
+    if (capacity == 0) return {ContactStatus::Success, {}};
+    std::vector<b2ContactData> raw(static_cast<std::size_t>(capacity));
+    const int count = b2Body_GetContactData(it->second, raw.data(), capacity);
+    if (count < 0 || count > capacity) return {ContactStatus::BackendError, {}};
+    std::vector<BodyId> result;
+    result.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        const auto& pair = raw[static_cast<std::size_t>(i)];
+        // A pre-solve callback may suppress the manifold (e.g. pass-through platform).
+        if (pair.manifold.pointCount == 0) continue;
+        if (!b2Shape_IsValid(pair.shapeIdA) || !b2Shape_IsValid(pair.shapeIdB))
+            return {ContactStatus::BackendError, {}};
+        if (b2Shape_IsSensor(pair.shapeIdA) || b2Shape_IsSensor(pair.shapeIdB)) continue;
+        const auto* a = static_cast<const ContactState*>(b2Shape_GetUserData(pair.shapeIdA));
+        const auto* b = static_cast<const ContactState*>(b2Shape_GetUserData(pair.shapeIdB));
+        if (!a || !b || (a->id != id && b->id != id))
+            return {ContactStatus::BackendError, {}};
+        const auto other = a->id == id ? b->id : a->id;
+        if (other == id || !impl_->bodies.contains(other))
+            return {ContactStatus::BackendError, {}};
+        result.push_back(other);
+    }
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return {ContactStatus::Success, std::move(result)};
 }
 
 bool World::impulse(BodyId id, Vec2 value) {

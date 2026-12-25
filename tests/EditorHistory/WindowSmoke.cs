@@ -374,6 +374,7 @@ public partial class MainWindow
         VerifyTriggerPreview(directory, player, obstacle);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
+            VerifyContactSdk(directory);
             var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true, Density: 2.5, FixedRotation: true, Platformer: true, JumpSpeed: 7.5));
             var floor = SceneBox2D.Write(ForgeSceneTransform2D.Write(obstacle, origin with { PositionY = 100 }),
                 new SceneBox2D(300, 20));
@@ -492,6 +493,39 @@ public partial class MainWindow
             if (ForgeSceneTransform2D.Read(falling).PositionY != 0) throw new Exception("Preview mutated scene");
         }
         RefreshHierarchy();
+    }
+
+    /// <summary>Exercises the SDK contact buffer against actual native solver contacts, including a sensor.</summary>
+    private static void VerifyContactSdk(string directory)
+    {
+        ForgeSceneEntity Create(string name, double y, SceneBox2D shape) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = name, Enabled = true }, new ForgeTransform2D(0, y, 0, 1, 1)), shape);
+        var falling = Create("Rider", 0, new SceneBox2D(20, 20, Dynamic: true, FixedRotation: true, Platformer: true));
+        var floor = Create("Floor", 100, new SceneBox2D(300, 20));
+        var sensor = Create("Sensor", 80, new SceneBox2D(100, 4, IsTrigger: true));
+        using var physics = new EngineRuntimeService(directory, [falling, floor, sensor]);
+        physics.ConfigureMovement(falling, 100, "WASD");
+        var probe = new NativeBehaviourProbe();
+        physics.AttachTrustedBehaviour(falling.Id, probe);
+        if (!probe.WorldAccess.TryGetEntity(new(floor.Id), out var floorHandle) ||
+            !probe.WorldAccess.TryGetEntity(new(sensor.Id), out var sensorHandle))
+            throw new Exception("SDK solver fixture");
+        var solidContacts = new ProjectForge.GameSdk.Entity[] { floorHandle, sensorHandle };
+        if (!probe.Entity.TryGetSolidContacts(solidContacts, out int contactCount) || contactCount != 0 ||
+            sensorHandle.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 0)
+            throw new Exception("Initial contacts / sensor contract");
+        physics.SetPaused(true);
+        for (int tick = 0; tick < 180; tick++) physics.Step();
+        if (probe.Entity.TryGetSolidContacts(Span<ProjectForge.GameSdk.Entity>.Empty, out contactCount) || contactCount != 1 ||
+            !probe.Entity.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 1 ||
+            solidContacts[0].Id.Value != floor.Id || !solidContacts[0].IsValid || solidContacts[1].Id.Value != sensor.Id ||
+            !floorHandle.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 1 ||
+            solidContacts[0].Id.Value != falling.Id)
+            throw new Exception("SDK solid contacts not sourced from the live solver");
+        physics.Dispose();
+        if (probe.Entity.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 0)
+            throw new Exception("Disposed solver snapshot");
     }
 
     /// <summary>Checks health serialization, repeated damage, one-shot healing and fresh-session reset.</summary>

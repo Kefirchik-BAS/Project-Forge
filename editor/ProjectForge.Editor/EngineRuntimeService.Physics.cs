@@ -237,6 +237,11 @@ internal static partial class ForgeNative
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint GetPhysicsBodyState2D(ulong engine, ulong world, ulong entity, ref BodyState state);
 
+    /// <summary>Copies the ABI 1.6 contact handles, never native pointers.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetPhysicsContacts2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetPhysicsContacts2D(ulong engine, ulong world, ulong entity, IntPtr buffer, uint capacity, out uint required);
+
     /// <summary>Activates the ABI 1.5 fixed-step solver.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_EnablePhysics2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

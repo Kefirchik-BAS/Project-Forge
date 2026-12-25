@@ -11,6 +11,7 @@ internal interface IEntityLease
     bool IsAlive(EntityId id, uint generation);
     bool TryRead<T>(EntityId id, uint generation, out T value) where T : struct, IComponent;
     bool TryWrite<T>(EntityId id, uint generation, in T value) where T : struct, IComponent;
+    bool TryReadSolidContacts(EntityId id, uint generation, Span<Entity> destination, out int requiredCount);
 }
 
 /// <summary>Generation-checked runtime identity; does not own entity storage or native memory.</summary>
@@ -43,6 +44,18 @@ public readonly struct Entity
     {
         component = default;
         return _lease is not null && _lease.TryRead(Id, _generation, out component);
+    }
+
+    /// <summary>
+    /// Copies unique solid solver contacts from the latest completed simulation step.
+    /// Speculative solver pairs may be separated; sensors are excluded.
+    /// False with a positive requiredCount means the destination is too small; false with zero means unavailable.
+    /// No elements are written on failure. Handles retain normal world/generation checks.
+    /// </summary>
+    public bool TryGetSolidContacts(Span<Entity> destination, out int requiredCount)
+    {
+        requiredCount = 0;
+        return _lease is not null && _lease.TryReadSolidContacts(Id, _generation, destination, out requiredCount);
     }
 
     /// <summary>Reads a required component; throws if missing, unsupported or the entity is stale.</summary>
