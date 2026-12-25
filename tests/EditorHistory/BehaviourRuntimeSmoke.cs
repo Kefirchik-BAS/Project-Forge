@@ -63,7 +63,12 @@ internal static class BehaviourRuntimeSmoke
         if (probe.Entity.IsValid || default(Entity).IsValid) throw new Exception("Default entity valid");
         Guid token = runtime.Attach(id, 1, probe, enabled: false);
         Equal(calls, "create");
+        var waiting = runtime.InspectBindings().Single();
+        if (runtime.BindingCount != 1 || waiting.BindingId != token || waiting.Enabled || waiting.Started || waiting.Faulted)
+            throw new Exception("Initial binding inspection");
+        long initialRevision = runtime.Revision;
         runtime.Update(.1f);
+        if (runtime.Revision != initialRevision) throw new Exception("Idle revision changed");
         Equal(calls, "create");
         if (!runtime.SetEnabled(token, true)) throw new Exception("Enable failed");
         runtime.FixedUpdate(.02f);
@@ -114,6 +119,15 @@ internal static class BehaviourRuntimeSmoke
         runtime.FixedUpdate(.02f);
         Equal(faulted, "create", "enable", "start", "update", "disable");
         Equal(healthy, "create", "enable", "start", "update", "fixed");
+        var states = runtime.InspectBindings();
+        if (states.Length != 2 || runtime.BindingCount != 2 ||
+            !states.Any(state => state.BindingId == faultToken && state.Faulted && !state.Enabled && state.Started) ||
+            !states.Any(state => state.BindingId == healthyToken && !state.Faulted && state.Enabled && state.Started) ||
+            waiting.Enabled || waiting.Started || waiting.Faulted || runtime.Revision <= initialRevision)
+            throw new Exception("Fault/healthy binding inspection or immutable snapshot");
+        long healthyRevision = runtime.Revision;
+        runtime.FixedUpdate(.02f);
+        if (runtime.Revision != healthyRevision) throw new Exception("Steady state revision changed");
         if (runtime.SetEnabled(faultToken, true)) throw new Exception("Quarantined script re-enabled");
         var report = runtime.DrainDiagnostics().Single();
         if (report.BindingId != faultToken || report.Entity != id || report.Callback != "OnUpdate" ||
@@ -130,7 +144,7 @@ internal static class BehaviourRuntimeSmoke
         Equal(reentrant, "create", "enable", "start", "update", "disable");
         if (runtime.DrainDiagnostics().Single().Callback != "OnUpdate")
             throw new Exception("Reentrant structural change was not isolated");
-        Equal(healthy, "create", "enable", "start", "update", "fixed", "update");
+        Equal(healthy, "create", "enable", "start", "update", "fixed", "fixed", "update");
 
         var failedCreate = new List<string>();
         Guid bad = runtime.Attach(id, 2, new Probe(failedCreate, "create"));
@@ -147,7 +161,7 @@ internal static class BehaviourRuntimeSmoke
         runtime.Dispose();
         runtime.Dispose();
         Equal(reentrant, "create", "enable", "start", "update", "disable", "destroy");
-        Equal(healthy, "create", "enable", "start", "update", "fixed", "update", "fixed", "disable", "destroy");
+        Equal(healthy, "create", "enable", "start", "update", "fixed", "fixed", "update", "fixed", "disable", "destroy");
         if (nested.Entity.IsValid) throw new Exception("Disposed world handle valid");
         try { runtime.Update(.1f); throw new Exception("Disposed runtime updated"); }
         catch (ObjectDisposedException) { }
