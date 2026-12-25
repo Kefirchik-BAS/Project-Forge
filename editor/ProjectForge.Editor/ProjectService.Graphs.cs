@@ -58,14 +58,14 @@ public sealed partial class ProjectService
     internal static HashSet<Guid> GraphDynamicBodies3D(ForgeSceneManifest scene) =>
         ScenePrimitives3D.Read(scene).Where(p => p.Enabled && p.Body is { Motion: "dynamic" }).Select(p => p.Id).ToHashSet();
 
-    /// <summary>Motion targets must remain dynamic after an authoring edit.</summary>
+    /// <summary>Motion command and speed query targets must remain dynamic after an authoring edit.</summary>
     internal static HashSet<Guid> GraphMotionReferences3D(GraphDocument graph) =>
-        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && GraphNodeTypes.IsMotion3D(n.NodeTypeId))
+        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId))
             .Select(n => SceneGraphDraft.ReadId(n, "object_3d_id")).OfType<Guid>().ToHashSet();
 
     /// <summary>Read 3D references independently from 2D entity IDs, including incomplete graph drafts.</summary>
     internal static HashSet<Guid> GraphReferences3D(GraphDocument graph) =>
-        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D || GraphNodeTypes.IsMotion3D(n.NodeTypeId)))
+        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D || GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId)))
             .SelectMany(n => n.NodeTypeId == GraphNodeTypes.BranchRay3D
                 ? new[] { SceneGraphDraft.ReadId(n, "from_3d_id"), SceneGraphDraft.ReadId(n, "to_3d_id") }
                 : new[] { SceneGraphDraft.ReadId(n, "object_3d_id") })

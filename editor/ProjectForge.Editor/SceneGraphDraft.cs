@@ -11,7 +11,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
-        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
+        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
@@ -244,6 +244,13 @@ internal sealed class SceneGraphDraft
             properties["hertz_tenths"] = JsonSerializer.SerializeToElement(40);
             properties["damping_percent"] = JsonSerializer.SerializeToElement(70);
             properties["collide_connected"] = JsonSerializer.SerializeToElement(false);
+        }
+        else if (GraphNodeTypes.IsSpeed3D(type))
+        {
+            var target=_dynamicBodies3D.OrderBy(id=>id).FirstOrDefault();
+            if(target==Guid.Empty)throw new InvalidOperationException(EditorLocalization.Get("GraphMotion3DTargetInvalid"));
+            properties["object_3d_id"]=JsonSerializer.SerializeToElement(target);
+            properties["speed_tenths"]=JsonSerializer.SerializeToElement(10);
         }
         else if (type == GraphNodeTypes.BranchBodySpeed2D)
         {
@@ -498,6 +505,14 @@ internal sealed class SceneGraphDraft
             properties["hertz_tenths"] = JsonSerializer.SerializeToElement(jointHertzTenths);
             properties["damping_percent"] = JsonSerializer.SerializeToElement(jointDampingPercent);
             properties["collide_connected"] = JsonSerializer.SerializeToElement(jointCollideConnected);
+        }
+        else if (GraphNodeTypes.IsSpeed3D(node.NodeTypeId))
+        {
+            if(reference is not Guid target || !_dynamicBodies3D.Contains(target) ||
+                !GraphNodeTypes.ValidSpeed3DThreshold(node.NodeTypeId,value))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphSpeed3DInvalid"));
+            properties["object_3d_id"]=JsonSerializer.SerializeToElement(target);
+            properties["speed_tenths"]=JsonSerializer.SerializeToElement(value);
         }
         else if (node.NodeTypeId == GraphNodeTypes.BranchBodySpeed2D)
         {

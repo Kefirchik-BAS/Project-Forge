@@ -59,6 +59,14 @@ internal static class VisualLogicSmoke
         }
     }
 
+    /// <summary>Controlled spatial magnitude with independent identity and angular bit.</summary>
+    private sealed class BodySpeed3DReader(bool available,double value) : IGraphBodySpeed3DReader
+    {
+        internal Guid Last; internal bool Angular;
+        public bool TryReadBodySpeed3D(Guid id,bool angular,out double speed)
+        { Last=id;Angular=angular;speed=value;return available; }
+    }
+
     /// <summary>Portable pose source with controlled availability and captured identity.</summary>
     private sealed class TransformReader(bool available,GraphTransformSample pose):IGraphTransformReader
     {
@@ -283,6 +291,32 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(speedConditionGraph,dynamicBodies:new HashSet<Guid>()),"GRAPH_REFERENCE");
         Reject(()=>GraphCompiler.Compile(speedConditionGraph with { Nodes=speedConditionGraph.Nodes.Select(n=>n.Id==speedCondition.Id?
             n with { Properties=new(n.Properties){["speed_tenths"]=JsonSerializer.SerializeToElement(0)}}:n).ToArray() }),"GRAPH_TYPE");
+
+        foreach(var type in new[]{GraphNodeTypes.BranchLinearSpeed3D,GraphNodeTypes.BranchAngularSpeed3D})
+        {
+            var spatialSpeed=Node(type,("object_3d_id",from),("speed_tenths",10));
+            var spatialGraph=speedConditionGraph with {GraphId=Guid.NewGuid(),Nodes=[start,set,spatialSpeed,win,keep,end],
+                Connections=[Connect(start,"out",set),Connect(set,"out",spatialSpeed),Connect(spatialSpeed,"true",win),
+                    Connect(spatialSpeed,"false",keep),Connect(win,"out",end),Connect(keep,"out",end)]};
+            var spatialProgram=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(spatialGraph)),
+                sceneEntities:new HashSet<Guid>(),sceneObjects3D:new HashSet<Guid>{from},dynamicBodies3D:new HashSet<Guid>{from});
+            var spatialReader=new BodySpeed3DReader(true,1);
+            GraphDispatchResult Run3D(BodySpeed3DReader r)=>spatialProgram.Instantiate().Start(new GraphGameSnapshot(100,0,0){BodySpeed3DReader=r});
+            if(Run3D(spatialReader).Message!="Собрано"||spatialReader.Last!=from||spatialReader.Angular!=(type==GraphNodeTypes.BranchAngularSpeed3D)||
+                Run3D(new(true,.999)).Message!="Ещё один"||Run3D(new(true,0)).Message!="Ещё один")
+                throw new Exception("3D speed magnitude threshold and namespace");
+            foreach(var bad in new[]{new BodySpeed3DReader(false,0),new BodySpeed3DReader(true,double.NaN),
+                new BodySpeed3DReader(true,double.PositiveInfinity),new BodySpeed3DReader(true,-1)})
+                Reject(()=>Run3D(bad),"GRAPH_PHYSICS");
+            var spatialUnavailable=spatialProgram.Instantiate();
+            Reject(()=>spatialUnavailable.Start(new GraphGameSnapshot(100,0,0){BodySpeedReader=new BodySpeedReader(true,99)}),"GRAPH_PHYSICS");
+            if(spatialUnavailable.ReadInt(variable)!=10)throw new Exception("3D speed spatialUnavailable committed variable");
+            Reject(()=>GraphCompiler.Compile(spatialGraph,sceneObjects3D:new HashSet<Guid>{from},dynamicBodies3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+            Reject(()=>GraphCompiler.Compile(spatialGraph,sceneEntities:new HashSet<Guid>{from},sceneObjects3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+            foreach(int invalid in new[]{0,-1,type==GraphNodeTypes.BranchAngularSpeed3D?501:2001})
+                Reject(()=>GraphCompiler.Compile(spatialGraph with{Nodes=spatialGraph.Nodes.Select(n=>n.Id==spatialSpeed.Id?
+                    n with{Properties=new(n.Properties){["speed_tenths"]=JsonSerializer.SerializeToElement(invalid)}}:n).ToArray()}),"GRAPH_TYPE");
+        }
 
         var createTarget = Guid.NewGuid();
         var createJoint = Node(GraphNodeTypes.CreateJoint2D, ("entity_id", from), ("other_entity_id", createTarget),

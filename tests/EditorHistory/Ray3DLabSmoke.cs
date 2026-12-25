@@ -247,6 +247,103 @@ public partial class MainWindow
         Console.WriteLine("3D graph motion: XYZ UI, copy, dynamic solver commands, source isolation PASS");
     }
 
+    /// <summary>Verify native linear and angular magnitudes at exact thresholds, graph editor, remap and live stop.</summary>
+    private async Task VerifySpeed3DGraphAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Скорость 3D");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var cube=new ScenePrimitive3D(Guid.NewGuid(),"Динамический куб",true,"cube",new(0,4,0),Vector3.Zero,Vector3.One,0x55AAEE);
+        cube=cube with{Body=SceneBody3D.DefaultFor(cube) with{Motion="dynamic",GravityFactor=0,LinearDamping=0,AngularDamping=0,
+            Velocity=new(3,4,0),AngularVelocity=new(0,0,2)}};
+        var staticCube=new ScenePrimitive3D(Guid.NewGuid(),"Статический куб",true,"cube",new(0,-2,0),Vector3.Zero,Vector3.One,0x444444);
+        staticCube=staticCube with{Body=SceneBody3D.DefaultFor(staticCube)};
+        var twoD=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=cube.Id,Name="2D alias",Enabled=true},
+            new ForgeTransform2D(8,3,0,1,1));
+        scene=ScenePrimitives3D.Write(scene with{Entities=[twoD]},[cube,staticCube]);
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneObjects3D:ProjectService.GraphObjects3D(scene),dynamicBodies3D:ProjectService.GraphDynamicBodies3D(scene));
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        var linear=draft.AddVariable("Скорость",0);var angular=draft.AddVariable("Вращение",0);
+        Guid Query(string type,Guid variable,Guid next,int threshold,int x)
+        {
+            if(GraphEditorWindow.PaletteCategory(type)!=3)throw new Exception("3D speed palette");
+            var id=draft.AddNode(type,x,100);draft.SetProperties(id,"",cube.Id,threshold);
+            foreach(var (port,value,y) in new[]{("true",1,60),("false",0,250)})
+            {
+                var set=draft.AddNode(GraphNodeTypes.SetInt,x+260,y);draft.SetProperties(set,"",variable,value);
+                draft.Connect(id,port,set);draft.Connect(set,"out",next);
+            }
+            return id;
+        }
+        var spin=Query(GraphNodeTypes.BranchAngularSpeed3D,angular,end,20,800);
+        var speed=Query(GraphNodeTypes.BranchLinearSpeed3D,linear,spin,50,300);
+        draft.Connect(start,"out",speed);
+        var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);draft.SetProperties(timer,"",null,1);draft.Connect(timer,"out",speed);
+        var entry=draft.AddNode(GraphNodeTypes.KeyDown,40,550);draft.SetProperties(entry,"X",null,0);
+        var stop=draft.AddNode(GraphNodeTypes.SetVelocity3D,300,550);draft.SetProperties(stop,"",cube.Id,0);
+        var stopSpin=draft.AddNode(GraphNodeTypes.SetAngularVelocity3D,550,550);draft.SetProperties(stopSpin,"",cube.Id,0);
+        draft.Connect(entry,"out",stop);draft.Connect(stop,"out",stopSpin);draft.Connect(stopSpin,"out",end);
+        draft.Move(end,1300,220);
+        var saved=draft.Document;
+        try{draft.SetProperties(speed,"",staticCube.Id,50);throw new Exception("Static 3D speed query target");}
+        catch(InvalidOperationException){}
+        try{draft.SetProperties(spin,"",cube.Id,501);throw new Exception("Invalid angular threshold");}
+        catch(InvalidOperationException){}
+        if(!ReferenceEquals(saved,draft.Document))throw new Exception("Rejected threshold edit changed graph");
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,saved,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("3D speed graph source");
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var search=dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText");
+            search.Text=spin.ToString("D");await Task.Delay(60);Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            var target=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="Speed3DTargetInput");
+            TextBox Threshold()=>dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Speed3DThresholdInput");
+            if(target.Items.Count!=1||target.SelectedIndex!=0||Threshold().Text!="20")throw new Exception("3D speed inspector");
+            Threshold().Text="21";Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Threshold().Text!="21")throw new Exception("3D angular threshold edit");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Threshold().Text!="20")throw new Exception("3D threshold undo");
+        }
+        finally{dialog.Close(false);await opened;}
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"3D speed copy");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("3D speed copy");
+        var refs=ProjectService.GraphMotionReferences3D(copied.Document);
+        if(!refs.SetEquals(ProjectService.GraphDynamicBodies3D(copy))||refs.Contains(copy.Entities.Single().Id))
+            throw new Exception("3D speed copy UUID map");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        using(var absent=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube with{Body=null}]))
+            if(absent.InspectLogic()?.Error is not { } unavailable||!unavailable.Contains("GRAPH_PHYSICS")||
+                absent.InspectLogic()!.Variables.Any(v=>v.Value!=0))throw new Exception("Unavailable speed treated as false or committed partial event");
+        bool expected=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        EngineRuntimeService world;
+        try{world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube,staticCube]);}
+        catch(NotSupportedException) when(!expected){return;}
+        using(world)
+        {
+            if(!expected)throw new Exception("Unexpected Jolt");
+            int Value(Guid id)=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value;
+            if(Value(linear)!=1||Value(angular)!=1||world.InspectLogic()?.Error is not null)
+                throw new Exception("Exact native speed thresholds");
+            world.SetPaused(true);world.SetPreviewFocus(true);
+            if(!world.SetGraphKey("X",true))throw new Exception("3D speed stop key");
+            world.Step();world.SetGraphKey("X",false);world.Step();
+            if(Value(linear)!=0||Value(angular)!=0||world.InspectLogic()?.Error is not null ||
+                world.CaptureSnapshot().Single().Transform!=ForgeSceneTransform2D.Read(twoD))
+                throw new Exception("3D speed comparisons did not observe actual stop");
+        }
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source.Digest||
+            !ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual([cube,staticCube]))
+            throw new Exception("3D speed graph changed authored source");
+        Console.WriteLine("3D speed graph: exact live magnitudes, dynamic inspector, stop, copy and source isolation PASS");
+    }
+
     /// <summary>Verify the last hidden mesh keeps the 3D view and camera, and the graph cannot alias a 2D object.</summary>
     private async Task VerifyVisible3DGraphAsync(DirectoryInfo root)
     {
