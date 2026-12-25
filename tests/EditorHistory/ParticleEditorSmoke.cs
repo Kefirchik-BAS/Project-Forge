@@ -1,0 +1,122 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using ProjectForge.Gameplay;
+using System.Text.Json;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Actual inspector dialog, validation, history, prefab, native fixed ticks, pause and renderer snapshot.</summary>
+    private async Task<Guid> VerifyParticleAuthoringAsync(ForgeProjectManifest project)
+    {
+        var scene = _currentScene!;
+        var source = ForgeSceneTransform2D.Write(CreateSceneEntity("Фонтан частиц"), new ForgeTransform2D(0, -50, 0, 1, 1));
+        var settings = new ParticleEmitterSettings(60, 90, 60, -90, 0, 0, 8, 0xFFAA00);
+        RememberScene();
+        _currentScene = scene with { Entities = scene.Entities.Append(source).ToArray() };
+        RefreshHierarchy(source.Id);
+        ForgeSceneEntity Current() => _currentScene!.Entities.Single(e => e.Id == source.Id);
+        if (!EditParticleEmitter.IsEnabled || RemoveParticleEmitter.IsEnabled) throw new Exception("Initial particle inspector");
+        EditParticleEmitter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(80);
+        var dialog = OwnedWindows.OfType<ParticleEmitterWindow>().Single();
+        try
+        {
+            TextBox Field(string name) => dialog.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == name);
+            var apply = dialog.GetVisualDescendants().OfType<Button>().Single(c => c.Name == "ParticleApply");
+            Field("ParticleRate").Text = "121";
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!dialog.IsVisible || SceneParticleEmitter.Read(Current()).HasValue)
+                throw new Exception("Invalid particle form applied");
+            Field("ParticleRate").Text = "60";
+            Field("ParticleLife").Text = "90";
+            Field("ParticleSpeed").Text = "60";
+            Field("ParticleDirection").Text = "-90";
+            Field("ParticleSpread").Text = "0";
+            Field("ParticleGravity").Text = "0";
+            Field("ParticleSize").Text = "8";
+            Field("ParticleColor").Text = "#FFAA00";
+            CaptureTestWindow(dialog, "particle-emitter-authoring");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+        }
+        finally { if (dialog.IsVisible) dialog.Close(null); }
+        if (SceneParticleEmitter.Read(Current()) != settings || !RemoveParticleEmitter.IsEnabled)
+            throw new Exception("Actual particle form did not apply");
+        MoveHistory(false);
+        if (SceneParticleEmitter.Read(Current()).HasValue) throw new Exception("Particle undo");
+        MoveHistory(true);
+        if (SceneParticleEmitter.Read(Current()) != settings) throw new Exception("Particle redo");
+        _fixedObjects.Add(source.Id);
+        RemoveParticleEmitter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        _fixedObjects.Remove(source.Id);
+        if (SceneParticleEmitter.Read(Current()) != settings) throw new Exception("Protected emitter removed");
+        RemoveParticleEmitter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (SceneParticleEmitter.Read(Current()).HasValue) throw new Exception("Remove emitter");
+        MoveHistory(false);
+        if (SceneParticleEmitter.Read(Current()) != settings) throw new Exception("Emitter removal undo");
+        var reloaded = JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(Current()))!;
+        if (SceneParticleEmitter.Read(reloaded) != settings) throw new Exception("Particle component round trip");
+        var prefab = await _projectService.CreatePrefabAsync(project, "ParticlePrefab", Current());
+        var instance = await _projectService.InstantiatePrefabAsync(project, prefab);
+        if (SceneParticleEmitter.Read(instance) != settings || instance.Id == source.Id)
+            throw new Exception("Particle prefab identity");
+        try { SceneParticleEmitter.Write(Current(), settings with { Spread = 361 }); throw new Exception("Invalid spread accepted"); }
+        catch (InvalidDataException) { }
+        var invalid = Current() with { Components = Current().Components.Select(c => c.TypeId == SceneParticleEmitter.TypeId
+            ? c with { SchemaVersion = 2 } : c).ToArray() };
+        try { SceneParticleEmitter.Read(invalid); throw new Exception("Invalid particle schema accepted"); } catch (InvalidDataException) { }
+        try
+        {
+            SceneParticleEmitter.ValidateScene(Enumerable.Range(0, ParticleSimulation.EmitterLimit + 1)
+                .Select(_ => Current() with { Id = Guid.NewGuid() }));
+            throw new Exception("Excessive particle emitters accepted");
+        }
+        catch (InvalidDataException) { }
+
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using (var world = EngineRuntimeService.StartScene(directory, [Current()], null, 100, "WASD"))
+        {
+            if (world.ParticleCount != 0 || world.ShouldDrawRuntimeSprite(world.CaptureSnapshot().Single()))
+                throw new Exception("Emitter should not spawn before tick or show placeholder");
+            world.Update(1.0 / 60);
+            var first = world.CaptureParticles().Single();
+            if (first.Emitter != source.Id || first.X != 0 || first.Y != -50) throw new Exception("Native source pose");
+            world.SetPaused(true);
+            // The native ABI rejects ordinary frame updates while paused; the preview uses explicit Step.
+            try { world.Update(1.0 / 30); throw new Exception("Paused native frame update accepted"); }
+            catch (InvalidOperationException) { }
+            if (!world.CaptureParticles().SequenceEqual([first])) throw new Exception("Particles advanced while paused");
+            world.Step();
+            if (world.ParticleCount != 2 || Math.Abs(world.CaptureParticles()[0].Y + 51) > 1e-6)
+                throw new Exception("Paused fixed step did not advance particles");
+            world.SetPaused(false);
+            world.Update(5.0 / 60);
+            if (world.ParticleCount != 7) throw new Exception("Catch-up particle fixed steps");
+            var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Default);
+            try
+            {
+                preview.Show();
+                await Task.Delay(100);
+                preview.Render(world.CaptureSnapshot());
+                if (preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count != 7)
+                    throw new Exception("Actual Avalonia particle layer");
+                var unchanged = world.CaptureParticles();
+                preview.Render(world.CaptureSnapshot());
+                if (!world.CaptureParticles().SequenceEqual(unchanged)) throw new Exception("Rendering advanced effects");
+                CaptureTestWindow(preview, "particle-fountain-preview");
+            }
+            finally { preview.Close(); }
+        }
+        using (var disabled = EngineRuntimeService.StartScene(directory, [Current() with { Enabled = false }], null, 100, "WASD"))
+        {
+            disabled.Update(5.0 / 60);
+            if (disabled.ParticleCount != 0) throw new Exception("Disabled emitter spawned effects");
+        }
+        Console.WriteLine("Particle emitter: real RU inspector, strict component, undo/redo, protected selection, prefab, native pose, pause/step, actual Avalonia layer PASS");
+        return source.Id;
+    }
+}

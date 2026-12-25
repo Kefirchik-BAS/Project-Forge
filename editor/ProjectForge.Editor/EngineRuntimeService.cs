@@ -98,6 +98,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
             var allEntities = sceneEntities.ToArray();
             SceneDistanceJoint2D.ValidateScene(allEntities);
+            SceneParticleEmitter.ValidateScene(allEntities);
             SceneSpriteRegion.ValidateAssets(root,allEntities);
             var enabledEntities = allEntities.Where(e => e.Enabled).ToArray();
             _graphTransformTargets.UnionWith(enabledEntities.Where(ProjectService.IsGraphTransformTarget).Select(entity => entity.Id));
@@ -140,6 +141,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 if (_physicsEnabled && _boxes.TryGetValue(sceneEntity.Id, out var collider))
                     AttachPhysics(sceneEntity, entityHandle, collider.Shape, sceneTransform);
                 InitializeSprite(sceneEntity, entityHandle);
+                InitializeParticles(sceneEntity, entityHandle);
                 if(SceneSpriteAnimation.Read(sceneEntity) is null&&SceneSpriteRegion.Read(sceneEntity) is {} region) _spriteRegions.Add(sceneEntity.Id,region);
                 if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);
             }
@@ -170,7 +172,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         // Split platform and timer worlds to preserve event ordering within the native five-step catch-up budget.
         ResetLogicBudget();
-        if ((_behaviourRuntime is null && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true && !HasGraphContactBindings) ||
+        if ((_behaviourRuntime is null && _particleHandles.Count == 0 && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true && !HasGraphContactBindings) ||
             frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);
@@ -211,7 +213,11 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ObserveLogicContacts(result.StepsExecuted);
         ObserveLogicMovement(result.StepsExecuted, moving);
         AdvanceLogicTimers(result.StepsExecuted);
-        if (dispatch) DispatchBehaviourSteps(result.StepsExecuted);
+        if (dispatch)
+        {
+            DispatchBehaviourSteps(result.StepsExecuted);
+            AdvanceParticles(result.StepsExecuted);
+        }
         return result;
     }
 
@@ -501,7 +507,11 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ObserveLogicContacts(1);
         ObserveLogicMovement(1, moving);
         AdvanceLogicTimers(1);
-        if (dispatch) DispatchBehaviourSteps(1);
+        if (dispatch)
+        {
+            DispatchBehaviourSteps(1);
+            AdvanceParticles(1);
+        }
     }
 
     /// <summary>

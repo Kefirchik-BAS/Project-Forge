@@ -1,0 +1,130 @@
+namespace ProjectForge.Gameplay;
+
+/// <summary>Bounded authored settings for a continuous world-space 2D visual effect; angles are clockwise from +X.</summary>
+public readonly record struct ParticleEmitterSettings(int Rate, int LifetimeTicks, int Speed, int Direction,
+    int Spread, int Gravity, int Size, int Rgb)
+{
+    public static ParticleEmitterSettings Default => new(45, 90, 90, -90, 60, 120, 6, 0xFFD36A);
+
+    /// <summary>Rejects values that could overflow the fixed-size simulation or produce invalid render commands.</summary>
+    public bool IsValid => Rate is >= 1 and <= 120 && LifetimeTicks is >= 1 and <= 300 &&
+        Speed is >= 0 and <= 1000 && Direction is >= -360 and <= 360 && Spread is >= 0 and <= 360 &&
+        Gravity is >= -1000 and <= 1000 && Size is >= 1 and <= 64 && Rgb is >= 0 and <= 0xFFFFFF;
+}
+
+/// <summary>Live source pose sampled once at the end of one executed world tick.</summary>
+public readonly record struct ParticleOrigin(double X, double Y, double Rotation)
+{
+    internal bool IsValid => double.IsFinite(X) && double.IsFinite(Y) && double.IsFinite(Rotation) &&
+        Math.Abs(X) <= 1_000_000 && Math.Abs(Y) <= 1_000_000;
+}
+
+/// <summary>Immutable render-only sample; color is straight-alpha RRGGBBAA, dimensions are world units.</summary>
+public readonly record struct ParticleSnapshot(Guid Emitter, double X, double Y, int Size, uint Rgba);
+
+/// <summary>Deterministic, bounded 60 Hz simulation. No asset, graphics, native ABI, or filesystem dependency.</summary>
+public sealed class ParticleSimulation
+{
+    public const int EmitterLimit = 32, PerEmitterLimit = 128, ParticleLimit = 512;
+    private const double Delta = 1.0 / 60;
+    private readonly List<Emitter> _emitters = [];
+    public int EmitterCount => _emitters.Count;
+    public int Count { get; private set; }
+
+    /// <summary>Registers one validated source using a reproducible UUID seed, preserving registration order.</summary>
+    public void Add(Guid id, ParticleEmitterSettings settings)
+    {
+        if (id == Guid.Empty || !settings.IsValid || _emitters.Count >= EmitterLimit || Contains(id))
+            throw new ArgumentException("Invalid, duplicate or excessive particle emitter.");
+        uint seed = 2166136261;
+        Span<byte> bytes = stackalloc byte[16];
+        id.TryWriteBytes(bytes);
+        foreach (byte value in bytes) seed = unchecked((seed ^ value) * 16777619);
+        _emitters.Add(new Emitter(id, settings, seed == 0 ? 1u : seed));
+    }
+
+    /// <summary>Reports whether the authored object is a registered emitter.</summary>
+    public bool Contains(Guid id) => _emitters.Any(emitter => emitter.Id == id);
+
+    /// <summary>Advances exactly one fixed tick. An unavailable source stops spawning; existing particles expire normally.</summary>
+    public void Advance(Func<Guid, ParticleOrigin?> readOrigin)
+    {
+        // Expire and integrate all existing particles before evaluating this tick's spawn budget.
+        foreach (var emitter in _emitters)
+        {
+            var particles = emitter.Particles;
+            var settings = emitter.Settings;
+            int write = 0;
+            for (int i = 0; i < particles.Count; i++)
+            {
+                var p = particles[i];
+                if (++p.Age >= settings.LifetimeTicks) { Count--; continue; }
+                p.Vy += settings.Gravity * Delta;
+                p.X += p.Vx * Delta;
+                p.Y += p.Vy * Delta;
+                particles[write++] = p;
+            }
+            if (write < particles.Count) particles.RemoveRange(write, particles.Count - write);
+        }
+
+        foreach (var emitter in _emitters)
+        {
+            var origin = readOrigin(emitter.Id);
+            if (origin is not { IsValid: true }) { emitter.Units = 0; continue; }
+            var settings = emitter.Settings;
+            emitter.Units += settings.Rate;
+            int attempts = emitter.Units / 60;
+            emitter.Units %= 60;
+            for (int i = 0; i < attempts; i++)
+            {
+                // Skipped spawns are never queued; a full budget cannot trigger a later burst.
+                if (Count >= ParticleLimit || emitter.Particles.Count >= PerEmitterLimit) break;
+                double direction = Math.IEEERemainder(origin.Value.Rotation, 360) + settings.Direction +
+                    (emitter.NextUnit() - .5) * settings.Spread;
+                double radians = direction * Math.PI / 180;
+                emitter.Particles.Add(new Particle(origin.Value.X, origin.Value.Y,
+                    Math.Cos(radians) * settings.Speed, Math.Sin(radians) * settings.Speed, 0));
+                Count++;
+            }
+        }
+    }
+
+    /// <summary>Returns a stable, bounded copy for either renderer; reading samples cannot advance simulation.</summary>
+    public ParticleSnapshot[] Capture()
+    {
+        var result = new ParticleSnapshot[Count];
+        int index = 0;
+        foreach (var emitter in _emitters)
+        foreach (var p in emitter.Particles)
+        {
+            var settings = emitter.Settings;
+            uint alpha = (uint)((settings.LifetimeTicks - p.Age) * 255 / settings.LifetimeTicks);
+            result[index++] = new ParticleSnapshot(emitter.Id, p.X, p.Y, settings.Size, ((uint)settings.Rgb << 8) | alpha);
+        }
+        return result;
+    }
+
+    private struct Particle(double x, double y, double vx, double vy, int age)
+    {
+        internal double X = x, Y = y, Vx = vx, Vy = vy;
+        internal int Age = age;
+    }
+
+    private sealed class Emitter(Guid id, ParticleEmitterSettings settings, uint seed)
+    {
+        internal Guid Id { get; } = id;
+        internal ParticleEmitterSettings Settings { get; } = settings;
+        internal List<Particle> Particles { get; } = new(PerEmitterLimit);
+        internal int Units;
+        private uint _state = seed;
+
+        /// <summary>Cross-platform xorshift32 sample in [0,1); independent from unrelated systems.</summary>
+        internal double NextUnit()
+        {
+            _state ^= _state << 13;
+            _state ^= _state >> 17;
+            _state ^= _state << 5;
+            return _state / 4294967296.0;
+        }
+    }
+}

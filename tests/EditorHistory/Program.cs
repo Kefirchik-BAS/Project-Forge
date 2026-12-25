@@ -18,6 +18,7 @@ history.Clear();
 if (history.CanUndo || history.CanRedo) throw new Exception("Project isolation");
 
 GridBrushSmoke.Run();
+ParticleSmoke.Run();
 
 VisualLogicSmoke.Run();
 

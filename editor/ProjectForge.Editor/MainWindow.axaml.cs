@@ -759,6 +759,7 @@ public partial class MainWindow : Window
         RefreshAnimationInspector(entity);
         RefreshDecorBehaviour(entity);
         RefreshSpritePresentation(entity);
+        RefreshParticleEmitter(entity);
         UpdatePrefabInspector(entity);
         RefreshPlayer();
         RefreshCamera();
@@ -780,6 +781,7 @@ public partial class MainWindow : Window
         RefreshAnimationInspector(null);
         RefreshDecorBehaviour(null);
         RefreshSpritePresentation(null);
+        RefreshParticleEmitter(null);
         UpdatePrefabInspector(null);
         RefreshPlayer();
         RefreshCamera();
