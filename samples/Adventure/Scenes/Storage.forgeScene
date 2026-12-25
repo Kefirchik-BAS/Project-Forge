@@ -21,6 +21,34 @@
           "height": 42,
           "font_size": 20,
           "color": "#A6E5FF"
+        },
+        {
+          "id": "94a1396a-d5da-5308-b046-f72d77aa07c4",
+          "text": "Здоровье: ",
+          "anchor": 2,
+          "offset_x": 16,
+          "offset_y": 14,
+          "width": 180,
+          "height": 35,
+          "font_size": 18,
+          "color": "#A6E5FF",
+          "binding": {
+            "source": 0
+          }
+        },
+        {
+          "id": "6a6b47a0-d171-5bad-8e88-a76d4a8d3a24",
+          "text": "Собрано: ",
+          "anchor": 2,
+          "offset_x": 200,
+          "offset_y": 14,
+          "width": 180,
+          "height": 35,
+          "font_size": 18,
+          "color": "#A6E5FF",
+          "binding": {
+            "source": 1
+          }
         }
       ],
       "buttons": [

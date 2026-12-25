@@ -29,6 +29,14 @@ internal static class SceneHud
         catch (JsonException error) { throw new InvalidDataException("Invalid scene HUD document.", error); }
     }
 
+    /// <summary>Validates graph-local binding UUIDs against an actual authored graph, not display names.</summary>
+    internal static void ValidateBindings(ForgeSceneManifest scene, ProjectForge.VisualLogic.GraphDocument? graph)
+    {
+        var variableIds = graph?.Variables?.Where(v => v is not null && v.DataType == "Int32").Select(v => v.Id).ToHashSet() ?? [];
+        if (Read(scene).Texts.Any(t => t.Binding is { Source: HudValueSource.GraphInt, VariableId: Guid id } && !variableIds.Contains(id)))
+            throw new InvalidDataException(EditorLocalization.Get("HudBindingMissing"));
+    }
+
     /// <summary>Creates a new setting snapshot without changing other scene settings.</summary>
     internal static ForgeSceneManifest Write(ForgeSceneManifest scene, HudDocument document)
     {

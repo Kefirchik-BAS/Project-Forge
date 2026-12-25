@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -16,6 +17,10 @@ internal sealed class HudEditorWindow : Window
     private readonly TextBox _text = new() { MaxLength = 300, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 65 };
     private readonly ComboBox _anchor = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox[] _numbers = Enumerable.Range(0, 5).Select(_ => new TextBox()).ToArray();
+    private sealed record BindingChoice(HudBinding? Binding, string Label, int? Sample)
+    { public override string ToString() => Label; }
+    private readonly ComboBox _binding = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly BindingChoice[] _bindings;
     private readonly TextBox _background = new() { MaxLength = 7 };
     private HudText[] Items => _draft.Texts.Concat(_draft.Buttons).ToArray();
     private readonly TextBox _color = new() { MaxLength = 7 };
@@ -25,10 +30,29 @@ internal sealed class HudEditorWindow : Window
     private bool _refreshing;
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
-    internal HudEditorWindow(HudDocument document)
+    internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null)
     {
         HudLayout.Validate(document);
         _draft = document with { Texts = document.Texts.ToArray(), Buttons = document.Buttons.ToArray() };
+        var choices = new List<BindingChoice>
+        {
+            new(null, T("HudStatic"), null),
+            new(new HudBinding { Source = HudValueSource.Health }, T("HudHealthBinding"), 100),
+            new(new HudBinding { Source = HudValueSource.Collected }, T("HudCollectedBinding"), 0),
+            new(new HudBinding { Source = HudValueSource.Goal }, T("HudGoalBinding"), 5)
+        };
+        foreach (var variable in variables ?? [])
+        {
+            if (variable is null || variable.DataType != "Int32") continue;
+            var id = new HudBinding { Source = HudValueSource.GraphInt, VariableId = variable.Id };
+            int sampleValue = variable.DefaultValue is { ValueKind: System.Text.Json.JsonValueKind.Number } def && def.TryGetInt32(out int number) ? number : 0;
+            choices.Add(new(id, T("HudVariableBinding") + " · " + variable.Name + " (" + variable.Id.ToString("N")[..8] + ")", sampleValue));
+        }
+        foreach (var binding in document.Texts.Select(t => t.Binding).Where(binding => binding is not null).Distinct())
+            if (!choices.Any(choice => choice.Binding == binding)) choices.Add(new(binding, T("HudBindingMissing"), null));
+        _bindings = choices.ToArray();
+        _binding.ItemsSource = _bindings;
+        _preview.ReadValue = binding => _bindings.FirstOrDefault(choice => choice.Binding == binding)?.Sample;
         Title = T("HudEditor");
         Width = 1000; Height = 670; MinWidth = 780; MinHeight = 490;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -51,6 +75,7 @@ internal sealed class HudEditorWindow : Window
             fields.Children.Add(control);
         }
         Field("HudText", _text);
+        Field("HudBinding", _binding);
         _anchor.ItemsSource = new[] { "HudTopLeft", "HudTopRight", "HudBottomLeft", "HudBottomRight", "HudCenter" }.Select(T).ToArray();
         Field("HudAnchor", _anchor);
         string[] labels = ["HudX", "HudY", "HudWidth", "HudHeight", "HudFont"];
@@ -105,14 +130,17 @@ internal sealed class HudEditorWindow : Window
         _text.IsEnabled = _anchor.IsEnabled = _color.IsEnabled = _remove.IsEnabled = _apply.IsEnabled = selected;
         foreach (var field in _numbers) field.IsEnabled = selected;
         _background.IsEnabled = selected && Items[index] is HudButton;
+        _binding.IsEnabled = selected && Items[index] is not HudButton;
         if (!selected)
         {
             _text.Text = _color.Text = _background.Text = "";
             _anchor.SelectedIndex = -1;
+            _binding.SelectedIndex = -1;
             foreach (var field in _numbers) field.Text = "";
             return;
         }
         var item = Items[index];
+        _binding.SelectedIndex = Array.FindIndex(_bindings, choice => choice.Binding == item.Binding);
         _background.Text = item is HudButton button ? button.Background : "";
         _text.Text = item.Text; _anchor.SelectedIndex = (int)item.Anchor; _color.Text = item.Color;
         double[] values = [item.OffsetX, item.OffsetY, item.Width, item.Height, item.FontSize];
@@ -131,7 +159,7 @@ internal sealed class HudEditorWindow : Window
             { _status.Text = T("HudInvalid"); return false; }
         var elements = Items;
         elements[index] = elements[index] with { Text = _text.Text ?? "", Anchor = (HudAnchor)_anchor.SelectedIndex,
-            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Color = _color.Text ?? "" };
+            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Color = _color.Text ?? "", Binding = (_binding.SelectedItem as BindingChoice)?.Binding };
         if (elements[index] is HudButton button) elements[index] = button with { Background = _background.Text ?? "" };
         var candidate = WithItems(elements);
         try { HudLayout.Validate(candidate); }
@@ -194,19 +222,24 @@ public partial class MainWindow
         try
         {
             var previous = SceneHud.Read(scene);
-            var dialog = new HudEditorWindow(previous);
+            var project = _currentProject;
+            var originalGraph = project is not null ? await ProjectService.ReadSceneGraphSourceAsync(project, scene) : null;
+            if (!ReferenceEquals(_currentScene, scene)) return;
+            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables);
             var result = await dialog.ShowDialog<HudDocument?>(this);
             if (result is null || !ReferenceEquals(_currentScene, scene) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons))) return;
             var next = SceneHud.Write(scene, result);
             // Do not remove a button still referenced by an authored event.
-            if (_currentProject is { } project && previous.Buttons.Any(b => !result.Buttons.Any(r => r.Id == b.Id)))
+            if (project is not null)
             {
                 var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
                 if (!ReferenceEquals(_currentScene, scene)) return;
+                SceneHud.ValidateBindings(next, source?.Document);
                 if (source?.Document.Nodes?.Any(n => n is not null && n.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.UiClick &&
                     SceneGraphDraft.ReadId(n, "button_id") is Guid id && !result.Buttons.Any(b => b.Id == id)) == true)
                 { SetStatus(EditorLocalization.Get("HudButtonInUse")); return; }
             }
+            else SceneHud.ValidateBindings(next, null);
             RememberScene();
             _currentScene = next;
             SetStatus(EditorLocalization.Get("HudSaved"));

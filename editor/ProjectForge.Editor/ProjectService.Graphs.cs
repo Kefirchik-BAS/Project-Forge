@@ -85,6 +85,7 @@ public sealed partial class ProjectService
     internal static async Task<SceneGraphAsset?> LoadSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene, IReadOnlySet<Guid>? targets = null)
     {
         var source = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
+        SceneHud.ValidateBindings(scene, source?.Document);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
         return new(source.Document, source.Bytes, GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene)));
@@ -112,6 +113,7 @@ public sealed partial class ProjectService
     internal static async Task<SceneGraphAsset> SaveSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene,
         GraphDocument document, string? expectedDigest)
     {
+        SceneHud.ValidateBindings(scene, document);
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
         var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene));

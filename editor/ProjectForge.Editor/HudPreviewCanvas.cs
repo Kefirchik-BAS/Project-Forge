@@ -11,6 +11,26 @@ internal sealed class HudPreviewCanvas : Canvas
 {
     private HudDocument? _document;
     internal Action<Guid>? Activated { get; set; }
+    internal Func<HudBinding, int?>? ReadValue { get; set; }
+    private sealed class BoundLabel(HudText item, TextBlock control)
+    {
+        internal readonly HudText Item = item;
+        internal readonly TextBlock Control = control;
+        internal int? Last;
+    }
+    private readonly List<BoundLabel> _boundLabels = new();
+
+    /// <summary>Updates only changed text values, never rebuilding controls or losing button focus.</summary>
+    internal void RefreshValues()
+    {
+        foreach (var label in _boundLabels)
+        {
+            int? next = ReadValue?.Invoke(label.Item.Binding!);
+            if (label.Last == next) continue;
+            label.Last = next;
+            label.Control.Text = HudLayout.DisplayText(label.Item, next);
+        }
+    }
 
     /// <summary>Creates a passive overlay that recomputes only on document or viewport size changes.</summary>
     internal HudPreviewCanvas()
@@ -34,6 +54,7 @@ internal sealed class HudPreviewCanvas : Canvas
     private void Redraw()
     {
         Children.Clear();
+        _boundLabels.Clear();
         if (_document is null) return;
         IsHitTestVisible = Activated is not null && _document.Buttons.Length != 0;
         foreach (var placement in HudLayout.Arrange(_document, Bounds.Width, Bounds.Height))
@@ -65,13 +86,15 @@ internal sealed class HudPreviewCanvas : Canvas
                 Width = placement.Width, Height = placement.Height, ClipToBounds = true,
                 Child = new TextBlock
                 {
-                    Text = item.Text, FontSize = Math.Max(1, placement.FontSize), Foreground = new SolidColorBrush(Color.Parse(item.Color)),
+                    Text = HudLayout.DisplayText(item, null), FontSize = Math.Max(1, placement.FontSize), Foreground = new SolidColorBrush(Color.Parse(item.Color)),
                     TextAlignment = alignment, TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false
                 }
             };
+            if (item.Binding is not null && box.Child is TextBlock label) _boundLabels.Add(new BoundLabel(item, label));
             SetLeft(box, placement.X);
             SetTop(box, placement.Y);
             Children.Add(box);
         }
+        RefreshValues();
     }
 }
