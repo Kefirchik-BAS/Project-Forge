@@ -22,7 +22,10 @@ internal sealed class HudEditorWindow : Window
     private readonly ComboBox _binding = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly BindingChoice[] _bindings;
     private readonly TextBox _background = new() { MaxLength = 7 };
-    private HudText[] Items => _draft.Texts.Concat(_draft.Buttons).ToArray();
+    private readonly TextBox _fill = new() { MaxLength = 7 };
+    private readonly TextBox _minimum = new();
+    private readonly TextBox _maximum = new();
+    private HudText[] Items => _draft.Texts.Concat(_draft.Meters).Concat(_draft.Buttons).ToArray();
     private readonly TextBox _color = new() { MaxLength = 7 };
     private readonly TextBlock _status = new() { Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
     private readonly HudPreviewCanvas _preview = new();
@@ -33,7 +36,7 @@ internal sealed class HudEditorWindow : Window
     internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null)
     {
         HudLayout.Validate(document);
-        _draft = document with { Texts = document.Texts.ToArray(), Buttons = document.Buttons.ToArray() };
+        _draft = document with { Texts = document.Texts.ToArray(), Buttons = document.Buttons.ToArray(), Meters = document.Meters.ToArray() };
         var choices = new List<BindingChoice>
         {
             new(null, T("HudStatic"), null),
@@ -48,7 +51,7 @@ internal sealed class HudEditorWindow : Window
             int sampleValue = variable.DefaultValue is { ValueKind: System.Text.Json.JsonValueKind.Number } def && def.TryGetInt32(out int number) ? number : 0;
             choices.Add(new(id, T("HudVariableBinding") + " · " + variable.Name + " (" + variable.Id.ToString("N")[..8] + ")", sampleValue));
         }
-        foreach (var binding in document.Texts.Select(t => t.Binding).Where(binding => binding is not null).Distinct())
+        foreach (var binding in document.Texts.Concat(document.Meters).Select(t => t.Binding).Where(binding => binding is not null).Distinct())
             if (!choices.Any(choice => choice.Binding == binding)) choices.Add(new(binding, T("HudBindingMissing"), null));
         _bindings = choices.ToArray();
         _binding.ItemsSource = _bindings;
@@ -65,6 +68,7 @@ internal sealed class HudEditorWindow : Window
         var listButtons = new WrapPanel();
         listButtons.Children.Add(Button("HudAdd", Add));
         listButtons.Children.Add(Button("HudAddButton", AddButton));
+        listButtons.Children.Add(Button("HudAddMeter", AddMeter));
         _remove = Button("HudRemove", Remove);
         listButtons.Children.Add(_remove); Grid.SetRow(listButtons, 1); listPanel.Children.Add(listButtons);
         Grid.SetRow(listPanel, 1); grid.Children.Add(listPanel);
@@ -82,6 +86,9 @@ internal sealed class HudEditorWindow : Window
         for (int i = 0; i < labels.Length; i++) Field(labels[i], _numbers[i]);
         Field("HudColor", _color);
         Field("HudBackground", _background);
+        Field("HudMeterFill", _fill);
+        Field("HudMinimum", _minimum);
+        Field("HudMaximum", _maximum);
         _apply = Button("GraphApply", () => { Apply(); });
         fields.Children.Add(_apply);
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
@@ -115,7 +122,7 @@ internal sealed class HudEditorWindow : Window
     private void Refresh(int index)
     {
         _refreshing = true;
-        _list.ItemsSource = Items.Select(t => (t is HudButton ? "▣ " : "") + t.Text.Replace('\n', ' ')[..Math.Min(40, t.Text.Length)]).ToArray();
+        _list.ItemsSource = Items.Select(t => (t is HudButton ? "▣ " : t is HudMeter ? "▰ " : "") + t.Text.Replace('\n', ' ')[..Math.Min(40, t.Text.Length)]).ToArray();
         _list.SelectedIndex = Items.Length == 0 ? -1 : Math.Clamp(index, 0, Items.Length - 1);
         _refreshing = false;
         LoadSelection();
@@ -129,11 +136,12 @@ internal sealed class HudEditorWindow : Window
         bool selected = index >= 0 && index < Items.Length;
         _text.IsEnabled = _anchor.IsEnabled = _color.IsEnabled = _remove.IsEnabled = _apply.IsEnabled = selected;
         foreach (var field in _numbers) field.IsEnabled = selected;
-        _background.IsEnabled = selected && Items[index] is HudButton;
+        _background.IsEnabled = selected && (Items[index] is HudButton or HudMeter);
+        _fill.IsEnabled = _minimum.IsEnabled = _maximum.IsEnabled = selected && Items[index] is HudMeter;
         _binding.IsEnabled = selected && Items[index] is not HudButton;
         if (!selected)
         {
-            _text.Text = _color.Text = _background.Text = "";
+            _text.Text = _color.Text = _background.Text = _fill.Text = _minimum.Text = _maximum.Text = "";
             _anchor.SelectedIndex = -1;
             _binding.SelectedIndex = -1;
             foreach (var field in _numbers) field.Text = "";
@@ -141,7 +149,10 @@ internal sealed class HudEditorWindow : Window
         }
         var item = Items[index];
         _binding.SelectedIndex = Array.FindIndex(_bindings, choice => choice.Binding == item.Binding);
-        _background.Text = item is HudButton button ? button.Background : "";
+        _background.Text = item switch { HudButton button => button.Background, HudMeter meter => meter.Background, _ => "" };
+        _fill.Text = item is HudMeter m ? m.Fill : "";
+        _minimum.Text = item is HudMeter min ? min.Minimum.ToString(CultureInfo.InvariantCulture) : "";
+        _maximum.Text = item is HudMeter max ? max.Maximum.ToString(CultureInfo.InvariantCulture) : "";
         _text.Text = item.Text; _anchor.SelectedIndex = (int)item.Anchor; _color.Text = item.Color;
         double[] values = [item.OffsetX, item.OffsetY, item.Width, item.Height, item.FontSize];
         for (int i = 0; i < values.Length; i++) _numbers[i].Text = values[i].ToString(CultureInfo.InvariantCulture);
@@ -161,6 +172,13 @@ internal sealed class HudEditorWindow : Window
         elements[index] = elements[index] with { Text = _text.Text ?? "", Anchor = (HudAnchor)_anchor.SelectedIndex,
             OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Color = _color.Text ?? "", Binding = (_binding.SelectedItem as BindingChoice)?.Binding };
         if (elements[index] is HudButton button) elements[index] = button with { Background = _background.Text ?? "" };
+        if (elements[index] is HudMeter meter)
+        {
+            if (!int.TryParse(_minimum.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int minimum) ||
+                !int.TryParse(_maximum.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maximum))
+            { _status.Text = T("HudInvalid"); return false; }
+            elements[index] = meter with { Minimum = minimum, Maximum = maximum, Fill = _fill.Text ?? "", Background = _background.Text ?? "" };
+        }
         var candidate = WithItems(elements);
         try { HudLayout.Validate(candidate); }
         catch (InvalidDataException) { _status.Text = T("HudInvalid"); return false; }
@@ -195,11 +213,24 @@ internal sealed class HudEditorWindow : Window
         Refresh(Items.Length - 1);
     }
 
+    /// <summary>Adds a passive meter with an initial health binding and an authored range.</summary>
+    private void AddMeter()
+    {
+        if (_draft.Meters.Length >= HudLayout.MaxMeters) { _status.Text = T("HudMeterLimit"); return; }
+        if (!Apply()) return;
+        var item = new HudMeter { Id = Guid.NewGuid(), Text = T("HudDefaultMeter"), Anchor = HudAnchor.BottomLeft,
+            OffsetX = 12, OffsetY = Math.Min(460, 12 + _draft.Meters.Length * 36), Width = 220, Height = 32, FontSize = 16,
+            Color = "#FFFFFF", Fill = "#397E6D", Background = "#263142", Minimum = 0, Maximum = 100,
+            Binding = new HudBinding { Source = HudValueSource.Health } };
+        _draft = _draft with { Meters = _draft.Meters.Append(item).ToArray() };
+        Refresh(_draft.Texts.Length + _draft.Meters.Length - 1);
+    }
+
     /// <summary>Splits the combined property list into independently serialized element types.</summary>
     private HudDocument WithItems(IEnumerable<HudText> items)
     {
         var list = items.ToArray();
-        return _draft with { Texts = list.Where(x => x is not HudButton).ToArray(), Buttons = list.OfType<HudButton>().ToArray() };
+        return _draft with { Texts = list.Where(x => x is not HudButton and not HudMeter).ToArray(), Buttons = list.OfType<HudButton>().ToArray(), Meters = list.OfType<HudMeter>().ToArray() };
     }
 
     /// <summary>Removes the selected item from the draft only; closing without save keeps the original document.</summary>
@@ -227,7 +258,7 @@ public partial class MainWindow
             if (!ReferenceEquals(_currentScene, scene)) return;
             var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables);
             var result = await dialog.ShowDialog<HudDocument?>(this);
-            if (result is null || !ReferenceEquals(_currentScene, scene) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons))) return;
+            if (result is null || !ReferenceEquals(_currentScene, scene) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons) && previous.Meters.SequenceEqual(result.Meters))) return;
             var next = SceneHud.Write(scene, result);
             // Do not remove a button still referenced by an authored event.
             if (project is not null)

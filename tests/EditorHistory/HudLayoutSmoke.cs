@@ -39,9 +39,25 @@ internal static class HudLayoutSmoke
         var boundRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(
             System.Text.Json.JsonSerializer.Serialize(document with { Texts = [bound] }));
         if (boundRoundTrip?.Texts.Single().Binding != binding) throw new Exception("HUD binding serialization");
+        var meter = new HudMeter { Id = Guid.NewGuid(), Text = "Прогресс: ", Anchor = HudAnchor.BottomLeft,
+            OffsetX = 0, OffsetY = 0, Width = 200, Height = 40, FontSize = 20, Color = "#FFFFFF",
+            Fill = "#00AA55", Background = "#222222", Binding = binding, Minimum = -10, Maximum = 30 };
+        var metered = interactive with { Meters = [meter] };
+        HudLayout.Validate(metered);
+        if (HudLayout.MeterFraction(meter, 10) != 0.5 || HudLayout.MeterFraction(meter, -100) != 0 ||
+            HudLayout.MeterFraction(meter, 100) != 1 || HudLayout.MeterFraction(meter, null) != 0 ||
+            HudLayout.MeterFraction(meter with { Minimum = int.MinValue, Maximum = int.MaxValue }, int.MaxValue) != 1 ||
+            HudLayout.Arrange(metered, 960, 540)[^2].Element != meter)
+            throw new Exception("HUD meter range and layer");
+        var meterRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(metered));
+        if (meterRoundTrip?.Meters.Single() != meter) throw new Exception("HUD meter serialization");
         foreach (var invalid in new[]
         {
             document with { Version = 2 },
+            metered with { Meters = [meter with { Maximum = meter.Minimum }] },
+            metered with { Meters = [meter with { Binding = null }] },
+            metered with { Meters = [meter with { Background = "#bad" }] },
+            metered with { Meters = [meter with { Id = button.Id }] },
             document with { Texts = [bound with { Binding = binding with { VariableId = null } }] },
             document with { Texts = [bound with { Binding = binding with { Source = HudValueSource.Health } }] },
             document with { Texts = [bound with { Binding = new HudBinding { Source = (HudValueSource)99 } }] },

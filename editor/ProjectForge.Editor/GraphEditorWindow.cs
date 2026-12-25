@@ -121,7 +121,8 @@ internal sealed class GraphEditorWindow : Window
         side.Children.Add(MakeButton("GraphDeleteVariable", () => TryEdit(() =>
         {
             if (_variablePicker.SelectedItem is not Choice selected) throw new InvalidOperationException(T("GraphVariableInvalid"));
-            if (SceneHud.Read(_scene).Texts.Any(t => t.Binding?.VariableId == selected.Id))
+            var hud = SceneHud.Read(_scene);
+            if (hud.Texts.Concat(hud.Meters).Any(t => t.Binding?.VariableId == selected.Id))
                 throw new InvalidOperationException(T("GraphVariableUsed"));
             _draft.RemoveVariable(selected.Id); Refresh();
         })));

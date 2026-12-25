@@ -33,7 +33,8 @@ internal static class SceneHud
     internal static void ValidateBindings(ForgeSceneManifest scene, ProjectForge.VisualLogic.GraphDocument? graph)
     {
         var variableIds = graph?.Variables?.Where(v => v is not null && v.DataType == "Int32").Select(v => v.Id).ToHashSet() ?? [];
-        if (Read(scene).Texts.Any(t => t.Binding is { Source: HudValueSource.GraphInt, VariableId: Guid id } && !variableIds.Contains(id)))
+        var hud = Read(scene);
+        if (hud.Texts.Concat(hud.Meters).Any(t => t.Binding is { Source: HudValueSource.GraphInt, VariableId: Guid id } && !variableIds.Contains(id)))
             throw new InvalidDataException(EditorLocalization.Get("HudBindingMissing"));
     }
 
@@ -42,7 +43,7 @@ internal static class SceneHud
     {
         HudLayout.Validate(document);
         var settings = new Dictionary<string, object?>(scene.Settings ?? new());
-        if (document.Texts.Length == 0 && document.Buttons.Length == 0) settings.Remove(Key);
+        if (document.Texts.Length == 0 && document.Buttons.Length == 0 && document.Meters.Length == 0) settings.Remove(Key);
         else settings[Key] = JsonSerializer.SerializeToElement(document, Options);
         return scene with { Settings = settings };
     }
