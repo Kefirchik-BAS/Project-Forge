@@ -20,6 +20,7 @@ struct Sprite2D {
     std::int32_t layer{};
     std::uint32_t rgba{0xFFFFFFFFU};
     float u0{}, v0{}, u1{1.0F}, v1{1.0F}; // normalized top-left / bottom-right texture region
+    bool flip_x{}, flip_y{}; // mirror texture axes before center-pivot rotation
 };
 
 /// Describes the native display and window surface owned by the platform/editor layer.

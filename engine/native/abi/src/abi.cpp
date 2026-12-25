@@ -214,7 +214,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        12,
+        13,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -2172,7 +2172,9 @@ static ForgeResult draw_sprite_batch(
                 if constexpr (std::is_same_v<Command, ForgeSpriteRegionDraw>) return command.sprite;
                 else return command;
             }();
-            if (s.flags != 0 || !s.texture || !std::isfinite(s.x) || !std::isfinite(s.y) ||
+            constexpr std::uint32_t allowed_flags = std::is_same_v<Command, ForgeSpriteRegionDraw>
+                ? static_cast<std::uint32_t>(FORGE_SPRITE_REGION_FLIP_X | FORGE_SPRITE_REGION_FLIP_Y) : 0U;
+            if ((s.flags & ~allowed_flags) != 0 || !s.texture || !std::isfinite(s.x) || !std::isfinite(s.y) ||
                 !std::isfinite(s.degrees) || !std::isfinite(s.width) || !std::isfinite(s.height) ||
                 s.width <= 0 || s.height <= 0) {
                 set_thread_error(std::is_same_v<Command, ForgeSpriteRegionDraw> ? "Forge_DrawSpriteRegions: invalid sprite." : "Forge_DrawSprites: invalid sprite.");
@@ -2189,6 +2191,8 @@ static ForgeResult draw_sprite_batch(
                 }
                 draw.u0 = command.u0; draw.v0 = command.v0;
                 draw.u1 = command.u1; draw.v1 = command.v1;
+                draw.flip_x = (s.flags & FORGE_SPRITE_REGION_FLIP_X) != 0;
+                draw.flip_y = (s.flags & FORGE_SPRITE_REGION_FLIP_Y) != 0;
             }
             batch.push_back(draw);
         }

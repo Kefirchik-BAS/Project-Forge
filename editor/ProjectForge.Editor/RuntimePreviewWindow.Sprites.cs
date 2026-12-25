@@ -62,7 +62,7 @@ internal sealed partial class RuntimePreviewWindow
             void Append(ForgeSpriteDraw sprite,TileSourceRect? region=null,PixelSize pixels=default)
             {
                 _commands[count]=sprite;
-                if(map.HasRegions) _regionCommands[count]=ForgeSpriteRegionDraw.Create(sprite,region,pixels);
+                if(map.HasRegions||map.HasMirrored) _regionCommands[count]=ForgeSpriteRegionDraw.Create(sprite,region,pixels);
                 count++;
             }
             void AppendTiles(bool foreground)
@@ -76,7 +76,7 @@ internal sealed partial class RuntimePreviewWindow
                     {
                         Texture=TextureFor(tileImage is null ? "" : cell.AssetPath,tileImage),
                         X=cell.X*map.CellSize,Y=cell.Y*map.CellSize,Width=map.CellSize,Height=map.CellSize,
-                        Layer=foreground?1000:-1000,Flags=0,Rgba=tileImage is not null ? 0xFFFFFFFFu : 0xC85656FFu
+                        Degrees=cell.Orientation.Degrees,Layer=foreground?1000:-1000,Flags=cell.Orientation.RegionFlags,Rgba=tileImage is not null ? 0xFFFFFFFFu : 0xC85656FFu
                     },tileImage is null?null:cell.Region,tileImage?.PixelSize??default);
                 }
             }
@@ -100,7 +100,7 @@ internal sealed partial class RuntimePreviewWindow
                 });
             }
             AppendTiles(true);
-            if(map.HasRegions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count);
+            if(map.HasRegions||map.HasMirrored) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,map.HasMirrored);
             else _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
             SubmittedSprites = count;
         }

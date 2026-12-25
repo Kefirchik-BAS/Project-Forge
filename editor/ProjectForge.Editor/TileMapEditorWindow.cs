@@ -22,12 +22,12 @@ internal sealed class TileMapDraft
     internal SceneTileMap Finish(int cellSize,int layer=1,int mask=255) => new(cellSize,_cells.Values,layer,mask);
 
     /// <summary>Preflight every coordinate and resulting count before committing any change.</summary>
-    internal bool Apply(IReadOnlyList<(int X,int Y)> cells,string? asset,int cellSize,bool solid=false,int layer=0,TileSourceRect? region=null)
+    internal bool Apply(IReadOnlyList<(int X,int Y)> cells,string? asset,int cellSize,bool solid=false,int layer=0,TileSourceRect? region=null,TileOrientation orientation=default)
     {
         if (layer is <0 or >=SceneTileMap.LayerCount || cells.Count>TileMapPaintStroke.Limit || cells.Any(c=>!SceneTileMap.ValidCell(cellSize,c.X,c.Y)) ||
-            (asset is not null && (region is {IsValid:false} || asset.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(asset))))
+            (asset is not null && (!orientation.IsValid||region is {IsValid:false} || asset.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(asset))))
             throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
-        var changes=cells.Distinct().Select(cell=>new CellChange((layer,cell.X,cell.Y),ValueAt(cell,layer),asset is null?null:new TileCell(cell.X,cell.Y,asset,solid,layer,region))).Where(c=>c.Before!=c.After).ToArray();
+        var changes=cells.Distinct().Select(cell=>new CellChange((layer,cell.X,cell.Y),ValueAt(cell,layer),asset is null?null:new TileCell(cell.X,cell.Y,asset,solid,layer,region,orientation))).Where(c=>c.Before!=c.After).ToArray();
         int count=_cells.Count+changes.Count(c=>c.Before is null && c.After is not null)-changes.Count(c=>c.Before is not null && c.After is null);
         if (count>SceneTileMap.MaxCells || _cells.Values.Sum(p=>(long)p.AssetPath.Length) +
             changes.Sum(c=>(long)(c.After?.AssetPath.Length??0)-(c.Before?.AssetPath.Length??0)) > SceneTileMap.MaxAssetChars) throw new InvalidDataException(EditorLocalization.Get("TileMapLimit"));
@@ -84,7 +84,10 @@ internal sealed class TileMapEditorWindow : Window
     private readonly Button _undo,_redo;
     private readonly TilePaintSurface _surface;
     private readonly TileSwatch _preview;
-    private readonly Button _clearRegion,_previousRegion,_nextRegion;
+    private readonly Button _clearRegion,_previousRegion,_nextRegion,_rotate;
+    private readonly CheckBox _flipX,_flipY;
+    private int _turns;
+    private TileOrientation CurrentOrientation=>new(_turns,_flipX.IsChecked==true,_flipY.IsChecked==true);
     private readonly Dictionary<string,TileSourceRect> _lastRegions=new(StringComparer.Ordinal);
     private TileSourceRect? _region;
     private int _x=-Columns/2,_y=-Rows/2;
@@ -115,7 +118,7 @@ internal sealed class TileMapEditorWindow : Window
         _originX=new TextBox { Name="TileMapOriginX",Text=_x.ToString(),Width=66,MaxLength=6 };
         _originY=new TextBox { Name="TileMapOriginY",Text=_y.ToString(),Width=66,MaxLength=6 };
         _status=new TextBlock { Name="TileMapStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold };
-        _surface=new TilePaintSurface(_draft,_cache.Get,()=>((_asset.SelectedItem as AssetChoice)?.Path,ReadSize(),_solid.IsChecked==true,_layer.SelectedIndex,(TileMapPaintMode)_mode.SelectedIndex,_region),
+        _surface=new TilePaintSurface(_draft,_cache.Get,()=>((_asset.SelectedItem as AssetChoice)?.Path,ReadSize(),_solid.IsChecked==true,_layer.SelectedIndex,(TileMapPaintMode)_mode.SelectedIndex,_region,CurrentOrientation),
             ()=> (_x,_y),()=> (_layer.SelectedIndex,_otherLayers.IsChecked==true),SampleTile,RefreshStatus)
             { Name="TileMapSurface",Width=Columns*PixelCell,Height=Rows*PixelCell };
         _layer.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
@@ -124,17 +127,24 @@ internal sealed class TileMapEditorWindow : Window
         var toolbar=new WrapPanel { Orientation=Orientation.Horizontal };
         void Add(Control control){ control.Margin=new Thickness(4);toolbar.Children.Add(control); }
         Add(new TextBlock{Text=T("TileMapAssetLabel"),VerticalAlignment=VerticalAlignment.Center});
-        _preview=new TileSwatch(()=>((_asset.SelectedItem as AssetChoice)?.Path is string path?_cache.Get(path):null,_region))
+        _preview=new TileSwatch(()=>((_asset.SelectedItem as AssetChoice)?.Path is string path?_cache.Get(path):null,_region,CurrentOrientation))
             {Width=28,Height=28};
         _clearRegion=Button("TileMapWholeSprite",()=>{_surface.Cancel();_region=null;RefreshBrush();RefreshStatus(null);});
         _clearRegion.Name="TileMapWholeSprite";
         _previousRegion=Button("TileMapPreviousRegion",()=>StepRegion(-1));_previousRegion.Name="TileMapPreviousRegion";
         _nextRegion=Button("TileMapNextRegion",()=>StepRegion(1));_nextRegion.Name="TileMapNextRegion";
+        _rotate=Button("TileMapRotate",()=>{_surface.Cancel();_turns=(_turns+1)%4;RefreshBrush();RefreshStatus(null);});
+        _rotate.Name="TileMapRotate";
+        _flipX=new CheckBox{Name="TileMapFlipX",Content="↔",VerticalAlignment=VerticalAlignment.Center};
+        _flipY=new CheckBox{Name="TileMapFlipY",Content="↕",VerticalAlignment=VerticalAlignment.Center};
+        ToolTip.SetTip(_rotate,T("TileMapRotate"));ToolTip.SetTip(_flipX,T("TileMapFlipX"));ToolTip.SetTip(_flipY,T("TileMapFlipY"));
+        _flipX.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshBrush();RefreshStatus(null);};
+        _flipY.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshBrush();RefreshStatus(null);};
         _asset.SelectionChanged+=(_,_)=>{_surface.Cancel();_region=null;RefreshBrush();};
         RefreshBrush();
         Add(_preview);Add(_asset);
         Add(new TextBlock{Text=T("TileMapCellSize"),VerticalAlignment=VerticalAlignment.Center});Add(_size);Add(_solid);
-        Add(_mode);Add(_clearRegion);
+        Add(_mode);Add(_clearRegion);Add(_rotate);Add(_flipX);Add(_flipY);
         _undo=Button("GraphUndo",()=>{_draft.Undo(false);RefreshStatus(null);});_undo.Name="TileMapUndo";
         _redo=Button("GraphRedo",()=>{_draft.Undo(true);RefreshStatus(null);});_redo.Name="TileMapRedo";
         var nav=new WrapPanel { Orientation=Orientation.Horizontal };
@@ -234,6 +244,7 @@ internal sealed class TileMapEditorWindow : Window
         if(match is null){RefreshStatus(T("SpriteUnavailable"));return;}
         _asset.SelectedItem=match;_solid.IsChecked=tile.Solid;_region=tile.Region;
         if(_region is {} region) _lastRegions[tile.AssetPath]=region;
+        _turns=tile.Orientation.QuarterTurns;_flipX.IsChecked=tile.Orientation.FlipX;_flipY.IsChecked=tile.Orientation.FlipY;
         RefreshBrush();
         RefreshStatus(EditorLocalization.Format("TileMapPicked",match.ToString()));
     }
@@ -242,6 +253,7 @@ internal sealed class TileMapEditorWindow : Window
     private void RefreshBrush()
     {
         _preview.InvalidateVisual();
+        _rotate.Content="↻ "+CurrentOrientation.Degrees+"°";
         _clearRegion.IsEnabled=_region.HasValue;
         _previousRegion.IsEnabled=_nextRegion.IsEnabled=TryCurrentAtlas(out _,out _);
         _preview.SetValue(ToolTip.TipProperty,_region is {} r?EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):null);
@@ -291,23 +303,24 @@ internal sealed class TileMapEditorWindow : Window
     }
 
     /// <summary>Render the current brush using the same crop as the actual map.</summary>
-    private sealed class TileSwatch(Func<(Bitmap? Image,TileSourceRect? Region)> brush):Control
+    private sealed class TileSwatch(Func<(Bitmap? Image,TileSourceRect? Region,TileOrientation Orientation)> brush):Control
     {
         public override void Render(DrawingContext context)
         {
-            base.Render(context);var (image,region)=brush();
-            if(image is not null) TileMapCanvas.DrawTile(context,image,new Rect(Bounds.Size),region);
+            base.Render(context);var (image,region,orientation)=brush();
+            if(image is not null) TileMapCanvas.DrawTile(context,image,new Rect(Bounds.Size),region,orientation);
         }
     }
 
     /// <summary>Paints one fixed view of a sparse map and accumulates captured freehand strokes.</summary>
     private sealed class TilePaintSurface(TileMapDraft draft,Func<string,Bitmap?> bitmap,
-        Func<(string? Asset,int Size,bool Solid,int Layer,TileMapPaintMode Mode,TileSourceRect? Region)> selection,Func<(int X,int Y)> origin,
+        Func<(string? Asset,int Size,bool Solid,int Layer,TileMapPaintMode Mode,TileSourceRect? Region,TileOrientation Orientation)> selection,Func<(int X,int Y)> origin,
         Func<(int Layer,bool Other)> display,Action<(int X,int Y)> pick,Action<string?> refresh):Control
     {
         private TileMapPaintStroke? _stroke;
         private string? _paint;
         private TileSourceRect? _strokeRegion;
+        private TileOrientation _strokeOrientation;
         private int _size,_strokeLayer;
         private bool _solid;
         private IPointer? _pointer;
@@ -329,10 +342,10 @@ internal sealed class TileMapEditorWindow : Window
                 if(other)
                     for(int i=0;i<SceneTileMap.LayerCount;i++)
                         if(i!=layer&&draft.ValueAt((ox+x,oy+y),i) is {} ghost)
-                            using(context.PushOpacity(.35)) TileMapCanvas.DrawTile(context,bitmap(ghost.AssetPath),rect,ghost.Region);
+                            using(context.PushOpacity(.35)) TileMapCanvas.DrawTile(context,bitmap(ghost.AssetPath),rect,ghost.Region,ghost.Orientation);
                 if(draft.ValueAt((ox+x,oy+y),layer) is {} tile)
                 {
-                    TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect,tile.Region);
+                    TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect,tile.Region,tile.Orientation);
                     if(tile.Solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
                 }
                 context.DrawRectangle(null,gridPen,rect);
@@ -345,7 +358,7 @@ internal sealed class TileMapEditorWindow : Window
                     var rect=new Rect((cell.X-ox)*PixelCell,(cell.Y-oy)*PixelCell,PixelCell,PixelCell);
                     if (_paint is not null)
                     {
-                        TileMapCanvas.DrawTile(context,bitmap(_paint),rect,_strokeRegion);
+                        TileMapCanvas.DrawTile(context,bitmap(_paint),rect,_strokeRegion,_strokeOrientation);
                         if(_solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
                     }
                     context.DrawRectangle(new SolidColorBrush(Color.Parse(_stroke.Exceeded?"#60FF3333":"#408AA9FF")),null,rect);
@@ -371,7 +384,7 @@ internal sealed class TileMapEditorWindow : Window
             {
                 var chosen=selection();_size=chosen.Size;_solid=chosen.Solid;_strokeLayer=chosen.Layer;
                 _paint=props.IsRightButtonPressed?null:chosen.Asset;
-                _strokeRegion=_paint is null?null:chosen.Region;
+                _strokeRegion=_paint is null?null:chosen.Region;_strokeOrientation=_paint is null?default:chosen.Orientation;
                 if(!props.IsRightButtonPressed&&(_paint is null||bitmap(_paint) is null))
                     throw new InvalidDataException(T("SpriteUnavailable"));
                 if(_paint is not null&&_strokeRegion is {} crop&&!crop.Fits(bitmap(_paint)!.PixelSize))
@@ -396,11 +409,11 @@ internal sealed class TileMapEditorWindow : Window
             base.OnPointerReleased(e);
             if(_pointer!=e.Pointer||_stroke is not {} stroke) return;
             if(Cell(e.GetPosition(this)) is {} cell) stroke.Extend(cell);
-            var asset=_paint;int size=_size;bool solid=_solid;int layer=_strokeLayer;var region=_strokeRegion;Cancel();
+            var asset=_paint;int size=_size;bool solid=_solid;int layer=_strokeLayer;var region=_strokeRegion;var orientation=_strokeOrientation;Cancel();
             try
             {
                 if(stroke.Exceeded) throw new InvalidDataException(T("TileMapInvalidStroke"));
-                draft.Apply(stroke.Cells,asset,size,solid,layer,region);refresh(null);
+                draft.Apply(stroke.Cells,asset,size,solid,layer,region,orientation);refresh(null);
             }
             catch(InvalidDataException error){refresh(error.Message);}
             e.Handled=true;

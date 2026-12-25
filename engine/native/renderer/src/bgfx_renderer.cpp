@@ -264,7 +264,7 @@ bool BgfxRenderer::draw_sprites(const Camera2D& camera, std::span<const Sprite2D
             vertices.push_back({static_cast<float>(x), static_cast<float>(y), 0.0F,
                 static_cast<std::uint8_t>(s.rgba >> 24), static_cast<std::uint8_t>(s.rgba >> 16),
                 static_cast<std::uint8_t>(s.rgba >> 8), static_cast<std::uint8_t>(s.rgba),
-                u == 0 ? s.u0 : s.u1, v == 0 ? s.v0 : s.v1});
+                (u == 0) != s.flip_x ? s.u0 : s.u1, (v == 0) != s.flip_y ? s.v0 : s.v1});
         }
     }
 
