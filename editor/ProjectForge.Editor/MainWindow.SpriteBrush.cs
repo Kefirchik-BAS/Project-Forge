@@ -16,7 +16,7 @@ public partial class MainWindow
     /// <summary>Toggles the freehand grid brush using the selected project sprite.</summary>
     private void OnPaintSpriteClick(object? sender, RoutedEventArgs e)
     {
-        var wasBrush = _brushMode;
+        var wasBrush = _brushMode && !_eraseMode;
         CancelSpritePlacement();
         if (wasBrush) { SetStatus(EditorLocalization.Get("SpritePlacementCancelled")); return; }
         if (_currentScene is null || _dragEntityId.HasValue || _switching || _confirming || _saving ||
@@ -27,21 +27,22 @@ public partial class MainWindow
     }
 
     /// <summary>Restores the selected brush after each successful atomic edit.</summary>
-    private void ArmBrush(string path, bool collider)
+    private void ArmBrush(string path, bool collider, bool erase = false)
     {
         _placementAsset = path;
         _brushMode = true;
+        _eraseMode = erase;
         _stampCollider = collider;
         StampColliderInput.IsEnabled = false;
-        PaintSpriteButton.Content = EditorLocalization.Get("CancelSpritePlacement");
+        (erase ? EraseSpriteButton : PaintSpriteButton).Content = EditorLocalization.Get("CancelSpritePlacement");
         SpritePlacementHint.IsVisible = true;
-        SpritePlacementMessage.Text = EditorLocalization.Get("BrushHint");
+        SpritePlacementMessage.Text = EditorLocalization.Get(erase ? "EraseHint" : "BrushHint");
     }
 
     /// <summary>Starts a draft with no changes to the scene or history.</summary>
     private bool BeginBrushStroke(Point point)
     {
-        if (!_brushMode || _brushStroke is not null || _switching || _saving || _confirming ||
+        if (!_brushMode || _brushStroke is not null || _eraseOperation is not null || _switching || _saving || _confirming ||
             StampCell(point) is not { } cell) return false;
         _brushStroke = new GridBrushStroke();
         _brushStroke.Extend(cell);
@@ -58,17 +59,22 @@ public partial class MainWindow
     }
 
     /// <summary>Applies an entire valid stroke in one undoable edit and keeps the brush armed.</summary>
-    private void FinishBrushStroke(Point point)
+    private async Task FinishBrushStrokeAsync(Point point)
     {
         if (_brushStroke is not { } stroke || _placementAsset is not string path) return;
         ExtendBrushStroke(point);
         var collider = _stampCollider;
         var scene = _currentScene;
         CancelBrushStroke();
-        SpritePlacementMessage.Text = EditorLocalization.Get("BrushHint");
+        SpritePlacementMessage.Text = EditorLocalization.Get(_eraseMode ? "EraseHint" : "BrushHint");
         if (stroke.Exceeded)
         {
             SetStatus(EditorLocalization.Get("BrushLimit"));
+            return;
+        }
+        if (_eraseMode)
+        {
+            await EraseGridCellsAsync(path, stroke.Cells);
             return;
         }
         if (CommitGridCells(path, stroke.Cells, collider) &&
@@ -104,8 +110,8 @@ public partial class MainWindow
         _brushOverlay.Height = Math.Max(0, SceneCanvas.Bounds.Height);
         _brushOverlay.Children.Clear();
         var exceeded = _brushStroke?.Exceeded == true;
-        var fill = new SolidColorBrush(Color.Parse(exceeded ? "#40FF3333" : "#30FF995A"));
-        var outline = exceeded ? Brushes.Red : Brushes.Orange;
+        var fill = new SolidColorBrush(Color.Parse(exceeded ? "#40FF3333" : _eraseMode ? "#308AA9FF" : "#30FF995A"));
+        var outline = exceeded ? Brushes.Red : _eraseMode ? Brushes.DodgerBlue : Brushes.Orange;
         IReadOnlyList<(int X, int Y)> cells = _brushStroke?.Cells ?? [cell];
         var size = _gridStep * _cameraZoom;
         foreach (var (x, y) in cells)
@@ -123,6 +129,6 @@ public partial class MainWindow
         if (_brushOverlay.Parent is null) SceneCanvas.Children.Add(_brushOverlay);
         if (_brushStroke is not null)
             SpritePlacementMessage.Text = exceeded ? EditorLocalization.Get("BrushLimit") :
-                EditorLocalization.Format("BrushProgress", cells.Count);
+                EditorLocalization.Format(_eraseMode ? "EraseProgress" : "BrushProgress", cells.Count);
     }
 }
