@@ -17,3 +17,33 @@ Copy-Item -LiteralPath 'third_party/licenses/miniaudio.txt' -Destination (Join-P
 # Include the optional backend and its license in the standalone Game.exe runtime.
 Add-Content -LiteralPath (Join-Path $destination 'Engine/runtime-files.txt') -Value @('forge_audio.dll', 'miniaudio-license.txt') -Encoding utf8NoBOM
 if (!(Test-Path -LiteralPath (Join-Path $destination 'Editor/forge_audio.dll') -PathType Leaf)) { throw 'Audio backend missing' }
+
+# Номер пакета сохраняется вне экспортируемой игры.
+if ($env:GITHUB_RUN_NUMBER) {
+    Set-Content -LiteralPath (Join-Path $destination 'forge-build.txt') -Value $env:GITHUB_RUN_NUMBER -Encoding ascii
+    $testRoot = Join-Path $env:RUNNER_TEMP ('Обновление ' + [guid]::NewGuid().ToString('N'))
+    $id = [guid]::NewGuid().ToString('N')
+    $updates = New-Item -ItemType Directory -Force (Join-Path $testRoot 'Updates')
+    Copy-Item -LiteralPath "$destination/Project Forge.exe" -Destination $testRoot
+    Copy-Item -LiteralPath $destination -Destination (Join-Path $updates.FullName $id) -Recurse
+    Set-Content -LiteralPath (Join-Path $updates.FullName 'active.txt') -Value $id -Encoding ascii
+    $launcher = Start-Process (Join-Path $testRoot 'Project Forge.exe') -PassThru
+    $child = $null
+    try {
+        foreach ($attempt in 1..60) {
+            Start-Sleep -Milliseconds 500
+            if (!$child) {
+                $info = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($launcher.Id) AND Name = 'ProjectForge.Editor.exe'"
+                if ($info) { $child = Get-Process -Id $info.ProcessId }
+            }
+            if ($child) {
+                $child.Refresh()
+                if ($child.MainWindowHandle -ne 0 -and $child.Responding -and $child.Path.Contains($id)) { return }
+            }
+        }
+        throw 'Не удалось запустить установленное обновление'
+    } finally {
+        if ($child -and !$child.HasExited) { $child.Kill() }
+        if (!$launcher.HasExited) { $launcher.Kill() }
+    }
+}

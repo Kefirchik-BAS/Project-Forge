@@ -218,6 +218,8 @@
                 <Button Classes="nav" Click="OnFocusRecent"><StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Width="15" Height="15" Data="M4,3 H20 V6 H4 Z M4,10 H20 V13 H4 Z M4,17 H20 V20 H4 Z"/><TextBlock Text="{DynamicResource RecentLabel}"/></StackPanel></Button>
               </StackPanel>
               <StackPanel Grid.Row="2" Spacing="8" Margin="7,0">
+                <Button x:Name="UpdateForge" Click="OnUpdateForge" Content="{DynamicResource UpdateForgeButton}" HorizontalAlignment="Stretch"/>
+                <TextBlock x:Name="UpdateForgeStatus" IsVisible="False" FontSize="12" TextWrapping="Wrap" Foreground="#C3C7D3"/>
                 <TextBlock Text="{DynamicResource LabelLanguage}" Foreground="#C3C7D3"/>
                 <ComboBox x:Name="WelcomeLanguageSelector" HorizontalAlignment="Stretch"><ComboBoxItem Content="Русский" Tag="ru"/><ComboBoxItem Content="English" Tag="en"/></ComboBox>
               </StackPanel>
