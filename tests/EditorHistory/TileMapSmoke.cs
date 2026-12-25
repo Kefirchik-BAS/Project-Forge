@@ -81,6 +81,11 @@ public partial class MainWindow
             if(pixels.GetPixel(16,16)!=SKColors.Lime||pixels.GetPixel(48,16)!=SKColors.Red)
                 throw new Exception("Atlas Avalonia source-region raster pixels");
         }
+        if(!crop.TryGetGrid(new PixelSize(8,4),out var grid)||grid!=(2,2,1,0)||
+            crop.Step(new PixelSize(8,4),1)!=new TileSourceRect(0,2,4,2)||
+            otherCrop.Step(new PixelSize(8,4),-1)!=new TileSourceRect(4,2,4,2)||
+            new TileSourceRect(1,0,4,2).TryGetGrid(new PixelSize(8,4),out _))
+            throw new Exception("Atlas aligned grid and cyclic brush");
         var regionDraft=new TileMapDraft(atlasMap);
         var regionFlood=new TileMapPaintStroke(TileMapPaintMode.Flood,(-12,-9),regionDraft,0);
         regionFlood.Extend((0,0));
@@ -222,11 +227,24 @@ public partial class MainWindow
             await PickRegion(atlasDialog);
             if(Directory.EnumerateFiles(Path.Combine(directory,"Assets/Sprites"),"tile-atlas-*.png").Any()||dialog.LastImportedAsset is not null)
                 throw new Exception("Direct atlas region created derived resources");
+            var brushStatus=dialog.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="TileMapStatus");
+            if(!ButtonNamed("TileMapNextRegion").IsEnabled||!ButtonNamed("TileMapPreviousRegion").IsEnabled)
+                throw new Exception("Atlas cycling unavailable");
+            ButtonNamed("TileMapNextRegion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(brushStatus.Text?.Contains(EditorLocalization.Format("TileRegionInfo",0,2,4,2))!=true)
+                throw new Exception("Next atlas brush row wrap");
+            ButtonNamed("TileMapPreviousRegion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(brushStatus.Text?.Contains(EditorLocalization.Format("TileRegionInfo",4,0,4,2))!=true)
+                throw new Exception("Previous atlas brush");
             ButtonNamed("TileMapWholeSprite").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(ButtonNamed("TileMapWholeSprite").IsEnabled) throw new Exception("Whole atlas brush reset");
+            if(ButtonNamed("TileMapWholeSprite").IsEnabled||ButtonNamed("TileMapNextRegion").IsEnabled)
+                throw new Exception("Whole atlas brush reset");
             ButtonNamed("TileMapAtlas").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             atlasDialog=dialog.OwnedWindows.OfType<TileAtlasWindow>().Single();
+            var remembered=atlasDialog.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="TileAtlasStatus");
+            if(remembered.Text?.Contains(EditorLocalization.Format("TileAtlasSelected",2,1))!=true)
+                throw new Exception("Atlas remembered source selection");
             create=atlasDialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="TileAtlasCreate");
             create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(150);
@@ -451,11 +469,54 @@ public partial class MainWindow
         var robot=scene.Entities.Single(e=>e.Id==player.Id);
         var map=SceneTileMap.Read(scene);
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
-        if(scene.Entities.Length!=2||map.Cells.Count!=193||map.Cells.Count(c=>c.Layer>=1)!=6||map.CollisionRects.Count is <3 or >12||map.Assets.Count()!=6||
+        if(scene.Entities.Length!=2||map.Cells.Count!=193||map.Cells.Count(c=>c.Layer>=1)!=6||map.CollisionRects.Count is <3 or >12||map.Assets.SingleOrDefault()!="Assets/Sprites/TileMaze-Atlas.png"||!map.HasRegions||
+            map.Cells.Select(c=>c.Region).Distinct().Count()!=6||map.Cells.Any(c=>c.Region is null)||
             scene.Entities.Count(e=>SceneBox2D.Read(e) is {TriggerAction:3})!=1||
             !sourceBytes.SequenceEqual(File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene")))||
-            File.Exists(Path.Combine(source,"Assets/Sprites/TileMaze-Wall.png")))
+            Directory.EnumerateFiles(Path.Combine(source,"Assets/Sprites"),"TileMaze-*.png").Any()||
+            Directory.EnumerateFiles(Path.Combine(directory,"Assets/Sprites"),"TileMaze-*.png").Count()!=1)
             throw new Exception("Tile maze template or source isolation");
+        var atlas=map.Assets.Single();
+        SceneTileMap.ValidateAssets(directory,scene);
+        using(var image=SKBitmap.Decode(Path.Combine(directory,atlas)))
+        {
+            if(image.Width!=144||image.Height!=96||image.GetPixel(24,24)!=new SKColor(31,43,54)||
+                image.GetPixel(72,24)!=new SKColor(37,49,60)||
+                image.GetPixel(120,24)!=new SKColor(35,64,78)||
+                image.GetPixel(24,72).Alpha!=0||image.GetPixel(4,53).Alpha!=255||
+                image.GetPixel(72,72).Alpha!=0||image.GetPixel(72,49).Alpha!=255||
+                image.GetPixel(120,72).Alpha!=0||image.GetPixel(101,52).Alpha!=255)
+                throw new Exception("Maze atlas source pixels or transparent decorations");
+        }
+        // Sample an authored wall region in the actual dialog, restore its non-square 3×2 grid.
+        var dialog=new TileMapEditorWindow(map,directory,[atlas],atlas);
+        var opened=dialog.ShowDialog<SceneTileMap?>(this);
+        try
+        {
+            await Task.Delay(100);
+            var surface=dialog.GetVisualDescendants().OfType<Control>().Single(c=>c.Name=="TileMapSurface");
+            var point=surface.TranslatePoint(new Point(4.5*TileMapEditorWindow.PixelCell,4.5*TileMapEditorWindow.PixelCell),dialog)
+                ?? throw new Exception("Maze tile surface layout");
+            var pointer=new Pointer(49,PointerType.Mouse,true);
+            surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,point,1,
+                new PointerPointProperties(RawInputModifiers.MiddleMouseButton,PointerUpdateKind.MiddleButtonPressed),KeyModifiers.None,1));
+            Button ButtonNamed(string name)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name==name);
+            ButtonNamed("TileMapAtlas").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var atlasDialog=dialog.OwnedWindows.OfType<TileAtlasWindow>().Single();
+            var cols=atlasDialog.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="TileAtlasColumns");
+            var rows=atlasDialog.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="TileAtlasRows");
+            var status=atlasDialog.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="TileAtlasStatus");
+            if(cols.Text!="3"||rows.Text!="2"||status.Text?.Contains(EditorLocalization.Format("TileAtlasSelected",3,1))!=true)
+                throw new Exception("Maze eyedropper non-square atlas selection");
+            CaptureTestWindow(atlasDialog,"tile-map-maze-atlas");
+            atlasDialog.Close(null);
+            await Task.Delay(50);
+            ButtonNamed("TileMapNextRegion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CaptureTestWindow(dialog,"tile-map-maze-brush");
+        }
+        finally {if(dialog.IsVisible) dialog.Close(null);}
+        if(await opened is not null) throw new Exception("Cancelled maze brush altered map");
         var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия лабиринта");
         if(copy.SceneId==scene.SceneId||!SceneTileMap.Read(copy).Cells.SequenceEqual(map.Cells))
             throw new Exception("Tile maze copied scene");
@@ -497,7 +558,7 @@ public partial class MainWindow
                 throw new Exception("Simulation changed authored maze");
         }
         finally { preview.Close(); }
-        Console.WriteLine("Tile maze template: editable layered map, duplicate, actual route and F8 generated bodies PASS");
+        Console.WriteLine("Tile maze template: single atlas, editable layers, restored 3×2 selection, duplicate, route and F8 generated bodies PASS");
     }
 
 }

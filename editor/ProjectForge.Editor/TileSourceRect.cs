@@ -36,6 +36,27 @@ internal readonly record struct TileSourceRect(
             (X+Width-.5f)/image.Width,(Y+Height-.5f)/image.Height);
     }
 
+    /// <summary>Recover a uniform grid and cell identity when this region is exactly aligned.</summary>
+    internal bool TryGetGrid(PixelSize image,out (int Columns,int Rows,int Column,int Row) grid)
+    {
+        grid=default;
+        if(!Fits(image)||image.Width%Width!=0||image.Height%Height!=0||X%Width!=0||Y%Height!=0) return false;
+        int columns=image.Width/Width,rows=image.Height/Height;
+        if(!SpriteSheetImporter.IsValidGrid(image,columns,rows,TileAtlasWindow.Limit)) return false;
+        grid=(columns,rows,X/Width,Y/Height);
+        return true;
+    }
+
+    /// <summary>Move through an aligned atlas in row-major order, wrapping at either edge.</summary>
+    internal TileSourceRect Step(PixelSize image,int direction)
+    {
+        if(direction is not (-1 or 1)||!TryGetGrid(image,out var grid))
+            throw new InvalidDataException("Tile region does not identify a uniform atlas grid.");
+        int count=grid.Columns*grid.Rows,index=grid.Row*grid.Columns+grid.Column;
+        index=(index+direction+count)%count;
+        return FromGrid(image,grid.Columns,grid.Rows,index%grid.Columns,index/grid.Columns);
+    }
+
     /// <summary>Address one exact cell of an already validated uniform atlas grid.</summary>
     internal static TileSourceRect FromGrid(PixelSize image,int columns,int rows,int column,int row)
     {

@@ -22,10 +22,15 @@ internal sealed class TileAtlasWindow : Window
     private readonly Button _select=new(){Name="TileAtlasSelectRegion",Content=T("TileAtlasSelectRegion")};
     private (int X,int Y) _selected;
 
-    internal TileAtlasWindow(string directory,string source,Bitmap bitmap)
+    internal TileAtlasWindow(string directory,string source,Bitmap bitmap,TileSourceRect? previous=null)
     {
         Title=T("TileAtlasTitle");Width=580;Height=520;MinWidth=460;MinHeight=400;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        if(previous is {} region&&region.TryGetGrid(bitmap.PixelSize,out var grid))
+        {
+            _columns.Text=grid.Columns.ToString();_rows.Text=grid.Rows.ToString();
+            _selected=(grid.Column,grid.Row);
+        }
         var dimension=new TextBlock{Text=Path.GetFileName(source)+" · "+bitmap.PixelSize.Width+" × "+bitmap.PixelSize.Height,TextWrapping=TextWrapping.Wrap};
         var toolbar=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={
             new TextBlock{Text=T("SheetColumns"),VerticalAlignment=VerticalAlignment.Center},_columns,
