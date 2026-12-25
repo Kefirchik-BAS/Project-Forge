@@ -19,6 +19,10 @@ public partial class MainWindow
             probePoint!=new Vector3(-1000,2.5f,1000) ||
             new[]{"1 2","1 2 3 4","NaN 0 0","1000.1 0 0","0 1,2.3 0","Infinity 0 0"}.Any(v=>RuntimePreviewWindow.TryReadSegmentPoint(v,out _)))
             throw new Exception("Physics3D segment point validation");
+        if(!RuntimePreviewWindow.TryReadSphereRadius("0,025",out float sphereRadius)||sphereRadius!=.025f||
+            !RuntimePreviewWindow.TryReadSphereRadius("100",out _)||
+            new[]{"0","0.024","100.001","NaN","Infinity","1,2.3","2e1","-1"}.Any(v=>RuntimePreviewWindow.TryReadSphereRadius(v,out _)))
+            throw new Exception("Physics3D sphere radius validation");
         var project=await _projectService.Create3DPhysicsLabAsync(root.FullName,"Jolt laboratory");
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         var scene=await _projectService.LoadMainSceneAsync(project);
@@ -187,6 +191,12 @@ public partial class MainWindow
                 }
                 else if(liveCanvas.SegmentProbe is not null || result.Text!=EditorLocalization.Get("Physics3DSegmentUnavailable"))
                     throw new Exception("Physics3D probe called unavailable ABI");
+                var sphereToggle=view.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Physics3DSphereToggle");
+                var sphereResult=view.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="Physics3DSphereResult");
+                sphereToggle.IsChecked=true;await Task.Delay(70);Paint(liveCanvas);
+                if(EngineRuntimeService.QueryNativeAbiMinor()<20 && (liveCanvas.SphereProbe is not null ||
+                    liveCanvas.VisibleSphereSegments!=0 || sphereResult.Text!=EditorLocalization.Get("Physics3DSphereUnavailable")))
+                    throw new Exception("Physics3D sphere old ABI guard");
                 view.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.F8});
                 await Task.Delay(70);Paint(liveCanvas);
                 if(view.PhysicsVisible || view.VisibleBodies3D!=0 || liveCanvas.VisibleBodySegments!=0 || liveCanvas.VisibleVelocitySegments!=0 ||

@@ -859,6 +859,16 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(Label(T("GraphVariableName")));_inspector.Children.Add(otherChoice);
             }
             _inspector.Children.Add(Label(T("GraphSphere3DHelp")));
+            var preview=new Canvas{Name="SphereGeometryPreview",Width=225,Height=112,ClipToBounds=true,IsHitTestVisible=false,
+                Background=new SolidColorBrush(Color.Parse("#191D27"))};
+            var centerInput=reference;var radiusInput=secondaryNumber;var filterInput=ray3DMaskChoice;
+            void UpdatePreview()=>RenderSphereGeometry(preview,(centerInput.SelectedItem as Choice)?.Id,radiusInput.Text,filterInput.SelectedIndex+1);
+            centerInput.SelectionChanged+=(_,_)=>UpdatePreview();
+            radiusInput.TextChanged+=(_,_)=>UpdatePreview();
+            filterInput.SelectionChanged+=(_,_)=>UpdatePreview();
+            _inspector.Children.Add(Label(T("GraphSphereGeometry")));
+            _inspector.Children.Add(preview);
+            UpdatePreview();
         }
         else if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
         {
