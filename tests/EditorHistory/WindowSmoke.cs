@@ -1738,7 +1738,13 @@ public partial class MainWindow
             throw new Exception("Native behaviour phase count");
         session.SetPaused(true);
         var before = script.Fixed;
-        session.Update(.1);
+        // The native ABI rejects ordinary frames on pause. Neither script phase may run on rejection.
+        try
+        {
+            session.Update(.1);
+            throw new Exception("Paused script world accepted an ordinary update");
+        }
+        catch (InvalidOperationException error) when (error.Message.StartsWith("Forge_UpdateWorld failed (2):", StringComparison.Ordinal)) { }
         if (script.Fixed != before || script.Frames != 1) throw new Exception("Paused script tick");
         session.Step();
         if (script.Fixed != before + 1 || script.Frames != 1) throw new Exception("Explicit fixed script step");
