@@ -353,6 +353,11 @@
                 <TextBlock Text="{DynamicResource SpriteTintLabel}" Grid.Row="5" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
                 <TextBox x:Name="SpriteTintInput" Grid.Row="5" Grid.Column="1" Text="FFFFFF" MaxLength="7" IsEnabled="False"/>
               </Grid>
+              <TextBlock Text="{DynamicResource SpriteBlendLabel}" FontSize="11"/>
+              <ComboBox x:Name="SpriteBlendInput" SelectedIndex="0" IsEnabled="False">
+                <ComboBoxItem Content="{DynamicResource SpriteBlendNormal}"/>
+                <ComboBoxItem Content="{DynamicResource SpriteBlendAdditive}"/>
+              </ComboBox>
               <CheckBox x:Name="SpriteMirrorXInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorX}" TextWrapping="Wrap"/></CheckBox>
               <CheckBox x:Name="SpriteMirrorYInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorY}" TextWrapping="Wrap"/></CheckBox>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">

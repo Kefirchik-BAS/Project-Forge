@@ -602,6 +602,87 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Author and rasterize an additive cropped sprite over an opaque backdrop.</summary>
+    private async Task VerifySpriteBlendAsync(ForgeProjectManifest project)
+    {
+        var baseline = _currentScene!;
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        byte[] source = File.ReadAllBytes(Path.Combine(directory, SpriteRegionTestAsset));
+        var pose = new ForgeTransform2D(210, -30, 0, 1, 1);
+        var region = new TileSourceRect(8, 0, 8, 16);
+        var appearance = new SceneSpritePresentation(50, 100, 100, 2, 5, 0, 0x80A040);
+        var entity = appearance.Write(SceneSpriteRegion.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            CreateSceneEntity("Свечение"), pose), SpriteRegionTestAsset), region));
+        RememberScene();
+        _currentScene = baseline with { Entities = baseline.Entities.Append(entity).ToArray() };
+        var initial = _currentScene;
+        RefreshHierarchy(entity.Id);
+        if (SpriteBlendInput.SelectedIndex != 0 || !SpriteBlendInput.IsEnabled) throw new Exception("Legacy blend default");
+        SpriteBlendInput.SelectedIndex = 1;
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        var changed = _currentScene!;
+        var authored = changed.Entities.Single(e => e.Id == entity.Id);
+        var additive = appearance with { BlendMode = 1 };
+        if (SceneSpritePresentation.Read(authored) != additive ||
+            authored.Components.Single(c => c.TypeId == SceneSpritePresentation.TypeId).SchemaVersion != 6 ||
+            SceneSpritePresentation.Read(JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(authored))!) != additive ||
+            ForgeSceneTransform2D.Read(authored) != pose || SceneSpriteRegion.Read(authored) != region)
+            throw new Exception("Blend v6 changed tint, pose or crop");
+        foreach (object malformed in new object[] { -1, 2, "1", 1.5 })
+        {
+            var invalid = authored with { Components = authored.Components.Select(c => c.TypeId == SceneSpritePresentation.TypeId ?
+                c with { Data = new(c.Data) { ["blend_mode"] = malformed } } : c).ToArray() };
+            try { _ = SceneSpritePresentation.Read(invalid); throw new Exception("Invalid blend accepted"); }
+            catch (InvalidDataException) { }
+        }
+        var image = CreateSceneMarkerContent(authored) as Image ?? throw new Exception("Blend editor image");
+        if (RenderOptions.GetBitmapBlendingMode(image) != BitmapBlendingMode.Plus || image.Opacity != .5)
+            throw new Exception("Blend editor mode or alpha");
+        image.Width = 32; image.Height = 64; image.Margin = new Thickness(0);
+        var wrapper = new Border { Width = 32, Height = 64, Background = new SolidColorBrush(Color.FromRgb(100,50,10)), Child = image };
+        wrapper.Measure(new Size(32,64)); wrapper.Arrange(new Rect(0,0,32,64));
+        using (var raster = new RenderTargetBitmap(new PixelSize(32,64)))
+        {
+            raster.Render(wrapper);
+            using var png = new MemoryStream(); raster.Save(png, new PngBitmapEncoderOptions());
+            using var pixels = SKBitmap.Decode(png.ToArray());
+            if (pixels.GetPixel(16, 8) != new SKColor(100,50,10) ||
+                pixels.GetPixel(16,48) is not { Red: 100, Green: >= 129 and <= 131, Blue: 10, Alpha: 255 })
+                throw new Exception($"Additive pixels preserve backdrop: {pixels.GetPixel(16,8)}, {pixels.GetPixel(16,48)}");
+        }
+        var prefab = await _projectService.CreatePrefabAsync(project, "BlendPrefab", authored);
+        if (SceneSpritePresentation.Read(await _projectService.InstantiatePrefabAsync(project, prefab)) != additive)
+            throw new Exception("Blend prefab");
+        SpriteBlendInput.SelectedIndex = 0;
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        var neutral = _currentScene!.Entities.Single(e => e.Id == entity.Id);
+        if (SceneSpritePresentation.Read(neutral) != appearance ||
+            neutral.Components.Single(c => c.TypeId == SceneSpritePresentation.TypeId).SchemaVersion != 5)
+            throw new Exception("Normal did not restore v5");
+        MoveHistory(false);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Blend undo");
+        MoveHistory(false);
+        if (!ReferenceEquals(initial, _currentScene)) throw new Exception("Blend initial");
+        MoveHistory(true);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Blend redo");
+        MoveHistory(false); MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Blend history cleanup");
+        using var world = EngineRuntimeService.StartScene(directory, [authored], null, 100, "WASD");
+        if (world.CaptureSnapshot().Single().Presentation != additive) throw new Exception("Blend runtime snapshot");
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Default);
+        try
+        {
+            preview.Show(); await Task.Delay(150);
+            preview.Render(world.CaptureSnapshot());
+            var border = preview.GetVisualDescendants().OfType<Border>().Single(b => Equals(b.Tag, entity.Id));
+            if (border.Child is not Image runtimeImage || RenderOptions.GetBitmapBlendingMode(runtimeImage) != BitmapBlendingMode.Plus ||
+                border.Opacity != .5) throw new Exception("Blend F5 mode/opacity");
+        }
+        finally { preview.Close(); }
+        if (!source.SequenceEqual(File.ReadAllBytes(Path.Combine(directory, SpriteRegionTestAsset)))) throw new Exception("Blend changed atlas");
+        Console.WriteLine("2D blend: v6/v5, real inspector/history/prefab, additive raster and F5 PASS");
+    }
+
     /// <summary>Visual Logic can change the reflection without editing saved pixels, transform, opacity or collision.</summary>
     private async Task VerifySpriteMirrorGraphAsync(DirectoryInfo root)
     {
@@ -826,7 +907,7 @@ public partial class MainWindow
                 new ForgeTransform2D((i*2-1)*60,0,0,1,1)),asset),new TileSourceRect(i,0,1,1))).ToArray();
         var animated=new SceneSpriteAnimation([asset,asset],60,true,Regions:[new TileSourceRect(0,0,1,1),new TileSourceRect(1,0,1,1)])
             .Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Animated atlas"},new ForgeTransform2D(0,-90,0,1,1)));
-        animated = (SceneSpritePresentation.Default with { MirrorFlags = 1, TintRgb = 0x607080 }).Write(animated);
+        animated = (SceneSpritePresentation.Default with { MirrorFlags = 1, TintRgb = 0x607080, BlendMode = 1 }).Write(animated);
         entities[0] = (SceneSpritePresentation.Default with { TintRgb = 0x804020 }).Write(entities[0]);
         animated = SceneParticleEmitter.Write(animated, ProjectForge.Gameplay.ParticleEmitterSettings.Default with
             { Rate = 60, Shape = ProjectForge.Gameplay.ParticleShape.Circle });
@@ -840,7 +921,7 @@ public partial class MainWindow
             preview.Show();await Task.Delay(150);
             preview.ToggleNativePreview();await Task.Delay(800);preview.Render(world.CaptureSnapshot());
             if(!preview.IsNativeRendererVisible||!world.RendererActive||preview.SubmittedSprites!=4||preview.UploadedImageCount!=1||preview.NativeLightHandle==0||
-                world.TileMap.Cells.Count!=0 || !preview.HasSubmittedTint(0x607080FF) || !preview.HasSubmittedTint(0x804020FF))
+                world.TileMap.Cells.Count!=0 || !preview.HasSubmittedTint(0x607080FF, 5) || !preview.HasSubmittedTint(0x804020FF, 0))
                 throw new Exception("GPU sprite atlas batch, tint or shared source upload");
             var first=world.CaptureSnapshot().Single(e=>e.Id==animated.Id).Region;
             var firstLight=preview.NativeLightHandle;
@@ -870,6 +951,8 @@ public partial class MainWindow
             if(preview.GetVisualDescendants().OfType<Image>().Count(i=>i.Source is CroppedBitmap)!=3 ||
                 !preview.GetVisualDescendants().OfType<Image>().Any(i=>i.RenderTransform is ScaleTransform { ScaleX: -1, ScaleY: 1 }))
                 throw new Exception("GPU static atlas fallback to Avalonia");
+            if(!preview.GetVisualDescendants().OfType<Image>().Any(i => RenderOptions.GetBitmapBlendingMode(i) == BitmapBlendingMode.Plus))
+                throw new Exception("GPU additive fallback to Avalonia");
             if(preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count != 2)
                 throw new Exception("GPU particles missing from Avalonia fallback");
             if(!preview.GetVisualDescendants().OfType<Image>().Any(i=>Equals(i.Tag,"forge.light-overlay")))

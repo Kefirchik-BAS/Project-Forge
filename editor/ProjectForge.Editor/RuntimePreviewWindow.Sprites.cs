@@ -15,10 +15,10 @@ internal sealed partial class RuntimePreviewWindow
     internal bool UploadedImage => UploadedImageCount>0;
 #if FORGE_EDITOR_TEST
     /// <summary>Checks diagnostic submissions without exposing mutable command storage.</summary>
-    internal bool HasSubmittedTint(uint rgba)
+    internal bool HasSubmittedTint(uint rgba, uint? flags = null)
     {
         for (int i = 0; i < SubmittedSprites; i++)
-            if (_commands[i].Rgba == rgba) return true;
+            if (_commands[i].Rgba == rgba && (!flags.HasValue || _commands[i].Flags == flags)) return true;
         return false;
     }
 #endif
@@ -67,7 +67,8 @@ internal sealed partial class RuntimePreviewWindow
             var center = CameraCenter;
             var map=_runtimeService.TileMap;
             bool mirrored=map.HasMirrored||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Presentation?.IsMirrored==true);
-            bool regions=map.HasRegions||mirrored||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Region.HasValue);
+            bool additive=_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Presentation?.IsAdditive==true);
+            bool regions=map.HasRegions||mirrored||additive||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Region.HasValue);
             var view=_viewportGrid.Bounds;
             var visible=new Rect(center.X-view.Width/(2*CameraZoom),center.Y-view.Height/(2*CameraZoom),view.Width/CameraZoom,view.Height/CameraZoom);
             if (visible.Width <= 0 || visible.Height <= 0) return;
@@ -110,7 +111,7 @@ internal sealed partial class RuntimePreviewWindow
                     Texture = TextureFor(image is null ? "" : item.SpriteAssetPath!, image),
                     X = (float)position.X, Y = (float)position.Y,
                     Width = (float)(size.Width * t.ScaleX), Height = (float)(size.Height * t.ScaleY),
-                    Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = image is null ? 0u : (uint)appearance.MirrorFlags,
+                    Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = image is null ? 0u : (uint)appearance.MirrorFlags | (appearance.IsAdditive ? 4u : 0u),
                     Rgba = image is not null ? appearance.Rgba : (item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 },image is null?null:item.Region,image?.PixelSize??default);
             }
@@ -133,7 +134,7 @@ internal sealed partial class RuntimePreviewWindow
                     Layer = 1000, Flags = 0, Rgba = 0xFFFFFFFFu
                 });
             }
-            if(regions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,mirrored);
+            if(regions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,mirrored,additive);
             else _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
             SubmittedSprites = count;
         }

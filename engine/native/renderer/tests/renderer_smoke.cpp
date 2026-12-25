@@ -244,10 +244,13 @@ int main() {
             auto mirrored = regions[0];
             mirrored.sprite.flags = FORGE_SPRITE_REGION_FLIP_X | FORGE_SPRITE_REGION_FLIP_Y;
             auto unknown_flags = mirrored;
-            unknown_flags.sprite.flags = 4;
+            unknown_flags.sprite.flags = 8;
+            auto additive = mirrored;
+            additive.sprite.flags |= FORGE_SPRITE_REGION_ADDITIVE;
             if (Forge_DrawSprites(engine, 0, 0, 1, &mirrored.sprite, 1) != FORGE_INVALID_ARGUMENT ||
                 Forge_DrawSpriteRegions(engine, 0, 0, 1, &unknown_flags, 1) != FORGE_INVALID_ARGUMENT ||
-                !expect_ok(Forge_DrawSpriteRegions(engine, 0, 0, 1, &mirrored, 1), "Forge_DrawSpriteRegions flags")) return false;
+                !expect_ok(Forge_DrawSpriteRegions(engine, 0, 0, 1, &mirrored, 1), "Forge_DrawSpriteRegions flags") ||
+                !expect_ok(Forge_DrawSpriteRegions(engine, 0, 0, 1, &additive, 1), "Forge_DrawSpriteRegions additive")) return false;
             auto bad_region = regions[0];
             bad_region.u1 = 1.1F;
             if (Forge_DrawSpriteRegions(engine, 0, 0, 1, nullptr, 1) != FORGE_INVALID_ARGUMENT ||
@@ -360,6 +363,37 @@ int main() {
             (mixed & 0xFF00UL) != 0 || (mixed >> 16) < 125 || (mixed >> 16) > 129 ||
             (mixed & 255UL) < 126 || (mixed & 255UL) > 130)
             throw std::runtime_error("Sprite camera, blending or layer order mismatch.");
+#endif
+
+        // A shared texture changes blend state between neighboring draw runs without reordering.
+        const forge::renderer::Sprite2D blend_batch[] = {
+            {atlas, 0, 0, 200, 80, 0, 0, 0x64320AFFU},
+            {atlas, -35, 0, 50, 50, 0, 0, 0x503C2880U, 0, 0, 1, 1, false, false, true},
+            {atlas, 35, 0, 50, 50, 0, 0, 0x503C2880U},
+            {atlas, -35, 0, 20, 20, 0, 0, 0xFFFFFF00U, 0, 0, 1, 1, false, false, true}
+        };
+        for (int frame = 0; frame < 6; ++frame) {
+            if (!device->begin_frame(diagnostic) ||
+                !device->draw_sprites({}, blend_batch, diagnostic) || !device->end_frame(diagnostic))
+                throw std::runtime_error(diagnostic);
+        }
+#if defined(__linux__)
+        XSync(display, False);
+        XImage* blend_image = XGetImage(display, native_window, 0, 0, 320, 240, AllPlanes, ZPixmap);
+        if (!blend_image) throw std::runtime_error("Unable to sample additive sprites.");
+        const auto plus = XGetPixel(blend_image, 125, 120) & 0xFFFFFFUL;
+        const auto normal = XGetPixel(blend_image, 195, 120) & 0xFFFFFFUL;
+        const auto base = XGetPixel(blend_image, 160, 120) & 0xFFFFFFUL;
+        XDestroyImage(blend_image);
+        const auto near_rgb = [](unsigned long actual, unsigned long expected) {
+            for (unsigned shift : {0U, 8U, 16U})
+                if (std::abs(static_cast<int>((actual >> shift) & 255U) -
+                    static_cast<int>((expected >> shift) & 255U)) > 1) return false;
+            return true;
+        };
+        std::cout << "Blend pixels: " << std::hex << plus << ' ' << normal << ' ' << base << std::dec << '\n';
+        if (!near_rgb(plus, 0x8C501EUL) || !near_rgb(normal, 0x5A3719UL) || base != 0x64320AUL)
+            throw std::runtime_error("Additive, source-over or blend run ordering mismatch.");
 #endif
 
         // Two different regions of the same texture must stay independently sampled.
