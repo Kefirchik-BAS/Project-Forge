@@ -1,7 +1,7 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
@@ -22,13 +22,22 @@ public readonly record struct GraphVariableValue(Guid Id, string Name, int Value
 public readonly record struct GraphTraceNode(Guid Id, string Type);
 
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
-public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal)
+public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
+    /// <summary>Retain the original three-counter constructor for callers of the earlier graph surface.</summary>
+    public GraphGameSnapshot(int health, int collected, int goal) : this(health, collected, goal, 100, false) { }
+
+    /// <summary>Retain three-counter deconstruction for earlier graph clients.</summary>
+    public void Deconstruct(out int health, out int collected, out int goal)
+    {
+        health = Health; collected = Collected; goal = Goal;
+    }
+
     /// <summary>Reads an allowlisted valid counter without granting write access to gameplay state.</summary>
     internal bool TryRead(string? source, out int value)
     {
-        value = source switch { "health" => Health, "collected" => Collected, "goal" => Goal, _ => -1 };
-        return value >= 0 && (source != "health" || value <= 100);
+        value = source switch { "health" => Health, "collected" => Collected, "goal" => Goal, "speed_percent" => SpeedPercent, "player_moving" => PlayerMoving ? 1 : 0, _ => -1 };
+        return value >= 0 && (source != "health" || value <= 100) && (source != "speed_percent" || value <= 400);
     }
 }
 
@@ -186,6 +195,7 @@ public sealed class GraphInstance
                         break;
                     case Op.ClearMessage: message = ""; break;
                     case Op.ChangeHealth: commands.Add(new(GraphGameCommandKind.ChangeHealth, instruction.Value)); break;
+                    case Op.PlayerSpeed: commands.Add(new(GraphGameCommandKind.PlayerSpeed, instruction.Value)); break;
                     case Op.Win: commands.Add(new(GraphGameCommandKind.Win)); break;
                     case Op.Lose: commands.Add(new(GraphGameCommandKind.Lose)); break;
                     case Op.ChangeScene: commands.Add(new(GraphGameCommandKind.ChangeScene, SceneId: instruction.Target)); break;

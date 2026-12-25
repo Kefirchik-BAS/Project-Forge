@@ -169,3 +169,8 @@ Test UI document lifecycle, focus/navigation, event reentrancy, missing resource
 - Источник SessionInt (числовое значение enum 4) имеет единственное поле session_key, имя по правилам GraphSessionState. UUID local variable недопустим. Другие источники не принимают session_key. Число по умолчанию ноль, даже если у сцены нет графа.
 - Поле имени активируется при выборе источника «Общее число сеанса» в инспекторе HUD. Текст и шкала используют свежий снимок при обычном Render, без пересоздания контролов. Универсальный модуль GameUI не зависит от реализации графов; адаптер читает число из текущего сеанса.
 - Adventure показывает этап на обоих уровнях прямой привязкой. Тесты проверяют сериализацию, некорректные поля, предпросмотр редактора, реальную шкалу после клика, а также обновление текста при переходе в Game.exe.
+
+
+### Player movement HUD sources
+
+Two optional integer bindings expose the world-local requested player speed percentage (0–400; zero without a controlled player) and actual movement status (0/1). Text and meter widgets can display them without a graph variable; serialized source IDs are appended to preserve existing values. Preview samples are 100 and 1. Bindings allow neither a variable UUID nor a session key.

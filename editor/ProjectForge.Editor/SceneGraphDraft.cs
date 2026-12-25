@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation
     ];
     private readonly HashSet<Guid> _triggers;
@@ -230,6 +230,8 @@ internal sealed class SceneGraphDraft
             properties["percent"] = JsonSerializer.SerializeToElement(150);
         else if (type == GraphNodeTypes.ChangeHealth)
             properties["value"] = JsonSerializer.SerializeToElement(-10);
+        else if (type == GraphNodeTypes.PlayerSpeed)
+            properties["percent"] = JsonSerializer.SerializeToElement(100);
         else if (IsInteger(type))
         {
             if (variables.Length == 0)
@@ -347,6 +349,11 @@ internal sealed class SceneGraphDraft
         else if (node.NodeTypeId == GraphNodeTypes.ZoomCamera)
         {
             if (value is < 15 or > 400) throw new InvalidOperationException(EditorLocalization.Get("GraphZoomInvalid"));
+            properties["percent"] = JsonSerializer.SerializeToElement(value);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.PlayerSpeed)
+        {
+            if (value is < 0 or > 400) throw new InvalidOperationException(EditorLocalization.Get("GraphPlayerSpeedInvalid"));
             properties["percent"] = JsonSerializer.SerializeToElement(value);
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeHealth)

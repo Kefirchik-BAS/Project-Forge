@@ -211,7 +211,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
+        GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -386,7 +386,7 @@ internal sealed class GraphEditorWindow : Window
     /// <summary>Localized labels for the three allowed gameplay snapshot counters.</summary>
     private static string GameCounterLabel(string source) => T(source switch
     {
-        "health" => "GraphGameHealth", "collected" => "GraphGameCollected", "goal" => "GraphGameGoal", _ => "GraphMissing"
+        "health" => "GraphGameHealth", "collected" => "GraphGameCollected", "goal" => "GraphGameGoal", "speed_percent" => "GraphGameSpeedPercent", "player_moving" => "GraphGameMoving", _ => "GraphMissing"
     });
 
     private string Summary(GraphNode node)
@@ -410,7 +410,7 @@ internal sealed class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.MessageInt)
             return SceneGraphDraft.ReadValue(node, "text") + "[" +
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
-        if (node.NodeTypeId == GraphNodeTypes.ZoomCamera) return SceneGraphDraft.ReadValue(node, "percent") + "%";
+        if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
         if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || node.NodeTypeId == GraphNodeTypes.FollowCamera)
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
         if (node.NodeTypeId == GraphNodeTypes.UiClick) return SceneHud.Read(_scene).Buttons.FirstOrDefault(b => b.Id == SceneGraphDraft.ReadId(node, "button_id"))?.Text ?? T("GraphMissing");
@@ -542,7 +542,7 @@ internal sealed class GraphEditorWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Stretch };
             _inspector.Children.Add(Label(T("GraphVariableName")));
             _inspector.Children.Add(reference);
-            var sources = new[] { "health", "collected", "goal" }.Select(source => new KeyOption(source, GameCounterLabel(source))).ToArray();
+            var sources = new[] { "health", "collected", "goal", "speed_percent", "player_moving" }.Select(source => new KeyOption(source, GameCounterLabel(source))).ToArray();
             keyChoice = new ComboBox { ItemsSource = sources, SelectedIndex = Array.FindIndex(sources, item => item.Key == SceneGraphDraft.ReadValue(node, "source")),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
             _inspector.Children.Add(Label(T("GraphGameSource")));
@@ -716,6 +716,12 @@ internal sealed class GraphEditorWindow : Window
         else if (node.NodeTypeId == GraphNodeTypes.ZoomCamera)
         {
             _inspector.Children.Add(Label(T("GraphZoomRange")));
+            number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "percent") };
+            _inspector.Children.Add(number);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.PlayerSpeed)
+        {
+            _inspector.Children.Add(Label(T("GraphPlayerSpeedHelp")));
             number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "percent") };
             _inspector.Children.Add(number);
         }

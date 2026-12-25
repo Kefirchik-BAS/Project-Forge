@@ -6,7 +6,7 @@ namespace ProjectForge.GameUI;
 public enum HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
 /// <summary>Supported read-only integer sources, independent of graph or renderer implementation.</summary>
-public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt }
+public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving }
 
 /// <summary>Optional prefix binding: GraphInt takes a local UUID; SessionInt takes a literal shared key.</summary>
 public sealed record HudBinding
@@ -104,7 +104,7 @@ public static class HudLayout
         HudValueSource.GraphInt => binding.VariableId is Guid id && id != Guid.Empty && binding.SessionKey is null,
         HudValueSource.SessionInt => binding.VariableId is null && binding.SessionKey is { Length: > 0 and <= 48 } key &&
             key.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.'),
-        HudValueSource.Health or HudValueSource.Collected or HudValueSource.Goal => binding.VariableId is null && binding.SessionKey is null,
+        HudValueSource.Health or HudValueSource.Collected or HudValueSource.Goal or HudValueSource.PlayerSpeedPercent or HudValueSource.PlayerMoving => binding.VariableId is null && binding.SessionKey is null,
         _ => false
     };
 

@@ -50,7 +50,7 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
-    private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount);
+    private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving);
 
     /// <summary>Executes Start after gameplay initialization but before the first trigger observation.</summary>
     private void StartLogic()
@@ -133,6 +133,9 @@ internal sealed partial class EngineRuntimeService
                     break;
                 case GraphGameCommandKind.ZoomCamera:
                     _pendingCamera.Percent = command.Value;
+                    break;
+                case GraphGameCommandKind.PlayerSpeed:
+                    SetPlayerSpeedPercent(command.Value);
                     break;
                 case GraphGameCommandKind.ChangeHealth:
                     PlayerHealth = Math.Clamp(PlayerHealth + command.Value, 0, 100);

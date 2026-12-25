@@ -7,7 +7,6 @@ internal sealed partial class EngineRuntimeService
 {
     private readonly Dictionary<ulong, SpriteAnimationCursor> _spriteAnimations = new();
     private readonly Dictionary<ulong, (SceneAnimationLibrary Library, Guid Active)> _animationLibraries = new();
-    private bool _lastAnimationMotion;
 
     /// <summary>Motion edges need individual simulation slices to preserve transitions at collision boundaries.</summary>
     private bool HasAutomaticMotionClip => _animationLibraries.TryGetValue(_controlledEntity, out var state) &&
@@ -35,9 +34,8 @@ internal sealed partial class EngineRuntimeService
         // is preserved until the next edge, rather than overwritten on every held input tick.
         bool switched = false;
         if (_animationLibraries.TryGetValue(_controlledEntity, out var state) && state.Library.MovingId is Guid moveId &&
-            moving != _lastAnimationMotion)
+            moving != _playerWasMoving)
             switched = SelectSpriteAnimation(_controlledEntity, moving ? moveId : state.Library.DefaultId);
-        _lastAnimationMotion = moving;
         foreach (var (handle, cursor) in _spriteAnimations)
         {
             if (switched && handle == _controlledEntity) continue;

@@ -194,6 +194,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         AdvanceGraphInput(result.StepsExecuted);
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(result.StepsExecuted);
         AdvanceSpriteAnimations(result.StepsExecuted, moving);
+        CommitPlayerMotion(result.StepsExecuted, moving);
         ObserveLogicMovement(result.StepsExecuted, moving);
         AdvanceLogicTimers(result.StepsExecuted);
         if (dispatch) DispatchBehaviourSteps(result.StepsExecuted);
@@ -449,6 +450,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         AdvanceGraphInput(1);
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(1);
         AdvanceSpriteAnimations(1, moving);
+        CommitPlayerMotion(1, moving);
         ObserveLogicMovement(1, moving);
         AdvanceLogicTimers(1);
         if (dispatch) DispatchBehaviourSteps(1);

@@ -57,6 +57,8 @@ internal sealed class HudEditorWindow : Window
             new(new HudBinding { Source = HudValueSource.Health }, T("HudHealthBinding"), 100),
             new(new HudBinding { Source = HudValueSource.Collected }, T("HudCollectedBinding"), 0),
             new(new HudBinding { Source = HudValueSource.Goal }, T("HudGoalBinding"), 5),
+            new(new HudBinding { Source = HudValueSource.PlayerSpeedPercent }, T("HudPlayerSpeedBinding"), 100),
+            new(new HudBinding { Source = HudValueSource.PlayerMoving }, T("HudPlayerMovingBinding"), 1),
             new(new HudBinding { Source = HudValueSource.SessionInt }, T("HudSessionBinding"), 0)
         };
         foreach (var variable in variables ?? [])

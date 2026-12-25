@@ -24,6 +24,8 @@ internal sealed partial class EngineRuntimeService
         HudValueSource.Health => PlayerHealth,
         HudValueSource.Collected => CollectedCount,
         HudValueSource.Goal => GoalCount,
+        HudValueSource.PlayerSpeedPercent => _controlledEntity == 0 ? 0 : _movementSpeedPercent,
+        HudValueSource.PlayerMoving => _playerWasMoving ? 1 : 0,
         HudValueSource.GraphInt when binding.VariableId is Guid id => ReadHudGraphInt(id),
         HudValueSource.SessionInt when binding.SessionKey is string key => SessionState.Read(key),
         _ => null

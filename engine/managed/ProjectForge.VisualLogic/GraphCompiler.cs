@@ -40,6 +40,7 @@ public static class GraphNodeTypes
     public const string BranchIntNe = "forge.flow.branch_int_ne";
     public const string End = "forge.flow.end";
     public const string ChangeHealth = "forge.game.change_health";
+    public const string PlayerSpeed = "forge.player.speed_percent";
     public const string Win = "forge.game.win";
     public const string Lose = "forge.game.lose";
     public const string ChangeScene = "forge.game.change_scene";
@@ -71,7 +72,7 @@ public static class GraphNodeTypes
     public const string ReadGameInt = "forge.game.read_int";
 
     /// <summary>Allowlisted host counter names; arbitrary properties and paths are not supported.</summary>
-    public static bool IsGameReadSource(string? source) => source is "health" or "collected" or "goal";
+    public static bool IsGameReadSource(string? source) => source is "health" or "collected" or "goal" or "speed_percent" or "player_moving";
 
     /// <summary>Identifies comparisons whose two flow ports must both be wired.</summary>
     public static bool IsBranch(string type) => type is BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe;
@@ -93,7 +94,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or Win or Lose or ChangeScene or SetVisible or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -101,7 +102,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -284,6 +285,7 @@ public static class GraphCompiler
                 GraphNodeTypes.BranchIntNe => Op.BranchNe,
                 GraphNodeTypes.End => Op.End,
                 GraphNodeTypes.ChangeHealth => Op.ChangeHealth,
+                GraphNodeTypes.PlayerSpeed => Op.PlayerSpeed,
                 GraphNodeTypes.Win => Op.Win,
                 GraphNodeTypes.Lose => Op.Lose,
                 GraphNodeTypes.ChangeScene => Op.ChangeScene,
@@ -386,6 +388,13 @@ public static class GraphCompiler
                 target = Identity(node, "entity_id");
                 if (sceneEntities is not null && !sceneEntities.Contains(target))
                     throw Error("GRAPH_REFERENCE", node.Id, "Camera target is not an enabled scene entity.");
+            }
+            else if (op == Op.PlayerSpeed)
+            {
+                Exact(node, "percent");
+                value = IntValue(node, "percent");
+                if (value is < 0 or > 400)
+                    throw Error("GRAPH_TYPE", node.Id, "Player speed must be between 0 and 400 percent.");
             }
             else if (op == Op.ZoomCamera)
             {

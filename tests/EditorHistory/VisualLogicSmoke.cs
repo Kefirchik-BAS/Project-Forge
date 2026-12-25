@@ -492,6 +492,23 @@ internal static class VisualLogicSmoke
             Events = motion.Events.Append(Entry(duplicateStart)).ToArray(),
             Connections = motion.Connections.Append(Connect(duplicateStart, "out", end)).ToArray() }), "GRAPH_EVENT");
 
+        var speedChange = Node(GraphNodeTypes.PlayerSpeed, ("percent", 200));
+        var readSpeed = Node(GraphNodeTypes.ReadGameInt, ("variable_id", variable), ("source", "speed_percent"));
+        var readMoving = Node(GraphNodeTypes.ReadGameInt, ("variable_id", variable), ("source", "player_moving"));
+        var speedGraph = graph with { Nodes = [start, speedChange, readSpeed, moveStart, readMoving, end],
+            Events = [Entry(start), Entry(moveStart)], Connections = [Connect(start, "out", speedChange),
+                Connect(speedChange, "out", readSpeed), Connect(readSpeed, "out", end),
+                Connect(moveStart, "out", readMoving), Connect(readMoving, "out", end)] };
+        var speedProgram = GraphCompiler.Compile(speedGraph).Instantiate();
+        var speedResult = speedProgram.Start(new GraphGameSnapshot(100, 0, 0, 100, false));
+        if (speedResult.Commands.Single() is not { Kind: GraphGameCommandKind.PlayerSpeed, Value: 200 } ||
+            speedProgram.ReadInt(variable) != 100)
+            throw new Exception("Deferred player speed and event snapshot");
+        speedProgram.MovementChanged(true, 256, new GraphGameSnapshot(100, 0, 0, 200, true));
+        if (speedProgram.ReadInt(variable) != 1) throw new Exception("Real movement snapshot");
+        Reject(() => GraphCompiler.Compile(speedGraph with { Nodes = speedGraph.Nodes.Select(n => n.Id != speedChange.Id ? n :
+            n with { Properties = new() { ["percent"] = JsonSerializer.SerializeToElement(401) } }).ToArray() }), "GRAPH_TYPE");
+
         var session = new GraphSessionState();
         GraphDocument SessionWriter(string key, int value)
         {
