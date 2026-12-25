@@ -348,6 +348,15 @@ FORGE_API ForgeResult FORGE_CALL Forge_OverlapPhysicsSphere3D(
     ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics3DSphereQuery* query,
     ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
 
+/// @brief ABI 1.21 last completed Jolt solve contacts for one attached live body.
+/// Sorted unique live counterpart handles; excludes self, destroyed and unrelated bodies.
+/// Inactive pairs may be absent; not persistent geometric overlap or enter/exit events.
+/// Before the first step or for an empty snapshot, success with count=0.
+/// Insufficient capacity only writes required_count; other failures leave outputs untouched.
+FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBody3DLastStepContacts(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
+
 /// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
 FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,

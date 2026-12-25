@@ -372,6 +372,23 @@ bool World::query_sphere_overlap(const SphereOverlapQuery& query, std::vector<Bo
     out=std::move(result);
     return true;
 }
+// Read the backend's completed contact cache for this body, without stepping or waking sleeping bodies.
+bool World::last_step_contacts(BodyId id, std::vector<BodyId>& out) const {
+    if (!impl_->healthy) return false;
+    const auto source=impl_->bodies.find(id);
+    if (source==impl_->bodies.end()) return false;
+    std::vector<BodyId> result;
+    if (impl_->ticks!=0) {
+        result.reserve(impl_->bodies.size()-1);
+        for (const auto& [other,entry]:impl_->bodies) {
+            if (other==id || (source->second.motion==MotionType::Static && entry.motion==MotionType::Static)) continue;
+            if (impl_->system.WereBodiesInContact(source->second.backend,entry.backend)) result.push_back(other);
+        }
+        std::sort(result.begin(),result.end());
+    }
+    out=std::move(result);
+    return true;
+}
 bool World::step() {
     if (!impl_->healthy || impl_->ticks==std::numeric_limits<std::uint64_t>::max()) return false;
     const auto result=impl_->system.Update(fixed_delta,1,&impl_->temporary,&impl_->jobs);

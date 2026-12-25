@@ -96,6 +96,11 @@ public:
     // Read-only geometric overlap, including sleeping bodies; not a solver contact event.
     // On invalid input or backend failure the caller-owned output is unchanged.
     bool query_sphere_overlap(const SphereOverlapQuery& query, std::vector<BodyId>& out) const;
+    // Sorted unique live counterparts that Jolt recorded in its last completed solve.
+    // Before the first step, or for inactive pairs, the successful snapshot can be empty.
+    // This is a solver snapshot, not geometric overlap or persistent enter/exit state.
+    // Invalid/stale/foreign body or backend failure leaves the output unchanged.
+    bool last_step_contacts(BodyId id, std::vector<BodyId>& out) const;
     // Exactly one 1/60 s solve. A backend failure is sticky: no further states or mutations are published.
     bool step();
 
