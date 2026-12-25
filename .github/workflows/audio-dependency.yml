@@ -1,0 +1,39 @@
+name: Сборка и проверка аудиобэкенда
+on:
+  push:
+    branches: [main]
+    paths:
+      - "engine/native/audio/**"
+      - "third_party/manifest.json"
+      - "third_party/licenses/miniaudio.txt"
+      - ".github/workflows/audio-dependency.yml"
+  pull_request:
+    paths:
+      - "engine/native/audio/**"
+      - "third_party/manifest.json"
+      - "third_party/licenses/miniaudio.txt"
+      - ".github/workflows/audio-dependency.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audio:
+    name: Аудио / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Настройка Windows x64
+        if: runner.os == 'Windows'
+        run: cmake -S engine/native/audio -B out/audio -A x64 -DBUILD_TESTING=ON
+      - name: Настройка Linux x64
+        if: runner.os == 'Linux'
+        run: cmake -S engine/native/audio -B out/audio -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Сборка
+        run: cmake --build out/audio --config Release --parallel 4
+      - name: Контракт без аудиоустройства
+        run: ctest --test-dir out/audio -C Release --output-on-failure --no-tests=error
