@@ -35,6 +35,21 @@
           "binding": {
             "source": 1
           }
+        },
+        {
+          "id": "49966350-c75a-5757-83b1-ddf0dc30913b",
+          "text": "Этап: ",
+          "anchor": 2,
+          "offset_x": 420,
+          "offset_y": 14,
+          "width": 142,
+          "height": 35,
+          "font_size": 18,
+          "color": "#A6E5FF",
+          "binding": {
+            "source": 3,
+            "variable_id": "6f1e10b9-c961-5f59-857d-8577014e1b94"
+          }
         }
       ],
       "buttons": [

@@ -1,6 +1,7 @@
 using Avalonia.Interactivity;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -9,7 +10,7 @@ public partial class MainWindow
     private DirectoryInfo? _gpuCheckFolder;
 
     /// <summary>Starts the regular runtime or a modal hardware check through the same rendering path.</summary>
-    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null, ForgeSceneManifest? runtimeScene = null)
+    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null, ForgeSceneManifest? runtimeScene = null, GraphSessionState? session = null)
     {
         var level = runtimeScene ?? _currentScene;
         var player = ScenePlayer.Read(level);
@@ -19,7 +20,7 @@ public partial class MainWindow
             diagnostic ? ScenePlayer.DefaultSpeed : player.Speed,
             diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(level), checkpoint,
             !diagnostic && level is not null ? _runtimeGraphs?.GetValueOrDefault(level.SceneId)?.Compiled : null,
-            diagnostic ? null : SceneHud.Read(level));
+            diagnostic ? null : SceneHud.Read(level), session);
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
             diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;

@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
@@ -133,6 +133,13 @@ internal sealed class SceneGraphDraft
         var variables = Document.Variables;
         if (type == GraphNodeTypes.Message)
             properties["text"] = JsonSerializer.SerializeToElement(EditorLocalization.Get("GraphDefaultMessage"));
+        else if (GraphNodeTypes.IsSession(type))
+        {
+            if (variables.Length == 0)
+                variables = [new GraphVariable { Id = Guid.NewGuid(), Name = EditorLocalization.Get("GraphCounter"), DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(0) }];
+            properties["variable_id"] = JsonSerializer.SerializeToElement(variables[0].Id);
+            properties["key"] = JsonSerializer.SerializeToElement("Счёт");
+        }
         else if (type == GraphNodeTypes.MessageInt)
         {
             if (variables.Length == 0)
@@ -212,6 +219,13 @@ internal sealed class SceneGraphDraft
         {
             if (text.Length is < 1 or > 300) throw new InvalidOperationException(EditorLocalization.Get("GraphMessageInvalid"));
             properties["text"] = JsonSerializer.SerializeToElement(text);
+        }
+        else if (GraphNodeTypes.IsSession(node.NodeTypeId))
+        {
+            if (!GraphSessionState.IsValidKey(text) || reference is not Guid variable || !Document.Variables.Any(v => v.Id == variable))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphSessionInvalid"));
+            properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
+            properties["key"] = JsonSerializer.SerializeToElement(text);
         }
         else if (node.NodeTypeId == GraphNodeTypes.MessageInt)
         {

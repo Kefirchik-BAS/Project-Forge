@@ -819,12 +819,21 @@ public partial class MainWindow
         var travelMessage = travelDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
         travelDraft.Connect(travelEntry, "out", travel);
         travelDraft.Connect(travel, "out", travelMessage);
+        var sharedScore = travelDraft.AddVariable("SharedScore", 17);
+        var storeScore = travelDraft.AddNode(GraphNodeTypes.StoreSessionInt, 200, 80);
+        travelDraft.SetProperties(storeScore, "ОбщийСчёт", sharedScore, 0);
+        travelDraft.Connect(travelDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id, "out", storeScore);
+        travelDraft.Connect(storeScore, "out", travelMessage);
         var firstGraph = await ProjectService.SaveSceneGraphAsync(multi, main, travelDraft.Document, null);
         var secondDraft = new SceneGraphDraft(MessageGraph("Граф второго уровня"), [], sceneButtons: new HashSet<Guid> { nextButton.Id });
         var nextClick = secondDraft.AddNode(GraphNodeTypes.UiClick, 40, 240);
-        var nextMessage = secondDraft.AddNode(GraphNodeTypes.Message, 300, 240);
-        secondDraft.SetProperties(nextMessage, "Задание получено", null, 0);
-        secondDraft.Connect(nextClick, "out", nextMessage);
+        var incomingScore = secondDraft.AddVariable("IncomingScore", 0);
+        var loadScore = secondDraft.AddNode(GraphNodeTypes.LoadSessionInt, 300, 240);
+        secondDraft.SetProperties(loadScore, "ОбщийСчёт", incomingScore, 0);
+        var nextMessage = secondDraft.AddNode(GraphNodeTypes.MessageInt, 560, 240);
+        secondDraft.SetProperties(nextMessage, "Задание получено: ", incomingScore, 0);
+        secondDraft.Connect(nextClick, "out", loadScore);
+        secondDraft.Connect(loadScore, "out", nextMessage);
         secondDraft.Connect(nextMessage, "out", secondDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
         var secondGraph = await ProjectService.SaveSceneGraphAsync(multi, other, secondDraft.Document, null);
         try
@@ -882,10 +891,10 @@ public partial class MainWindow
             taskButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
             await Task.Delay(150);
-            if (DisplaysLogic("Задание получено")) throw new Exception("Paused Game.exe accepted HUD button");
+            if (DisplaysLogic("Задание получено: 17")) throw new Exception("Paused Game.exe accepted HUD button");
             taskButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 10 && !DisplaysLogic("Задание получено"); i++) await Task.Delay(50);
-            if (!DisplaysLogic("Задание получено")) throw new Exception("Exported game HUD button failed");
+            for (int i = 0; i < 10 && !DisplaysLogic("Задание получено: 17"); i++) await Task.Delay(50);
+            if (!DisplaysLogic("Задание получено: 17")) throw new Exception("Exported game HUD button failed");
             // Player spawns inside the return portal; it must not immediately transition again.
             await Task.Delay(250);
             if (!portalGame.Title!.EndsWith(other.Name)) throw new Exception("Portal spawn bounced");
@@ -959,7 +968,7 @@ public partial class MainWindow
         var project = await service.OpenAsync(Path.Combine(directory, "Project.forgeproj"));
         var levels = await service.LoadSceneCatalogAsync(project);
         ProjectService.ValidateSceneTransitions(levels);
-        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 2 || SceneHud.Read(level).Buttons.Length != 1 || SceneHud.Read(level).Meters.Length != 1 || SceneHud.Read(level).Images.Length != 1)) throw new Exception("Adventure scene count / HUD");
+        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 3 || SceneHud.Read(level).Buttons.Length != 1 || SceneHud.Read(level).Meters.Length != 1 || SceneHud.Read(level).Images.Length != 1)) throw new Exception("Adventure scene count / HUD");
         var events = DescribeSceneEvents(levels.Single(level => level.SceneId == project.DefaultScene), levels);
         if (events.Length != 5 || !events.Any(row => row.Label.Contains(levels.Single(level => level.SceneId != project.DefaultScene).Name)) ||
             !events.Any(row => row.Label.Contains("25")))
@@ -967,17 +976,18 @@ public partial class MainWindow
         var graphs = await ProjectService.LoadSceneGraphsAsync(project, levels);
         if (graphs.Count != 2) throw new Exception("Adventure graph catalog");
         var start = levels.Single(level => level.SceneId == project.DefaultScene);
-        EngineRuntimeService Start(ForgeSceneManifest level, PreviewCheckpoint? checkpoint = null)
+        EngineRuntimeService Start(ForgeSceneManifest level, PreviewCheckpoint? checkpoint = null, GraphSessionState? sessionState = null)
         {
             var player = ScenePlayer.Read(level);
             var session = EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.Single(entity => entity.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, hud: SceneHud.Read(level));
+                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, hud: SceneHud.Read(level), session: sessionState);
             session.SetPaused(true);
             session.SetPreviewFocus(true);
             return session;
         }
         Guid destination;
+        GraphSessionState carried;
         using (var lab = Start(start))
         {
             if (lab.LogicStatus != "Экспедиция: двигайтесь вправо к порталу.") throw new Exception("Adventure start graph");
@@ -991,9 +1001,13 @@ public partial class MainWindow
                 !lab.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")) || lab.LogicStatus != "Переход между уровнями.")
                 throw new Exception("Adventure laboratory could not reach portal");
             destination = target;
+            carried = lab.SessionState;
+            if (carried.Read("Экспедиция.Этап") != 2) throw new Exception("Adventure session not stored");
         }
-        using (var storage = Start(levels.Single(level => level.SceneId == destination)))
+        using (var storage = Start(levels.Single(level => level.SceneId == destination), sessionState: carried))
         {
+            if (storage.InspectLogic()?.Variables.Single(v => v.Name == "Этап").Value != 2)
+                throw new Exception("Adventure did not load shared stage");
             storage.SetMovementKey(3, true);
             for (int tick = 0; tick < 240 && !storage.GameEnded; tick++) storage.Step();
             if (!storage.GameWon || storage.GameLost || storage.LogicStatus != "Маяк достигнут.")
@@ -1008,7 +1022,8 @@ public partial class MainWindow
             hazard.SetMovementKey(2, true);
             for (int tick = 0; tick < 40 && !hazard.GameEnded; tick++) hazard.Step();
             saved = hazard.RetryCheckpoint;
-            if (!hazard.GameLost || saved == null) throw new Exception("Adventure hazard / checkpoint");
+            if (!hazard.GameLost || saved == null || saved.SharedState?.Read("Экспедиция.Этап") != 1 ||
+                hazard.SessionState.Read("Экспедиция.Этап") != 3) throw new Exception("Adventure hazard / checkpoint session snapshot");
         }
         // A graph can control gameplay, including its initial health before trigger observation.
         var actionDraft = SceneGraphDraft.Create("Gameplay", ProjectService.GraphTriggers(start));
@@ -1052,6 +1067,8 @@ public partial class MainWindow
         }
 
         using var retry = Start(start, saved);
+        if (retry.SessionState.Read("Экспедиция.Этап") != 1 || retry.InspectLogic()?.Variables.Single(v => v.Name == "Этап").Value != 1)
+            throw new Exception("Adventure shared checkpoint not restored");
         if (retry.GameEnded || retry.PlayerHealth != 100 ||
             !retry.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")))
             throw new Exception("Adventure checkpoint retry");

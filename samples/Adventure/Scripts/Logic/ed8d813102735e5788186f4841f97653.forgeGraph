@@ -3,7 +3,14 @@
   "schema_version": 1,
   "graph_id": "5ee0bf27-6239-5321-b30e-c3ef40e25cfb",
   "name": "Подсказки: Лаборатория",
-  "variables": [],
+  "variables": [
+    {
+      "id": "7fe34c65-e2d8-5fe5-b4b6-877ef4473f9d",
+      "name": "Этап",
+      "data_type": "Int32",
+      "default_value": 0
+    }
+  ],
   "functions": [],
   "events": [
     {
@@ -80,7 +87,7 @@
       "node_type_id": "forge.flow.message",
       "node_version": 1,
       "position": {
-        "x": 300,
+        "x": 560,
         "y": 40
       },
       "properties": {
@@ -107,7 +114,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 150
+        "y": 380
       },
       "properties": {
         "entity_id": "8e857910-698c-5025-990b-6093426d791a"
@@ -126,8 +133,8 @@
       "node_type_id": "forge.flow.message",
       "node_version": 1,
       "position": {
-        "x": 300,
-        "y": 150
+        "x": 820,
+        "y": 380
       },
       "properties": {
         "text": "Контрольная точка сохранена."
@@ -153,7 +160,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 260
+        "y": 550
       },
       "properties": {
         "entity_id": "311fe676-d14f-5ed6-a1fe-76fd2bd2597e"
@@ -173,7 +180,7 @@
       "node_version": 1,
       "position": {
         "x": 300,
-        "y": 260
+        "y": 550
       },
       "properties": {
         "text": "Получен урон."
@@ -199,7 +206,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 370
+        "y": 720
       },
       "properties": {
         "entity_id": "19ae5403-3a35-5012-bf94-26e3b1111191"
@@ -219,7 +226,7 @@
       "node_version": 1,
       "position": {
         "x": 300,
-        "y": 370
+        "y": 720
       },
       "properties": {
         "text": "Обнаружена аптечка."
@@ -245,7 +252,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 480
+        "y": 890
       },
       "properties": {
         "entity_id": "a46fbfad-90c5-59b4-894e-d8a67f8eec00"
@@ -264,8 +271,8 @@
       "node_type_id": "forge.flow.message",
       "node_version": 1,
       "position": {
-        "x": 300,
-        "y": 480
+        "x": 820,
+        "y": 890
       },
       "properties": {
         "text": "Опасная зона!"
@@ -291,7 +298,7 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": 590
+        "y": 1060
       },
       "properties": {
         "entity_id": "a0cd4562-ea3b-5561-942a-631692556c6e"
@@ -310,8 +317,8 @@
       "node_type_id": "forge.flow.message",
       "node_version": 1,
       "position": {
-        "x": 300,
-        "y": 590
+        "x": 820,
+        "y": 1060
       },
       "properties": {
         "text": "Переход между уровнями."
@@ -336,7 +343,7 @@
       "node_type_id": "forge.flow.end",
       "node_version": 1,
       "position": {
-        "x": 610,
+        "x": 1080,
         "y": 40
       },
       "properties": {},
@@ -355,12 +362,201 @@
       "node_version": 1,
       "position": {
         "x": 40,
-        "y": -130
+        "y": 210
       },
       "properties": {
         "button_id": "e56f20dc-5c56-5e33-a09b-7835d9620f52"
       },
       "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "1a08e206-a335-5442-91ee-b595e725cf99",
+      "node_type_id": "forge.variable.set_int",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 380
+      },
+      "properties": {
+        "variable_id": "7fe34c65-e2d8-5fe5-b4b6-877ef4473f9d",
+        "value": 1
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "2dfba136-6e3e-59b5-8788-de1118ca4559",
+      "node_type_id": "forge.session.store_int",
+      "node_version": 1,
+      "position": {
+        "x": 560,
+        "y": 380
+      },
+      "properties": {
+        "variable_id": "7fe34c65-e2d8-5fe5-b4b6-877ef4473f9d",
+        "key": "Экспедиция.Этап"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "fb866936-1500-5909-a832-c89dc07db70b",
+      "node_type_id": "forge.variable.set_int",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 1060
+      },
+      "properties": {
+        "variable_id": "7fe34c65-e2d8-5fe5-b4b6-877ef4473f9d",
+        "value": 2
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "67e5b6c6-f209-55a6-8907-d1dbb5100892",
+      "node_type_id": "forge.session.store_int",
+      "node_version": 1,
+      "position": {
+        "x": 560,
+        "y": 1060
+      },
+      "properties": {
+        "variable_id": "7fe34c65-e2d8-5fe5-b4b6-877ef4473f9d",
+        "key": "Экспедиция.Этап"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "7e6c44c0-26e9-51d5-9b78-2664c1dc7f47",
+      "node_type_id": "forge.variable.set_int",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 890
+      },
+      "properties": {
+        "variable_id": "7fe34c65-e2d8-5fe5-b4b6-877ef4473f9d",
+        "value": 3
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "810acf6e-da89-5e85-84c8-49bb391dcdbf",
+      "node_type_id": "forge.session.store_int",
+      "node_version": 1,
+      "position": {
+        "x": 560,
+        "y": 890
+      },
+      "properties": {
+        "variable_id": "7fe34c65-e2d8-5fe5-b4b6-877ef4473f9d",
+        "key": "Экспедиция.Этап"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "id": "6306fea0-4d1f-563e-a725-42e3fbc9f3c6",
+      "node_type_id": "forge.session.load_int",
+      "node_version": 1,
+      "position": {
+        "x": 300,
+        "y": 40
+      },
+      "properties": {
+        "variable_id": "7fe34c65-e2d8-5fe5-b4b6-877ef4473f9d",
+        "key": "Экспедиция.Этап"
+      },
+      "ports": [
+        {
+          "id": "in",
+          "direction": "input",
+          "data_type": "Flow",
+          "cardinality": "multiple"
+        },
         {
           "id": "out",
           "direction": "output",
@@ -375,7 +571,7 @@
       "id": "5c165801-2901-5155-b97c-0ddf420d401b",
       "from_node_id": "f6d0d6d8-16e9-51f1-9429-95473d14dc58",
       "from_port_id": "out",
-      "to_node_id": "b409de98-5ce1-5788-921c-c444f757e13b",
+      "to_node_id": "6306fea0-4d1f-563e-a725-42e3fbc9f3c6",
       "to_port_id": "in"
     },
     {
@@ -389,7 +585,7 @@
       "id": "9172abad-84c9-56b0-a8e1-21db3103d965",
       "from_node_id": "621412b5-f324-501c-8866-8eb7560d7034",
       "from_port_id": "out",
-      "to_node_id": "10a9c776-fcde-5380-88f9-8d7868d403cf",
+      "to_node_id": "1a08e206-a335-5442-91ee-b595e725cf99",
       "to_port_id": "in"
     },
     {
@@ -431,7 +627,7 @@
       "id": "6cc63450-e80f-553e-8870-5e1fa9da2bbe",
       "from_node_id": "3e5cb371-c861-50c4-a9d8-d03a73610780",
       "from_port_id": "out",
-      "to_node_id": "1e5013ad-6a9c-53bb-b6de-a8e5095dc81e",
+      "to_node_id": "7e6c44c0-26e9-51d5-9b78-2664c1dc7f47",
       "to_port_id": "in"
     },
     {
@@ -445,7 +641,7 @@
       "id": "b59c25a3-e5da-5979-accb-7c31f04501e8",
       "from_node_id": "0094c739-6bda-5408-94da-869cf682993f",
       "from_port_id": "out",
-      "to_node_id": "0927026b-13e2-5aa9-bdce-699cfde3a7d5",
+      "to_node_id": "fb866936-1500-5909-a832-c89dc07db70b",
       "to_port_id": "in"
     },
     {
@@ -458,6 +654,55 @@
     {
       "id": "f3a9b567-49c1-5575-8549-570d985bdbab",
       "from_node_id": "881a4f0b-2c24-5e39-b588-e05993ab7112",
+      "from_port_id": "out",
+      "to_node_id": "6306fea0-4d1f-563e-a725-42e3fbc9f3c6",
+      "to_port_id": "in"
+    },
+    {
+      "id": "f92cdef9-9072-5bdb-842c-e518663e6d1b",
+      "from_node_id": "1a08e206-a335-5442-91ee-b595e725cf99",
+      "from_port_id": "out",
+      "to_node_id": "2dfba136-6e3e-59b5-8788-de1118ca4559",
+      "to_port_id": "in"
+    },
+    {
+      "id": "e35ac304-7b89-57ec-9832-a2354b797870",
+      "from_node_id": "2dfba136-6e3e-59b5-8788-de1118ca4559",
+      "from_port_id": "out",
+      "to_node_id": "10a9c776-fcde-5380-88f9-8d7868d403cf",
+      "to_port_id": "in"
+    },
+    {
+      "id": "a2f41b0b-ee45-599a-8dc6-d7a6afa01a3f",
+      "from_node_id": "fb866936-1500-5909-a832-c89dc07db70b",
+      "from_port_id": "out",
+      "to_node_id": "67e5b6c6-f209-55a6-8907-d1dbb5100892",
+      "to_port_id": "in"
+    },
+    {
+      "id": "d3e28d33-d548-5b7f-9508-edb021608254",
+      "from_node_id": "67e5b6c6-f209-55a6-8907-d1dbb5100892",
+      "from_port_id": "out",
+      "to_node_id": "0927026b-13e2-5aa9-bdce-699cfde3a7d5",
+      "to_port_id": "in"
+    },
+    {
+      "id": "6a1a2290-4f5d-5801-a7b6-f3b2328f316b",
+      "from_node_id": "7e6c44c0-26e9-51d5-9b78-2664c1dc7f47",
+      "from_port_id": "out",
+      "to_node_id": "810acf6e-da89-5e85-84c8-49bb391dcdbf",
+      "to_port_id": "in"
+    },
+    {
+      "id": "e5324c02-e9dd-5f68-a44a-8efb163c0241",
+      "from_node_id": "810acf6e-da89-5e85-84c8-49bb391dcdbf",
+      "from_port_id": "out",
+      "to_node_id": "1e5013ad-6a9c-53bb-b6de-a8e5095dc81e",
+      "to_port_id": "in"
+    },
+    {
+      "id": "8e57b1ea-5f8a-57cc-8026-f2fa0a500a27",
+      "from_node_id": "6306fea0-4d1f-563e-a725-42e3fbc9f3c6",
       "from_port_id": "out",
       "to_node_id": "b409de98-5ce1-5788-921c-c444f757e13b",
       "to_port_id": "in"

@@ -409,5 +409,34 @@ internal static class VisualLogicSmoke
             Nodes = toggleHud.Nodes.Select(n => n.Id == hideHud.Id
                 ? n with { Properties = new() { ["element_id"] = JsonSerializer.SerializeToElement(buttonId), ["visible"] = JsonSerializer.SerializeToElement(1) } } : n).ToArray()
         }), "GRAPH_TYPE");
+        var session = new GraphSessionState();
+        GraphDocument SessionWriter(string key, int value)
+        {
+            var setValue = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", value));
+            var write = Node(GraphNodeTypes.StoreSessionInt, ("variable_id", variable), ("key", key));
+            return graph with { GraphId = Guid.NewGuid(), Nodes = [start, setValue, write, end],
+                Events = [Entry(start)], Connections = [Connect(start, "out", setValue), Connect(setValue, "out", write), Connect(write, "out", end)] };
+        }
+        var writer = GraphCompiler.Compile(SessionWriter("Экспедиция.Счёт", 37)).Instantiate(session: session);
+        writer.Start();
+        if (session.Read("Экспедиция.Счёт") != 37 || session.Read("unset") != 0) throw new Exception("Session store or default");
+        var read = Node(GraphNodeTypes.LoadSessionInt, ("variable_id", variable), ("key", "Экспедиция.Счёт"));
+        var reader = GraphCompiler.Compile(graph with { GraphId = Guid.NewGuid(), Nodes = [start, read, end],
+            Events = [Entry(start)], Connections = [Connect(start, "out", read), Connect(read, "out", end)] });
+        var nextWorld = reader.Instantiate(session: session); nextWorld.Start();
+        var isolatedWorld = reader.Instantiate(); isolatedWorld.Start();
+        if (nextWorld.ReadInt(variable) != 37 || isolatedWorld.ReadInt(variable) != 0) throw new Exception("Session world isolation");
+        var checkpointState = session.Clone();
+        var faulty = GraphCompiler.Compile(SessionWriter("Экспедиция.Счёт", 99)).Instantiate(maxSteps: 3, session: session);
+        Reject(() => faulty.Start(), "GRAPH_BUDGET");
+        if (session.Read("Экспедиция.Счёт") != 37 || faulty.ReadInt(variable) != 10)
+            throw new Exception("Session event not atomic");
+        GraphCompiler.Compile(SessionWriter("Экспедиция.Счёт", 77)).Instantiate(session: session).Start();
+        if (checkpointState.Read("Экспедиция.Счёт") != 37) throw new Exception("Session checkpoint was mutated");
+        Reject(() => GraphCompiler.Compile(SessionWriter("bad/key", 1)), "GRAPH_TYPE");
+        for (int i = 0; i < GraphSessionState.MaxKeys - 1; i++)
+            GraphCompiler.Compile(SessionWriter("key" + i, i)).Instantiate(session: session).Start();
+        Reject(() => GraphCompiler.Compile(SessionWriter("overflow", 1)).Instantiate(session: session).Start(), "GRAPH_SESSION_LIMIT");
+        if (session.Read("overflow") != 0 || session.Read("Экспедиция.Счёт") != 77) throw new Exception("Session overflow changed data");
     }
 }

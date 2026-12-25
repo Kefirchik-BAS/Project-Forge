@@ -173,7 +173,8 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
         GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
-        GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible", _ => type
+        GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
     /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
     internal static string KeyLabel(string key) => key switch
@@ -287,6 +288,9 @@ internal sealed class GraphEditorWindow : Window
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
+        if (GraphNodeTypes.IsSession(node.NodeTypeId))
+            return SceneGraphDraft.ReadValue(node, "key") + " · " +
+                (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.MessageInt)
             return SceneGraphDraft.ReadValue(node, "text") + "[" +
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
@@ -359,6 +363,19 @@ internal sealed class GraphEditorWindow : Window
             text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 300,
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
+        }
+        else if (GraphNodeTypes.IsSession(node.NodeTypeId))
+        {
+            var choices = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name)).ToArray();
+            var active = SceneGraphDraft.ReadId(node, "variable_id");
+            reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphVariableName")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphSessionKey")));
+            text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "key"), MaxLength = GraphSessionState.MaxKeyLength };
+            _inspector.Children.Add(text);
+            _inspector.Children.Add(Label(T("GraphSessionHelp")));
         }
         else if (node.NodeTypeId == GraphNodeTypes.MessageInt)
         {

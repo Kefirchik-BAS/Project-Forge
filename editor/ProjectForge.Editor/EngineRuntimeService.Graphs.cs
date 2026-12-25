@@ -18,6 +18,7 @@ internal sealed partial class EngineRuntimeService
     private Guid? _logicEventEntity;
     private string? _logicEventKey;
     private LogicDebugSnapshot? _logicStoppedSnapshot;
+    internal GraphSessionState SessionState { get; private set; } = new();
     internal bool HasLogicGraph { get; private set; }
     internal long LogicRevision { get; private set; }
 
@@ -32,7 +33,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Creates one graph instance per world before movement/trigger configuration.</summary>
     private void InitializeLogic(CompiledGraph? graph)
     {
-        _logic = graph?.Instantiate();
+        _logic = graph?.Instantiate(session: SessionState);
         HasLogicGraph = graph is not null;
         _logicHasHealth = graph?.HasHealthCommands == true;
     }

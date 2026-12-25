@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -25,15 +26,15 @@ internal sealed partial class RuntimePreviewWindow
         var scene = catalog.Single(level => level.SceneId == project.DefaultScene);
 
         // Create a fresh world for each run. Never write simulation changes back to the project.
-        EngineRuntimeService StartWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint)
+        EngineRuntimeService StartWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session)
         {
             var player = ScenePlayer.Read(level);
             return EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level));
+                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session);
         }
 
-        var game = new RuntimePreviewWindow(directory, StartWorld(scene, null), SceneCamera.Read(scene))
+        var game = new RuntimePreviewWindow(directory, StartWorld(scene, null, null), SceneCamera.Read(scene))
         {
             Title = project.Name,
             _gameMode = true
@@ -44,7 +45,7 @@ internal sealed partial class RuntimePreviewWindow
 
     /// <summary>Use the shared runtime without editor tools, grid or debug controls.</summary>
     private void EnableGameMode(string projectName, ForgeSceneManifest current, ForgeSceneManifest[] catalog,
-        Func<ForgeSceneManifest, PreviewCheckpoint?, EngineRuntimeService> startWorld)
+        Func<ForgeSceneManifest, PreviewCheckpoint?, GraphSessionState?, EngineRuntimeService> startWorld)
     {
         var layout = (Grid)Content!;
         layout.Children[0].IsVisible = false;
@@ -56,12 +57,12 @@ internal sealed partial class RuntimePreviewWindow
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _gameTimer = timer;
         bool failed = false;
-        void ReplaceWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint)
+        void ReplaceWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session)
         {
             try
             {
                 _runtimeService.Dispose();
-                _runtimeService = startWorld(level, checkpoint);
+                _runtimeService = startWorld(level, checkpoint, session);
                 current = level;
                 ResetSceneCamera(SceneCamera.Read(level));
                 ApplyLanguage();
@@ -91,7 +92,7 @@ internal sealed partial class RuntimePreviewWindow
             _runtimeService.DrainTriggerEvents();
             if (_runtimeService.PendingScene is Guid destination)
             {
-                ReplaceWorld(catalog.Single(level => level.SceneId == destination), null);
+                ReplaceWorld(catalog.Single(level => level.SceneId == destination), null, _runtimeService.SessionState);
                 return;
             }
             Render(_runtimeService.CaptureSnapshot());
@@ -115,7 +116,7 @@ internal sealed partial class RuntimePreviewWindow
         RetryRequested += (_, _) =>
         {
             if (failed || !_runtimeService.GameEnded) return;
-            ReplaceWorld(current, _runtimeService.RetryCheckpoint);
+            ReplaceWorld(current, _runtimeService.RetryCheckpoint, null);
         };
     }
 }
