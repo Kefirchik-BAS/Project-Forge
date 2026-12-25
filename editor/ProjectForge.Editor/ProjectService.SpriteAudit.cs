@@ -1,15 +1,15 @@
 namespace ProjectForge.Editor;
 
-/// <summary>Inventory status is limited to the supported authored sprite references, not arbitrary future scripts.</summary>
-internal enum SpriteAuditStatus { Used, NoKnownReferences, MissingOrUnsafe }
+/// <summary>Inventory status is limited to the supported authored resource references, not arbitrary future scripts.</summary>
+internal enum AssetAuditStatus { Used, NoKnownReferences, MissingOrUnsafe }
 
-/// <summary>Read-only sprite inventory entry, with references to authored scenes, HUD and prefabs.</summary>
-internal sealed record SpriteAuditEntry(string AssetPath, SpriteAuditStatus Status, string[] References);
+/// <summary>Read-only resource inventory entry with known authored references and an optional validation diagnostic.</summary>
+internal sealed record AssetAuditEntry(string AssetPath, AssetAuditStatus Status, string[] References, string? Diagnostic = null);
 
 public sealed partial class ProjectService
 {
     /// <summary>Inspects project-local references without decoding images, saving scenes or deleting resources.</summary>
-    internal async Task<SpriteAuditEntry[]> InspectSpriteAssetsAsync(ForgeProjectManifest project, ForgeSceneManifest? active = null)
+    internal async Task<AssetAuditEntry[]> InspectSpriteAssetsAsync(ForgeProjectManifest project, ForgeSceneManifest? active = null)
     {
         var scenes = await LoadSceneCatalogAsync(project, active).ConfigureAwait(false);
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -67,10 +67,10 @@ public sealed partial class ProjectService
         return assetPaths.Select(path =>
         {
             references.TryGetValue(path, out var uses);
-            var status = ProjectSpritePath.Resolve(directory, path) is null ? SpriteAuditStatus.MissingOrUnsafe :
-                uses is { Count: > 0 } ? SpriteAuditStatus.Used : SpriteAuditStatus.NoKnownReferences;
-            return new SpriteAuditEntry(path, status, uses?.Order(StringComparer.Ordinal).ToArray() ?? []);
-        }).OrderBy(entry => entry.Status == SpriteAuditStatus.MissingOrUnsafe ? 0 : entry.Status == SpriteAuditStatus.NoKnownReferences ? 1 : 2)
+            var status = ProjectSpritePath.Resolve(directory, path) is null ? AssetAuditStatus.MissingOrUnsafe :
+                uses is { Count: > 0 } ? AssetAuditStatus.Used : AssetAuditStatus.NoKnownReferences;
+            return new AssetAuditEntry(path, status, uses?.Order(StringComparer.Ordinal).ToArray() ?? []);
+        }).OrderBy(entry => entry.Status == AssetAuditStatus.MissingOrUnsafe ? 0 : entry.Status == AssetAuditStatus.NoKnownReferences ? 1 : 2)
             .ThenBy(entry => entry.AssetPath, comparer).ToArray();
     }
 }

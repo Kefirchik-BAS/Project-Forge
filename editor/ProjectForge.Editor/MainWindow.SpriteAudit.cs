@@ -13,8 +13,21 @@ public partial class MainWindow
             var active = _currentScene;
             var entries = await _projectService.InspectSpriteAssetsAsync(project, active);
             if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(active, _currentScene)) return;
-            await new SpriteAuditWindow(entries).ShowDialog(this);
+            await new AssetAuditWindow(entries).ShowDialog(this);
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("SpriteAudit"), error); }
+    }
+
+    /// <summary>Audits saved graph references even if a referenced WAV prevents normal graph compilation.</summary>
+    private async void OnAudioAuditClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentProject is not { } project || _switching || _saving || _confirming) return;
+        try
+        {
+            var entries = await Task.Run(() => _projectService.InspectAudioAssetsAsync(project));
+            if (!ReferenceEquals(project, _currentProject)) return;
+            await new AssetAuditWindow(entries, audio: true).ShowDialog(this);
+        }
+        catch (Exception error) { ReportError(EditorLocalization.Get("AudioAudit"), error); }
     }
 }
