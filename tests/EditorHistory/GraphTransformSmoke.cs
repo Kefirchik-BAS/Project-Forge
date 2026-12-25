@@ -59,6 +59,31 @@ public partial class MainWindow
         {
             await Task.Delay(130);
             Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var category=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="GraphPaletteCategory");
+            var palette=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="GraphPaletteType");
+            var filter=dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="GraphPaletteSearch");
+            var addNode=dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GraphPaletteAdd");
+            if(palette.Items.Count!=SceneGraphDraft.Types.Length || SceneGraphDraft.Types.Any(t=>GraphEditorWindow.PaletteCategory(t)==0))
+                throw new Exception("Incomplete node palette");
+            filter.Text="forge.transform2d.rotate";
+            category.SelectedIndex=3;
+            await Task.Delay(60);
+            if(palette.Items.Count!=0 || addNode.IsEnabled) throw new Exception("Palette must block unmatched category");
+            category.SelectedIndex=4;
+            await Task.Delay(60);
+            if(palette.Items.Count!=1 || !addNode.IsEnabled) throw new Exception("Palette identifier filtering");
+            filter.Text=EditorLocalization.Get("GraphRotate");
+            await Task.Delay(60);
+            if(palette.Items.Count!=1 || !addNode.IsEnabled) throw new Exception("Palette localized filtering");
+            addNode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if(dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformValueInput").Text!="10")
+                throw new Exception("Palette added the wrong stable node");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            category.SelectedIndex=0;
+            filter.Text="";
+            await Task.Delay(60);
+            if(palette.Items.Count!=SceneGraphDraft.Types.Length) throw new Exception("Palette clearing");
             async Task Select(Guid id)
             {
                 dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=id.ToString("D");
