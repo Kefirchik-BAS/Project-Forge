@@ -36,6 +36,20 @@ public partial class MainWindow
         var reset=draft.AddNode(GraphNodeTypes.SetRotation2D,240,240);
         draft.SetProperties(reset,"",actor.Id,0);
         draft.Connect(timer,"out",reset); draft.Connect(reset,"out",end);
+        var repeat=draft.AddNode(GraphNodeTypes.Timer,0,410);
+        draft.SetProperties(repeat,"",null,2,repeat:true);
+        var translate=draft.AddNode(GraphNodeTypes.Translate2D,240,410);
+        draft.SetProperties(translate,"",actor.Id,5,secondaryValue:-3);
+        var turn=draft.AddNode(GraphNodeTypes.Rotate2D,480,410);
+        draft.SetProperties(turn,"",actor.Id,10);
+        draft.Connect(repeat,"out",translate); draft.Connect(translate,"out",turn); draft.Connect(turn,"out",end);
+        var boundary=draft.AddNode(GraphNodeTypes.Timer,0,580);
+        draft.SetProperties(boundary,"",null,3,repeat:false);
+        var edge=draft.AddNode(GraphNodeTypes.SetPosition2D,240,580);
+        draft.SetProperties(edge,"",actor.Id,10000,secondaryValue:-10000);
+        var full=draft.AddNode(GraphNodeTypes.SetRotation2D,480,580);
+        draft.SetProperties(full,"",actor.Id,360);
+        draft.Connect(boundary,"out",edge); draft.Connect(edge,"out",full); draft.Connect(full,"out",end);
         var asset=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
         var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
         byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
@@ -61,6 +75,9 @@ public partial class MainWindow
             await Select(rotation);
             dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformValueInput").Text="-90";
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Select(turn);
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformValueInput").Text="15";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
             CaptureTestWindow(dialog,"graph-object-transform");
             Find("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -73,13 +90,19 @@ public partial class MainWindow
         using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,player,180,SceneMovementKeys.Default,graph:saved.Compiled))
         {
             world.SetPaused(true);
-            void Check(double angle)
+            void Check(double angle, double x=135, double y=-60)
             {
                 var snapshot=world.CaptureSnapshot().Single(e=>e.Id==actor.Id);
-                if(snapshot.Transform != new ForgeTransform2D(135,-60,angle,2,1.5) || world.InspectLogic()?.Error is not null)
+                var transform = snapshot.Transform;
+                if(Math.Abs(transform.PositionX-x)>1e-8 || Math.Abs(transform.PositionY-y)>1e-8 ||
+                    Math.Abs(transform.RotationDegrees-angle)>1e-8 || transform.ScaleX!=2 || transform.ScaleY!=1.5 || world.InspectLogic()?.Error is not null)
                     throw new Exception("Graph transform live pose or scale");
             }
             Check(-90); world.Step(); Check(0);
+            world.Step(); Check(1.5,135.5,-60.3);
+            world.Step(); Check(360,10000,-10000);
+            world.Step(); Check(1.5,10000,-10000);
+            world.Step(); world.Step(); Check(3,10000,-10000);
         }
         // A graph compiled without a scene catalog cannot bypass actual host pose ownership.
         foreach(var blocked in new[]{ player,disabled,decorated,collider })
@@ -97,9 +120,9 @@ public partial class MainWindow
         var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия графа позы");
         var duplicate=await ProjectService.LoadSceneGraphAsync(project,copy) ?? throw new Exception("Copied transform graph");
         var copyActor=copy.Entities.Single(e=>e.Name==actor.Name);
-        if(copyActor.Id==actor.Id || duplicate.Document.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.SetPosition2D or GraphNodeTypes.SetRotation2D)
+        if(copyActor.Id==actor.Id || duplicate.Document.Nodes.Where(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))
             .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copyActor.Id) || !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
             throw new Exception("Transform graph scene remap or authoring pose changed");
-        Console.WriteLine("Visual transform: real inspector, native pose, blocked targets, remap PASS");
+        Console.WriteLine("Visual transform: real inspector, absolute and relative native pose, bounds, blocked targets, remap PASS");
     }
 }

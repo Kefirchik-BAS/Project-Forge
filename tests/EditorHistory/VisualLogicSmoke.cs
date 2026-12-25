@@ -833,6 +833,20 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(transformGraph with { Nodes = [start,position,badRotation,end] }), "GRAPH_TYPE");
         Reject(() => transformProgram.Instantiate(maxSteps:2).Start(), "GRAPH_BUDGET");
 
+        var relativePosition = Node(GraphNodeTypes.Translate2D, ("entity_id", bodyId), ("x", 5), ("y", -3));
+        var relativeRotation = Node(GraphNodeTypes.Rotate2D, ("entity_id", bodyId), ("degrees", 15));
+        var relativeGraph = transformGraph with { Nodes=[start,relativePosition,relativeRotation,end],
+            Connections=[Connect(start,"out",relativePosition),Connect(relativePosition,"out",relativeRotation),Connect(relativeRotation,"out",end)] };
+        var relativeCommands = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(relativeGraph)),transformTargets:bodySet).Instantiate().Start().Commands;
+        if(relativeCommands.Length!=2 || relativeCommands[0] is not { Kind:GraphGameCommandKind.Translate2D,Value:5,SecondaryValue:-3 } ||
+            relativeCommands[1] is not { Kind:GraphGameCommandKind.Rotate2D,Value:15 })
+            throw new Exception("Typed relative transform commands");
+        var badTranslate=relativePosition with { Properties=new(relativePosition.Properties) { ["x"]=JsonSerializer.SerializeToElement(10001) } };
+        Reject(()=>GraphCompiler.Compile(relativeGraph with { Nodes=[start,badTranslate,relativeRotation,end] }),"GRAPH_TYPE");
+        var zeroRotate=relativeRotation with { Properties=new(relativeRotation.Properties) { ["degrees"]=JsonSerializer.SerializeToElement(0) } };
+        Reject(()=>GraphCompiler.Compile(relativeGraph with { Nodes=[start,relativePosition,zeroRotate,end] }),"GRAPH_TYPE");
+        if(GraphNodeTypes.ValidTranslation2D(0,0)||GraphNodeTypes.ValidRotationDelta2D(3601)) throw new Exception("Invalid relative range");
+
         // A variable can drive alpha after previous nodes in the current transaction; constants are strict.
         var opacity = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("percent", 35));
         var opacityGraph = impulseGraph with { Nodes = [start, opacity, end],

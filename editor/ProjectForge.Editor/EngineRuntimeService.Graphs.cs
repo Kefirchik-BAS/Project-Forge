@@ -291,6 +291,8 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                     break;
                 case GraphGameCommandKind.SetPosition2D:
                 case GraphGameCommandKind.SetRotation2D:
+                case GraphGameCommandKind.Translate2D:
+                case GraphGameCommandKind.Rotate2D:
                     ApplyGraphTransform(command);
                     break;
                 case GraphGameCommandKind.SetOpacity when command.EntityId is Guid opacityTarget:
@@ -312,16 +314,29 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
     /// <summary>Replace only the selected pose fields of an eligible live object, preserving scale and solver ownership.</summary>
     private void ApplyGraphTransform(GraphGameCommand command)
     {
-        bool position = command.Kind == GraphGameCommandKind.SetPosition2D;
+        bool position = command.Kind is GraphGameCommandKind.SetPosition2D or GraphGameCommandKind.Translate2D;
+        bool relative = command.Kind is GraphGameCommandKind.Translate2D or GraphGameCommandKind.Rotate2D;
+        bool valid = command.Kind switch
+        {
+            GraphGameCommandKind.SetPosition2D => GraphNodeTypes.ValidPosition2D(command.Value, command.SecondaryValue),
+            GraphGameCommandKind.SetRotation2D => GraphNodeTypes.ValidRotation2D(command.Value),
+            GraphGameCommandKind.Translate2D => GraphNodeTypes.ValidTranslation2D(command.Value, command.SecondaryValue),
+            GraphGameCommandKind.Rotate2D => GraphNodeTypes.ValidRotationDelta2D(command.Value),
+            _ => false
+        };
         if (command.EntityId is Guid id && _graphTransformTargets.Contains(id) && id != _controlledId &&
             !_boxes.ContainsKey(id) && TryFindGraphBody(id, out ulong handle) &&
-            (position ? GraphNodeTypes.ValidPosition2D(command.Value, command.SecondaryValue) : GraphNodeTypes.ValidRotation2D(command.Value)))
+            valid)
         {
             var native = new ForgeAbiTransform2D { StructSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform2D>() };
             if (ForgeNative.GetEntityTransform2D(_engine, _world, handle, ref native) == 0)
             {
-                if (position) { native.PositionX = command.Value; native.PositionY = command.SecondaryValue; }
-                else native.RotationDegrees = command.Value;
+                if (position)
+                {
+                    native.PositionX = relative ? Math.Clamp(native.PositionX + command.Value / 10.0, -10000, 10000) : command.Value;
+                    native.PositionY = relative ? Math.Clamp(native.PositionY + command.SecondaryValue / 10.0, -10000, 10000) : command.SecondaryValue;
+                }
+                else native.RotationDegrees = relative ? (native.RotationDegrees % 360 + command.Value / 10.0) % 360 : command.Value;
                 if (ForgeNative.SetEntityTransform2D(_engine, _world, handle, ref native) == 0) return;
             }
         }
