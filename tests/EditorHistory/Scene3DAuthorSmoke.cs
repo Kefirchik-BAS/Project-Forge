@@ -78,6 +78,68 @@ public partial class MainWindow
         OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(100);
         Click("Scene3DAddPlane");Click("Scene3DCancel");await Task.Delay(100);
         if(!ReferenceEquals(beforeCancel,_currentScene))throw new Exception("3D cancel changed scene");
+        // F5 consumes the current draft; standalone loads the saved scene. Both retain the 2D layer.
+        var unsaved=_currentScene!;
+        var mesh=new SceneMeshBatch(ScenePrimitives3D.Read(unsaved));
+        var camera=mesh.Camera(900,600);
+        if(mesh.Indices.Length!=78||mesh.Vertices.Length!=78||camera.EyeZ==camera.TargetZ||camera.FarPlane<=camera.NearPlane)
+            throw new Exception("Runtime mesh batch or camera");
+        var mixed=unsaved with { Entities=unsaved.Entities.Append(CreateSceneEntity("2D overlay")).ToArray() };
+        StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,mixed.Entities,false,runtimeScene:mixed);
+        try
+        {
+            await Task.Delay(150);
+            var view=_runtimePreview??throw new Exception("Missing F5 window");
+            var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+            if(canvas.Items.Length!=4||canvas.Bounds.Width<=0)throw new Exception("F5 did not show 3D draft");
+            CaptureTestWindow(view,"3d-runtime-preview");
+            if(Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW")=="1")
+            {
+                view.ToggleNativePreview();await Task.Delay(1300);
+                if(!view.IsNativeRendererVisible||view.SubmittedMeshIndices!=78||view.SubmittedSprites<1)
+                    throw new Exception("Combined real native 3D and 2D submission");
+                view.ToggleNativePreview();await Task.Delay(150);
+                if(view.IsNativeRendererVisible||!view.GetVisualDescendants().OfType<Scene3DCanvas>().Any())
+                    throw new Exception("Hybrid software fallback");
+            }
+        }
+        finally { StopRuntime(); }
+        var game=RuntimePreviewWindow.OpenGame(project.ProjectFilePath,Path.Combine(root.FullName,"3D saves"));
+        try
+        {
+            game.Show();
+            for(int i=0;i<80&&!game.GetVisualDescendants().OfType<Scene3DCanvas>().Any();i++)await Task.Delay(50);
+            if(game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.Length!=3)
+                throw new Exception("Standalone did not show saved primitives");
+        }
+        finally{game.Close();}
+        // Export the unsaved mixed scene, while leaving its source and duplicated scene intact.
+        string fixture=Path.Combine(root.FullName,"3D runtime fixture"),output=Path.Combine(root.FullName,"3D export");
+        Directory.CreateDirectory(Path.Combine(fixture,"Engine"));Directory.CreateDirectory(Path.Combine(fixture,"Editor"));
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(fixture,"Project Forge.exe"),"fixture");
+        File.WriteAllText(Path.Combine(fixture,"Engine","forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(fixture,"Engine","runtime-files.txt"),"");
+        string exe=await ProjectService.ExportGameAsync(fixture,output,project,mixed,loaded.SceneId);
+        string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);
+        var exportedLevels=await _projectService.LoadSceneCatalogAsync(exported);
+        if(!ScenePrimitives3D.Read(exportedLevels.Single(level=>level.SceneId==loaded.SceneId)).SequenceEqual(ScenePrimitives3D.Read(mixed))||
+            !ScenePrimitives3D.Read(exportedLevels.Single(level=>level.SceneId==clone.SceneId)).SequenceEqual(copied)||
+            !ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual([cube,floor,disabled]))
+            throw new Exception("3D export draft or source isolation");
+        var exportedGame=RuntimePreviewWindow.OpenGame(data,Path.Combine(root.FullName,"3D exported saves"));
+        try
+        {
+            exportedGame.Show();
+            for(int i=0;i<80&&!exportedGame.GetVisualDescendants().OfType<Scene3DCanvas>().Any();i++)await Task.Delay(50);
+            if(exportedGame.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.Length!=4)
+                throw new Exception("Exported game did not show draft");
+            exportedGame.SetScene3D(baseline);
+            await Task.Delay(120);
+            if(exportedGame.GetVisualDescendants().OfType<Scene3DCanvas>().Any())throw new Exception("3D scene replacement retained old mesh");
+        }
+        finally{exportedGame.Close();}
         _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
     }
 }

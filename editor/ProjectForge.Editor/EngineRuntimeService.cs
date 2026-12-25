@@ -296,7 +296,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// <summary>
     /// Renders the native diagnostic overlay for the active ECS World and presents one bgfx frame.
     /// </summary>
-    public unsafe void RenderNativeFrame(float x, float y, float zoom, ForgeSpriteDraw[] batch, int count)
+    public unsafe void RenderNativeFrame(float x, float y, float zoom, ForgeSpriteDraw[] batch, int count, SceneMeshBatch? mesh=null, ForgeCamera3D camera=default)
     {
         ThrowIfDisposed();
         if (!_rendererActive)
@@ -304,9 +304,11 @@ internal sealed partial class EngineRuntimeService : IDisposable
             return;
         }
 
+        RequireMeshAbi(mesh);
         ThrowIfFailed(ForgeNative.BeginFrame(_engine), "Forge_BeginFrame");
         try
         {
+            SubmitMesh(mesh,camera);
             fixed (ForgeSpriteDraw* data = batch)
             {
                 ThrowIfFailed(ForgeNative.DrawSprites(_engine, x, y, zoom, (IntPtr)data, checked((uint)count)),
@@ -339,7 +341,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     }
 
     /// <summary>Submit region commands only against native ABI 1.12 or newer.</summary>
-    internal unsafe void RenderNativeRegionFrame(float x,float y,float zoom,ForgeSpriteRegionDraw[] batch,int count,bool requiresMirroring=false,bool requiresAdditive=false)
+    internal unsafe void RenderNativeRegionFrame(float x,float y,float zoom,ForgeSpriteRegionDraw[] batch,int count,bool requiresMirroring=false,bool requiresAdditive=false,SceneMeshBatch? mesh=null,ForgeCamera3D camera=default)
     {
         ThrowIfDisposed();
         if(!_rendererActive) return;
@@ -348,14 +350,33 @@ internal sealed partial class EngineRuntimeService : IDisposable
         if(abi<12) throw new NotSupportedException(EditorLocalization.Get("TileRegionAbi"));
         if(requiresMirroring&&abi<13) throw new NotSupportedException(EditorLocalization.Get("TileMirrorAbi"));
         if(requiresAdditive&&abi<14) throw new NotSupportedException(EditorLocalization.Get("SpriteBlendAbi"));
+        RequireMeshAbi(mesh);
         ThrowIfFailed(ForgeNative.BeginFrame(_engine),"Forge_BeginFrame");
         try
         {
+            SubmitMesh(mesh,camera);
             fixed(ForgeSpriteRegionDraw* data=batch)
                 ThrowIfFailed(ForgeNative.DrawSpriteRegions(_engine,x,y,zoom,(IntPtr)data,(uint)count),"Forge_DrawSpriteRegions");
             ThrowIfFailed(ForgeNative.RenderFrame(_engine,_world),"Forge_RenderFrame");
         }
         finally {ThrowIfFailed(ForgeNative.EndFrame(_engine),"Forge_EndFrame");}
+    }
+
+    /// <summary>Check optional 3D ABI before opening a frame; existing 2D calls are unchanged.</summary>
+    private void RequireMeshAbi(SceneMeshBatch? mesh)
+    {
+        if(mesh is { IsEmpty:false } && RendererAbiMinor()<15)
+            throw new NotSupportedException(EditorLocalization.Get("Mesh3DAbi"));
+    }
+
+    /// <summary>Submit the scene mesh before the existing 2D overlay in the same frame.</summary>
+    private unsafe void SubmitMesh(SceneMeshBatch? mesh,ForgeCamera3D camera)
+    {
+        if(mesh is null||mesh.IsEmpty)return;
+        fixed(ForgeMeshVertex3D* vertices=mesh.Vertices)
+        fixed(ushort* indices=mesh.Indices)
+            ThrowIfFailed(ForgeNative.DrawMeshes3D(_engine,ref camera,(IntPtr)vertices,(uint)mesh.Vertices.Length,
+                (IntPtr)indices,(uint)mesh.Indices.Length),"Forge_DrawMeshes3D");
     }
 
     /// <summary>Render the diagnostic mesh into the real optional native backend, with a complete frame lifetime.</summary>

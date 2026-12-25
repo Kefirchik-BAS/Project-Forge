@@ -61,6 +61,20 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly Button _fitButton;
     private readonly Button _nativeRendererButton;
     private readonly Grid _viewportGrid;
+    private SceneMeshBatch? _sceneMesh;
+    private Scene3DCanvas? _scene3DPreview;
+
+    /// <summary>Replace all scene 3D geometry on startup or a scene transition, with no simulation state.</summary>
+    internal void SetScene3D(ForgeSceneManifest? scene)
+    {
+        var items=scene is null?Array.Empty<ScenePrimitive3D>():ScenePrimitives3D.Read(scene);
+        _sceneMesh=new SceneMeshBatch(items);
+        _scene3DPreview=_sceneMesh.IsEmpty?null:new Scene3DCanvas { Items=items,IsHitTestVisible=false,ClipToBounds=true };
+        if(_sceneMesh.IsEmpty)_sceneMesh=null;
+        SubmittedMeshIndices=0;
+        if(!IsNativeRendererVisible)_headerText.Text=EditorLocalization.Get(_sceneMesh is null?"RuntimePreviewHeader":"RuntimePreviewHybrid");
+    }
+
     private readonly HudPreviewCanvas _authoredHud = new();
     private readonly NativeRenderSurfaceHost? _nativeHost;
     private bool _nativeRendererActive;
@@ -121,7 +135,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         header.Children.Add(_inspectCameraButton);
         _headerText = new TextBlock
         {
-            Text = EditorLocalization.Get("RuntimePreviewHeader"),
+            Text = EditorLocalization.Get(_sceneMesh is null ? "RuntimePreviewHeader" : "RuntimePreviewHybrid"),
             Foreground = new SolidColorBrush(Color.Parse("#DCE5EF")),
             FontSize = 13, Margin = new Thickness(8, 4), TextWrapping = TextWrapping.Wrap,
             FontWeight = FontWeight.SemiBold,
@@ -224,12 +238,12 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (_runtimeService.CanJump) _movementHint.Text += "   ·   " + EditorLocalization.Get("JumpHint");
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         _headerText.Text = IsNativeRendererVisible
-            ? EditorLocalization.Format(_gpuMeshDemo is null ? "RuntimePreviewNativeRenderer" : "RuntimePreviewNative3DRenderer", _runtimeService.RendererBackendName ?? "bgfx")
-            : EditorLocalization.Get("RuntimePreviewHeader");
+            ? EditorLocalization.Format(_gpuMeshDemo is not null ? "RuntimePreviewNative3DRenderer" : _sceneMesh is not null ? "RuntimePreviewNativeHybrid" : "RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
+            : EditorLocalization.Get(_sceneMesh is null ? "RuntimePreviewHeader" : "RuntimePreviewHybrid");
         _fitButton.Content = EditorLocalization.Get("ButtonFitView");
         _followCameraButton.Content = EditorLocalization.Get(FollowingCamera ? "CameraFollowOn" : "CameraFollowOff");
         _nativeRendererButton.Content = _nativeHost?.IsVisible == true
-            ? EditorLocalization.Get("Button2DPreview")
+            ? EditorLocalization.Get(_sceneMesh is null ? "Button2DPreview" : "ButtonSoftwarePreview")
             : EditorLocalization.Get("ButtonGpuDiagnostics");
     }
 
@@ -354,7 +368,12 @@ internal sealed partial class RuntimePreviewWindow : Window
 
         _canvas.Children.Clear();
         _spriteTints.BeginFrame();
-        if (!_gameMode) DrawGrid();
+        if (_scene3DPreview is not null)
+        {
+            _scene3DPreview.Width=_canvas.Bounds.Width;_scene3DPreview.Height=_canvas.Bounds.Height;
+            _canvas.Children.Add(_scene3DPreview);
+        }
+        else if (!_gameMode) DrawGrid();
         if (_runtimeService.TileMap.HasBackground)
             _canvas.Children.Add(new TileMapCanvas(_runtimeService.TileMap, CameraCenter, _cameraZoom, GetBitmap)
                 { Width=_canvas.Bounds.Width, Height=_canvas.Bounds.Height, IsHitTestVisible=false });
@@ -407,20 +426,20 @@ internal sealed partial class RuntimePreviewWindow : Window
         _canvas.IsVisible = !showNative;
         _authoredHud.IsVisible = !showNative;
         _nativeRendererButton.Content = showNative
-            ? EditorLocalization.Get("Button2DPreview")
+            ? EditorLocalization.Get(_sceneMesh is null ? "Button2DPreview" : "ButtonSoftwarePreview")
             : EditorLocalization.Get("ButtonGpuDiagnostics");
         _fitButton.IsEnabled = !showNative;
         if (showNative && _nativeRendererActive)
         {
             _headerText.Text = EditorLocalization.Format(
-                _gpuMeshDemo is null ? "RuntimePreviewNativeRenderer" : "RuntimePreviewNative3DRenderer",
+                _gpuMeshDemo is not null ? "RuntimePreviewNative3DRenderer" : _sceneMesh is not null ? "RuntimePreviewNativeHybrid" : "RuntimePreviewNativeRenderer",
                 _runtimeService.RendererBackendName ?? "bgfx");
             if (_gpuMeshDemo is not null) _movementHint.Text = EditorLocalization.Get("CheckGpu3DHint");
         }
         else if (!showNative)
         {
-            _headerText.Text = EditorLocalization.Get("RuntimePreviewHeader");
-            if (_gpuMeshDemo is not null) { SubmittedMeshIndices=0; ApplyLanguage(); }
+            _headerText.Text = EditorLocalization.Get(_sceneMesh is null ? "RuntimePreviewHeader" : "RuntimePreviewHybrid");
+            if (_gpuMeshDemo is not null || _sceneMesh is not null) { SubmittedMeshIndices=0; ApplyLanguage(); }
             Render(_lastSnapshot);
         }
     }
@@ -452,7 +471,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             if (IsNativeRendererVisible)
             {
                 _headerText.Text = EditorLocalization.Format(
-                    _gpuMeshDemo is null ? "RuntimePreviewNativeRenderer" : "RuntimePreviewNative3DRenderer",
+                    _gpuMeshDemo is not null ? "RuntimePreviewNative3DRenderer" : _sceneMesh is not null ? "RuntimePreviewNativeHybrid" : "RuntimePreviewNativeRenderer",
                     _runtimeService.RendererBackendName ?? "bgfx");
             }
             if (_gpuMeshDemo is not null && IsNativeRendererVisible)
