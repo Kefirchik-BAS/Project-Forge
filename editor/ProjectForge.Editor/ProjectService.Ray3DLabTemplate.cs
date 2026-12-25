@@ -35,12 +35,14 @@ public sealed partial class ProjectService
         {
             var set=draft.AddNode(GraphNodeTypes.SetInt,510,y);
             draft.SetProperties(set,"",state,value);
-            draft.Move(message,740,y);draft.SetProperties(message,EditorLocalization.Get(text),null,0);
-            draft.Connect(ray,port,set);draft.Connect(set,"out",message);draft.Connect(message,"out",end);
+            var recolor=draft.AddNode(GraphNodeTypes.SetColor3D,740,y);
+            draft.SetProperties(recolor,"",block.Id,value==1?0xDC845B:0x68C69B);
+            draft.Move(message,970,y);draft.SetProperties(message,EditorLocalization.Get(text),null,0);
+            draft.Connect(ray,port,set);draft.Connect(set,"out",recolor);draft.Connect(recolor,"out",message);draft.Connect(message,"out",end);
         }
         Branch("true",yes,1,"Ray3DLabHit",80);
         Branch("false",draft.AddNode(GraphNodeTypes.Message,740,440),0,"Ray3DLabMiss",440);
-        draft.Move(end,970,250);
+        draft.Move(end,1200,250);
         scene=SceneHud.Write(scene,new HudDocument {Version=1,Texts=
         [
             new HudText {Id=Guid.NewGuid(),Text=scene.Name,Anchor=HudAnchor.TopLeft,

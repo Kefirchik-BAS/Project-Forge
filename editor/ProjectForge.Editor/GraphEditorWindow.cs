@@ -265,7 +265,7 @@ internal sealed partial class GraphEditorWindow : Window
     internal static int PaletteCategory(string type) => type.Split('.')[1] switch
     {
         "event"=>1, "flow" or "variable" or "session"=>2, "physics2d" or "physics3d"=>3,
-        "sprite" or "animation" or "transform2d" or "light2d" or "particle2d"=>4, "game" or "player"=>5,
+        "sprite" or "animation" or "transform2d" or "light2d" or "particle2d" or "material3d"=>4, "game" or "player"=>5,
         "camera"=>6, "ui"=>7, "audio"=>8, _=>0
     };
 
@@ -288,7 +288,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
-        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetMirror => "GraphSetMirror", GraphNodeTypes.SetTint => "GraphSetTint", GraphNodeTypes.ParticleBurst => "GraphParticleBurst", GraphNodeTypes.SetLightIntensity => "GraphSetLightIntensity", GraphNodeTypes.SetAmbientLight => "GraphSetAmbientLight", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetMirror => "GraphSetMirror", GraphNodeTypes.SetTint => "GraphSetTint", GraphNodeTypes.SetColor3D => "GraphSetColor3D", GraphNodeTypes.ParticleBurst => "GraphParticleBurst", GraphNodeTypes.SetLightIntensity => "GraphSetLightIntensity", GraphNodeTypes.SetAmbientLight => "GraphSetAmbientLight", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.ReadTransform2D => "GraphPoseRead", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
@@ -554,6 +554,10 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.ControlAnimation)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + AnimationActionLabel(SceneGraphDraft.ReadValue(node, "action"));
+        if (node.NodeTypeId == GraphNodeTypes.SetColor3D)
+            return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name ?? T("GraphMissing"))
+                + " · " + (SceneGraphDraft.ReadId(node,"operand_variable_id") is Guid colorVariable
+                    ? _draft.Document.Variables.FirstOrDefault(v=>v.Id==colorVariable)?.Name ?? T("GraphMissing") : "#"+TintHex(node));
         if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight)
             return (node.NodeTypeId == GraphNodeTypes.SetAmbientLight ? "" :
                 (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) + " · ") + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid variable
@@ -965,6 +969,25 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(keyChoice);
             _inspector.Children.Add(Label(T("GraphAnimationHelp")));
         }
+        else if (node.NodeTypeId == GraphNodeTypes.SetColor3D)
+        {
+            var targets = ScenePrimitives3D.Read(_scene).Where(p=>p.Enabled)
+                .Select(p=>new Choice(p.Id,p.Name+" ("+p.Id.ToString("N")[..8]+")")).ToArray();
+            reference = new ComboBox { Name="Color3DTargetInput", ItemsSource=targets,
+                SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"object_3d_id")),
+                HorizontalAlignment=HorizontalAlignment.Stretch };
+            var operands=new[]{new Choice(Guid.Empty,T("GraphOperandConstant"))}
+                .Concat(_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name))).ToArray();
+            var variable=SceneGraphDraft.ReadId(node,"operand_variable_id")??Guid.Empty;
+            var input=new TextBox { Name="Color3DRgbInput", Text=TintHex(node), MaxLength=7, IsEnabled=variable==Guid.Empty };
+            number=input;
+            operandChoice=new ComboBox {Name="Color3DOperandInput",ItemsSource=operands,
+                SelectedIndex=Array.FindIndex(operands,v=>v.Id==variable),HorizontalAlignment=HorizontalAlignment.Stretch};
+            operandChoice.SelectionChanged+= (sender,_)=>input.IsEnabled=(sender as ComboBox)?.SelectedItem is Choice {Id:var selected}&&selected==Guid.Empty;
+            _inspector.Children.Add(Label(T("GraphColor3DTarget")));_inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphTintSource")));_inspector.Children.Add(operandChoice);
+            _inspector.Children.Add(Label(T("GraphColor3DHelp")));_inspector.Children.Add(input);
+        }
         else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight or GraphNodeTypes.FollowCamera)
         {
             if (node.NodeTypeId != GraphNodeTypes.SetAmbientLight)
@@ -1186,7 +1209,7 @@ internal sealed partial class GraphEditorWindow : Window
             secondaryOperand = secondaryOperand == Guid.Empty ? null : secondaryOperand;
             if (number is not null && operand is null)
             {
-                bool tint = node.NodeTypeId == GraphNodeTypes.SetTint;
+                bool tint = node.NodeTypeId is GraphNodeTypes.SetTint or GraphNodeTypes.SetColor3D;
                 if (!(tint ? SceneSpritePresentation.TryParseTint(number.Text, out value) : int.TryParse(number.Text, out value)))
                     throw new InvalidOperationException(T(tint ? "GraphTintInvalid" : "GraphIntInvalid"));
             }
