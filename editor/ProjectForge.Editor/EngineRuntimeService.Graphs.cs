@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphAreaReader
+internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphAreaReader, IGraphJointReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -56,7 +56,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
-        { RayReader = _physicsEnabled ? this : null, AreaReader = _physicsEnabled ? this : null };
+        { RayReader = _physicsEnabled ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null };
 
     /// <summary>Read the current ECS positions and native solver geometry, excluding the source's body.</summary>
     bool IGraphRayReader.TryReadRay(in GraphRayQuery query, out bool hit)
@@ -88,6 +88,18 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
             query.Layer, query.Mask, query.IncludeSensors);
         if (!TryReadPhysicsArea(in area, center, out var entities)) return false;
         overlap = entities.Length != 0;
+        return true;
+    }
+
+    /// <summary>A completed query distinguishes a missing joint from unavailable native support.</summary>
+    bool IGraphJointReader.TryReadJoint(Guid id, out GraphJointSample sample)
+    {
+        sample = default;
+        if (_disposed || !_physicsEnabled || !SupportsDistanceJointAbi() ||
+            !TryFindGraphBody(id, out _) || !_boxes.TryGetValue(id, out var body) || body.Shape.IsTrigger) return false;
+        if (!_distanceJoints.ContainsKey(id)) return true;
+        if (!TryReadDistanceJoint(id, out _, out double length)) return false;
+        sample = new(true, length);
         return true;
     }
 
@@ -225,6 +237,11 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                     break;
                 case GraphGameCommandKind.ZoomCamera:
                     _pendingCamera.Percent = command.Value;
+                    break;
+                case GraphGameCommandKind.BreakJoint2D:
+                    if (command.EntityId is not Guid jointOwner || !_physicsEnabled ||
+                        (_distanceJoints.TryGetValue(jointOwner, out var joint) && !TryDestroyRuntimeJoint(joint.Token)))
+                        throw new GraphDiagnosticException("GRAPH_PHYSICS", _logic?.GraphId ?? Guid.Empty, null, "Distance joint break unavailable.");
                     break;
                 case GraphGameCommandKind.ApplyImpulse2D:
                     ApplyGraphImpulse(command);

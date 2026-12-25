@@ -1,7 +1,7 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
@@ -41,6 +41,16 @@ public interface IGraphAreaReader
     bool TryReadArea(in GraphAreaQuery query, out bool overlap);
 }
 
+/// <summary>Live constraint sample; an available missing joint is default.</summary>
+public readonly record struct GraphJointSample(bool Exists, double Length);
+
+/// <summary>Optional read-only host adapter for the owning solver's current distance joint.</summary>
+public interface IGraphJointReader
+{
+    /// <summary>Returns true on an available query, false on unsupported or invalid physics.</summary>
+    bool TryReadJoint(Guid owner, out GraphJointSample sample);
+}
+
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
 public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
@@ -49,6 +59,9 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 
     /// <summary>Optional world-local area provider; unavailable does not mean empty.</summary>
     public IGraphAreaReader? AreaReader { get; init; }
+
+    /// <summary>Optional joint reader; unavailable must not be interpreted as a broken joint.</summary>
+    public IGraphJointReader? JointReader { get; init; }
 
     /// <summary>Retain the original three-counter constructor for callers of the earlier graph surface.</summary>
     public GraphGameSnapshot(int health, int collected, int goal) : this(health, collected, goal, 100, false) { }
@@ -283,6 +296,21 @@ public sealed class GraphInstance
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D area query unavailable.");
                         index = overlap ? instruction.Next : instruction.FalseNext;
                         continue;
+                    }
+                    case Op.BranchJointLength:
+                    case Op.BreakJoint:
+                    {
+                        if (game?.JointReader is not { } reader || !reader.TryReadJoint(instruction.Target, out var joint) ||
+                            !double.IsFinite(joint.Length) || joint.Length < 0 || !joint.Exists && joint != default)
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D distance joint query unavailable.");
+                        if (instruction.Code == Op.BranchJointLength)
+                        {
+                            index = joint.Exists && joint.Length >= instruction.Value ? instruction.Next : instruction.FalseNext;
+                            continue;
+                        }
+                        // Commands are published only after the entire graph event succeeds.
+                        if (joint.Exists) commands.Add(new(GraphGameCommandKind.BreakJoint2D, EntityId: instruction.Target));
+                        break;
                     }
                     case Op.BranchGe:
                     case Op.BranchGt:

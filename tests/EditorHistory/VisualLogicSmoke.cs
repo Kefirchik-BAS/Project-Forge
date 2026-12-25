@@ -28,6 +28,16 @@ internal static class VisualLogicSmoke
         }
     }
 
+    private sealed class JointReader(bool available, GraphJointSample sample) : IGraphJointReader
+    {
+        internal int Calls;
+        internal Guid Last;
+        public bool TryReadJoint(Guid owner, out GraphJointSample result)
+        {
+            Calls++; Last = owner; result = sample; return available;
+        }
+    }
+
     internal static void Run()
     {
         Guid variable = Guid.NewGuid(), trigger = Guid.NewGuid();
@@ -161,6 +171,39 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(MutateArea("mask", -1)), "GRAPH_TYPE");
         Reject(() => GraphCompiler.Compile(MutateArea("include_sensors", 1)), "GRAPH_TYPE");
         Reject(() => GraphCompiler.Compile(areaGraph with { Connections = areaGraph.Connections.Where(c => c.FromNodeId != area.Id || c.FromPortId != "false").ToArray() }), "GRAPH_CONNECTION");
+
+        var joint = Node(GraphNodeTypes.BranchJointLength2D, ("entity_id", from), ("length", 100));
+        var breaker = Node(GraphNodeTypes.BreakJoint2D, ("entity_id", from));
+        var jointGraph = graph with { GraphId = Guid.NewGuid(), Events = [Entry(start)],
+            Nodes = [start, set, joint, breaker, win, keep, end], Connections =
+            [Connect(start,"out",set), Connect(set,"out",joint), Connect(joint,"true",breaker), Connect(breaker,"out",win),
+             Connect(joint,"false",keep), Connect(win,"out",end), Connect(keep,"out",end)] };
+        var jointCompiled = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(jointGraph)),
+            sceneEntities: new HashSet<Guid> { from }, solidBodies: new HashSet<Guid> { from });
+        var stretched = new JointReader(true, new(true, 100));
+        var shortJoint = new JointReader(true, new(true, 99.9));
+        var absentJoint = new JointReader(true, default);
+        GraphDispatchResult RunJoint(JointReader reader) => jointCompiled.Instantiate().Start(new GraphGameSnapshot(100, 0, 0) { JointReader = reader });
+        var broken = RunJoint(stretched);
+        var shortResult = RunJoint(shortJoint);
+        var absentResult = RunJoint(absentJoint);
+        if (broken.Message != "Собрано" || broken.Commands.Single() != new GraphGameCommand(GraphGameCommandKind.BreakJoint2D, EntityId: from) ||
+            stretched.Last != from || stretched.Calls != 2 || !broken.Trace.Contains(breaker.Id) ||
+            shortResult.Message != "Ещё один" || shortResult.Commands.Length != 0 ||
+            absentResult.Message != "Ещё один" || absentResult.Commands.Length != 0)
+            throw new Exception("Joint length / break event");
+        var faultedJoint = jointCompiled.Instantiate();
+        Reject(() => faultedJoint.Start(), "GRAPH_PHYSICS");
+        Reject(() => faultedJoint.Start(new GraphGameSnapshot(100, 0, 0) { JointReader = new JointReader(false, new(true,100)) }), "GRAPH_PHYSICS");
+        Reject(() => RunJoint(new JointReader(true, new(true,double.NaN))), "GRAPH_PHYSICS");
+        Reject(() => RunJoint(new JointReader(true, new(false,100))), "GRAPH_PHYSICS");
+        if (faultedJoint.ReadInt(variable) != 10) throw new Exception("Unavailable joint committed transaction");
+        var limitedJoint = jointCompiled.Instantiate(maxSteps: 4);
+        Reject(() => limitedJoint.Start(new GraphGameSnapshot(100, 0, 0) { JointReader = stretched }), "GRAPH_BUDGET");
+        if (limitedJoint.ReadInt(variable) != 10) throw new Exception("Joint deferred break transaction");
+        Reject(() => GraphCompiler.Compile(jointGraph, solidBodies: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(jointGraph with { Nodes = jointGraph.Nodes.Select(n => n.Id == joint.Id ?
+            n with { Properties = new(n.Properties) { ["length"] = JsonSerializer.SerializeToElement(0) } } : n).ToArray() }), "GRAPH_TYPE");
 
         Reject(() => GraphCompiler.Compile(graph, new HashSet<Guid>()), "GRAPH_REFERENCE");
         var badVersion = graph with { Nodes = graph.Nodes.Select(n => n.Id == start.Id ? n with { NodeVersion = 2 } : n).ToArray() };

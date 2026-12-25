@@ -8,6 +8,22 @@ internal sealed partial class EngineRuntimeService
     private readonly Dictionary<Guid, (SceneDistanceJoint2D Description, ulong Handle, Guid Token)> _distanceJoints = new();
     private readonly Dictionary<Guid, Guid> _distanceJointOwners = new();
 
+    private bool? _distanceJointAbiSupported;
+
+    /// <summary>Check the native ABI before treating absence as a valid empty joint sample.</summary>
+    private bool SupportsDistanceJointAbi()
+    {
+        if (_distanceJointAbiSupported is bool cached) return cached;
+        var version = new JointAbiVersion { Size = (uint)Marshal.SizeOf<JointAbiVersion>() };
+        try
+        {
+            _distanceJointAbiSupported = ForgeNative.GetJointApiVersion(ref version) == 0 &&
+                version.Size == Marshal.SizeOf<JointAbiVersion>() && version.Major == 1 && version.Minor >= 10;
+        }
+        catch (EntryPointNotFoundException) { _distanceJointAbiSupported = false; }
+        return _distanceJointAbiSupported == true;
+    }
+
     /// <summary>Creates constraints after all live bodies exist, in scene order. Disabled endpoints suspend the joint.</summary>
     private void AttachDistanceJoints(ForgeSceneEntity[] entities)
     {
@@ -128,6 +144,12 @@ internal sealed partial class EngineRuntimeService
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal struct JointAbiVersion
+{
+    public uint Size, Major, Minor, EngineMajor, EngineMinor, EnginePatch;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal struct PhysicsDistanceJoint
 {
     public uint Size, Flags;
@@ -146,6 +168,11 @@ internal struct PhysicsDistanceJointState
 
 internal static partial class ForgeNative
 {
+    /// <summary>Queries the native ABI version without advancing the simulation.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetApiVersion")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetJointApiVersion(ref JointAbiVersion version);
+
     /// <summary>Creates an authored distance joint with ABI 1.10.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_CreatePhysicsDistanceJoint2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
