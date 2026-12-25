@@ -14,7 +14,7 @@ public partial class MainWindow
     {
         var scene = _currentScene!;
         var source = ForgeSceneTransform2D.Write(CreateSceneEntity("Фонтан частиц"), new ForgeTransform2D(0, -50, 0, 1, 1));
-        var settings = new ParticleEmitterSettings(60, 90, 60, -90, 0, 0, 8, 0xFFAA00, 2, 0x0011FF);
+        var settings = new ParticleEmitterSettings(60, 90, 60, -90, 0, 0, 8, 0xFFAA00, 2, 0x0011FF, ParticleShape.Circle);
         RememberScene();
         _currentScene = scene with { Entities = scene.Entities.Append(source).ToArray() };
         RefreshHierarchy(source.Id);
@@ -45,6 +45,9 @@ public partial class MainWindow
                 throw new Exception("Invalid end size applied");
             Field("ParticleEndSize").Text = "2";
             Field("ParticleEndColor").Text = "#0011FF";
+            var shape = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ParticleShapeInput");
+            if (shape.SelectedIndex != 0 || shape.Items.Count != 3) throw new Exception("Particle shape picker defaults");
+            shape.SelectedIndex = 1;
             await Task.Delay(60); // Let textbox change notifications clear the previous validation message.
             if (dialog.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text == EditorLocalization.Get("ParticleInvalid")))
                 throw new Exception("Corrected particle form retained stale validation message");
@@ -69,7 +72,7 @@ public partial class MainWindow
         if (SceneParticleEmitter.Read(Current()) != settings) throw new Exception("Emitter removal undo");
         var reloaded = JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(Current()))!;
         if (SceneParticleEmitter.Read(reloaded) != settings ||
-            reloaded.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 3) throw new Exception("Particle component round trip");
+            reloaded.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 4) throw new Exception("Particle component round trip");
         var prefab = await _projectService.CreatePrefabAsync(project, "ParticlePrefab", Current());
         var instance = await _projectService.InstantiatePrefabAsync(project, prefab);
         if (SceneParticleEmitter.Read(instance) != settings || instance.Id == source.Id)
@@ -77,16 +80,28 @@ public partial class MainWindow
         try { SceneParticleEmitter.Write(Current(), settings with { Spread = 361 }); throw new Exception("Invalid spread accepted"); }
         catch (InvalidDataException) { }
         var invalid = Current() with { Components = Current().Components.Select(c => c.TypeId == SceneParticleEmitter.TypeId
-            ? c with { SchemaVersion = 4 } : c).ToArray() };
+            ? c with { SchemaVersion = 5 } : c).ToArray() };
         try { SceneParticleEmitter.Read(invalid); throw new Exception("Invalid particle schema accepted"); } catch (InvalidDataException) { }
-        var originalShape = settings with { EndSize = 0, EndRgb = -1 };
+        var legacyEvolution = settings with { Shape = ParticleShape.Square };
+        var oldEvolution = SceneParticleEmitter.Write(Current(), legacyEvolution);
+        if (oldEvolution.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 3 || SceneParticleEmitter.Read(oldEvolution) != legacyEvolution)
+            throw new Exception("Legacy appearance v3");
+        var originalShape = legacyEvolution with { EndSize = 0, EndRgb = -1 };
+        var shapeOnlySettings = originalShape with { Shape = ParticleShape.Diamond };
+        var shapeOnly = SceneParticleEmitter.Write(Current(), shapeOnlySettings);
+        if (shapeOnly.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 4 ||
+            SceneParticleEmitter.Read(shapeOnly) != shapeOnlySettings)
+            throw new Exception("Shape-only v4 component round trip");
+        var wrongShape = shapeOnly with { Components = shapeOnly.Components.Select(c => c.TypeId == SceneParticleEmitter.TypeId
+            ? c with { Data = new Dictionary<string, object?>(c.Data) { ["shape"] = 3 } } : c).ToArray() };
+        try { SceneParticleEmitter.Read(wrongShape); throw new Exception("Invalid v4 shape accepted"); } catch (InvalidDataException) { }
         var old = SceneParticleEmitter.Write(Current(), originalShape);
         if (old.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 1 ||
             SceneParticleEmitter.Read(old) != originalShape)
             throw new Exception("Legacy constant appearance v1");
         var damaged = Current() with { Components = Current().Components.Select(c => c.TypeId == SceneParticleEmitter.TypeId
             ? c with { Data = c.Data.Where(pair => pair.Key != "end_size").ToDictionary(pair => pair.Key, pair => pair.Value) } : c).ToArray() };
-        try { SceneParticleEmitter.Read(damaged); throw new Exception("Missing v3 endpoint accepted"); } catch (InvalidDataException) { }
+        try { SceneParticleEmitter.Read(damaged); throw new Exception("Missing v4 endpoint accepted"); } catch (InvalidDataException) { }
         var burstOnly = SceneParticleEmitter.Write(Current(), originalShape with { Rate = 0 });
         if (burstOnly.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 2 ||
             SceneParticleEmitter.Read(burstOnly)?.Rate != 0)
@@ -109,7 +124,7 @@ public partial class MainWindow
                 throw new Exception("Emitter should not spawn before tick or show placeholder");
             world.Update(1.0 / 60);
             var first = world.CaptureParticles().Single();
-            if (first.Emitter != source.Id || first.X != 0 || first.Y != -50 || first.Size != 8 || first.Rgba != 0xFFAA00FF) throw new Exception("Native source pose");
+            if (first.Emitter != source.Id || first.X != 0 || first.Y != -50 || first.Size != 8 || first.Rgba != 0xFFAA00FF || first.Shape != ParticleShape.Circle) throw new Exception("Native source pose");
             world.SetPaused(true);
             // The native ABI rejects ordinary frame updates while paused; the preview uses explicit Step.
             try { world.Update(1.0 / 30); throw new Exception("Paused native frame update accepted"); }

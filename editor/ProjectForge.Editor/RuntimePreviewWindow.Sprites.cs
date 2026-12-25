@@ -108,7 +108,7 @@ internal sealed partial class RuntimePreviewWindow
             foreach (var particle in ParticlesForView(visible, count + map.Visible(visible, true).Count() + (lightPixels is null ? 0 : 1)))
                 Append(new ForgeSpriteDraw
                 {
-                    Texture = TextureFor("", null), X = (float)particle.X, Y = (float)particle.Y,
+                    Texture = NativeParticleTexture(particle.Shape), X = (float)particle.X, Y = (float)particle.Y,
                     Width = particle.Size, Height = particle.Size, Degrees = 0, Layer = 1000, Flags = 0,
                     Rgba = particle.Rgba
                 });
