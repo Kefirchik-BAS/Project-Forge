@@ -41,6 +41,14 @@ public partial class MainWindow
         OnCameraBounds(this, new RoutedEventArgs());
         if (!ReferenceEquals(baseline, _currentScene) || CameraGuideCanvas.Children.Count != 3)
             throw new Exception("Camera framing draft");
+        foreach (var (index, aspect) in new[] { (1, 4.0 / 3), (2, 1.0), (3, 9.0 / 16), (4, 21.0 / 9), (0, 16.0 / 9) })
+        {
+            CamAspect.SelectedIndex = index;
+            DrawCameraGuide();
+            var frame = CameraGuideCanvas.Children.OfType<Border>().Single(b => b.BorderBrush == Avalonia.Media.Brushes.DeepSkyBlue);
+            if (Math.Abs(frame.Width / frame.Height - aspect) > 1e-8 || !ReferenceEquals(baseline, _currentScene))
+                throw new Exception("Incorrect or destructive camera guide format");
+        }
         CamLeft.Text = "99999";
         OnCameraClick(AssignCamera, new RoutedEventArgs());
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Inverted camera bounds accepted");
@@ -56,17 +64,18 @@ public partial class MainWindow
         if (SceneCamera.Read(_currentScene) != original) throw new Exception("Camera options undo");
     }
 
-    /// <summary>Captures only the temporary test window on the dedicated Windows CI runner.</summary>
-    private void CaptureEditorView(string name)
+    /// <summary>Save a rendered diagnostic view only during the dedicated Windows screenshot run.</summary>
+    private static void CaptureTestWindow(Window window, string name)
     {
         if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") != "1") return;
-        var width = (int)Bounds.Width;
-        var height = (int)Bounds.Height;
-        using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(width, height));
-        bitmap.Render(this);
         Directory.CreateDirectory("out/editor-views");
+        using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));
+        bitmap.Render(window);
         bitmap.Save($"out/editor-views/{name}.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
+
+    /// <summary>Captures only the temporary test window on the dedicated Windows CI runner.</summary>
+    private void CaptureEditorView(string name) => CaptureTestWindow(this, name);
 
     /// <summary>Check both editor validation and direct JSON graph compilation for camera commands.</summary>
     private static void VerifyGraphCameraValidation(SceneGraphDraft draft, Guid zoom, Guid follow)
@@ -810,6 +819,8 @@ public partial class MainWindow
             await Task.Delay(150);
             if (game.GetVisualDescendants().OfType<Button>().Any(b => b.IsVisible && b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow")))
                 throw new Exception("Debugger visible in exported game");
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F9 });
+            if (game.CameraInspection != null) throw new Exception("Editor camera inspection leaked into game");
             bool Displays(string message) => game.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == message);
             if (!Displays(authoredText) || !Displays("Собрано: 0")) throw new Exception("Authored HUD absent from exported game");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
@@ -1594,25 +1605,35 @@ public partial class MainWindow
         }
         catch (GraphDiagnosticException err) when (err.Code == "GRAPH_REFERENCE") { }
 
-        var dialog = new GraphEditorWindow(sceneProject, scene, null);
+        var zoneEntity = SceneBox2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Вход в зал" },
+            new SceneBox2D(128, 128, IsTrigger: true));
+        var zoneScene = scene with { Entities = [.. scene.Entities, zoneEntity] };
+        var dialog = new GraphEditorWindow(sceneProject, zoneScene, null);
         var opened = dialog.ShowDialog<bool>(this);
         try
         {
             await Task.Delay(100);
             Button FindButton(string key) => dialog.GetVisualDescendants().OfType<Button>()
                 .Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            FindButton("GraphInsertCameraZone").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(120);
+            if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.Text == EditorLocalization.Get("GraphCameraZoom") && label.Bounds.Width > 0) ||
+                FindButton("GraphInsertCameraZone").IsEnabled)
+                throw new Exception("Camera zone template not visible or trigger not reserved");
+            CaptureTestWindow(dialog, "camera-zone");
+            FindButton("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             FindButton("GraphAddNode").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             FindButton("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             FindButton("GraphCheck").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // Undo rebuilt the node cards. Wait for the next layout before inspecting or recording them.
+            await Task.Delay(100);
+            if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.Text == EditorLocalization.Get("GraphStart") && label.Bounds.Width > 0))
+                throw new Exception("Graph start card missing after undo");
             if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == EditorLocalization.Get("GraphValid")))
                 throw new Exception("Graph UI validation");
-            if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") == "1")
-            {
-                using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width, (int)dialog.Bounds.Height));
-                bitmap.Render(dialog);
-                Directory.CreateDirectory("out/editor-views");
-                bitmap.Save("out/editor-views/visual-logic.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
-            }
+            CaptureTestWindow(dialog, "visual-logic");
             FindButton("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (await Task.WhenAny(opened, Task.Delay(5000)) != opened || !await opened)
                 throw new Exception("Graph UI did not save");
@@ -1949,6 +1970,20 @@ public partial class MainWindow
         await Task.Delay(100);
         preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F8 });
         if (preview.PhysicsVisible || preview.VisibleParts != 0) throw new Exception("F8 collider cleanup");
+        var focusBeforeInspection = preview.CameraCenter;
+        var targetName = runtime.CaptureSnapshot().Single(e => e.Id == playerId).Name;
+        preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F9 });
+        if (preview.CameraInspection?.Contains(targetName, StringComparison.Ordinal) != true ||
+            preview.CameraCenter != focusBeforeInspection || preview.PhysicsVisible)
+            throw new Exception("F9 live target inspection");
+        await Task.Delay(100);
+        CaptureTestWindow(preview, "camera-inspection");
+        preview.ToggleFollowCamera();
+        if (preview.CameraInspection?.Contains(EditorLocalization.Get("CameraFree"), StringComparison.Ordinal) != true)
+            throw new Exception("F9 free camera label");
+        preview.ToggleFollowCamera();
+        preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F9 });
+        if (preview.CameraInspection != null) throw new Exception("F9 overlay cleanup");
         var initial = runtime.CaptureSnapshot();
         var initialRobot = initial.Single(e => e.Id == playerId);
         if (!preview.FollowingCamera || initialRobot.SpriteAssetPath != clip.Frames[0])

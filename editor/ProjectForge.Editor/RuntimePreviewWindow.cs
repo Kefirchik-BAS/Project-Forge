@@ -116,6 +116,8 @@ internal sealed partial class RuntimePreviewWindow : Window
         };
         _nativeRendererButton.Click += OnNativeRendererClick;
         header.Children.Add(_nativeRendererButton);
+        _inspectCameraButton.Click += (_, _) => ToggleCameraInspection();
+        header.Children.Add(_inspectCameraButton);
         _headerText = new TextBlock
         {
             Text = EditorLocalization.Get("RuntimePreviewHeader"),
@@ -147,6 +149,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _authoredHud.IsElementVisible = id => _runtimeService.IsHudVisible(id);
         _authoredHud.Activated = id => { if (!(_gameMode && _paused)) _runtimeService.QueueHudClick(id); };
         _viewportGrid.Children.Add(_authoredHud);
+        _viewportGrid.Children.Add(_inspection);
         if (OperatingSystem.IsWindows())
         {
             _nativeHost = new NativeRenderSurfaceHost(TryCreateNativeRenderer, DestroyNativeRenderer)
@@ -204,6 +207,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     public void ApplyLanguage()
     {
         RefreshPhysicsButton();
+        RefreshCameraInspection();
         RefreshLogicDebugger(force: true);
         SetPlaybackState(_paused);
         _movementHint.Text = _runtimeService.ControlledName is { } name
@@ -287,6 +291,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (_gameMode && e.Key == Key.Escape) PauseRequested?.Invoke(this, e);
         else if (_gameMode && e.Key == Key.F11) WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
         else if (_gameMode) return;
+        else if (e.Key == Key.F9 && e.KeyModifiers == KeyModifiers.None) ToggleCameraInspection();
         else if (e.Key == Key.F8 && e.KeyModifiers == KeyModifiers.None) TogglePhysics();
         else if (e.Key == Key.F7 && e.KeyModifiers == KeyModifiers.None)
             PauseRequested?.Invoke(this, e);
@@ -382,6 +387,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             }
         }
         _nativeHost.IsVisible = showNative;
+        RefreshCameraInspection();
         RefreshPhysicsButton();
         _canvas.IsVisible = !showNative;
         _authoredHud.IsVisible = !showNative;
@@ -452,6 +458,8 @@ internal sealed partial class RuntimePreviewWindow : Window
             }
             RefreshPhysicsButton();
             _canvas.IsVisible = true;
+            _authoredHud.IsVisible = true;
+            RefreshCameraInspection();
             _nativeRendererButton.IsEnabled = false;
             _nativeRendererButton.Content = EditorLocalization.Get("ButtonGpuDiagnostics");
             _fitButton.IsEnabled = true;

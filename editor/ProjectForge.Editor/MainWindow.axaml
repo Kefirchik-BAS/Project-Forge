@@ -358,6 +358,14 @@
                   <CheckBox x:Name="CamGuide" Click="OnCameraGuide">
                     <TextBlock Text="{DynamicResource CamFrame}" TextWrapping="Wrap" FontSize="11"/>
                   </CheckBox>
+                  <ComboBox x:Name="CamAspect" SelectedIndex="0" HorizontalAlignment="Stretch"
+                            ToolTip.Tip="{DynamicResource CamFrameTip}">
+                    <ComboBoxItem Content="16:9   ·   960 × 540"/>
+                    <ComboBoxItem Content="4:3   ·   720 × 540"/>
+                    <ComboBoxItem Content="1:1   ·   540 × 540"/>
+                    <ComboBoxItem Content="9:16   ·   540 × 960"/>
+                    <ComboBoxItem Content="21:9   ·   1260 × 540"/>
+                  </ComboBox>
                 </StackPanel>
               </Expander>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">

@@ -8,6 +8,10 @@ internal sealed partial class RuntimePreviewWindow
     private SceneCamera _authoredCamera;
     private Guid? _graphCameraTarget;
     private readonly Button _followCameraButton = new();
+    private readonly Button _inspectCameraButton = new() { Padding = new Thickness(8, 3) };
+    private readonly CameraInspectionOverlay _inspection = new();
+    private bool _inspectRequested;
+    internal string? CameraInspection => _inspection.IsVisible ? _inspection.Caption : null;
     private bool _followRequested;
     private bool _cameraTargetAvailable;
     private Point? _trackedCenter;
@@ -47,7 +51,27 @@ internal sealed partial class RuntimePreviewWindow
             _cameraOffset = new Point(-center.X * _cameraZoom, -center.Y * _cameraZoom);
         }
         else _trackedCenter = null;
+        if (_inspection.IsVisible)
+            _inspection.UpdateView(_viewportGrid.Bounds.Size, CameraCenter, _cameraZoom,
+                _authoredCamera.Profile, FollowingCamera ? target : null);
         _followCameraButton.Content = EditorLocalization.Get(FollowingCamera ? "CameraFollowOn" : "CameraFollowOff");
+    }
+
+    /// <summary>Toggle inspection without advancing the simulation or publishing a gameplay input.</summary>
+    private void ToggleCameraInspection()
+    {
+        if (_gameMode || _nativeHost?.IsVisible == true) return;
+        _inspectRequested = !_inspectRequested;
+        RefreshCameraInspection();
+        Render(_lastSnapshot);
+    }
+
+    /// <summary>Native diagnostic surfaces cover the 2D viewport. Restore the guide on returning to 2D.</summary>
+    private void RefreshCameraInspection()
+    {
+        _inspectCameraButton.IsEnabled = !_gameMode && _nativeHost?.IsVisible != true;
+        _inspection.IsVisible = _inspectRequested && _inspectCameraButton.IsEnabled;
+        _inspectCameraButton.Content = EditorLocalization.Get(_inspection.IsVisible ? "CameraInspectOn" : "CameraInspectOff");
     }
 
     /// <summary>Apply a graph event once. Free zoom keeps the same world point at the center.</summary>
