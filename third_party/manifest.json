@@ -28,6 +28,31 @@
       },
       "validation_status": "candidate",
       "review_reference": "third_party/box2d-review.md"
+    },
+    {
+      "package_id": "thirdparty.miniaudio",
+      "name": "miniaudio",
+      "version_or_commit": "0.11.26",
+      "source_kind": "git_commit",
+      "source_url": "https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/miniaudio.h",
+      "source_revision": "877ea4a7c2601c7b0f2a44e83dfac42e6470fea6",
+      "retrieval_date_utc": "2026-12-25T01:18:00Z",
+      "archive_sha256": "6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e",
+      "license_expression": "MIT-0",
+      "license_file_path": "third_party/licenses/miniaudio.txt",
+      "transitive_dependencies": [],
+      "local_patches": [],
+      "supported_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "build_options": {
+        "MA_NO_DECODING": true,
+        "MA_NO_ENCODING": true,
+        "MA_NO_GENERATION": true
+      },
+      "validation_status": "candidate",
+      "review_reference": "third_party/miniaudio-review.md"
     }
   ]
 }
