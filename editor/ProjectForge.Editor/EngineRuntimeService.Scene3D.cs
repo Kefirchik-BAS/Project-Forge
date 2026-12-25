@@ -110,6 +110,30 @@ internal sealed partial class EngineRuntimeService
         return _scene3DSnapshot;
     }
 
+    /// <summary>Read live Jolt state only for enabled attached bodies; invalid/unavailable snapshots are never invented.</summary>
+    internal SceneBody3DDiagnostic[] CapturePhysics3D()
+    {
+        ThrowIfDisposed();
+        if(_world3D==0)return [];
+        var result=new List<SceneBody3DDiagnostic>();
+        foreach(var item in _scene3DSnapshot)
+        {
+            if(!item.Enabled || item.Body is not { } body || !_scene3DHandles.TryGetValue(item.Id,out ulong handle))continue;
+            var state=new ForgeAbiPhysics3DBodyState { StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DBodyState>() };
+            if(ForgeNative.GetPhysicsBody3DState(_engine,_world3D,handle,ref state)!=0 ||
+                state.StructSize!=Marshal.SizeOf<ForgeAbiPhysics3DBodyState>() ||
+                state.Motion!=(body.Motion=="dynamic"?3u:1u))continue;
+            var position=new Vector3(state.X,state.Y,state.Z);
+            var velocity=new Vector3(state.VX,state.VY,state.VZ);
+            var angularVelocity=new Vector3(state.WX,state.WY,state.WZ);
+            if(!FiniteDiagnostic(position)||!FiniteDiagnostic(velocity)||!FiniteDiagnostic(angularVelocity))continue;
+            result.Add(new(item.Id,item.Name,state.Motion==3,position,velocity,angularVelocity));
+        }
+        return result.ToArray();
+    }
+
+    private static bool FiniteDiagnostic(Vector3 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z);
+
     /// <summary>Change only a live enabled instance's native pose; the imported mesh, tint and authored data stay unchanged.</summary>
     internal bool TrySetScene3DPose(Guid id, Vector3 position, Vector3 rotation, Vector3 scale)
     {
@@ -258,8 +282,20 @@ internal struct ForgeAbiPhysics3DBodyDesc
     };
 }
 
+/// <summary>ABI 1.17 60-byte caller-owned readback, orientation XYZW and angular velocity radians/s.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DBodyState
+{
+    internal uint StructSize,Motion;
+    internal float X,Y,Z,QX,QY,QZ,QW,VX,VY,VZ,WX,WY,WZ;
+}
+
 internal static partial class ForgeNative
 {
+    [LibraryImport("forge_abi",EntryPoint="Forge_GetPhysicsBody3DState")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint GetPhysicsBody3DState(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyState state);
+
     [LibraryImport("forge_abi",EntryPoint="Forge_EnablePhysics3D")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint EnablePhysics3D(ulong engine,ulong world,ref ForgeAbiPhysics3DConfig config);

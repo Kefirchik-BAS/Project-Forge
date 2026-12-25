@@ -1,0 +1,58 @@
+using System.Numerics;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Bounded wire representation of an authored collider, explicitly independent of render scale.</summary>
+internal static class SceneColliderWire3D
+{
+    internal const int CircleSegments=24;
+    private static readonly (int A,int B)[] Edges=
+        [(0,1),(1,3),(3,2),(2,0),(4,5),(5,7),(7,6),(6,4),(0,4),(1,5),(2,6),(3,7)];
+
+    /// <summary>Return world-space box edges or three great circles using the same pose order as the mesh.</summary>
+    internal static IEnumerable<(Vector3 A,Vector3 B)> Segments(ScenePrimitive3D item)
+    {
+        if(!item.Enabled || item.Body is not {IsValid:true} body)yield break;
+        // The collider sizes are already in metres; never multiply by the rendering scale.
+        var rotation=(item with {Scale=Vector3.One}).Matrix;
+        if(body.Shape=="box")
+        {
+            var corners=new Vector3[8];
+            for(int i=0;i<8;i++)
+                corners[i]=Vector3.Transform(new Vector3((i&1)==0?-body.HalfExtent.X:body.HalfExtent.X,
+                    (i&2)==0?-body.HalfExtent.Y:body.HalfExtent.Y,(i&4)==0?-body.HalfExtent.Z:body.HalfExtent.Z),rotation);
+            foreach(var edge in Edges)yield return(corners[edge.A],corners[edge.B]);
+        }
+        else
+        {
+            for(int axis=0;axis<3;axis++)
+            {
+                Vector3 Point(int i)
+                {
+                    float angle=2*MathF.PI*(i%CircleSegments)/CircleSegments;
+                    float a=body.Radius*MathF.Cos(angle),b=body.Radius*MathF.Sin(angle);
+                    return Vector3.Transform(axis switch {0=>new Vector3(0,a,b),1=>new(a,0,b),_=>new(a,b,0)},rotation);
+                }
+                for(int i=0;i<CircleSegments;i++)yield return(Point(i),Point(i+1));
+            }
+        }
+    }
+
+    /// <summary>Expose a bounded one-quarter-second direction arrow while leaving reported speed unscaled.</summary>
+    internal static IEnumerable<(Vector3 A,Vector3 B)> VelocitySegments(Vector3 position,Vector3 velocity)
+    {
+        float speed=velocity.Length();
+        if(!float.IsFinite(speed)||speed<.02f)yield break;
+        var direction=velocity/speed;
+        float length=Math.Min(speed*.25f,3);
+        var end=position+direction*length;
+        var side=Vector3.Normalize(Vector3.Cross(direction,Math.Abs(direction.Y)<.95f?Vector3.UnitY:Vector3.UnitX));
+        float head=Math.Min(.23f,length*.35f);
+        yield return(position,end);
+        yield return(end,end-direction*head+side*(head*.5f));
+        yield return(end,end-direction*head-side*(head*.5f));
+    }
+}
+
+/// <summary>Read-only actual native body velocity, not derived from authored motion or the render frame rate.</summary>
+internal readonly record struct SceneBody3DDiagnostic(Guid Id,string Name,bool Dynamic,Vector3 Position,Vector3 Velocity,Vector3 AngularVelocity);

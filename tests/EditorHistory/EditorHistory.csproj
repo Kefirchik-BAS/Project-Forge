@@ -21,6 +21,7 @@
     <Compile Remove="Scene3DCameraSmoke.cs" />
     <Compile Remove="Scene3DMeshSmoke.cs" />
     <Compile Remove="Lab3DSmoke.cs" />
+    <Compile Remove="Physics3DLabSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />
