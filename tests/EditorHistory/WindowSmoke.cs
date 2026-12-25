@@ -4248,6 +4248,7 @@ public partial class MainWindow
         VerifyGpuMeshDemo();
         await VerifyScene3DAuthorAsync(root);
         await VerifyScene3DCameraAsync(root);
+        await VerifyObjMeshAsync(root);
         await VerifyHudEditorAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyAdventureAsync();

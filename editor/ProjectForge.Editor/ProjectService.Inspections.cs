@@ -135,6 +135,8 @@ public sealed partial class ProjectService
 
         var graphIds = new HashSet<Guid>();
         var catalog = scenes.Select(item => item.Scene).ToArray();
+        try { ProjectMeshAssets.ValidateCatalog(directory,catalog); }
+        catch(Exception error) when(IsInspectionInputError(error)) { Issue("PI_MESH_INVALID","Assets/Meshes/","InspectMeshInvalid"); }
         var assetCache = new Dictionary<string, bool>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         int referenceCount = 0;
         bool ReferenceMissing(string asset)

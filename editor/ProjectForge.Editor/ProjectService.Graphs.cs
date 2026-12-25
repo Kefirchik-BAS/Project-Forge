@@ -152,6 +152,7 @@ public sealed partial class ProjectService
         var graphIds = new HashSet<Guid>();
         long total = 0;
         string projectDirectory = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
+        ProjectMeshAssets.ValidateCatalog(projectDirectory,catalog);
         foreach (var scene in catalog)
         {
             SceneHud.ValidateImageReferences(projectDirectory, scene);

@@ -69,10 +69,19 @@ internal sealed partial class RuntimePreviewWindow : Window
     internal void SetScene3D(ForgeSceneManifest? scene)
     {
         var items=scene is null?Array.Empty<ScenePrimitive3D>():ScenePrimitives3D.Read(scene);
-        _sceneMesh=new SceneMeshBatch(items);
+        var meshes=ProjectMeshAssets.Load(_projectDirectory,items);
+        _sceneMesh=new SceneMeshBatch(items,meshes);
         _sceneCamera=scene is null?null:SceneCamera3D.Read(scene);
-        _scene3DPreview=_sceneMesh.IsEmpty?null:new Scene3DCanvas { Items=items,Camera=_sceneCamera,IsHitTestVisible=false,ClipToBounds=true };
+        // The static software 3D layer lives below the dynamic 2D canvas, not in its per-frame rebuild.
+        if(_scene3DPreview is not null)_viewportGrid.Children.Remove(_scene3DPreview);
+        _scene3DPreview=_sceneMesh.IsEmpty?null:new Scene3DCanvas { Assets=meshes,Items=items,Camera=_sceneCamera,IsHitTestVisible=false,ClipToBounds=true };
         if(_sceneMesh.IsEmpty)_sceneMesh=null;
+        if(_scene3DPreview is not null)
+        {
+            _scene3DPreview.IsVisible=_nativeHost?.IsVisible!=true;
+            _viewportGrid.Children.Insert(0,_scene3DPreview);
+        }
+        _canvas.Background=_scene3DPreview is null?new SolidColorBrush(Color.Parse("#242834")):Brushes.Transparent;
         SubmittedMeshIndices=0;
         if(!IsNativeRendererVisible)_headerText.Text=EditorLocalization.Get(_sceneMesh is null?"RuntimePreviewHeader":"RuntimePreviewHybrid");
     }
@@ -370,12 +379,7 @@ internal sealed partial class RuntimePreviewWindow : Window
 
         _canvas.Children.Clear();
         _spriteTints.BeginFrame();
-        if (_scene3DPreview is not null)
-        {
-            _scene3DPreview.Width=_canvas.Bounds.Width;_scene3DPreview.Height=_canvas.Bounds.Height;
-            _canvas.Children.Add(_scene3DPreview);
-        }
-        else if (!_gameMode) DrawGrid();
+        if (_scene3DPreview is null && !_gameMode) DrawGrid();
         if (_runtimeService.TileMap.HasBackground)
             _canvas.Children.Add(new TileMapCanvas(_runtimeService.TileMap, CameraCenter, _cameraZoom, GetBitmap)
                 { Width=_canvas.Bounds.Width, Height=_canvas.Bounds.Height, IsHitTestVisible=false });
@@ -426,6 +430,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshCameraInspection();
         RefreshPhysicsButton();
         _canvas.IsVisible = !showNative;
+        if(_scene3DPreview is not null)_scene3DPreview.IsVisible=!showNative;
         _authoredHud.IsVisible = !showNative;
         _nativeRendererButton.Content = showNative
             ? EditorLocalization.Get(_sceneMesh is null ? "Button2DPreview" : "ButtonSoftwarePreview")
@@ -498,6 +503,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             }
             RefreshPhysicsButton();
             _canvas.IsVisible = true;
+            if(_scene3DPreview is not null)_scene3DPreview.IsVisible=true;
             _authoredHud.IsVisible = true;
             RefreshCameraInspection();
             _nativeRendererButton.IsEnabled = false;

@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 
 namespace ProjectForge.Editor;
 
@@ -23,18 +24,44 @@ internal sealed class Scene3DWindow : Window
     private readonly StackPanel _fields = new() { Spacing=6 };
     private bool _refreshing;
     private SceneCamera3D? _camera;
+    private readonly string _projectDirectory;
+    private readonly Dictionary<string,ObjTriangle[]> _meshAssets=new(StringComparer.Ordinal);
+    private readonly TextBlock _assetStatus=new() { TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Orange };
+    private bool _importing;
 
     /// <summary>Populate draft, primitive toolbar, orbitable preview and live transform inspector.</summary>
-    internal Scene3DWindow(ForgeSceneManifest scene)
+    internal Scene3DWindow(ForgeSceneManifest scene,string? projectDirectory=null)
     {
         _source=scene;_draft=ScenePrimitives3D.Read(scene).ToList();_camera=SceneCamera3D.Read(scene);_canvas.Camera=_camera;
+        _projectDirectory=projectDirectory??Path.GetDirectoryName(Path.GetDirectoryName(scene.SceneFilePath))??"";
+        foreach(var asset in _draft.Select(p=>p.AssetPath).OfType<string>().Distinct(StringComparer.Ordinal))
+            try{_meshAssets[asset]=ProjectMeshAssets.Read(_projectDirectory,asset);}
+            catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException){}
+        _canvas.Assets=_meshAssets;
         Title=T("Scene3D")+" · "+scene.Name;Width=1020;Height=690;MinWidth=720;MinHeight=530;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var cube=Button("Scene3DCube","Scene3DAddCube");cube.Click+=(_,_)=>Add("cube");
         var plane=Button("Scene3DPlane","Scene3DAddPlane");plane.Click+=(_,_)=>Add("plane");
         var remove=Button("ButtonDelete","Scene3DDelete");remove.Click+=(_,_)=>RemoveSelected();
         var copy=Button("Scene3DCopy","Scene3DCopy");copy.Click+=(_,_)=>Duplicate();
-        var buttons=new WrapPanel { Children={cube,plane,copy,remove} };
+        var import=Button("Scene3DImportObj","Scene3DImportObj");
+        import.Click+=async(_,_)=>
+        {
+            if(_importing||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+            _importing=true;import.IsEnabled=false;
+            try
+            {
+                var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                {Title=T("Scene3DImportObj"),AllowMultiple=false,FileTypeFilter=[new FilePickerFileType("Wavefront OBJ") { Patterns=["*.obj"] }]});
+                if(files.Count!=1||!IsVisible)return;
+                if(!files[0].Path.IsFile)throw new InvalidDataException(T("SpriteImportLocalOnly"));
+                AddImportedObj(files[0].Path.LocalPath);
+            }
+            catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            { _assetStatus.Text=T("Scene3DMeshImportError")+": "+e.Message; }
+            finally{_importing=false;import.IsEnabled=true;}
+        };
+        var buttons=new WrapPanel { Children={cube,plane,import,copy,remove} };
         _enabled.Content=T("CheckEnabled");
         _fields.Children.Add(Label(T("LabelName")));_fields.Children.Add(_name);_fields.Children.Add(_enabled);
         for (int i=0;i<3;i++)
@@ -49,15 +76,15 @@ internal sealed class Scene3DWindow : Window
             _fields.Children.Add(grid);
         }
         _fields.Children.Add(Label(T("Scene3DRgb")));_fields.Children.Add(_rgb);_fields.Children.Add(_status);
-        var left=new StackPanel { Spacing=8,Children={buttons,_list,_fields} };
+        var left=new StackPanel { Spacing=8,Children={buttons,_assetStatus,_list,_fields} };
         var orbit=new Slider { Name="Scene3DOrbit",Minimum=-180,Maximum=180,Value=30 };
         orbit.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty){_canvas.Angle=(float)orbit.Value;_canvas.InvalidateVisual();}};
         orbit.IsEnabled=_camera is null;
         var cameraButton=Button("Scene3DCamera","Scene3DOpenCamera");
         cameraButton.Click+=async(_,_)=>
         {
-            if(!CommitFields())return;
-            var result=await new SceneCamera3DWindow(_draft.ToArray(),_camera,_canvas.Angle).ShowDialog<SceneCamera3DWindow.Result?>(this);
+            if(!CommitFields()||!ProjectMeshAssets.WithinBudget(_draft,_meshAssets))return;
+            var result=await new SceneCamera3DWindow(_draft.ToArray(),_camera,_canvas.Angle,_meshAssets).ShowDialog<SceneCamera3DWindow.Result?>(this);
             if(result is null)return;
             _camera=result.Camera;_canvas.Camera=_camera;orbit.IsEnabled=_camera is null;_canvas.InvalidateVisual();
         };
@@ -70,7 +97,7 @@ internal sealed class Scene3DWindow : Window
         var editor=new Grid { ColumnDefinitions=new("330,*"),ColumnSpacing=12 };
         editor.Children.Add(scroll);Grid.SetColumn(preview,1);editor.Children.Add(preview);
         _apply.Content=T("GraphApply");
-        _apply.Click+=(_,_)=>{if(CommitFields())Close(SceneCamera3D.Write(ScenePrimitives3D.Write(_source,_draft),_camera));};
+        _apply.Click+=(_,_)=>{if(CommitFields()&&ProjectMeshAssets.WithinBudget(_draft,_meshAssets))Close(SceneCamera3D.Write(ScenePrimitives3D.Write(_source,_draft),_camera));};
         var cancel=Button("Cancel","Scene3DCancel");cancel.Click+=(_,_)=>Close(null);
         var footer=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={_apply,cancel} };
         var title=Label(T("Scene3DHelp"));title.TextWrapping=TextWrapping.Wrap;
@@ -91,6 +118,7 @@ internal sealed class Scene3DWindow : Window
         _draft.Add(new(Guid.NewGuid(),T(plane?"Scene3DPlane":"Scene3DCube")+" "+(n+1),true,kind,
             plane?new(0,-.52f,0):new(n%5,0,n/5%5),Vector3.Zero,
             plane?new(8,1,8):Vector3.One,plane?0x4C647B:0xE89652));
+        if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(n);_assetStatus.Text=T("Scene3DMeshBudget");return;}
         RefreshList(n);
     }
 
@@ -99,6 +127,19 @@ internal sealed class Scene3DWindow : Window
     {
         int i=_list.SelectedIndex;if(i<0||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
         var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Position=p.Position with { X=Math.Clamp(p.Position.X+1,-100,100) } });
+        if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
+        RefreshList(_draft.Count-1);
+    }
+
+    /// <summary>Import a selected OBJ, then add a scene-local instance without editing its original bytes.</summary>
+    internal void AddImportedObj(string source)
+    {
+        if(_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+        var imported=ProjectMeshAssets.Import(_projectDirectory,source);
+        _meshAssets[imported.Path]=imported.Triangles;
+        var name=Path.GetFileNameWithoutExtension(imported.Path);name=name[..Math.Min(name.Length,80)];
+        _draft.Add(new(Guid.NewGuid(),name,true,"obj",Vector3.Zero,Vector3.Zero,Vector3.One,0xC0C9D9,imported.Path));
+        if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
         RefreshList(_draft.Count-1);
     }
 
@@ -153,11 +194,15 @@ internal sealed class Scene3DWindow : Window
     /// <summary>Send an independent snapshot to the software authoring preview.</summary>
     private void RefreshPreview()
     {
+        var missing=_draft.Select(p=>p.AssetPath).OfType<string>().Distinct(StringComparer.Ordinal).Where(a=>!_meshAssets.ContainsKey(a)).ToArray();
+        bool budget=ProjectMeshAssets.WithinBudget(_draft,_meshAssets);
+        _assetStatus.Text=!budget?T("Scene3DMeshBudget"):missing.Length>0?T("Scene3DMeshMissing")+": "+string.Join(", ",missing):"";
+        if(!budget){_apply.IsEnabled=false;return;}
         _canvas.Items=_draft.ToArray();_canvas.Selected=_list.SelectedIndex>=0?_draft[_list.SelectedIndex].Id:null;
         _canvas.InvalidateVisual();
     }
 
-    private static string Display(ScenePrimitive3D p)=>(p.Enabled?"":"○ ")+p.Name+" · "+T(p.Kind=="cube"?"Scene3DCube":"Scene3DPlane");
+    private static string Display(ScenePrimitive3D p)=>(p.Enabled?"":"○ ")+p.Name+" · "+T(p.Kind switch {"cube"=>"Scene3DCube","plane"=>"Scene3DPlane",_=>"Scene3DMesh"});
     private static string T(string key)=>EditorLocalization.Get(key);
     private static TextBlock Label(string text)=>new() { Text=text,Foreground=new SolidColorBrush(Color.Parse("#B3BAC9")),TextWrapping=TextWrapping.Wrap };
     private static Button Button(string key,string name)=>new() { Content=T(key),Name=name,Margin=new Thickness(0,0,4,4) };
@@ -169,10 +214,11 @@ internal sealed class Scene3DCanvas : Control
     private ScenePrimitive3D[] _items=[];
     private (Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)[] _triangles=[];
     private SceneMeshBatch? _mesh;
+    internal IReadOnlyDictionary<string,ObjTriangle[]>? Assets { get; set; }
     internal ScenePrimitive3D[] Items
     {
         get=>_items;
-        set { _items=value;_triangles=ScenePrimitives3D.Triangles(value).ToArray();_mesh=new SceneMeshBatch(value);InvalidateVisual(); }
+        set { _items=value;_triangles=ScenePrimitives3D.Triangles(value,Assets).Take(ProjectMeshAssets.MaxSceneTriangles).ToArray();_mesh=new SceneMeshBatch(value,Assets);InvalidateVisual(); }
     }
     internal SceneCamera3D? Camera { get; set; }
     internal Guid? Selected { get; set; }

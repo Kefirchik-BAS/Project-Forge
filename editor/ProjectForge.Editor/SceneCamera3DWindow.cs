@@ -19,12 +19,12 @@ internal sealed class SceneCamera3DWindow : Window
     private bool _refreshing;
 
     /// <summary>Display real framing at a configurable camera position and clip range; Apply returns a draft only.</summary>
-    internal SceneCamera3DWindow(ScenePrimitive3D[] items,SceneCamera3D? current,float angle)
+    internal SceneCamera3DWindow(ScenePrimitive3D[] items,SceneCamera3D? current,float angle,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null)
     {
         Title=T("Scene3DCamera");Width=900;Height=570;MinWidth=650;MinHeight=440;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var fitted=SceneCamera3D.FromFit(new SceneMeshBatch(items).Camera(16,9,angle));
-        _preview.Items=items;_preview.Angle=angle;
+        var fitted=SceneCamera3D.FromFit(new SceneMeshBatch(items,assets).Camera(16,9,angle));
+        _preview.Assets=assets;_preview.Items=items;_preview.Angle=angle;
         _auto.Content=T("Scene3DCameraAuto");_auto.IsChecked=current is null;
         for(int i=0;i<2;i++)
         {
