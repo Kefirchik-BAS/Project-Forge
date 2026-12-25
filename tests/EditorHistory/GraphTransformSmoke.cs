@@ -125,4 +125,61 @@ public partial class MainWindow
             throw new Exception("Transform graph scene remap or authoring pose changed");
         Console.WriteLine("Visual transform: real inspector, absolute and relative native pose, bounds, blocked targets, remap PASS");
     }
+    /// <summary>Verify the generated no-code template, two live cycles and reset through a real HUD button.</summary>
+    private async Task VerifyGraphDecorTemplateAsync(DirectoryInfo root)
+    {
+        string template=Path.GetFullPath("samples/2D-Demo");
+        var originals=Directory.GetFiles(template,"*",SearchOption.AllDirectories).ToDictionary(path=>path,File.ReadAllBytes);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Декор графом",template,graphDecorExample:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene) ?? throw new Exception("No-code template missing graph");
+        var player=scene.Entities.Single(e=>e.Id==ScenePlayer.Read(scene).Id);
+        var spin=scene.Entities.Single(e=>e.Name==EditorLocalization.Get("GraphDecorSpin"));
+        var slide=scene.Entities.Single(e=>e.Name==EditorLocalization.Get("GraphDecorSlide"));
+        var phase=graph.Document.Variables.Single().Id;
+        if(!ProjectService.GraphTransformTargets(scene).SetEquals([spin.Id,slide.Id]) ||
+           graph.Document.Nodes.Count(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))!=5 ||
+           originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Graph decor template source isolation or targets");
+        var original=File.ReadAllBytes(scene.SceneFilePath);
+        var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,player,ScenePlayer.Read(scene).Speed,
+            SceneMovementKeys.Read(scene),graph:graph.Compiled,hud:SceneHud.Read(scene));
+        world.SetPaused(true);
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(130);
+            preview.SetPlaybackState(true);
+            world.SetPreviewFocus(true);
+            void Step(int count) { for(int i=0;i<count;i++) world.Step(); preview.Render(world.CaptureSnapshot()); }
+            void Check(double x,double angle,int expectedPhase)
+            {
+                var state=world.CaptureSnapshot();
+                if(Math.Abs(state.Single(e=>e.Id==slide.Id).Transform.PositionX-x)>1e-8 ||
+                    Math.Abs(state.Single(e=>e.Id==spin.Id).Transform.RotationDegrees-angle)>1e-8 ||
+                    world.InspectLogic()?.Variables.Single(v=>v.Id==phase).Value!=expectedPhase || world.InspectLogic()?.Error is not null)
+                    throw new Exception($"Graph decor phase {expectedPhase}");
+            }
+            Step(60); Check(150,90,60);
+            if(!preview.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible && t.Text==EditorLocalization.Get("GraphDecorPhase")+": 60"))
+                throw new Exception("No-code template HUD phase not visible");
+            CaptureTestWindow(preview,"visual-graph-decoration");
+            Step(60); Check(30,180,0);
+            Step(12); Check(54,198,12);
+            var buttonId=SceneHud.Read(scene).Buttons.Single().Id;
+            var button=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id && id==buttonId);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Step(1); Check(32,1.5,1);
+            Step(5); Check(42,9,6);
+            if(!world.SetGraphKey("R",true)) throw new Exception("No-code reset key");
+            Step(1); Check(32,1.5,1);
+        }
+        finally { preview.Close(); }
+        if(!original.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) || originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("No-code template changed original files");
+        Console.WriteLine("Visual decor sample: live animation, phase/HUD, reset key/button, source isolation PASS");
+    }
+
 }
