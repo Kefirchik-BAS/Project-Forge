@@ -13,12 +13,14 @@ public sealed partial class ProjectService
             throw new InvalidDataException(EditorLocalization.Get("TemplateUnavailable"));
         var spin = PlaceDecorCrystal(crystals[0], "DecorExampleSpin", -130, -70, new("rotate", 90, 0));
         var bob = PlaceDecorCrystal(crystals[1], "DecorExampleBob", 130, -70, new("bob", 1, 24));
+        var orbiter = PlaceDecorCrystal(crystals[0] with { Id = Guid.NewGuid() }, "DecorExampleOrbit", 0, -105, new("orbit", 90, 105));
         beacon = ForgeSceneTransform2D.Write(beacon, ForgeSceneTransform2D.Read(beacon) with { PositionX = 0, PositionY = 130 });
-        scene = scene with { Name = EditorLocalization.Get("DecorExampleName"), Entities = [beacon, spin, bob, player] };
+        scene = scene with { Name = EditorLocalization.Get("DecorExampleName"), Entities = [beacon, spin, bob, orbiter, player] };
         await SaveSceneAsync(project, scene);
-        // Two independent prefab assets let the user extend the tutorial without copying data by hand.
+        // Independent prefab assets let the user extend the tutorial without copying data by hand.
         await CreatePrefabAsync(project, "RotatingCrystal", spin);
         await CreatePrefabAsync(project, "BobbingCrystal", bob);
+        await CreatePrefabAsync(project, "OrbitingCrystal", orbiter);
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         await File.WriteAllTextAsync(Path.Combine(directory, "README.md"), "# " + scene.Name + "\n\n" +
             EditorLocalization.Get("DecorExampleInstructions") + "\n");

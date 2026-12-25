@@ -192,6 +192,32 @@ internal static class BehaviourRuntimeSmoke
         try { runtime.Update(.1f); throw new Exception("Disposed runtime updated"); }
         catch (ObjectDisposedException) { }
 
+        // A trusted orbit follows the live center, not a stored transform or cross-world handle.
+        using (var orbitWorld = new BehaviourRuntime(world))
+        {
+            var centerProbe = new Probe([]);
+            var orbiting = new OrbitDecoration(other, 90, 50);
+            orbitWorld.Attach(other, 1, centerProbe);
+            orbitWorld.Attach(id, 2, orbiting);
+            centerProbe.Entity.Set(new Transform2D(0, 0, 0, 1, 1));
+            orbiting.Entity.Set(new Transform2D(50, 0, 12, 1, 1));
+            orbitWorld.FixedUpdate(1);
+            var position = orbiting.Entity.Get<Transform2D>();
+            if (Math.Abs(position.X) > .0001 || Math.Abs(position.Y - 50) > .0001 ||
+                position.RotationDegrees != 12 || orbitWorld.DrainDiagnostics().Length != 0)
+                throw new Exception("Orbit phase or decoration rotation");
+            centerProbe.Entity.Set(new Transform2D(20, 10, 0, 1, 1));
+            orbitWorld.FixedUpdate(1);
+            position = orbiting.Entity.Get<Transform2D>();
+            if (Math.Abs(position.X + 30) > .0001 || Math.Abs(position.Y - 10) > .0001)
+                throw new Exception("Orbit did not follow live center");
+            world.Generations.Remove(other);
+            orbitWorld.FixedUpdate(1);
+            if (orbiting.Entity.Get<Transform2D>() != position || orbitWorld.DrainDiagnostics().Length != 0)
+                throw new Exception("Missing center changed orbit or faulted");
+            world.Generations[other] = 1;
+        }
+
         using var phases = new BehaviourRuntime(world);
         foreach (var phase in new[] { "enable", "start", "fixed", "disable", "destroy" })
         {

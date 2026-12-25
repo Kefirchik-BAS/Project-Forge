@@ -10,14 +10,25 @@ public partial class MainWindow
     {
         var settings = entity is null ? null : SceneDecorBehaviour.Read(entity);
         bool eligible = entity is not null && SceneBox2D.Read(entity) is null && ScenePlayer.Read(_currentScene).Id != entity.Id;
-        DecorMode.SelectedIndex = settings?.Mode == "bob" ? 1 : 0;
-        DecorRotation.Text = (settings is { Mode: "rotate" } rotate ? rotate.Rate : 90).ToString("G", CultureInfo.CurrentCulture);
+        DecorMode.SelectedIndex = settings?.Mode switch { "bob" => 1, "orbit" => 2, _ => 0 };
+        DecorRotation.Text = (settings is { Mode: "rotate" or "orbit" } rotate ? rotate.Rate : 90).ToString("G", CultureInfo.CurrentCulture);
         DecorFrequency.Text = (settings is { Mode: "bob" } bob ? bob.Rate : 1).ToString("G", CultureInfo.CurrentCulture);
         DecorAmplitude.Text = (settings is { Mode: "bob" } oscillation ? oscillation.Amplitude : 24).ToString("G", CultureInfo.CurrentCulture);
-        DecorMode.IsEnabled = DecorRotation.IsEnabled = DecorFrequency.IsEnabled = DecorAmplitude.IsEnabled = ApplyDecor.IsEnabled = eligible;
+        DecorRadius.Text = (settings is { Mode: "orbit" } orbit ? orbit.Amplitude : 100).ToString("G", CultureInfo.CurrentCulture);
+        UpdateDecorFields();
+        DecorMode.IsEnabled = DecorRotation.IsEnabled = DecorFrequency.IsEnabled = DecorAmplitude.IsEnabled = DecorRadius.IsEnabled = ApplyDecor.IsEnabled = eligible;
         ClearDecor.IsEnabled = settings.HasValue;
         DecorStatus.Text = EditorLocalization.Get(entity is null ? "DecorSelect" :
-            !eligible ? "DecorBlocked" : settings.HasValue ? "DecorConfigured" : "DecorNone");
+            !eligible ? "DecorBlocked" : settings?.Mode == "orbit" && ScenePlayer.Read(_currentScene).Id is null ? "DecorOrbitRequiresPlayer" : settings.HasValue ? "DecorConfigured" : "DecorNone");
+    }
+
+    /// <summary>Only display parameters of the selected mode in the compact inspector.</summary>
+    private void UpdateDecorFields()
+    {
+        bool bob = DecorMode.SelectedIndex == 1, orbit = DecorMode.SelectedIndex == 2;
+        DecorRotationLabel.IsVisible = DecorRotation.IsVisible = !bob;
+        DecorFrequencyLabel.IsVisible = DecorFrequency.IsVisible = DecorAmplitudeLabel.IsVisible = DecorAmplitude.IsVisible = bob;
+        DecorRadiusLabel.IsVisible = DecorRadius.IsVisible = orbit;
     }
 
     /// <summary>Accepts a single localized decimal separator and rejects non-finite fields.</summary>
@@ -46,6 +57,9 @@ public partial class MainWindow
             else if (DecorMode.SelectedIndex == 1 && TryDecorNumber(DecorFrequency.Text, out var frequency) &&
                 TryDecorNumber(DecorAmplitude.Text, out var amplitude))
                 after = new("bob", frequency, amplitude);
+            else if (DecorMode.SelectedIndex == 2 && TryDecorNumber(DecorRotation.Text, out var orbitSpeed) &&
+                TryDecorNumber(DecorRadius.Text, out var radius))
+                after = new("orbit", orbitSpeed, radius);
             else after = null;
             if (after is not { IsValid: true }) { SetStatus(EditorLocalization.Get("DecorInvalid")); return; }
         }

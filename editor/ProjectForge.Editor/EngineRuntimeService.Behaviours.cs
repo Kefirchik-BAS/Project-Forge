@@ -104,8 +104,8 @@ internal sealed partial class EngineRuntimeService
             // Even when movement setup fails, an authored player is not a decoration.
             if (!entity.Enabled || entity.Id == player || entity.Id == _controlledId || _boxes.ContainsKey(entity.Id))
                 continue;
-            if (SceneDecorBehaviour.Read(entity) is { } settings)
-                AttachTrustedBehaviour(entity.Id, settings.Create());
+            if (SceneDecorBehaviour.Read(entity) is { } settings && settings.Create(_controlledId) is { } behaviour)
+                AttachTrustedBehaviour(entity.Id, behaviour);
         }
     }
 

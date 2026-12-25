@@ -51,3 +51,53 @@ public sealed class BobDecoration : GameBehaviour
         Entity.Set(pose with { Y = Math.Clamp(_originY + _amplitude * Math.Sin(_phase * Math.Tau), -10000, 10000) });
     }
 }
+
+/// <summary>Trusted decorative orbit around the currently controlled scene object; no collider or targeting logic.</summary>
+public sealed class OrbitDecoration : GameBehaviour
+{
+    private readonly EntityId _center;
+    private readonly double _degreesPerSecond, _radius;
+    private double _phase;
+
+    /// <summary>Creates a bounded orbit around a stable scene-local identity.</summary>
+    public OrbitDecoration(EntityId center, double degreesPerSecond, double radius)
+    {
+        if (center.Value == Guid.Empty) throw new ArgumentException("Expected an orbit center.", nameof(center));
+        if (!double.IsFinite(degreesPerSecond) || Math.Abs(degreesPerSecond) > 720)
+            throw new ArgumentOutOfRangeException(nameof(degreesPerSecond));
+        if (!double.IsFinite(radius) || radius is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(radius));
+        _center = center;
+        _degreesPerSecond = degreesPerSecond;
+        _radius = radius;
+    }
+
+    /// <summary>Use the authored direction from the center to avoid an arbitrary initial angle.</summary>
+    protected override void OnStart()
+    {
+        if (ReadCenter(out var center))
+        {
+            var pose = Entity.Get<Transform2D>();
+            _phase = Math.Atan2(pose.Y - center.Y, pose.X - center.X);
+        }
+    }
+
+    /// <summary>Orbit the live center after its motion tick, preserving rotation/scale and clamping world bounds.</summary>
+    protected override void OnFixedUpdate(float seconds)
+    {
+        if (!ReadCenter(out var center)) return;
+        _phase = Math.IEEERemainder(_phase + _degreesPerSecond * (Math.PI / 180) * seconds, Math.Tau);
+        var pose = Entity.Get<Transform2D>();
+        Entity.Set(pose with
+        {
+            X = Math.Clamp(center.X + _radius * Math.Cos(_phase), -10000, 10000),
+            Y = Math.Clamp(center.Y + _radius * Math.Sin(_phase), -10000, 10000)
+        });
+    }
+
+    /// <summary>Missing or self-referencing centers leave the decoration still, without a stale handle.</summary>
+    private bool ReadCenter(out Transform2D pose)
+    {
+        pose = default;
+        return _center != Entity.Id && World.TryGetEntity(_center, out var center) && center.TryGet(out pose);
+    }
+}
