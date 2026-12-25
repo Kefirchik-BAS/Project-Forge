@@ -72,8 +72,19 @@ public partial class MainWindow
                 throw new Exception("Rename hid the current editor selection");
             search.Text="Основание";await Task.Delay(30);Click("Scene3DCopy");await Task.Delay(30);
             if(canvas.Items.Length!=4||list.Items.Count!=2||canvas.Selected==floor.Id)throw new Exception("Filtered duplicate");
+            var duplicateId=canvas.Selected!.Value;
             Click("Scene3DDelete");await Task.Delay(30);
             if(canvas.Items.Length!=3||list.Items.Count!=1||canvas.Selected!=floor.Id)throw new Exception("Filtered delete");
+            Click("Scene3DUndo");await Task.Delay(30);
+            if(canvas.Items.Length!=4||canvas.Selected!=duplicateId||!canvas.Items.Any(p=>p.Id==duplicateId))
+                throw new Exception("Local delete undo lost UUID/selection");
+            Click("Scene3DUndo");await Task.Delay(30);
+            if(canvas.Items.Length!=3||canvas.Selected!=floor.Id)throw new Exception("Local duplicate undo");
+            Click("Scene3DRedo");await Task.Delay(30);
+            if(canvas.Items.Length!=4||canvas.Selected!=duplicateId)throw new Exception("Local duplicate redo");
+            Click("Scene3DRedo");await Task.Delay(30);
+            if(canvas.Items.Length!=3||canvas.Selected!=floor.Id||Control<Button>("Scene3DRedo").IsEnabled)
+                throw new Exception("Local delete redo");
             Click("Scene3DApply");await Task.Delay(100);
             var result=ScenePrimitives3D.Read(_currentScene!);
             if(result.Length!=3||result[0]!=cube||result[1]!=(floor with {Name="Основание"})||
@@ -149,20 +160,38 @@ public partial class MainWindow
         T Control<T>(string name) where T:Control=>Dialog().GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
         void Click(string name)=>Control<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Click("Scene3DAddCube");
+        var oldName=Control<TextBox>("Scene3DName").Text;
+        var addedId=Control<Scene3DCanvas>("Scene3DPreview").Selected;
+        Control<TextBox>("Scene3DName").Text="Новый";await Task.Delay(30);
         Control<TextBox>("Scene3DName").Text="Новый объект";
+        await Task.Delay(40);
+        Click("Scene3DUndo");await Task.Delay(30);
+        if(Control<TextBox>("Scene3DName").Text!=oldName||Control<Scene3DCanvas>("Scene3DPreview").Selected!=addedId)
+            throw new Exception("Local text edit was not coalesced");
+        Click("Scene3DRedo");await Task.Delay(30);
+        if(Control<TextBox>("Scene3DName").Text!="Новый объект")throw new Exception("Local text redo");
         Control<TextBox>("Scene3DNumber6").Text="0";
         await Task.Delay(70);
         if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid scale allowed Apply");
-        Control<TextBox>("Scene3DNumber6").Text="1,5";
-        Control<TextBox>("Scene3DNumber10").Text="361";
+        Click("Scene3DUndo");await Task.Delay(40);
+        if(!Control<Button>("Scene3DApply").IsEnabled||Control<TextBox>("Scene3DNumber6").Text!="1"||
+            Control<TextBox>("Scene3DName").Text!="Новый объект")throw new Exception("Local undo of rejected incomplete value");
+        Control<TextBox>("Scene3DNumber6").Text="1,5";await Task.Delay(40);
+        Control<TextBox>("Scene3DNumber10").Text="361";await Task.Delay(40);
         if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid angular velocity allowed Apply");
-        Control<TextBox>("Scene3DNumber10").Text="-90,5";
-        Control<TextBox>("Scene3DControlSpeed").Text="-1";
+        Control<TextBox>("Scene3DNumber10").Text="-90,5";await Task.Delay(40);
+        Control<TextBox>("Scene3DControlSpeed").Text="-1";await Task.Delay(40);
         if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid control speed allowed Apply");
         Control<TextBox>("Scene3DControlSpeed").Text="2,5";
         await Task.Delay(70);
         if(!Control<Button>("Scene3DApply").IsEnabled||Control<Scene3DCanvas>("Scene3DPreview").Items.Length!=4)
             throw new Exception("3D live editor preview");
+        Click("Scene3DUndo");await Task.Delay(30);
+        if(Control<TextBox>("Scene3DControlSpeed").Text!="0"||!Control<Button>("Scene3DRedo").IsEnabled)
+            throw new Exception("Local property undo");
+        Control<TextBox>("Scene3DControlSpeed").Text="2,5";await Task.Delay(30);
+        if(Control<Button>("Scene3DRedo").IsEnabled)throw new Exception("New local edit retained stale redo");
+
         Click("Scene3DApply");await Task.Delay(100);
         if(_currentScene is null||ScenePrimitives3D.Read(_currentScene).Last() is not { Name:"Новый объект",Scale.X:1.5f,AngularVelocity.Y:-90.5f,ControlSpeed:2.5f })
             throw new Exception("3D apply");

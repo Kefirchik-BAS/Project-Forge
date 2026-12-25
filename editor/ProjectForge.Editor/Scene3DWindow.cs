@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 
 namespace ProjectForge.Editor;
 
@@ -44,6 +45,13 @@ internal sealed class Scene3DWindow : Window
     private sealed record ObjectDrag(Guid Id,Vector3 Original,Vector3 Anchor,Point Start,SceneProjection3D Projection,PlacementPlane3D Plane,float Snap);
     private ObjectDrag? _objectDrag;
     private bool _dragMoved;
+    private const int DraftHistoryLimit=64;
+    private readonly List<DraftState> _draftUndo=[],_draftRedo=[];
+    private readonly Button _undoDraft=new(){Name="Scene3DUndo"},_redoDraft=new(){Name="Scene3DRedo"};
+    private sealed record DraftState(ScenePrimitive3D[] Items,SceneCamera3D? Camera,SceneLighting3D? Lighting,Guid? Selected);
+    private DraftState? _dragHistory;
+    private TextBox? _historyField;
+    private Action? _refreshHistoryCamera;
 
 
     /// <summary>Populate draft, primitive toolbar, orbitable preview and live transform inspector.</summary>
@@ -78,7 +86,10 @@ internal sealed class Scene3DWindow : Window
             { _assetStatus.Text=T("Scene3DMeshImportError")+": "+e.Message; }
             finally{_importing=false;import.IsEnabled=true;}
         };
-        var buttons=new WrapPanel { Children={cube,plane,import,copy,remove} };
+        _undoDraft.Content=T("GraphUndo");_redoDraft.Content=T("GraphRedo");
+        ToolTip.SetTip(_undoDraft,T("Scene3DUndoHelp")+" (Ctrl+Z)");
+        ToolTip.SetTip(_redoDraft,T("Scene3DRedoHelp")+" (Ctrl+Y)");
+        var buttons=new WrapPanel { Children={cube,plane,import,copy,remove,_undoDraft,_redoDraft} };
         _enabled.Content=T("CheckEnabled");
         _fields.Children.Add(Label(T("LabelName")));_fields.Children.Add(_name);_fields.Children.Add(_enabled);
         for (int i=0;i<4;i++)
@@ -165,6 +176,23 @@ internal sealed class Scene3DWindow : Window
             orbit.IsEnabled=elevation.IsEnabled=zoom.IsEnabled=fit.IsEnabled=freeControls.IsEnabled;
             _canvas.InvalidateVisual();
         }
+        _refreshHistoryCamera=()=>
+        {
+            bool hadCamera=gameView.IsEnabled;
+            gameView.IsEnabled=_camera.HasValue;
+            if(!_camera.HasValue||!hadCamera)gameView.IsChecked=_camera.HasValue;
+            UpdateView();
+        };
+        _undoDraft.Click+=(_,_)=>{EndNavigation();MoveDraftHistory(false);};
+        _redoDraft.Click+=(_,_)=>{EndNavigation();MoveDraftHistory(true);};
+        KeyDown+=(_,e)=>
+        {
+            // TextBox owns its normal character undo; the draft shortcut applies outside text fields.
+            if(e.Handled||e.Source is TextBox||e.Source is Visual visual&&visual.GetVisualAncestors().OfType<TextBox>().Any()||
+                e.KeyModifiers!=KeyModifiers.Control||
+                e.Key is not(Key.Z or Key.Y))return;
+            EndNavigation();MoveDraftHistory(e.Key==Key.Y);e.Handled=true;
+        };
         _snapXZ.SelectionChanged+=(_,_)=>{if(_objectDrag is not null)EndNavigation();UpdateGrid();};
         _plane.SelectionChanged+=(_,_)=>{if(_objectDrag is not null)EndNavigation();UpdateGrid();};
         gameView.IsCheckedChanged+=(_,_)=>UpdateView();
@@ -223,19 +251,21 @@ internal sealed class Scene3DWindow : Window
         {
             if(!CommitFields()||!ProjectMeshAssets.WithinBudget(_draft,_meshAssets))return;
             var result=await new SceneCamera3DWindow(_draft.ToArray(),_camera,_canvas.Angle,_meshAssets,_lighting).ShowDialog<SceneCamera3DWindow.Result?>(this);
-            if(result is null)return;
-            bool hadCamera=_camera.HasValue;
-            _camera=result.Camera;gameView.IsEnabled=_camera.HasValue;
-            if(!_camera.HasValue||!hadCamera)gameView.IsChecked=_camera.HasValue;
-            UpdateView();
+            if(result is null||result.Camera==_camera)return;
+            var before=CaptureDraft();
+            _camera=result.Camera;
+            RecordDraft(before);
+            _refreshHistoryCamera?.Invoke();
         };
         var lightingButton=Button("Scene3DLighting","Scene3DLighting");
         lightingButton.Click+=async(_,_)=>
         {
             if(!CommitFields()||!ProjectMeshAssets.WithinBudget(_draft,_meshAssets))return;
             var result=await new SceneLighting3DWindow(_draft.ToArray(),_meshAssets,_camera,_lighting).ShowDialog<SceneLighting3DWindow.Result?>(this);
-            if(result is null)return;
+            if(result is null||result.Lighting==_lighting)return;
+            var before=CaptureDraft();
             _lighting=result.Lighting;_canvas.Lighting=_lighting;
+            RecordDraft(before);
         };
         var showBodies=new CheckBox {Name="Scene3DShowBodies",Content=T("Scene3DColliders")};
         showBodies.IsCheckedChanged+=(_,_)=>{_canvas.ShowBodies=showBodies.IsChecked==true;_canvas.InvalidateVisual();};
@@ -260,10 +290,55 @@ internal sealed class Scene3DWindow : Window
         Content=layout;
         _list.SelectionChanged+=(_,_)=>ChangeSelection();
         _search.TextChanged+=(_,_)=>ChangeSearch();
-        foreach(var field in _numbers.Concat(_bodyNumbers).Append(_name).Append(_rgb).Append(_controlSpeed))field.TextChanged+=(_,_)=>CommitFields();
+        foreach(var field in _numbers.Concat(_bodyNumbers).Append(_name).Append(_rgb).Append(_controlSpeed))
+        {
+            field.TextChanged+=(_,_)=>CommitFields(field);
+            field.LostFocus+=(_,_)=>{if(_historyField==field)_historyField=null;};
+        }
         _enabled.IsCheckedChanged+=(_,_)=>CommitFields();
         _bodyMode.SelectionChanged+=(_,_)=>{_bodyFields.IsVisible=_bodyMode.SelectedIndex>0;CommitFields();};
         RefreshList(_draft.Count>0?0:-1);
+        RefreshHistoryButtons();
+    }
+
+    /// <summary>Capture immutable draft data, not transient viewport, filter or imported resource files.</summary>
+    private DraftState CaptureDraft()=>new(_draft.ToArray(),_camera,_lighting,_selectedId);
+
+    /// <summary>Record a successful reversible draft change with a bounded history and normal redo invalidation.</summary>
+    private void RecordDraft(DraftState before,TextBox? field=null)
+    {
+        if(field is null||_historyField!=field||_draftUndo.Count==0)
+        {
+            _draftUndo.Add(before);
+            if(_draftUndo.Count>DraftHistoryLimit)_draftUndo.RemoveAt(0);
+        }
+        _historyField=field;_draftRedo.Clear();RefreshHistoryButtons();
+    }
+
+    /// <summary>Undo or redo inside this modal only; the main editor still sees one Apply operation.</summary>
+    private void MoveDraftHistory(bool redo)
+    {
+        _historyField=null;
+        if(!CommitFields())
+        {
+            // A malformed partial value has not reached the draft. Restore that field set first.
+            LoadFields();RefreshHistoryButtons();return;
+        }
+        var from=redo?_draftRedo:_draftUndo;var to=redo?_draftUndo:_draftRedo;
+        if(from.Count==0)return;
+        var state=from[^1];from.RemoveAt(from.Count-1);to.Add(CaptureDraft());
+        if(to.Count>DraftHistoryLimit)to.RemoveAt(0);
+        _draft.Clear();_draft.AddRange(state.Items);
+        _camera=state.Camera;_lighting=state.Lighting;_canvas.Lighting=_lighting;
+        _refreshHistoryCamera?.Invoke();
+        RebuildList(state.Selected,reveal:true);LoadFields();RefreshHistoryButtons();
+    }
+
+    /// <summary>Reflect available local history; undo can also restore a rejected incomplete input.</summary>
+    private void RefreshHistoryButtons()
+    {
+        _undoDraft.IsEnabled=_draftUndo.Count>0||(!_apply.IsEnabled&&SelectedDraftIndex()>=0);
+        _redoDraft.IsEnabled=_draftRedo.Count>0;
     }
 
     /// <summary>Read the selected world plane; unknown selection defaults to XZ.</summary>
@@ -282,6 +357,7 @@ internal sealed class Scene3DWindow : Window
         if(projection.OnPlane(point,plane,item.Position) is not Vector3 anchor){_status.Text=T("Scene3DPlaneNotVisible");return false;}
         float snap=_snapXZ.SelectedIndex switch{1=>.1f,2=>.5f,3=>1f,_=>0f};
         _objectDrag=new(item.Id,item.Position,anchor,point,projection,plane,snap);
+        _dragHistory=CaptureDraft();
         _dragMoved=false;
         _canvas.DragCamera=camera;
         _canvas.DragGridOrigin=item.Position;
@@ -312,8 +388,10 @@ internal sealed class Scene3DWindow : Window
     /// <summary>Release the frozen projection and preserve the camera framing where the free-view limits permit.</summary>
     internal void EndObjectDrag()
     {
-        if(_objectDrag is null)return;
+        if(_objectDrag is not { } drag)return;
         _objectDrag=null;
+        var before=_dragHistory;_dragHistory=null;
+        if(before is not null&&_draft.Any(p=>p.Id==drag.Id&&p.Position!=drag.Original))RecordDraft(before);
         var frozen=_canvas.DragCamera;_canvas.DragCamera=null;_canvas.DragGridOrigin=null;
         if(_dragMoved && frozen is { } camera && _canvas.Camera is null)
         {
@@ -348,39 +426,43 @@ internal sealed class Scene3DWindow : Window
     private void Add(string kind)
     {
         if(_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+        var before=CaptureDraft();
         int n=_draft.Count;bool plane=kind=="plane";
         _draft.Add(new(Guid.NewGuid(),T(plane?"Scene3DPlane":"Scene3DCube")+" "+(n+1),true,kind,
             plane?new(0,-.52f,0):new(n%5,0,n/5%5),Vector3.Zero,
             plane?new(8,1,8):Vector3.One,plane?0x4C647B:0xE89652));
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(n);_assetStatus.Text=T("Scene3DMeshBudget");return;}
-        RefreshList(n);
+        RecordDraft(before);RefreshList(n);
     }
 
     /// <summary>Duplicate the selected draft with a fresh scene-local ID.</summary>
     private void Duplicate()
     {
         int i=SelectedDraftIndex();if(i<0||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+        var before=CaptureDraft();
         var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Position=p.Position with { X=Math.Clamp(p.Position.X+1,-100,100) } });
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
-        RefreshList(_draft.Count-1);
+        RecordDraft(before);RefreshList(_draft.Count-1);
     }
 
     /// <summary>Import a selected OBJ, then add a scene-local instance without editing its original bytes.</summary>
     internal void AddImportedObj(string source)
     {
         if(_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+        var before=CaptureDraft();
         var imported=ProjectMeshAssets.Import(_projectDirectory,source);
         _meshAssets[imported.Path]=imported.Triangles;
         var name=Path.GetFileNameWithoutExtension(imported.Path);name=name[..Math.Min(name.Length,80)];
         _draft.Add(new(Guid.NewGuid(),name,true,"obj",Vector3.Zero,Vector3.Zero,Vector3.One,0xC0C9D9,imported.Path));
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
-        RefreshList(_draft.Count-1);
+        RecordDraft(before);RefreshList(_draft.Count-1);
     }
 
     /// <summary>Remove only a local 3D draft item; no 2D entity or asset is affected.</summary>
     private void RemoveSelected()
     {
         int i=SelectedDraftIndex();if(i<0)return;
+        var before=CaptureDraft();
         int row=_list.SelectedIndex;
         if(_camera is { } camera&&camera.FollowId==_draft[i].Id)
         {
@@ -388,6 +470,7 @@ internal sealed class Scene3DWindow : Window
             if(_canvas.Camera is not null)_canvas.Camera=_camera;
         }
         _draft.RemoveAt(i);
+        RecordDraft(before);
         var matches=_draft.Where(Matches).ToArray();
         RebuildList(matches.Length==0?null:matches[Math.Clamp(row,0,matches.Length-1)].Id,reveal:false);LoadFields();
     }
@@ -479,13 +562,15 @@ internal sealed class Scene3DWindow : Window
                 b.Density,b.Friction,b.Restitution,b.GravityFactor,b.AngularVelocity.X,b.AngularVelocity.Y,b.AngularVelocity.Z,b.LinearDamping,b.AngularDamping];
             for(int j=0;j<body.Length;j++)_bodyNumbers[j].Text=body[j].ToString("G9",CultureInfo.InvariantCulture);
         }
-        _status.Text="";_apply.IsEnabled=true;_refreshing=false;RefreshPreview();
+        _status.Text="";_apply.IsEnabled=true;_refreshing=false;RefreshPreview();RefreshHistoryButtons();
     }
 
     /// <summary>Update live only for a complete valid edit; invalid drafts cannot be applied.</summary>
-    private bool CommitFields()
+    private bool CommitFields(TextBox? editField=null)
     {
-        if(_refreshing)return true;int i=SelectedDraftIndex();if(i<0)return true;
+        if(_refreshing)return true;
+        if(editField is null)_historyField=null;
+        int i=SelectedDraftIndex();if(i<0)return true;
         var values=new float[12];
         bool valid=true;
         for(int j=0;j<12;j++)valid &= float.TryParse((_numbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out values[j]);
@@ -504,8 +589,13 @@ internal sealed class Scene3DWindow : Window
             Scale=new(values[6],values[7],values[8]),AngularVelocity=new(values[9],values[10],values[11]),ControlSpeed=speed,Rgb=rgb,Body=body };
         valid &= candidate.IsValid;
         _apply.IsEnabled=valid;_status.Text=valid?"":T(body.HasValue?"Scene3DBodyInvalid":"Scene3DInvalid");
-        if(!valid)return false;
-        _draft[i]=candidate;
+        if(!valid){RefreshHistoryButtons();return false;}
+        if(candidate!=_draft[i])
+        {
+            var before=CaptureDraft();
+            _draft[i]=candidate;RecordDraft(before,editField);
+        }
+        else RefreshHistoryButtons();
         // Never let renaming or changing a type hide the object currently being edited.
         if(!Matches(candidate))RebuildList(candidate.Id,reveal:true);
         else if(FindRow(candidate.Id) is { } row)

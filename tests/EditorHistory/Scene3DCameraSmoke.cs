@@ -205,6 +205,10 @@ public partial class MainWindow
         Click(camera,"Scene3DCameraApply");await Task.Delay(100);
         if(Find<Scene3DCanvas>(dialog,"Scene3DPreview").Camera!=draft||Find<Slider>(dialog,"Scene3DOrbit").IsEnabled)
             throw new Exception("Fixed camera not shown in authoring");
+        Click(dialog,"Scene3DUndo");await Task.Delay(40);
+        if(Find<Scene3DCanvas>(dialog,"Scene3DPreview").Camera!=p)throw new Exception("Local camera undo");
+        Click(dialog,"Scene3DRedo");await Task.Delay(40);
+        if(Find<Scene3DCanvas>(dialog,"Scene3DPreview").Camera!=draft)throw new Exception("Local camera redo");
         Click(dialog,"Scene3DApply");await Task.Delay(100);
         if(SceneCamera3D.Read(_currentScene!)!=draft||ScenePrimitives3D.Read(_currentScene!).Length!=1)
             throw new Exception("Camera-only edit was not applied");
@@ -227,6 +231,12 @@ public partial class MainWindow
             return view;
         }
         var dragged=await DragInNewDialog();
+        Click(dragged,"Scene3DUndo");await Task.Delay(40);
+        if(Find<Scene3DCanvas>(dragged,"Scene3DPreview").Items.Single().Position!=Vector3.Zero||
+            Find<Button>(dragged,"Scene3DUndo").IsEnabled)throw new Exception("Local drag one-step undo");
+        Click(dragged,"Scene3DRedo");await Task.Delay(40);
+        if(Find<Scene3DCanvas>(dragged,"Scene3DPreview").Items.Single().Position!=Vector3.UnitX)
+            throw new Exception("Local drag redo");
         Click(dragged,"Scene3DApply");await Task.Delay(100);
         if(ScenePrimitives3D.Read(_currentScene!).Single().Position!=Vector3.UnitX||SceneCamera3D.Read(_currentScene!)!=draft)
             throw new Exception("XZ apply failed or changed game camera");
@@ -247,7 +257,14 @@ public partial class MainWindow
         var beforeRemove=_currentScene;
         OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(100);
         var removal=OwnedWindows.OfType<Scene3DWindow>().Single();
-        Click(removal,"Scene3DDelete");Click(removal,"Scene3DApply");await Task.Delay(100);
+        Click(removal,"Scene3DDelete");await Task.Delay(40);
+        Click(removal,"Scene3DUndo");await Task.Delay(40);
+        var restoredDraft=Find<Scene3DCanvas>(removal,"Scene3DPreview");
+        if(restoredDraft.Items.Single().Id!=cube.Id||restoredDraft.Camera?.FollowId!=cube.Id)
+            throw new Exception("Local delete undo did not restore camera target");
+        Click(removal,"Scene3DRedo");await Task.Delay(40);
+        if(restoredDraft.Items.Length!=0||restoredDraft.Camera?.FollowId is not null)throw new Exception("Local delete redo camera target");
+        Click(removal,"Scene3DApply");await Task.Delay(100);
         if(ScenePrimitives3D.Read(_currentScene!).Length!=0||SceneCamera3D.Read(_currentScene!)?.FollowId is not null)
             throw new Exception("Removing followed 3D object did not clear camera reference");
         MoveHistory(false);if(!ReferenceEquals(beforeRemove,_currentScene))throw new Exception("Follow removal undo");
@@ -266,6 +283,11 @@ public partial class MainWindow
         Click(lightingWindow,"Scene3DLightApply");await Task.Delay(100);
         if(Find<Scene3DCanvas>(lightEditor,"Scene3DPreview").Lighting!=light||!ReferenceEquals(beforeLight,_currentScene))
             throw new Exception("Lighting leaked from nested draft");
+        Click(lightEditor,"Scene3DUndo");await Task.Delay(40);
+        if(Find<Scene3DCanvas>(lightEditor,"Scene3DPreview").Lighting!=SceneLighting3D.Read(beforeLight!))
+            throw new Exception("Local lighting undo");
+        Click(lightEditor,"Scene3DRedo");await Task.Delay(40);
+        if(Find<Scene3DCanvas>(lightEditor,"Scene3DPreview").Lighting!=light)throw new Exception("Local lighting redo");
         Click(lightEditor,"Scene3DApply");await Task.Delay(100);
         if(SceneLighting3D.Read(_currentScene!)!=light||SceneCamera3D.Read(_currentScene!)!=draft)
             throw new Exception("Lighting-only history apply");

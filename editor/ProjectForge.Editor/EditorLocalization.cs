@@ -456,6 +456,8 @@ internal static class EditorLocalization
             ["GraphFindGo"] = ("Перейти к узлу", "Go to node"),
             ["GraphDeleteNode"] = ("Удалить узел", "Delete node"),
             ["GraphDisconnect"] = ("Разорвать связь", "Disconnect"),
+            ["Scene3DUndoHelp"] = ("Отменить правку черновика 3D", "Undo 3D draft edit"),
+            ["Scene3DRedoHelp"] = ("Повторить правку черновика 3D", "Redo 3D draft edit"),
             ["GraphUndo"] = ("Отменить", "Undo"),
             ["GraphRedo"] = ("Повторить", "Redo"),
             ["GraphCheck"] = ("Проверить", "Validate"),
