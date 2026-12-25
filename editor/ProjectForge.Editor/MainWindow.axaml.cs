@@ -904,6 +904,7 @@ public partial class MainWindow : Window
         }
         if (properties.IsMiddleButtonPressed)
         {
+            if (_brushStroke is not null) CancelSpritePlacement();
             _isPanning = true;
             _panStartPointer = e.GetPosition(SceneCanvas);
             _panStartOffset = _cameraOffset;
@@ -914,6 +915,16 @@ public partial class MainWindow : Window
         if (!properties.IsLeftButtonPressed) return;
         SceneCanvas.Focus();
         var point = e.GetPosition(SceneCanvas);
+        if (_brushMode)
+        {
+            if (BeginBrushStroke(point))
+            {
+                _brushPointer = e.Pointer;
+                e.Pointer.Capture(SceneCanvas);
+            }
+            e.Handled = true;
+            return;
+        }
         if (TryPlaceSprite(point, _snapAlways || e.KeyModifiers.HasFlag(KeyModifiers.Shift), e.KeyModifiers.HasFlag(KeyModifiers.Control)))
         {
             e.Handled = true;
@@ -976,6 +987,12 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_brushStroke is not null)
+        {
+            if (e.Pointer == _brushPointer) ExtendBrushStroke(e.GetPosition(SceneCanvas));
+            e.Handled = true;
+            return;
+        }
         if (_marquee is not null)
         {
             UpdateBox(e.GetPosition(SceneCanvas));
@@ -1006,6 +1023,13 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_brushStroke is not null)
+        {
+            if (e.Pointer == _brushPointer && !e.GetCurrentPoint(SceneCanvas).Properties.IsLeftButtonPressed)
+                FinishBrushStroke(e.GetPosition(SceneCanvas));
+            e.Handled = true;
+            return;
+        }
         if (_marquee is not null)
         {
             FinishBox(e.GetPosition(SceneCanvas));
@@ -1033,6 +1057,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasSizeChanged(object? sender, SizeChangedEventArgs e)
     {
+        if (_brushStroke is not null) CancelSpritePlacement();
         RenderScene();
     }
 
@@ -1041,7 +1066,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnSceneCanvasPointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
-        if (_marquee is not null) { e.Handled = true; return; }
+        if (_brushStroke is not null || _marquee is not null) { e.Handled = true; return; }
         if (_dragEntityId.HasValue) return;
         if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0) return;
         var pointer = e.GetPosition(SceneCanvas);

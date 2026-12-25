@@ -17,6 +17,8 @@ history.Move(8, false);
 history.Clear();
 if (history.CanUndo || history.CanRedo) throw new Exception("Project isolation");
 
+GridBrushSmoke.Run();
+
 VisualLogicSmoke.Run();
 
 HudLayoutSmoke.Run();

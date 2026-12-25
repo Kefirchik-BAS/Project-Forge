@@ -3109,6 +3109,49 @@ public partial class MainWindow
         CancelSpritePlacement();
         if (!ReferenceEquals(before, _currentScene) || _stampMode || _stampStart is not null)
             throw new Exception("Stamp cancel");
+        // A brush keeps its draft separate, bridges rapid pointer moves and commits one undoable edit.
+        if (!PaintSpriteButton.IsEnabled) throw new Exception("Brush unavailable");
+        OnPaintSpriteClick(this, new RoutedEventArgs());
+        var brushA = ScreenCenter(new ForgeTransform2D(640, 640, 0, 1, 1));
+        var brushB = ScreenCenter(new ForgeTransform2D(896, 640, 0, 1, 1));
+        var brushC = ScreenCenter(new ForgeTransform2D(896, 768, 0, 1, 1));
+        if (!_brushMode || !BeginBrushStroke(brushA)) throw new Exception("Brush start");
+        ExtendBrushStroke(brushB);
+        ExtendBrushStroke(brushA);
+        ExtendBrushStroke(brushB);
+        ExtendBrushStroke(brushC);
+        if (!ReferenceEquals(before, _currentScene) || _brushStroke?.Cells.Count != 7 ||
+            _brushOverlay?.Children.Count != 7 || _brushOverlay.IsHitTestVisible)
+            throw new Exception("Brush draft and interpolation");
+        FinishBrushStroke(brushC);
+        var painted = _currentScene!.Entities.Skip(before.Entities.Length).ToArray();
+        if (painted.Length != 7 || SelectedIds().Length != 7 || !_brushMode ||
+            _brushStroke is not null || _brushOverlay is not null ||
+            painted.Any(entity => ForgeSceneSprite2D.ReadAssetPath(entity) != asset ||
+                SceneBox2D.Read(entity) is not { Dynamic: false, IsTrigger: false }) ||
+            painted.Select(ForgeSceneTransform2D.Read).Select(t => (t.PositionX, t.PositionY)).Distinct().Count() != 7)
+            throw new Exception("Brush commit, collider or repeat");
+        var paintedScene = _currentScene;
+        if (!BeginBrushStroke(brushA)) throw new Exception("Brush repeat start");
+        ExtendBrushStroke(brushB);
+        FinishBrushStroke(brushB);
+        if (!ReferenceEquals(paintedScene, _currentScene)) throw new Exception("Brush duplicate cells");
+        if (!BeginBrushStroke(brushA)) throw new Exception("Brush overflow start");
+        ExtendBrushStroke(ScreenCenter(new ForgeTransform2D(-10000, 640, 0, 1, 1)));
+        ExtendBrushStroke(ScreenCenter(new ForgeTransform2D(10000, 640, 0, 1, 1)));
+        if (_brushStroke?.Exceeded != true) throw new Exception("Brush overflow");
+        FinishBrushStroke(brushC);
+        if (!ReferenceEquals(paintedScene, _currentScene)) throw new Exception("Brush partial overflow commit");
+        if (!BeginBrushStroke(brushA)) throw new Exception("Brush cancel start");
+        ExtendBrushStroke(brushC);
+        CancelSpritePlacement();
+        if (!ReferenceEquals(paintedScene, _currentScene) || _brushMode || _brushStroke is not null ||
+            _brushOverlay is not null) throw new Exception("Brush cancellation");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene)) throw new Exception("Brush undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(paintedScene, _currentScene)) throw new Exception("Brush redo");
+        MoveHistory(false);
         StampColliderInput.IsChecked = false;
         _gridStep = stampGrid;
         _cameraZoom = zoom;
