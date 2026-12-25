@@ -302,3 +302,38 @@ System contract rules:
 ## 11. Owner decision
 
 **Approved:** Entity/Behaviour is the primary C# experience; advanced ECS is a professional-level API. This decision fixes the product direction, not every public signature. Exact signatures, exception/result conventions, query lifetime, system scheduling and generated documentation remain subject to technical review and contract tests.
+
+
+## Implementation slice SDK-01
+
+Two separate .NET assemblies now implement the preliminary entity identity and behaviour-lifecycle
+contract: `ProjectForge.GameSdk` offers `EntityId`, generation-checked `Entity` identity and
+`GameBehaviour` callbacks; `ProjectForge.ManagedRuntime` dispatches already-created trusted
+behaviours using a host-owned `IEntityLifetime` adapter. It does not own entity storage or create
+a second ECS. Handles are simulation-thread-only; a default/stale/disposed/wrong-thread handle is
+invalid. A behaviour instance is bound once. Create/enable/start/update/fixed/disable/destroy
+execute in deterministic attachment order; a failing instance is quarantined without stopping
+others, and the most recent 256 diagnostics are bounded and drainable.
+
+This is a portable lifecycle contract, not the public SDK freeze. No user C# assembly loading,
+native ECS adapter, component operations, services, sandbox, compiler or editor integration is
+implemented here. The runtime rejects reentrant structural modifications; a future command
+buffer can add safe deferred operations. Tests use a test-only lifetime provider.
+
+
+A behaviour using only this slice can be compiled as an ordinary class:
+
+~~~csharp
+using ProjectForge.GameSdk;
+
+public sealed class LifetimeCounter : GameBehaviour
+{
+    private float elapsed;
+
+    protected override void OnStart() => elapsed = 0;
+    protected override void OnFixedUpdate(float seconds) => elapsed += seconds;
+}
+~~~
+
+This class does not yet run from authored game scenes. A native adapter and explicit
+script activation workflow are needed before games can attach it in the editor.

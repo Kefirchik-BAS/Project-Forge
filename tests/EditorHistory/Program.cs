@@ -25,3 +25,5 @@ await AudioAssetSmoke.RunAsync();
 AudioPlaybackSmoke.Run();
 SceneAudioSmoke.Run();
 CheckpointSaveSmoke.Run();
+
+BehaviourRuntimeSmoke.Run();

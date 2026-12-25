@@ -1,0 +1,161 @@
+using ProjectForge.GameSdk;
+using ProjectForge.ManagedRuntime;
+
+/// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
+internal static class BehaviourRuntimeSmoke
+{
+    private sealed class TestLifetime : IEntityLifetime
+    {
+        public Guid WorldId { get; } = Guid.NewGuid();
+        internal readonly Dictionary<EntityId, uint> Generations = new();
+        public bool IsAlive(EntityId entity, uint generation) => Generations.TryGetValue(entity, out uint value) && value == generation;
+    }
+
+    private sealed class Probe(List<string> calls, string? fail = null, Action? update = null) : GameBehaviour
+    {
+        private void Call(string phase)
+        {
+            calls.Add(phase);
+            if (phase == fail) throw new InvalidOperationException("script failure");
+        }
+
+        protected override void OnCreate() { if (!Entity.IsValid) throw new Exception("Unbound create"); Call("create"); }
+        protected override void OnEnable() => Call("enable");
+        protected override void OnStart() => Call("start");
+        protected override void OnUpdate(float deltaSeconds) { Call("update"); update?.Invoke(); }
+        protected override void OnFixedUpdate(float fixedDeltaSeconds) => Call("fixed");
+        protected override void OnDisable() => Call("disable");
+        protected override void OnDestroy() => Call("destroy");
+    }
+
+    private static void Equal(List<string> actual, params string[] expected)
+    {
+        if (!actual.SequenceEqual(expected)) throw new Exception("Wrong callback sequence " + string.Join(",", actual));
+    }
+
+    internal static void Run()
+    {
+        var world = new TestLifetime();
+        var id = new EntityId(Guid.NewGuid());
+        var other = new EntityId(Guid.NewGuid());
+        world.Generations[id] = 1;
+        world.Generations[other] = 1;
+        using var runtime = new BehaviourRuntime(world);
+        var calls = new List<string>();
+        var probe = new Probe(calls);
+        if (probe.Entity.IsValid || default(Entity).IsValid) throw new Exception("Default entity valid");
+        Guid token = runtime.Attach(id, 1, probe, enabled: false);
+        Equal(calls, "create");
+        runtime.Update(.1f);
+        Equal(calls, "create");
+        if (!runtime.SetEnabled(token, true)) throw new Exception("Enable failed");
+        runtime.FixedUpdate(.02f);
+        runtime.Update(.1f);
+        runtime.SetEnabled(token, false);
+        runtime.Update(.1f);
+        runtime.SetEnabled(token, true);
+        runtime.Update(.1f);
+        Equal(calls, "create", "enable", "start", "fixed", "update", "disable", "enable", "update");
+        if (!probe.Entity.IsValid || probe.Entity.Id != id || probe.Entity.WorldId != world.WorldId)
+            throw new Exception("Entity identity");
+        bool crossThreadValid = true, crossThreadRejected = false;
+        // A dedicated OS thread avoids thread-pool task inlining while the caller waits.
+        var worker = new Thread(() =>
+        {
+            crossThreadValid = probe.Entity.IsValid;
+            try { runtime.Update(.1f); }
+            catch (InvalidOperationException) { crossThreadRejected = true; }
+        });
+        worker.Start();
+        worker.Join();
+        if (crossThreadValid || !crossThreadRejected) throw new Exception("Wrong-thread access accepted");
+        try { runtime.Attach(other, 1, probe); throw new Exception("Behaviour reused"); }
+        catch (InvalidOperationException) { }
+
+        // Generation change invalidates this entity but never affects another one.
+        world.Generations[id] = 2;
+        runtime.Update(.1f);
+        Equal(calls, "create", "enable", "start", "fixed", "update", "disable", "enable", "update", "disable", "destroy");
+        if (probe.Entity.IsValid || runtime.Destroy(token)) throw new Exception("Stale binding retained");
+        try { runtime.Attach(id, 1, new Probe([])); throw new Exception("Stale generation accepted"); }
+        catch (ArgumentException) { }
+
+        var faulted = new List<string>();
+        var healthy = new List<string>();
+        Guid faultToken = runtime.Attach(id, 2, new Probe(faulted, "update"));
+        Guid healthyToken = runtime.Attach(other, 1, new Probe(healthy));
+        runtime.Update(.1f);
+        runtime.FixedUpdate(.02f);
+        Equal(faulted, "create", "enable", "start", "update", "disable");
+        Equal(healthy, "create", "enable", "start", "update", "fixed");
+        if (runtime.SetEnabled(faultToken, true)) throw new Exception("Quarantined script re-enabled");
+        var report = runtime.DrainDiagnostics().Single();
+        if (report.BindingId != faultToken || report.Entity != id || report.Callback != "OnUpdate" ||
+            report.CorrelationId == Guid.Empty || !report.Type.Contains(nameof(Probe)) ||
+            !report.Message.Contains("script failure") || report.StackTrace.Length == 0)
+            throw new Exception("Diagnostic missing context");
+        runtime.Destroy(faultToken);
+        Equal(faulted, "create", "enable", "start", "update", "disable", "destroy");
+
+        var reentrant = new List<string>();
+        var nested = new Probe(reentrant, update: () => runtime.Destroy(healthyToken));
+        runtime.Attach(id, 2, nested);
+        runtime.Update(.1f);
+        Equal(reentrant, "create", "enable", "start", "update", "disable");
+        if (runtime.DrainDiagnostics().Single().Callback != "OnUpdate")
+            throw new Exception("Reentrant structural change was not isolated");
+        Equal(healthy, "create", "enable", "start", "update", "fixed", "update");
+
+        var failedCreate = new List<string>();
+        Guid bad = runtime.Attach(id, 2, new Probe(failedCreate, "create"));
+        runtime.FixedUpdate(.02f);
+        Equal(failedCreate, "create");
+        if (runtime.DrainDiagnostics().Single().Callback != "OnCreate" || runtime.SetEnabled(bad, true))
+            throw new Exception("Create failure not isolated");
+        runtime.Destroy(bad);
+        Equal(failedCreate, "create", "destroy");
+
+        try { runtime.FixedUpdate(float.NaN); throw new Exception("Invalid timestep accepted"); }
+        catch (ArgumentOutOfRangeException) { }
+
+        runtime.Dispose();
+        runtime.Dispose();
+        Equal(reentrant, "create", "enable", "start", "update", "disable", "destroy");
+        Equal(healthy, "create", "enable", "start", "update", "fixed", "update", "fixed", "disable", "destroy");
+        if (nested.Entity.IsValid) throw new Exception("Disposed world handle valid");
+        try { runtime.Update(.1f); throw new Exception("Disposed runtime updated"); }
+        catch (ObjectDisposedException) { }
+
+        using var phases = new BehaviourRuntime(world);
+        foreach (var phase in new[] { "enable", "start", "fixed", "disable", "destroy" })
+        {
+            var sequence = new List<string>();
+            Guid phaseToken = phases.Attach(id, 2, new Probe(sequence, phase));
+            phases.FixedUpdate(.02f);
+            phases.Destroy(phaseToken);
+            string expectedCallback = phase switch
+            {
+                "enable" => "OnEnable", "start" => "OnStart", "fixed" => "OnFixedUpdate",
+                "disable" => "OnDisable", _ => "OnDestroy"
+            };
+            if (phases.DrainDiagnostics().Single().Callback != expectedCallback ||
+                sequence.Count(x => x == "destroy") != 1 || sequence.Count(x => x == "disable") != 1)
+                throw new Exception("Lifecycle failure cleanup " + phase);
+        }
+        var separateWorld = new TestLifetime();
+        separateWorld.Generations[id] = 2;
+        using (var independent = new BehaviourRuntime(separateWorld))
+        {
+            var independentProbe = new Probe([]);
+            independent.Attach(id, 2, independentProbe);
+            if (!independentProbe.Entity.IsValid || independentProbe.Entity.WorldId == world.WorldId)
+                throw new Exception("World identity not isolated");
+        }
+
+        using var bounded = new BehaviourRuntime(world);
+        for (int i = 0; i < BehaviourRuntime.MaxDiagnostics + 3; i++)
+            bounded.Attach(id, 2, new Probe([], "create"));
+        if (bounded.DrainDiagnostics().Length != BehaviourRuntime.MaxDiagnostics || bounded.DrainDiagnostics().Length != 0)
+            throw new Exception("Unbounded diagnostics");
+    }
+}
