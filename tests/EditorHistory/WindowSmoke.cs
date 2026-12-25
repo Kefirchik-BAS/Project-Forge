@@ -1441,6 +1441,56 @@ public partial class MainWindow
         dialog.Close();
     }
 
+    /// <summary>Inspection is read-only, overlays the active scene, and isolates broken files from healthy scenes.</summary>
+    private async Task VerifyProjectInspectionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Аудит проекта", Path.GetFullPath("samples/Adventure"));
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var clean = await _projectService.InspectProjectAsync(project);
+        if (clean.Scenes.Count < 2 || clean.IssueCount != 0 || !clean.Scenes.Any(row => row.GraphNodes > 0))
+            throw new Exception("Clean Adventure overview");
+        var badScene = await _projectService.CreateSceneAsync(project, "Broken scene");
+        await File.WriteAllTextAsync(badScene.SceneFilePath, "{invalid");
+        var graphFile = Path.Combine(directory, ProjectService.SceneGraphRelative(scene.SceneId));
+        var graph = GraphJson.Parse(await File.ReadAllBytesAsync(graphFile));
+        var badGraph = graph with { Nodes = graph.Nodes.Select((node, index) => index == 0 ? node with { NodeTypeId = "unknown" } : node).ToArray() };
+        await File.WriteAllBytesAsync(graphFile, GraphJson.Serialize(badGraph));
+        var entity = ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Missing fixture", Enabled = false }, "Assets/Sprites/missing.png");
+        var active = scene with { Entities = scene.Entities.Append(entity).ToArray() };
+        string orphan = ProjectService.SceneGraphRelative(Guid.NewGuid());
+        await File.WriteAllTextAsync(Path.Combine(directory, orphan), "Unknown graph does not need to be parsed");
+        await File.WriteAllTextAsync(Path.Combine(directory, "Prefabs", "Broken.forgePrefab"), "{broken");
+        string missingPrefab = await _projectService.CreatePrefabAsync(project, "Missing prefab", entity);
+        var before = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        var report = await _projectService.InspectProjectAsync(project, active);
+        var activeRow = report.Scenes.Single(row => row.Active);
+        if (report.Scenes.Count != clean.Scenes.Count || activeRow.Id != scene.SceneId || activeRow.Entities != scene.Entities.Length + 1 ||
+            activeRow.Enabled != scene.Entities.Count(e => e.Enabled) || activeRow.GraphNodes != graph.Nodes.Length ||
+            !report.Issues.Any(issue => issue.Code == "PI_SCENE_INVALID" && issue.Location.EndsWith(Path.GetFileName(badScene.SceneFilePath))) ||
+            !report.Issues.Any(issue => issue.Code == "GRAPH_NODE_TYPE" && issue.Location.Contains(graph.Nodes[0].Id.ToString())) ||
+            !report.Issues.Any(issue => issue.Code == "PI_SPRITE_MISSING" && issue.Location.Contains(entity.Id.ToString())) ||
+            !report.Issues.Any(issue => issue.Code == "PI_GRAPH_OWNER_UNKNOWN" && issue.Location == orphan) ||
+            !report.Issues.Any(issue => issue.Code == "PI_PREFAB_INVALID" && issue.Location == "Prefabs/Broken.forgePrefab") ||
+            !report.Issues.Any(issue => issue.Code == "PI_SPRITE_MISSING" && issue.Location.Contains(missingPrefab)) ||
+            report.Prefabs != clean.Prefabs + 1 ||
+            ProjectInspectionWindow.Format(report).Contains(directory, StringComparison.OrdinalIgnoreCase) ||
+            before.Count != Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Length ||
+            before.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Inspection diagnostics, scope or mutation");
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        try { await _projectService.InspectProjectAsync(project, active, cancel.Token); throw new Exception("Cancelled inspection ran"); }
+        catch (OperationCanceledException) { }
+        var dialog = new ProjectInspectionWindow(_ => Task.FromResult(report));
+        dialog.Show(this);
+        for (int attempt = 0; attempt < 30 && ((dialog.Content as DockPanel)?.Children.OfType<TextBox>().Single().Text?.Contains("PI_SPRITE_MISSING") != true); attempt++)
+            await Task.Delay(20);
+        if ((dialog.Content as DockPanel)?.Children.OfType<TextBox>().Single().Text?.Contains("PI_SPRITE_MISSING") != true)
+            throw new Exception("Inspection dialog did not display count and diagnostics");
+        dialog.Close();
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -2269,6 +2319,7 @@ public partial class MainWindow
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
+        await VerifyProjectInspectionAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
