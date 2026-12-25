@@ -18,7 +18,7 @@ public sealed partial class ProjectService
             .OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    /// <summary>Loads a direct scene file, validates entities, and enforces the reserved default scene identity.</summary>
+    /// <summary>Loads and validates a direct scene file. Startup identity is validated at catalog level.</summary>
     public async Task<ForgeSceneManifest> LoadSceneAsync(ForgeProjectManifest project, string fileName)
     {
         var path = ScenePath(project, fileName);
@@ -28,9 +28,8 @@ public sealed partial class ProjectService
         await using var stream = File.OpenRead(path);
         var scene = await JsonSerializer.DeserializeAsync<ForgeSceneManifest>(stream, JsonOptions);
         if (scene is null || scene.Format != "forge-scene" || scene.SchemaVersion != 1 ||
-            scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name) ||
-            IsMain(fileName) != (scene.SceneId == project.DefaultScene))
-            throw new InvalidDataException("The scene is invalid or has an inconsistent default scene identity.");
+            scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name))
+            throw new InvalidDataException("The scene is invalid.");
         ValidateSceneEntities(scene.Entities);
         _ = SceneHud.Read(scene);
         return scene with { SceneFilePath = path };
@@ -64,8 +63,36 @@ public sealed partial class ProjectService
             }
             catalog.Add(scene);
         }
+        if (project.DefaultScene is not Guid entry || !ids.Contains(entry))
+            throw new InvalidDataException("The project startup scene is missing.");
         if (active is not null && !replaced) throw new InvalidDataException("The active scene is missing.");
         return catalog.ToArray();
+    }
+
+    /// <summary>Persists only the startup UUID; never renames or rewrites any scene, graph, or asset.</summary>
+    internal async Task<ForgeProjectManifest> SetDefaultSceneAsync(ForgeProjectManifest project, Guid sceneId)
+    {
+        if (sceneId == Guid.Empty) throw new ArgumentException("Select a valid scene.", nameof(sceneId));
+        var path = Path.GetFullPath(project.ProjectFilePath);
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(Path.GetDirectoryName(path)!) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("The project manifest or directory is redirected.");
+        var disk = await OpenAsync(path);
+        if (disk.ProjectId != project.ProjectId || disk.DefaultScene != project.DefaultScene)
+            throw new InvalidDataException("The project startup setting changed on disk; reopen the project.");
+        var catalog = await LoadSceneCatalogAsync(disk);
+        if (!catalog.Any(scene => scene.SceneId == sceneId))
+            throw new InvalidDataException("The selected startup scene does not exist.");
+        if (disk.DefaultScene == sceneId) return project;
+        // The manifest is a single atomic replacement; all scene and graph UUIDs and paths remain stable.
+        // Re-read after catalog IO to reject a concurrently changed identity or start selection,
+        // and preserve any unrelated manifest fields that were saved in the meantime.
+        var latest = await OpenAsync(path);
+        if (latest.ProjectId != disk.ProjectId || latest.DefaultScene != disk.DefaultScene)
+            throw new InvalidDataException("The project startup setting changed on disk; reopen the project.");
+        var updated = latest with { DefaultScene = sceneId };
+        await SaveAsync(updated);
+        return updated;
     }
 
     /// <summary>Validates enabled portals against the exact runtime catalog, not filesystem paths.</summary>

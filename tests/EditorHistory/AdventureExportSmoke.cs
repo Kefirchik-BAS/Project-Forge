@@ -194,9 +194,61 @@ public partial class MainWindow
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))) ||
             !ReferenceEquals(_currentScene,active) || !HasChanges)
             throw new Exception("Adventure template or editor snapshot changed during export");
-        // Clear the temporary unsaved editor state before the next test or window close.
-        _currentScene=_savedScene;
-        ResetHistory();
+        // A persistent startup selection changes just the project UUID, never renaming scenes or saving dirty edits.
+        var authored = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Where(path => path != project.ProjectFilePath).ToDictionary(path => path, File.ReadAllBytes);
+        var originalMainFile = Path.GetFileName(main.SceneFilePath);
+        var storageFile = Path.GetFileName(storage.SceneFilePath);
+        ProjectScenesList.SelectedItem = storageFile;
+        SetProjectStartSceneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => !_switching && _currentProject?.DefaultScene == storage.SceneId, "Persist alternate project start");
+        var updated = await _projectService.OpenAsync(project.ProjectFilePath);
+        if (updated.DefaultScene != storage.SceneId || !ReferenceEquals(_currentScene, active) || !HasChanges ||
+            authored.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))) ||
+            ProjectStartSceneText.Text?.Contains(storage.Name) != true)
+            throw new Exception("Startup setting rewrote authored data or dirty snapshot");
+        var updatedCatalog = await _projectService.LoadSceneCatalogAsync(updated, active);
+        if (updatedCatalog.Length != 2 || (await _projectService.LoadMainSceneAsync(updated)).SceneId != storage.SceneId ||
+            (await _projectService.LoadSceneAsync(updated, originalMainFile)).SceneId != main.SceneId ||
+            (await _projectService.InspectProjectAsync(updated, active)).Issues.Any(issue =>
+                issue.Code == "PI_SCENE_INVALID" || issue.Code == "PI_MAIN_MISSING" || issue.Code == "PI_START_MISSING"))
+            throw new Exception("Alternate startup scene identity or diagnostics");
+        try { await _projectService.SetDefaultSceneAsync(project, main.SceneId); throw new Exception("Stale startup setting accepted"); }
+        catch (InvalidDataException) { }
+        try { await _projectService.SetDefaultSceneAsync(updated, Guid.NewGuid()); throw new Exception("Unknown startup scene accepted"); }
+        catch (InvalidDataException) { }
+        var invalid = updated with { DefaultScene = Guid.NewGuid() };
+        if (!(await _projectService.InspectProjectAsync(invalid)).Issues.Any(issue => issue.Code == "PI_START_MISSING"))
+            throw new Exception("Missing alternate startup not diagnosed");
+        try { await _projectService.LoadMainSceneAsync(invalid); throw new Exception("Missing startup accepted"); }
+        catch (InvalidDataException) { }
+        if ((await _projectService.OpenAsync(project.ProjectFilePath)).DefaultScene != storage.SceneId)
+            throw new Exception("Rejected startup changed disk manifest");
+
+        // Reopening now starts Storage; F5 still uses the active scene even when it is different from the chosen startup.
+        _currentScene = _savedScene; ResetHistory();
+        await ShowProjectAsync(updated);
+        if (_currentScene?.SceneId != storage.SceneId || HasChanges)
+            throw new Exception("Reopen did not use startup UUID");
+        if (!await SwitchSceneAsync(() => _projectService.LoadSceneAsync(updated, originalMainFile)))
+            throw new Exception("Open non-startup main");
+        try
+        {
+            OnRunClick(this, new RoutedEventArgs()); OnPauseRuntimeClick(this, new RoutedEventArgs());
+            if (_runtimeScene?.SceneId != main.SceneId || SetProjectStartSceneButton.IsEnabled)
+                throw new Exception("F5 should preview the open scene, not project startup");
+        }
+        finally { StopRuntime(); }
+        var newStart = new GameStartSceneWindow(await _projectService.LoadSceneCatalogAsync(updated), updated.DefaultScene, main.SceneId);
+        var newStartOpened = newStart.ShowDialog<Guid?>(this);
+        await Task.Delay(100);
+        if (newStart.GetVisualDescendants().OfType<ComboBox>().Single().SelectedItem?.ToString()?.Contains(storage.Name) != true)
+            throw new Exception("Export ignored persistent startup scene");
+        CaptureTestWindow(newStart, "adventure-persistent-start");
+        Find(newStart, "ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (await Task.WhenAny(newStartOpened, Task.Delay(5000)) != newStartOpened || await newStartOpened != storage.SceneId)
+            throw new Exception("New export default selection");
+        CaptureEditorView("adventure-scene-start");
         Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
     }
 }

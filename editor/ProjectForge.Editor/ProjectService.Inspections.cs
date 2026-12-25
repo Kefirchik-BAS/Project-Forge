@@ -94,8 +94,7 @@ public sealed partial class ProjectService
                 if (stream.ReadByte() != -1) throw new InvalidDataException("Scene changed during scan.");
                 var scene = JsonSerializer.Deserialize<ForgeSceneManifest>(bytes, JsonOptions);
                 if (scene is null || scene.Format != "forge-scene" || scene.SchemaVersion != 1 ||
-                    scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name) ||
-                    IsMain(file) != (scene.SceneId == project.DefaultScene))
+                    scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name))
                     throw new InvalidDataException("Invalid scene identity.");
                 ValidateSceneEntities(scene.Entities);
                 _ = SceneHud.Read(scene);
@@ -120,6 +119,8 @@ public sealed partial class ProjectService
             }
         }
         if (!mainFound) Issue("PI_MAIN_MISSING", "Scenes/Main.forgeScene", "InspectMainMissing");
+        if (project.DefaultScene is not Guid entry || !ids.Contains(entry))
+            Issue("PI_START_MISSING", "Project.forgeproj", "InspectStartMissing");
         if (active is not null && !activeFound) Issue("PI_ACTIVE_STALE", "Scenes/", "InspectActiveStale");
 
         var graphIds = new HashSet<Guid>();

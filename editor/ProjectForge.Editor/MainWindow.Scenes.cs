@@ -11,6 +11,7 @@ public partial class MainWindow
         if (_currentProject is null)
         {
             ProjectScenesList.ItemsSource = Array.Empty<string>();
+            ProjectStartSceneText.Text = "";
             NewSceneNameInput.Text = "";
             return;
         }
@@ -34,6 +35,32 @@ public partial class MainWindow
         if (_currentProject is not { } project || ProjectScenesList.SelectedItem is not string file ||
             file == Path.GetFileName(_currentScene?.SceneFilePath)) return;
         await SwitchSceneAsync(() => _projectService.LoadSceneAsync(project, file));
+    }
+
+    /// <summary>Make the selected scene the persistent project start without switching or saving the active edit.</summary>
+    private async void OnSetStartSceneClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentProject is not { } project || ProjectScenesList.SelectedItem is not string file ||
+            _saving || _switching || _confirming || _dragEntityId.HasValue || _runtimeService is not null) return;
+        _switching = true;
+        IsEnabled = false;
+        try
+        {
+            var selected = await _projectService.LoadSceneAsync(project, file);
+            var updated = await _projectService.SetDefaultSceneAsync(project, selected.SceneId);
+            _currentProject = updated;
+            ProjectStartSceneText.Text = selected.Name + " (" + file + ")";
+            SetStatus(EditorLocalization.Format("SceneStartChanged", selected.Name));
+        }
+        catch (Exception error)
+        {
+            ReportError(EditorLocalization.Get("SceneStartFailed"), error);
+        }
+        finally
+        {
+            IsEnabled = true;
+            _switching = false;
+        }
     }
 
     /// <summary>Creates an additional empty scene after the current scene's unsaved-edit decision.</summary>

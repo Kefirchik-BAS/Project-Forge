@@ -103,6 +103,11 @@
               <PathIcon Width="16" Height="16" Data="M2,4 L9,4 11,6 21,6 21,9 19,9 19,8 4,8 4,16 7,10 24,10 19,20 2,20 Z"/>
             </Button>
           </Grid>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
+            <TextBlock Text="{DynamicResource SceneStartLabel}" Foreground="#B3BAC9" FontSize="10" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" x:Name="ProjectStartSceneText" Foreground="{StaticResource ForgeAccent}" FontSize="10" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+          </Grid>
+          <Button x:Name="SetProjectStartSceneButton" Content="{DynamicResource SceneSetStart}" ToolTip.Tip="{DynamicResource SceneSetStartHelp}" HorizontalAlignment="Stretch" Click="OnSetStartSceneClick"/>
           <TextBlock Text="{DynamicResource NewSceneName}" FontSize="10" Foreground="#B3BAC9" />
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
             <TextBox x:Name="NewSceneNameInput" AutomationProperties.Name="{DynamicResource NewSceneName}" />

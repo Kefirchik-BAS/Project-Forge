@@ -582,6 +582,7 @@ public partial class MainWindow : Window
         StepRuntimeButton.IsEnabled = false;
         StopRuntimeButton.IsEnabled = false;
         RunPreviewButton.IsEnabled = _currentProject is not null;
+        SetProjectStartSceneButton.IsEnabled = _currentProject is not null;
     }
 
     /// <summary>
@@ -1022,7 +1023,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Loads the project's Main scene and switches the UI to the active project workspace.
+    /// Loads the project's chosen startup scene and switches the UI to the active workspace.
     /// </summary>
     private async Task ShowProjectAsync(ForgeProjectManifest project)
     {
@@ -1047,9 +1048,11 @@ public partial class MainWindow : Window
         PrefabNameInput.Text = "";
         RefreshPrefabs();
         NewSceneNameInput.Text = "";
+        ProjectStartSceneText.Text = scene.Name + " (" + Path.GetFileName(scene.SceneFilePath) + ")";
         RefreshSceneList();
         ProjectNameInput.Text = project.Name;
         RunPreviewButton.IsEnabled = true;
+        SetProjectStartSceneButton.IsEnabled = true;
         RefreshHierarchy();
         SetStatus($"Project open: {project.Name}");
     }
