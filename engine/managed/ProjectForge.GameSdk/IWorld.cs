@@ -26,6 +26,13 @@ public interface IWorld
     bool TryRaycast2D(in Raycast2DQuery query, out Raycast2DHit hit) { hit = default; return false; }
 
     /// <summary>
+    /// Casts a finite segment against the current scene's live 3D solver. True means completed (including a miss).
+    /// False means unsupported, unavailable or invalid; hit is default on failure.
+    /// The returned authored ID belongs to this scene's 3D namespace, not to the 2D ECS.
+    /// </summary>
+    bool TryRaycast3D(in Raycast3DQuery query, out Raycast3DHit hit) { hit = default; return false; }
+
+    /// <summary>
     /// Reads unique entities intersecting the oriented rectangle in the current native solver.
     /// True means a complete snapshot was copied (possibly empty). False with requiredCount greater
     /// than destination.Length means retry with a larger buffer; other failures leave count zero.

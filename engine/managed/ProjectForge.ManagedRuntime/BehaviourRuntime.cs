@@ -1,3 +1,4 @@
+using System.Numerics;
 using ProjectForge.GameSdk;
 
 namespace ProjectForge.ManagedRuntime;
@@ -42,6 +43,13 @@ public interface IWorldRaycastReader
 {
     /// <summary>Returns a copy of the nearest hit, or default on a completed miss.</summary>
     bool TryReadRaycast(in Raycast2DQuery query, out WorldRaycastSample sample);
+}
+
+/// <summary>Optional host adapter to the current scene's separate native 3D physics world.</summary>
+public interface ISceneRaycast3DReader
+{
+    /// <summary>Returns only immutable validated scene-object data; a completed miss is default.</summary>
+    bool TryReadRaycast3D(in Raycast3DQuery query, out Raycast3DHit sample);
 }
 
 /// <summary>Optional host adapter for live oriented rectangle overlap, not a sensor/contact snapshot.</summary>
@@ -221,6 +229,27 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 !float.IsFinite(sample.Fraction) || sample.Fraction is <= 0 or > 1 ||
                 !TryGetEntity(sample.Entity, out var entity)) return false;
             hit = new(true, entity, sample.X, sample.Y, sample.NormalX, sample.NormalY, sample.Fraction);
+            return true;
+        }
+
+        /// <summary>Validate the scene-local query, owner thread and immutable solver sample before publishing it.</summary>
+        public bool TryRaycast3D(in Raycast3DQuery query, out Raycast3DHit hit)
+        {
+            hit = default;
+            if (owner._disposed || Environment.CurrentManagedThreadId != owner._ownerThread ||
+                owner._world.WorldId != Id || !query.IsValid ||
+                owner._world is not ISceneRaycast3DReader reader ||
+                !reader.TryReadRaycast3D(in query, out var sample)) return false;
+            if (!sample.HasHit) return sample == default;
+            if (sample.Object.Value == Guid.Empty || sample.Object == query.Ignore ||
+                !float.IsFinite(sample.Fraction) || sample.Fraction is < 0 or > 1) return false;
+            var expected = query.Start + (query.End - query.Start) * sample.Fraction;
+            float error = Vector3.DistanceSquared(expected, sample.Point);
+            float normalSquared = sample.Normal.LengthSquared();
+            if (!float.IsFinite(error) || error > 1e-6f || !float.IsFinite(normalSquared) ||
+                (sample.Fraction == 0 ? sample.Normal != Vector3.Zero : normalSquared is < .98f or > 1.02f))
+                return false;
+            hit = sample;
             return true;
         }
 
