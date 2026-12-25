@@ -6,6 +6,7 @@
   <ItemGroup>
     <Compile Remove="WindowSmoke.cs" />
     <Compile Remove="AdventureExportSmoke.cs" />
+    <Compile Remove="SceneArchiveSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />

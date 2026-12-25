@@ -58,13 +58,18 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Loads and validates a direct scene file. Startup identity is validated at catalog level.</summary>
-    public async Task<ForgeSceneManifest> LoadSceneAsync(ForgeProjectManifest project, string fileName)
+    public Task<ForgeSceneManifest> LoadSceneAsync(ForgeProjectManifest project, string fileName) =>
+        ReadSceneManifestFileAsync(ScenePath(project, fileName));
+
+    /// <summary>Read a previously validated path, optionally with a strict archive-size bound.</summary>
+    private static async Task<ForgeSceneManifest> ReadSceneManifestFileAsync(string path, long? maxBytes = null)
     {
-        var path = ScenePath(project, fileName);
         if (!File.Exists(path)) throw new FileNotFoundException("The scene file is missing.", path);
-        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
             throw new InvalidDataException("Scene files must not be symbolic links.");
         await using var stream = File.OpenRead(path);
+        if (maxBytes is long limit && (stream.Length < 1 || stream.Length > limit))
+            throw new InvalidDataException("Archived scene exceeds its allowed size.");
         var scene = await JsonSerializer.DeserializeAsync<ForgeSceneManifest>(stream, JsonOptions);
         if (scene is null || scene.Format != "forge-scene" || scene.SchemaVersion != 1 ||
             scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name))
@@ -212,8 +217,9 @@ public sealed partial class ProjectService
         var fileName = name + SceneExtension;
         var files = ListSceneFiles(project);
         if (files.Length >= 256) throw new InvalidDataException("A project supports at most 256 scenes.");
-        if (files.Contains(fileName, StringComparer.OrdinalIgnoreCase))
-            throw new IOException("A scene with that file name already exists.");
+        if (files.Contains(fileName, StringComparer.OrdinalIgnoreCase) ||
+            ListArchivedSceneFiles(project).Contains(fileName, StringComparer.OrdinalIgnoreCase))
+            throw new IOException("A live or archived scene with that file name already exists.");
         var path = ScenePath(project, fileName);
         var scene = contents with { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
         ValidateSceneEntities(scene.Entities);

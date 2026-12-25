@@ -327,6 +327,7 @@ public partial class MainWindow
                 throw new Exception("Connection source navigation selection");
         }
         finally { File.WriteAllBytes(graphFile, sourceBytes); }
+        await VerifySceneArchiveAsync(updated, reloaded);
         Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
     }
 }

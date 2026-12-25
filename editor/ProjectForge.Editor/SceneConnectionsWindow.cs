@@ -18,7 +18,7 @@ internal sealed record SceneConnectionsReport(SceneConnection[] Links, string[] 
 public sealed partial class ProjectService
 {
     /// <summary>Finds authored scene references, including the unsaved active scene and disabled portals.</summary>
-    internal async Task<SceneConnectionsReport> ReadSceneConnectionsAsync(ForgeProjectManifest project, ForgeSceneManifest active)
+    internal async Task<SceneConnectionsReport> ReadSceneConnectionsAsync(ForgeProjectManifest project, ForgeSceneManifest? active = null)
     {
         const int linkLimit = 1024;
         const long graphLimit = 16L * 1024 * 1024;

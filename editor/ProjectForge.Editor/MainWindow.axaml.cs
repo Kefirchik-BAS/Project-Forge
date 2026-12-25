@@ -584,6 +584,7 @@ public partial class MainWindow : Window
         RunPreviewButton.IsEnabled = _currentProject is not null;
         SetProjectStartSceneButton.IsEnabled = _currentProject is not null;
         RenameSceneButton.IsEnabled = _currentProject is not null;
+        SceneArchiveButton.IsEnabled = _currentProject is not null;
     }
 
     /// <summary>
@@ -1055,6 +1056,7 @@ public partial class MainWindow : Window
         RunPreviewButton.IsEnabled = true;
         SetProjectStartSceneButton.IsEnabled = true;
         RenameSceneButton.IsEnabled = true;
+        SceneArchiveButton.IsEnabled = true;
         RefreshHierarchy();
         SetStatus($"Project open: {project.Name}");
     }
