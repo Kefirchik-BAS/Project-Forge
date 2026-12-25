@@ -2,74 +2,86 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Avalonia.Interactivity;
+using System.Globalization;
 
 namespace ProjectForge.Editor;
 
-public partial class MainWindow
-{
-    /// <summary>Updates are opt-in. The active process keeps its current files until the next launch.</summary>
-    private async void OnUpdateForge(object? sender, RoutedEventArgs args)
-    {
-        if (!UpdateForge.IsEnabled) return;
-        UpdateForge.IsEnabled = false;
-        UpdateForgeStatus.IsVisible = true;
-        UpdateForgeStatus.Text = EditorLocalization.Get("UpdateChecking");
-        try
-        {
-            var progress = new Progress<string>(message => UpdateForgeStatus.Text = message);
-            await Task.Run(() => ForgeUpdater.InstallAsync(progress));
-        }
-        catch (Exception error)
-        {
-            Log(error.ToString());
-            UpdateForgeStatus.Text = EditorLocalization.Get("UpdateError");
-        }
-        finally { UpdateForge.IsEnabled = true; }
-    }
-}
+/// <summary>Transport-independent progress for the editor and portable installation tests.</summary>
+internal enum ForgeUpdateStage { Current, Downloading, Verifying, Ready }
+internal readonly record struct ForgeUpdateProgress(ForgeUpdateStage Stage, int Version, int Percent = 0);
 
 /// <summary>Download the public Windows release to a fresh directory, then atomically select it.</summary>
 internal static class ForgeUpdater
 {
     private const string Repo = "Kefirchik-BAS/Project-Forge";
     private const string Asset = "Project-Forge-win-x64.zip";
+    private static readonly string[] RequiredFiles =
+    [
+        "Project Forge.exe", "Editor/ProjectForge.Editor.exe", "Editor/ProjectForge.Editor.dll",
+        "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt"
+    ];
     private static readonly DirectoryInfo Package = new DirectoryInfo(AppContext.BaseDirectory).Parent!;
     internal static bool Available => OperatingSystem.IsWindows() && File.Exists(Path.Combine(Package.FullName, "forge-build.txt"))
         && File.Exists(Path.Combine(Package.FullName, "Project Forge.exe"));
 
     /// <summary>Resolve the original portable installation even after several updates.</summary>
-    private static string Root()
+    internal static string ResolveRoot(string packagePath)
     {
-        if (!Available) throw new InvalidOperationException();
-        if (Package.Parent is { Name: "Updates", Parent: { } root } && Guid.TryParseExact(Package.Name, "N", out _)
+        var package = new DirectoryInfo(packagePath);
+        if (package.Parent is { Name: "Updates", Parent: { } root } && IsVersionId(package.Name)
             && File.Exists(Path.Combine(root.FullName, "Project Forge.exe")))
             return root.FullName;
-        return Package.FullName;
+        return package.FullName;
+    }
+
+    /// <summary>Use the same canonical lowercase directory identifier as the native launcher.</summary>
+    private static bool IsVersionId(string id) =>
+        id.Length == 32 && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    /// <summary>Use the same mandatory package files for staged-version recovery and fresh installation.</summary>
+    private static bool IsComplete(string packagePath) =>
+        RequiredFiles.All(path => File.Exists(Path.Combine(packagePath, path)));
+
+    /// <summary>A partially removed version is not a valid pending installation.</summary>
+    private static bool TryReadVersion(string packagePath, out int version)
+    {
+        version = 0;
+        var marker = Path.Combine(packagePath, "forge-build.txt");
+        return File.Exists(marker) &&
+            int.TryParse(File.ReadAllText(marker).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out version)
+            && version > 0;
     }
 
     /// <summary>Accept only numbered releases and the fixed repository asset with its GitHub digest.</summary>
-    internal static async Task InstallAsync(IProgress<string> progress)
+    internal static async Task InstallAsync(IProgress<ForgeUpdateProgress> progress)
     {
-        string updates = Path.Combine(Root(), "Updates");
+        if (!Available) throw new InvalidOperationException();
         using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5), MaxResponseContentBufferSize = 1024 * 1024 };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("ProjectForge-Editor/1.0");
+        await InstallFromReleaseAsync(Package.FullName, client, progress);
+    }
+
+    /// <summary>Install from the fixed repository; the supplied HTTP transport enables deterministic offline tests.</summary>
+    internal static async Task InstallFromReleaseAsync(string runningPackage, HttpClient client, IProgress<ForgeUpdateProgress> progress)
+    {
+        if (!TryReadVersion(runningPackage, out int current)) throw new InvalidDataException("forge-build.txt");
+        string updates = Path.Combine(ResolveRoot(runningPackage), "Updates");
         using var release = JsonDocument.Parse(await client.GetByteArrayAsync($"https://api.github.com/repos/{Repo}/releases/latest"));
         var data = release.RootElement;
         string tag = data.GetProperty("tag_name").GetString()!;
         const string prefix = "forge-win-";
-        if (!tag.StartsWith(prefix, StringComparison.Ordinal) || !int.TryParse(tag[prefix.Length..], out int version)
-            || version <= 0 || tag != prefix + version) throw new InvalidDataException();
-        int current = int.Parse(File.ReadAllText(Path.Combine(Package.FullName, "forge-build.txt")));
+        if (!tag.StartsWith(prefix, StringComparison.Ordinal) || !int.TryParse(tag[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out int version)
+            || version <= 0 || tag != prefix + version.ToString(CultureInfo.InvariantCulture)) throw new InvalidDataException();
         if (version <= current)
         {
-            progress.Report(EditorLocalization.Format("UpdateCurrent", (object)current));
+            progress.Report(new(ForgeUpdateStage.Current, current));
             return;
         }
         var asset = data.GetProperty("assets").EnumerateArray().Single(a => a.GetProperty("name").GetString() == Asset);
         long size = asset.GetProperty("size").GetInt64();
         string digest = asset.GetProperty("digest").GetString()!;
-        if (size is < 1 or > 536870912 || digest is not { Length: 71 } || !digest.StartsWith("sha256:", StringComparison.Ordinal))
+        if (size is < 1 or > 536870912 || digest is not { Length: 71 } || !digest.StartsWith("sha256:", StringComparison.Ordinal)
+            || !digest[7..].All(Uri.IsHexDigit))
             throw new InvalidDataException();
         Directory.CreateDirectory(updates);
         if ((File.GetAttributes(updates) & FileAttributes.ReparsePoint) != 0) throw new IOException();
@@ -78,10 +90,10 @@ internal static class ForgeUpdater
         if (File.Exists(pointer))
         {
             var selected = File.ReadAllText(pointer).Trim();
-            if (Guid.TryParseExact(selected, "N", out _) && File.Exists(Path.Combine(updates, selected, "Editor", "ProjectForge.Editor.exe"))
-                && int.TryParse(File.ReadAllText(Path.Combine(updates, selected, "forge-build.txt")), out int pending) && pending >= version)
+            if (IsVersionId(selected) && IsComplete(Path.Combine(updates, selected))
+                && TryReadVersion(Path.Combine(updates, selected), out int pending) && pending >= version)
             {
-                progress.Report(EditorLocalization.Format("UpdateReady", (object)pending));
+                progress.Report(new(ForgeUpdateStage.Ready, pending));
                 return;
             }
         }
@@ -107,10 +119,10 @@ internal static class ForgeUpdater
                     if (file.Position + count > size) throw new InvalidDataException();
                     await file.WriteAsync(buffer.AsMemory(0, count), timeout.Token);
                     int percent = (int)(file.Position * 100 / size);
-                    if (last != percent) progress.Report(EditorLocalization.Format("UpdateDownloading", version, percent));
+                    if (last != percent) progress.Report(new(ForgeUpdateStage.Downloading, version, percent));
                     last = percent;
                 }
-                progress.Report(EditorLocalization.Get("UpdateInstalling"));
+                progress.Report(new(ForgeUpdateStage.Verifying, version));
                 file.Position = 0;
                 if (file.Length != size || !Convert.ToHexString(SHA256.HashData(file)).Equals(digest[7..], StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException();
@@ -120,7 +132,7 @@ internal static class ForgeUpdater
             File.WriteAllText(target + ".tmp", id);
             File.Move(target + ".tmp", pointer, true);
             committed = true;
-            progress.Report(EditorLocalization.Format("UpdateReady", (object)version));
+            progress.Report(new(ForgeUpdateStage.Ready, version));
         }
         finally
         {
@@ -137,10 +149,9 @@ internal static class ForgeUpdater
         if (zip.Entries.Count > 10000 || zip.Entries.Sum(e => e.Length) > 2147483648L ||
             zip.Entries.Any(e => e.FullName.Contains(':'))) throw new InvalidDataException();
         zip.ExtractToDirectory(target, false);
-        foreach (var path in new[] { "Project Forge.exe", "Editor/ProjectForge.Editor.exe", "Editor/ProjectForge.Editor.dll",
-            "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt" })
+        foreach (var path in RequiredFiles)
             if (!File.Exists(Path.Combine(target, path))) throw new InvalidDataException(path);
-        if (File.ReadAllText(Path.Combine(target, "forge-build.txt")).Trim() != version.ToString())
+        if (File.ReadAllText(Path.Combine(target, "forge-build.txt")).Trim() != version.ToString(CultureInfo.InvariantCulture))
             throw new InvalidDataException();
     }
 }
