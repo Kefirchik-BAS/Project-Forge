@@ -248,7 +248,7 @@ public partial class MainWindow : Window
         RefreshSpriteAssets();
         PrefabNameInput.Text = "";
         RefreshPrefabs();
-        RefreshSceneList();
+        await RefreshSceneListAsync();
         RefreshHierarchy();
         SetStatus("Project closed.");
         Log("Project closed.");
@@ -583,6 +583,7 @@ public partial class MainWindow : Window
         StopRuntimeButton.IsEnabled = false;
         RunPreviewButton.IsEnabled = _currentProject is not null;
         SetProjectStartSceneButton.IsEnabled = _currentProject is not null;
+        RenameSceneButton.IsEnabled = _currentProject is not null;
     }
 
     /// <summary>
@@ -1049,10 +1050,11 @@ public partial class MainWindow : Window
         RefreshPrefabs();
         NewSceneNameInput.Text = "";
         ProjectStartSceneText.Text = scene.Name + " (" + Path.GetFileName(scene.SceneFilePath) + ")";
-        RefreshSceneList();
+        await RefreshSceneListAsync();
         ProjectNameInput.Text = project.Name;
         RunPreviewButton.IsEnabled = true;
         SetProjectStartSceneButton.IsEnabled = true;
+        RenameSceneButton.IsEnabled = true;
         RefreshHierarchy();
         SetStatus($"Project open: {project.Name}");
     }

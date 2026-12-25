@@ -3,6 +3,9 @@ using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
+/// <summary>Lightweight, project-relative browser metadata; a missing name leaves the file available for diagnostics.</summary>
+internal sealed record SceneCatalogRow(string File, Guid? Id, string? Name);
+
 public sealed partial class ProjectService
 {
     private const string SceneExtension = ".forgeScene";
@@ -16,6 +19,42 @@ public sealed partial class ProjectService
                            (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0)
             .Select(file => Path.GetFileName(file))
             .OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    /// <summary>Reads bounded scene labels for the editor browser; a damaged secondary scene does not hide healthy files.</summary>
+    internal async Task<SceneCatalogRow[]> ReadSceneRowsAsync(ForgeProjectManifest project)
+    {
+        const long byteLimit = 16L * 1024 * 1024;
+        long remaining = byteLimit;
+        var rows = new List<SceneCatalogRow>();
+        foreach (var file in ListSceneFiles(project).Take(256))
+        {
+            Guid? id = null;
+            string? name = null;
+            try
+            {
+                var info = new FileInfo(ScenePath(project, file));
+                if (info.Length > 0 && info.Length <= remaining &&
+                    (info.Attributes & FileAttributes.ReparsePoint) == 0)
+                {
+                    remaining -= info.Length;
+                    var scene = await LoadSceneAsync(project, file).ConfigureAwait(false);
+                    (id, name) = (scene.SceneId, scene.Name);
+                }
+            }
+            catch (Exception error) when (IsInspectionInputError(error)) { }
+            rows.Add(new(file, id, name));
+        }
+        return rows.ToArray();
+    }
+
+    /// <summary>Renames the displayed scene only; UUID, source filename, links and graph are unchanged.</summary>
+    internal static ForgeSceneManifest RenameScene(ForgeSceneManifest scene, string name)
+    {
+        name = name.Trim();
+        if (name.Length is < 1 or > 80 || name.Any(char.IsControl))
+            throw new ArgumentException("Enter a scene name between 1 and 80 characters without control characters.", nameof(name));
+        return name == scene.Name ? scene : scene with { Name = name };
     }
 
     /// <summary>Loads and validates a direct scene file. Startup identity is validated at catalog level.</summary>

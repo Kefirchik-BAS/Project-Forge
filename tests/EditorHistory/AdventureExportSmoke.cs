@@ -199,7 +199,7 @@ public partial class MainWindow
             .Where(path => path != project.ProjectFilePath).ToDictionary(path => path, File.ReadAllBytes);
         var originalMainFile = Path.GetFileName(main.SceneFilePath);
         var storageFile = Path.GetFileName(storage.SceneFilePath);
-        ProjectScenesList.SelectedItem = storageFile;
+        ProjectScenesList.SelectedItem = ProjectScenesList.Items.OfType<SceneChoice>().Single(row => row.File == storageFile);
         SetProjectStartSceneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(() => !_switching && _currentProject?.DefaultScene == storage.SceneId, "Persist alternate project start");
         var updated = await _projectService.OpenAsync(project.ProjectFilePath);
@@ -249,6 +249,43 @@ public partial class MainWindow
         if (await Task.WhenAny(newStartOpened, Task.Delay(5000)) != newStartOpened || await newStartOpened != storage.SceneId)
             throw new Exception("New export default selection");
         CaptureEditorView("adventure-scene-start");
+
+        // Human-readable names remain distinct from filenames; the active scene can be renamed, undone and saved.
+        var openMain = _currentScene!;
+        var sceneBytes = File.ReadAllBytes(openMain.SceneFilePath);
+        var graphBefore = await ProjectService.ReadSceneGraphSourceAsync(updated, openMain);
+        const string renamed = "Лаборатория · учебный уровень";
+        NewSceneNameInput.Text = renamed;
+        RenameSceneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_currentScene?.Name != renamed || _currentScene.SceneId != openMain.SceneId ||
+            _currentScene.SceneFilePath != openMain.SceneFilePath || !HasChanges ||
+            ProjectScenesList.SelectedItem is not SceneChoice label || !label.Label.Contains(renamed) ||
+            !sceneBytes.SequenceEqual(File.ReadAllBytes(openMain.SceneFilePath)))
+            throw new Exception("Scene browser rename snapshot");
+        MoveHistory(false);
+        if (!ReferenceEquals(_currentScene, openMain) || HasChanges ||
+            ProjectScenesList.SelectedItem is not SceneChoice undone || !undone.Label.Contains(openMain.Name))
+            throw new Exception("Scene browser rename undo");
+        MoveHistory(true);
+        if (_currentScene?.Name != renamed || !HasChanges || !await SaveCurrentAsync())
+            throw new Exception("Scene browser rename redo/save");
+        var reloaded = await _projectService.LoadSceneAsync(updated, originalMainFile);
+        var graphAfter = await ProjectService.ReadSceneGraphSourceAsync(updated, reloaded);
+        if (reloaded.Name != renamed || reloaded.SceneId != main.SceneId || reloaded.SceneFilePath != openMain.SceneFilePath ||
+            graphBefore?.Document.GraphId != graphAfter?.Document.GraphId ||
+            (await _projectService.LoadMainSceneAsync(updated)).SceneId != storage.SceneId ||
+            !_projectService.ListSceneFiles(updated).Contains(originalMainFile))
+            throw new Exception("Scene rename persistence or graph identity");
+        try { ProjectService.RenameScene(reloaded, "\n"); throw new Exception("Blank scene name accepted"); }
+        catch (ArgumentException) { }
+        await RefreshSceneListAsync();
+        if (ProjectScenesList.Items.OfType<SceneChoice>().Count() != 2 ||
+            !ProjectScenesList.Items.OfType<SceneChoice>().Single(row => row.File == storageFile).Label.StartsWith("★ ") ||
+            !ProjectScenesList.Items.OfType<SceneChoice>().Single(row => row.File == originalMainFile).Label.Contains(renamed))
+            throw new Exception("Scene browser labels after reload");
+        await Until(() => ProjectScenesList.GetVisualDescendants().OfType<TextBlock>()
+            .Any(block => block.IsVisible && block.Text?.Contains(renamed) == true), "Scene browser selected name is rendered");
+        CaptureEditorView("adventure-scene-rename");
         Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
     }
 }

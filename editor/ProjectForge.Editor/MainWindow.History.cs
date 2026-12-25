@@ -45,7 +45,9 @@ public partial class MainWindow
             !(redo ? _history.CanRedo : _history.CanUndo)) return;
         CancelSpritePlacement();
         var state = _history.Move((_currentScene, SelectedIds()), redo);
+        var renamed = _currentScene.Name != state.Scene.Name;
         _currentScene = state.Scene;
+        if (renamed) ShowSceneChoices();
         RefreshHierarchy(selectionIds: state.Selection);
         UpdateHistoryMenu();
         SetStatus(EditorLocalization.Get(redo ? "Redone" : "Undone"));
