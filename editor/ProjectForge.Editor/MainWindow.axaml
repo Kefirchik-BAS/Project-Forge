@@ -158,6 +158,7 @@
           <Button x:Name="PlaceSpriteButton" Content="{DynamicResource PlaceSprite}" IsEnabled="False" Click="OnPlaceSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="StampSpriteButton" Content="{DynamicResource StampSprite}" IsEnabled="False" Click="OnStampSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="PaintSpriteButton" Content="{DynamicResource PaintSprite}" IsEnabled="False" Click="OnPaintSpriteClick" HorizontalAlignment="Stretch"/>
+          <Button x:Name="PickSpriteButton" Content="{DynamicResource PickSprite}" IsEnabled="False" Click="OnPickSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="EraseSpriteButton" Content="{DynamicResource EraseSprite}" IsEnabled="False" Click="OnEraseSpriteClick" HorizontalAlignment="Stretch"/>
           <CheckBox x:Name="StampColliderInput" Content="{DynamicResource StampStaticCollider}" IsChecked="False" IsEnabled="False" FontSize="11"/>
           <Border Height="1" Background="#363D50" Margin="0,5" />

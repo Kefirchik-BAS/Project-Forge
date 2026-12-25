@@ -136,7 +136,8 @@ public partial class MainWindow
         SpriteAssetDetails.Text = _assetPreviewBitmap is { } bitmap
             ? EditorLocalization.Format("SpriteAssetDimensions", bitmap.PixelSize.Width, bitmap.PixelSize.Height)
             : EditorLocalization.Get("SpriteUnavailable");
-        AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _groupSelection.Length == 0;
+        UpdateSpriteAssignButton();
+        PickSpriteButton.IsEnabled = _currentProject is not null && _currentScene is not null;
         ImportLibraryButton.IsEnabled = _currentProject is not null && !_importingSprites;
         PlaceSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _currentScene is not null;
         StampSpriteButton.IsEnabled = PlaceSpriteButton.IsEnabled;
@@ -165,6 +166,7 @@ public partial class MainWindow
     /// <summary>Arms one new object placement using the currently selected asset, or cancels it.</summary>
     private void OnPlaceSpriteClick(object? sender, RoutedEventArgs e)
     {
+        if (_spritePickerMode) CancelSpritePlacement();
         if (_placementAsset is not null)
         {
             var wasStamp = _stampMode || _brushMode;
@@ -240,7 +242,8 @@ public partial class MainWindow
     {
         HidePlacementGhost();
         CancelBrushStroke();
-        _brushMode = _eraseMode = false;
+        _brushMode = _eraseMode = _spritePickerMode = false;
+        PickSpriteButton.Content = EditorLocalization.Get("PickSprite");
         _eraseOperation = null;
         EraseSpriteButton.Content = EditorLocalization.Get("EraseSprite");
         PaintSpriteButton.Content = EditorLocalization.Get("PaintSprite");
@@ -283,12 +286,20 @@ public partial class MainWindow
         return true;
     }
 
-    /// <summary>Assigns an existing image to the selected object, or creates one if nothing is selected.</summary>
+    /// <summary>Reflects explicit group assignment without altering the selected resource.</summary>
+    private void UpdateSpriteAssignButton()
+    {
+        AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _currentScene is not null;
+        AssignSpriteButton.Content = _groupSelection.Length > 1
+            ? EditorLocalization.Format("AssignSpriteGroup", _groupSelection.Length)
+            : EditorLocalization.Get("AssignSprite");
+    }
+
+    /// <summary>Assigns a base image to every selected object in one edit, or creates one with no selection.</summary>
     private void OnAssignSpriteClick(object? sender, RoutedEventArgs e)
     {
-        if (_groupSelection.Length > 1) { SetStatus(EditorLocalization.Get("GroupSingleOnly")); return; }
-        if (_currentScene is null || _dragEntityId.HasValue || _switching || _confirming ||
-            SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry)
+        if (_currentScene is null || _dragEntityId.HasValue || _switching || _confirming || _saving ||
+            SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry || ProtectedSelection())
             return;
         var path = entry.AssetPath;
         if (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null)
@@ -296,25 +307,29 @@ public partial class MainWindow
             SetStatus(EditorLocalization.Get("SpriteUnavailable"));
             return;
         }
-
-        var entity = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
-        if (entity is not null && ForgeSceneSprite2D.ReadAssetPath(entity) == path) return;
-        RememberScene();
-        if (entity is null)
+        var selection = SelectedIds();
+        var ids = selection.ToHashSet();
+        if (ids.Count == 0)
         {
-            entity = ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
+            var entity = ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
+            RememberScene();
             _currentScene = _currentScene with { Entities = _currentScene.Entities.Append(entity).ToArray() };
+            RefreshHierarchy(entity.Id);
+            SetStatus(EditorLocalization.Get("SpriteAssigned"));
+            return;
         }
-        else
+        var changed = _currentScene.Entities.Count(entity => ids.Contains(entity.Id) &&
+            ForgeSceneSprite2D.ReadAssetPath(entity) != path);
+        if (changed == 0) return;
+        RememberScene();
+        _currentScene = _currentScene with
         {
-            var id = entity.Id;
-            _currentScene = _currentScene with
-            {
-                Entities = _currentScene.Entities.Select(item => item.Id == id ? ForgeSceneSprite2D.Write(item, path) : item).ToArray()
-            };
-        }
-        RefreshHierarchy(entity.Id);
-        SetStatus(EditorLocalization.Get("SpriteAssigned"));
+            Entities = _currentScene.Entities.Select(item => ids.Contains(item.Id) &&
+                ForgeSceneSprite2D.ReadAssetPath(item) != path ? ForgeSceneSprite2D.Write(item, path) : item).ToArray()
+        };
+        RefreshHierarchy(selectionIds: selection);
+        SetStatus(selection.Length == 1 ? EditorLocalization.Get("SpriteAssigned") :
+            EditorLocalization.Format("SpriteGroupAssigned", changed));
     }
 
     /// <summary>Removes a reference from the selected object in one undoable edit, without deleting the resource.</summary>

@@ -773,7 +773,7 @@ public partial class MainWindow : Window
         var properties = e.GetCurrentPoint(SceneCanvas).Properties;
         if (properties.IsRightButtonPressed)
         {
-            if (_placementAsset is not null) CancelSpritePlacement();
+            if (_placementAsset is not null || _spritePickerMode) CancelSpritePlacement();
             else ShowLayerMenu(e.GetPosition(SceneCanvas));
             e.Handled = true;
             return;
@@ -791,6 +791,12 @@ public partial class MainWindow : Window
         if (!properties.IsLeftButtonPressed) return;
         SceneCanvas.Focus();
         var point = e.GetPosition(SceneCanvas);
+        if (_spritePickerMode)
+        {
+            PickSceneSprite(point);
+            e.Handled = true;
+            return;
+        }
         if (_brushMode)
         {
             if (BeginBrushStroke(point))
@@ -1387,7 +1393,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (e.Key == Key.Escape && _placementAsset is not null)
+        if (e.Key == Key.Escape && (_placementAsset is not null || _spritePickerMode))
         {
             CancelSpritePlacement();
             SetStatus(EditorLocalization.Get("SpritePlacementCancelled"));

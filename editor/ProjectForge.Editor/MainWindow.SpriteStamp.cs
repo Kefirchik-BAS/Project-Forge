@@ -15,6 +15,7 @@ public partial class MainWindow
     /// <summary>Arms an atomic two-corner grid fill using a project sprite.</summary>
     private void OnStampSpriteClick(object? sender, RoutedEventArgs e)
     {
+        if (_spritePickerMode) CancelSpritePlacement();
         if (_placementAsset is not null)
         {
             var wasStamp = _stampMode;
