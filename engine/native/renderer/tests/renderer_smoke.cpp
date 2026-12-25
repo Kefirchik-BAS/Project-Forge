@@ -240,6 +240,13 @@ int main() {
             if (Forge_DrawSprites(engine, 0, 0, 1, nullptr, 1) != FORGE_INVALID_ARGUMENT ||
                 Forge_DrawSprites(engine, 0, 0, 1, &sprite, 4097) != FORGE_INVALID_ARGUMENT ||
                 !expect_ok(Forge_DrawSprites(engine, 0, 0, 1, &sprite, 1), "Forge_DrawSprites")) return false;
+            const ForgeSpriteRegionDraw regions[] = {{sprite, 0.0F, 0.0F, 0.5F, 1.0F}, {sprite, 0.5F, 0.0F, 1.0F, 1.0F}};
+            auto bad_region = regions[0];
+            bad_region.u1 = 1.1F;
+            if (Forge_DrawSpriteRegions(engine, 0, 0, 1, nullptr, 1) != FORGE_INVALID_ARGUMENT ||
+                Forge_DrawSpriteRegions(engine, 0, 0, 1, regions, 4097) != FORGE_INVALID_ARGUMENT ||
+                Forge_DrawSpriteRegions(engine, 0, 0, 1, &bad_region, 1) != FORGE_INVALID_ARGUMENT ||
+                !expect_ok(Forge_DrawSpriteRegions(engine, 0, 0, 1, regions, 2), "Forge_DrawSpriteRegions")) return false;
 #endif
             return expect_ok(Forge_RenderFrame(engine, world), "Forge_RenderFrame") &&
                 expect_ok(Forge_EndFrame(engine), "Forge_EndFrame");
@@ -322,6 +329,9 @@ int main() {
         batch[1].texture = 0;
         if (device->draw_sprites({}, batch, diagnostic)) throw std::runtime_error("Invalid sprite");
         batch[1].texture = atlas;
+        batch[1].u1 = -0.5F;
+        if (device->draw_sprites({}, batch, diagnostic)) throw std::runtime_error("Invalid sprite UV rectangle");
+        batch[1].u1 = 1.0F;
         if (!device->draw_sprites({10, 0, 1.5F}, batch, diagnostic) || !device->end_frame(diagnostic))
             throw std::runtime_error(diagnostic);
 #if defined(__linux__)
@@ -344,6 +354,44 @@ int main() {
             (mixed & 255UL) < 126 || (mixed & 255UL) > 130)
             throw std::runtime_error("Sprite camera, blending or layer order mismatch.");
 #endif
+
+        // Two different regions of the same texture must stay independently sampled.
+        // Four texels of each colour keep the centre samples away from filter boundaries.
+        std::uint8_t region_pixels[8 * 4 * 4]{};
+        for (std::size_t y = 0; y < 4; ++y) {
+            for (std::size_t x = 0; x < 8; ++x) {
+                const auto offset = (y * 8 + x) * 4;
+                region_pixels[offset + (x < 4 ? 0 : 1)] = 255;
+                region_pixels[offset + 3] = 255;
+            }
+        }
+        std::uint64_t regions_texture = 0;
+        if (!device->create_texture_rgba8(8, 4, region_pixels, sizeof(region_pixels), regions_texture, diagnostic))
+            throw std::runtime_error(diagnostic);
+        const forge::renderer::Sprite2D regions[] = {
+            {regions_texture, -60, 0, 80, 80, 0, 0, 0xFFFFFFFFU, 0, 0, 0.5F, 1},
+            {regions_texture,  60, 0, 80, 80, 0, 0, 0xFFFFFFFFU, 0.5F, 0, 1, 1},
+            {regions_texture, 0, 70, 40, 40, 0, 0, 0xFFFFFFFFU, 0.25F, 0.5F, 0.25F, 0.5F}
+        };
+        for (int frame = 0; frame < 6; ++frame) {
+            if (!device->begin_frame(diagnostic) ||
+                !device->draw_sprites({}, regions, diagnostic) || !device->end_frame(diagnostic))
+                throw std::runtime_error(diagnostic);
+        }
+#if defined(__linux__)
+        XSync(display, False);
+        XImage* region_image = XGetImage(display, native_window, 0, 0, 320, 240, AllPlanes, ZPixmap);
+        if (!region_image) throw std::runtime_error("Unable to sample UV regions.");
+        const auto left = XGetPixel(region_image, 100, 120) & 0xFFFFFFUL;
+        const auto right = XGetPixel(region_image, 220, 120) & 0xFFFFFFUL;
+        const auto gap = XGetPixel(region_image, 160, 120) & 0xFFFFFFUL;
+        const auto texel = XGetPixel(region_image, 160, 190) & 0xFFFFFFUL;
+        XDestroyImage(region_image);
+        std::cout << "UV region pixels: " << std::hex << left << ' ' << right << ' ' << gap << ' ' << texel << std::dec << '\n';
+        if (left != 0xFF0000UL || right != 0x00FF00UL || gap != 0x151E28UL || texel != 0xFF0000UL)
+            throw std::runtime_error("Sprite UV region sampling mismatch.");
+#endif
+        if (!device->destroy_texture(regions_texture, diagnostic)) throw std::runtime_error(diagnostic);
         if (!device->destroy_texture(atlas, diagnostic)) throw std::runtime_error(diagnostic);
         device.reset();
 #endif

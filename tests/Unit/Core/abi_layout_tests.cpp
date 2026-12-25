@@ -33,6 +33,7 @@ int main()
     static_assert(sizeof(ForgeDigitalBinding) == 8 && alignof(ForgeDigitalBinding) == 4);
     static_assert(offsetof(ForgeDigitalBinding, device) == 4 && offsetof(ForgeDigitalBinding, control) == 6);
     static_assert(sizeof(ForgeSpriteDraw) == 40 && offsetof(ForgeSpriteDraw, rgba) == 32);
+    static_assert(sizeof(ForgeSpriteRegionDraw) == 56 && offsetof(ForgeSpriteRegionDraw, u0) == 40);
     static_assert(sizeof(ForgeTexture2DDesc) == 20 && alignof(ForgeTexture2DDesc) == 4);
     static_assert(offsetof(ForgeTexture2DDesc, struct_size) == 0);
     static_assert(offsetof(ForgeTexture2DDesc, width) == 4);

@@ -229,8 +229,10 @@ bool BgfxRenderer::draw_sprites(const Camera2D& camera, std::span<const Sprite2D
     for (const auto& s : sprites) {
         if (!textures_.contains(s.texture) || !std::isfinite(s.x) || !std::isfinite(s.y) ||
             !std::isfinite(s.width) || !std::isfinite(s.height) || !std::isfinite(s.degrees) ||
-            s.width <= 0 || s.height <= 0) {
-            error_message = "Invalid sprite geometry or texture.";
+            s.width <= 0 || s.height <= 0 || !std::isfinite(s.u0) || !std::isfinite(s.v0) ||
+            !std::isfinite(s.u1) || !std::isfinite(s.v1) || s.u0 < 0 || s.v0 < 0 ||
+            s.u1 > 1 || s.v1 > 1 || s.u0 > s.u1 || s.v0 > s.v1) {
+            error_message = "Invalid sprite geometry, UV region or texture.";
             return false;
         }
     }
@@ -261,7 +263,8 @@ bool BgfxRenderer::draw_sprites(const Camera2D& camera, std::span<const Sprite2D
             }
             vertices.push_back({static_cast<float>(x), static_cast<float>(y), 0.0F,
                 static_cast<std::uint8_t>(s.rgba >> 24), static_cast<std::uint8_t>(s.rgba >> 16),
-                static_cast<std::uint8_t>(s.rgba >> 8), static_cast<std::uint8_t>(s.rgba), u, v});
+                static_cast<std::uint8_t>(s.rgba >> 8), static_cast<std::uint8_t>(s.rgba),
+                u == 0 ? s.u0 : s.u1, v == 0 ? s.v0 : s.v1});
         }
     }
 
