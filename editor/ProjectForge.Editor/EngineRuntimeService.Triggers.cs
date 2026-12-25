@@ -91,7 +91,7 @@ internal sealed partial class EngineRuntimeService
                         PlayerHealth = Math.Min(100, PlayerHealth + shape.TriggerAmount);
                     break;
                 case 6:
-                    _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray());
+                    _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone());
                     break;
                 case 7:
                     PendingScene = shape.TargetScene;

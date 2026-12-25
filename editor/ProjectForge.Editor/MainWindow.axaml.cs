@@ -361,13 +361,13 @@ public partial class MainWindow : Window
 
     /// <summary>Opens a runtime-only scene without switching or modifying the editor's active scene.</summary>
     private void StartRuntimeLevel(ForgeSceneManifest level, ForgeSceneManifest[] catalog, PreviewCheckpoint? checkpoint,
-        Dictionary<Guid, SceneGraphAsset>? graphs)
+        Dictionary<Guid, SceneGraphAsset>? graphs, ProjectForge.VisualLogic.GraphSessionState? session = null)
     {
         var directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
         _runtimeCatalog = catalog;
         _runtimeGraphs = graphs;
         _runtimeScene = level;
-        StartPreview(directory, level.Entities, false, checkpoint, level);
+        StartPreview(directory, level.Entities, false, checkpoint, level, session);
         if (_runtimePreview is not null)
         {
             _runtimePreview.RetryRequested += RestartGame;
@@ -375,15 +375,17 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Switches at a fixed-step boundary, preserving F6 pause but discarding the old world's state.</summary>
+    /// <summary>Switches at a fixed-step boundary, preserving F6 pause and explicit shared session values.</summary>
     private bool AdvanceRuntimeLevel()
     {
-        if (_runtimeService?.PendingScene is not Guid destination || _runtimeCatalog is not { } catalog) return false;
+        var runtime = _runtimeService;
+        if (runtime?.PendingScene is not Guid destination || _runtimeCatalog is not { } catalog) return false;
         var level = catalog.Single(scene => scene.SceneId == destination);
         bool paused = _runtimePaused;
         var graphs = _runtimeGraphs;
+        var session = runtime.SessionState;
         StopRuntime();
-        StartRuntimeLevel(level, catalog, null, graphs);
+        StartRuntimeLevel(level, catalog, null, graphs, session);
         if (paused) OnPauseRuntimeClick(null, new RoutedEventArgs());
         return true;
     }

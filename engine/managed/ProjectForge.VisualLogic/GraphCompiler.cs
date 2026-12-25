@@ -43,12 +43,17 @@ public static class GraphNodeTypes
     public const string ChangeScene = "forge.game.change_scene";
     public const string SetVisible = "forge.game.set_visible";
     public const string SetHudVisible = "forge.ui.set_visible";
+    public const string StoreSessionInt = "forge.session.store_int";
+    public const string LoadSessionInt = "forge.session.load_int";
 
     /// <summary>Identifies comparisons whose two flow ports must both be wired.</summary>
     public static bool IsBranch(string type) => type is BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe;
 
     /// <summary>Integer operations share the same variable UUID and constant Int32 properties.</summary>
     public static bool IsInteger(string type) => type is SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt || IsBranch(type);
+
+    /// <summary>Session nodes transfer Int32 values between a local variable and a named session slot.</summary>
+    public static bool IsSession(string type) => type is StoreSessionInt or LoadSessionInt;
 
     /// <summary>These operations cannot accept a zero constant operand.</summary>
     public static bool RequiresNonZero(string type) => type is DivideInt or ModuloInt;
@@ -61,7 +66,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible or StoreSessionInt or LoadSessionInt => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -69,7 +74,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -82,6 +87,7 @@ public sealed class CompiledGraph
     public bool HasTimers => Timers.Length != 0;
     public bool HasKeyBindings => KeyDownEntries.Count != 0 || KeyUpEntries.Count != 0;
     public bool HasUiBindings => UiClickEntries.Count != 0;
+    internal bool HasSessionCommands { get; }
     internal Instruction[] Instructions { get; }
     internal Dictionary<Guid, int> VariableSlots { get; }
     internal Dictionary<Guid, string> VariableNames { get; }
@@ -104,10 +110,11 @@ public sealed class CompiledGraph
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
         VariableNames = variableNames; NodeTypes = nodeTypes; Timers = timers;
         KeyDownEntries = keyDowns; KeyUpEntries = keyUps; UiClickEntries = uiClicks;
+        HasSessionCommands = instructions.Any(i => i.Code is Op.StoreSessionInt or Op.LoadSessionInt);
     }
 
-    /// <summary>Creates isolated graph state with a bounded dispatch budget, never sharing world variables.</summary>
-    public GraphInstance Instantiate(int maxSteps = GraphCompiler.MaxNodes) => new(this, maxSteps);
+    /// <summary>Creates isolated local graph variables; an optional game session shares only explicit named values.</summary>
+    public GraphInstance Instantiate(int maxSteps = GraphCompiler.MaxNodes, GraphSessionState? session = null) => new(this, maxSteps, session);
 }
 
 /// <summary>Validates source node types, ports, cardinality, references and acyclic execution before publishing IR.</summary>
@@ -231,6 +238,8 @@ public static class GraphCompiler
                 GraphNodeTypes.ChangeScene => Op.ChangeScene,
                 GraphNodeTypes.SetVisible => Op.SetVisible,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
+                GraphNodeTypes.StoreSessionInt => Op.StoreSessionInt,
+                GraphNodeTypes.LoadSessionInt => Op.LoadSessionInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
             bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId);
@@ -256,6 +265,16 @@ public static class GraphCompiler
                     if (GraphNodeTypes.RequiresNonZero(node.NodeTypeId) && value == 0)
                         throw Error("GRAPH_DIVIDE_ZERO", node.Id, "Divisor must not be zero.");
                 }
+            }
+            else if (GraphNodeTypes.IsSession(node.NodeTypeId))
+            {
+                Exact(node, "variable_id", "key");
+                if (!slots.TryGetValue(Identity(node, "variable_id"), out slot))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Session local variable does not exist.");
+                var key = node.Properties["key"];
+                if (key.ValueKind != JsonValueKind.String || !GraphSessionState.IsValidKey(key.GetString()))
+                    throw Error("GRAPH_TYPE", node.Id, "Invalid session key.");
+                message = key.GetString();
             }
             else if (op == Op.SetHudVisible)
             {

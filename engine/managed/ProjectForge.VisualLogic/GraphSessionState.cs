@@ -1,0 +1,29 @@
+namespace ProjectForge.VisualLogic;
+
+/// <summary>Bounded, in-memory Int32 values of one play session. Owned by the serial game host, never shared across independent games.</summary>
+public sealed class GraphSessionState
+{
+    public const int MaxKeys = 64;
+    public const int MaxKeyLength = 48;
+    private Dictionary<string, int> _values = new(StringComparer.Ordinal);
+
+    /// <summary>Validates literal case-sensitive names; no expressions, paths or executable text.</summary>
+    public static bool IsValidKey(string? key) => key is { Length: > 0 and <= MaxKeyLength } &&
+        key.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.');
+
+    /// <summary>Returns the current committed value; an unset key starts at zero.</summary>
+    public int Read(string key)
+    {
+        if (!IsValidKey(key)) throw new ArgumentException("Invalid session key.", nameof(key));
+        return _values.GetValueOrDefault(key);
+    }
+
+    /// <summary>Creates an isolated snapshot suitable for restoring a checkpoint.</summary>
+    public GraphSessionState Clone() => new() { _values = Snapshot() };
+
+    /// <summary>Returns an independent transaction snapshot in the serial game thread.</summary>
+    internal Dictionary<string, int> Snapshot() => new(_values, StringComparer.Ordinal);
+
+    /// <summary>Publishes a validated transaction after the complete graph event succeeds.</summary>
+    internal void Commit(Dictionary<string, int> values) => _values = values;
+}

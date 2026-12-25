@@ -5,13 +5,13 @@ using ProjectForge.GameUI;
 namespace ProjectForge.Editor;
 
 /// <summary>In-memory progress at a checkpoint; never written to project files.</summary>
-internal sealed record PreviewCheckpoint(Guid Player, Guid Zone, Vector Position, Guid[] Collected, Guid[] UsedHealing);
+internal sealed record PreviewCheckpoint(Guid Player, Guid Zone, Vector Position, Guid[] Collected, Guid[] UsedHealing, GraphSessionState? SharedState = null);
 
 internal sealed partial class EngineRuntimeService
 {
     /// <summary>Builds a fresh world and optionally restores a valid checkpoint from the same scene.</summary>
     internal static EngineRuntimeService StartScene(string directory, ForgeSceneEntity[] entities,
-        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null)
+        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null)
     {
         if (checkpoint is { } saved && player is { Enabled: true } actor && actor.Id == saved.Player &&
             entities.Any(e => e.Id == saved.Zone && e.Enabled && SceneBox2D.Read(e) is { TriggerAction: 6 }))
@@ -28,6 +28,7 @@ internal sealed partial class EngineRuntimeService
         else checkpoint = null;
 
         var world = new EngineRuntimeService(directory, entities);
+        world.SessionState = checkpoint?.SharedState?.Clone() ?? session ?? new GraphSessionState();
         try
         {
             world.InitializeLogic(graph);
@@ -54,6 +55,6 @@ internal sealed partial class EngineRuntimeService
             if (mode == 1 && pickups.Contains(zone.Id)) _collected.Add(zone.Id);
             if (mode == 5 && healing.Contains(zone.Id)) _consumedHealing.Add(zone.Id);
         }
-        _checkpoint = new(saved.Player, saved.Zone, saved.Position, _collected.ToArray(), _consumedHealing.ToArray());
+        _checkpoint = new(saved.Player, saved.Zone, saved.Position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone());
     }
 }

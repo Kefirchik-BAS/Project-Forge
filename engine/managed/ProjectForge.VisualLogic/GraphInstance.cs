@@ -22,6 +22,7 @@ public readonly record struct GraphTraceNode(Guid Id, string Type);
 public sealed class GraphInstance
 {
     private readonly CompiledGraph _graph;
+    private readonly GraphSessionState _session;
     private readonly int _maxSteps;
     private int[] _values;
     private readonly int[] _timerRemaining;
@@ -32,10 +33,11 @@ public sealed class GraphInstance
     public bool HasUiBindings => _graph.HasUiBindings;
     private bool _started;
 
-    internal GraphInstance(CompiledGraph graph, int maxSteps)
+    internal GraphInstance(CompiledGraph graph, int maxSteps, GraphSessionState? session)
     {
         if (maxSteps is < 1 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(maxSteps));
         _graph = graph;
+        _session = session ?? new GraphSessionState();
         _maxSteps = maxSteps;
         _values = (int[])graph.InitialValues.Clone();
         _timerRemaining = graph.Timers.Select(timer => timer.IntervalTicks).ToArray();
@@ -139,6 +141,7 @@ public sealed class GraphInstance
     {
         if (index < 0) return new(null, []);
         var values = (int[])_values.Clone();
+        var session = _graph.HasSessionCommands ? _session.Snapshot() : null;
         var trace = new List<Guid>();
         var commands = new List<GraphGameCommand>();
         string? message = null;
@@ -165,6 +168,15 @@ public sealed class GraphInstance
                     case Op.ChangeScene: commands.Add(new(GraphGameCommandKind.ChangeScene, SceneId: instruction.Target)); break;
                     case Op.SetVisible: commands.Add(new(GraphGameCommandKind.SetVisible, EntityId: instruction.Target, Visible: instruction.Value != 0)); break;
                     case Op.SetHudVisible: commands.Add(new(GraphGameCommandKind.SetHudVisible, Visible: instruction.Value != 0, HudElementId: instruction.Target)); break;
+                    case Op.StoreSessionInt:
+                    {
+                        var sessionValues = session!;
+                        if (!sessionValues.ContainsKey(instruction.Message!) && sessionValues.Count >= GraphSessionState.MaxKeys)
+                            throw new GraphDiagnosticException("GRAPH_SESSION_LIMIT", _graph.GraphId, instruction.Node, "Session key limit exceeded.");
+                        sessionValues[instruction.Message!] = values[instruction.Slot];
+                        break;
+                    }
+                    case Op.LoadSessionInt: values[instruction.Slot] = session!.GetValueOrDefault(instruction.Message!); break;
                     case Op.SetInt: values[instruction.Slot] = operand; break;
                     case Op.AddInt: values[instruction.Slot] = checked(values[instruction.Slot] + operand); break;
                     case Op.SubtractInt: values[instruction.Slot] = checked(values[instruction.Slot] - operand); break;
@@ -200,7 +212,10 @@ public sealed class GraphInstance
             }
             index = instruction.Next;
         }
+        // Allocate the result before publishing either transaction.
+        var result = new GraphDispatchResult(message, trace.ToArray()) { Commands = commands.ToArray() };
+        if (session is not null) _session.Commit(session);
         _values = values;
-        return new(message, trace.ToArray()) { Commands = commands.ToArray() };
+        return result;
     }
 }
