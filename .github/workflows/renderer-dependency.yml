@@ -88,7 +88,13 @@ jobs:
           dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -p:ForgeGpuDiagnostics=true -o out/test-window
           $env:FORGE_TEST_NATIVE_PREVIEW = '1'
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/gpu.err"
-          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Окно не отвечает' }
+          # The GPU transition runs after the full editor authoring suite; retain a bounded process wait.
+          if (!$p.WaitForExit(120000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/gpu.err"
+            throw 'Превышено время проверки нативного предпросмотра'
+          }
           Get-Content "$env:RUNNER_TEMP/gpu.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка нативного предпросмотра $($p.ExitCode)" }
       - name: Сборка диагностической версии редактора Windows
