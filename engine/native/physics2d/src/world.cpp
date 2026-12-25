@@ -3,6 +3,7 @@
 #include <box2d/box2d.h>
 #include <algorithm>
 #include <atomic>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <mutex>
@@ -121,6 +122,36 @@ float observe_ray(b2ShapeId shape, b2Pos point, b2Vec2 normal, float fraction, v
         context.shape_key = key;
     }
     return 1;
+}
+
+// Fixed scratch storage keeps the backend callback allocation-free, even for compound shapes.
+struct AreaContext {
+    const AreaQuery& query;
+    std::array<BodyId, max_area_candidates> bodies{};
+    std::size_t count{};
+    std::size_t candidates{};
+    AreaStatus status{AreaStatus::Success};
+};
+
+bool observe_area(b2ShapeId shape, void* opaque) noexcept {
+    auto& context = *static_cast<AreaContext*>(opaque);
+    if (context.status != AreaStatus::Success) return false;
+    if (++context.candidates > max_area_candidates) {
+        context.status = AreaStatus::ResourceExhausted;
+        return false;
+    }
+    if (!b2Shape_IsValid(shape)) {
+        context.status = AreaStatus::BackendError;
+        return false;
+    }
+    if (!context.query.include_sensors && b2Shape_IsSensor(shape)) return true;
+    const auto* state = static_cast<const ContactState*>(b2Shape_GetUserData(shape));
+    if (!state || state->id == 0) {
+        context.status = AreaStatus::BackendError;
+        return false;
+    }
+    if (state->id != context.query.ignore) context.bodies[context.count++] = state->id;
+    return true;
 }
 
 // Positive Y points down in the editor. Only the upper face supports a descending body.
@@ -344,6 +375,38 @@ RaySnapshot World::raycast(const RayQuery& query) const {
     if (context.status != RayStatus::Success) return {context.status, {}};
     if (context.hit && !impl_->bodies.contains(context.hit->body)) return {RayStatus::BackendError, {}};
     return {RayStatus::Success, context.hit};
+}
+
+// Box2D's narrow-phase shape overlap tests the oriented rectangle, not its bounding box.
+AreaSnapshot World::overlap_area(const AreaQuery& query) const {
+    std::lock_guard lock(backend_mutex);
+    if (!bounded(query.center, coordinate_limit) || !bounded(query.half_extent, 1000.0f) ||
+        query.half_extent.x < .01f || query.half_extent.y < .01f ||
+        !bounded(query.angle, 100.0f) || query.layer >= 8 ||
+        (query.ignore != 0 && !impl_->bodies.contains(query.ignore)))
+        return {AreaStatus::InvalidArgument, {}};
+    if (query.mask == 0) return {AreaStatus::Success, {}};
+    // Keep vertices relative to the center for precision even far from the origin.
+    const auto x = query.half_extent.x;
+    const auto y = query.half_extent.y;
+    const auto c = std::cos(query.angle);
+    const auto s = std::sin(query.angle);
+    const auto rotate = [&](float px, float py) { return b2Vec2{c * px - s * py, s * px + c * py}; };
+    const b2Vec2 corners[]{rotate(-x, -y), rotate(x, -y), rotate(x, y), rotate(-x, y)};
+    const auto proxy = b2MakeProxy(corners, 4, 0);
+    b2QueryFilter filter = b2DefaultQueryFilter();
+    filter.categoryBits = std::uint64_t{1} << query.layer;
+    filter.maskBits = query.mask;
+    AreaContext context{query};
+    b2World_OverlapShape(impl_->world, {query.center.x, query.center.y}, &proxy,
+        filter, observe_area, &context);
+    if (context.status != AreaStatus::Success) return {context.status, {}};
+    const auto end = context.bodies.begin() + context.count;
+    std::sort(context.bodies.begin(), end);
+    const auto last = std::unique(context.bodies.begin(), end);
+    for (auto item = context.bodies.begin(); item != last; ++item)
+        if (!impl_->bodies.contains(*item)) return {AreaStatus::BackendError, {}};
+    return {AreaStatus::Success, std::vector<BodyId>(context.bodies.begin(), last)};
 }
 
 bool World::impulse(BodyId id, Vec2 value) {
