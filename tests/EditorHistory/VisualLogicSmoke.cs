@@ -509,6 +509,29 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(speedGraph with { Nodes = speedGraph.Nodes.Select(n => n.Id != speedChange.Id ? n :
             n with { Properties = new() { ["percent"] = JsonSerializer.SerializeToElement(401) } }).ToArray() }), "GRAPH_TYPE");
 
+        // A successful graph event emits a typed impulse, never touches solver state itself.
+        var bodyId = Guid.NewGuid();
+        var impulse = Node(GraphNodeTypes.ApplyImpulse2D, ("entity_id", bodyId), ("x_tenths", 10), ("y_tenths", -20));
+        var impulseGraph = graph with { Nodes = [start, impulse, end], Events = [Entry(start)],
+            Connections = [Connect(start, "out", impulse), Connect(impulse, "out", end)] };
+        var bodySet = new HashSet<Guid> { bodyId };
+        var impulseProgram = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(impulseGraph)),
+            sceneEntities: bodySet, dynamicBodies: bodySet);
+        if (impulseProgram.Instantiate().Start().Commands.Single() is not
+            { Kind: GraphGameCommandKind.ApplyImpulse2D, Value: 10, SecondaryValue: -20, EntityId: Guid actualBody } ||
+            actualBody != bodyId) throw new Exception("Typed impulse command");
+        Reject(() => GraphCompiler.Compile(impulseGraph, sceneEntities: bodySet, dynamicBodies: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(impulseGraph, sceneEntities: new HashSet<Guid>(), dynamicBodies: bodySet), "GRAPH_REFERENCE");
+        foreach (var (x, y) in new[] { (0, 0), (1001, 0), (1, -1001), (int.MinValue, 1) })
+        {
+            var invalid = impulse with { Properties = new() {
+                ["entity_id"] = JsonSerializer.SerializeToElement(bodyId),
+                ["x_tenths"] = JsonSerializer.SerializeToElement(x),
+                ["y_tenths"] = JsonSerializer.SerializeToElement(y) } };
+            Reject(() => GraphCompiler.Compile(impulseGraph with { Nodes = [start, invalid, end] }), "GRAPH_TYPE");
+        }
+        Reject(() => impulseProgram.Instantiate(maxSteps: 2).Start(), "GRAPH_BUDGET");
+
         var session = new GraphSessionState();
         GraphDocument SessionWriter(string key, int value)
         {

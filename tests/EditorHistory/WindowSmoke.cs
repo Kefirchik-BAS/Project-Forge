@@ -1646,6 +1646,116 @@ public partial class MainWindow
             throw new Exception("Graph speed mutated source");
     }
 
+    /// <summary>Round-trips graph impulse authoring, validation, scene copying and real Box2D event commands.</summary>
+    private async Task VerifyImpulseGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф импульса");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var body = SceneBox2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Dynamic" },
+            new SceneBox2D(20, 20, Dynamic: true, Density: 2.5, Gravity: 0));
+        var wall = SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Wall" },
+            new ForgeTransform2D(1000, 0, 0, 1, 1)), new SceneBox2D(20, 20));
+        scene = scene with { Entities = [body, wall] };
+        await _projectService.SaveSceneAsync(project, scene);
+        var bodies = ProjectService.GraphDynamicBodies(scene);
+        if (!bodies.SetEquals([body.Id])) throw new Exception("Graph dynamic body filter");
+        var draft = SceneGraphDraft.Create("Impulse", [], sceneEntities: ProjectService.GraphEntities(scene), dynamicBodies: bodies);
+        Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        Guid message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        Guid first = draft.AddNode(GraphNodeTypes.ApplyImpulse2D, 240, 40);
+        draft.SetProperties(first, "", body.Id, 10);
+        draft.Connect(start, "out", first); draft.Connect(first, "out", message);
+        Guid timer = draft.AddNode(GraphNodeTypes.Timer, 0, 240);
+        draft.SetProperties(timer, "", null, 2, repeat: false);
+        Guid second = draft.AddNode(GraphNodeTypes.ApplyImpulse2D, 240, 240);
+        draft.SetProperties(second, "", body.Id, 0, secondaryValue: -20);
+        draft.Connect(timer, "out", second); draft.Connect(second, "out", end);
+        var prior = draft.Document;
+        try { draft.SetProperties(second, "", wall.Id, 1); throw new Exception("Static target accepted"); }
+        catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphImpulseTargetInvalid")) { }
+        try { draft.SetProperties(second, "", body.Id, 0); throw new Exception("Zero impulse accepted"); }
+        catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphImpulseInvalid")) { }
+        if (!ReferenceEquals(prior, draft.Document)) throw new Exception("Rejected impulse edited graph");
+        draft.SetProperties(second, "", body.Id, 5, secondaryValue: -20);
+        draft.Undo(false);
+        if (!ReferenceEquals(draft.Document, prior)) throw new Exception("Impulse undo");
+        var asset = await ProjectService.SaveSceneGraphAsync(project, scene, prior, null);
+        var original = File.ReadAllBytes(scene.SceneFilePath);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var dialog = new GraphEditorWindow(project, scene, source);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "FindGraphNodeText");
+            search.Text = second.ToString("D");
+            await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var target = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ImpulseTargetInput");
+            var x = dialog.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "ImpulseXInput");
+            var y = dialog.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "ImpulseYInput");
+            if (target.Items.Count != 1 || target.SelectedIndex != 0 || x.Text != "0" || y.Text != "-20")
+                throw new Exception("Impulse inspector target or numeric values");
+            x.Text = "7"; y.Text = "-30";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (!dialog.GetVisualDescendants().OfType<TextBox>().Any(t => t.Name == "ImpulseXInput" && t.Text == "7") ||
+                !dialog.GetVisualDescendants().OfType<TextBox>().Any(t => t.Name == "ImpulseYInput" && t.Text == "-30"))
+                throw new Exception("Impulse inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (!dialog.GetVisualDescendants().OfType<TextBox>().Any(t => t.Name == "ImpulseYInput" && t.Text == "-20"))
+                throw new Exception("Impulse inspector undo");
+            dialog.Close(false);
+            await opened;
+        }
+        finally { if (dialog.IsVisible) dialog.Close(false); }
+        if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != source?.Digest)
+            throw new Exception("Closed impulse inspector changed saved graph");
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Impulse copy");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        var copiedBody = copy.Entities.Single(e => e.Name == body.Name);
+        if (copiedBody.Id == body.Id || copied is null || copied.Document.Nodes.Where(n => n.NodeTypeId == GraphNodeTypes.ApplyImpulse2D)
+            .Any(n => SceneGraphDraft.ReadId(n, "entity_id") != copiedBody.Id))
+            throw new Exception("Impulse copy target remapping");
+        var staticScene = scene with { Entities = [SceneBox2D.Write(body, new SceneBox2D(20, 20)), wall] };
+        try { await ProjectService.LoadSceneGraphAsync(project, staticScene); throw new Exception("Static target compile"); }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
+        {
+            using (var badWorld = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!, staticScene.Entities,
+                null, 1, SceneMovementKeys.Default, graph: asset.Compiled))
+            {
+                if (badWorld.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS") != true || badWorld.CaptureSnapshot().Count != 2)
+                    throw new Exception("Unavailable impulse target did not isolate graph");
+                badWorld.SetPaused(true);
+                badWorld.Step();
+            }
+            using var world = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!, scene.Entities,
+                null, 1, SceneMovementKeys.Default, graph: asset.Compiled);
+            var probe = new NativeBehaviourProbe();
+            world.AttachTrustedBehaviour(body.Id, probe);
+            ProjectForge.GameSdk.PhysicsBody2D State() => probe.Entity.Get<ProjectForge.GameSdk.PhysicsBody2D>();
+            if (Math.Abs(State().VelocityX - 2.5) > .001 || State().VelocityY != 0)
+                throw new Exception("Start event did not apply native impulse");
+            world.SetPaused(true);
+            world.Step();
+            if (State().VelocityY != 0) throw new Exception("Timer impulse early");
+            world.Step();
+            if (Math.Abs(State().VelocityY + 5) > .001) throw new Exception("Timer impulse missing");
+            world.Step();
+            if (Math.Abs(State().VelocityY + 5) > .001 ||
+                Math.Abs(State().VelocityX - 2.5) > .001 ||
+                world.CaptureSnapshot().Single(e => e.Id == body.Id).Transform.PositionX <= 0 ||
+                world.LogicStatus?.Contains("GRAPH_PHYSICS") == true)
+                throw new Exception("Impulse repeated or solver position did not change");
+        }
+        if (!original.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))) throw new Exception("Impulse mutated source scene");
+    }
+
     /// <summary>Named clips round-trip with stable IDs; only the runtime cursor changes when a graph selects them.</summary>
     private async Task VerifyAnimationLibraryAsync(DirectoryInfo root)
     {
@@ -2618,6 +2728,7 @@ public partial class MainWindow
         await VerifySpriteAuditAsync(root);
         await VerifyProjectInspectionAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
+        await VerifyImpulseGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")

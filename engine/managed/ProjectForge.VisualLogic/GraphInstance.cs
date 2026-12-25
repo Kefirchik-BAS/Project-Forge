@@ -1,13 +1,13 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
 
 /// <summary>Typed command produced by a successful graph event, not an arbitrary engine procedure.</summary>
-public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null, string? AudioAsset = null, bool LoopAudio = false, Guid? AnimationClipId = null);
+public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null, string? AudioAsset = null, bool LoopAudio = false, Guid? AnimationClipId = null, int SecondaryValue = 0);
 
 /// <summary>Bounded dispatch result for the HUD, validated gameplay actions and a future debugger.</summary>
 public sealed record GraphDispatchResult(string? Message, Guid[] Trace)
@@ -196,6 +196,7 @@ public sealed class GraphInstance
                     case Op.ClearMessage: message = ""; break;
                     case Op.ChangeHealth: commands.Add(new(GraphGameCommandKind.ChangeHealth, instruction.Value)); break;
                     case Op.PlayerSpeed: commands.Add(new(GraphGameCommandKind.PlayerSpeed, instruction.Value)); break;
+                    case Op.ApplyImpulse2D: commands.Add(new(GraphGameCommandKind.ApplyImpulse2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
                     case Op.Win: commands.Add(new(GraphGameCommandKind.Win)); break;
                     case Op.Lose: commands.Add(new(GraphGameCommandKind.Lose)); break;
                     case Op.ChangeScene: commands.Add(new(GraphGameCommandKind.ChangeScene, SceneId: instruction.Target)); break;

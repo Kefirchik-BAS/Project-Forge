@@ -52,7 +52,8 @@ internal sealed class GraphEditorWindow : Window
         var hudElements = ProjectService.GraphHudElements(scene);
         var animations = ProjectService.GraphAnimations(scene);
         var animationClips = ProjectService.GraphAnimationClips(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips);
+        var dynamicBodies = ProjectService.GraphDynamicBodies(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -211,7 +212,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed",
+        GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -410,6 +411,9 @@ internal sealed class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.MessageInt)
             return SceneGraphDraft.ReadValue(node, "text") + "[" +
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
+        if (node.NodeTypeId == GraphNodeTypes.ApplyImpulse2D)
+            return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) +
+                $" · ({SceneGraphDraft.ReadValue(node, "x_tenths")}, {SceneGraphDraft.ReadValue(node, "y_tenths")})";
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
         if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || node.NodeTypeId == GraphNodeTypes.FollowCamera)
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
@@ -490,7 +494,7 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
+        TextBox? text = null, number = null, secondaryNumber = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -719,6 +723,23 @@ internal sealed class GraphEditorWindow : Window
             number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "percent") };
             _inspector.Children.Add(number);
         }
+        else if (node.NodeTypeId == GraphNodeTypes.ApplyImpulse2D)
+        {
+            var ids = ProjectService.GraphDynamicBodies(_scene);
+            var choices = _scene.Entities.Where(e => ids.Contains(e.Id)).Select(e => new Choice(e.Id, e.Name)).ToArray();
+            var active = SceneGraphDraft.ReadId(node, "entity_id");
+            reference = new ComboBox { Name = "ImpulseTargetInput", ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphImpulseTarget")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphImpulseHelp")));
+            _inspector.Children.Add(Label(T("GraphImpulseX")));
+            number = new TextBox { Name = "ImpulseXInput", Text = SceneGraphDraft.ReadValue(node, "x_tenths") };
+            _inspector.Children.Add(number);
+            _inspector.Children.Add(Label(T("GraphImpulseY")));
+            secondaryNumber = new TextBox { Name = "ImpulseYInput", Text = SceneGraphDraft.ReadValue(node, "y_tenths") };
+            _inspector.Children.Add(secondaryNumber);
+        }
         else if (node.NodeTypeId == GraphNodeTypes.PlayerSpeed)
         {
             _inspector.Children.Add(Label(T("GraphPlayerSpeedHelp")));
@@ -734,14 +755,16 @@ internal sealed class GraphEditorWindow : Window
         if (text is null && reference is null && number is null && keyChoice is null) return;
         _inspector.Children.Add(MakeButton("GraphApply", () => TryEdit(() =>
         {
-            int value = 0;
+            int value = 0, secondaryValue = 0;
             Guid? operand = (operandChoice?.SelectedItem as Choice)?.Id;
             if (operandChoice is not null && operand is null)
                 throw new InvalidOperationException(T("GraphVariableInvalid"));
             operand = operand == Guid.Empty ? null : operand;
             if (number is not null && operand is null && !int.TryParse(number.Text, out value))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id);
+            if (secondaryNumber is not null && !int.TryParse(secondaryNumber.Text, out secondaryValue))
+                throw new InvalidOperationException(T("GraphIntInvalid"));
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue);
             Refresh();
         })));
     }
