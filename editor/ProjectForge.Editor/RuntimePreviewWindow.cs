@@ -314,7 +314,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>
     /// Draws a frame from Transform2D and Sprite2D values read directly from the native ECS World.
     /// </summary>
-    public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities)
+    public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0)
     {
         RefreshLogicDebugger();
         _authoredHud.SetDocument(_runtimeService.Hud);
@@ -330,7 +330,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _retry.Content = EditorLocalization.Get(_runtimeService.RetryCheckpoint is null ? "GameRetry" : "GameCheckpointRetry");
         RefreshGameSaveControls();
         _lastSnapshot = entities.ToArray();
-        UpdateFollowCamera();
+        UpdateFollowCamera(cameraSeconds);
         if (IsNativeRendererVisible)
         {
             RenderSprites();

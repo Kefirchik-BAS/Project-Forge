@@ -72,6 +72,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // Keep the composition overlay independent from scene input and history.
+        foreach (var field in new[] { CameraZoomInput, CamX, CamY, CamWidth, CamHeight, CamHalfLife,
+            CamLeft, CamTop, CamRight, CamBottom })
+            field.TextChanged += (_, _) => { if (CamGuide.IsChecked == true) DrawCameraGuide(); };
         Closing += OnEditorClosing;
         Closed += (_, _) => SavePanels();
 #if FORGE_GPU_DIAGNOSTICS
@@ -207,6 +211,7 @@ public partial class MainWindow : Window
         if (!await CanLeaveAsync()) return;
         StopRuntime();
         SceneCanvas.Children.Clear();
+        CameraGuideCanvas.Children.Clear();
         ClearSpriteCache();
         ClearObjectClipboard();
         _currentProject = null;
@@ -448,7 +453,7 @@ public partial class MainWindow : Window
             LogTriggerEvents(_runtimeService);
             if (AdvanceRuntimeLevel()) return;
             _runtimeFixedStepCount++;
-            _runtimePreview?.Render(_runtimeService.CaptureSnapshot());
+            _runtimePreview?.Render(_runtimeService.CaptureSnapshot(), 1.0 / 60);
             SetStatus("Runtime advanced by one fixed step.");
             Log("Executed one paused native ECS fixed step.");
         }
@@ -496,7 +501,7 @@ public partial class MainWindow : Window
             if (AdvanceRuntimeLevel()) return;
             if (_runtimePreview?.IsVisible == true)
             {
-                _runtimePreview.Render(_runtimeService.CaptureSnapshot());
+                _runtimePreview.Render(_runtimeService.CaptureSnapshot(), update.StepsExecuted / 60.0);
             }
             _runtimeFrameCount++;
             _runtimeFixedStepCount += update.StepsExecuted;
@@ -1395,6 +1400,7 @@ public partial class MainWindow : Window
     {
         SceneCanvas.Children.Clear();
         RenderSceneGrid();
+        DrawCameraGuide();
         var entities = _currentScene?.Entities ?? [];
         SceneEmptyText.IsVisible = entities.Length == 0;
         if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0)

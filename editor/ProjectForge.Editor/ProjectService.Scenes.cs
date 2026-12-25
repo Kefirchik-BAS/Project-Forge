@@ -102,7 +102,7 @@ public sealed partial class ProjectService
         };
         // Known scene-local references follow copied objects; scene-to-scene portals remain pointed at their original targets.
         duplicate = new ScenePlayer(player.Id is Guid playerId ? ids[playerId] : null, player.Speed).Write(duplicate);
-        duplicate = new SceneCamera(camera.Target is Guid cameraId ? ids[cameraId] : null, camera.Zoom).Write(duplicate);
+        duplicate = (camera with { Target = camera.Target is Guid cameraId ? ids[cameraId] : null }).Write(duplicate);
         var sourceGraph = await LoadSceneGraphAsync(project, source);
         GraphDocument? graphCopy = sourceGraph?.Document;
         if (graphCopy is not null)

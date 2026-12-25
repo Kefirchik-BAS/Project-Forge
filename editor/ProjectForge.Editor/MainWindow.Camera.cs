@@ -5,7 +5,7 @@ using Avalonia.Interactivity;
 namespace ProjectForge.Editor;
 
 /// <summary>Scene-local 2D preview camera target and initial zoom; no target means free navigation.</summary>
-internal readonly record struct SceneCamera(Guid? Target, double Zoom)
+internal readonly record struct SceneCamera(Guid? Target, double Zoom, CameraProfile Profile = default)
 {
     internal static readonly SceneCamera Default = new(null, 1);
     private const string TargetKey = "forge.camera.target";
@@ -24,7 +24,7 @@ internal readonly record struct SceneCamera(Guid? Target, double Zoom)
             JsonElement json when json.ValueKind == JsonValueKind.Number && json.TryGetDouble(out var n) => n,
             _ => 1.0
         };
-        return new(id, zoom is >= 0.15 and <= 4 ? zoom : 1);
+        return new(id, zoom is >= 0.15 and <= 4 ? zoom : 1, CameraProfile.Read(settings));
     }
 
     /// <summary>Copies settings for undo; clearing the camera removes both authored values.</summary>
@@ -37,11 +37,13 @@ internal readonly record struct SceneCamera(Guid? Target, double Zoom)
                 throw new ArgumentException("Invalid camera target or zoom.");
             settings[TargetKey] = id.ToString("D");
             settings[ZoomKey] = Zoom;
+            Profile.Write(settings);
         }
         else
         {
             settings.Remove(TargetKey);
             settings.Remove(ZoomKey);
+            settings.Remove(CameraProfile.Key);
         }
         return scene with { Settings = settings };
     }
@@ -56,6 +58,7 @@ public partial class MainWindow
         var target = _currentScene?.Entities.FirstOrDefault(e => e.Id == camera.Target);
         CameraTarget.Text = target is null ? EditorLocalization.Get("CameraFree") :
             target.Name + (target.Enabled ? "" : EditorLocalization.Get("PlayerDisabled"));
+        SetCameraDraft(camera.Profile);
         CameraZoomInput.Text = camera.Zoom.ToString("G", CultureInfo.CurrentCulture);
         CameraZoomInput.IsEnabled = AssignCamera.IsEnabled = _selectedEntityId.HasValue;
         ClearCamera.IsEnabled = camera.Target.HasValue;
@@ -79,12 +82,19 @@ public partial class MainWindow
                 CameraZoomInput.SelectAll();
                 return;
             }
-            next = new(id, zoom);
+            if (!ReadCameraDraft(out var profile))
+            {
+                CameraOptions.IsExpanded = true;
+                SetStatus(EditorLocalization.Get("CameraProfileError"));
+                return;
+            }
+            next = new(id, zoom, profile);
         }
         if (next == SceneCamera.Read(_currentScene)) return;
         RememberScene();
         _currentScene = next.Write(_currentScene);
         RefreshCamera();
+        RenderScene();
         SetStatus(EditorLocalization.Get("CameraUpdated"));
     }
 }

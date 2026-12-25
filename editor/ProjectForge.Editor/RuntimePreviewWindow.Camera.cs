@@ -9,6 +9,7 @@ internal sealed partial class RuntimePreviewWindow
     private readonly Button _followCameraButton = new();
     private bool _followRequested;
     private bool _cameraTargetAvailable;
+    private Point? _trackedCenter;
     internal bool FollowingCamera => _followRequested && _cameraTargetAvailable;
 
     /// <summary>Applies the destination scene's own camera after a world transition.</summary>
@@ -19,6 +20,7 @@ internal sealed partial class RuntimePreviewWindow
         _cameraOffset = new Point(0, 0);
         _followRequested = camera.Target.HasValue;
         _cameraTargetAvailable = false;
+        _trackedCenter = null;
     }
 
     /// <summary>World center shared by the Avalonia and native sprite render paths.</summary>
@@ -26,13 +28,21 @@ internal sealed partial class RuntimePreviewWindow
     internal double CameraZoom => _cameraZoom;
 
     /// <summary>Centers on the live native transform; missing or disabled targets fall back to free view.</summary>
-    private void UpdateFollowCamera()
+    private void UpdateFollowCamera(double elapsed)
     {
         var target = _lastSnapshot.FirstOrDefault(entity => entity.Id == _authoredCamera.Target);
         _cameraTargetAvailable = target is not null;
         _followCameraButton.IsEnabled = _cameraTargetAvailable;
         if (FollowingCamera && target is not null)
-            _cameraOffset = new Point(-target.Transform.PositionX * _cameraZoom, -target.Transform.PositionY * _cameraZoom);
+        {
+            var focus = new Point(target.Transform.PositionX, target.Transform.PositionY);
+            var view = _viewportGrid.Bounds.Size;
+            var center = _authoredCamera.Profile.Track(focus, _trackedCenter, view, _cameraZoom, elapsed);
+            // Do not seed smoothing from the pre-layout zero-sized viewport.
+            if (view.Width > 0 && view.Height > 0) _trackedCenter = center;
+            _cameraOffset = new Point(-center.X * _cameraZoom, -center.Y * _cameraZoom);
+        }
+        else _trackedCenter = null;
         _followCameraButton.Content = EditorLocalization.Get(FollowingCamera ? "CameraFollowOn" : "CameraFollowOff");
     }
 
@@ -48,6 +58,7 @@ internal sealed partial class RuntimePreviewWindow
     private void ReleaseFollowCamera()
     {
         _followRequested = false;
+        _trackedCenter = null;
         _followCameraButton.Content = EditorLocalization.Get("CameraFollowOff");
     }
 }
