@@ -3,6 +3,28 @@ using Avalonia;
 
 namespace ProjectForge.Editor;
 
+/// <summary>Editor-only world planes; the coordinate perpendicular to the selected plane is preserved.</summary>
+internal enum PlacementPlane3D { XZ, XY, YZ }
+
+internal static class PlacementPlanes3D
+{
+    /// <summary>World normal and in-plane axes, used by both unprojection and the reference grid.</summary>
+    internal static (Vector3 Normal,Vector3 U,Vector3 V) Basis(this PlacementPlane3D plane)=>plane switch
+    {
+        PlacementPlane3D.XY=>(Vector3.UnitZ,Vector3.UnitX,Vector3.UnitY),
+        PlacementPlane3D.YZ=>(Vector3.UnitX,Vector3.UnitY,Vector3.UnitZ),
+        _=>(Vector3.UnitY,Vector3.UnitX,Vector3.UnitZ)
+    };
+
+    /// <summary>Keep the locked coordinate exact, rather than relying on floating-point cancellation.</summary>
+    internal static Vector3 Lock(this PlacementPlane3D plane,Vector3 value,Vector3 origin)=>plane switch
+    {
+        PlacementPlane3D.XY=>new(value.X,value.Y,origin.Z),
+        PlacementPlane3D.YZ=>new(origin.X,value.Y,value.Z),
+        _=>new(value.X,origin.Y,value.Z)
+    };
+}
+
 /// <summary>Software authoring/preview projection using the same view and perspective as the native camera.
 /// Clips polygons against all six frustum planes before division; painter sorting remains approximate.</summary>
 internal sealed class SceneProjection3D
@@ -22,19 +44,24 @@ internal sealed class SceneProjection3D
         _width=width;_height=height;
     }
 
-    /// <summary>Unproject a viewport point onto a horizontal world plane using the same perspective basis.</summary>
-    internal Vector3? OnHorizontalPlane(Point point,float y)
+    /// <summary>Unproject a viewport point onto the selected world plane passing through the object origin.</summary>
+    internal Vector3? OnPlane(Point point,PlacementPlane3D plane,Vector3 origin)
     {
-        if(!float.IsFinite(y)||!double.IsFinite(point.X)||!double.IsFinite(point.Y)||
+        if(!Finite(origin)||!double.IsFinite(point.X)||!double.IsFinite(point.Y)||
             _width<1||_height<1||point.X<0||point.X>_width||point.Y<0||point.Y>_height)return null;
         var ray=_forward+_right*((float)(2*point.X/_width-1)*_tanX)+
             _up*((float)(1-2*point.Y/_height)*_tanY);
-        if(Math.Abs(ray.Y)<1e-5f)return null;
-        float depth=(y-_eye.Y)/ray.Y;
+        var normal=plane.Basis().Normal;
+        float denom=Vector3.Dot(ray,normal);
+        if(Math.Abs(denom)<1e-5f)return null;
+        float depth=Vector3.Dot(origin-_eye,normal)/denom;
         if(!float.IsFinite(depth)||depth<_near||depth>_far)return null;
         var hit=_eye+ray*depth;
-        return Finite(hit)?new(hit.X,y,hit.Z):null;
+        return Finite(hit)?plane.Lock(hit,origin):null;
     }
+
+    /// <summary>Compatibility helper for horizontal placement.</summary>
+    internal Vector3? OnHorizontalPlane(Point point,float y)=>OnPlane(point,PlacementPlane3D.XZ,new(0,y,0));
 
     /// <summary>Clip and project one triangle; returns null when fully outside the view.</summary>
     internal (Point[] Points,float Depth)? Triangle(Vector3 a,Vector3 b,Vector3 c)
