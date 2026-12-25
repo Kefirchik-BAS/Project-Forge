@@ -1902,6 +1902,60 @@ public partial class MainWindow
         finally { preview.Close(); }
     }
 
+    /// <summary>Creates a separate segment tutorial and crosses the visible line with real native movement.</summary>
+    private async Task VerifyRayExampleAsync(DirectoryInfo root)
+    {
+        string source = Path.GetFullPath("samples/2D-Demo");
+        var sourceScene = File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"));
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Проверка отрезка", source, rayExample: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Ray lab missing graph");
+        var player = ScenePlayer.Read(scene);
+        var actor = scene.Entities.Single(e => e.Id == player.Id);
+        var line = scene.Entities.Single(e => e.Name == EditorLocalization.Get("RayLabLine"));
+        var from = scene.Entities.Single(e => e.Name == EditorLocalization.Get("RayLabFrom"));
+        var to = scene.Entities.Single(e => e.Name == EditorLocalization.Get("RayLabTo"));
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var hud = SceneHud.Read(scene);
+        var binding = hud.Texts.Single(t => t.Binding is not null).Binding!;
+        var ray = graph.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.BranchRay2D);
+        if (scene.Entities.Length != 8 || SceneBox2D.Read(actor) is not { Dynamic: true, Gravity: 0, Layer: 2 } ||
+            SceneBox2D.Read(line) is not null || SceneBox2D.Read(from) is not null || SceneBox2D.Read(to) is not null ||
+            SceneSpritePresentation.Read(line)?.OpacityPercent != 25 || binding.Source != HudValueSource.GraphInt ||
+            SceneGraphDraft.ReadId(ray, "entity_id") != from.Id || SceneGraphDraft.ReadId(ray, "other_entity_id") != to.Id ||
+            SceneGraphDraft.ReadValue(ray, "mask") != "2" ||
+            !sourceScene.SequenceEqual(File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"))) ||
+            File.Exists(Path.Combine(source, "Assets/Sprites/RayLab-Line.png")) ||
+            !File.Exists(Path.Combine(directory, "README.md")))
+            throw new Exception("Ray lab ownership or authored graph");
+        using (var marker = new Avalonia.Media.Imaging.Bitmap(Path.Combine(directory, "Assets/Sprites/RayLab-Line.png")))
+            if (marker.PixelSize != new PixelSize(64, 64)) throw new Exception("Ray lab marker");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, actor, player.Speed,
+            SceneMovementKeys.Read(scene), graph: graph.Compiled, hud: hud);
+        world.SetPaused(true);
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(100);
+            world.SetPreviewFocus(true); preview.SetPlaybackState(true);
+            int? Alpha() => world.CaptureSnapshot().Single(e => e.Id == line.Id).Presentation?.OpacityPercent;
+            if (world.ReadHudValue(binding) != 0 || Alpha() != 25) throw new Exception("Ray lab start");
+            world.SetMovementKey(2, true);
+            for (int tick = 0; tick < 24; tick++) world.Step();
+            if (world.ReadHudValue(binding) != 1 || Alpha() != 100) throw new Exception("Ray lab crossing");
+            for (int tick = 0; tick < 24; tick++) world.Step();
+            if (world.ReadHudValue(binding) != 0 || Alpha() != 25) throw new Exception("Ray lab exit");
+            world.SetMovementKey(2, false); world.SetMovementKey(0, true);
+            for (int tick = 0; tick < 24; tick++) world.Step();
+            if (world.ReadHudValue(binding) != 1 || Alpha() != 100 ||
+                SceneSpritePresentation.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == line.Id))?.OpacityPercent != 25)
+                throw new Exception("Ray lab return or runtime source mutation");
+        }
+        finally { preview.Close(); }
+    }
+
     /// <summary>Authors a pair, validates both UUIDs, checks inspector/undo, remaps scene copy and observes real solver edges.</summary>
     private async Task VerifyContactGraphAsync(DirectoryInfo root)
     {
@@ -3297,6 +3351,7 @@ public partial class MainWindow
         await VerifySensorGraphAsync(root);
         await VerifyRayGraphAsync(root);
         await VerifyContactExampleAsync(root);
+        await VerifyRayExampleAsync(root);
         await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);
