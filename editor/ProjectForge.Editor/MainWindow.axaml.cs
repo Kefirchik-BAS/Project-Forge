@@ -100,6 +100,7 @@ public partial class MainWindow : Window
         TemplateDemoOption.IsEnabled = BundledTemplate("2D-Demo") != null;
         TemplateAdventureOption.IsEnabled = BundledTemplate("Adventure") != null;
         TemplateCameraOption.IsEnabled = TemplateDemoOption.IsEnabled;
+        TemplateDecorOption.IsEnabled = TemplateDemoOption.IsEnabled;
         Log("Project Forge editor started.");
     }
 
@@ -130,9 +131,10 @@ public partial class MainWindow : Window
             }
 
             bool cameraExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 3;
+            bool decorExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 4;
             var template = _currentProject is null ? ProjectTemplateChoice.SelectedIndex switch
             {
-                1 or 3 => BundledTemplate("2D-Demo"),
+                1 or 3 or 4 => BundledTemplate("2D-Demo"),
                 2 => BundledTemplate("Adventure"),
                 _ => null
             } : null;
@@ -140,7 +142,7 @@ public partial class MainWindow : Window
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
             var project = await SwitchAsync(() => template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
-                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample));
+                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample));
             if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath);
             RefreshRecentProjects();

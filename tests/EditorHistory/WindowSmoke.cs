@@ -1345,6 +1345,37 @@ public partial class MainWindow
         finally { preview.Close(); }
     }
 
+    /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
+    private async Task VerifyDecorExampleAsync(DirectoryInfo root)
+    {
+        var source = Path.GetFullPath("samples/2D-Demo");
+        var sourceScene = Path.Combine(source, "Scenes", "Main.forgeScene");
+        byte[] original = File.ReadAllBytes(sourceScene);
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Живой декор", source, decorExample: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var spin = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "rotate");
+        var bob = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "bob");
+        var player = scene.Entities.Single(e => e.Id == ScenePlayer.Read(scene).Id);
+        if (SceneBox2D.Read(spin) is not null || SceneBox2D.Read(bob) is not null || SceneBox2D.Read(player) is null ||
+            !original.SequenceEqual(File.ReadAllBytes(sourceScene)) || SceneCamera.Read(scene).Target != player.Id)
+            throw new Exception("Decoration template data or source isolation");
+        var prefab = await _projectService.InstantiatePrefabAsync(project, "BobbingCrystal.forgePrefab");
+        if (prefab.Id == bob.Id || SceneDecorBehaviour.Read(prefab) != SceneDecorBehaviour.Read(bob) || SceneBox2D.Read(prefab) != null)
+            throw new Exception("Decoration template prefab");
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        if (!File.ReadAllText(Path.Combine(directory, "README.md")).Contains("F10"))
+            throw new Exception("Decoration tutorial instructions missing");
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, player, ScenePlayer.Read(scene).Speed, "WASD");
+        world.SetPaused(true);
+        for (int tick = 0; tick < 15; tick++) world.Step();
+        var state = world.CaptureSnapshot();
+        if (world.BehaviourCount != 2 || world.DrainBehaviourDiagnostics().Length != 0 ||
+            Math.Abs(state.Single(e => e.Id == spin.Id).Transform.RotationDegrees - 22.5) > .001 ||
+            Math.Abs(state.Single(e => e.Id == bob.Id).Transform.PositionY - (-46)) > .001 ||
+            ForgeSceneTransform2D.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == bob.Id)).PositionY != -70)
+            throw new Exception("Decoration template did not simulate or modified authored scene");
+    }
+
     /// <summary>Checks independent new projects from both bundled examples without changing original files.</summary>
     private async Task VerifyTemplateCopiesAsync(DirectoryInfo root)
     {
@@ -1953,6 +1984,46 @@ public partial class MainWindow
             throw new Exception("Native behaviour disposal order or stale component read");
     }
 
+    /// <summary>Trusted test-only fault; real project files cannot provide executable code.</summary>
+    private sealed class DebugFaultProbe : ProjectForge.GameSdk.GameBehaviour
+    {
+        protected override void OnFixedUpdate(float seconds) => throw new InvalidOperationException("test-only callback fault");
+    }
+
+    /// <summary>F10 displays retained errors and healthy bindings while paused, without modifying the world.</summary>
+    private static void VerifyScriptDebugger(string directory, ForgeSceneEntity actor)
+    {
+        using var world = new EngineRuntimeService(directory, [actor]);
+        var healthy = new NativeBehaviourProbe();
+        world.AttachTrustedBehaviour(actor.Id, healthy);
+        world.AttachTrustedBehaviour(actor.Id, new DebugFaultProbe());
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Default);
+        try
+        {
+            world.SetPaused(true);
+            preview.SetPlaybackState(true);
+            preview.Render(world.CaptureSnapshot());
+            if (preview.ScriptInspection is not null) throw new Exception("Script panel opened by default");
+            world.Step();
+            preview.Render(world.CaptureSnapshot()); // Error retained while hidden.
+            world.Step();
+            preview.Render(world.CaptureSnapshot());
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F10 });
+            string report = preview.ScriptInspection ?? throw new Exception("Script F10 did not open");
+            if (!report.Contains(nameof(DebugFaultProbe)) || !report.Contains(nameof(NativeBehaviourProbe)) ||
+                !report.Contains(actor.Id.ToString("D")) || !report.Contains("test-only callback fault") ||
+                !report.Contains("OnFixedUpdate") || !report.Contains(EditorLocalization.Get("ScriptDebugRunning")) ||
+                !report.Contains(EditorLocalization.Get("ScriptDebugFaulted")) || healthy.Fixed != 2)
+                throw new Exception("Script diagnostic view lost error or healthy lifecycle");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F10 });
+            if (preview.ScriptInspection is not null || healthy.Fixed != 2)
+                throw new Exception("Script panel close or unintended tick");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F10 });
+            if (preview.ScriptInspection != report) throw new Exception("Hidden script history lost");
+        }
+        finally { preview.Close(); }
+    }
+
     /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
     private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
     {
@@ -2024,6 +2095,7 @@ public partial class MainWindow
         await VerifyTemplateCopiesAsync(root);
         await VerifyCameraExampleAsync(root);
         await VerifyDecorBehavioursAsync(root);
+        await VerifyDecorExampleAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
@@ -2077,6 +2149,7 @@ public partial class MainWindow
             throw new Exception("Example settings");
         var robot = scene.Entities.Single(entity => entity.Id == playerId);
         VerifyNativeBehaviours(target, robot);
+        VerifyScriptDebugger(target, robot);
         await VerifySceneLabelsAsync(target, camera);
         VerifyCollisionPreview(target, robot);
         await VerifyMaskEditorAsync(project, robot);

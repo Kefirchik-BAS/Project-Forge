@@ -179,6 +179,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         var footer = new StackPanel();
         BuildLogicDebugger(controls, footer);
+        BuildScriptDebugger(controls, footer);
         footer.Children.Add(_logicText);
         footer.Children.Add(_gameStatus);
         footer.Children.Add(_saveSlotStatus);
@@ -209,6 +210,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshPhysicsButton();
         RefreshCameraInspection();
         RefreshLogicDebugger(force: true);
+        RefreshScriptDebugger(force: true);
         SetPlaybackState(_paused);
         _movementHint.Text = _runtimeService.ControlledName is { } name
             ? $"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   {name}" : EditorLocalization.Get("PreviewSelectToMove");
@@ -291,6 +293,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (_gameMode && e.Key == Key.Escape) PauseRequested?.Invoke(this, e);
         else if (_gameMode && e.Key == Key.F11) WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
         else if (_gameMode) return;
+        else if (e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.None && _scriptDebugButton.IsVisible) ToggleScriptDebugger();
         else if (e.Key == Key.F9 && e.KeyModifiers == KeyModifiers.None) ToggleCameraInspection();
         else if (e.Key == Key.F8 && e.KeyModifiers == KeyModifiers.None) TogglePhysics();
         else if (e.Key == Key.F7 && e.KeyModifiers == KeyModifiers.None)
@@ -322,6 +325,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0)
     {
         RefreshLogicDebugger();
+        RefreshScriptDebugger();
         _authoredHud.SetDocument(_runtimeService.Hud);
         _authoredHud.RefreshValues();
         _authoredHud.RefreshVisibility();
