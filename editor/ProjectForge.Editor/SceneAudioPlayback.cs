@@ -58,9 +58,13 @@ internal sealed class SceneAudioPlayback : IDisposable
             {
                 case GraphGameCommandKind.PlayAudio:
                     backend.Stop(voice);
+                    backend.SetLoop(voice, command.LoopAudio);
                     backend.SetVolume(voice, Math.Clamp(command.Value, 0, 100) / 100f);
                     if (_paused) _resume.Add(voice);
                     else backend.Play(voice);
+                    break;
+                case GraphGameCommandKind.SetAudioVolume:
+                    backend.SetVolume(voice, Math.Clamp(command.Value, 0, 100) / 100f);
                     break;
                 case GraphGameCommandKind.StopAudio:
                     backend.Stop(voice);

@@ -845,10 +845,17 @@ public partial class MainWindow
         File.WriteAllBytes(Path.Combine(audioFolder, "clip-export.wav"), wave);
         File.WriteAllBytes(Path.Combine(audioFolder, "clip-unused.wav"), wave);
         var playAudio = travelDraft.AddNode(GraphNodeTypes.PlayAudio, 480, 80);
-        travelDraft.SetProperties(playAudio, audioAsset, null, 0);
+        travelDraft.SetProperties(playAudio, audioAsset, null, 0, loopAudio: true);
+        var gainAudio = travelDraft.AddNode(GraphNodeTypes.SetAudioVolume, 700, 80);
+        travelDraft.SetProperties(gainAudio, audioAsset, null, 0);
         travelDraft.Connect(storeScore, "out", playAudio);
-        travelDraft.Connect(playAudio, "out", travelMessage);
+        travelDraft.Connect(playAudio, "out", gainAudio);
+        travelDraft.Connect(gainAudio, "out", travelMessage);
         var firstGraph = await ProjectService.SaveSceneGraphAsync(multi, main, travelDraft.Document, null);
+        var audioCommands = firstGraph.Compiled.Instantiate().Start().Commands;
+        if (audioCommands.Length != 2 || !audioCommands[0].LoopAudio ||
+            audioCommands[1].Kind != GraphGameCommandKind.SetAudioVolume)
+            throw new Exception("Saved scene audio loop/volume controls");
         var secondDraft = new SceneGraphDraft(MessageGraph("Граф второго уровня"), [], sceneButtons: new HashSet<Guid> { nextButton.Id });
         var nextClick = secondDraft.AddNode(GraphNodeTypes.UiClick, 40, 240);
         var incomingScore = secondDraft.AddVariable("IncomingScore", 0);
