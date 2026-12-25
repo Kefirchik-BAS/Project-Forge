@@ -46,6 +46,29 @@ public partial class MainWindow
         if(draft.At((0,0))!=tile||draft.At((1,0))!=null||draft.Count!=4) throw new Exception("Tile undo");
         draft.Undo(true);draft.Undo(true);
         if(draft.At((0,0))!=null||draft.At((1,0))!=alternate) throw new Exception("Tile redo");
+        // A shape is recomputed from its first point, not the sampled drag path; flood never crosses the page or layer.
+        var shapeDraft=new TileMapDraft(new SceneTileMap(32,Enumerable.Range(-9,18)
+            .Select(y=>new TileCell(0,y,tile,true,1)).Append(new TileCell(-1,0,alternate,true,0))));
+        var line=new TileMapPaintStroke(TileMapPaintMode.Line,(-12,-9),shapeDraft,1);
+        line.Extend((-3,0));line.Extend((-3,4));line.Extend((1,0));
+        if(!line.Cells.SequenceEqual(Enumerable.Range(-3,5).Select(x=>(x,0)))) throw new Exception("Tile line recomputed");
+        var outline=new TileMapPaintStroke(TileMapPaintMode.Outline,(-12,-9),shapeDraft,1);
+        outline.Extend((2,2));outline.Extend((0,0));
+        if(outline.Cells.Count!=8||outline.Cells.Contains((1,1))) throw new Exception("Tile outline");
+        var rectangle=new TileMapPaintStroke(TileMapPaintMode.Rectangle,(-12,-9),shapeDraft,3);
+        rectangle.Extend((11,8));rectangle.Extend((-12,-9));
+        if(rectangle.Cells.Count!=432||rectangle.Cells.Distinct().Count()!=432) throw new Exception("Tile rectangle page");
+        shapeDraft.Apply(rectangle.Cells,alternate,32,layer:3);
+        if(shapeDraft.Count!=451||shapeDraft.At((-1,0),0)!=alternate||shapeDraft.At((0,0),1)!=tile) throw new Exception("Rectangle layering");
+        shapeDraft.Undo(false);
+        var flood=new TileMapPaintStroke(TileMapPaintMode.Flood,(-12,-9),shapeDraft,1);
+        flood.Extend((-1,0));flood.Extend((5,0));
+        if(flood.Cells.Count!=216||flood.Cells.Any(c=>c.X>=0)||!flood.Cells.Contains((-1,0)))
+            throw new Exception("Bounded flood crossed wall or switched layer");
+        shapeDraft.Apply(flood.Cells,alternate,32,true,1);
+        if(shapeDraft.Count!=235||shapeDraft.Finish(32).CollisionRects.Count<1) throw new Exception("Flood solidity");
+        shapeDraft.Undo(false);
+        if(shapeDraft.Count!=19) throw new Exception("Atomic fill history");
         var full = new TileMapDraft(new SceneTileMap(8,Enumerable.Range(0,SceneTileMap.MaxCells)
             .Select(i=>new TileCell(i%128,i/128,tile))));
         Reject(()=>full.Apply([(0,0),(128,0)],alternate,8));
@@ -110,6 +133,34 @@ public partial class MainWindow
             Stroke(10,4,10,4,false);
             var ghosts=dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileMapOtherLayers");
             ghosts.IsChecked=false;ghosts.IsChecked=true;
+            var mode=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapPaintMode");
+            var layerControl=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapVisualLayer");
+            var status=dialog.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="TileMapStatus");
+            void Count(int count)
+            {
+                if(status.Text?.StartsWith(EditorLocalization.Format("TileMapCount",count,SceneTileMap.MaxCells))!=true)
+                    throw new Exception($"Tile shape expected {count}: {status.Text}");
+            }
+            layerControl.SelectedIndex=0;
+            surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,Position(10,4),3,
+                new PointerPointProperties(RawInputModifiers.MiddleMouseButton,PointerUpdateKind.MiddleButtonPressed),KeyModifiers.None,1));
+            if(asset.SelectedItem?.ToString()!="tile-only.png"||solid.IsChecked!=true) throw new Exception("Tile eyedropper");
+            layerControl.SelectedIndex=1;solid.IsChecked=false;
+            mode.SelectedIndex=(int)TileMapPaintMode.Rectangle;
+            Stroke(3,2,1,1,false);Count(9);
+            mode.SelectedIndex=(int)TileMapPaintMode.Outline;
+            Stroke(1,1,3,2,true);Count(3);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(9);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(3);
+            mode.SelectedIndex=(int)TileMapPaintMode.Line;
+            Stroke(1,1,4,1,false);Count(7);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(3);
+            layerControl.SelectedIndex=3;mode.SelectedIndex=(int)TileMapPaintMode.Flood;
+            Stroke(3,2,3,2,false);Count(435);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(3);
+            ButtonNamed("TileMapRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(435);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(3);
+            layerControl.SelectedIndex=2;mode.SelectedIndex=(int)TileMapPaintMode.Brush;
             await Task.Delay(80);
             CaptureTestWindow(dialog,"tile-map-editor");
             ButtonNamed("TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -148,7 +199,7 @@ public partial class MainWindow
         Reject(()=>SceneTileMap.ValidateAssets(directory,missing));
         if(!(await _projectService.InspectProjectAsync(project,missing)).Issues.Any(i=>i.Code=="PI_SPRITE_MISSING"&&i.Location.Contains("TileMap2D")))
             throw new Exception("Missing tile not diagnosed");
-        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers and resource audit PASS");
+        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shape tools, flood and resource audit PASS");
     }
 
     /// <summary>Exercise solid-cell merging, legacy format, native/fallback movement and collision filtering.</summary>
