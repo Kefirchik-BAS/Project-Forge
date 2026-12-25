@@ -9,7 +9,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Scene-scoped node editor. A draft can be incomplete, but Save only publishes compiled graphs.</summary>
-internal sealed class GraphEditorWindow : Window
+internal sealed partial class GraphEditorWindow : Window
 {
     private const double CardWidth = 210, CardHeight = 142;
     private readonly SceneGraphDraft _draft;
@@ -647,6 +647,16 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphRayMask"))); _inspector.Children.Add(secondaryNumber);
             _inspector.Children.Add(visualFlag);
             _inspector.Children.Add(Label(T("GraphAreaHelp")));
+            var preview = new Canvas { Name = "AreaGeometryPreview", Width = 225, Height = 150,
+                ClipToBounds = true, IsHitTestVisible = false, Background = new SolidColorBrush(Color.Parse("#191D27")) };
+            var centerInput = reference; var widthInput = areaWidthInput; var heightInput = areaHeightInput;
+            void UpdatePreview() => RenderAreaGeometry(preview, (centerInput.SelectedItem as Choice)?.Id, widthInput.Text, heightInput.Text);
+            centerInput.SelectionChanged += (_, _) => UpdatePreview();
+            widthInput.TextChanged += (_, _) => UpdatePreview();
+            heightInput.TextChanged += (_, _) => UpdatePreview();
+            _inspector.Children.Add(Label(T("GraphAreaGeometry")));
+            _inspector.Children.Add(preview);
+            UpdatePreview();
         }
         else if (SceneGraphDraft.IsContactEvent(node.NodeTypeId))
         {
