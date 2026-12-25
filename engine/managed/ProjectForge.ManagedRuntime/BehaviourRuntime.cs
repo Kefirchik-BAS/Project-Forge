@@ -51,6 +51,17 @@ public interface IWorldAreaReader
     bool TryReadArea(in OverlapArea2DQuery query, out EntityId[] entities);
 }
 
+/// <summary>Host-only snapshot of a live authored distance constraint, without native handles.</summary>
+public readonly record struct WorldDistanceJointSample(EntityId Target, double RestLength, double CurrentLength,
+    bool Spring, bool CollideConnected);
+
+/// <summary>Optional host adapter for distance constraint solver state.</summary>
+public interface IWorldDistanceJointReader
+{
+    /// <summary>Reads a live joint owned by this exact entity generation.</summary>
+    bool TryReadDistanceJoint(EntityId entity, uint generation, out WorldDistanceJointSample sample);
+}
+
 /// <summary>Optional host adapter for the owning solver's bounded solid-contact snapshot.</summary>
 public interface IEntitySolidContactReader
 {
@@ -213,6 +224,22 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             entities.AsSpan().CopyTo(destination);
             return true;
         }
+        /// <summary>Checks owning world, thread and live endpoints before publishing solver state.</summary>
+        public bool TryGetDistanceJoint2D(Entity entity, out DistanceJoint2DState state)
+        {
+            state = default;
+            if (owner._disposed || Environment.CurrentManagedThreadId != owner._ownerThread ||
+                owner._world.WorldId != Id || entity.WorldId != Id || !entity.IsValid ||
+                !TryGetEntity(entity.Id, out var current) || current.Generation != entity.Generation ||
+                owner._world is not IWorldDistanceJointReader reader ||
+                !reader.TryReadDistanceJoint(entity.Id, entity.Generation, out var sample) ||
+                sample.Target == entity.Id || !TryGetEntity(sample.Target, out var target) ||
+                !double.IsFinite(sample.RestLength) || sample.RestLength <= 0 ||
+                !double.IsFinite(sample.CurrentLength) || sample.CurrentLength < 0) return false;
+            state = new(current, target, sample.RestLength, sample.CurrentLength, sample.Spring, sample.CollideConnected);
+            return true;
+        }
+
     }
 
     private readonly IWorld _worldView;
