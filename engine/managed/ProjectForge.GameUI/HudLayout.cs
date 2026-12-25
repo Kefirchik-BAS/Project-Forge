@@ -6,14 +6,16 @@ namespace ProjectForge.GameUI;
 public enum HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
 /// <summary>Supported read-only integer sources, independent of graph or renderer implementation.</summary>
-public enum HudValueSource { Health, Collected, Goal, GraphInt }
+public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt }
 
-/// <summary>Optional prefix binding. GraphInt alone takes a local variable UUID.</summary>
+/// <summary>Optional prefix binding: GraphInt takes a local UUID; SessionInt takes a literal shared key.</summary>
 public sealed record HudBinding
 {
     [JsonPropertyName("source")] public required HudValueSource Source { get; init; }
     [JsonPropertyName("variable_id")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? VariableId { get; init; }
+    [JsonPropertyName("session_key")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SessionKey { get; init; }
 }
 
 /// <summary>Version-one text element. All sizes are logical units at 960×540.</summary>
@@ -91,11 +93,20 @@ public static class HudLayout
                 (!IsColor(item.Color) || (item is HudButton button && (!IsColor(button.Background) || item.Binding is not null))) ||
                 (item is HudImage picture && (picture.Binding is not null || !IsAssetPath(picture.AssetPath))) ||
                 (item is HudMeter meter && (meter.Binding is null || meter.Minimum >= meter.Maximum || !IsColor(meter.Fill) || !IsColor(meter.Background))) ||
-                (item.Binding is { } binding && (!Enum.IsDefined(binding.Source) ||
-                    (binding.Source == HudValueSource.GraphInt ? binding.VariableId is not Guid id || id == Guid.Empty : binding.VariableId is not null))))
+                (item.Binding is { } binding && !IsBindingValid(binding)))
                 throw new InvalidDataException("Invalid HUD element.");
         }
     }
+
+    /// <summary>Checks binding shape independently of the runtime graph and session providers.</summary>
+    private static bool IsBindingValid(HudBinding binding) => binding.Source switch
+    {
+        HudValueSource.GraphInt => binding.VariableId is Guid id && id != Guid.Empty && binding.SessionKey is null,
+        HudValueSource.SessionInt => binding.VariableId is null && binding.SessionKey is { Length: > 0 and <= 48 } key &&
+            key.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.'),
+        HudValueSource.Health or HudValueSource.Collected or HudValueSource.Goal => binding.VariableId is null && binding.SessionKey is null,
+        _ => false
+    };
 
     /// <summary>Checks an authored PNG/JPEG path without accessing a file system.</summary>
     public static bool IsAssetPath(string? path)

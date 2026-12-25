@@ -39,6 +39,11 @@ internal static class HudLayoutSmoke
         var boundRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(
             System.Text.Json.JsonSerializer.Serialize(document with { Texts = [bound] }));
         if (boundRoundTrip?.Texts.Single().Binding != binding) throw new Exception("HUD binding serialization");
+        var sessionBinding = new HudBinding { Source = HudValueSource.SessionInt, SessionKey = "ОбщийСчёт.1" };
+        var sessionDoc = document with { Texts = [bound with { Binding = sessionBinding }] };
+        HudLayout.Validate(sessionDoc);
+        var sessionRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(sessionDoc));
+        if (sessionRoundTrip?.Texts.Single().Binding != sessionBinding) throw new Exception("HUD session binding serialization");
         var meter = new HudMeter { Id = Guid.NewGuid(), Text = "Прогресс: ", Anchor = HudAnchor.BottomLeft,
             OffsetX = 0, OffsetY = 0, Width = 200, Height = 40, FontSize = 20, Color = "#FFFFFF",
             Fill = "#00AA55", Background = "#222222", Binding = binding, Minimum = -10, Maximum = 30 };
@@ -66,6 +71,10 @@ internal static class HudLayoutSmoke
         foreach (var invalid in new[]
         {
             document with { Version = 2 },
+            sessionDoc with { Texts = [bound with { Binding = sessionBinding with { SessionKey = null } }] },
+            sessionDoc with { Texts = [bound with { Binding = sessionBinding with { SessionKey = "x/y" } }] },
+            sessionDoc with { Texts = [bound with { Binding = sessionBinding with { VariableId = Guid.NewGuid() } }] },
+            sessionDoc with { Texts = [bound with { Binding = sessionBinding with { Source = HudValueSource.Health } }] },
             pictured with { Images = [picture with { AssetPath = "Assets/Sprites/../logo.png" }] },
             pictured with { Images = [picture with { Binding = binding }] },
             pictured with { Images = [picture with { Id = button.Id }] },
