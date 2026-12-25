@@ -140,6 +140,18 @@ public sealed partial class ProjectService
                 assetCache[asset] = missing = ProjectSpritePath.Resolve(directory, asset) is null;
             return missing;
         }
+        try
+        {
+            foreach(var brush in TileBrushStore.Read(directory).Brushes)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                string location=TileBrushStore.RelativePath+" · "+brush.Name+" · "+brush.AssetPath;
+                if(ReferenceMissing(brush.AssetPath)||!TileBrushStore.SourceAvailable(directory,brush))
+                    Issue("PI_TILE_BRUSH_SOURCE",location,"TileBrushSourceMissing");
+            }
+        }
+        catch(Exception error) when(IsInspectionInputError(error))
+        {Issue("PI_TILE_BRUSH_CATALOG",TileBrushStore.RelativePath,"TileBrushCatalogInvalid");}
         foreach (var (file, scene, isActive) in scenes)
         {
             cancellation.ThrowIfCancellationRequested();

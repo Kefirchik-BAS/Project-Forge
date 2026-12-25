@@ -166,6 +166,8 @@ public partial class MainWindow
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/tile-only.png")) ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/foreground-only.png")) ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/tile-atlas.png")) ||
+            File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/brush-only.png")) ||
+            File.Exists(Path.Combine(Path.GetDirectoryName(data)!,TileBrushStore.RelativePath)) ||
             SceneTileMap.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Cells.Single(c=>c.Layer==3).Region!=new TileSourceRect(4,0,4,2) ||
             SceneTileMap.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Cells.Single(c=>c.Layer==3).Orientation!=new TileOrientation(1,true,true) ||
             SceneHud.Read(await _projectService.LoadSceneAsync(project,Path.GetFileName(storage.SceneFilePath))).Texts[0].Text!=savedLabel)

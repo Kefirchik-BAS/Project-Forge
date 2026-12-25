@@ -85,6 +85,11 @@ internal sealed class TileMapEditorWindow : Window
     private readonly TilePaintSurface _surface;
     private readonly TileSwatch _preview;
     private readonly Button _clearRegion,_previousRegion,_nextRegion,_rotate;
+    private readonly ComboBox _brushPresets;
+    private readonly TextBox _brushName;
+    private readonly Button _saveBrush,_applyBrush,_removeBrush;
+    private TileBrushSnapshot? _brushSnapshot;
+    private string? _brushError;
     private readonly CheckBox _flipX,_flipY;
     private int _turns;
     private TileOrientation CurrentOrientation=>new(_turns,_flipX.IsChecked==true,_flipY.IsChecked==true);
@@ -99,9 +104,12 @@ internal sealed class TileMapEditorWindow : Window
         _directory=directory;
         _draft=new(current);
         _cache=new(directory,128L*1024*1024);
-        Title=T("TileMapEditor");Width=920;Height=690;MinWidth=740;MinHeight=570;
+        Title=T("TileMapEditor");Width=1020;Height=740;MinWidth=740;MinHeight=570;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var choices=paths.Concat(current.Assets).Where(ForgeSceneSprite2D.IsValidAssetPath).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(p=>new AssetChoice(p)).ToArray();
+        try{_brushSnapshot=TileBrushStore.Read(directory);}
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {_brushError=error.Message;}
+        var choices=paths.Concat(current.Assets).Concat(_brushSnapshot?.Brushes.Select(b=>b.AssetPath)??[]).Where(ForgeSceneSprite2D.IsValidAssetPath).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(p=>new AssetChoice(p)).ToArray();
         _asset=new ComboBox { Name="TileMapAsset",ItemsSource=choices,SelectedIndex=choices.Length==0?-1:Math.Max(0,Array.FindIndex(choices,c=>c.Path==selected)),MinWidth=170 };
         _layer=new ComboBox {Name="TileMapVisualLayer",ItemsSource=Enumerable.Range(0,SceneTileMap.LayerCount)
             .Select(i=>T("TileMapVisualLayer"+i)).ToArray(),SelectedIndex=0,MinWidth=160};
@@ -175,7 +183,19 @@ internal sealed class TileMapEditorWindow : Window
         var atlas=new Button{Name="TileMapAtlas",Content=T("TileAtlasTitle"),Margin=new Thickness(3)};
         atlas.Click+=async(_,_)=>await OpenAtlasAsync();
         layers.Children.Add(palette);layers.Children.Add(atlas);layers.Children.Add(_previousRegion);layers.Children.Add(_nextRegion);
-        var controls=new StackPanel{Spacing=3,Children={toolbar,nav,layers,filters}};
+        var presets=new WrapPanel{Orientation=Orientation.Horizontal};
+        void Preset(Control c){c.Margin=new Thickness(3);presets.Children.Add(c);}
+        Preset(new TextBlock{Text=T("TileBrushPresets"),VerticalAlignment=VerticalAlignment.Center});
+        _brushPresets=new ComboBox{Name="TileBrushPresets",MinWidth=180};
+        _brushName=new TextBox{Name="TileBrushName",PlaceholderText=T("TileBrushName"),MaxLength=TileBrushStore.MaxName,Width=160};
+        _applyBrush=Button("TileBrushApply",ApplyBrush);_applyBrush.Name="TileBrushApply";
+        _saveBrush=Button("TileBrushSave",SaveBrush);_saveBrush.Name="TileBrushSave";
+        _removeBrush=Button("TileBrushRemove",RemoveBrush);_removeBrush.Name="TileBrushRemove";
+        _brushPresets.SelectionChanged+=(_,_)=>RefreshPresetActions();
+        ToolTip.SetTip(_saveBrush,T("TileBrushPersistHint"));
+        Preset(_brushPresets);Preset(_applyBrush);Preset(_brushName);Preset(_saveBrush);Preset(_removeBrush);
+        RefreshPresets(null);
+        var controls=new StackPanel{Spacing=3,Children={toolbar,nav,layers,filters,presets}};
         var grid=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto")};
         grid.Children.Add(controls);
         var view=new ScrollViewer{Content=_surface,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
@@ -195,7 +215,71 @@ internal sealed class TileMapEditorWindow : Window
         Grid.SetRow(actions,3);grid.Children.Add(actions);
         Content=grid;
         Closed+=(_,_)=>_cache.Dispose();
-        RefreshStatus(null);
+        RefreshStatus(_brushError);
+    }
+
+    /// <summary>Refresh the authoring-only catalog without changing the map draft.</summary>
+    private void RefreshPresets(string? selection)
+    {
+        _brushPresets.ItemsSource=_brushSnapshot?.Brushes??[];
+        _brushPresets.SelectedItem=_brushSnapshot?.Brushes.FirstOrDefault(b=>b.Name==selection);
+        RefreshPresetActions();
+    }
+
+    /// <summary>Unavailable catalogs cannot be overwritten; missing individual assets can still be removed.</summary>
+    private void RefreshPresetActions()
+    {
+        _saveBrush.IsEnabled=_brushSnapshot is not null&&_brushSnapshot.Brushes.Count<TileBrushStore.Limit;
+        _applyBrush.IsEnabled=_removeBrush.IsEnabled=_brushSnapshot is not null&&_brushPresets.SelectedItem is TileBrushPreset;
+    }
+
+    /// <summary>Persist only an explicitly named brush; the scene remains untouched even when cancelling the map.</summary>
+    private void SaveBrush()
+    {
+        if(_brushSnapshot is not {} snapshot) return;
+        _surface.Cancel();
+        try
+        {
+            var name=_brushName.Text?.Trim()??"";
+            if(name.Length==0){RefreshStatus(T("TileBrushEnterName"));return;}
+            if(snapshot.Brushes.Any(b=>string.Equals(b.Name,name,StringComparison.OrdinalIgnoreCase)))
+            {RefreshStatus(T("TileBrushDuplicate"));return;}
+            if(_asset.SelectedItem is not AssetChoice asset||_cache.Get(asset.Path) is not {} image||
+                _region is {} crop&&!crop.Fits(image.PixelSize)){RefreshStatus(T("TileRegionInvalid"));return;}
+            var brush=new TileBrushPreset(name,asset.Path,_solid.IsChecked==true,_layer.SelectedIndex,_region,CurrentOrientation);
+            _brushSnapshot=TileBrushStore.Save(_directory,snapshot,snapshot.Brushes.Append(brush));
+            _brushName.Text="";RefreshPresets(name);RefreshStatus(EditorLocalization.Format("TileBrushSaved",name));
+        }
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {RefreshStatus(error.Message);}
+    }
+
+    /// <summary>Restore texture, crop, orientation, solidity and visual layer atomically into the current brush.</summary>
+    private void ApplyBrush()
+    {
+        if(_brushPresets.SelectedItem is not TileBrushPreset brush) return;
+        var asset=_asset.Items.OfType<AssetChoice>().FirstOrDefault(c=>c.Path==brush.AssetPath);
+        if(asset is null||_cache.Get(brush.AssetPath) is not {} image||brush.Region is {} crop&&!crop.Fits(image.PixelSize))
+        {RefreshStatus(T("TileBrushSourceMissing"));return;}
+        _surface.Cancel();
+        _asset.SelectedItem=asset;_region=brush.Region;_solid.IsChecked=brush.Solid;_layer.SelectedIndex=brush.Layer;
+        if(_region is {} region) _lastRegions[brush.AssetPath]=region;
+        _turns=brush.Orientation.QuarterTurns;_flipX.IsChecked=brush.Orientation.FlipX;_flipY.IsChecked=brush.Orientation.FlipY;
+        RefreshBrush();RefreshStatus(EditorLocalization.Format("TileBrushApplied",brush.Name));
+    }
+
+    /// <summary>Remove only the selected preset; no source image or painted cell is removed.</summary>
+    private void RemoveBrush()
+    {
+        if(_brushSnapshot is not {} snapshot||_brushPresets.SelectedItem is not TileBrushPreset brush) return;
+        _surface.Cancel();
+        try
+        {
+            _brushSnapshot=TileBrushStore.Save(_directory,snapshot,snapshot.Brushes.Where(b=>b!=brush));
+            RefreshPresets(null);RefreshStatus(EditorLocalization.Format("TileBrushRemoved",brush.Name));
+        }
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {RefreshStatus(error.Message);}
     }
 
     /// <summary>Pick a known asset visually; the palette owns only small decoded thumbnails.</summary>

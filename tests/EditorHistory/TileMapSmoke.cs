@@ -13,11 +13,12 @@ public partial class MainWindow
     /// <summary>Exercise signed chunks, atomic editing and real modal paint/erase/save before Adventure preview/export.</summary>
     private async Task VerifyTileMapAuthoringAsync(ForgeProjectManifest project)
     {
-        const string tile = "Assets/Sprites/tile-only.png", alternate = "Assets/Sprites/beacon.png", foreground = "Assets/Sprites/foreground-only.png", atlasPath="Assets/Sprites/tile-atlas.png";
+        const string tile = "Assets/Sprites/tile-only.png", alternate = "Assets/Sprites/beacon.png", foreground = "Assets/Sprites/foreground-only.png", atlasPath="Assets/Sprites/tile-atlas.png",brushOnly="Assets/Sprites/brush-only.png";
         var scene = _currentScene ?? throw new Exception("TileMap test scene missing");
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         File.Copy(Path.Combine(directory,"Assets/Sprites/crystal.png"), Path.Combine(directory,tile));
         File.Copy(Path.Combine(directory,alternate),Path.Combine(directory,foreground));
+        File.Copy(Path.Combine(directory,alternate),Path.Combine(directory,brushOnly));
         // A tiny original four-colour atlas makes region extraction verifiable without external assets.
         var atlasColors=new[]{SKColors.Red,SKColors.Lime,SKColors.Blue,SKColors.Gold};
         using(var atlasBitmap=new SKBitmap(8,4,SKColorType.Rgba8888,SKAlphaType.Premul))
@@ -37,6 +38,7 @@ public partial class MainWindow
             try { action(); throw new Exception("Invalid tile map accepted"); }
             catch (InvalidDataException) { }
         }
+        VerifyTileBrushStore(directory,atlasPath);
         var sparse = new SceneTileMap(32,[new(-17,-16,tile),new(-16,-16,alternate),new(0,0,tile),new(23,24,tile)]);
         if (SceneTileMap.ChunkOf(-17)!=-2||SceneTileMap.ChunkOf(-16)!=-1||SceneTileMap.ChunkOf(-1)!=-1||
             SceneTileMap.ChunkOf(0)!=0||SceneTileMap.ChunkOf(16)!=1||
@@ -343,6 +345,27 @@ public partial class MainWindow
             var flipY=dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileMapFlipY");
             flipX.IsChecked=true;flipY.IsChecked=true;
             Stroke(12,5,12,5,false);Count(4);
+            var presetName=dialog.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="TileBrushName");
+            var presetList=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileBrushPresets");
+            presetName.Text="Угол атласа";
+            ButtonNamed("TileBrushSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var stored=TileBrushStore.Read(directory).Brushes.Single();
+            if(stored!=new TileBrushPreset("Угол атласа",atlasPath,false,3,crop,new TileOrientation(1,true,true))||
+                (presetList.SelectedItem as TileBrushPreset)!=stored)
+                throw new Exception("Saved brush snapshot");
+            var savedBytes=File.ReadAllBytes(Path.Combine(directory,TileBrushStore.RelativePath));
+            presetName.Text="угол АТЛАСА";
+            ButtonNamed("TileBrushSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!savedBytes.SequenceEqual(File.ReadAllBytes(Path.Combine(directory,TileBrushStore.RelativePath))))
+                throw new Exception("Duplicate brush overwritten");
+            layerControl.SelectedIndex=0;
+            asset.SelectedItem=asset.Items.Cast<object>().Single(i=>i.ToString()=="tile-only.png");
+            flipX.IsChecked=false;flipY.IsChecked=false;
+            ButtonNamed("TileBrushApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(layerControl.SelectedIndex!=3||asset.SelectedItem?.ToString()!="tile-atlas.png"||!ButtonNamed("TileMapWholeSprite").IsEnabled||
+                flipX.IsChecked!=true||flipY.IsChecked!=true||ButtonNamed("TileMapRotate").Content?.ToString()!="↻ 90°")
+                throw new Exception("Apply brush did not restore attributes");
+            CaptureTestWindow(dialog,"tile-map-brush-preset");
             ButtonNamed("TileMapWholeSprite").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ButtonNamed("TileMapRotate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             flipX.IsChecked=false;flipY.IsChecked=false;
@@ -383,9 +406,49 @@ public partial class MainWindow
         finally { if(dialog.IsVisible) dialog.Close(null); }
         var saved=await _projectService.LoadSceneAsync(project,Path.GetFileName(scene.SceneFilePath));
         if(SceneTileMap.Read(saved).Cells.Count!=0) throw new Exception("Tile draft modified the file");
+        var brushSnapshot=TileBrushStore.Read(directory);
+        var extra=new TileBrushPreset("Только кисть",brushOnly,true,1);
+        var missingBrush=new TileBrushPreset("Устаревший источник","Assets/Sprites/missing-brush.png",false,2);
+        TileBrushStore.Save(directory,brushSnapshot,brushSnapshot.Brushes.Append(extra).Append(missingBrush));
+        // A separate scene's dialog can apply/remove a saved brush without modifying any scene or asset.
+        var second=new TileMapEditorWindow(SceneTileMap.Empty,directory,[tile,foreground],tile);
+        var secondResult=second.ShowDialog<SceneTileMap?>(this);
+        try
+        {
+            await Task.Delay(100);
+            Button Find(string name)=>second.GetVisualDescendants().OfType<Button>().Single(b=>b.Name==name);
+            var list=second.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileBrushPresets");
+            var layer=second.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapVisualLayer");
+            var solid=second.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileMapSolid");
+            var sprite=second.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapAsset");
+            list.SelectedItem=list.Items.OfType<TileBrushPreset>().Single(b=>b.Name==extra.Name);
+            Find("TileBrushApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(layer.SelectedIndex!=1||solid.IsChecked!=true||sprite.SelectedItem?.ToString()!="brush-only.png")
+                throw new Exception("Project-wide brush not restored in a separate map");
+            list.SelectedItem=list.Items.OfType<TileBrushPreset>().Single(b=>b.Name==missingBrush.Name);
+            Find("TileBrushApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(layer.SelectedIndex!=1||sprite.SelectedItem?.ToString()!="brush-only.png")
+                throw new Exception("Invalid preset mutated current brush");
+            // Removal is explicit, produces no scene edits, preserves the other entries and source files.
+            Find("TileBrushRemove").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(TileBrushStore.Read(directory).Brushes.Count!=2||!File.Exists(Path.Combine(directory,brushOnly)))
+                throw new Exception("Preset removal affected unrelated assets");
+            if(Find("TileMapUndo").IsEnabled||Find("TileMapRedo").IsEnabled)
+                throw new Exception("Brush selection entered map history");
+        }
+        finally {if(second.IsVisible) second.Close(null);}
+        if(await secondResult is not null) throw new Exception("Cancelled separate map saved");
+        // Diagnostics include missing presets, but runtime export never copies editor-only sources.
+        var validSnapshot=TileBrushStore.Read(directory);
+        var withMissing=TileBrushStore.Save(directory,validSnapshot,validSnapshot.Brushes.Append(missingBrush));
+        if(!(await _projectService.InspectProjectAsync(project,_currentScene)).Issues.Any(i=>i.Code=="PI_TILE_BRUSH_SOURCE"&&i.Location.Contains(missingBrush.Name)))
+            throw new Exception("Missing brush source not diagnosed");
+        TileBrushStore.Save(directory,withMissing,validSnapshot.Brushes);
         var rows=await _projectService.InspectSpriteAssetsAsync(project,_currentScene);
         if(!new[]{tile,foreground,atlasPath}.All(path=>rows.Any(r=>r.AssetPath==path&&r.Status==AssetAuditStatus.Used&&r.References.Any(x=>x.Contains("TileMap2D")))))
             throw new Exception("Tile-only resource missing in asset audit");
+        if(!rows.Any(r=>r.AssetPath==brushOnly&&r.Status==AssetAuditStatus.Used&&r.References.Any(x=>x.Contains(TileBrushStore.RelativePath))))
+            throw new Exception("Brush-only source missing from asset audit");
         var missing= new SceneTileMap(32,[new(0,0,"Assets/Sprites/nonexistent-tile.png")]).Write(_currentScene!);
         Reject(()=>SceneTileMap.ValidateAssets(directory,missing));
         if(!(await _projectService.InspectProjectAsync(project,missing)).Issues.Any(i=>i.Code=="PI_SPRITE_MISSING"&&i.Location.Contains("TileMap2D")))
@@ -393,7 +456,49 @@ public partial class MainWindow
         var invalidRegion=new SceneTileMap(32,[new(0,0,atlasPath,Region:new TileSourceRect(7,0,2,2))]).Write(_currentScene!);
         if(!(await _projectService.InspectProjectAsync(project,invalidRegion)).Issues.Any(i=>i.Code=="PI_TILE_REGION"&&i.Location.Contains(atlasPath)))
             throw new Exception("Invalid atlas region not diagnosed");
-        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shapes, palette, atlas regions, orientation, ABI layout and resource audit PASS");
+        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shapes, palette, atlas regions, orientation, saved brushes, ABI layout and resource audit PASS");
+    }
+
+    /// <summary>Exercise bounded serialization, stale snapshots, invalid file preservation and symlink rejection.</summary>
+    private static void VerifyTileBrushStore(string directory,string atlasPath)
+    {
+        var isolated=Directory.CreateTempSubdirectory("ForgeBrushStore");
+        try
+        {
+            var empty=TileBrushStore.Read(isolated.FullName);
+            if(empty.Brushes.Count!=0||empty.Digest is not null||Directory.Exists(Path.Combine(isolated.FullName,"Settings")))
+                throw new Exception("Reading empty brush catalog created data");
+            var brush=new TileBrushPreset("Кисть",atlasPath,true,2,new TileSourceRect(4,0,4,2),new TileOrientation(3,false,true));
+            var first=TileBrushStore.Save(isolated.FullName,empty,[brush]);
+            if(TileBrushStore.Read(isolated.FullName).Brushes.Single()!=brush||first.Digest is null)
+                throw new Exception("Brush store metadata roundtrip");
+            static void Reject(Action action)
+            {
+                try{action();throw new Exception("Invalid brush catalog accepted");}
+                catch(InvalidDataException){}
+            }
+            Reject(()=>TileBrushStore.Save(isolated.FullName,empty,[]));
+            Reject(()=>TileBrushStore.Save(isolated.FullName,first,[brush,brush with {Name="кисть"}]));
+            Reject(()=>TileBrushStore.Save(isolated.FullName,first,[brush with {AssetPath="../bad.png"}]));
+            Reject(()=>TileBrushStore.Save(isolated.FullName,first,[brush with {Orientation=new TileOrientation(4,false,false)}]));
+            Reject(()=>TileBrushStore.Save(isolated.FullName,first,Enumerable.Range(0,33).Select(i=>brush with {Name=i.ToString()})));
+            if(TileBrushStore.Read(isolated.FullName).Digest!=first.Digest) throw new Exception("Rejected edit changed brush store");
+            if(!TileBrushStore.SourceAvailable(directory,brush)||TileBrushStore.SourceAvailable(directory,brush with {Region=new TileSourceRect(7,0,2,2)}))
+                throw new Exception("Brush source availability bounds");
+            var path=Path.Combine(isolated.FullName,TileBrushStore.RelativePath);
+            File.WriteAllText(path,"""{"Version":99,"Brushes":[]}""");
+            byte[] corrupt=File.ReadAllBytes(path);
+            Reject(()=>TileBrushStore.Read(isolated.FullName));
+            Reject(()=>TileBrushStore.Save(isolated.FullName,first,[]));
+            if(!corrupt.SequenceEqual(File.ReadAllBytes(path))) throw new Exception("Malformed catalog overwritten");
+            if(!OperatingSystem.IsWindows())
+            {
+                File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(directory,atlasPath));
+                Reject(()=>TileBrushStore.Read(isolated.FullName));
+                Reject(()=>TileBrushStore.Save(isolated.FullName,empty,[brush]));
+            }
+        }
+        finally{isolated.Delete(true);}
     }
 
     /// <summary>Exercise the actual managed-to-bgfx region batch, one texture with two independent regions.</summary>
