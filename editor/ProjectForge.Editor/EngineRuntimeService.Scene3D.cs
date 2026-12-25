@@ -1,3 +1,5 @@
+using ProjectForge.GameSdk;
+using ProjectForge.ManagedRuntime;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -119,25 +121,67 @@ internal sealed partial class EngineRuntimeService
         return _scene3DSnapshot;
     }
 
-    /// <summary>Read live Jolt state only for enabled attached bodies; invalid/unavailable snapshots are never invented.</summary>
+    /// <summary>Resolve an enabled attached body by the separate scene-local 3D UUID.</summary>
+    private bool TryResolveScene3DBody(Scene3DObjectId objectId,out ulong handle,out SceneBody3D body)
+    {
+        handle=0;body=default;
+        if(_world3D==0||NativeAbiMinor()<17||objectId.Value==Guid.Empty||
+            !_scene3DHandles.TryGetValue(objectId.Value,out handle))return false;
+        foreach(var item in _scene3DSnapshot)
+            if(item.Id==objectId.Value&&item.Enabled&&item.Body is { } attached)
+            {body=attached;return true;}
+        return false;
+    }
+
+    /// <summary>Read and validate a complete immutable Jolt body sample without advancing simulation.</summary>
+    internal bool TryReadScene3DBody(Scene3DObjectId objectId,out PhysicsBody3DState sample)
+    {
+        ThrowIfDisposed();sample=default;
+        return TryResolveScene3DBody(objectId,out ulong handle,out var body)&&TryReadScene3DBody(objectId,handle,body,out sample);
+    }
+
+    /// <summary>Validate the ABI payload once; diagnostic enumeration already has the resolved item.</summary>
+    private bool TryReadScene3DBody(Scene3DObjectId objectId,ulong handle,SceneBody3D body,out PhysicsBody3DState sample)
+    {
+        sample=default;
+        var state=new ForgeAbiPhysics3DBodyState { StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DBodyState>() };
+        if(ForgeNative.GetPhysicsBody3DState(_engine,_world3D,handle,ref state)!=0 ||
+            state.StructSize!=Marshal.SizeOf<ForgeAbiPhysics3DBodyState>() ||
+            state.Motion!=(body.Motion=="dynamic"?3u:1u))return false;
+        var result=new PhysicsBody3DState(objectId,(PhysicsBody3DMotion)state.Motion,new(state.X,state.Y,state.Z),
+            new(state.QX,state.QY,state.QZ,state.QW),new(state.VX,state.VY,state.VZ),new(state.WX,state.WY,state.WZ));
+        if(!result.IsValid)return false;
+        sample=result;return true;
+    }
+
+    /// <summary>Apply validated native commands without modifying authoring data or the cached geometry.</summary>
+    internal bool TryWriteScene3DBody(Scene3DObjectId objectId,ScenePhysics3DCommandKind kind,Vector3 value)
+    {
+        ThrowIfDisposed();
+        float limit=kind switch
+        {ScenePhysics3DCommandKind.Velocity=>100,ScenePhysics3DCommandKind.AngularVelocity=>25,
+         ScenePhysics3DCommandKind.Impulse or ScenePhysics3DCommandKind.AngularImpulse=>10000,_=>-1};
+        if(!(Math.Abs(value.X)<=limit&&Math.Abs(value.Y)<=limit&&Math.Abs(value.Z)<=limit)||
+            !TryResolveScene3DBody(objectId,out ulong handle,out var body)||body.Motion!="dynamic"||
+            (kind is ScenePhysics3DCommandKind.AngularVelocity or ScenePhysics3DCommandKind.AngularImpulse)&&NativeAbiMinor()<18)return false;
+        return (kind switch{
+            ScenePhysics3DCommandKind.Velocity=>ForgeNative.SetPhysicsBody3DVelocity(_engine,_world3D,handle,value.X,value.Y,value.Z),
+            ScenePhysics3DCommandKind.Impulse=>ForgeNative.ApplyPhysicsBody3DImpulse(_engine,_world3D,handle,value.X,value.Y,value.Z),
+            ScenePhysics3DCommandKind.AngularVelocity=>ForgeNative.SetPhysicsBody3DAngularVelocity(_engine,_world3D,handle,value.X,value.Y,value.Z),
+            ScenePhysics3DCommandKind.AngularImpulse=>ForgeNative.ApplyPhysicsBody3DAngularImpulse(_engine,_world3D,handle,value.X,value.Y,value.Z),
+            _=>1u})==0;
+    }
+
+    /// <summary>Read live Jolt state for enabled bodies using the same validation as the public SDK.</summary>
     internal SceneBody3DDiagnostic[] CapturePhysics3D()
     {
         ThrowIfDisposed();
         if(_world3D==0)return [];
         var result=new List<SceneBody3DDiagnostic>();
         foreach(var item in _scene3DSnapshot)
-        {
-            if(!item.Enabled || item.Body is not { } body || !_scene3DHandles.TryGetValue(item.Id,out ulong handle))continue;
-            var state=new ForgeAbiPhysics3DBodyState { StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DBodyState>() };
-            if(ForgeNative.GetPhysicsBody3DState(_engine,_world3D,handle,ref state)!=0 ||
-                state.StructSize!=Marshal.SizeOf<ForgeAbiPhysics3DBodyState>() ||
-                state.Motion!=(body.Motion=="dynamic"?3u:1u))continue;
-            var position=new Vector3(state.X,state.Y,state.Z);
-            var velocity=new Vector3(state.VX,state.VY,state.VZ);
-            var angularVelocity=new Vector3(state.WX,state.WY,state.WZ);
-            if(!FiniteDiagnostic(position)||!FiniteDiagnostic(velocity)||!FiniteDiagnostic(angularVelocity))continue;
-            result.Add(new(item.Id,item.Name,state.Motion==3,position,velocity,angularVelocity));
-        }
+            if(item.Enabled&&item.Body is { } body&&_scene3DHandles.TryGetValue(item.Id,out ulong handle)&&
+                TryReadScene3DBody(new(item.Id),handle,body,out var sample))
+                result.Add(new(item.Id,item.Name,sample.Motion==PhysicsBody3DMotion.Dynamic,sample.Position,sample.Velocity,sample.AngularVelocity));
         return result.ToArray();
     }
 
@@ -357,6 +401,19 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi",EntryPoint="Forge_GetPhysicsBody3DState")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint GetPhysicsBody3DState(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyState state);
+
+    [LibraryImport("forge_abi",EntryPoint="Forge_SetPhysicsBody3DVelocity")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint SetPhysicsBody3DVelocity(ulong engine,ulong world,ulong entity,float x,float y,float z);
+    [LibraryImport("forge_abi",EntryPoint="Forge_ApplyPhysicsBody3DImpulse")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint ApplyPhysicsBody3DImpulse(ulong engine,ulong world,ulong entity,float x,float y,float z);
+    [LibraryImport("forge_abi",EntryPoint="Forge_SetPhysicsBody3DAngularVelocity")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint SetPhysicsBody3DAngularVelocity(ulong engine,ulong world,ulong entity,float x,float y,float z);
+    [LibraryImport("forge_abi",EntryPoint="Forge_ApplyPhysicsBody3DAngularImpulse")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint ApplyPhysicsBody3DAngularImpulse(ulong engine,ulong world,ulong entity,float x,float y,float z);
 
     [LibraryImport("forge_abi",EntryPoint="Forge_EnablePhysics3D")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]

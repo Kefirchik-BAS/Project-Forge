@@ -5,7 +5,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -34,6 +34,14 @@ internal static class BehaviourRuntimeSmoke
             sample = Ray3DSample;
             return Ray3DAvailable;
         }
+        internal PhysicsBody3DState Body3DSample;
+        internal bool Body3DAvailable, Body3DWritable;
+        internal int Body3DReads, Body3DWrites;
+        internal (Scene3DObjectId Object,ScenePhysics3DCommandKind Kind,Vector3 Value) LastBody3DWrite;
+        public bool TryReadPhysicsBody3D(Scene3DObjectId objectId,out PhysicsBody3DState state)
+        {Body3DReads++;state=Body3DSample;return Body3DAvailable;}
+        public bool TryWritePhysicsBody3D(Scene3DObjectId objectId,ScenePhysics3DCommandKind kind,Vector3 value)
+        {Body3DWrites++;LastBody3DWrite=(objectId,kind,value);return Body3DWritable;}
         internal EntityId[]? AreaIds;
         internal OverlapArea2DQuery LastArea;
         internal int AreaReads;
@@ -457,6 +465,53 @@ internal static class BehaviourRuntimeSmoke
         if (view.TryRaycast3D(query, out hit) || hit != default) throw new Exception("Disposed 3D query");
     }
 
+    /// <summary>Validate exact body samples, bounds, static/foreign targets, thread and disposal before dispatch.</summary>
+    private static void VerifyPhysicsBody3D()
+    {
+        var world=new TestLifetime();var anchor=new EntityId(Guid.NewGuid());world.Generations[anchor]=1;
+        var target=new Scene3DObjectId(Guid.NewGuid());
+        using var runtime=new BehaviourRuntime(world);var probe=new Probe([]);runtime.Attach(anchor,1,probe);
+        var view=probe.WorldAccess;
+        var expected=new PhysicsBody3DState(target,PhysicsBody3DMotion.Dynamic,new(1,2,3),Quaternion.Identity,new(4,5,6),new(1,0,0));
+        if(view.TryGetPhysicsBody3D(target,out var absent)||absent!=default||
+           view.TrySetPhysicsVelocity3D(target,Vector3.One))throw new Exception("Unavailable 3D body");
+        world.Body3DAvailable=world.Body3DWritable=true;world.Body3DSample=expected;
+        if(!view.TryGetPhysicsBody3D(target,out var state)||state!=expected||
+           view.TryGetEntity(new EntityId(target.Value),out _))throw new Exception("3D body sample identity");
+        foreach(var invalid in new[]{expected with{Object=default},expected with{Object=new(anchor.Value)},
+            expected with{Motion=(PhysicsBody3DMotion)2},expected with{Position=new(float.NaN,0,0)},
+            expected with{Orientation=default},expected with{Velocity=new(float.PositiveInfinity,0,0)},
+            expected with{AngularVelocity=new(0,float.NaN,0)},expected with{Motion=PhysicsBody3DMotion.Static}})
+        {
+            world.Body3DSample=invalid;
+            if(view.TryGetPhysicsBody3D(target,out state)||state!=default||view.TryApplyPhysicsImpulse3D(target,Vector3.One))
+                throw new Exception("Malformed 3D body sample");
+        }
+        world.Body3DSample=expected;
+        int reads=world.Body3DReads;
+        if(view.TryGetPhysicsBody3D(default,out state)||state!=default||view.TrySetPhysicsVelocity3D(target,new(100.01f,0,0))||
+           view.TryApplyPhysicsImpulse3D(target,new(0,-10001,0))||view.TrySetPhysicsAngularVelocity3D(target,new(0,0,26))||
+           view.TryApplyPhysicsAngularImpulse3D(target,new(float.NaN,0,0))||world.Body3DReads!=reads||world.Body3DWrites!=0)
+            throw new Exception("Invalid physics 3D command delegated");
+        var vector=new Vector3(3,-2,1);
+        if(!view.TrySetPhysicsVelocity3D(target,vector)||world.LastBody3DWrite!=(target,ScenePhysics3DCommandKind.Velocity,vector)||
+            !view.TryApplyPhysicsImpulse3D(target,vector)||world.LastBody3DWrite!=(target,ScenePhysics3DCommandKind.Impulse,vector)||
+            !view.TrySetPhysicsAngularVelocity3D(target,vector)||world.LastBody3DWrite!=(target,ScenePhysics3DCommandKind.AngularVelocity,vector)||
+            !view.TryApplyPhysicsAngularImpulse3D(target,vector)||world.LastBody3DWrite!=(target,ScenePhysics3DCommandKind.AngularImpulse,vector)||
+            world.Body3DWrites!=4)throw new Exception("3D command kind/units delegation");
+        world.Body3DSample=expected with{Motion=PhysicsBody3DMotion.Static,Velocity=Vector3.Zero,AngularVelocity=Vector3.Zero};
+        if(!view.TryGetPhysicsBody3D(target,out state)||state.Motion!=PhysicsBody3DMotion.Static||
+            view.TrySetPhysicsVelocity3D(target,vector)||world.Body3DWrites!=4)throw new Exception("Static 3D command");
+        world.Body3DSample=expected;world.Body3DWritable=false;
+        if(view.TryApplyPhysicsImpulse3D(target,vector)||world.Body3DWrites!=5)throw new Exception("3D backend refusal");
+        bool otherThread=true;var thread=new Thread(()=>otherThread=view.TryGetPhysicsBody3D(target,out _)||
+            view.TrySetPhysicsVelocity3D(target,vector));thread.Start();thread.Join();
+        runtime.Dispose();
+        if(otherThread||view.TryGetPhysicsBody3D(target,out state)||state!=default||
+            view.TryApplyPhysicsAngularImpulse3D(target,vector)||world.Body3DWrites!=5)
+            throw new Exception("3D body lifetime or owner thread");
+    }
+
     /// <summary>Area queries validate every identity before copying any part of the caller buffer.</summary>
     private static void VerifyArea()
     {
@@ -626,6 +681,7 @@ internal static class BehaviourRuntimeSmoke
         VerifySensorCallbacks();
         VerifyRaycast();
         VerifyRaycast3D();
+        VerifyPhysicsBody3D();
         VerifyArea();
         VerifyDistanceJoint();
         VerifyDistanceJointMutation();

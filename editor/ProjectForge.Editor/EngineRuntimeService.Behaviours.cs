@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -121,6 +121,17 @@ internal sealed partial class EngineRuntimeService
                 sample = new(true, new Scene3DObjectId(id), hit.Fraction, hit.Point, hit.Normal);
             return true;
         }
+
+        /// <summary>Read the body from the owning runtime's independent 3D namespace.</summary>
+        public bool TryReadPhysicsBody3D(Scene3DObjectId objectId,out PhysicsBody3DState state)
+        {
+            state=default;
+            return !owner._disposed&&owner._world!=0&&owner.TryReadScene3DBody(objectId,out state);
+        }
+
+        /// <summary>Dispatch a solver-owned 3D dynamic command, never a 2D handle.</summary>
+        public bool TryWritePhysicsBody3D(Scene3DObjectId objectId,ScenePhysics3DCommandKind kind,System.Numerics.Vector3 value)=>
+            !owner._disposed&&owner._world!=0&&owner.TryWriteScene3DBody(objectId,kind,value);
 
         /// <summary>Read the area's native handles and resolve the complete snapshot inside this world.</summary>
         public bool TryReadArea(in OverlapArea2DQuery query, out EntityId[] entities)

@@ -52,6 +52,33 @@ public interface ISceneRaycast3DReader
     bool TryReadRaycast3D(in Raycast3DQuery query, out Raycast3DHit sample);
 }
 
+/// <summary>Optional host adapter for immutable live native 3D physics body samples.</summary>
+public interface IScenePhysics3DReader
+{
+    /// <summary>Read only the body belonging to this scene's authored 3D UUID.</summary>
+    bool TryReadPhysicsBody3D(Scene3DObjectId objectId, out PhysicsBody3DState state);
+}
+
+/// <summary>Host command kinds; each value maps to a separately bounded native entry point.</summary>
+public enum ScenePhysics3DCommandKind
+{
+    /// <summary>Replace world linear velocity.</summary>
+    Velocity,
+    /// <summary>Apply a center-of-mass linear impulse.</summary>
+    Impulse,
+    /// <summary>Replace world angular velocity.</summary>
+    AngularVelocity,
+    /// <summary>Apply a world angular impulse.</summary>
+    AngularImpulse
+}
+
+/// <summary>Optional host adapter for validated commands on a live dynamic 3D body.</summary>
+public interface IScenePhysics3DWriter
+{
+    /// <summary>Mutate only solver-owned state, never an authored scene or a 2D entity.</summary>
+    bool TryWritePhysicsBody3D(Scene3DObjectId objectId, ScenePhysics3DCommandKind kind, Vector3 value);
+}
+
 /// <summary>Optional host adapter for live oriented rectangle overlap, not a sensor/contact snapshot.</summary>
 public interface IWorldAreaReader
 {
@@ -252,6 +279,39 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             hit = sample;
             return true;
         }
+
+        /// <summary>Validate the world, exact 3D UUID, owner thread and immutable body state.</summary>
+        public bool TryGetPhysicsBody3D(Scene3DObjectId objectId, out PhysicsBody3DState state)
+        {
+            state=default;
+            if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||
+                owner._world.WorldId!=Id||objectId.Value==Guid.Empty||
+                owner._world is not IScenePhysics3DReader reader||
+                !reader.TryReadPhysicsBody3D(objectId,out var sample)||sample.Object!=objectId||!sample.IsValid)return false;
+            state=sample;return true;
+        }
+
+        /// <summary>Reject invalid commands before delegation; use only the live verified dynamic body.</summary>
+        private bool TryPhysics3DCommand(Scene3DObjectId objectId,ScenePhysics3DCommandKind kind,Vector3 value,float limit)
+        {
+            if(!(Math.Abs(value.X)<=limit&&Math.Abs(value.Y)<=limit&&Math.Abs(value.Z)<=limit)||
+                !TryGetPhysicsBody3D(objectId,out var state)||state.Motion!=PhysicsBody3DMotion.Dynamic||
+                owner._world is not IScenePhysics3DWriter writer)return false;
+            return writer.TryWritePhysicsBody3D(objectId,kind,value);
+        }
+
+        /// <summary>Set world linear velocity in metres/second.</summary>
+        public bool TrySetPhysicsVelocity3D(Scene3DObjectId objectId,Vector3 velocity)=>
+            TryPhysics3DCommand(objectId,ScenePhysics3DCommandKind.Velocity,velocity,100);
+        /// <summary>Apply center-of-mass impulse in newton-seconds.</summary>
+        public bool TryApplyPhysicsImpulse3D(Scene3DObjectId objectId,Vector3 impulse)=>
+            TryPhysics3DCommand(objectId,ScenePhysics3DCommandKind.Impulse,impulse,10000);
+        /// <summary>Set world angular velocity in radians/second.</summary>
+        public bool TrySetPhysicsAngularVelocity3D(Scene3DObjectId objectId,Vector3 velocity)=>
+            TryPhysics3DCommand(objectId,ScenePhysics3DCommandKind.AngularVelocity,velocity,25);
+        /// <summary>Apply world angular impulse in kg·m²/s.</summary>
+        public bool TryApplyPhysicsAngularImpulse3D(Scene3DObjectId objectId,Vector3 impulse)=>
+            TryPhysics3DCommand(objectId,ScenePhysics3DCommandKind.AngularImpulse,impulse,10000);
 
         /// <summary>Only publish a complete bounded, generation-validated area snapshot.</summary>
         public bool TryOverlapArea2D(in OverlapArea2DQuery query, Span<Entity> destination, out int requiredCount)
