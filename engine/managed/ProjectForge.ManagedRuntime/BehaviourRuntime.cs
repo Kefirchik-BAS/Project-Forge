@@ -81,6 +81,8 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         internal readonly Guid Id = id;
         internal readonly GameBehaviour Behaviour = behaviour;
         internal bool Enabled, Started, Faulted;
+        internal readonly bool ObservesContacts = behaviour.HasSolidContactCallbacks;
+        internal Entity[] PreviousContacts = [];
     }
 
     /// <summary>Only the restricted SDK interface escapes; the mutable dispatcher remains host-owned.</summary>
@@ -199,19 +201,28 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     bool IEntityLease.TryReadSolidContacts(EntityId id, uint generation, Span<Entity> destination, out int requiredCount)
     {
         requiredCount = 0;
+        if (!TryResolveSolidContacts(id, generation, out var resolved)) return false;
+        requiredCount = resolved.Length;
+        if (destination.Length < requiredCount) return false;
+        resolved.AsSpan().CopyTo(destination);
+        return true;
+    }
+
+    /// <summary>Produces a complete validated snapshot; failures are not equivalent to no contacts.</summary>
+    private bool TryResolveSolidContacts(EntityId id, uint generation, out Entity[] resolved)
+    {
+        resolved = [];
         if (!((IEntityLease)this).IsAlive(id, generation) ||
             _world is not IEntitySolidContactReader reader ||
             !reader.TryReadSolidContacts(id, generation, out var contacts) ||
             contacts is null || contacts.Length > MaxQueryEntities) return false;
-        // Reject inconsistent host data instead of publishing a partial or cross-world snapshot.
-        var resolved = new Entity[contacts.Length];
+        if (contacts.Length == 0) return true;
+        var entities = new Entity[contacts.Length];
         var seen = new HashSet<EntityId>();
         for (int i = 0; i < contacts.Length; i++)
-            if (contacts[i] == id || !seen.Add(contacts[i]) || !_worldView.TryGetEntity(contacts[i], out resolved[i]))
+            if (contacts[i] == id || !seen.Add(contacts[i]) || !_worldView.TryGetEntity(contacts[i], out entities[i]))
                 return false;
-        requiredCount = resolved.Length;
-        if (destination.Length < requiredCount) return false;
-        resolved.AsSpan().CopyTo(destination);
+        resolved = entities;
         return true;
     }
 
@@ -306,6 +317,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     {
         if (!entry.Enabled) return;
         entry.Enabled = false;
+        entry.PreviousContacts = [];
         _revision++;
         Invoke(entry, "OnDisable", entry.Behaviour.Disable);
     }
@@ -326,6 +338,8 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         if (!float.IsFinite(seconds) || seconds < 0 || (fixedPhase && seconds == 0))
             throw new ArgumentOutOfRangeException(nameof(seconds));
 
+        // Take at most one snapshot per observed entity per fixed tick, shared by all its bindings.
+        Dictionary<(EntityId, uint), Entity[]?>? contactSamples = null;
         // No callback can mutate the registry. Remove stale entries without allocating a frame snapshot.
         for (int index = 0; index < _entries.Count;)
         {
@@ -343,6 +357,24 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                     continue;
                 }
             }
+            if (fixedPhase && entry.ObservesContacts)
+            {
+                contactSamples ??= new();
+                var owner = entry.Behaviour.Entity;
+                var key = (owner.Id, owner.Generation);
+                if (!contactSamples.TryGetValue(key, out var contacts))
+                {
+                    contacts = TryResolveSolidContacts(owner.Id, owner.Generation, out var current) ? current : null;
+                    if (contacts is not null)
+                        Array.Sort(contacts, (left, right) => left.Id.Value.CompareTo(right.Id.Value));
+                    contactSamples.Add(key, contacts);
+                }
+                if (contacts is not null && !DispatchSolidContactEdges(entry, contacts))
+                {
+                    DisableEntry(entry);
+                    continue;
+                }
+            }
             if (!Invoke(entry, fixedPhase ? "OnFixedUpdate" : "OnUpdate", () =>
                 {
                     if (fixedPhase) entry.Behaviour.FixedUpdate(seconds);
@@ -350,6 +382,32 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 }))
                 DisableEntry(entry);
         }
+    }
+
+    /// <summary>Dispatches exits before entries for stable ordering and compares full runtime identities.</summary>
+    private bool DispatchSolidContactEdges(Entry entry, Entity[] contacts)
+    {
+        var before = entry.PreviousContacts;
+        entry.PreviousContacts = contacts; // immutable, shared snapshot; never retained after disable.
+        return DispatchMissingContactEdges(entry, before, contacts, begin: false) &&
+            DispatchMissingContactEdges(entry, contacts, before, begin: true);
+    }
+
+    /// <summary>Linear merge of UUID-sorted snapshots: no per-binding sets or allocations for unchanged contacts.</summary>
+    private bool DispatchMissingContactEdges(Entry entry, Entity[] source, Entity[] other, bool begin)
+    {
+        int index = 0;
+        foreach (var partner in source)
+        {
+            while (index < other.Length && other[index].Id.Value.CompareTo(partner.Id.Value) < 0) index++;
+            if (index < other.Length && other[index].Id == partner.Id && other[index].Generation == partner.Generation)
+                continue;
+            bool ok = begin
+                ? Invoke(entry, "OnSolidContactBegin", () => entry.Behaviour.SolidContactBegin(partner))
+                : Invoke(entry, "OnSolidContactEnd", () => entry.Behaviour.SolidContactEnd(partner));
+            if (!ok) return false;
+        }
+        return true;
     }
 
     /// <summary>Contains callback exceptions and emits a bounded diagnostic for the failing instance.</summary>

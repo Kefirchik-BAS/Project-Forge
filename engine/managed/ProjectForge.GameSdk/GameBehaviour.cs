@@ -26,6 +26,12 @@ public abstract class GameBehaviour
     /// <summary>Runs once per enabled fixed simulation step.</summary>
     protected virtual void OnFixedUpdate(float fixedDeltaSeconds) { }
 
+    /// <summary>Runs after a completed fixed tick when a new solid solver pair is observed; sensors are excluded.</summary>
+    protected virtual void OnSolidContactBegin(Entity other) { }
+
+    /// <summary>Runs when a previously observed solid solver pair disappears. The old handle may now be stale.</summary>
+    protected virtual void OnSolidContactEnd(Entity other) { }
+
     /// <summary>Runs when the behaviour leaves the enabled state.</summary>
     protected virtual void OnDisable() { }
 
@@ -46,6 +52,25 @@ public abstract class GameBehaviour
     internal void Start() => OnStart();
     internal void Update(float deltaSeconds) => OnUpdate(deltaSeconds);
     internal void FixedUpdate(float deltaSeconds) => OnFixedUpdate(deltaSeconds);
+    internal void SolidContactBegin(Entity other) => OnSolidContactBegin(other);
+    internal void SolidContactEnd(Entity other) => OnSolidContactEnd(other);
+
+    /// <summary>Detect actual overrides once when binding; ordinary behaviours never poll physics.</summary>
+    internal bool HasSolidContactCallbacks
+    {
+        get
+        {
+            bool Overrides(string name)
+            {
+                var method = GetType().GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                    binder: null, types: [typeof(Entity)], modifiers: null);
+                return method is not null && method.DeclaringType != typeof(GameBehaviour) &&
+                    method.GetBaseDefinition().DeclaringType == typeof(GameBehaviour);
+            }
+            return Overrides(nameof(OnSolidContactBegin)) || Overrides(nameof(OnSolidContactEnd));
+        }
+    }
+
     internal void Disable() => OnDisable();
     internal void Destroy() => OnDestroy();
 }

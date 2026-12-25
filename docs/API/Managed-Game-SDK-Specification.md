@@ -154,6 +154,9 @@ public abstract class GameBehaviour
     /// <summary>Runs once per fixed simulation step with the configured fixed timestep.</summary>
     protected virtual void OnFixedUpdate(float fixedDeltaSeconds) { }
 
+    protected virtual void OnSolidContactBegin(Entity other) { }
+    protected virtual void OnSolidContactEnd(Entity other) { }
+
     /// <summary>Runs whenever the behaviour becomes disabled.</summary>
     protected virtual void OnDisable() { }
 
@@ -379,6 +382,11 @@ foreach (var entity in sprites)
 
 ### SDK-13: снимок контактов физики 2D
 
-`Entity.TryGetSolidContacts(Span<Entity> destination, out int requiredCount)` читает уникальные тела, с которыми есть solver contact в последнем завершённом физическом шаге, включая F6. Это не геометрический overlap: speculative pairs могут быть разделены; сенсоры исключены. Снимок ограничен 4096 raw pairs. Возвращает true при успешном чтении (включая пустой результат); false с положительным requiredCount при недостаточном месте, false с нулём при недоступном backend/теле, устаревшем поколении или неверном потоке. На false буфер не изменяется. Результаты принадлежат текущему миру, сохраняют проверку lifetime; массив принадлежит вызывающему. Повторный запрос после следующего шага может отличаться. События начала/конца контакта ещё не реализованы.
+`Entity.TryGetSolidContacts(Span<Entity> destination, out int requiredCount)` читает уникальные тела, с которыми есть solver contact в последнем завершённом физическом шаге, включая F6. Это не геометрический overlap: speculative pairs могут быть разделены; сенсоры исключены. Снимок ограничен 4096 raw pairs. Возвращает true при успешном чтении (включая пустой результат); false с положительным requiredCount при недостаточном месте, false с нулём при недоступном backend/теле, устаревшем поколении или неверном потоке. На false буфер не изменяется. Результаты принадлежат текущему миру, сохраняют проверку lifetime; массив принадлежит вызывающему. Повторный запрос после следующего шага может отличаться.
 
 Остальные части интерфейса выше остаются proposal.
+
+
+### SDK-14: события контактов C#
+
+Переопределите `OnSolidContactBegin(Entity other)` и/или `OnSolidContactEnd(Entity other)` в доверенном GameBehaviour. События наблюдают тот же снимок уникальных твёрдых контактов после каждого реально завершённого fixed step (в том числе F6 и catch-up), не сенсоры. После OnStart и перед OnFixedUpdate выполняются сначала выходы, затем входы в стабильном порядке UUID. Замена поколения партнёра создаёт выход старой и вход новой сущности; в выходе старый handle может стать недействительным, но сохраняет ID. Недоступный снимок не заменяет последний успешный и не создаёт ложных выходов. При отключении история сбрасывается без синтетических событий; при повторном включении текущие контакты наблюдаются заново. Ошибка обработчика изолирует только его экземпляр. Без переопределённых обработчиков опрос отсутствует, несколько наблюдателей одного тела делят один снимок на шаг.
