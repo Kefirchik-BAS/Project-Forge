@@ -10,6 +10,7 @@
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -326,6 +327,49 @@ bool World::query_segment(const SegmentQuery& query, SegmentHit& out) const {
         }
     }
     out=result;
+    return true;
+}
+// Inspect exact Jolt solids through the narrow phase; no temporary body or step is created.
+bool World::query_sphere_overlap(const SphereOverlapQuery& query, std::vector<BodyId>& out) const {
+    if (!impl_->healthy || !bounded(query.center,1000.0f) ||
+        !positive_range(query.radius,0.025f,100.0f) || query.mask==0 || (query.mask&~3U)!=0) return false;
+    JPH::BodyID ignore;
+    if (query.ignore) {
+        const auto entry=impl_->bodies.find(query.ignore);
+        if (entry==impl_->bodies.end()) return false;
+        ignore=entry->second.backend;
+    }
+    class LayerFilter final : public JPH::ObjectLayerFilter {
+    public:
+        explicit LayerFilter(std::uint32_t bits):mask(bits) {}
+        bool ShouldCollide(JPH::ObjectLayer layer) const override {
+            return layer<=dynamic_layer && (mask&(layer==static_layer?1U:2U))!=0;
+        }
+    private:
+        std::uint32_t mask;
+    } layers(query.mask);
+    const JPH::IgnoreSingleBodyFilter ignored(ignore);
+    const JPH::SphereShape sphere(query.radius);
+    JPH::CollideShapeSettings settings;
+    JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+    collector.mHits.reserve(max_bodies);
+    const auto center=position(query.center);
+    impl_->system.GetNarrowPhaseQuery().CollideShape(&sphere,JPH::Vec3::sOne(),
+        JPH::RMat44::sTranslation(center),settings,center,collector,{},layers,ignored);
+    std::vector<BodyId> result;
+    result.reserve(std::min<std::size_t>(collector.mHits.size(),max_bodies));
+    for (const auto& hit:collector.mHits) {
+        if (!std::isfinite(hit.mPenetrationDepth)) return false;
+        if (hit.mPenetrationDepth<0) continue;
+        const auto entry=std::find_if(impl_->bodies.begin(),impl_->bodies.end(),
+            [&hit](const auto& item){return item.second.backend==hit.mBodyID2;});
+        if (entry==impl_->bodies.end()) return false;
+        result.push_back(entry->first);
+    }
+    std::sort(result.begin(),result.end());
+    result.erase(std::unique(result.begin(),result.end()),result.end());
+    if (result.size()>max_bodies) return false;
+    out=std::move(result);
     return true;
 }
 bool World::step() {

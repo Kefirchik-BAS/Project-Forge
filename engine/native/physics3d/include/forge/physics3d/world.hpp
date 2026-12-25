@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace forge::physics3d {
 
@@ -61,6 +62,14 @@ struct SegmentHit {
     Vec3 normal{}; // zero when starting inside a solid or when no hit
 };
 
+// Sphere overlap in scene metres. Same static/dynamic mask and optional owned ignored body.
+struct SphereOverlapQuery {
+    Vec3 center{};
+    float radius{0.5f};
+    std::uint32_t mask{3};
+    BodyId ignore{};
+};
+
 // Independent owner-thread world. No Jolt types cross this boundary.
 // IDs are process-unique, nonzero and never reused. Invalid, foreign and stale IDs are rejected.
 class World final {
@@ -83,6 +92,10 @@ public:
     // Read-only nearest segment contact; tie breaks by process-unique body ID. No hit is a successful query.
     // On invalid input or backend failure the caller-owned output is unchanged.
     bool query_segment(const SegmentQuery& query, SegmentHit& out) const;
+    // Sorted unique IDs of live solids intersecting the sphere; empty is successful.
+    // Read-only geometric overlap, including sleeping bodies; not a solver contact event.
+    // On invalid input or backend failure the caller-owned output is unchanged.
+    bool query_sphere_overlap(const SphereOverlapQuery& query, std::vector<BodyId>& out) const;
     // Exactly one 1/60 s solve. A backend failure is sticky: no further states or mutations are published.
     bool step();
 

@@ -335,6 +335,19 @@ FORGE_API ForgeResult FORGE_CALL Forge_QueryPhysics3DSegment(
     ForgeEngineHandle engine, ForgeWorldHandle world,
     const ForgePhysics3DSegmentQuery* query, ForgePhysics3DSegmentHit* out_hit);
 
+/// @brief ABI 1.20 spherical overlap query, metres; mask 1 static, 2 dynamic.
+typedef struct ForgePhysics3DSphereQuery {
+    uint32_t struct_size, mask;
+    ForgeEntityHandle ignore_entity; /* 0 or an attached entity in the same World */
+    float center_x, center_y, center_z, radius;
+} ForgePhysics3DSphereQuery;
+/// @brief Read-only sorted unique live entity handles (max 256); miss is successful count=0.
+/// If capacity is insufficient, only required_count is written. Other failures write neither output.
+/// A null buffer is allowed only with capacity=0.
+FORGE_API ForgeResult FORGE_CALL Forge_OverlapPhysicsSphere3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics3DSphereQuery* query,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
+
 /// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
 FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,

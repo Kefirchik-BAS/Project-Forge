@@ -32,6 +32,13 @@ public interface IWorld
     /// </summary>
     bool TryRaycast3D(in Raycast3DQuery query, out Raycast3DHit hit) { hit = default; return false; }
 
+    /// <summary>Reads all live 3D colliders overlapping the sphere (including sleeping bodies).
+    /// True means complete, including an empty result. False with requiredCount greater than the span length
+    /// means retry with more space; other failures keep count zero. No failure writes the destination.
+    /// Returned IDs are authored scene-local 3D identities, not native handles or 2D entity leases.</summary>
+    bool TryOverlapSphere3D(in SphereOverlap3DQuery query, Span<Scene3DObjectId> destination, out int requiredCount)
+    { requiredCount=0; return false; }
+
     /// <summary>Read the current solver body's real pose and velocities, including while paused.
     /// Returns false/default for a disabled, unknown, nonphysical or unavailable object.</summary>
     bool TryGetPhysicsBody3D(Scene3DObjectId objectId, out PhysicsBody3DState state) { state=default; return false; }

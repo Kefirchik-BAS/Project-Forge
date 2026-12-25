@@ -52,6 +52,13 @@ public interface ISceneRaycast3DReader
     bool TryReadRaycast3D(in Raycast3DQuery query, out Raycast3DHit sample);
 }
 
+/// <summary>Optional host adapter to a bounded complete live 3D geometric overlap snapshot.</summary>
+public interface ISceneSphereOverlap3DReader
+{
+    /// <summary>Return unique scene-local 3D UUIDs; a completed miss is an empty array.</summary>
+    bool TryReadSphereOverlap3D(in SphereOverlap3DQuery query, out Scene3DObjectId[] objects);
+}
+
 /// <summary>Optional host adapter for immutable live native 3D physics body samples.</summary>
 public interface IScenePhysics3DReader
 {
@@ -278,6 +285,21 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 return false;
             hit = sample;
             return true;
+        }
+
+        /// <summary>Validate the owner, query and complete bounded 3D result before copying into the caller's span.</summary>
+        public bool TryOverlapSphere3D(in SphereOverlap3DQuery query,Span<Scene3DObjectId> destination,out int requiredCount)
+        {
+            requiredCount=0;
+            if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||owner._world.WorldId!=Id||
+                !query.IsValid||owner._world is not ISceneSphereOverlap3DReader reader||
+                !reader.TryReadSphereOverlap3D(in query,out var ids)||ids is null||ids.Length>256)return false;
+            var seen=new HashSet<Scene3DObjectId>();
+            foreach(var id in ids)
+                if(id.Value==Guid.Empty||id==query.Ignore||!seen.Add(id))return false;
+            requiredCount=ids.Length;
+            if(destination.Length<requiredCount)return false;
+            ids.AsSpan().CopyTo(destination);return true;
         }
 
         /// <summary>Validate the world, exact 3D UUID, owner thread and immutable body state.</summary>

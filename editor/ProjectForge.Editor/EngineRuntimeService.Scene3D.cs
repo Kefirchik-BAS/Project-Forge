@@ -219,6 +219,35 @@ internal sealed partial class EngineRuntimeService
         return true;
     }
 
+    /// <summary>Capture one complete ABI 1.20 sphere query; resolve and validate every live 3D handle.</summary>
+    internal unsafe bool TryQueryScene3DSphere(in SphereOverlap3DQuery query,out Scene3DObjectId[] objects)
+    {
+        ThrowIfDisposed();objects=[];
+        if(_world3D==0||NativeAbiMinor()<20||!query.IsValid)return false;
+        ulong ignored=0;
+        if(query.Ignore is { } id&&!TryResolveScene3DBody(id,out ignored,out _))return false;
+        var native=new ForgeAbiPhysics3DSphereQuery
+        {
+            StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DSphereQuery>(),Mask=(uint)query.Mask,IgnoreEntity=ignored,
+            CenterX=query.Center.X,CenterY=query.Center.Y,CenterZ=query.Center.Z,Radius=query.Radius
+        };
+        const int Capacity=256;
+        ulong* handles=stackalloc ulong[Capacity];
+        if(ForgeNative.OverlapPhysicsSphere3D(_engine,_world3D,ref native,(IntPtr)handles,Capacity,out uint count)!=0||
+            count>Capacity)return false;
+        var result=new Scene3DObjectId[count];
+        for(int i=0;i<result.Length;i++)
+        {
+            ulong handle=handles[i];
+            if(handle==0||handle==ignored||(i>0&&handles[i-1]>=handle))return false;
+            var bound=new Scene3DObjectId(_scene3DHandles.FirstOrDefault(pair=>pair.Value==handle).Key);
+            if(!TryResolveScene3DBody(bound,out ulong live,out var body)||live!=handle||
+                (native.Mask&(body.Motion=="dynamic"?2u:1u))==0)return false;
+            result[i]=bound;
+        }
+        objects=result;return true;
+    }
+
     private static bool FiniteDiagnostic(Vector3 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z);
 
     /// <summary>Change only a live enabled instance's native pose; the imported mesh, tint and authored data stay unchanged.</summary>
@@ -448,4 +477,21 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi",EntryPoint="Forge_QueryPhysics3DSegment")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint QueryPhysics3DSegment(ulong engine,ulong world,ref ForgeAbiPhysics3DSegmentQuery query,ref ForgeAbiPhysics3DSegmentHit hit);
+}
+
+/// <summary>ABI 1.20 sphere query, 32 bytes including an optional native handle.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DSphereQuery
+{
+    internal uint StructSize,Mask;
+    internal ulong IgnoreEntity;
+    internal float CenterX,CenterY,CenterZ,Radius;
+}
+internal static partial class ForgeNative
+{
+    /// <summary>Read a complete bounded caller-owned snapshot of live overlapping handles.</summary>
+    [LibraryImport("forge_abi",EntryPoint="Forge_OverlapPhysicsSphere3D")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint OverlapPhysicsSphere3D(ulong engine,ulong world,ref ForgeAbiPhysics3DSphereQuery query,
+        IntPtr buffer,uint capacity,out uint requiredCount);
 }

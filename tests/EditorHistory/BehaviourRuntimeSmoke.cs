@@ -5,7 +5,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -33,6 +33,13 @@ internal static class BehaviourRuntimeSmoke
             LastRay3D = query;
             sample = Ray3DSample;
             return Ray3DAvailable;
+        }
+        internal Scene3DObjectId[]? Sphere3DIds;
+        internal SphereOverlap3DQuery LastSphere3D;
+        internal int Sphere3DReads;
+        public bool TryReadSphereOverlap3D(in SphereOverlap3DQuery query,out Scene3DObjectId[] objects)
+        {
+            Sphere3DReads++;LastSphere3D=query;objects=Sphere3DIds??[];return Sphere3DIds is not null;
         }
         internal PhysicsBody3DState Body3DSample;
         internal bool Body3DAvailable, Body3DWritable;
@@ -465,6 +472,48 @@ internal static class BehaviourRuntimeSmoke
         if (view.TryRaycast3D(query, out hit) || hit != default) throw new Exception("Disposed 3D query");
     }
 
+    /// <summary>3D overlap is a bounded, atomic copy of scene-local UUIDs, never 2D entity leases.</summary>
+    private static void VerifySphereOverlap3D()
+    {
+        var world=new TestLifetime();var anchor=new EntityId(Guid.NewGuid());world.Generations[anchor]=1;
+        using var runtime=new BehaviourRuntime(world);var probe=new Probe([]);runtime.Attach(anchor,1,probe);
+        var view=probe.WorldAccess;
+        var a=new Scene3DObjectId(Guid.NewGuid());var b=new Scene3DObjectId(Guid.NewGuid());
+        var sentinel=new Scene3DObjectId(Guid.NewGuid());var ignored=new Scene3DObjectId(Guid.NewGuid());
+        var output=new Scene3DObjectId[]{sentinel,sentinel,sentinel};
+        var query=new SphereOverlap3DQuery(Vector3.Zero,1,Raycast3DMask.Dynamic,ignored);
+        if(view.TryOverlapSphere3D(query,output,out int count)||count!=0||output[0]!=sentinel)
+            throw new Exception("Unavailable 3D overlap");
+        world.Sphere3DIds=[];
+        if(!view.TryOverlapSphere3D(query,output,out count)||count!=0||output[0]!=sentinel)
+            throw new Exception("Completed 3D miss");
+        world.Sphere3DIds=[a,b];
+        if(view.TryOverlapSphere3D(query,output.AsSpan(0,1),out count)||count!=2||output[0]!=sentinel||
+            !view.TryOverlapSphere3D(query,output,out count)||count!=2||output[0]!=a||output[1]!=b||
+            output[2]!=sentinel||world.LastSphere3D!=query||view.TryGetEntity(new EntityId(a.Value),out _))
+            throw new Exception("3D overlap atomic copy and identity");
+        int reads=world.Sphere3DReads;
+        foreach(var invalid in new[]{default,query with{Radius=0},query with{Radius=float.NaN},query with{Radius=101},
+            query with{Center=new(1001,0,0)},query with{Center=new(float.NaN,0,0)},query with{Mask=(Raycast3DMask)4},
+            query with{Mask=0},query with{Ignore=default(Scene3DObjectId)}})
+            if(view.TryOverlapSphere3D(invalid,output,out count)||count!=0||output[0]!=a)
+                throw new Exception("3D invalid overlap");
+        if(world.Sphere3DReads!=reads)throw new Exception("Invalid sphere query delegated");
+        foreach(var malformed in new Scene3DObjectId[][]{[a,a],[a,default],[a,ignored],
+            Enumerable.Range(0,257).Select(_=>new Scene3DObjectId(Guid.NewGuid())).ToArray()})
+        {
+            world.Sphere3DIds=malformed;
+            if(view.TryOverlapSphere3D(query,output,out count)||count!=0||output[0]!=a)
+                throw new Exception("Malformed overlap sample published");
+        }
+        world.Sphere3DIds=[b];
+        bool wrongThread=true;var thread=new Thread(()=>wrongThread=view.TryOverlapSphere3D(query,output,out _));
+        thread.Start();thread.Join();if(wrongThread)throw new Exception("Cross-thread sphere query");
+        runtime.Dispose();
+        if(view.TryOverlapSphere3D(query,output,out count)||count!=0||output[0]!=a)
+            throw new Exception("Disposed sphere query");
+    }
+
     /// <summary>Validate exact body samples, bounds, static/foreign targets, thread and disposal before dispatch.</summary>
     private static void VerifyPhysicsBody3D()
     {
@@ -681,6 +730,7 @@ internal static class BehaviourRuntimeSmoke
         VerifySensorCallbacks();
         VerifyRaycast();
         VerifyRaycast3D();
+        VerifySphereOverlap3D();
         VerifyPhysicsBody3D();
         VerifyArea();
         VerifyDistanceJoint();

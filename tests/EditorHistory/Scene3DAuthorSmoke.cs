@@ -470,6 +470,11 @@ public partial class MainWindow
             var sdkQuery=new Raycast3DQuery(new(0,8,0),new(0,-2,0));
             if(sdkWorld.TryRaycast3D(sdkQuery,out var absent3D)||absent3D!=default)
                 throw new Exception("SDK 3D query without scene world");
+            var overlapQuery=new SphereOverlap3DQuery(new(0,2,0),3);
+            var overlapSentinel=new Scene3DObjectId(Guid.NewGuid());
+            var overlapOutput=new Scene3DObjectId[]{overlapSentinel,overlapSentinel,overlapSentinel};
+            if(sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out int overlapCount)||overlapCount!=0||
+                overlapOutput[0]!=overlapSentinel)throw new Exception("SDK overlap before world");
             var body3D=new Scene3DObjectId(cube.Id);
             if(sdkWorld.TryGetPhysicsBody3D(body3D,out var missingBody)||missingBody!=default||
                 sdkWorld.TrySetPhysicsVelocity3D(body3D,Vector3.One))throw new Exception("SDK body without scene world");
@@ -479,7 +484,8 @@ public partial class MainWindow
             {
                 if(runtime.NativeScene3DCount!=0||sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
                     sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||
-                    sdkWorld.TryApplyPhysicsImpulse3D(body3D,Vector3.One))
+                    sdkWorld.TryApplyPhysicsImpulse3D(body3D,Vector3.One)||
+                    sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0||overlapOutput[0]!=overlapSentinel)
                     throw new Exception("Unsupported 3D physics leaked staged world");
                 return;
             }
@@ -510,6 +516,27 @@ public partial class MainWindow
                 !sdkWorld.TryRaycast3D(new(new(0,4,0),new(0,-2,0)),out var inside) || !inside.HasHit ||
                 inside.Object.Value!=cube.Id || inside.Fraction!=0 || inside.Normal!=Vector3.Zero))
                 throw new Exception("SDK 3D hit/miss, filters, scene identity or start-inside");
+            bool overlapSupported=EngineRuntimeService.QueryNativeAbiMinor()>=20;
+            if(System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiPhysics3DSphereQuery>()!=32||
+                sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)!=overlapSupported)
+                throw new Exception("ABI 1.20 sphere layout/capability");
+            if(overlapSupported)
+            {
+                if(overlapCount!=2||!overlapOutput.Take(2).Select(v=>v.Value).ToHashSet().SetEquals([cube.Id,floor.Id])||
+                    overlapOutput[2]!=overlapSentinel)throw new Exception("SDK sphere live identities");
+                var snapshot=overlapOutput.ToArray();
+                if(sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput.AsSpan(0,1),out overlapCount)||overlapCount!=2||
+                    !overlapOutput.SequenceEqual(snapshot)||
+                    sdkWorld.TryOverlapSphere3D(overlapQuery with{Ignore=new Scene3DObjectId(disabled.Id)},overlapOutput,out overlapCount)||
+                    overlapCount!=0||!overlapOutput.SequenceEqual(snapshot)||
+                    sdkWorld.TryOverlapSphere3D(overlapQuery with{Ignore=new Scene3DObjectId(sdkAnchor.Id)},overlapOutput,out overlapCount)||
+                    overlapCount!=0||!sdkWorld.TryOverlapSphere3D(overlapQuery with{Mask=Raycast3DMask.Dynamic},overlapOutput,out overlapCount)||
+                    overlapCount!=1||overlapOutput[0]!=body3D||
+                    !sdkWorld.TryOverlapSphere3D(overlapQuery with{Ignore=body3D},overlapOutput,out overlapCount)||
+                    overlapCount!=1||overlapOutput[0].Value!=floor.Id||
+                    !sdkWorld.TryOverlapSphere3D(overlapQuery with{Center=new(30,2,0)},overlapOutput,out overlapCount)||overlapCount!=0)
+                    throw new Exception("SDK sphere count, ignored/mask/invalid/miss");
+            }
             // The SDK exposes actual solver state and native commands, not the authoring mirror.
             runtime.SetPaused(true);
             var floor3D=new Scene3DObjectId(floor.Id);
@@ -555,13 +582,18 @@ public partial class MainWindow
             var landed=runtime.CaptureScene3D().Single(p=>p.Id==cube.Id);
             if(Math.Abs(landed.Position.Y-.6f)>.05f || landed.Scale!=Vector3.One)
                 throw new Exception("Physics3D sphere did not land on the cube floor");
+            if(overlapSupported && (!sdkWorld.TryOverlapSphere3D(new(new(0,4,0),.1f,Raycast3DMask.Dynamic),overlapOutput,out overlapCount)||
+                overlapCount!=0||!sdkWorld.TryOverlapSphere3D(new(landed.Position,.1f,Raycast3DMask.Dynamic),overlapOutput,out overlapCount)||
+                overlapCount!=1||overlapOutput[0]!=body3D))throw new Exception("SDK sphere did not observe live moved geometry");
             runtime.ConfigureScene3D([]);
             if(runtime.NativeScene3DCount!=0||sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
-                sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TrySetPhysicsVelocity3D(body3D,Vector3.One))
+                sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TrySetPhysicsVelocity3D(body3D,Vector3.One)||
+                sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0)
                 throw new Exception("Physics3D world did not clear");
             runtime.Dispose();
             if(sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
-                sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TryApplyPhysicsAngularImpulse3D(body3D,Vector3.One))
+                sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TryApplyPhysicsAngularImpulse3D(body3D,Vector3.One)||
+                sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0)
                 throw new Exception("Disposed SDK 3D world");
             var game=RuntimePreviewWindow.OpenGame(Path.Combine(exportRoot,"Data","Project.forgeproj"),Path.Combine(root.FullName,"Jolt saves"));
             try

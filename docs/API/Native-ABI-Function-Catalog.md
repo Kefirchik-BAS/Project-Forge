@@ -496,3 +496,9 @@ Reserved fields must be zero; undersized structures fail with BUFFER_TOO_SMALL. 
 | Function | Contract |
 |---|---|
 | Forge_QueryPhysics3DSegment | Read-only nearest finite segment contact: mask, optional ignored owned entity, caller-owned 48-byte result. |
+
+### Physics3D sphere overlap (ABI 1.20)
+
+| Function | Contract |
+|---|---|
+| Forge_OverlapPhysicsSphere3D | Read-only spherical narrow-phase overlap, 32-byte query, static/dynamic mask, ignore entity, sorted unique entity handles (max 256). Count-only discovery, no partial buffer writes. |

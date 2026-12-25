@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.19.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.20.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -294,3 +294,7 @@ Forge_AttachPhysicsBody3DWithMotion accepts the unchanged 60-byte 1.17 descripti
 ### Native Physics3D segment query (ABI 1.19)
 
 Forge_QueryPhysics3DSegment accepts ForgePhysics3DSegmentQuery (40 bytes; size, mask, ignored entity or zero, start and end XYZ) and caller-owned ForgePhysics3DSegmentHit (48 bytes; size, hit flag, entity, fraction, point XYZ, normal XYZ, reserved zero). Static/dynamic mask bits 1/2. Result is deterministic for equal fractions; no hit is success. Invalid inputs and unavailable backend leave the output unchanged, OFF returns FORGE_UNSUPPORTED. The query operates on the live solver, not renderer geometry; see Physics-Specification for bounds.
+
+### Native Physics3D sphere overlap query (ABI 1.20)
+
+`ForgePhysics3DSphereQuery` is 32 bytes (size/mask, optional ignored entity at offset 8, centre XYZ and radius at offset 16). `Forge_OverlapPhysicsSphere3D` uses current Jolt narrow-phase solids, including passive/sleeping bodies. Centre components ±1000 metres, radius 0.025–100 metres, mask 1 static / 2 dynamic / 3 both. Ignore is zero or an attached live entity in the same World. Sorted unique live entity handles (max 256) are written only after the entire result validates. A null buffer is allowed with capacity zero; a miss returns OK with required_count zero. If capacity is insufficient, BUFFER_TOO_SMALL writes only required_count; other failures leave result buffer and count unchanged (including undersized query struct). Invalid entity ownership, absent body and solver unavailable are distinguished. The read-only query neither advances the world nor creates or mutates a body. This is a geometric overlap, not a contact event; Jolt's default collision tolerance applies. Optional OFF build retains the symbol and returns UNSUPPORTED without output writes.
