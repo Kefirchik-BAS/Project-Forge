@@ -6,13 +6,14 @@ using Avalonia;
 namespace ProjectForge.Editor;
 
 /// <summary>One occupied cell in the scene's independent background tile layer.</summary>
-internal sealed record TileCell([property: JsonRequired] int X, [property: JsonRequired] int Y, [property: JsonRequired] string AssetPath);
+internal sealed record TileCell([property: JsonRequired] int X, [property: JsonRequired] int Y, [property: JsonRequired] string AssetPath,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Solid = false);
 
 /// <summary>Immutable sparse tile layer, with bounded 16×16 chunk lookup independent of ECS entities.</summary>
 internal sealed class SceneTileMap
 {
     internal const string Key = "forge.tilemap2d";
-    internal const int MaxAssetChars = 1_048_576;
+    internal const int MaxAssetChars = 1_048_576, MaxCollisionRects = 512;
     internal const int MaxCells = 16384, ChunkSize = 16, MinCellSize = 8, MaxCellSize = 256;
     internal static SceneTileMap Empty { get; } = new(32, []);
     private static readonly ConditionalWeakTable<ForgeSceneManifest, Cached> Cache = new();
@@ -27,6 +28,7 @@ internal sealed class SceneTileMap
     internal int CellSize { get; }
     internal IReadOnlyList<TileCell> Cells { get; }
     internal Rect? WorldBounds { get; }
+    internal IReadOnlyList<Rect> CollisionRects { get; }
 
     /// <summary>Validate bounded cells and exact unique coordinates; keep a deterministic serialized order.</summary>
     internal SceneTileMap(int cellSize, IEnumerable<TileCell> cells)
@@ -42,6 +44,7 @@ internal sealed class SceneTileMap
         var sorted = copy.Select(cell => cell with { AssetPath = cell.AssetPath.Replace('\\', '/') })
             .OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray();
         Cells = Array.AsReadOnly(sorted);
+        CollisionRects = Array.AsReadOnly(BuildCollisionRects(cellSize, sorted));
         _chunks = sorted.GroupBy(cell => (ChunkOf(cell.X), ChunkOf(cell.Y))).ToDictionary(group => group.Key, group => group.ToArray());
         if (sorted.Length > 0)
         {
@@ -81,7 +84,8 @@ internal sealed class SceneTileMap
         try
         {
             var source = element.Deserialize<Source>(Options);
-            if (source is null || source.Version != 1 || source.Cells is null) throw new InvalidDataException("Unknown tile map version.");
+            if (source is null || source.Version is not (1 or 2) || source.Cells is null ||
+                (source.Version == 1 && source.Cells.Any(cell => cell is { Solid: true }))) throw new InvalidDataException("Unknown tile map version.");
             return new SceneTileMap(source.CellSize, source.Cells);
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid tile map.", error); }
@@ -92,11 +96,33 @@ internal sealed class SceneTileMap
     {
         var settings = scene.Settings is null ? new Dictionary<string, object?>() : new(scene.Settings);
         if (Cells.Count == 0 && CellSize == Empty.CellSize) settings.Remove(Key);
-        else settings[Key] = JsonSerializer.SerializeToElement(new Source(1, CellSize, Cells.ToArray()), Options);
+        else settings[Key] = JsonSerializer.SerializeToElement(new Source(CollisionRects.Count == 0 ? 1 : 2, CellSize, Cells.ToArray()), Options);
         var result = scene with { Settings = settings };
         if (settings.TryGetValue(Key,out var value) && value is JsonElement raw)
             lock(Cache) Cache.Add(result,new(raw,this));
         return result;
+    }
+
+    /// <summary>Merge touching solid cells into deterministic, disjoint axis-aligned rectangles, never fill holes.</summary>
+    internal static Rect[] BuildCollisionRects(int cellSize, IEnumerable<TileCell> cells)
+    {
+        if (cellSize is < MinCellSize or > MaxCellSize)
+            throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidSize"));
+        var occupied = cells.Where(cell => cell.Solid).Select(cell => (cell.X,cell.Y)).ToHashSet();
+        var result = new List<Rect>();
+        foreach (var (x,y) in occupied.OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray())
+        {
+            if (!occupied.Contains((x,y))) continue;
+            int right = x+1, bottom = y+1;
+            while (occupied.Contains((right,y))) right++;
+            while (Enumerable.Range(x,right-x).All(i => occupied.Contains((i,bottom)))) bottom++;
+            for(int j=y;j<bottom;j++)
+            for(int i=x;i<right;i++) occupied.Remove((i,j));
+            if (result.Count >= MaxCollisionRects)
+                throw new InvalidDataException(EditorLocalization.Get("TileMapCollisionLimit"));
+            result.Add(new Rect((x-.5)*cellSize,(y-.5)*cellSize,(right-x)*cellSize,(bottom-y)*cellSize));
+        }
+        return result.ToArray();
     }
 
     /// <summary>One stable reference per asset, including references in negative chunks.</summary>

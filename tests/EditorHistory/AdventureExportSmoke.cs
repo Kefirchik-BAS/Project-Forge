@@ -336,6 +336,7 @@ public partial class MainWindow
         await VerifySceneArchiveAsync(updated, reloaded);
         await VerifyGraphTransformAsync(updated, reloaded);
         await VerifyGraphDecorTemplateAsync(root);
+        await VerifyTileMazeExampleAsync(root);
         Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
     }
 }
