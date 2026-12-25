@@ -65,8 +65,36 @@ public partial class MainWindow
         if(Find<ListBox>(dialog,"Scene3DObjects").SelectedIndex!=0||canvas.Selected!=cube.Id)throw new Exception("3D viewport selection");
         var toggle=Find<CheckBox>(dialog,"Scene3DGameView");toggle.IsChecked=false;
         if(canvas.Camera is not null||!Find<Slider>(dialog,"Scene3DOrbit").IsEnabled)throw new Exception("Independent edit orbit");
-        Find<Slider>(dialog,"Scene3DOrbit").Value=90;toggle.IsChecked=true;
-        if(canvas.Camera!=p||Find<Slider>(dialog,"Scene3DOrbit").IsEnabled)throw new Exception("Game camera restored after editor orbit");
+        var orbit=Find<Slider>(dialog,"Scene3DOrbit");
+        var elevation=Find<Slider>(dialog,"Scene3DElevation");
+        var zoom=Find<Slider>(dialog,"Scene3DZoom");
+        var initialView=canvas.ViewCamera();
+        float Distance(ForgeCamera3D c)=>Vector3.Distance(new(c.EyeX,c.EyeY,c.EyeZ),new(c.TargetX,c.TargetY,c.TargetZ));
+        orbit.Value=90;elevation.Value=60;zoom.Value=2;
+        var close=canvas.ViewCamera();
+        if(Math.Abs(Distance(close)*2-Distance(initialView))>.001f ||
+            Math.Abs((close.EyeY-close.TargetY)/Distance(close)-MathF.Sin(MathF.PI/3))>.001f)
+            throw new Exception("Free view elevation or zoom");
+        var beforePan=new SceneProjection3D(close,canvas.Bounds.Width,canvas.Bounds.Height).Segment(Vector3.Zero,Vector3.Zero)!.Value.A;
+        canvas.PanBy(new Avalonia.Vector(36,21));
+        var afterPan=new SceneProjection3D(canvas.ViewCamera(),canvas.Bounds.Width,canvas.Bounds.Height).Segment(Vector3.Zero,Vector3.Zero)!.Value.A;
+        if(Math.Abs(afterPan.X-beforePan.X-36)>.05 || Math.Abs(afterPan.Y-beforePan.Y-21)>.05 ||
+            canvas.Pick(afterPan)!=cube.Id)
+            throw new Exception("Free view pan or shared picking projection");
+        var previousPan=canvas.Pan;
+        toggle.IsChecked=true;
+        canvas.PanBy(new Avalonia.Vector(30,40));
+        if(canvas.Camera!=p||orbit.IsEnabled||elevation.IsEnabled||zoom.IsEnabled||
+            canvas.Pan!=previousPan||!canvas.ViewCamera().Equals(p.Native()))
+            throw new Exception("Game camera restored independently of free view");
+        toggle.IsChecked=false;
+        if(canvas.Pan!=previousPan||zoom.Value!=2)throw new Exception("Free view state lost after game view");
+        Click(dialog,"Scene3DFit");
+        if(canvas.Pan!=Vector3.Zero||zoom.Value!=1||orbit.Value!=30||
+            Math.Abs(elevation.Value-SceneMeshBatch.DefaultElevation)>.001||
+            Math.Abs(Distance(canvas.ViewCamera())-Distance(initialView))>.001f)
+            throw new Exception("Free view fit/reset");
+        toggle.IsChecked=true;
         Click(dialog,"Scene3DOpenCamera");await Task.Delay(120);
         var camera=dialog.OwnedWindows.OfType<SceneCamera3DWindow>().Single();
         Find<TextBox>(camera,"Scene3DCameraNumber6").Text="10";await Task.Delay(60);

@@ -30,20 +30,28 @@ internal sealed class SceneMeshBatch
         _radius=IsEmpty?1:Math.Max(1,Vector3.Distance(min,max)/2);
     }
 
-    /// <summary>Initial camera fits all enabled geometry; perspective is shared with the authoring view.</summary>
-    internal ForgeCamera3D Camera(double width,double height,float angle=30,SceneCamera3D? authored=null)
+    internal static readonly float DefaultElevation=MathF.Atan(.65f)*180/MathF.PI;
+
+    /// <summary>Fit all enabled geometry; optional free-view parameters never override an authored camera.</summary>
+    internal ForgeCamera3D Camera(double width,double height,float angle=30,SceneCamera3D? authored=null,
+        float? elevation=null,float zoom=1,Vector3 pan=default)
     {
         if(authored is { } c)return c.Native();
         float aspect=(float)Math.Clamp(width/Math.Max(1,height),.01,100);
-        float distance=_radius*3/Math.Min(1,aspect);
-        float radians=angle*MathF.PI/180;
-        var eye=_center+Vector3.Normalize(new Vector3(MathF.Sin(radians),.65f,MathF.Cos(radians)))*distance;
+        float distance=_radius*3/Math.Min(1,aspect)/Math.Clamp(float.IsFinite(zoom)?zoom:1,.5f,2.5f);
+        float radians=(float.IsFinite(angle)?angle:30)*MathF.PI/180;
+        float slope=elevation is float value && float.IsFinite(value)
+            ? MathF.Tan(Math.Clamp(value,-85,85)*MathF.PI/180):.65f;
+        if(!float.IsFinite(pan.X)||!float.IsFinite(pan.Y)||!float.IsFinite(pan.Z))pan=Vector3.Zero;
+        pan=Vector3.Clamp(pan,new(-1000),new(1000));
+        var target=_center+pan;
+        var eye=target+Vector3.Normalize(new Vector3(MathF.Sin(radians),slope,MathF.Cos(radians)))*distance;
         return new()
         {
             Size=(uint)Marshal.SizeOf<ForgeCamera3D>(),EyeX=eye.X,EyeY=eye.Y,EyeZ=eye.Z,
-            TargetX=_center.X,TargetY=_center.Y,TargetZ=_center.Z,UpY=1,
+            TargetX=target.X,TargetY=target.Y,TargetZ=target.Z,UpY=1,
             VerticalFovDegrees=2*MathF.Atan(1/1.6f)*180/MathF.PI,
-            NearPlane=.01f,FarPlane=distance+_radius*2+10
+            NearPlane=.01f,FarPlane=distance+pan.Length()+_radius*2+10
         };
     }
 }

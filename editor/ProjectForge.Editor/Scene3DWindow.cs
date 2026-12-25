@@ -3,6 +3,7 @@ using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 
@@ -94,22 +95,74 @@ internal sealed class Scene3DWindow : Window
         _fields.Children.Add(_bodyFields);
         _fields.Children.Add(Label(T("Scene3DRgb")));_fields.Children.Add(_rgb);_fields.Children.Add(_status);
         var left=new StackPanel { Spacing=8,Children={buttons,_assetStatus,_list,_fields} };
-        var orbit=new Slider { Name="Scene3DOrbit",Minimum=-180,Maximum=180,Value=30 };
-        orbit.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty){_canvas.Angle=(float)orbit.Value;_canvas.InvalidateVisual();}};
+        var orbit=new Slider { Name="Scene3DOrbit",Minimum=-180,Maximum=180,Value=30,Width=125 };
+        var elevation=new Slider {Name="Scene3DElevation",Minimum=-85,Maximum=85,Value=SceneMeshBatch.DefaultElevation,Width=125};
+        var zoom=new Slider {Name="Scene3DZoom",Minimum=.5,Maximum=2.5,Value=1,Width=125};
+        var fit=Button("ButtonFitView","Scene3DFit");
+        var freeControls=new WrapPanel {Children={new StackPanel {Children={Label(T("Scene3DOrbit")),orbit}},
+            new StackPanel {Children={Label(T("Scene3DElevation")),elevation}},
+            new StackPanel {Children={Label(T("Scene3DZoom")),zoom}},fit}};
+        IPointer? navigationPointer=null;
+        Point anchor=default;
+        bool orbitDrag=false;
+        // Update the transient projection without touching the camera asset or scene draft.
+        void UpdateFreeView()
+        {
+            _canvas.Angle=(float)orbit.Value;_canvas.Elevation=(float)elevation.Value;_canvas.Zoom=(float)zoom.Value;
+            _canvas.InvalidateVisual();
+        }
+        foreach(var slider in new[]{orbit,elevation,zoom})
+            slider.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty)UpdateFreeView();};
+        fit.Click+=(_,_)=>{orbit.Value=30;elevation.Value=SceneMeshBatch.DefaultElevation;zoom.Value=1;_canvas.Pan=Vector3.Zero;UpdateFreeView();};
         var gameView=new CheckBox { Name="Scene3DGameView",Content=T("Scene3DGameView"),
             IsEnabled=_camera.HasValue,IsChecked=_camera.HasValue };
+        void EndNavigation()
+        {
+            var pointer=navigationPointer;navigationPointer=null;pointer?.Capture(null);
+        }
         void UpdateView()
         {
+            EndNavigation();
             _canvas.Camera=gameView.IsChecked==true?_camera:null;
-            orbit.IsEnabled=_canvas.Camera is null;
+            freeControls.IsEnabled=_canvas.Camera is null;
+            // Keep each control's own state explicit for accessibility and automated authoring.
+            orbit.IsEnabled=elevation.IsEnabled=zoom.IsEnabled=fit.IsEnabled=freeControls.IsEnabled;
             _canvas.InvalidateVisual();
         }
         gameView.IsCheckedChanged+=(_,_)=>UpdateView();
-        UpdateView();
+        UpdateFreeView();UpdateView();
         _canvas.PointerPressed+=(_,e)=>
         {
-            if(!e.GetCurrentPoint(_canvas).Properties.IsLeftButtonPressed)return;
-            SelectAt(e.GetPosition(_canvas));e.Handled=true;
+            var point=e.GetCurrentPoint(_canvas);
+            if(navigationPointer is not null)return;
+            if(_canvas.Camera is null && (point.Properties.IsMiddleButtonPressed||point.Properties.IsRightButtonPressed))
+            {
+                navigationPointer=e.Pointer;anchor=point.Position;orbitDrag=point.Properties.IsRightButtonPressed;
+                e.Pointer.Capture(_canvas);e.Handled=true;return;
+            }
+            if(!point.Properties.IsLeftButtonPressed)return;
+            SelectAt(point.Position);e.Handled=true;
+        };
+        _canvas.PointerMoved+=(_,e)=>
+        {
+            if(e.Pointer!=navigationPointer||_canvas.Camera is not null)return;
+            var point=e.GetCurrentPoint(_canvas);
+            if(orbitDrag?!point.Properties.IsRightButtonPressed:!point.Properties.IsMiddleButtonPressed){EndNavigation();return;}
+            var delta=point.Position-anchor;anchor=point.Position;
+            if(orbitDrag)
+            {
+                orbit.Value=((orbit.Value-delta.X*.45+180)%360+360)%360-180;
+                elevation.Value=Math.Clamp(elevation.Value+delta.Y*.35,-85,85);
+            }
+            else _canvas.PanBy(delta);
+            e.Handled=true;
+        };
+        _canvas.PointerReleased+=(_,e)=>{if(e.Pointer==navigationPointer){EndNavigation();e.Handled=true;}};
+        _canvas.PointerCaptureLost+=(_,_)=>navigationPointer=null;
+        _canvas.PointerWheelChanged+=(_,e)=>
+        {
+            if(_canvas.Camera is not null)return;
+            zoom.Value=Math.Clamp(zoom.Value*Math.Pow(1.15,e.Delta.Y),.5,2.5);e.Handled=true;
         };
         var cameraButton=Button("Scene3DCamera","Scene3DOpenCamera");
         cameraButton.Click+=async(_,_)=>
@@ -126,8 +179,8 @@ internal sealed class Scene3DWindow : Window
         showBodies.IsCheckedChanged+=(_,_)=>{_canvas.ShowBodies=showBodies.IsChecked==true;_canvas.InvalidateVisual();};
         var preview=new Grid { RowDefinitions=new("*,Auto,Auto,Auto,Auto,Auto"),RowSpacing=6 };
         preview.Children.Add(_canvas);
-        var orbitLabel=Label(T("Scene3DOrbit"));Grid.SetRow(orbitLabel,1);preview.Children.Add(orbitLabel);
-        Grid.SetRow(orbit,2);preview.Children.Add(orbit);
+        Grid.SetRow(freeControls,1);preview.Children.Add(freeControls);
+        var navHint=Label(T("Scene3DFreeViewHint"));Grid.SetRow(navHint,2);preview.Children.Add(navHint);
         Grid.SetRow(gameView,3);preview.Children.Add(gameView);
         Grid.SetRow(cameraButton,4);preview.Children.Add(cameraButton);
         Grid.SetRow(showBodies,5);preview.Children.Add(showBodies);
@@ -292,6 +345,29 @@ internal sealed class Scene3DCanvas : Control
     internal SceneCamera3D? Camera { get; set; }
     internal Guid? Selected { get; set; }
     internal float Angle { get; set; }=30;
+    internal float? Elevation {get;set;}
+    internal float Zoom {get;set;}=1;
+    internal Vector3 Pan {get;set;}
+
+    /// <summary>One projection for faces, selection and diagnostic overlays.</summary>
+    internal ForgeCamera3D ViewCamera()=> (_mesh??new SceneMeshBatch([])).Camera(Bounds.Width,Bounds.Height,Angle,Camera,Elevation,Zoom,Pan);
+
+    /// <summary>Translate free view parallel to its screen plane, scaled by the actual camera distance.</summary>
+    internal void PanBy(Avalonia.Vector delta)
+    {
+        if(Camera is not null||_mesh is null||_mesh.IsEmpty||Bounds.Height<1||
+            !double.IsFinite(delta.X)||!double.IsFinite(delta.Y))return;
+        var c=ViewCamera();
+        var difference=new Vector3(c.TargetX-c.EyeX,c.TargetY-c.EyeY,c.TargetZ-c.EyeZ);
+        var forward=Vector3.Normalize(difference);
+        var right=Vector3.Normalize(Vector3.Cross(forward,Vector3.UnitY));
+        var up=Vector3.Normalize(Vector3.Cross(right,forward));
+        float units=2*difference.Length()*MathF.Tan(c.VerticalFovDegrees*MathF.PI/360)/(float)Bounds.Height;
+        var next=Pan+(-right*(float)delta.X+up*(float)delta.Y)*units;
+        if(float.IsFinite(next.X)&&float.IsFinite(next.Y)&&float.IsFinite(next.Z))
+            Pan=Vector3.Clamp(next,new(-1000),new(1000));
+        InvalidateVisual();
+    }
     internal bool ShowBodies { get; set; }
     internal SceneBody3DDiagnostic[] BodyDiagnostics { get; set; }=[];
     internal Scene3DSegmentProbe? SegmentProbe {get;set;}
@@ -323,7 +399,7 @@ internal sealed class Scene3DCanvas : Control
     private void DrawSegmentProbe(DrawingContext context,Scene3DSegmentProbe probe)
     {
         if(_mesh is null)return;
-        var projection=new SceneProjection3D(_mesh.Camera(Bounds.Width,Bounds.Height,Angle,Camera),Bounds.Width,Bounds.Height);
+        var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
         void Draw(Vector3 a,Vector3 b,IBrush brush)
         {
             if(Vector3.DistanceSquared(a,b)>1e-10f && projection.Segment(a,b) is { } line)
@@ -347,7 +423,7 @@ internal sealed class Scene3DCanvas : Control
     private void DrawBodyWire(DrawingContext context)
     {
         if(_mesh is null)return;
-        var projection=new SceneProjection3D(_mesh.Camera(Bounds.Width,Bounds.Height,Angle,Camera),Bounds.Width,Bounds.Height);
+        var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
         int Draw(IEnumerable<(Vector3 A,Vector3 B)> segments,IBrush brush)
         {
             var geometry=new StreamGeometry();int count=0;
@@ -369,7 +445,7 @@ internal sealed class Scene3DCanvas : Control
     private IEnumerable<(int Rgb,Guid Id,(Point[] Points,float Depth)? Polygon)> ProjectFaces()
     {
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty)return [];
-        var projection=new SceneProjection3D(_mesh.Camera(Bounds.Width,Bounds.Height,Angle,Camera),Bounds.Width,Bounds.Height);
+        var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
         return _triangles.Select(t=>(t.Rgb,t.Id,Polygon:projection.Triangle(t.A,t.B,t.C)))
             .Where(t=>t.Polygon.HasValue).OrderByDescending(t=>t.Polygon!.Value.Depth);
     }
