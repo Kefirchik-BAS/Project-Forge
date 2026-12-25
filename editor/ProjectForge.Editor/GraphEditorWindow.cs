@@ -42,8 +42,8 @@ internal sealed class GraphEditorWindow : Window
         _targets = (catalog ?? []).Where(level => level.SceneId != scene.SceneId).ToArray();
         var targetIds = ProjectService.GraphSceneTargets(scene, _targets);
         var entities = ProjectService.GraphEntities(scene);
-        var buttons = ProjectService.GraphButtons(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, buttons) : new(source.Document, triggers, targetIds, entities, buttons);
+        var hudButtons = ProjectService.GraphButtons(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons) : new(source.Document, triggers, targetIds, entities, hudButtons);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
