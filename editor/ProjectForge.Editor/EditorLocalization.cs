@@ -89,6 +89,8 @@ internal static class EditorLocalization
             ["HudHealthBinding"] = ("Здоровье игрока", "Player health"),
             ["HudCollectedBinding"] = ("Собрано предметов", "Items collected"),
             ["HudGoalBinding"] = ("Всего предметов", "Total items"),
+            ["HudSessionBinding"] = ("Общее число сеанса", "Shared session number"),
+            ["GraphSessionVariables"] = ("Общие числа сеанса", "Shared session numbers"),
             ["HudVariableBinding"] = ("Переменная графа", "Graph variable"),
             ["HudBindingMissing"] = ("Переменная HUD отсутствует. Выберите другую привязку.", "HUD variable is missing. Choose another binding."),
             ["HudAddImage"] = ("Добавить изображение", "Add image"),

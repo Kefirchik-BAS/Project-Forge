@@ -808,7 +808,10 @@ public partial class MainWindow
         main = SceneHud.Write(main, LevelHud("HUD первого уровня"));
         var nextButton = new HudButton { Id = Guid.NewGuid(), Text = "Задание", Anchor = HudAnchor.TopLeft,
             OffsetX = 12, OffsetY = 12, Width = 140, Height = 50, FontSize = 20, Color = "#FFFFFF", Background = "#405A78" };
-        other = SceneHud.Write(other, LevelHud("HUD второго уровня") with { Buttons = [nextButton], Images = [hudPicture] });
+        var secondaryHud = LevelHud("HUD второго уровня");
+        other = SceneHud.Write(other, secondaryHud with { Buttons = [nextButton], Images = [hudPicture],
+            Texts = [secondaryHud.Texts[0], secondaryHud.Texts[0] with { Id = Guid.NewGuid(), Text = "Общий счёт: ", OffsetY = 100,
+                Binding = new HudBinding { Source = HudValueSource.SessionInt, SessionKey = "ОбщийСчёт" } }] });
         await service.SaveMainSceneAsync(multi, main);
         await service.SaveSceneAsync(multi, other);
         var travelDraft = new SceneGraphDraft(MessageGraph("Граф первого уровня", main.Entities[1].Id),
@@ -882,7 +885,7 @@ public partial class MainWindow
             for (int i = 0; i < 50 && !portalGame.Title!.EndsWith(other.Name); i++) await Task.Delay(80);
             await Task.Delay(100);
             if (!portalGame.Title!.EndsWith(other.Name) || !DisplaysLogic("Граф второго уровня") ||
-                !DisplaysLogic("HUD второго уровня") || DisplaysLogic("HUD первого уровня"))
+                !DisplaysLogic("HUD второго уровня") || !DisplaysLogic("Общий счёт: 17") || DisplaysLogic("HUD первого уровня"))
                 throw new Exception("Portal did not open second level with its graph and HUD");
             if (!portalGame.GetVisualDescendants().OfType<Image>().Any(image => image.Tag is Guid id && id == hudPicture.Id && image.Source is not null))
                 throw new Exception("HUD-only image omitted from Game.exe");
@@ -1437,6 +1440,15 @@ public partial class MainWindow
             await Task.Delay(50);
             if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == EditorLocalization.Get("HudDefaultText") + "100"))
                 throw new Exception("HUD binding editor preview");
+            bindingPicker.SelectedIndex = Array.FindIndex(bindingPicker.ItemsSource!.Cast<object>().ToArray(),
+                item => item.ToString() == EditorLocalization.Get("HudSessionBinding"));
+            var keyInput = dialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.MaxLength == GraphSessionState.MaxKeyLength);
+            if (!keyInput.IsEnabled) throw new Exception("HUD session key editor disabled");
+            keyInput.Text = "ОбщийСчёт";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+            if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == EditorLocalization.Get("HudDefaultText") + "0"))
+                throw new Exception("HUD session binding preview");
             bindingPicker.SelectedIndex = 0;
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Find("HudAddButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1467,7 +1479,10 @@ public partial class MainWindow
             var add = draft.AddNode(GraphNodeTypes.AddInt, 200, 200);
             draft.SetProperties(add, "", count, 1);
             draft.Connect(click, "out", add);
-            draft.Connect(add, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
+            var storeClicks = draft.AddNode(GraphNodeTypes.StoreSessionInt, 460, 200);
+            draft.SetProperties(storeClicks, "Клики", count, 0);
+            draft.Connect(add, "out", storeClicks);
+            draft.Connect(storeClicks, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
             void VisibilityEvent(string key, bool visible, double y)
             {
                 var entry = draft.AddNode(GraphNodeTypes.KeyDown, 30, y);
@@ -1484,7 +1499,7 @@ public partial class MainWindow
             var boundLabel = document.Texts[0] with { Id = Guid.NewGuid(), Text = "Клики: ", OffsetY = 100,
                 Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = count } };
             var countMeter = document.Meters[0] with { Id = Guid.NewGuid(), Text = "Клики: ", OffsetY = 80,
-                Minimum = 0, Maximum = 4, Binding = boundLabel.Binding };
+                Minimum = 0, Maximum = 4, Binding = new HudBinding { Source = HudValueSource.SessionInt, SessionKey = "Клики" } };
             document = document with { Texts = document.Texts.Append(boundLabel).ToArray(), Meters = document.Meters.Append(countMeter).ToArray() };
             // Reject invalid variable references before graph load/export, then save the valid binding.
             var bad = SceneHud.Write(reloaded, document with { Texts = [boundLabel with
@@ -1524,7 +1539,7 @@ public partial class MainWindow
                 preview.Render(runtime.CaptureSnapshot());
                 var boundBar = preview.GetVisualDescendants().OfType<ProgressBar>().Single(b => b.Tag is Guid id && id == countMeter.Id);
                 if (boundBar.Value != 0.25 || !preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Клики: 1"))
-                    throw new Exception("HUD graph variable binding not refreshed");
+                    throw new Exception("HUD graph and session variable bindings not refreshed");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 runtime.SetPreviewFocus(false); runtime.Step();
                 if (Count() != 1) throw new Exception("HUD button focus queue not discarded");
@@ -1546,6 +1561,15 @@ public partial class MainWindow
                     throw new Exception("HUD visibility did not restore existing elements");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); runtime.Step();
                 if (Count() != 4) throw new Exception("Shown HUD button did not reactivate");
+                // Opening the debugger changes viewport height; test it only after the stable-layout control assertions.
+                preview.Render(runtime.CaptureSnapshot());
+                var debugButton = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"));
+                debugButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                // ScrollViewer materializes its newly visible content during the next layout pass.
+                await Task.Delay(150);
+                if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text?.Contains(EditorLocalization.Get("GraphSessionVariables")) == true &&
+                    t.Text?.Contains("Клики = 4") == true)) throw new Exception("Session debugger not updated");
+                debugButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             finally { preview.Close(); }
         }

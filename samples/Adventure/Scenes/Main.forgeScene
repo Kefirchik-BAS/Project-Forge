@@ -47,8 +47,8 @@
           "font_size": 18,
           "color": "#A6E5FF",
           "binding": {
-            "source": 3,
-            "variable_id": "7fe34c65-e2d8-5fe5-b4b6-877ef4473f9d"
+            "source": 4,
+            "session_key": "Экспедиция.Этап"
           }
         }
       ],

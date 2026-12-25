@@ -21,6 +21,7 @@ internal sealed class HudEditorWindow : Window
     { public override string ToString() => Label; }
     private readonly ComboBox _binding = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly BindingChoice[] _bindings;
+    private readonly TextBox _sessionKey = new() { MaxLength = GraphSessionState.MaxKeyLength };
     private readonly TextBox _background = new() { MaxLength = 7 };
     private readonly ComboBox _asset = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CheckBox _stretch = new();
@@ -55,7 +56,8 @@ internal sealed class HudEditorWindow : Window
             new(null, T("HudStatic"), null),
             new(new HudBinding { Source = HudValueSource.Health }, T("HudHealthBinding"), 100),
             new(new HudBinding { Source = HudValueSource.Collected }, T("HudCollectedBinding"), 0),
-            new(new HudBinding { Source = HudValueSource.Goal }, T("HudGoalBinding"), 5)
+            new(new HudBinding { Source = HudValueSource.Goal }, T("HudGoalBinding"), 5),
+            new(new HudBinding { Source = HudValueSource.SessionInt }, T("HudSessionBinding"), 0)
         };
         foreach (var variable in variables ?? [])
         {
@@ -65,10 +67,10 @@ internal sealed class HudEditorWindow : Window
             choices.Add(new(id, T("HudVariableBinding") + " · " + variable.Name + " (" + variable.Id.ToString("N")[..8] + ")", sampleValue));
         }
         foreach (var binding in document.Texts.Concat(document.Meters).Select(t => t.Binding).Where(binding => binding is not null).Distinct())
-            if (!choices.Any(choice => choice.Binding == binding)) choices.Add(new(binding, T("HudBindingMissing"), null));
+            if (binding?.Source != HudValueSource.SessionInt && !choices.Any(choice => choice.Binding == binding)) choices.Add(new(binding, T("HudBindingMissing"), null));
         _bindings = choices.ToArray();
         _binding.ItemsSource = _bindings;
-        _preview.ReadValue = binding => _bindings.FirstOrDefault(choice => choice.Binding == binding)?.Sample;
+        _preview.ReadValue = binding => binding.Source == HudValueSource.SessionInt ? 0 : _bindings.FirstOrDefault(choice => choice.Binding == binding)?.Sample;
         Title = T("HudEditor");
         Width = 1000; Height = 670; MinWidth = 780; MinHeight = 490;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -94,6 +96,8 @@ internal sealed class HudEditorWindow : Window
         }
         Field("HudText", _text);
         Field("HudBinding", _binding);
+        Field("GraphSessionKey", _sessionKey);
+        _binding.SelectionChanged += (_, _) => UpdateSessionKeyField();
         _anchor.ItemsSource = new[] { "HudTopLeft", "HudTopRight", "HudBottomLeft", "HudBottomRight", "HudCenter" }.Select(T).ToArray();
         Field("HudAnchor", _anchor);
         string[] labels = ["HudX", "HudY", "HudWidth", "HudHeight", "HudFont"];
@@ -162,12 +166,17 @@ internal sealed class HudEditorWindow : Window
             _text.Text = _color.Text = _background.Text = _fill.Text = _minimum.Text = _maximum.Text = "";
             _anchor.SelectedIndex = -1;
             _binding.SelectedIndex = -1;
+            _sessionKey.Text = "";
+            UpdateSessionKeyField();
             _asset.SelectedIndex = -1; _stretch.IsChecked = false;
             foreach (var field in _numbers) field.Text = "";
             return;
         }
         var item = Items[index];
-        _binding.SelectedIndex = Array.FindIndex(_bindings, choice => choice.Binding == item.Binding);
+        _binding.SelectedIndex = Array.FindIndex(_bindings, choice => item.Binding?.Source == HudValueSource.SessionInt
+            ? choice.Binding?.Source == HudValueSource.SessionInt : choice.Binding == item.Binding);
+        _sessionKey.Text = item.Binding?.SessionKey ?? "Счёт";
+        UpdateSessionKeyField();
         _asset.SelectedIndex = item is HudImage picture ? Array.FindIndex(_assetPaths, path => StringComparer.OrdinalIgnoreCase.Equals(path, picture.AssetPath)) : -1;
         _stretch.IsChecked = item is HudImage current && current.Stretch;
         _background.Text = item switch { HudButton button => button.Background, HudMeter meter => meter.Background, _ => "" };
@@ -178,6 +187,10 @@ internal sealed class HudEditorWindow : Window
         double[] values = [item.OffsetX, item.OffsetY, item.Width, item.Height, item.FontSize];
         for (int i = 0; i < values.Length; i++) _numbers[i].Text = values[i].ToString(CultureInfo.InvariantCulture);
     }
+
+    /// <summary>Enables literal key editing only when a read-only session binding is selected.</summary>
+    private void UpdateSessionKeyField() => _sessionKey.IsEnabled =
+        _binding.IsEnabled && (_binding.SelectedItem as BindingChoice)?.Binding?.Source == HudValueSource.SessionInt;
 
     /// <summary>Validates an entire edit before replacing the selected element or its preview.</summary>
     private bool Apply()
@@ -190,8 +203,11 @@ internal sealed class HudEditorWindow : Window
                 !double.TryParse(_numbers[i].Text, NumberStyles.Float, CultureInfo.CurrentCulture, out values[i]))
             { _status.Text = T("HudInvalid"); return false; }
         var elements = Items;
+        var binding = (_binding.SelectedItem as BindingChoice)?.Binding;
+        if (binding?.Source == HudValueSource.SessionInt)
+            binding = binding with { SessionKey = _sessionKey.Text };
         elements[index] = elements[index] with { Text = _text.Text ?? "", Anchor = (HudAnchor)_anchor.SelectedIndex,
-            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Color = _color.Text ?? "", Binding = (_binding.SelectedItem as BindingChoice)?.Binding };
+            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Color = _color.Text ?? "", Binding = binding };
         if (elements[index] is HudButton button) elements[index] = button with { Background = _background.Text ?? "" };
         if (elements[index] is HudMeter meter)
         {

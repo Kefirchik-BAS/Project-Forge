@@ -427,6 +427,9 @@ internal static class VisualLogicSmoke
         var isolatedWorld = reader.Instantiate(); isolatedWorld.Start();
         if (nextWorld.ReadInt(variable) != 37 || isolatedWorld.ReadInt(variable) != 0) throw new Exception("Session world isolation");
         var checkpointState = session.Clone();
+        var detachedSession = session.Inspect();
+        detachedSession[0] = new("Экспедиция.Счёт", -1);
+        if (session.Count != 1 || session.Read("Экспедиция.Счёт") != 37) throw new Exception("Session debugger leaked mutable state");
         var faulty = GraphCompiler.Compile(SessionWriter("Экспедиция.Счёт", 99)).Instantiate(maxSteps: 3, session: session);
         Reject(() => faulty.Start(), "GRAPH_BUDGET");
         if (session.Read("Экспедиция.Счёт") != 37 || faulty.ReadInt(variable) != 10)

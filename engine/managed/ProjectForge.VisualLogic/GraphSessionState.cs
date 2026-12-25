@@ -18,6 +18,12 @@ public sealed class GraphSessionState
         return _values.GetValueOrDefault(key);
     }
 
+    /// <summary>Number of committed named values in this session.</summary>
+    public int Count => _values.Count;
+
+    /// <summary>Returns a sorted detached copy for a read-only debugger.</summary>
+    public KeyValuePair<string, int>[] Inspect() => _values.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
+
     /// <summary>Creates an isolated snapshot suitable for restoring a checkpoint.</summary>
     public GraphSessionState Clone() => new() { _values = Snapshot() };
 
