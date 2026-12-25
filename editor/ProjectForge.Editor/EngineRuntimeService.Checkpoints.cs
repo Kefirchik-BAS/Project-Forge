@@ -56,6 +56,8 @@ internal sealed partial class EngineRuntimeService
             if (mode == 1 && pickups.Contains(zone.Id)) _collected.Add(zone.Id);
             if (mode == 5 && healing.Contains(zone.Id)) _consumedHealing.Add(zone.Id);
         }
+        // A restored checkpoint is not a new entry. Allow a new capture once the player leaves and re-enters.
+        _insideTriggers.Add(saved.Zone);
         _checkpoint = new(saved.Player, saved.Zone, saved.Position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone());
     }
 }
