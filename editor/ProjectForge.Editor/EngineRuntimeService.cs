@@ -144,6 +144,10 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// </summary>
     public ForgeUpdateResult Update(double frameDeltaSeconds)
     {
+        ThrowIfDisposed();
+        // A paused native world only accepts Step. Ignore ordinary frame ticks without consuming input.
+        if (_behaviourPaused && double.IsFinite(frameDeltaSeconds) && frameDeltaSeconds >= 0)
+            return new ForgeUpdateResult { StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>() };
         bool dispatch = !_behaviourPaused && !GameEnded && PendingScene is null;
         var result = UpdateCore(frameDeltaSeconds);
         if (dispatch && _behaviourRuntime is not null && double.IsFinite(frameDeltaSeconds))
