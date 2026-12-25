@@ -1,10 +1,10 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio }
 
 /// <summary>Typed command produced by a successful graph event, not an arbitrary engine procedure.</summary>
-public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null);
+public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null, string? AudioAsset = null);
 
 /// <summary>Bounded dispatch result for the HUD, validated gameplay actions and a future debugger.</summary>
 public sealed record GraphDispatchResult(string? Message, Guid[] Trace)
@@ -167,6 +167,8 @@ public sealed class GraphInstance
                     case Op.Lose: commands.Add(new(GraphGameCommandKind.Lose)); break;
                     case Op.ChangeScene: commands.Add(new(GraphGameCommandKind.ChangeScene, SceneId: instruction.Target)); break;
                     case Op.SetVisible: commands.Add(new(GraphGameCommandKind.SetVisible, EntityId: instruction.Target, Visible: instruction.Value != 0)); break;
+                    case Op.PlayAudio: commands.Add(new(GraphGameCommandKind.PlayAudio, instruction.Value, AudioAsset: instruction.Message)); break;
+                    case Op.StopAudio: commands.Add(new(GraphGameCommandKind.StopAudio, AudioAsset: instruction.Message)); break;
                     case Op.SetHudVisible: commands.Add(new(GraphGameCommandKind.SetHudVisible, Visible: instruction.Value != 0, HudElementId: instruction.Target)); break;
                     case Op.StoreSessionInt:
                     {

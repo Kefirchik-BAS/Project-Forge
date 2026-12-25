@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
@@ -133,6 +133,11 @@ internal sealed class SceneGraphDraft
         var variables = Document.Variables;
         if (type == GraphNodeTypes.Message)
             properties["text"] = JsonSerializer.SerializeToElement(EditorLocalization.Get("GraphDefaultMessage"));
+        else if (type is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio)
+        {
+            properties["asset_path"] = JsonSerializer.SerializeToElement("");
+            if (type == GraphNodeTypes.PlayAudio) properties["volume"] = JsonSerializer.SerializeToElement(100);
+        }
         else if (GraphNodeTypes.IsSession(type))
         {
             if (variables.Length == 0)
@@ -219,6 +224,13 @@ internal sealed class SceneGraphDraft
         {
             if (text.Length is < 1 or > 300) throw new InvalidOperationException(EditorLocalization.Get("GraphMessageInvalid"));
             properties["text"] = JsonSerializer.SerializeToElement(text);
+        }
+        else if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio)
+        {
+            if (!GraphCompiler.IsAudioAssetPath(text) || value is < 0 or > 100)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphAudioInvalid"));
+            properties["asset_path"] = JsonSerializer.SerializeToElement(text);
+            if (node.NodeTypeId == GraphNodeTypes.PlayAudio) properties["volume"] = JsonSerializer.SerializeToElement(value);
         }
         else if (GraphNodeTypes.IsSession(node.NodeTypeId))
         {

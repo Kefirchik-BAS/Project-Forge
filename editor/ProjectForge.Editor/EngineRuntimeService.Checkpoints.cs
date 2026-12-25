@@ -33,6 +33,7 @@ internal sealed partial class EngineRuntimeService
         {
             world.InitializeLogic(graph);
             world.InitializeHud(hud);
+            world._sceneAudio = SceneAudioPlayback.Open(directory, graph);
             world.ConfigureMovement(player, speed, keys, checkpoint);
             // No controlled player is also a valid graph scene. Start remains idempotent.
             world.StartLogic();

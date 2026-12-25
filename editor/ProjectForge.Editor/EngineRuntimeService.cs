@@ -416,6 +416,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfFailed(
             ForgeNative.SetWorldPaused(_engine, _world, paused ? (byte)1 : (byte)0),
             "Forge_SetWorldPaused");
+        _sceneAudio?.SetPaused(paused);
     }
 
     /// <summary>
@@ -454,6 +455,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
             _rendererBackendName = null;
         }
 
+        _sceneAudio?.Dispose();
+        _sceneAudio = null;
         _disposed = true;
         if (_world != 0 && _engine != 0)
         {

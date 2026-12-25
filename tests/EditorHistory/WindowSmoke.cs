@@ -826,7 +826,28 @@ public partial class MainWindow
         var storeScore = travelDraft.AddNode(GraphNodeTypes.StoreSessionInt, 200, 80);
         travelDraft.SetProperties(storeScore, "ОбщийСчёт", sharedScore, 0);
         travelDraft.Connect(travelDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id, "out", storeScore);
-        travelDraft.Connect(storeScore, "out", travelMessage);
+        // A silent PCM fixture verifies referenced-only game export through the real scene graph.
+        const string audioAsset = "Assets/Audio/clip-export.wav";
+        string audioFolder = ProjectAudioAssets.AudioDirectory(Path.GetDirectoryName(multi.ProjectFilePath)!, true)!;
+        byte[] wave = new byte[48];
+        "RIFF"u8.CopyTo(wave);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(4), 40);
+        "WAVEfmt "u8.CopyTo(wave.AsSpan(8));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(16), 16);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(20), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(22), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(24), 8000);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(28), 16000);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(32), 2);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(34), 16);
+        "data"u8.CopyTo(wave.AsSpan(36));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wave.AsSpan(40), 4);
+        File.WriteAllBytes(Path.Combine(audioFolder, "clip-export.wav"), wave);
+        File.WriteAllBytes(Path.Combine(audioFolder, "clip-unused.wav"), wave);
+        var playAudio = travelDraft.AddNode(GraphNodeTypes.PlayAudio, 480, 80);
+        travelDraft.SetProperties(playAudio, audioAsset, null, 0);
+        travelDraft.Connect(storeScore, "out", playAudio);
+        travelDraft.Connect(playAudio, "out", travelMessage);
         var firstGraph = await ProjectService.SaveSceneGraphAsync(multi, main, travelDraft.Document, null);
         var secondDraft = new SceneGraphDraft(MessageGraph("Граф второго уровня"), [], sceneButtons: new HashSet<Guid> { nextButton.Id });
         var nextClick = secondDraft.AddNode(GraphNodeTypes.UiClick, 40, 240);
@@ -871,6 +892,9 @@ public partial class MainWindow
         catch (InvalidDataException) { }
         var portalExe = await ProjectService.ExportGameAsync(root, root, multi, main);
         var graphExport = Path.Combine(Path.GetDirectoryName(portalExe)!, "Data");
+        if (!File.ReadAllBytes(Path.Combine(graphExport, audioAsset)).SequenceEqual(wave) ||
+            File.Exists(Path.Combine(graphExport, "Assets/Audio/clip-unused.wav")))
+            throw new Exception("Exported audio references");
         if (!File.ReadAllBytes(Path.Combine(graphExport, ProjectService.SceneGraphRelative(main.SceneId))).SequenceEqual(firstGraph.Bytes) ||
             !File.ReadAllBytes(Path.Combine(graphExport, ProjectService.SceneGraphRelative(other.SceneId))).SequenceEqual(secondGraph.Bytes))
             throw new Exception("Exported graph snapshots");

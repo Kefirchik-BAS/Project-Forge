@@ -17,6 +17,7 @@ internal sealed class GraphEditorWindow : Window
     private readonly ForgeSceneManifest _scene;
     private readonly ForgeSceneManifest[] _targets;
     private readonly string? _digest;
+    private KeyOption[]? _audioOptions;
     private readonly Canvas _canvas = new() { Background = new SolidColorBrush(Color.Parse("#191D27")) };
     private readonly ScrollViewer _scroll;
     private readonly StackPanel _inspector = new() { Spacing = 8 };
@@ -174,6 +175,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop",
         GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
     /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
@@ -288,6 +290,8 @@ internal sealed class GraphEditorWindow : Window
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
+        if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio)
+            return SceneGraphDraft.ReadValue(node, "asset_path");
         if (GraphNodeTypes.IsSession(node.NodeTypeId))
             return SceneGraphDraft.ReadValue(node, "key") + " · " +
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
@@ -363,6 +367,36 @@ internal sealed class GraphEditorWindow : Window
             text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 300,
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
+        }
+        else if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio)
+        {
+            var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_project.ProjectFilePath))!;
+            if (_audioOptions is null)
+            {
+                try
+                {
+                    _audioOptions = ProjectAudioAssets.List(directory).Where(a => a.Clip is not null &&
+                        GraphCompiler.IsAudioAssetPath(a.RelativePath)).Select(a => new KeyOption(a.RelativePath,
+                        System.IO.Path.GetFileName(a.RelativePath))).ToArray();
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    _audioOptions = [];
+                    _status.Text = error.Message;
+                }
+            }
+            var clips = _audioOptions;
+            keyChoice = new ComboBox { ItemsSource = clips, SelectedIndex = Array.FindIndex(clips, a =>
+                a.Key == SceneGraphDraft.ReadValue(node, "asset_path")), HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphAudioClip")));
+            _inspector.Children.Add(keyChoice);
+            if (node.NodeTypeId == GraphNodeTypes.PlayAudio)
+            {
+                _inspector.Children.Add(Label(T("GraphAudioVolume")));
+                number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "volume"), MaxLength = 3 };
+                _inspector.Children.Add(number);
+            }
+            _inspector.Children.Add(Label(T("GraphAudioHelp")));
         }
         else if (GraphNodeTypes.IsSession(node.NodeTypeId))
         {
@@ -504,7 +538,12 @@ internal sealed class GraphEditorWindow : Window
     /// <summary>Shows validation failure and selects its source node; does not execute or save the graph.</summary>
     private void Validate()
     {
-        TryEdit(() => { _draft.Compile(); _status.Text = T("GraphValid"); });
+        TryEdit(() =>
+        {
+            var compiled = _draft.Compile();
+            ProjectAudioAssets.ValidateGraphClips(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_project.ProjectFilePath))!, compiled);
+            _status.Text = T("GraphValid");
+        });
     }
 
     /// <summary>Highlights the invalid node and scrolls it into view.</summary>
