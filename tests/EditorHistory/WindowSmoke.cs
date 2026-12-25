@@ -763,7 +763,7 @@ public partial class MainWindow
         var other = await service.CreateSceneAsync(multi, "Уровень 2");
         var spriteRoot = Path.Combine(Path.GetDirectoryName(multi.ProjectFilePath)!, "Assets", "Sprites");
         // Valid tiny PNG reused by one scene, plus an asset referenced only by the other scene.
-        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJk0AAAAASUVORK5CYII=");
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC");
         File.WriteAllBytes(Path.Combine(spriteRoot, "shared.png"), png);
         File.WriteAllBytes(Path.Combine(spriteRoot, "main-only.png"), png);
         File.WriteAllBytes(Path.Combine(spriteRoot, "hud-only.png"), png);
@@ -1402,7 +1402,7 @@ public partial class MainWindow
         var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)!;
         Directory.CreateDirectory(Path.Combine(projectDirectory, "Assets", "Sprites"));
         const string imageAsset = "Assets/Sprites/hud.png";
-        File.WriteAllBytes(Path.Combine(projectDirectory, imageAsset), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJk0AAAAASUVORK5CYII="));
+        File.WriteAllBytes(Path.Combine(projectDirectory, imageAsset), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"));
         var dialog = new HudEditorWindow(previous, projectDirectory: projectDirectory);
         var opened = dialog.ShowDialog<HudDocument?>(this);
         try
