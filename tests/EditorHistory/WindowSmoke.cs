@@ -2329,13 +2329,22 @@ public partial class MainWindow
             if (selector.Items.Count != 4 || !selector.SelectedItem!.ToString()!.Contains("Center"))
                 throw new Exception("Area inspector center choices");
             TextBox Width() => dialog.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "AreaWidthInput");
-            Width().Text = "55";
+            Canvas Preview() => dialog.GetVisualDescendants().OfType<Canvas>().Single(c => c.Name == "AreaGeometryPreview");
+            Avalonia.Controls.Shapes.Polygon Footprint() => Preview().Children.OfType<Avalonia.Controls.Shapes.Polygon>().Single();
+            var initial = Footprint().Points.ToArray();
+            if (initial.Length != 4 || initial[0].Y != initial[1].Y || initial[0].X >= initial[1].X)
+                throw new Exception("Area preview geometry");
+            Width().Text = "0"; await Task.Delay(60);
+            if (Preview().Children.Count != 0) throw new Exception("Invalid area geometry preview");
+            Width().Text = "55"; await Task.Delay(60);
+            if (Footprint().Points.SequenceEqual(initial)) throw new Exception("Area preview did not update draft geometry");
             dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "AreaSensorsInput").IsChecked = true;
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
             if (Width().Text != "55") throw new Exception("Area inspector apply");
             Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
             if (Width().Text != "50" || dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "AreaSensorsInput").IsChecked == true)
                 throw new Exception("Area inspector undo");
+            if (!Footprint().Points.SequenceEqual(initial)) throw new Exception("Area preview undo");
             dialog.Close(false); await opened;
         }
         finally { if (dialog.IsVisible) dialog.Close(false); }

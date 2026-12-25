@@ -165,6 +165,7 @@ internal static class EditorLocalization
             ["GraphAreaCenter"] = ("Сущность центра", "Center entity"),
             ["GraphAreaHalfWidth"] = ("Половина ширины (1–50000)", "Half width (1–50000)"),
             ["GraphAreaHalfHeight"] = ("Половина высоты (1–50000)", "Half height (1–50000)"),
+            ["GraphAreaGeometry"] = ("Геометрия области (сцена до запуска; точки — центры объектов, не результаты физики)", "Area geometry (before play; dots are object origins, not physics results)"),
             ["GraphAreaHelp"] = ("Box2D проверяет прямоугольник в текущей позиции и под углом сущности; размеры в мировых единицах, сама сущность исключена. Да: область не пуста. Без физики Box2D — диагностика.", "Box2D tests a rectangle at the entity's current position and angle; sizes are world units, center entity excluded. True: nonempty. No solver: diagnostic."),
             ["GraphAreaInvalid"] = ("Выберите активную сущность, полуразмеры 1–50000, слой 1–8 и маску 0–255.", "Choose an enabled entity, half extents 1–50000, layer 1–8 and mask 0–255."),
             ["GraphRayCondition"] = ("Пересечение отрезка 2D", "2D segment intersection"),
