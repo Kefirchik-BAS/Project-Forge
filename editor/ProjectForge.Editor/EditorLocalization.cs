@@ -1038,6 +1038,7 @@ internal static class EditorLocalization
             ["Scene3DMeshBudget"] = ("Превышен лимит 8192 треугольников сцены. Импортированный файл остаётся в библиотеке.", "Scene budget of 8192 triangles exceeded. The imported file remains in the library."),
             ["Scene3DMeshImportError"] = ("Не удалось импортировать OBJ", "Could not import OBJ"),
             ["Scene3DMeshMissing"] = ("Не найдена или повреждена модель", "Missing or damaged mesh"),
+            ["Scene3DSearch"] = ("Имя, тип, модель или UUID…", "Name, type, mesh or UUID…"),
             ["Scene3DCube"] = ("Куб", "Cube"),
             ["Scene3DPlane"] = ("Плоскость", "Plane"),
             ["Scene3DCopy"] = ("Копировать", "Duplicate"),
