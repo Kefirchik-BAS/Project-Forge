@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class EngineRuntimeService
 {
-    private readonly Dictionary<Guid, (Guid Target, ulong Handle)> _distanceJoints = new();
+    private readonly Dictionary<Guid, (SceneDistanceJoint2D Description, ulong Handle)> _distanceJoints = new();
 
     /// <summary>Creates constraints after all live bodies exist, in scene order. Disabled endpoints suspend the joint.</summary>
     private void AttachDistanceJoints(ForgeSceneEntity[] entities)
@@ -31,9 +31,24 @@ internal sealed partial class EngineRuntimeService
                 ThrowIfFailed(ForgeNative.CreatePhysicsDistanceJoint2D(_engine,_world,ref descriptor,out ulong id),
                     $"Forge_CreatePhysicsDistanceJoint2D({entity.Name})");
                 if (id == 0) throw new InvalidDataException(EditorLocalization.Get("JointInvalid"));
-                _distanceJoints.Add(entity.Id,(joint.Target,id));
+                _distanceJoints.Add(entity.Id,(joint,id));
             }
             catch (EntryPointNotFoundException) { throw new NotSupportedException(EditorLocalization.Get("JointAbiRequired")); }
+        }
+    }
+
+    /// <summary>Enumerates live joint geometry from the current snapshot and reports solver distance.</summary>
+    internal IEnumerable<(Avalonia.Point Start, Avalonia.Point End, bool Spring, double RestLength, double Length)> PreviewJoints(IReadOnlyList<RuntimeEntitySnapshot> snapshot)
+    {
+        if (_disposed || !_physicsEnabled || _distanceJoints.Count == 0) yield break;
+        var entities = snapshot.ToDictionary(e => e.Id);
+        foreach (var (owner, entry) in _distanceJoints)
+        {
+            var j = entry.Description;
+            if (!entities.TryGetValue(owner, out var a) || !entities.TryGetValue(j.Target, out var b) ||
+                !TryReadDistanceJoint(owner, out double rest, out double length)) continue;
+            yield return (DistanceJointWindow.Anchor(a.Transform, j.AnchorX, j.AnchorY),
+                DistanceJointWindow.Anchor(b.Transform, j.TargetAnchorX, j.TargetAnchorY), j.Spring, rest, length);
         }
     }
 
@@ -48,7 +63,7 @@ internal sealed partial class EngineRuntimeService
             if (ForgeNative.GetPhysicsDistanceJoint2D(_engine,_world,joint.Handle,ref state) != 0 ||
                 state.Size != Marshal.SizeOf<PhysicsDistanceJointState>() ||
                 state.First != _entityHandles.FirstOrDefault(e => e.Key == owner).Value ||
-                state.Second != _entityHandles.FirstOrDefault(e => e.Key == joint.Target).Value ||
+                state.Second != _entityHandles.FirstOrDefault(e => e.Key == joint.Description.Target).Value ||
                 !double.IsFinite(state.Rest) || !double.IsFinite(state.Current) || state.Rest <= 0 || state.Current < 0) return false;
             rest = state.Rest; length = state.Current;
             return true;
