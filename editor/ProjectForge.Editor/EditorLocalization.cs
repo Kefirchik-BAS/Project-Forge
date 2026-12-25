@@ -19,6 +19,14 @@ internal static class EditorLocalization
     private static string _language = "ru";
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
+            ["UpdateForgeButton"] = ("Обновить редактор", "Update editor"),
+            ["UpdateChecking"] = ("Проверяю версию…", "Checking version…"),
+            ["UpdateDownloading"] = ("Загрузка сборки {0} · {1} %", "Downloading build {0} · {1}%"),
+            ["UpdateInstalling"] = ("Проверяю и распаковываю…", "Verifying and extracting…"),
+            ["UpdateCurrent"] = ("Установлена актуальная сборка {0}", "Build {0} is current"),
+            ["UpdateReady"] = ("Сборка {0} готова. Перезапустите Project Forge.exe.", "Build {0} ready. Restart Project Forge.exe."),
+            ["UpdateError"] = ("Не удалось обновить редактор. Проверьте сеть и доступ к папке.", "Update failed. Check your connection and folder access."),
+
             ["GraphKey_Space"] = ("Пробел", "Space"),
             ["GraphKey_Up"] = ("↑ Вверх", "↑ Up"),
             ["GraphKey_Down"] = ("↓ Вниз", "↓ Down"),

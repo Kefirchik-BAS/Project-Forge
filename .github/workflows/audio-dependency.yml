@@ -2,24 +2,6 @@ name: Сборка и проверка аудиобэкенда
 on:
   push:
     branches: [main]
-    paths:
-      - "engine/native/audio/**"
-      - "engine/managed/ProjectForge.Audio/**"
-      - "editor/ProjectForge.Editor/AudioAssetWindow.cs"
-      - "editor/ProjectForge.Editor/ProjectAudioAssets.cs"
-      - "editor/ProjectForge.Editor/SceneAudioPlayback.cs"
-      - "editor/ProjectForge.Editor/EngineRuntimeService.Graphs.cs"
-      - "editor/ProjectForge.Editor/EngineRuntimeService.Checkpoints.cs"
-      - "editor/ProjectForge.Editor/GameExport.cs"
-      - "engine/managed/ProjectForge.VisualLogic/**"
-      - "tests/EditorHistory/SceneAudioSmoke.cs"
-      - "scripts/package-editor.ps1"
-      - "scripts/package-physics-demo.ps1"
-      - "tests/EditorHistory/AudioPlaybackSmoke.cs"
-      - "scripts/package-audio-demo.ps1"
-      - "third_party/manifest.json"
-      - "third_party/licenses/miniaudio.txt"
-      - ".github/workflows/audio-dependency.yml"
   pull_request:
     paths:
       - "engine/native/audio/**"
@@ -93,3 +75,40 @@ jobs:
           name: project-forge-audio-windows-x64-${{ github.run_number }}
           path: out/editor/audio-windows-x64/
           if-no-files-found: error
+
+  publish:
+    name: Публикация обновления Windows
+    needs: audio
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: forge-windows-release
+      cancel-in-progress: false
+    steps:
+      - name: Получить проверенный пакет с физикой и звуком
+        uses: actions/download-artifact@v4
+        with:
+          name: project-forge-audio-windows-x64-${{ github.run_number }}
+          path: package
+      - name: Дождаться проверок редактора и опубликовать ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..100}; do
+            state=$(gh run list --workflow ci-windows.yml --event push --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion // ""')
+            if [[ "$state" == success ]]; then break; fi
+            if [[ -n "$state" ]]; then echo "Проверка редактора: $state"; exit 1; fi
+            sleep 15
+          done
+          [[ "$state" == success ]]
+          (cd package && zip -qr ../Project-Forge-win-x64.zip .)
+          [[ "$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)" == "$GITHUB_SHA" ]] || exit 0
+          gh release create "forge-win-$GITHUB_RUN_NUMBER" Project-Forge-win-x64.zip \
+            --target "$GITHUB_SHA" --latest --title "Project Forge · Windows x64 · $GITHUB_RUN_NUMBER" \
+            --notes "Распакуйте архив целиком и запустите Project Forge.exe. Для последующих обновлений используйте кнопку на стартовом экране. Удерживайте Shift при запуске для возврата к исходной сборке."

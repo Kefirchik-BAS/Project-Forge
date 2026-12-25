@@ -77,6 +77,7 @@ public partial class MainWindow : Window
         foreach (var field in new[] { CameraZoomInput, CamX, CamY, CamWidth, CamHeight, CamHalfLife,
             CamLeft, CamTop, CamRight, CamBottom })
             field.TextChanged += (_, _) => { if (CamGuide.IsChecked == true) DrawCameraGuide(); };
+        UpdateForge.IsVisible = ForgeUpdater.Available;
         Closing += OnEditorClosing;
         Closed += (_, _) => SavePanels();
 #if FORGE_GPU_DIAGNOSTICS

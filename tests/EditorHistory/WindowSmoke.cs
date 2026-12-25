@@ -14,6 +14,41 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Ensure malformed updates never qualify for activation or escape the staging directory.</summary>
+    private static void VerifyUpdateArchive(string root)
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            foreach (var name in new[] { "Project Forge.exe", "Editor/ProjectForge.Editor.exe", "Editor/ProjectForge.Editor.dll",
+                "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt" })
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                writer.Write("17");
+            }
+        }
+        buffer.Position = 0;
+        ForgeUpdater.Extract(buffer, Path.Combine(root, "Версия 17"), 17);
+        buffer.Position = 0;
+        try
+        {
+            ForgeUpdater.Extract(buffer, Path.Combine(root, "Версия 18"), 18);
+            throw new Exception("Wrong build number accepted");
+        }
+        catch (InvalidDataException) { }
+        using var malformed = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(malformed, System.IO.Compression.ZipArchiveMode.Create, true))
+            zip.CreateEntry("../escaped-update.txt");
+        malformed.Position = 0;
+        try
+        {
+            ForgeUpdater.Extract(malformed, Path.Combine(root, "Invalid"), 17);
+            throw new Exception("Traversal accepted");
+        }
+        catch (IOException) { }
+        if (File.Exists(Path.Combine(root, "escaped-update.txt"))) throw new Exception("Update escaped staging");
+    }
+
     /// <summary>Exercise camera framing, draft validation, editor undo and deterministic simulation timing.</summary>
     private void VerifyCameraOptions(SceneCamera original)
     {
@@ -4208,6 +4243,7 @@ public partial class MainWindow
 
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
+        VerifyUpdateArchive(root.FullName);
         await VerifyHudEditorAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyAdventureAsync();
