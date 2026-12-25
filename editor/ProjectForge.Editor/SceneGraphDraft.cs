@@ -692,6 +692,53 @@ internal sealed class SceneGraphDraft
         Change(Document with { Nodes = Document.Nodes.Select(n => n.Id == id ? n with { Position = position } : n).ToArray() });
     }
 
+    /// <summary>Arrange nodes in left-to-right dependency columns, using one undoable layout-only change.</summary>
+    internal bool Arrange()
+    {
+        if (Document.Nodes.Length==0) return false;
+        var ids=Document.Nodes.Select(n=>n.Id).ToArray();
+        var index=ids.Select((id,i)=>(id,i)).ToDictionary(pair=>pair.id,pair=>pair.i);
+        var outgoing=ids.Select(_=>new HashSet<int>()).ToArray();
+        var indegree=new int[ids.Length];
+        // An incomplete draft may contain broken references. Do not repair or delete links here.
+        foreach(var edge in Document.Connections)
+            if (index.TryGetValue(edge.FromNodeId,out int from) && index.TryGetValue(edge.ToNodeId,out int to) &&
+                outgoing[from].Add(to)) indegree[to]++;
+        var ready=new SortedSet<int>(Enumerable.Range(0,ids.Length).Where(i=>indegree[i]==0));
+        var columns=new int[ids.Length];
+        var processed=new bool[ids.Length];
+        // Longest dependency depth avoids backwards edges in all valid acyclic graphs.
+        while(ready.Count>0)
+        {
+            int from=ready.Min;
+            ready.Remove(from);
+            processed[from]=true;
+            foreach(int to in outgoing[from])
+            {
+                columns[to]=Math.Max(columns[to],columns[from]+1);
+                if (--indegree[to]==0) ready.Add(to);
+            }
+        }
+        // External invalid graphs can contain a cycle. Keep their unresolved nodes separately visible;
+        // the validator can report the cycle and the user can repair it manually.
+        int unresolvedColumn=Enumerable.Range(0,ids.Length).Where(i=>processed[i]).Select(i=>columns[i]).DefaultIfEmpty(-1).Max()+1;
+        for(int i=0;i<ids.Length;i++)
+            if (!processed[i]) columns[i]=unresolvedColumn;
+        var rowByColumn=new Dictionary<int,int>();
+        var nodes=new GraphNode[ids.Length];
+        for(int i=0;i<ids.Length;i++)
+        {
+            int column=columns[i],row=rowByColumn.GetValueOrDefault(column);
+            rowByColumn[column]=row+1;
+            var node=Document.Nodes[i];
+            var position=Position(30+260*column,30+180*row);
+            nodes[i]=node.Position==position ? node : node with { Position=position };
+        }
+        if (nodes.SequenceEqual(Document.Nodes)) return false;
+        Change(Document with { Nodes=nodes });
+        return true;
+    }
+
     private static GraphPosition Position(double x, double y) => new()
     {
         X = Math.Clamp(double.IsFinite(x) ? x : 0, -100000, 100000),

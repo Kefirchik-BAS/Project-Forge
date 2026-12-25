@@ -69,6 +69,32 @@ public partial class MainWindow
         var full=draft.AddNode(GraphNodeTypes.SetRotation2D,480,580);
         draft.SetProperties(full,"",actor.Id,360);
         draft.Connect(boundary,"out",edge); draft.Connect(edge,"out",full); draft.Connect(full,"out",end);
+        // A branched multi-entry graph can be automatically arranged without changing any runtime content.
+        var authored=draft.Document;
+        var layoutDraft=new SceneGraphDraft(authored,[],sceneEntities:ProjectService.GraphEntities(scene),transformTargets:ids);
+        if(!layoutDraft.Arrange()) throw new Exception("Automatic graph layout made no changes");
+        var arranged=layoutDraft.Document;
+        var positions=arranged.Nodes.ToDictionary(n=>n.Id,n=>n.Position);
+        if(arranged.Nodes.Select(n=>(n.Position.X,n.Position.Y)).Distinct().Count()!=arranged.Nodes.Length ||
+           arranged.Connections.Any(edge=>positions[edge.ToNodeId].X<=positions[edge.FromNodeId].X) ||
+           !GraphJson.Serialize(arranged with { Nodes=arranged.Nodes.Select(n=>n with { Position=authored.Nodes.Single(o=>o.Id==n.Id).Position }).ToArray() }).SequenceEqual(GraphJson.Serialize(authored)))
+            throw new Exception("Layout changed graph data or left overlapping/backward nodes");
+        layoutDraft.Compile();
+        if(layoutDraft.Arrange()) throw new Exception("Identical layout should not add undo history");
+        layoutDraft.Undo(false);
+        if(!GraphJson.Serialize(layoutDraft.Document).SequenceEqual(GraphJson.Serialize(authored))) throw new Exception("Layout undo");
+        layoutDraft.Undo(true);
+        if(!GraphJson.Serialize(layoutDraft.Document).SequenceEqual(GraphJson.Serialize(arranged))) throw new Exception("Layout redo");
+        // Even a disconnected/incomplete graph with cyclic or broken references remains safely arrangeable.
+        var disconnected=layoutDraft.AddNode(GraphNodeTypes.Message,30,30);
+        var malformed=layoutDraft.Document with { Connections=layoutDraft.Document.Connections.Concat(new[]{
+            new GraphConnection { Id=Guid.NewGuid(),FromNodeId=disconnected,FromPortId="out",ToNodeId=disconnected,ToPortId="in" },
+            new GraphConnection { Id=Guid.NewGuid(),FromNodeId=disconnected,FromPortId="out",ToNodeId=Guid.NewGuid(),ToPortId="in" }
+        }).ToArray() };
+        var malformedDraft=new SceneGraphDraft(malformed,[],sceneEntities:ProjectService.GraphEntities(scene),transformTargets:ids);
+        if(!malformedDraft.Arrange() || malformedDraft.Document.Connections.Length!=malformed.Connections.Length ||
+           malformedDraft.Document.Nodes.Select(n=>n.Position).Distinct().Count()!=malformed.Nodes.Length)
+            throw new Exception("Invalid draft layout lost nodes or connections");
         var asset=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
         var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
         byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
@@ -136,6 +162,14 @@ public partial class MainWindow
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
             CaptureTestWindow(dialog,"graph-object-transform");
+            var arrangeButton=dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GraphArrangeButton");
+            arrangeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            CaptureTestWindow(dialog,"graph-auto-arrange");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            Find("GraphRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
             await Select(readPosition,transform:false);
             var readTargets=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="ReadPoseTargetInput");
             var readFields=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="ReadPoseFieldInput");
@@ -158,6 +192,9 @@ public partial class MainWindow
         var savedScale=saved.Document.Nodes.Single(n=>n.Id==scale);
         var savedTurn=saved.Document.Nodes.Single(n=>n.Id==turn);
         var savedRead=saved.Document.Nodes.Single(n=>n.Id==readPosition);
+        if(saved.Document.Nodes.Any(n=>n.Position!=positions[n.Id]))
+            throw new Exception("Actual arrange/undo/redo did not save deterministic layout");
+
         if(SceneGraphDraft.ReadId(savedRead,"entity_id")!=actor.Id || SceneGraphDraft.ReadId(savedRead,"variable_id")!=readVariable ||
            SceneGraphDraft.ReadValue(savedRead,"source")!="position_x")
             throw new Exception("Pose read inspector did not save edited field");
@@ -222,7 +259,7 @@ public partial class MainWindow
         if(copyActor.Id==actor.Id || duplicate.Document.Nodes.Where(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))
             .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copyActor.Id) || !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
             throw new Exception("Transform graph scene remap or authoring pose changed");
-        Console.WriteLine("Visual transform: real inspector, absolute and relative native pose, independent variable axes, live pose reads, scale, bounds, blocked targets, remap PASS");
+        Console.WriteLine("Visual transform: real inspector, automatic graph layout, absolute and relative native pose, independent variable axes, live pose reads, scale, bounds, blocked targets, remap PASS");
     }
     /// <summary>Verify the generated no-code template, two live cycles and reset through a real HUD button.</summary>
     private async Task VerifyGraphDecorTemplateAsync(DirectoryInfo root)

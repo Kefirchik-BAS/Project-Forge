@@ -124,6 +124,17 @@ internal sealed partial class GraphEditorWindow : Window
         toolbar.Children.Add(_undo); toolbar.Children.Add(_redo);
         toolbar.Children.Add(MakeButton("GraphCheck", Validate));
         toolbar.Children.Add(MakeButton("GraphHome", GoToStart));
+        var arrange=MakeButton("GraphArrange",()=>TryEdit(()=>
+        {
+            if (!_draft.Arrange()) { _status.Text=T("GraphAlreadyArranged"); return; }
+            _armed=null;
+            Refresh();
+            GoToStart();
+            _status.Text=T("GraphArranged");
+        }));
+        arrange.Name="GraphArrangeButton";
+        ToolTip.SetTip(arrange,T("GraphArrangeHelp"));
+        toolbar.Children.Add(arrange);
         root.Children.Add(toolbar);
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
