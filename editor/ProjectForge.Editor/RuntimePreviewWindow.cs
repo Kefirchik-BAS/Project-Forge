@@ -352,7 +352,7 @@ internal sealed partial class RuntimePreviewWindow : Window
 
         _canvas.Children.Clear();
         if (!_gameMode) DrawGrid();
-        foreach (var entity in _lastSnapshot)
+        foreach (var entity in _lastSnapshot.OrderBy(item => item.Presentation?.RenderLayer ?? 0))
         {
             if (entity.Visible) DrawEntity(entity);
         }

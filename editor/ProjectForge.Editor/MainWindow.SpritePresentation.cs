@@ -13,7 +13,8 @@ public partial class MainWindow
         SpriteOpacityInput.Text = settings.OpacityPercent.ToString(CultureInfo.InvariantCulture);
         SpriteParallaxXInput.Text = settings.ParallaxXPercent.ToString(CultureInfo.InvariantCulture);
         SpriteParallaxYInput.Text = settings.ParallaxYPercent.ToString(CultureInfo.InvariantCulture);
-        SpriteOpacityInput.IsEnabled = SpriteParallaxXInput.IsEnabled = SpriteParallaxYInput.IsEnabled =
+        SpriteRenderLayerInput.Text = settings.RenderLayer.ToString(CultureInfo.InvariantCulture);
+        SpriteRenderLayerInput.IsEnabled = SpriteOpacityInput.IsEnabled = SpriteParallaxXInput.IsEnabled = SpriteParallaxYInput.IsEnabled =
             ApplySpritePresentation.IsEnabled = entity is not null;
         ResetSpritePresentation.IsEnabled = authored.HasValue;
     }
@@ -32,7 +33,8 @@ public partial class MainWindow
             if (!int.TryParse(SpriteOpacityInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int opacity) ||
                 !int.TryParse(SpriteParallaxXInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
                 !int.TryParse(SpriteParallaxYInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ||
-                !(next = new(opacity, x, y)).IsValid)
+                !int.TryParse(SpriteRenderLayerInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int layer) ||
+                !(next = new(opacity, x, y, layer)).IsValid)
             {
                 SetStatus(EditorLocalization.Get("SpritePresentationInvalid"));
                 return;
