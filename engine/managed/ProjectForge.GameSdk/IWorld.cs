@@ -9,6 +9,12 @@ public interface IWorld
     /// <summary>Resolves a persistent UUID to the current live generation, or returns false.</summary>
     bool TryGetEntity(EntityId id, out Entity entity);
 
+    /// <summary>Creates a disposable, bounded snapshot of live entities with a supported component.</summary>
+    EntityQuery<T> Query<T>() where T : struct, IComponent;
+
+    /// <summary>Creates a snapshot of live entities that have both supported components.</summary>
+    EntityQuery<T1, T2> Query<T1, T2>() where T1 : struct, IComponent where T2 : struct, IComponent;
+
     /// <summary>Reads configured scene movement actions from the current input sample; false if no map is available.</summary>
     bool TryGetMovementInput(out MovementInput input);
 }

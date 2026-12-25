@@ -367,4 +367,14 @@ attachment is enabled; test code uses a host-only binding.
 
 ### Реализация SDK-07 (предварительная)
 
-В текущем доверенном Managed Runtime доступны Entity.Get/TryGet<Transform2D>, ограниченные Set/TrySet<Transform2D>, read-only Entity.Get/TryGet<Sprite2D> и protected GameBehaviour.World.TryGetEntity(EntityId, out Entity). IWorld.Id идентифицирует конкретную сессию мира, а EntityId — сериализуемый UUID. Lookup выдаёт проверенный handle текущего поколения; старые handles остаются невалидными. Sprite2D.AssetPath — снимок активного кадра, не владеет данным ресурсом. PhysicsBody2D — read-only снимок физического тела native Box2D: Motion (Static/Kinematic/Dynamic), VelocityX/Y (м/с, Y вниз), AngularVelocity (рад/с), Mass (кг), Speed (м/с). TryGet возвращает false для триггеров, отсутствующего тела или solver, устаревшего handle и неверного потока; TrySet запрещён. Остальные части интерфейса выше остаются proposal.
+В текущем доверенном Managed Runtime доступны Entity.Get/TryGet<Transform2D>, ограниченные Set/TrySet<Transform2D>, read-only Entity.Get/TryGet<Sprite2D> и protected GameBehaviour.World.TryGetEntity(EntityId, out Entity). IWorld.Id идентифицирует конкретную сессию мира, а EntityId — сериализуемый UUID. Lookup выдаёт проверенный handle текущего поколения; старые handles остаются невалидными. Sprite2D.AssetPath — снимок активного кадра, не владеет данным ресурсом. PhysicsBody2D — read-only снимок физического тела native Box2D: Motion (Static/Kinematic/Dynamic), VelocityX/Y (м/с, Y вниз), AngularVelocity (рад/с), Mass (кг), Speed (м/с). TryGet возвращает false для триггеров, отсутствующего тела или solver, устаревшего handle и неверного потока; TrySet запрещён. World.Query<T>() и Query<T1,T2>() реализованы как ограниченный снимок идентичностей до 4096 сущностей в стабильном порядке сцены; типы проверяются через существующий компонентный read adapter, без копии ECS. Перечисление пропускает устаревшие handles; новые сущности не включаются в существующий снимок, Dispose инвалидирует все копии перечислителей, query/enumerator stack-bound. Отсутствующий компонент или unsupported тип даёт пустой результат. Запрос не изменяет структуру ECS. Например, в callback поведения:
+```csharp
+using var sprites = World.Query<Transform2D, Sprite2D>();
+foreach (var entity in sprites)
+{
+    var pose = entity.Get<Transform2D>();
+    // Работа с копией компонента; изменять Transform2D можно только через разрешённый Set.
+}
+```
+
+Остальные части интерфейса выше остаются proposal.

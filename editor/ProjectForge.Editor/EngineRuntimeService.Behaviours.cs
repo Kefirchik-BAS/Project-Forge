@@ -14,12 +14,17 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
         // Authoring-only structural set is fixed for this slice; retain the list for painter order and index it once for scripts.
         private readonly Dictionary<Guid, ulong> _handles = owner._entityHandles.ToDictionary(item => item.Key, item => item.Value);
+
+        private readonly EntityId[] _catalog = owner._entityHandles.Select(item => new EntityId(item.Key)).ToArray();
+
+        /// <summary>The live structural set is fixed in this slice; preserves authored painter order.</summary>
+        public IReadOnlyList<EntityId> SnapshotIds() => _catalog;
 
         /// <summary>Looks up a scene-local native handle by identity and generation without scanning every sprite.</summary>
         private ulong Find(EntityId id, uint generation) => generation == 1 && !owner._disposed && owner._world != 0

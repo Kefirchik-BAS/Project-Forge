@@ -445,6 +445,12 @@ public partial class MainWindow
                 !bodyProbe.WorldAccess.TryGetEntity(new(sensor.Id), out var sensorHandle) ||
                 sensorHandle.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out _))
                 throw new Exception("SDK solver body snapshot or read-only guard");
+            using (var bodies = bodyProbe.WorldAccess.Query<ProjectForge.GameSdk.PhysicsBody2D>())
+            {
+                var ids = new List<Guid>();
+                foreach (var entity in bodies) ids.Add(entity.Id.Value);
+                if (!ids.SequenceEqual(new[] { falling.Id, floor.Id })) throw new Exception("SDK native physics body query");
+            }
             physics.SetPaused(true);
             physics.Step();
             physics.SetPaused(false);
@@ -2439,6 +2445,18 @@ public partial class MainWindow
             colliderHandle.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out _) ||
             decorHandle.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out _))
             throw new Exception("SDK same-world entity lookup or read-only native Sprite2D");
+        using (var all = script.WorldAccess.Query<ProjectForge.GameSdk.Transform2D>())
+        {
+            var ids = new List<Guid>();
+            foreach (var entity in all) ids.Add(entity.Id.Value);
+            if (!ids.SequenceEqual(new[] { actor.Id, decor.Id, collider.Id })) throw new Exception("SDK ECS scene query order");
+        }
+        using (var sprites = script.WorldAccess.Query<ProjectForge.GameSdk.Transform2D, ProjectForge.GameSdk.Sprite2D>())
+        {
+            var ids = new List<Guid>();
+            foreach (var entity in sprites) ids.Add(entity.Id.Value);
+            if (!ids.SequenceEqual(new[] { actor.Id })) throw new Exception("SDK ECS sprite query");
+        }
         try { session.AttachTrustedBehaviour(Guid.NewGuid(), new NativeBehaviourProbe()); throw new Exception("Unknown native entity accepted"); }
         catch (ArgumentException) { }
         var result = session.Update(1.0 / 30);
