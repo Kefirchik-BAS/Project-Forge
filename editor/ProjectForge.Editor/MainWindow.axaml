@@ -261,6 +261,7 @@
                           <ComboBoxItem x:Name="TemplateGraphDecorOption" Content="{DynamicResource TemplateGraphDecor}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateTileMapOption" Content="{DynamicResource TemplateTileMap}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateParticleOption" Content="{DynamicResource TemplateParticles}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="TemplateGardenOption" Content="{DynamicResource TemplateGarden}" IsEnabled="False"/>
                         </ComboBox>
                         <Button Classes="primary" Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnNewProjectClick"/>
                         <Button Content="{DynamicResource ButtonOpenProject}" HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick"/>
