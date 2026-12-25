@@ -78,6 +78,51 @@ struct ContactState {
     int bypass{};
 };
 
+// Collect a bounded nearest hit. Traverse all candidates in the segment (no early clipping)
+// so equally distant bodies are resolved independently of Box2D's tree traversal order.
+struct RayContext {
+    const RayQuery& query;
+    std::optional<RayHit> hit;
+    std::uint64_t shape_key{};
+    std::size_t candidates{};
+    RayStatus status{RayStatus::Success};
+};
+
+float observe_ray(b2ShapeId shape, b2Pos point, b2Vec2 normal, float fraction, void* opaque) noexcept {
+    auto& context = *static_cast<RayContext*>(opaque);
+    if (++context.candidates > max_ray_candidates) {
+        context.status = RayStatus::ResourceExhausted;
+        return 0;
+    }
+    if (!b2Shape_IsValid(shape)) {
+        context.status = RayStatus::BackendError;
+        return 0;
+    }
+    if (!context.query.include_sensors && b2Shape_IsSensor(shape)) return -1;
+    const auto* state = static_cast<const ContactState*>(b2Shape_GetUserData(shape));
+    if (!state || state->id == 0) {
+        context.status = RayStatus::BackendError;
+        return 0;
+    }
+    if (state->id == context.query.ignore) return -1;
+    // The segment origin is excluded; initial overlap is not an implicit containment query.
+    if (fraction == 0) return -1;
+    const Vec2 p{static_cast<float>(point.x), static_cast<float>(point.y)};
+    if (!std::isfinite(fraction) || fraction < 0 || fraction > 1 ||
+        !bounded(p, coordinate_limit + 1) || !bounded(Vec2{normal.x, normal.y}, 1.001f)) {
+        context.status = RayStatus::BackendError;
+        return 0;
+    }
+    const auto key = b2StoreShapeId(shape);
+    if (!context.hit || fraction < context.hit->fraction ||
+        (fraction == context.hit->fraction && (state->id < context.hit->body ||
+            (state->id == context.hit->body && key < context.shape_key)))) {
+        context.hit = RayHit{state->id, p, {normal.x, normal.y}, fraction};
+        context.shape_key = key;
+    }
+    return 1;
+}
+
 // Positive Y points down in the editor. Only the upper face supports a descending body.
 bool accepts(b2ShapeId a, b2ShapeId b, b2Vec2 normal) {
     const auto* first = static_cast<const ContactState*>(b2Shape_GetUserData(a));
@@ -279,6 +324,26 @@ ContactSnapshot World::overlapping(BodyId sensor) const {
     std::sort(result.begin(), result.end());
     result.erase(std::unique(result.begin(), result.end()), result.end());
     return {ContactStatus::Success, std::move(result)};
+}
+
+// Read-only geometry from the live backend; no mutation or ECS approximation.
+RaySnapshot World::raycast(const RayQuery& query) const {
+    std::lock_guard lock(backend_mutex);
+    const Vec2 translation{query.end.x - query.start.x, query.end.y - query.start.y};
+    if (!bounded(query.start, coordinate_limit) || !bounded(query.end, coordinate_limit) ||
+        std::hypot(translation.x, translation.y) < 0.0001f || query.layer >= 8 ||
+        (query.ignore != 0 && !impl_->bodies.contains(query.ignore)))
+        return {RayStatus::InvalidArgument, {}};
+    if (query.mask == 0) return {RayStatus::Success, {}};
+    RayContext context{query, {}, 0, 0, RayStatus::Success};
+    b2QueryFilter filter = b2DefaultQueryFilter();
+    filter.categoryBits = std::uint64_t{1} << query.layer;
+    filter.maskBits = query.mask;
+    b2World_CastRay(impl_->world, {query.start.x, query.start.y}, {translation.x, translation.y},
+        filter, observe_ray, &context);
+    if (context.status != RayStatus::Success) return {context.status, {}};
+    if (context.hit && !impl_->bodies.contains(context.hit->body)) return {RayStatus::BackendError, {}};
+    return {RayStatus::Success, context.hit};
 }
 
 bool World::impulse(BodyId id, Vec2 value) {

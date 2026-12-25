@@ -107,9 +107,77 @@ void sensor_contract() {
 
 } // namespace
 
+// Finite geometry, reciprocal masks, ignored bodies, sensor opt-in and deterministic ties.
+void ray_contract() {
+    World world({0, 0});
+    auto zone = box(Motion::Static, {2, 0}, {.5f, 1});
+    zone.boxes.front().sensor = true;
+    const auto sensor = world.create(zone);
+    auto solid = box(Motion::Static, {4, 0}, {.5f, 1});
+    solid.boxes.front().layer = 1;
+    solid.boxes.front().mask = 1;
+    const auto first = world.create(solid);
+    const auto tie = world.create(solid);
+    solid.position = {6, 0}; solid.boxes.front().layer = 2;
+    const auto far = world.create(solid);
+    solid.position = {1, 0}; solid.boxes.front().mask = 0;
+    require(world.create(solid) != 0 && sensor && first && tie && far, "ray fixtures");
+    RayQuery query{{0,0},{10,0}};
+    auto hit = world.raycast(query);
+    require(hit.status == RayStatus::Success && hit.hit && hit.hit->body == first &&
+        near(hit.hit->point.x, 3.5f) && near(hit.hit->normal.x, -1) &&
+        near(hit.hit->fraction, .35f, .001f), "closest ray hit and deterministic tie");
+    query.include_sensors = true;
+    hit = world.raycast(query);
+    require(hit.hit && hit.hit->body == sensor && near(hit.hit->point.x, 1.5f), "opt-in sensor hit");
+    query.include_sensors = false; query.ignore = first;
+    hit = world.raycast(query);
+    require(hit.hit && hit.hit->body == tie, "ignore selected body");
+    World other;
+    require(other.raycast(query).status == RayStatus::InvalidArgument, "ray ignore world isolation");
+    query.ignore = 0; query.mask = 4;
+    hit = world.raycast(query);
+    require(hit.hit && hit.hit->body == far, "ray layer mask");
+    query.layer = 1;
+    require(world.raycast(query).status == RayStatus::Success && !world.raycast(query).hit, "reciprocal query filter");
+    query.layer = 0; query.mask = 0;
+    require(world.raycast(query).status == RayStatus::Success && !world.raycast(query).hit, "zero mask is successful miss");
+    query.mask = 255; query.start = {4,0};
+    hit = world.raycast(query);
+    require(hit.hit && hit.hit->body == far, "ignore initial overlap");
+    query.start = query.end;
+    require(world.raycast(query).status == RayStatus::InvalidArgument, "zero ray invalid");
+    query.start = {std::numeric_limits<float>::quiet_NaN(),0};
+    require(world.raycast(query).status == RayStatus::InvalidArgument, "nonfinite ray invalid");
+    query.start = {0,0}; query.layer = 8;
+    require(world.raycast(query).status == RayStatus::InvalidArgument, "invalid ray layer");
+    query.layer = 0;
+    require(world.destroy(first), "destroy ray body");
+    hit = world.raycast(query);
+    require(hit.hit && hit.hit->body == tie, "destroyed hit removed immediately");
+    query.ignore = first;
+    require(world.raycast(query).status == RayStatus::InvalidArgument, "stale ignored body");
+    // A rotated compound part is queried from the real shape geometry, not an ECS AABB.
+    World rotation({0,0});
+    auto rotated = box(Motion::Static, {4, 3}, {2,.25f});
+    rotated.angle = 1.57079632679f;
+    const auto rotatedId = rotation.create(rotated);
+    query = {{0,3},{10,3}};
+    hit = rotation.raycast(query);
+    require(hit.hit && hit.hit->body == rotatedId && near(hit.hit->point.x,3.75f), "rotated shape geometry");
+    // Bound a query touching excessive raw shapes, even if they belong to the same body.
+    World dense({0,0});
+    auto compound = box(Motion::Static, {4,0}, {.5f,1});
+    compound.boxes.resize(max_ray_candidates, compound.boxes.front());
+    require(dense.create(compound) != 0 && dense.create(box(Motion::Static, {4,0}, {.5f,1})) != 0, "dense ray fixture");
+    auto excessive = dense.raycast(RayQuery{{0,0},{10,0}});
+    require(excessive.status == RayStatus::ResourceExhausted && !excessive.hit, "bounded raw ray hits");
+}
+
 int main() {
     contact_contract();
     sensor_contract();
+    ray_contract();
     World world;
     auto floor = box(Motion::Static, {0, -0.5f}, {20, 0.5f});
     require(world.create(floor) != 0, "floor creation");

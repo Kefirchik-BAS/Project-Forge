@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.7.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.8.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -249,3 +249,7 @@ Forge_GetPhysicsContacts2D — read-only снимок уникальных Entit
 ### Сенсоры Physics 2D (ABI 1.7)
 
 `Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, buffer, capacity, required_count)` дополняет ABI 1.6 без изменения прежних сигнатур. Читает объединение посетителей всех sensor-shapes тела из поддерживаемого Box2D снимка последнего завершённого шага (включая F6). Исключает другие сенсоры и уничтоженные формы; учитывает маски и фильтры, дедуплицирует тела, сортирует EntityHandle. Это не произвольный геометрический overlap/raycast и не очередь событий. Лимит 4096 raw overlaps суммарно по формам; правила размера, ошибок и атомарного заполнения буфера совпадают с Forge_GetPhysicsContacts2D. Тело без sensor-shapes возвращает INVALID_ARGUMENT; при сборке OFF сохраняется экспорт с UNSUPPORTED.
+
+### Запрос отрезка Physics 2D (ABI 1.8)
+
+`Forge_RaycastPhysics2D(engine, world, const ForgePhysics2DRay* query, ForgePhysics2DRayHit* out_hit)` — read-only запрос ближайшего пересечения конечного отрезка с текущей геометрией native solver. Не шаг, не контактный snapshot, не событие. Можно запрашивать до первого шага и на паузе. Вход: 56 байт (size/layer/mask/flags, ignore_entity, start_x/start_y/end_x/end_y); выход: 48 байт (size/hit, entity, position_x/position_y, normal_x/normal_y/fraction, reserved). Координаты double в world units; нормаль float, наружная, fraction в (0, 1]. Выход hit=0 означает успешный промах, остальные поля кроме struct_size нулевые. Слои 0–7, маска 0–255, взаимное соответствие категории/маски луча и формы. Только флаг INCLUDE_SENSORS допускает сенсоры. Ignore=0 ничего не исключает, иначе handle живой сущности данного мира (даже без тела). Формы, начально содержащие origin, и fraction=0 исключены. При равных fraction порядок BodyId, затем ShapeId; native SI bound ±100000 m на координату, минимальная длина 0.0001 m и максимум 4096 raw reported candidates. Ошибка размера, ручки, аргументов, отсутствие solver или исчерпание бюджета не изменяют выход; успешный запрос пишет только известный prefix. При сборке OFF сохраняется экспорт с UNSUPPORTED. Старые ABI-layout и экспорты не меняются.

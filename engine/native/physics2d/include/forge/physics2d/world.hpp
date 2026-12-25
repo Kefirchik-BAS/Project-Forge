@@ -47,6 +47,28 @@ struct ContactSnapshot {
     std::vector<BodyId> bodies;
 };
 
+// A finite line-segment query, in solver metres, with reciprocal layer/mask filtering.
+struct RayQuery {
+    Vec2 start{};
+    Vec2 end{};
+    std::uint8_t layer{};
+    std::uint8_t mask{255};
+    bool include_sensors{};
+    BodyId ignore{};
+};
+struct RayHit {
+    BodyId body{};
+    Vec2 point{};
+    Vec2 normal{};
+    float fraction{};
+};
+enum class RayStatus { Success, InvalidArgument, ResourceExhausted, BackendError };
+struct RaySnapshot {
+    RayStatus status{};
+    std::optional<RayHit> hit;
+};
+inline constexpr std::size_t max_ray_candidates = 4096;
+
 struct BodyState {
     Vec2 position{};
     Vec2 velocity{};
@@ -72,6 +94,8 @@ public:
     [[nodiscard]] ContactSnapshot contacting(BodyId id) const;
     // Read the latest completed sensor overlaps with non-sensor shapes only, deduplicated and sorted.
     [[nodiscard]] ContactSnapshot overlapping(BodyId sensor) const;
+    // Closest positive-fraction geometric surface hit in the current world, independent of solid contacts.
+    [[nodiscard]] RaySnapshot raycast(const RayQuery& query) const;
     // Ignore one-way supports briefly, without affecting other bodies.
     bool drop_through(BodyId id);
     bool impulse(BodyId id, Vec2 impulse);

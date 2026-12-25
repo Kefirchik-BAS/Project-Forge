@@ -4,7 +4,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -18,6 +18,18 @@ internal static class BehaviourRuntimeSmoke
         internal int ContactReads;
         internal EntityId[]? SensorVisitors;
         internal int SensorReads;
+        internal WorldRaycastSample RaySample;
+        internal Raycast2DQuery LastRay;
+        internal bool RayAvailable;
+        internal int RayReads;
+        public bool TryReadRaycast(in Raycast2DQuery query, out WorldRaycastSample sample)
+        {
+            RayReads++;
+            LastRay = query;
+            sample = RaySample;
+            return RayAvailable;
+        }
+
         public bool TryReadSensorOverlaps(EntityId entity, uint generation, out EntityId[] visitors)
         {
             SensorReads++;
@@ -288,10 +300,65 @@ internal static class BehaviourRuntimeSmoke
         world.SpriteIds.Clear();
     }
 
+    /// <summary>Ray results are copied and checked for world/generation ownership; no query on invalid input.</summary>
+    private static void VerifyRaycast()
+    {
+        var world = new TestLifetime();
+        var id = new EntityId(Guid.NewGuid());
+        var other = new EntityId(Guid.NewGuid());
+        world.Generations[id] = world.Generations[other] = 1;
+        using var runtime = new BehaviourRuntime(world);
+        var probe = new Probe([]);
+        runtime.Attach(id, 1, probe);
+        var view = probe.WorldAccess;
+        var query = new Raycast2DQuery(0, 0, 100, 0);
+        if (view.TryRaycast2D(query, out var hit) || hit != default) throw new Exception("Unavailable ray");
+        world.RayAvailable = true;
+        if (!view.TryRaycast2D(query, out hit) || hit != default) throw new Exception("Ray miss");
+        world.RaySample = new(true, other, 30, 0, -1, 0, .3f);
+        var filtered = query with { Layer = 3, Mask = 4, IncludeSensors = true, Ignore = probe.Entity };
+        if (!view.TryRaycast2D(filtered, out hit) || !hit.HasHit || hit.Entity.Id != other ||
+            !hit.Entity.IsValid || hit.X != 30 || hit.Fraction != .3f || world.LastRay != filtered)
+            throw new Exception("Ray hit or forwarded filter");
+        int reads = world.RayReads;
+        foreach (var invalid in new[] { default, query with { Layer = 0 }, query with { Layer = 9 },
+            query with { Mask = -1 }, query with { Mask = 256 }, query with { EndX = 0 },
+            query with { StartY = double.NaN }, query with { EndY = double.PositiveInfinity } })
+            if (view.TryRaycast2D(invalid, out hit) || hit != default) throw new Exception("Invalid ray");
+        var foreign = new TestLifetime();
+        foreign.Generations[id] = 1;
+        using var foreignRuntime = new BehaviourRuntime(foreign);
+        var foreignProbe = new Probe([]);
+        foreignRuntime.Attach(id, 1, foreignProbe);
+        if (view.TryRaycast2D(query with { Ignore = foreignProbe.Entity }, out hit) || hit != default)
+            throw new Exception("Foreign ray exclusion");
+        world.Generations[id] = 2;
+        if (view.TryRaycast2D(filtered, out hit) || hit != default || world.RayReads != reads)
+            throw new Exception("Stale ray exclusion or invalid query forwarded");
+        world.Generations[id] = 1;
+        var sample = world.RaySample;
+        foreach (var invalid in new[] { sample with { Entity = id }, sample with { Entity = default },
+            sample with { Entity = new EntityId(Guid.NewGuid()) }, sample with { NormalX = float.NaN },
+            sample with { NormalX = 0 }, sample with { X = double.PositiveInfinity },
+            sample with { Fraction = 0 }, sample with { Fraction = 1.1f }, sample with { HasHit = false } })
+        {
+            world.RaySample = invalid;
+            if (view.TryRaycast2D(filtered, out hit) || hit != default) throw new Exception("Invalid host ray sample");
+        }
+        world.RaySample = sample;
+        bool wrongThread = true;
+        var thread = new Thread(() => wrongThread = view.TryRaycast2D(query, out _));
+        thread.Start(); thread.Join();
+        if (wrongThread) throw new Exception("Cross-thread ray");
+        runtime.Dispose();
+        if (view.TryRaycast2D(query, out hit) || hit != default) throw new Exception("Disposed ray");
+    }
+
     internal static void Run()
     {
         VerifyContactCallbacks();
         VerifySensorCallbacks();
+        VerifyRaycast();
         var world = new TestLifetime();
         var id = new EntityId(Guid.NewGuid());
         var other = new EntityId(Guid.NewGuid());

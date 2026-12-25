@@ -213,7 +213,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        7,
+        8,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1422,6 +1422,65 @@ extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsSensorOverlaps2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle sensor,
     ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count) {
     return copy_physics_neighbors(engine, world, sensor, buffer, capacity, required_count, true);
+}
+
+/// Converts world-unit query coordinates once, maps the native hit to an alive local EntityHandle.
+extern "C" ForgeResult FORGE_CALL Forge_RaycastPhysics2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DRay* query,
+    ForgePhysics2DRayHit* out_hit) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    using namespace forge::physics2d;
+    if (!query || !out_hit) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: null ray query or output.");
+    if (query->struct_size < sizeof(*query) || out_hit->struct_size < sizeof(*out_hit))
+        return physics_error(FORGE_BUFFER_TOO_SMALL, "Physics2D: undersized ray structure.");
+    if (query->layer >= 8 || query->mask > 255 || (query->flags & ~FORGE_PHYSICS_RAY_INCLUDE_SENSORS) != 0)
+        return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid ray filter.");
+    return with_physics_world(engine, world, [&](WorldSession& target) {
+        if (!target.physics) return physics_error(FORGE_INVALID_STATE, "Physics2D: solver not enabled.");
+        BodyId ignored = 0;
+        if (query->ignore_entity != 0) {
+            const auto entity = target.entities.find(query->ignore_entity);
+            if (entity == target.entities.end() || !target.world->is_alive(entity->second))
+                return physics_error(FORGE_INVALID_HANDLE, "Physics2D: invalid ignored Entity.");
+            const auto body = target.physics_bodies.find(query->ignore_entity);
+            if (body != target.physics_bodies.end()) ignored = body->second;
+        }
+        // Check before narrowing: huge finite doubles must never be converted to out-of-range floats.
+        const auto coordinate = [&](double value) { return std::isfinite(value) &&
+            std::abs(value / target.units_per_metre) <= 100000.0; };
+        if (!coordinate(query->start_x) || !coordinate(query->start_y) ||
+            !coordinate(query->end_x) || !coordinate(query->end_y))
+            return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: ray coordinates out of range.");
+        const RayQuery ray{{static_cast<float>(query->start_x / target.units_per_metre),
+            static_cast<float>(query->start_y / target.units_per_metre)},
+            {static_cast<float>(query->end_x / target.units_per_metre),
+            static_cast<float>(query->end_y / target.units_per_metre)},
+            static_cast<uint8_t>(query->layer), static_cast<uint8_t>(query->mask),
+            (query->flags & FORGE_PHYSICS_RAY_INCLUDE_SENSORS) != 0, ignored};
+        const auto snapshot = target.physics->raycast(ray);
+        if (snapshot.status == RayStatus::InvalidArgument)
+            return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid ray segment.");
+        if (snapshot.status == RayStatus::ResourceExhausted)
+            return physics_error(FORGE_RESOURCE_EXHAUSTED, "Physics2D: ray candidate limit exceeded.");
+        if (snapshot.status != RayStatus::Success)
+            return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: ray snapshot unavailable.");
+        ForgePhysics2DRayHit result{sizeof(ForgePhysics2DRayHit), 0, 0, 0, 0, 0, 0, 0, 0};
+        if (snapshot.hit) {
+            const auto& hit = *snapshot.hit;
+            const auto body = std::find_if(target.physics_bodies.begin(), target.physics_bodies.end(),
+                [&](const auto& entry) { return entry.second == hit.body; });
+            if (body == target.physics_bodies.end() || !target.entities.contains(body->first) ||
+                !target.world->is_alive(target.entities.at(body->first)))
+                return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: ray Entity unavailable.");
+            result = {sizeof(result), 1, body->first, hit.point.x * target.units_per_metre,
+                hit.point.y * target.units_per_metre, hit.normal.x, hit.normal.y, hit.fraction, 0};
+        }
+        *out_hit = result;
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, query, out_hit);
+#endif
 }
 
 /// Adds or replaces an entity's project-relative Sprite2D asset reference.
