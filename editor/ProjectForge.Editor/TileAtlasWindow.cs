@@ -22,9 +22,9 @@ internal sealed class TileAtlasWindow : Window
     private readonly Button _select=new(){Name="TileAtlasSelectRegion",Content=T("TileAtlasSelectRegion")};
     private (int X,int Y) _selected;
 
-    internal TileAtlasWindow(string directory,string source,Bitmap bitmap,TileSourceRect? previous=null)
+    internal TileAtlasWindow(string directory,string source,Bitmap bitmap,TileSourceRect? previous=null,bool selectionOnly=false)
     {
-        Title=T("TileAtlasTitle");Width=580;Height=520;MinWidth=460;MinHeight=400;
+        Title=T(selectionOnly?"SpriteRegionSelect":"TileAtlasTitle");Width=580;Height=520;MinWidth=460;MinHeight=400;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         if(previous is {} region&&region.TryGetGrid(bitmap.PixelSize,out var grid))
         {
@@ -38,11 +38,12 @@ internal sealed class TileAtlasWindow : Window
         _preview=new AtlasPreview(bitmap,()=>TryGrid(bitmap,out int columns,out int rows)?(columns,rows):(0,0),()=>_selected,cell=>{_selected=cell;Refresh(bitmap);})
             {Name="TileAtlasPreview",MinHeight=160};
         RenderOptions.SetBitmapInterpolationMode(_preview,BitmapInterpolationMode.None);
+        _create.IsVisible=!selectionOnly;
         var cancel=new Button{Content=T("Cancel")};
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,
             Children={_select,_create,cancel}};
         var header=new StackPanel{Spacing=8,Children={dimension,toolbar}};
-        var footer=new StackPanel{Spacing=8,Children={_status,new TextBlock{Text=T("TileAtlasPersist"),TextWrapping=TextWrapping.Wrap},buttons}};
+        var footer=new StackPanel{Spacing=8,Children={_status,new TextBlock{Text=T(selectionOnly?"SpriteRegionAtlasHint":"TileAtlasPersist"),TextWrapping=TextWrapping.Wrap},buttons}};
         var layout=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto")};
         layout.Children.Add(header);Grid.SetRow(_preview,1);layout.Children.Add(_preview);Grid.SetRow(footer,2);layout.Children.Add(footer);
         Content=layout;
@@ -51,7 +52,7 @@ internal sealed class TileAtlasWindow : Window
         cancel.Click+=(_,_)=>Close(null);
         _create.Click+=(_,_)=>
         {
-            if(!TryGrid(bitmap,out int columns,out int rows)) return;
+            if(selectionOnly||!TryGrid(bitmap,out int columns,out int rows)) return;
             try { Close(new TileAtlasResult(SpriteSheetImporter.Extract(directory,source,columns,rows,Limit),null)); }
             catch(Exception error){_status.Text=T("SheetImportError")+": "+error.Message;}
         };

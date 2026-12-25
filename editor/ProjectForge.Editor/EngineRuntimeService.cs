@@ -33,6 +33,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
     // Scene presentation state, initialized from the authored settings; graph changes are session-local.
     private readonly Dictionary<Guid, SceneSpritePresentation> _presentations = new();
+    private readonly Dictionary<Guid, TileSourceRect> _spriteRegions=new();
 
     /// <summary>
     /// Installs the native library resolver before the first ABI call.
@@ -97,6 +98,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
             var allEntities = sceneEntities.ToArray();
             SceneDistanceJoint2D.ValidateScene(allEntities);
+            SceneSpriteRegion.ValidateAssets(root,allEntities);
             var enabledEntities = allEntities.Where(e => e.Enabled).ToArray();
             _graphTransformTargets.UnionWith(enabledEntities.Where(ProjectService.IsGraphTransformTarget).Select(entity => entity.Id));
             if (enabledEntities.Any(e => SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true })) EnablePhysics();
@@ -138,6 +140,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 if (_physicsEnabled && _boxes.TryGetValue(sceneEntity.Id, out var collider))
                     AttachPhysics(sceneEntity, entityHandle, collider.Shape, sceneTransform);
                 InitializeSprite(sceneEntity, entityHandle);
+                if(SceneSpriteRegion.Displayed(sceneEntity) is {} region) _spriteRegions.Add(sceneEntity.Id,region);
                 if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);
             }
             AttachDistanceJoints(allEntities);
@@ -421,7 +424,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     transform.ScaleX,
                     transform.ScaleY),
                 ReadSpriteAssetPath(pair.Value), pair.Name, !_hiddenVisuals.Contains(pair.Key),
-                _presentations.TryGetValue(pair.Key, out var presentation) ? presentation : null));
+                _presentations.TryGetValue(pair.Key, out var presentation) ? presentation : null,
+                _spriteRegions.TryGetValue(pair.Key,out var region)?region:null));
         }
 
         return snapshots;
@@ -885,7 +889,7 @@ internal static partial class ForgeNative
 /// <summary>
 /// Immutable scene object state read back from the native ECS World for runtime presentation.
 /// </summary>
-internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true, SceneSpritePresentation? Presentation = null);
+internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true, SceneSpritePresentation? Presentation = null, TileSourceRect? Region = null);
 
 
 /// <summary>Native ABI 1.3 sprite command with a 40-byte stride.</summary>

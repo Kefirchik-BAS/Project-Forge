@@ -121,7 +121,7 @@ public partial class MainWindow
         var geometry = GridSpriteGeometry.Fit(image.PixelSize.Width, image.PixelSize.Height, _gridStep);
         var scale = geometry.Scale;
         var occupied = _currentScene.Entities
-            .Where(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == path)
+            .Where(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == path && !SceneSpriteRegion.Read(entity).HasValue)
             .Select(ForgeSceneTransform2D.Read)
             .Select(transform => (transform.PositionX, transform.PositionY)).ToHashSet();
         var created = new List<ForgeSceneEntity>(cells.Count);

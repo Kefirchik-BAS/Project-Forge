@@ -24,7 +24,7 @@ public partial class MainWindow
     {
         var path = SceneSpriteAnimation.EditorSprite(entity);
         var bitmap = path is null ? null : GetSpriteBitmap(path);
-        var size = SpritePreviewGeometry.BaseSize(bitmap?.PixelSize);
+        var size = SpritePreviewGeometry.BaseSize(SceneSpriteRegion.Pixels(bitmap,SceneSpriteRegion.Displayed(entity)));
         return new Size(Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640),
             Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640));
     }

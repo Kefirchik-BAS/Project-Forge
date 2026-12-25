@@ -57,12 +57,13 @@ internal sealed partial class RuntimePreviewWindow
             int count = 0;
             var center = CameraCenter;
             var map=_runtimeService.TileMap;
+            bool regions=map.HasRegions||map.HasMirrored||_lastSnapshot.Any(item=>item.Visible&&item.Region.HasValue);
             var view=_viewportGrid.Bounds;
             var visible=new Rect(center.X-view.Width/(2*CameraZoom),center.Y-view.Height/(2*CameraZoom),view.Width/CameraZoom,view.Height/CameraZoom);
             void Append(ForgeSpriteDraw sprite,TileSourceRect? region=null,PixelSize pixels=default)
             {
                 _commands[count]=sprite;
-                if(map.HasRegions||map.HasMirrored) _regionCommands[count]=ForgeSpriteRegionDraw.Create(sprite,region,pixels);
+                if(regions) _regionCommands[count]=ForgeSpriteRegionDraw.Create(sprite,region,pixels);
                 count++;
             }
             void AppendTiles(bool foreground)
@@ -89,7 +90,9 @@ internal sealed partial class RuntimePreviewWindow
                 var appearance = item.Presentation ?? SceneSpritePresentation.Default;
                 var position = appearance.Position(t, center);
                 var image = item.SpriteAssetPath is null ? null : GetBitmap(item.SpriteAssetPath);
-                var size = SpritePreviewGeometry.BaseSize(image?.PixelSize);
+                var pixels=SceneSpriteRegion.Pixels(image,item.Region);
+                if(!pixels.HasValue) image=null;
+                var size = SpritePreviewGeometry.BaseSize(pixels);
                 Append(new ForgeSpriteDraw
                 {
                     Texture = TextureFor(image is null ? "" : item.SpriteAssetPath!, image),
@@ -97,10 +100,10 @@ internal sealed partial class RuntimePreviewWindow
                     Width = (float)(size.Width * t.ScaleX), Height = (float)(size.Height * t.ScaleY),
                     Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = 0,
                     Rgba = (image is not null ? 0xFFFFFF00u : item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
-                });
+                },image is null?null:item.Region,image?.PixelSize??default);
             }
             AppendTiles(true);
-            if(map.HasRegions||map.HasMirrored) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,map.HasMirrored);
+            if(regions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,map.HasMirrored);
             else _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
             SubmittedSprites = count;
         }

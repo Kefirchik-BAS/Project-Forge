@@ -9,6 +9,7 @@
     <Compile Remove="SceneArchiveSmoke.cs" />
     <Compile Remove="GraphTransformSmoke.cs" />
     <Compile Remove="TileMapSmoke.cs" />
+    <Compile Remove="SpriteRegionSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />

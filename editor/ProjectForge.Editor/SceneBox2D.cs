@@ -244,12 +244,14 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
     }
 
     /// <summary>Accumulates alpha coverage one scanline at a time, keeping holes transparent.</summary>
-    internal static unsafe string FromAlpha(Bitmap bitmap, int threshold, int size = Side)
+    internal static unsafe string FromAlpha(Bitmap bitmap, int threshold, int size = Side,TileSourceRect? region=null)
     {
         if (size is not (16 or 32 or 64 or 128)) throw new ArgumentOutOfRangeException(nameof(size));
         if (bitmap.Format != PixelFormat.Bgra8888 && bitmap.Format != PixelFormat.Rgba8888)
             throw new InvalidDataException("Unsupported pixel format.");
-        int w = bitmap.PixelSize.Width, h = bitmap.PixelSize.Height;
+        if(region is {} crop&&!crop.Fits(bitmap.PixelSize)) throw new InvalidDataException("Sprite source region is invalid.");
+        int w=region?.Width??bitmap.PixelSize.Width,h=region?.Height??bitmap.PixelSize.Height;
+        int offsetX=region?.X??0,offsetY=region?.Y??0;
         var row = new byte[checked(w * 4)];
         var mask = new char[size * size];
         Array.Fill(mask, '0');
@@ -257,7 +259,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         {
             for (int y = 0; y < h; y++)
             {
-                bitmap.CopyPixels(new PixelRect(0, y, w, 1), (IntPtr)ptr, row.Length, row.Length);
+                bitmap.CopyPixels(new PixelRect(offsetX, offsetY+y, w, 1), (IntPtr)ptr, row.Length, row.Length);
                 int top = y * size / h, bottom = Math.Max(top + 1, (y + 1) * size / h);
                 for (int x = 0; x < w; x++)
                 {

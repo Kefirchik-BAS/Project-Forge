@@ -170,6 +170,8 @@ public sealed partial class ProjectService
                     if (ReferenceMissing(asset))
                         Issue("PI_SPRITE_MISSING", location + " · " + entity.Id + " · " + asset, "InspectSpriteMissing");
             }
+            foreach(var id in SceneSpriteRegion.InvalidAssets(directory,scene.Entities))
+                Issue("PI_SPRITE_REGION",location+" · "+id,"SpriteRegionInvalid");
             foreach (var asset in SceneTileMap.Read(scene).Assets)
                 if (ReferenceMissing(asset))
                     Issue("PI_SPRITE_MISSING", location + " · TileMap2D · " + asset, "InspectSpriteMissing");
@@ -326,6 +328,8 @@ public sealed partial class ProjectService
                         foreach (var asset in SceneAnimationLibrary.AllFrames(prefab.Root).Append(ForgeSceneSprite2D.ReadAssetPath(prefab.Root))
                             .OfType<string>().Distinct(StringComparer.Ordinal))
                             if (ReferenceMissing(asset)) Issue("PI_SPRITE_MISSING", location + " · " + asset, "InspectSpriteMissing");
+                        foreach(var id in SceneSpriteRegion.InvalidAssets(directory,[prefab.Root]))
+                            Issue("PI_SPRITE_REGION",location+" · "+id,"SpriteRegionInvalid");
                     }
                     catch (Exception error) when (IsInspectionInputError(error))
                     { Issue("PI_PREFAB_INVALID", location, "InspectPrefabInvalid"); }

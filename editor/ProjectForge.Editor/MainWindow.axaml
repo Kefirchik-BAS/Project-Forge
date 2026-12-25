@@ -612,6 +612,8 @@
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource HeadingSpriteAssets}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <TextBlock x:Name="SelectedSpriteAssetText" Text="{DynamicResource NoSpriteAssigned}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>
+          <Button x:Name="SelectSpriteRegionButton" Content="{DynamicResource SpriteRegionSelect}" IsEnabled="False" Click="OnSpriteRegionClick" />
+          <Button x:Name="ClearSpriteRegionButton" Content="{DynamicResource SpriteRegionClear}" IsEnabled="False" Click="OnSpriteRegionClick" />
           <Button x:Name="RemoveSpriteButton" Content="{DynamicResource RemoveSprite}" IsEnabled="False" Click="OnRemoveSpriteClick" />
           </StackPanel></Border>
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">

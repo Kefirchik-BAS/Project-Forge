@@ -576,7 +576,9 @@ internal sealed partial class RuntimePreviewWindow : Window
         var appearance = entity.Presentation ?? SceneSpritePresentation.Default;
         var position = appearance.Position(transform, CameraCenter);
         var bitmap = entity.SpriteAssetPath is null ? null : GetBitmap(entity.SpriteAssetPath);
-        var size = SpritePreviewGeometry.BaseSize(bitmap?.PixelSize);
+        var pixels=SceneSpriteRegion.Pixels(bitmap,entity.Region);
+        if(!pixels.HasValue) bitmap=null;
+        var size = SpritePreviewGeometry.BaseSize(pixels);
         var width = Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640);
         var height = Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640);
 
@@ -598,7 +600,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             }
             : new Image
             {
-                Source = bitmap,
+                Source = SceneSpriteRegion.Image(bitmap,entity.Region),
                 // The base dimensions already preserve the asset ratio; authored X/Y scale may differ.
                 Stretch = Stretch.Fill,
                 Margin = new Thickness(0),

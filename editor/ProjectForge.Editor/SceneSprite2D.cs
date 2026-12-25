@@ -54,7 +54,7 @@ public static class ForgeSceneSprite2D
         return entity with
         {
             Components = entity.Components
-                .Where(candidate => candidate.TypeId != ComponentTypeId)
+                .Where(candidate => candidate.TypeId != ComponentTypeId && candidate.TypeId != SceneSpriteRegion.TypeId)
                 .Append(component)
                 .ToArray()
         };
@@ -62,7 +62,7 @@ public static class ForgeSceneSprite2D
 
     /// <summary>Removes only the sprite component; the asset file and other components remain untouched.</summary>
     public static ForgeSceneEntity Remove(ForgeSceneEntity entity) =>
-        entity with { Components = entity.Components.Where(candidate => candidate.TypeId != ComponentTypeId).ToArray() };
+        entity with { Components = entity.Components.Where(candidate => candidate.TypeId != ComponentTypeId && candidate.TypeId != SceneSpriteRegion.TypeId).ToArray() };
 
     /// <summary>
     /// Verifies that an asset reference is a relative PNG/JPEG path confined to Assets/Sprites.

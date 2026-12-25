@@ -91,6 +91,7 @@ public partial class MainWindow
             throw new Exception("Open storage");
         await EditHud(savedLabel);
         await VerifyTileMapAuthoringAsync(project);
+        var regionEntity=await VerifyStaticSpriteRegionAsync(project);
         if(!await SaveCurrentAsync()) throw new Exception("Save edited HUD");
         if(!await SwitchSceneAsync(()=>_projectService.LoadMainSceneAsync(project))) throw new Exception("Return to first scene");
 
@@ -105,6 +106,8 @@ public partial class MainWindow
                 _runtimeService?.SessionState.Read("Экспедиция.Этап")!=7 ||
                 _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7") ||
                 _runtimeService.TileMap.Cells.Count!=4 ||
+                _runtimeService.CaptureSnapshot().Single(e=>e.Id==regionEntity).Region!=new TileSourceRect(8,0,8,16) ||
+                !_runtimePreview.GetVisualDescendants().OfType<Image>().Any(i=>i.Source is Avalonia.Media.Imaging.CroppedBitmap) ||
                 !_runtimePreview.GetVisualDescendants().OfType<TileMapCanvas>().Select(c=>c.Foreground).SequenceEqual([false,true]))
                 throw new Exception("Edited Adventure F5/F6 cross-scene state");
             CaptureTestWindow(_runtimePreview,"adventure-edited-f5");
@@ -166,6 +169,8 @@ public partial class MainWindow
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/tile-only.png")) ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/foreground-only.png")) ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/tile-atlas.png")) ||
+            !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,SpriteRegionTestAsset)) ||
+            SceneSpriteRegion.Read(levels.Single(level=>level.SceneId==storage.SceneId).Entities.Single(e=>e.Id==regionEntity))!=new TileSourceRect(8,0,8,16) ||
             File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/brush-only.png")) ||
             File.Exists(Path.Combine(Path.GetDirectoryName(data)!,TileBrushStore.RelativePath)) ||
             SceneTileMap.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Cells.Single(c=>c.Layer==3).Region!=new TileSourceRect(4,0,4,2) ||
@@ -194,6 +199,8 @@ public partial class MainWindow
             await Until(()=>game.Title?.EndsWith(storage.Name)==true && Displays(game,exportedLabel) && Displays(game,"Этап: 7") &&
                 game.GetVisualDescendants().OfType<TileMapCanvas>().Select(c=>c.Foreground).SequenceEqual([false,true]),
                 "Exported game edited HUD and portal behavior");
+            if(!game.GetVisualDescendants().OfType<Image>().Any(i=>i.Source is Avalonia.Media.Imaging.CroppedBitmap))
+                throw new Exception("Exported game static atlas region missing");
             CaptureTestWindow(game,"adventure-edited-game");
             Move(false);
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });

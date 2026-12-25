@@ -319,13 +319,13 @@ public partial class MainWindow
             return;
         }
         var changed = _currentScene.Entities.Count(entity => ids.Contains(entity.Id) &&
-            ForgeSceneSprite2D.ReadAssetPath(entity) != path);
+            (ForgeSceneSprite2D.ReadAssetPath(entity) != path || SceneSpriteRegion.Read(entity).HasValue));
         if (changed == 0) return;
         RememberScene();
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities.Select(item => ids.Contains(item.Id) &&
-                ForgeSceneSprite2D.ReadAssetPath(item) != path ? ForgeSceneSprite2D.Write(item, path) : item).ToArray()
+                (ForgeSceneSprite2D.ReadAssetPath(item) != path || SceneSpriteRegion.Read(item).HasValue) ? ForgeSceneSprite2D.Write(item, path) : item).ToArray()
         };
         RefreshHierarchy(selectionIds: selection);
         SetStatus(selection.Length == 1 ? EditorLocalization.Get("SpriteAssigned") :
@@ -351,7 +351,40 @@ public partial class MainWindow
     private void UpdateSpriteInspector(ForgeSceneEntity? entity)
     {
         var path = entity is null ? null : ForgeSceneSprite2D.ReadAssetPath(entity);
-        SelectedSpriteAssetText.Text = path ?? EditorLocalization.Get("NoSpriteAssigned");
+        var region=entity is null?null:SceneSpriteRegion.Read(entity);
+        bool animated=entity is not null&&SceneSpriteAnimation.Read(entity) is not null;
+        SelectedSpriteAssetText.Text=(path??EditorLocalization.Get("NoSpriteAssigned"))+
+            (region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+
+            (animated&&region.HasValue?" · "+EditorLocalization.Get("SpriteRegionAnimation"):"");
         RemoveSpriteButton.IsEnabled = path is not null;
+        SelectSpriteRegionButton.IsEnabled=path is not null&&!animated;
+        ClearSpriteRegionButton.IsEnabled=region.HasValue;
     }
+
+    /// <summary>Choose a static source cell using the existing atlas preview, with no file creation.</summary>
+    private async void OnSpriteRegionClick(object? sender,RoutedEventArgs e)
+    {
+        if(_currentScene is not {} scene||_currentProject is not {} project||_switching||_saving||_confirming||_dragEntityId.HasValue||ProtectedSelection()) return;
+        var entity=scene.Entities.FirstOrDefault(item=>item.Id==_selectedEntityId);
+        if(entity is null||ForgeSceneSprite2D.ReadAssetPath(entity) is not {} path) return;
+        var before=SceneSpriteRegion.Read(entity);
+        TileSourceRect? next=null;
+        if(sender!=ClearSpriteRegionButton)
+        {
+            if(SceneSpriteAnimation.Read(entity) is not null) return;
+            if(GetSpriteBitmap(path) is not {} bitmap){SetStatus(EditorLocalization.Get("SpriteUnavailable"));return;}
+            var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            var dialog=new TileAtlasWindow(directory,path,bitmap,before,selectionOnly:true);
+            var result=await dialog.ShowDialog<TileAtlasResult?>(this);
+            if(result?.Region is not {} crop||!ReferenceEquals(scene,_currentScene)||entity.Id!=_selectedEntityId) return;
+            if(!crop.Fits(bitmap.PixelSize)){SetStatus(EditorLocalization.Get("SpriteRegionInvalid"));return;}
+            next=crop;
+        }
+        if(before==next) return;
+        RememberScene();
+        _currentScene=scene with{Entities=scene.Entities.Select(item=>item.Id==entity.Id?SceneSpriteRegion.Write(item,next):item).ToArray()};
+        RefreshHierarchy(entity.Id);
+        SetStatus(EditorLocalization.Get(next.HasValue?"SpriteRegionSelected":"SpriteRegionCleared"));
+    }
+
 }
