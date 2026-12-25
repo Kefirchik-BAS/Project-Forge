@@ -29,13 +29,13 @@ public sealed partial class ProjectService
             """;
         await File.WriteAllTextAsync(Path.Combine(stage, asset), obj);
         ScenePrimitive3D Shape(string key, string kind, Vector3 pos, Vector3 rotation, Vector3 scale,
-            int rgb, string? resource = null, Vector3 angularVelocity=default) =>
-            new(Guid.NewGuid(), EditorLocalization.Get(key), true, kind, pos, rotation, scale, rgb, resource, angularVelocity);
+            int rgb, string? resource = null, Vector3 angularVelocity=default, float controlSpeed=0) =>
+            new(Guid.NewGuid(), EditorLocalization.Get(key), true, kind, pos, rotation, scale, rgb, resource, angularVelocity, controlSpeed);
         var items = new[]
         {
             Shape("Lab3DGround", "plane", new(0, -.02f, 0), Vector3.Zero, new(10, 1, 10), 0x294154),
             Shape("Lab3DPlatform", "cube", new(0, .35f, 0), Vector3.Zero, new(2.6f, .7f, 2.6f), 0x526B83),
-            Shape("Lab3DCrystal", "obj", new(0, 1.8f, 0), new(0, 25, 0), new(.8f, 1.05f, .8f), 0x4BDCCE, asset, new(0,45,0)),
+            Shape("Lab3DCrystal", "obj", new(0, 1.8f, 0), new(0, 25, 0), new(.8f, 1.05f, .8f), 0x4BDCCE, asset, new(0,45,0), 2),
             Shape("Lab3DColumn", "cube", new(-2.6f, 1, -1.5f), new(0, 20, 0), new(.7f, 2, .7f), 0xDA9860),
             Shape("Lab3DColumn", "cube", new(2.6f, .65f, -1.5f), new(0, -20, 0), new(.9f, 1.3f, .9f), 0xA897E0),
             Shape("Lab3DCrystal", "obj", new(-2.6f, 2.5f, -1.5f), Vector3.Zero, new(.42f, .5f, .42f), 0xF5C979, asset, new(0,-60,0)),

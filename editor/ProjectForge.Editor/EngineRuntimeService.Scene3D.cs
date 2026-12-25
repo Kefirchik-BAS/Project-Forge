@@ -14,12 +14,14 @@ internal sealed partial class EngineRuntimeService
 
     internal int NativeScene3DCount => _scene3DHandles.Count;
     internal bool SupportsNativeScene3D => NativeAbiMinor() >= 16;
+    internal bool HasScene3DMovement => _world3D != 0 && _scene3DSnapshot.Any(p=>p.Enabled && p.ControlSpeed>0);
 
     /// <summary>Stage native poses independently of the 2D World, then replace the previous scene atomically.</summary>
-    internal void ConfigureScene3D(ScenePrimitive3D[] items)
+    internal void ConfigureScene3D(ScenePrimitive3D[] items, string keys=SceneMovementKeys.Default)
     {
         ThrowIfDisposed();
         var snapshot = items.ToArray();
+        if (!SceneMovementKeys.TryNormalize(keys,out var validKeys)) throw new ArgumentException("Invalid movement keys.",nameof(keys));
         if (snapshot.Length > ScenePrimitives3D.Limit || snapshot.Any(p => !p.IsValid) ||
             snapshot.Select(p => p.Id).Distinct().Count() != snapshot.Length)
             throw new InvalidDataException("Invalid 3D scene pose collection.");
@@ -61,6 +63,7 @@ internal sealed partial class EngineRuntimeService
             _world3D = staged;
             _scene3DHandles = handles;
             _scene3DSnapshot = snapshot;
+            if (_controlledEntity == 0) MovementKeys = validKeys;
             staged = 0;
         }
         finally
@@ -113,7 +116,7 @@ internal sealed partial class EngineRuntimeService
         ThrowIfFailed(ForgeNative.UpdateWorld(_engine, _world3D, delta, ref result), "Forge_UpdateWorld(3D)");
         if (result.StepsExecuted != expectedSteps)
             throw new InvalidOperationException("2D and 3D World fixed steps are out of sync.");
-        AdvanceScene3DRotation(result.StepsExecuted);
+        AdvanceScene3DMotion(result.StepsExecuted);
     }
 
     /// <summary>Pause/resume the 3D World with its runtime peer.</summary>
@@ -128,21 +131,33 @@ internal sealed partial class EngineRuntimeService
     {
         if (_world3D == 0) return;
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world3D), "Forge_StepWorld(3D)");
-        AdvanceScene3DRotation(1);
+        AdvanceScene3DMotion(1);
     }
 
-    /// <summary>Integrate authored Euler rates only on executed simulation ticks, in live native poses.</summary>
-    private void AdvanceScene3DRotation(uint steps)
+    /// <summary>Integrate authored Euler rates and focus-safe keyboard motion on fixed ticks in native poses.</summary>
+    private void AdvanceScene3DMotion(uint steps)
     {
         if (steps == 0 || GameEnded || PendingScene is not null ||
-            !_scene3DSnapshot.Any(p => p.Enabled && p.AngularVelocity != Vector3.Zero)) return;
+            !_scene3DSnapshot.Any(p => p.Enabled && (p.AngularVelocity != Vector3.Zero || p.ControlSpeed>0))) return;
+        // Slots 0–3 are scene-local physical letters; 4–7 are their permanent arrow alternatives.
+        int HeldSlot(int slot) => _hasFocus && (_keys & (0x11 << slot)) != 0 ? 1 : 0;
+        var direction = new Vector3(HeldSlot(3)-HeldSlot(1),0,HeldSlot(2)-HeldSlot(0));
+        if (direction.LengthSquared()>1) direction=Vector3.Normalize(direction);
+        float dt=steps/60f;
         foreach (var item in CaptureScene3D())
         {
-            if (!item.Enabled || item.AngularVelocity == Vector3.Zero) continue;
-            var rotation = item.Rotation + item.AngularVelocity * (steps / 60f);
-            // Keep each angle in the supported finite range; signed remainder represents the same pose.
-            rotation = new(rotation.X % 360, rotation.Y % 360, rotation.Z % 360);
-            _ = TrySetScene3DPose(item.Id, item.Position, rotation, item.Scale);
+            if (!item.Enabled) continue;
+            var rotation=item.Rotation;var position=item.Position;
+            if (item.AngularVelocity!=Vector3.Zero)
+            {
+                rotation += item.AngularVelocity * dt;
+                // Signed remainder represents the same pose and stays within the native range.
+                rotation = new(rotation.X % 360, rotation.Y % 360, rotation.Z % 360);
+            }
+            if (direction != Vector3.Zero && item.ControlSpeed>0)
+                position=Vector3.Clamp(position+direction*item.ControlSpeed*dt,new(-100),new(100));
+            if (position!=item.Position || rotation!=item.Rotation)
+                _ = TrySetScene3DPose(item.Id, position, rotation, item.Scale);
         }
     }
 
