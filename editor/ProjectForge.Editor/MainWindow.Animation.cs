@@ -15,9 +15,21 @@ public partial class MainWindow
         AnimationFps.Text = (animation?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate).ToString();
         AnimationLoop.IsChecked = animation?.Loop ?? true;
         AnimationMotionOnly.IsChecked = animation?.MotionOnly ?? false;
-        AnimationFps.IsEnabled = AnimationLoop.IsEnabled = AnimationMotionOnly.IsEnabled = ApplyAnimation.IsEnabled =
-            ClearAnimation.IsEnabled = animation is not null;
+        AnimationPingPong.IsChecked = animation?.PingPong ?? false;
+        AnimationReverse.IsChecked = animation?.Reverse ?? false;
+        AnimationFps.IsEnabled = AnimationLoop.IsEnabled = AnimationMotionOnly.IsEnabled =
+            AnimationPingPong.IsEnabled = AnimationReverse.IsEnabled = ApplyAnimation.IsEnabled =
+            ClearAnimation.IsEnabled = PreviewAnimation.IsEnabled = animation is not null;
         UpdateAnimationButtons();
+    }
+
+    /// <summary>Open a separate authored clip preview without starting F5 or modifying the scene.</summary>
+    private async void OnAnimationPreviewClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentProject is not { } project || _switching || _saving || _confirming ||
+            _currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId) is not { } entity ||
+            SceneSpriteAnimation.Read(entity) is not { } clip) return;
+        await new AnimationPreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, clip).ShowDialog(this);
     }
 
     /// <summary>Enables frame operations only when the corresponding selection is valid.</summary>
@@ -51,6 +63,8 @@ public partial class MainWindow
         var rate = current?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate;
         var loop = current?.Loop ?? true;
         var motion = current?.MotionOnly ?? false;
+        var pingPong = current?.PingPong ?? false;
+        var reverse = current?.Reverse ?? false;
         var selected = AnimationFrameList.SelectedIndex;
         if (sender == AddAnimationFrame)
         {
@@ -94,12 +108,15 @@ public partial class MainWindow
             }
             loop = AnimationLoop.IsChecked == true;
             motion = AnimationMotionOnly.IsChecked == true;
-            if (rate == current.FramesPerSecond && loop == current.Loop && motion == current.MotionOnly) return;
+            pingPong = AnimationPingPong.IsChecked == true;
+            reverse = AnimationReverse.IsChecked == true;
+            if (rate == current.FramesPerSecond && loop == current.Loop && motion == current.MotionOnly &&
+                pingPong == current.PingPong && reverse == current.Reverse) return;
         }
         else return;
 
         var updated = frames.Length == 0 ? SceneSpriteAnimation.Remove(entity) :
-            new SceneSpriteAnimation(frames, rate, loop, motion).Write(entity);
+            new SceneSpriteAnimation(frames, rate, loop, motion, pingPong, reverse).Write(entity);
         RememberScene();
         _currentScene = scene with { Entities = scene.Entities.Select(item => item.Id == updated.Id ? updated : item).ToArray() };
         RefreshHierarchy(updated.Id);

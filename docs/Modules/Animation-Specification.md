@@ -131,3 +131,10 @@ Stable diagnostic categories:
 - `animation.resource_unavailable` — source asset is not ready or was invalidated.
 
 Invalid source data is rejected during import/validation where possible. Runtime failures produce a diagnostic ID and use the documented fallback (hold last valid pose, bind pose, or skip the invalid track); they never expose partially written pose buffers. Retrying is permitted only after the referenced asset/controller state has changed or recovered. Event overflow drops only events according to the explicit overflow policy and always increments diagnostics; it never silently executes arbitrary callbacks.
+
+
+### ANIM-04: direction and ping-pong
+
+Version 3 of forge.sprite_animation2d has all version-2 fields plus required boolean `ping_pong` and `reverse`. Versions 1 and 2 have identical previous semantics. The editor emits v3 only if either new option is true; disabling both restores v1/v2 based on motion_only. Reverse starts at the last authored frame, including the editor preview and motion-only rest. Ping-pong traverses 0..N-1..1 on loop, or 0..N-1..0 then holds on a one-shot; reverse mirrors the indices. Endpoints are not duplicated on looping turns; a one-frame clip is constant. Each update advances only the executed native fixed ticks with integer phase. Settings are undoable and survive frame edits, sheet import, prefab and scene persistence; no frame files are changed.
+
+ANIM-05: separate editor clip preview uses applied authored options and a local monotonic clock. Play/pause, one fixed tick and reset do not open the game or change the scene. The preview simulates the moving condition for motion-only clips, uses a scoped 64 MiB image cache, identifies missing frames, and disposes resources on close.

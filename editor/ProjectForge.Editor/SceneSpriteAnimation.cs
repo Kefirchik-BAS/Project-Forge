@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace ProjectForge.Editor;
 
 /// <summary>Versioned, bounded sequence of project-local sprite frames at an integer playback rate.</summary>
-internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop, bool MotionOnly = false)
+internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop, bool MotionOnly = false, bool PingPong = false, bool Reverse = false)
 {
     internal const string TypeId = "forge.sprite_animation2d";
     internal const int MaxFrames = 256;
@@ -15,7 +15,7 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     {
         var component = entity.Components.FirstOrDefault(item => item.TypeId == TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion is not (1 or 2) || component.Data.Count != (component.SchemaVersion == 1 ? 3 : 4) ||
+        if (component.SchemaVersion is not (1 or 2 or 3) || component.Data.Count != (component.SchemaVersion switch { 1 => 3, 2 => 4, _ => 6 }) ||
             !component.Data.TryGetValue("frames", out var rawFrames) ||
             !component.Data.TryGetValue("fps", out var rawRate) ||
             !component.Data.TryGetValue("loop", out var rawLoop))
@@ -42,23 +42,23 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
             _ => null
         };
         if (loop is not bool repeat) throw new InvalidDataException("Invalid 2D animation loop setting.");
-        bool motionOnly = false;
-        if (component.SchemaVersion == 2)
-        {
-            if (!component.Data.TryGetValue("motion_only", out var rawMotion))
-                throw new InvalidDataException("Missing 2D animation playback mode.");
-            motionOnly = rawMotion switch
-            {
-                bool value => value,
-                JsonElement { ValueKind: JsonValueKind.True } => true,
-                JsonElement { ValueKind: JsonValueKind.False } => false,
-                _ => throw new InvalidDataException("Invalid 2D animation playback mode.")
-            };
-        }
-        var animation = new SceneSpriteAnimation(frames, rate, repeat, motionOnly);
+        bool motionOnly = component.SchemaVersion >= 2 && ReadFlag(component, "motion_only");
+        bool pingPong = component.SchemaVersion == 3 && ReadFlag(component, "ping_pong");
+        bool reverse = component.SchemaVersion == 3 && ReadFlag(component, "reverse");
+        var animation = new SceneSpriteAnimation(frames, rate, repeat, motionOnly, pingPong, reverse);
         animation.Validate();
         return animation;
     }
+
+    /// <summary>Reads a required boolean playback option in both in-memory and serialized components.</summary>
+    private static bool ReadFlag(ForgeSceneComponent component, string key) =>
+        component.Data.TryGetValue(key, out var raw) ? raw switch
+        {
+            bool value => value,
+            JsonElement { ValueKind: JsonValueKind.True } => true,
+            JsonElement { ValueKind: JsonValueKind.False } => false,
+            _ => throw new InvalidDataException("Invalid 2D animation playback flag.")
+        } : throw new InvalidDataException("Missing 2D animation playback flag.");
 
     /// <summary>Validates the sequence before persistence or runtime allocation.</summary>
     private void Validate()
@@ -81,10 +81,15 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
         var component = new ForgeSceneComponent
         {
             TypeId = TypeId,
-            SchemaVersion = MotionOnly ? 2 : 1,
+            SchemaVersion = PingPong || Reverse ? 3 : MotionOnly ? 2 : 1,
             Data = new() { ["frames"] = Frames.ToArray(), ["fps"] = FramesPerSecond, ["loop"] = Loop }
         };
-        if (MotionOnly) component.Data["motion_only"] = true;
+        if (component.SchemaVersion >= 2) component.Data["motion_only"] = MotionOnly;
+        if (component.SchemaVersion == 3)
+        {
+            component.Data["ping_pong"] = PingPong;
+            component.Data["reverse"] = Reverse;
+        }
         return entity with { Components = entity.Components.Where(item => item.TypeId != TypeId).Append(component).ToArray() };
     }
 
@@ -92,29 +97,49 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     internal static ForgeSceneEntity Remove(ForgeSceneEntity entity) =>
         entity with { Components = entity.Components.Where(item => item.TypeId != TypeId).ToArray() };
 
-    /// <summary>Uses frame zero in the editor; runtime playback has a separate clock.</summary>
+    /// <summary>First displayed frame in the selected direction; the editor and runtime agree.</summary>
+    internal string Initial => Frames[Reverse ? Frames.Length - 1 : 0];
+
+    /// <summary>Uses the chosen initial frame in the editor; runtime playback has a separate clock.</summary>
     internal static string? EditorSprite(ForgeSceneEntity entity) =>
-        Read(entity)?.Frames[0] ?? ForgeSceneSprite2D.ReadAssetPath(entity);
+        Read(entity)?.Initial ?? ForgeSceneSprite2D.ReadAssetPath(entity);
 }
 
 /// <summary>Deterministic 60 Hz preview playback using integer phase; no wall-clock or cumulative float error.</summary>
 internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
 {
     private long _phase;
-    internal string Current => clip.Frames[(int)(_phase / 60)];
+    /// <summary>Map the sequence phase to an authored frame without duplicating turnaround endpoints.</summary>
+    internal string Current
+    {
+        get
+        {
+            int frame = (int)(_phase / 60);
+            if (clip.PingPong && frame >= clip.Frames.Length) frame = 2 * (clip.Frames.Length - 1) - frame;
+            return clip.Frames[clip.Reverse ? clip.Frames.Length - frame - 1 : frame];
+        }
+    }
+
+    /// <summary>One-shot ping-pong returns to the initial frame; looping does not repeat either endpoint.</summary>
+    private int SequenceLength => clip.PingPong && clip.Frames.Length > 1
+        ? 2 * (clip.Frames.Length - 1) + (clip.Loop ? 0 : 1)
+        : clip.Frames.Length;
+
+    /// <summary>True after an entire one-shot sequence has elapsed and the final frame is held.</summary>
+    internal bool IsComplete => !clip.Loop && _phase >= (long)SequenceLength * 60 - 1;
 
     /// <summary>Moves only on actual fixed simulation steps, wrapping or holding the final frame.</summary>
     internal void Advance(uint steps, bool moving = false)
     {
         if (steps == 0) return;
-        // A stopped controlled object (or an uncontrolled object) displays the authored first frame.
+        // A stopped controlled object (or an uncontrolled object) displays the selected initial frame.
         if (clip.MotionOnly && !moving)
         {
             _phase = 0;
             return;
         }
         var next = _phase + (long)steps * clip.FramesPerSecond;
-        var length = (long)clip.Frames.Length * 60;
+        var length = (long)SequenceLength * 60;
         _phase = clip.Loop ? next % length : Math.Min(next, length - 1);
     }
 }

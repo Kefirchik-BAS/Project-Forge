@@ -581,6 +581,9 @@
           <CheckBox x:Name="AnimationMotionOnly" IsEnabled="False">
             <TextBlock Text="{DynamicResource AnimationMotionOnly}" TextWrapping="Wrap" />
           </CheckBox>
+          <CheckBox x:Name="AnimationPingPong" Content="{DynamicResource AnimationPingPong}" IsEnabled="False"/>
+          <CheckBox x:Name="AnimationReverse" Content="{DynamicResource AnimationReverse}" IsEnabled="False"/>
+          <Button x:Name="PreviewAnimation" Content="{DynamicResource AnimationPreview}" IsEnabled="False" Click="OnAnimationPreviewClick"/>
           <Button x:Name="ApplyAnimation" Content="{DynamicResource ApplyAnimation}" IsEnabled="False" Click="OnAnimationClick" />
           <Button x:Name="ClearAnimation" Content="{DynamicResource ClearAnimation}" IsEnabled="False" Click="OnAnimationClick" />
           </StackPanel></Border>
