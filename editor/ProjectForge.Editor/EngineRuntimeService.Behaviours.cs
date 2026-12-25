@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -107,6 +107,25 @@ internal sealed partial class EngineRuntimeService
             if (hit.Hit == 0) return true;
             if (!_reverseHandles.TryGetValue(hit.Entity, out var id) || !IsAlive(id, 1)) return false;
             sample = new(true, id, hit.X, hit.Y, hit.NormalX, hit.NormalY, hit.Fraction);
+            return true;
+        }
+
+        /// <summary>Read the area's native handles and resolve the complete snapshot inside this world.</summary>
+        public bool TryReadArea(in OverlapArea2DQuery query, out EntityId[] entities)
+        {
+            entities = [];
+            ulong ignored = 0;
+            if (query.Ignore.WorldId != Guid.Empty || query.Ignore.Id.Value != Guid.Empty)
+            {
+                if (query.Ignore.WorldId != WorldId || !query.Ignore.IsValid) return false;
+                ignored = Find(query.Ignore.Id, 1);
+                if (ignored == 0) return false;
+            }
+            if (owner._disposed || !owner.TryReadPhysicsArea(in query, ignored, out var handles)) return false;
+            var ids = new EntityId[handles.Length];
+            for (int i = 0; i < handles.Length; i++)
+                if (!_reverseHandles.TryGetValue(handles[i], out ids[i]) || !IsAlive(ids[i], 1)) return false;
+            entities = ids;
             return true;
         }
 

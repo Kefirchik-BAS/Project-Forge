@@ -207,6 +207,37 @@ internal sealed partial class EngineRuntimeService
         catch (EntryPointNotFoundException) { return false; }
     }
 
+    /// <summary>Read the live native area query via a bounded two-call buffer.</summary>
+    private unsafe bool TryReadPhysicsArea(in OverlapArea2DQuery query, ulong ignore, out ulong[] entities)
+    {
+        entities = [];
+        if (!_physicsEnabled || !query.IsValid) return false;
+        var native = new PhysicsArea
+        {
+            Size = (uint)Marshal.SizeOf<PhysicsArea>(), Layer = (uint)(query.Layer - 1),
+            Mask = (uint)query.Mask, Flags = query.IncludeSensors ? 1u : 0u, Ignore = ignore,
+            CenterX = query.CenterX, CenterY = query.CenterY, HalfExtentX = query.HalfExtentX,
+            HalfExtentY = query.HalfExtentY, Angle = query.AngleRadians
+        };
+        try
+        {
+            const uint BufferTooSmall = 6;
+            uint status = ForgeNative.OverlapPhysicsArea2D(_engine, _world, ref native, IntPtr.Zero, 0, out uint count);
+            if (status == 0) return count == 0;
+            if (status != BufferTooSmall || count is 0 or > 4096) return false;
+            var handles = new ulong[count];
+            fixed (ulong* ptr = handles)
+                if (ForgeNative.OverlapPhysicsArea2D(_engine, _world, ref native, (IntPtr)ptr, count, out uint actual) != 0 ||
+                    actual != count) return false;
+            // Native promises numerically sorted unique handles; reject malformed snapshots.
+            for (int i = 0; i < handles.Length; i++)
+                if (handles[i] == 0 || (i != 0 && handles[i - 1] >= handles[i])) return false;
+            entities = handles;
+            return true;
+        }
+        catch (EntryPointNotFoundException) { return false; }
+    }
+
     /// <summary>Enable gravity only for worlds that explicitly request dynamic simulation.</summary>
     private unsafe void EnablePhysics()
     {
@@ -305,8 +336,23 @@ internal struct PhysicsRayHit
     internal uint Reserved;
 }
 
+/// <summary>ABI 1.9 oriented rectangle geometry in world units, angle in radians.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PhysicsArea
+{
+    internal uint Size, Layer, Mask, Flags;
+    internal ulong Ignore;
+    internal double CenterX, CenterY, HalfExtentX, HalfExtentY, Angle;
+}
+
 internal static partial class ForgeNative
 {
+    /// <summary>Reads unique sorted native handles intersecting the live oriented rectangle.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_OverlapPhysicsArea2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint OverlapPhysicsArea2D(ulong engine, ulong world, ref PhysicsArea query,
+        IntPtr buffer, uint capacity, out uint required);
+
     /// <summary>Queries the native solver's current geometry without stepping or mutating the world.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_RaycastPhysics2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

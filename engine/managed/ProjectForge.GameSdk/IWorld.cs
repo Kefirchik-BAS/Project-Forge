@@ -24,6 +24,15 @@ public interface IWorld
     /// False means unavailable or invalid, with a default result. Initial overlaps are excluded.
     /// </summary>
     bool TryRaycast2D(in Raycast2DQuery query, out Raycast2DHit hit) { hit = default; return false; }
+
+    /// <summary>
+    /// Reads unique entities intersecting the oriented rectangle in the current native solver.
+    /// True means a complete snapshot was copied (possibly empty). False with requiredCount greater
+    /// than destination.Length means retry with a larger buffer; other failures leave count zero.
+    /// No failure changes destination. Initial overlaps and containment count.
+    /// </summary>
+    bool TryOverlapArea2D(in OverlapArea2DQuery query, Span<Entity> destination, out int requiredCount)
+    { requiredCount = 0; return false; }
 }
 
 /// <summary>Read-only snapshot of the current native Sprite2D asset reference (including the current animation frame).</summary>
@@ -56,3 +65,17 @@ public readonly record struct Raycast2DQuery(double StartX, double StartY, doubl
 /// normal is outward and unit-length, and Fraction is in (0, 1]. A successful miss is default.</summary>
 public readonly record struct Raycast2DHit(bool HasHit, Entity Entity, double X, double Y,
     float NormalX, float NormalY, float Fraction);
+
+
+/// <summary>Oriented rectangle center and half extents in world units, angle in radians.
+/// Layer 1–8 and mask bits 0–7 are reciprocal; sensors are opt-in. Ignore is a live local entity.</summary>
+public readonly record struct OverlapArea2DQuery(double CenterX, double CenterY, double HalfExtentX,
+    double HalfExtentY, double AngleRadians = 0, int Layer = 1, int Mask = 255,
+    bool IncludeSensors = false, Entity Ignore = default)
+{
+    /// <summary>Basic geometry/filter validation; native SI limits are enforced by the solver.</summary>
+    public bool IsValid => double.IsFinite(CenterX) && double.IsFinite(CenterY) &&
+        double.IsFinite(HalfExtentX) && HalfExtentX > 0 && double.IsFinite(HalfExtentY) && HalfExtentY > 0 &&
+        double.IsFinite(AngleRadians) && Math.Abs(AngleRadians) <= 100 &&
+        Layer is >= 1 and <= 8 && Mask is >= 0 and <= 255;
+}
