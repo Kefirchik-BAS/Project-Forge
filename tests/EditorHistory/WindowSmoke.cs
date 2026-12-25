@@ -951,6 +951,46 @@ public partial class MainWindow
         secondDraft.Connect(loadScore, "out", nextMessage);
         secondDraft.Connect(nextMessage, "out", secondDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
         var secondGraph = await ProjectService.SaveSceneGraphAsync(multi, other, secondDraft.Document, null);
+        // The audit reads source (not compiled graphs) so deleted and malformed WAVs remain diagnosable.
+        string graphFile = Path.Combine(Path.GetDirectoryName(multi.ProjectFilePath)!, ProjectService.SceneGraphRelative(other.SceneId));
+        string invalidAudio = Path.Combine(audioFolder, "broken.wav");
+        File.WriteAllBytes(invalidAudio, [1, 2, 3]);
+        var audioAuditDraft = secondGraph.Document with
+        {
+            Nodes = secondGraph.Document.Nodes.Append(new GraphNode
+            {
+                Id = Guid.NewGuid(), NodeTypeId = GraphNodeTypes.StopAudio, NodeVersion = 1,
+                Position = new GraphPosition { X = 0, Y = 0 },
+                Properties = new() { ["asset_path"] = JsonSerializer.SerializeToElement("Assets/Audio/missing.wav") }
+            }).ToArray()
+        };
+        byte[] rawGraph = GraphJson.Serialize(audioAuditDraft);
+        try
+        {
+            File.WriteAllBytes(graphFile, rawGraph);
+            var audioRows = await service.InspectAudioAssetsAsync(multi);
+            AssetAuditEntry AudioRow(string name) => audioRows.Single(row => row.AssetPath == "Assets/Audio/" + name);
+            if (AudioRow("clip-export.wav").Status != AssetAuditStatus.Used ||
+                AudioRow("clip-export.wav").References.Length != 2 ||
+                AudioRow("clip-unused.wav").Status != AssetAuditStatus.NoKnownReferences ||
+                AudioRow("missing.wav").Status != AssetAuditStatus.MissingOrUnsafe ||
+                !AudioRow("missing.wav").References.Single().Contains(GraphNodeTypes.StopAudio) ||
+                AudioRow("broken.wav").Status != AssetAuditStatus.MissingOrUnsafe ||
+                !rawGraph.SequenceEqual(File.ReadAllBytes(graphFile)) ||
+                !firstGraph.Bytes.SequenceEqual(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(multi.ProjectFilePath)!, ProjectService.SceneGraphRelative(main.SceneId)))) ||
+                !wave.SequenceEqual(File.ReadAllBytes(Path.Combine(audioFolder, "clip-unused.wav"))))
+                throw new Exception("Audio audit classification, graph reference or mutation");
+            var audioDialog = new AssetAuditWindow(audioRows, audio: true);
+            audioDialog.Show();
+            await Task.Delay(100);
+            audioDialog.Close();
+        }
+        finally
+        {
+            File.WriteAllBytes(graphFile, secondGraph.Bytes);
+            File.Delete(invalidAudio);
+        }
+
         try
         {
             _ = await ProjectService.SaveSceneGraphAsync(multi, main, MessageGraph("Нельзя перезаписать"), null);
@@ -1363,18 +1403,18 @@ public partial class MainWindow
             HudDocument.Empty with { Images = [hudPicture] });
         var before = File.ReadAllBytes(scene.SceneFilePath);
         var rows = await _projectService.InspectSpriteAssetsAsync(project, active);
-        SpriteAuditEntry Row(string file) => rows.Single(r => r.AssetPath == "Assets/Sprites/" + file);
-        if (Row("unused.png").Status != SpriteAuditStatus.NoKnownReferences ||
-            Row("missing.png").Status != SpriteAuditStatus.MissingOrUnsafe ||
-            Row("hud-only.png").Status != SpriteAuditStatus.Used || !Row("hud-only.png").References.Any(r => r.Contains("HUD")) ||
-            Row("prefab-only.png").Status != SpriteAuditStatus.Used || !Row("prefab-only.png").References.Any(r => r.StartsWith("Prefabs/")) ||
-            Row("robot-02.png").Status != SpriteAuditStatus.Used || !Row("robot-02.png").References.Any(r => r.Contains("Animation")) ||
+        AssetAuditEntry Row(string file) => rows.Single(r => r.AssetPath == "Assets/Sprites/" + file);
+        if (Row("unused.png").Status != AssetAuditStatus.NoKnownReferences ||
+            Row("missing.png").Status != AssetAuditStatus.MissingOrUnsafe ||
+            Row("hud-only.png").Status != AssetAuditStatus.Used || !Row("hud-only.png").References.Any(r => r.Contains("HUD")) ||
+            Row("prefab-only.png").Status != AssetAuditStatus.Used || !Row("prefab-only.png").References.Any(r => r.StartsWith("Prefabs/")) ||
+            Row("robot-02.png").Status != AssetAuditStatus.Used || !Row("robot-02.png").References.Any(r => r.Contains("Animation")) ||
             !before.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) || !File.Exists(Path.Combine(directory, "Assets/Sprites/unused.png")))
             throw new Exception("Sprite audit classification or mutation");
         var saved = await _projectService.InspectSpriteAssetsAsync(project);
-        if (saved.Any(r => r.AssetPath.EndsWith("/missing.png")) || saved.Single(r => r.AssetPath.EndsWith("/hud-only.png")).Status != SpriteAuditStatus.NoKnownReferences)
+        if (saved.Any(r => r.AssetPath.EndsWith("/missing.png")) || saved.Single(r => r.AssetPath.EndsWith("/hud-only.png")).Status != AssetAuditStatus.NoKnownReferences)
             throw new Exception("Sprite audit ignored saved versus unsaved scope");
-        var dialog = new SpriteAuditWindow(rows);
+        var dialog = new AssetAuditWindow(rows);
         dialog.Show(this);
         await Task.Delay(100);
         dialog.Close();

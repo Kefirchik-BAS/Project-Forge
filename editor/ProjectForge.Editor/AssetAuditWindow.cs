@@ -5,23 +5,23 @@ using Avalonia.Media;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Read-only project sprite audit; filters a snapshot without touching authored data or files.</summary>
-internal sealed class SpriteAuditWindow : Window
+/// <summary>Read-only project resource audit; filters a snapshot without touching authored data or files.</summary>
+internal sealed class AssetAuditWindow : Window
 {
-    private readonly SpriteAuditEntry[] _entries;
+    private readonly AssetAuditEntry[] _entries;
     private readonly ComboBox _filter = new() { MinWidth = 180, SelectedIndex = 0 };
     private readonly TextBox _search = new() { MinWidth = 200 };
     private readonly ListBox _list = new();
     private readonly TextBox _detail = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center };
 
-    public SpriteAuditWindow(SpriteAuditEntry[] entries)
+    public AssetAuditWindow(AssetAuditEntry[] entries, bool audio = false)
     {
         _entries = entries;
-        Title = EditorLocalization.Get("SpriteAudit");
+        Title = EditorLocalization.Get(audio ? "AudioAudit" : "SpriteAudit");
         Width = 900; Height = 560; MinWidth = 600; MinHeight = 350;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
-        _filter.ItemsSource = new[] { EditorLocalization.Get("SpriteAuditAll"), EditorLocalization.Get("SpriteAuditMissing"),
+        _filter.ItemsSource = new[] { EditorLocalization.Get(audio ? "AudioAuditAll" : "SpriteAuditAll"), EditorLocalization.Get("SpriteAuditMissing"),
             EditorLocalization.Get("SpriteAuditUnlinked"), EditorLocalization.Get("SpriteAuditUsed") };
         _filter.SelectedIndex = 0;
         _search.PlaceholderText = EditorLocalization.Get("SpriteAuditSearch");
@@ -31,7 +31,7 @@ internal sealed class SpriteAuditWindow : Window
         Grid.SetColumn(_detail, 1);
         body.Children.Add(_detail);
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8, Margin = new Thickness(14) };
-        root.Children.Add(new TextBlock { Text = EditorLocalization.Get("SpriteAuditScope"), TextWrapping = TextWrapping.Wrap });
+        root.Children.Add(new TextBlock { Text = EditorLocalization.Get(audio ? "AudioAuditScope" : "SpriteAuditScope"), TextWrapping = TextWrapping.Wrap });
         Grid.SetRow(header, 1); root.Children.Add(header);
         Grid.SetRow(body, 2); root.Children.Add(body);
         Content = root;
@@ -42,15 +42,15 @@ internal sealed class SpriteAuditWindow : Window
     }
 
     /// <summary>Localized list view that retains the immutable inventory record.</summary>
-    private sealed record Row(SpriteAuditEntry Entry)
+    private sealed record Row(AssetAuditEntry Entry)
     {
         public override string ToString() => Label(Entry.Status) + " · " + Entry.AssetPath;
     }
 
-    private static string Label(SpriteAuditStatus status) => EditorLocalization.Get(status switch
+    private static string Label(AssetAuditStatus status) => EditorLocalization.Get(status switch
     {
-        SpriteAuditStatus.MissingOrUnsafe => "SpriteAuditMissing",
-        SpriteAuditStatus.NoKnownReferences => "SpriteAuditUnlinked",
+        AssetAuditStatus.MissingOrUnsafe => "SpriteAuditMissing",
+        AssetAuditStatus.NoKnownReferences => "SpriteAuditUnlinked",
         _ => "SpriteAuditUsed"
     });
 
@@ -58,7 +58,7 @@ internal sealed class SpriteAuditWindow : Window
     private void Refresh()
     {
         var status = _filter.SelectedIndex switch
-        { 1 => SpriteAuditStatus.MissingOrUnsafe, 2 => SpriteAuditStatus.NoKnownReferences, 3 => SpriteAuditStatus.Used, _ => (SpriteAuditStatus?)null };
+        { 1 => AssetAuditStatus.MissingOrUnsafe, 2 => AssetAuditStatus.NoKnownReferences, 3 => AssetAuditStatus.Used, _ => (AssetAuditStatus?)null };
         var selected = (_list.SelectedItem as Row)?.Entry;
         var rows = _entries.Where(entry => (!status.HasValue || entry.Status == status) &&
             entry.AssetPath.Contains(_search.Text?.Trim() ?? "", StringComparison.OrdinalIgnoreCase)).Select(entry => new Row(entry)).ToArray();
@@ -72,7 +72,7 @@ internal sealed class SpriteAuditWindow : Window
     private void ShowSelection()
     {
         _detail.Text = _list.SelectedItem is Row row
-            ? row.Entry.AssetPath + "\n" + Label(row.Entry.Status) + "\n\n" + string.Join("\n", row.Entry.References)
+            ? row.Entry.AssetPath + "\n" + Label(row.Entry.Status) + (row.Entry.Diagnostic is null ? "" : "\n" + row.Entry.Diagnostic) + "\n\n" + string.Join("\n", row.Entry.References)
             : "";
     }
 }
