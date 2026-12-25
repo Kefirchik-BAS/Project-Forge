@@ -1291,6 +1291,60 @@ public partial class MainWindow
         finally { Directory.Delete(saveRoot, true); }
     }
 
+    /// <summary>Play the camera tutorial through both sensors, leaving and re-entering the first in reverse.</summary>
+    private async Task VerifyCameraExampleAsync(DirectoryInfo root)
+    {
+        var source = Path.GetFullPath("samples/2D-Demo");
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Проверка камеры", source, cameraExample: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Camera example has no graph");
+        var camera = SceneCamera.Read(scene);
+        var player = ScenePlayer.Read(scene);
+        var actor = scene.Entities.Single(e => e.Id == player.Id);
+        var beacon = scene.Entities.Single(e => SceneBox2D.Read(e)?.TriggerAction == 3);
+        if (!camera.Profile.Limited || camera.Target != player.Id ||
+            scene.Entities.Count(GraphEditorWindow.IsCameraZone) != 2 || GraphEditorWindow.IsCameraZone(beacon) ||
+            GraphEditorWindow.IsCameraZone(SceneBox2D.Write(actor, new SceneBox2D(30, 30, IsTrigger: true, TriggerAction: 1))))
+            throw new Exception("Camera template configuration");
+        var folder = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using var world = EngineRuntimeService.StartScene(folder, scene.Entities, actor, player.Speed,
+            SceneMovementKeys.Read(scene), graph: graph.Compiled);
+        world.SetPaused(true);
+        var preview = new RuntimePreviewWindow(folder, world, camera);
+        preview.Show();
+        try
+        {
+            await Task.Delay(100);
+            world.SetPreviewFocus(true);
+            preview.SetPlaybackState(true);
+            preview.Render(world.CaptureSnapshot());
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F9 });
+            // Validate the same view that F5 presents after each batch of deterministic steps.
+            void Walk(int direction, int ticks, double expectedZoom, string name)
+            {
+                world.SetMovementKey(direction, true);
+                for (int tick = 0; tick < ticks && !world.GameEnded; tick++) world.Step();
+                world.SetMovementKey(direction, false);
+                preview.Render(world.CaptureSnapshot(), ticks / 60.0);
+                if (Math.Abs(preview.CameraZoom - expectedZoom) > 1e-8 ||
+                    preview.CameraInspection?.Contains(name, StringComparison.Ordinal) != true)
+                    throw new Exception($"Camera example expected {name} at {expectedZoom}, got {preview.CameraInspection}");
+            }
+            Walk(3, 70, 1.5, actor.Name);
+            await Task.Delay(80);
+            CaptureTestWindow(preview, "camera-tutorial");
+            Walk(3, 35, 1, actor.Name);
+            Walk(1, 25, 1.5, actor.Name);
+            Walk(3, 30, 1, actor.Name);
+            Walk(3, 45, 0.65, beacon.Name);
+            Walk(3, 35, 1, actor.Name);
+            Walk(3, 50, 1, actor.Name);
+            if (!world.GameWon || world.GameLost || world.InspectLogic()?.Error != null)
+                throw new Exception("Could not complete the camera example");
+        }
+        finally { preview.Close(); }
+    }
+
     /// <summary>Checks independent new projects from both bundled examples without changing original files.</summary>
     private async Task VerifyTemplateCopiesAsync(DirectoryInfo root)
     {
@@ -1629,7 +1683,8 @@ public partial class MainWindow
             // Undo rebuilt the node cards. Wait for the next layout before inspecting or recording them.
             await Task.Delay(100);
             if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(label =>
-                label.Text == EditorLocalization.Get("GraphStart") && label.Bounds.Width > 0))
+                label.Text == EditorLocalization.Get("GraphStart") && label.Bounds.Width > 0 &&
+                label.TranslatePoint(default, dialog) is { } location && location.Y > 0 && location.Y < dialog.Bounds.Height))
                 throw new Exception("Graph start card missing after undo");
             if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == EditorLocalization.Get("GraphValid")))
                 throw new Exception("Graph UI validation");
@@ -1888,6 +1943,7 @@ public partial class MainWindow
         await VerifyGraphEditorAsync(root);
         await VerifyAdventureAsync();
         await VerifyTemplateCopiesAsync(root);
+        await VerifyCameraExampleAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));

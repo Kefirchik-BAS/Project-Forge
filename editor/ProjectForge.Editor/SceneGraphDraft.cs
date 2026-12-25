@@ -60,8 +60,8 @@ internal sealed class SceneGraphDraft
             Variables = [], Functions = [], Events = [], Nodes = [], Connections = [], ExposedParameters = []
         }, triggers, sceneTargets, sceneEntities, sceneButtons, hudElements);
         var start = draft.AddNode(GraphNodeTypes.Start, 40, 50);
-        var message = draft.AddNode(GraphNodeTypes.Message, 300, 50);
-        var end = draft.AddNode(GraphNodeTypes.End, 560, 50);
+        var message = draft.AddNode(GraphNodeTypes.Message, 276, 50);
+        var end = draft.AddNode(GraphNodeTypes.End, 512, 50);
         draft.Connect(start, "out", message);
         draft.Connect(message, "out", end);
         draft._history.Clear();
@@ -352,8 +352,8 @@ internal sealed class SceneGraphDraft
         {
             var entry = next.AddNode(eventType, 40, row);
             next.SetProperties(entry, "", trigger, 0);
-            var command = next.AddNode(commandType, 300, row);
-            var end = next.AddNode(GraphNodeTypes.End, 560, row);
+            var command = next.AddNode(commandType, 276, row);
+            var end = next.AddNode(GraphNodeTypes.End, 512, row);
             next.Connect(entry, "out", command);
             next.Connect(command, "out", end);
             return command;

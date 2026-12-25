@@ -20,6 +20,15 @@ Get-ChildItem $app -File -Recurse | ForEach-Object {
 # В обычном пакете есть готовый открываемый пример; GPU-диагностика остаётся отдельной.
 if (!$GpuDiagnostics.IsPresent) {
     $examples = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Examples')
+    # The robot and camera templates share these assets. Comparing only the files that exist
+    # in the source directory would silently accept a removed frame or missing scene.
+    foreach ($relative in @('Project.forgeproj', 'Scenes/Main.forgeScene', 'Assets/Sprites/robot-01.png',
+                             'Assets/Sprites/robot-02.png', 'Assets/Sprites/beacon.png', 'Assets/Sprites/crystal.png')) {
+        $required = Join-Path 'samples/2D-Demo' $relative
+        if (!(Test-Path -LiteralPath $required -PathType Leaf)) {
+            throw "В шаблонах робота и камеры отсутствует файл $relative"
+        }
+    }
     foreach ($name in @('2D-Demo', 'Adventure')) {
         Copy-Item -LiteralPath "samples/$name" -Destination $examples.FullName -Recurse -Force
         $sourceExample = (Resolve-Path -LiteralPath "samples/$name").Path
