@@ -213,7 +213,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -419,6 +419,9 @@ internal sealed class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " → " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"));
+        if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
+            return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
+                + " · ½ " + SceneGraphDraft.ReadValue(node, "half_width") + " × " + SceneGraphDraft.ReadValue(node, "half_height");
         if (SceneGraphDraft.IsContactEvent(node.NodeTypeId))
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " ↔ " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"));
@@ -506,7 +509,7 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null, secondaryNumber = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null, otherChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
+        TextBox? text = null, number = null, secondaryNumber = null, areaWidthInput = null, areaHeightInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null, otherChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -622,6 +625,28 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphRayMask"))); _inspector.Children.Add(secondaryNumber);
             _inspector.Children.Add(visualFlag);
             _inspector.Children.Add(Label(T("GraphRayHelp")));
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
+        {
+            var ids = ProjectService.GraphEntities(_scene);
+            var choices = _scene.Entities.Where(e => ids.Contains(e.Id))
+                .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+            reference = new ComboBox { Name = "AreaCenterInput", ItemsSource = choices,
+                SelectedIndex = Array.FindIndex(choices, c => c.Id == SceneGraphDraft.ReadId(node, "entity_id")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            areaWidthInput = new TextBox { Name = "AreaWidthInput", Text = SceneGraphDraft.ReadValue(node, "half_width"), MaxLength = 5 };
+            areaHeightInput = new TextBox { Name = "AreaHeightInput", Text = SceneGraphDraft.ReadValue(node, "half_height"), MaxLength = 5 };
+            number = new TextBox { Name = "AreaLayerInput", Text = SceneGraphDraft.ReadValue(node, "layer"), MaxLength = 1 };
+            secondaryNumber = new TextBox { Name = "AreaMaskInput", Text = SceneGraphDraft.ReadValue(node, "mask"), MaxLength = 3 };
+            visualFlag = new CheckBox { Name = "AreaSensorsInput", Content = T("GraphRaySensors"),
+                IsChecked = node.Properties.TryGetValue("include_sensors", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True };
+            _inspector.Children.Add(Label(T("GraphAreaCenter"))); _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphAreaHalfWidth"))); _inspector.Children.Add(areaWidthInput);
+            _inspector.Children.Add(Label(T("GraphAreaHalfHeight"))); _inspector.Children.Add(areaHeightInput);
+            _inspector.Children.Add(Label(T("GraphRayLayer"))); _inspector.Children.Add(number);
+            _inspector.Children.Add(Label(T("GraphRayMask"))); _inspector.Children.Add(secondaryNumber);
+            _inspector.Children.Add(visualFlag);
+            _inspector.Children.Add(Label(T("GraphAreaHelp")));
         }
         else if (SceneGraphDraft.IsContactEvent(node.NodeTypeId))
         {
@@ -848,7 +873,7 @@ internal sealed class GraphEditorWindow : Window
         if (text is null && reference is null && number is null && keyChoice is null) return;
         _inspector.Children.Add(MakeButton("GraphApply", () => TryEdit(() =>
         {
-            int value = 0, secondaryValue = 0;
+            int value = 0, secondaryValue = 0, areaWidth = 0, areaHeight = 0;
             Guid? operand = (operandChoice?.SelectedItem as Choice)?.Id;
             if (operandChoice is not null && operand is null)
                 throw new InvalidOperationException(T("GraphVariableInvalid"));
@@ -857,7 +882,10 @@ internal sealed class GraphEditorWindow : Window
                 throw new InvalidOperationException(T("GraphIntInvalid"));
             if (secondaryNumber is not null && !int.TryParse(secondaryNumber.Text, out secondaryValue))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id);
+            if (areaWidthInput is not null && (!int.TryParse(areaWidthInput.Text, out areaWidth) ||
+                !int.TryParse(areaHeightInput?.Text, out areaHeight)))
+                throw new InvalidOperationException(T("GraphIntInvalid"));
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight);
             Refresh();
         })));
     }

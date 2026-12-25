@@ -49,6 +49,10 @@ public static class GraphNodeTypes
     public const string BranchIntEq = "forge.flow.branch_int_eq";
     public const string BranchIntNe = "forge.flow.branch_int_ne";
     public const string BranchRay2D = "forge.physics2d.branch_ray";
+    public const string BranchArea2D = "forge.physics2d.branch_area";
+    /// <summary>World-unit half extents for an authored area; native SI limits apply at runtime.</summary>
+    public static bool ValidAreaExtents(int halfWidth, int halfHeight) =>
+        halfWidth is >= 1 and <= 50000 && halfHeight is >= 1 and <= 50000;
     /// <summary>Layer follows editor numbering (1–8); mask uses eight category bits.</summary>
     public static bool ValidRayFilter(int layer, int mask) => layer is >= 1 and <= 8 && mask is >= 0 and <= 255;
     public const string End = "forge.flow.end";
@@ -115,15 +119,15 @@ public static class GraphNodeTypes
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
-            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D => [Input(), Output("true"), Output("false")],
+            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false);
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea }
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
 /// <summary>Canonical unordered solid contact, or directed sensor/visitor pair.</summary>
@@ -321,6 +325,7 @@ public static class GraphCompiler
                 GraphNodeTypes.BranchIntEq => Op.BranchEq,
                 GraphNodeTypes.BranchIntNe => Op.BranchNe,
                 GraphNodeTypes.BranchRay2D => Op.BranchRay,
+                GraphNodeTypes.BranchArea2D => Op.BranchArea,
                 GraphNodeTypes.End => Op.End,
                 GraphNodeTypes.ChangeHealth => Op.ChangeHealth,
                 GraphNodeTypes.PlayerSpeed => Op.PlayerSpeed,
@@ -344,10 +349,10 @@ public static class GraphCompiler
                 GraphNodeTypes.ReadGameInt => Op.ReadGameInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
-            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op == Op.BranchRay;
+            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchArea;
             int next = op == Op.End ? -1 : Next(node, branch ? "true" : "out");
             int other = branch ? Next(node, "false") : -1;
-            int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0;
+            int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0;
             string? message = null;
             Guid target = Guid.Empty, secondaryTarget = Guid.Empty;
             bool loopAudio = false, raySensors = false;
@@ -383,6 +388,23 @@ public static class GraphCompiler
                 if (!GraphNodeTypes.ValidRayFilter(value, secondaryValue) ||
                     sensors.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "Invalid 2D ray filter.");
+                raySensors = sensors.GetBoolean();
+            }
+            else if (op == Op.BranchArea)
+            {
+                Exact(node, "entity_id", "half_width", "half_height", "layer", "mask", "include_sensors");
+                target = Identity(node, "entity_id");
+                if (sceneEntities is not null && !sceneEntities.Contains(target))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Area requires an enabled scene entity.");
+                value = IntValue(node, "layer");
+                secondaryValue = IntValue(node, "mask");
+                areaHalfWidth = IntValue(node, "half_width");
+                areaHalfHeight = IntValue(node, "half_height");
+                var sensors = node.Properties["include_sensors"];
+                if (!GraphNodeTypes.ValidRayFilter(value, secondaryValue) ||
+                    !GraphNodeTypes.ValidAreaExtents(areaHalfWidth, areaHalfHeight) ||
+                    sensors.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw Error("GRAPH_TYPE", node.Id, "Invalid 2D area geometry or filter.");
                 raySensors = sensors.GetBoolean();
             }
             else if (op == Op.ReadGameInt)
@@ -600,7 +622,7 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight);
         }
 
         var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)

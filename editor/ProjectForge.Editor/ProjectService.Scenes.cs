@@ -119,7 +119,7 @@ public sealed partial class ProjectService
                             ["entity_id"] = JsonSerializer.SerializeToElement(ids[node.Properties["entity_id"].GetGuid()]),
                             ["other_entity_id"] = JsonSerializer.SerializeToElement(ids[node.Properties["other_entity_id"].GetGuid()])
                         }
-                    } : node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.FollowCamera or GraphNodeTypes.ControlAnimation or GraphNodeTypes.SelectAnimation or GraphNodeTypes.ApplyImpulse2D
+                    } : node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.FollowCamera or GraphNodeTypes.ControlAnimation or GraphNodeTypes.SelectAnimation or GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.BranchArea2D
                     ? node with
                     {
                         Properties = new(node.Properties)

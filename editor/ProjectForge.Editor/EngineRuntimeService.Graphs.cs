@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader
+internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphAreaReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -56,7 +56,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
-        { RayReader = _physicsEnabled ? this : null };
+        { RayReader = _physicsEnabled ? this : null, AreaReader = _physicsEnabled ? this : null };
 
     /// <summary>Read the current ECS positions and native solver geometry, excluding the source's body.</summary>
     bool IGraphRayReader.TryReadRay(in GraphRayQuery query, out bool hit)
@@ -73,6 +73,21 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader
             b.PositionX, b.PositionY, query.Layer, query.Mask, query.IncludeSensors);
         if (!TryReadPhysicsRay(in ray, from, out var result)) return false;
         hit = result.Hit == 1;
+        return true;
+    }
+
+    /// <summary>Read the current ECS pose and exact area geometry; the center entity is excluded.</summary>
+    bool IGraphAreaReader.TryReadArea(in GraphAreaQuery query, out bool overlap)
+    {
+        overlap = false;
+        if (_disposed || !_physicsEnabled || !TryFindGraphBody(query.Center, out ulong center)) return false;
+        var pose = new ForgeAbiTransform2D { StructSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform2D>() };
+        if (ForgeNative.GetEntityTransform2D(_engine, _world, center, ref pose) != 0) return false;
+        var area = new ProjectForge.GameSdk.OverlapArea2DQuery(pose.PositionX, pose.PositionY,
+            query.HalfWidth, query.HalfHeight, (pose.RotationDegrees % 360) * Math.PI / 180,
+            query.Layer, query.Mask, query.IncludeSensors);
+        if (!TryReadPhysicsArea(in area, center, out var entities)) return false;
+        overlap = entities.Length != 0;
         return true;
     }
 

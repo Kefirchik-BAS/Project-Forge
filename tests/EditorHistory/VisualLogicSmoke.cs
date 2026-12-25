@@ -5,6 +5,19 @@ using ProjectForge.VisualLogic;
 internal static class VisualLogicSmoke
 {
     /// <summary>Portable test adapter; a missing backend must not be interpreted as a miss.</summary>
+    private sealed class AreaReader(bool available, bool overlap) : IGraphAreaReader
+    {
+        internal int Calls;
+        internal GraphAreaQuery Last;
+        public bool TryReadArea(in GraphAreaQuery query, out bool hit)
+        {
+            Calls++;
+            Last = query;
+            hit = overlap;
+            return available;
+        }
+    }
+
     private sealed class RayReader(bool available, bool hit) : IGraphRayReader
     {
         internal GraphRayQuery Last;
@@ -117,6 +130,37 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(MutateRay("mask", 256)), "GRAPH_TYPE");
         Reject(() => GraphCompiler.Compile(MutateRay("include_sensors", 1)), "GRAPH_TYPE");
         Reject(() => GraphCompiler.Compile(rayGraph with { Connections = rayGraph.Connections.Where(c => c.FromNodeId != ray.Id || c.FromPortId != "false").ToArray() }), "GRAPH_CONNECTION");
+
+        // A live rectangle branch remains transactional under missing geometry or exhausted budget.
+        var area = Node(GraphNodeTypes.BranchArea2D, ("entity_id", from), ("half_width", 45),
+            ("half_height", 8), ("layer", 3), ("mask", 19), ("include_sensors", true));
+        var areaGraph = graph with { GraphId = Guid.NewGuid(), Events = [Entry(start)],
+            Nodes = [start, set, area, win, keep, end], Connections =
+            [Connect(start, "out", set), Connect(set, "out", area), Connect(area, "true", win),
+             Connect(area, "false", keep), Connect(win, "out", end), Connect(keep, "out", end)] };
+        var areaCompiled = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(areaGraph)), sceneEntities: new HashSet<Guid> { from });
+        var nonempty = new AreaReader(true, true);
+        var empty = new AreaReader(true, false);
+        var areaYes = areaCompiled.Instantiate().Start(new GraphGameSnapshot(100, 0, 0) { AreaReader = nonempty });
+        var areaNo = areaCompiled.Instantiate().Start(new GraphGameSnapshot(100, 0, 0) { AreaReader = empty });
+        if (areaYes.Message != "Собрано" || areaNo.Message != "Ещё один" || !areaYes.Trace.Contains(area.Id) ||
+            nonempty.Last != new GraphAreaQuery(from, 45, 8, 3, 19, true) || nonempty.Calls != 1 || empty.Calls != 1)
+            throw new Exception("Area branch, trace or filter");
+        var areaUnavailable = areaCompiled.Instantiate();
+        Reject(() => areaUnavailable.Start(), "GRAPH_PHYSICS");
+        Reject(() => areaUnavailable.Start(new GraphGameSnapshot(100, 0, 0) { AreaReader = new AreaReader(false, true) }), "GRAPH_PHYSICS");
+        if (areaUnavailable.ReadInt(variable) != 10) throw new Exception("Unavailable area committed transaction");
+        Reject(() => areaCompiled.Instantiate(maxSteps: 2).Start(new GraphGameSnapshot(100, 0, 0) { AreaReader = nonempty }), "GRAPH_BUDGET");
+        Reject(() => GraphCompiler.Compile(areaGraph, sceneEntities: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        GraphDocument MutateArea(string property, object value) => areaGraph with { Nodes = areaGraph.Nodes.Select(n =>
+            n.Id == area.Id ? n with { Properties = new(n.Properties) { [property] = JsonSerializer.SerializeToElement(value) } } : n).ToArray() };
+        Reject(() => GraphCompiler.Compile(MutateArea("half_width", 0)), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(MutateArea("half_height", 50001)), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(MutateArea("half_width", 2.5)), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(MutateArea("layer", 9)), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(MutateArea("mask", -1)), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(MutateArea("include_sensors", 1)), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(areaGraph with { Connections = areaGraph.Connections.Where(c => c.FromNodeId != area.Id || c.FromPortId != "false").ToArray() }), "GRAPH_CONNECTION");
 
         Reject(() => GraphCompiler.Compile(graph, new HashSet<Guid>()), "GRAPH_REFERENCE");
         var badVersion = graph with { Nodes = graph.Nodes.Select(n => n.Id == start.Id ? n with { NodeVersion = 2 } : n).ToArray() };

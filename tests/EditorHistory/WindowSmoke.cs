@@ -2221,6 +2221,102 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Check area authoring, inspector undo, copy and actual current-pose geometric queries.</summary>
+    private async Task VerifyAreaGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф области");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Create(string name, double x, double y, SceneBox2D? shape = null, bool enabled = true)
+        {
+            var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, Enabled = enabled },
+                new ForgeTransform2D(x, y, 0, 1, 1));
+            return shape is { } collider ? SceneBox2D.Write(entity, collider) : entity;
+        }
+        var center = Create("Center", 0, 0);
+        var solid = Create("Solid", 40, 0, new SceneBox2D(8, 8, Layer: 2));
+        var sensor = Create("Sensor", 0, 0, new SceneBox2D(10, 10, Layer: 3, IsTrigger: true));
+        var mover = Create("Mover", 150, 100, new SceneBox2D(20, 20, Dynamic: true));
+        var disabled = Create("Disabled", 0, 0, enabled: false);
+        scene = scene with { Entities = [center, solid, sensor, mover, disabled] };
+        await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Area", [], sceneEntities: ProjectService.GraphEntities(scene));
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var yes = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var area = draft.AddNode(GraphNodeTypes.BranchArea2D, 276, 250);
+        var no = draft.AddNode(GraphNodeTypes.Message, 500, 300);
+        var timer = draft.AddNode(GraphNodeTypes.Timer, 40, 250);
+        draft.SetProperties(area, "", center.Id, 1, visible: false, secondaryValue: 2, areaHalfWidth: 50, areaHalfHeight: 5);
+        draft.SetProperties(yes, "Overlap", null, 0); draft.SetProperties(no, "Empty", null, 0);
+        draft.SetProperties(timer, "", null, 1, repeat: true);
+        draft.Disconnect(start, "out"); draft.Connect(start, "out", area); draft.Connect(timer, "out", area);
+        draft.Connect(area, "true", yes); draft.Connect(area, "false", no); draft.Connect(no, "out", end);
+        var saved = draft.Document;
+        try { draft.SetProperties(area, "", center.Id, 1, secondaryValue: 2, areaHalfWidth: 0, areaHalfHeight: 5); throw new Exception("Invalid area geometry accepted"); }
+        catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphAreaInvalid")) { }
+        try { draft.SetProperties(area, "", disabled.Id, 1, secondaryValue: 2, areaHalfWidth: 50, areaHalfHeight: 5); throw new Exception("Disabled center accepted"); }
+        catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphAreaInvalid")) { }
+        if (!ReferenceEquals(saved, draft.Document)) throw new Exception("Invalid area changed draft");
+        draft.SetProperties(area, "", center.Id, 3, visible: true, secondaryValue: 4, areaHalfWidth: 60, areaHalfHeight: 8);
+        draft.Undo(false); if (!ReferenceEquals(saved, draft.Document)) throw new Exception("Area undo");
+        var asset = await ProjectService.SaveSceneGraphAsync(project, scene, saved, null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var dialog = new GraphEditorWindow(project, scene, source);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "FindGraphNodeText");
+            search.Text = area.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var selector = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "AreaCenterInput");
+            if (selector.Items.Count != 4 || !selector.SelectedItem!.ToString()!.Contains("Center"))
+                throw new Exception("Area inspector center choices");
+            TextBox Width() => dialog.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "AreaWidthInput");
+            Width().Text = "55";
+            dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "AreaSensorsInput").IsChecked = true;
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (Width().Text != "55") throw new Exception("Area inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (Width().Text != "50" || dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "AreaSensorsInput").IsChecked == true)
+                throw new Exception("Area inspector undo");
+            dialog.Close(false); await opened;
+        }
+        finally { if (dialog.IsVisible) dialog.Close(false); }
+        if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != source?.Digest)
+            throw new Exception("Area dialog changed source");
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Area copy");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        var copiedArea = copied?.Document.Nodes.Single(n => n.Id == area) ?? throw new Exception("Area scene copy");
+        if (SceneGraphDraft.ReadId(copiedArea, "entity_id") != copy.Entities.Single(e => e.Name == "Center").Id ||
+            SceneGraphDraft.ReadId(copiedArea, "entity_id") == center.Id) throw new Exception("Area copied center");
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using (var noSolver = EngineRuntimeService.StartScene(directory, [center, solid, sensor], null, 100, "WASD", graph: asset.Compiled))
+            if (noSolver.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS") != true) throw new Exception("Unavailable area interpreted as empty");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, mover, 100, "WASD", graph: asset.Compiled);
+        if (world.LogicStatus != "Overlap" || world.InspectLogic()?.Trace.Any(n => n.Id == area) != true)
+            throw new Exception("Native graph area overlap");
+        world.SetPaused(true);
+        var target = new NativeBehaviourProbe(); world.AttachTrustedBehaviour(center.Id, target);
+        var pose = target.Entity.Get<ProjectForge.GameSdk.Transform2D>();
+        target.Entity.Set(pose with { RotationDegrees = 90 }); world.Step();
+        if (world.LogicStatus != "Empty") throw new Exception("Native graph area ignored live rotation");
+        target.Entity.Set(pose); world.Step();
+        if (world.LogicStatus != "Overlap") throw new Exception("Native graph area missing restored overlap");
+        target.Entity.Set(pose with { X = 100 }); world.Step();
+        if (world.LogicStatus != "Empty") throw new Exception("Native graph area ignored live center");
+        world.Dispose();
+        foreach (bool includeSensors in new[] { false, true })
+        {
+            draft.SetProperties(area, "", center.Id, 1, visible: includeSensors, secondaryValue: 4, areaHalfWidth: 50, areaHalfHeight: 5);
+            using var filtered = EngineRuntimeService.StartScene(directory, scene.Entities, mover, 100, "WASD", graph: draft.Compile());
+            if (filtered.LogicStatus != (includeSensors ? "Overlap" : "Empty"))
+                throw new Exception("Native graph area sensor opt-in or mask");
+        }
+    }
+
     /// <summary>Author, edit, duplicate and execute directed native sensor graph pairs; legacy triggers are independent.</summary>
     private async Task VerifySensorGraphAsync(DirectoryInfo root)
     {
@@ -3409,6 +3505,7 @@ public partial class MainWindow
         await VerifyContactGraphAsync(root);
         await VerifySensorGraphAsync(root);
         await VerifyRayGraphAsync(root);
+        await VerifyAreaGraphAsync(root);
         await VerifyContactExampleAsync(root);
         await VerifyRayExampleAsync(root);
         await VerifyOpacityGraphAsync(root);
