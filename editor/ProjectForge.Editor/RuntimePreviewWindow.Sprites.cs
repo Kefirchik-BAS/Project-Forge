@@ -61,19 +61,12 @@ internal sealed partial class RuntimePreviewWindow
                 var appearance = item.Presentation ?? SceneSpritePresentation.Default;
                 var position = appearance.Position(t, center);
                 var image = item.SpriteAssetPath is null ? null : GetBitmap(item.SpriteAssetPath);
-                var ratio = image is null ? 1 : image.PixelSize.Width / (double)image.PixelSize.Height;
-                double width = image is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio));
-                double height = image is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio));
-                if (image is not null)
-                {
-                    width = Math.Min(width, height * ratio);
-                    height = width / ratio;
-                }
+                var size = SpritePreviewGeometry.BaseSize(image?.PixelSize);
                 _commands[count++] = new ForgeSpriteDraw
                 {
                     Texture = TextureFor(image is null ? "" : item.SpriteAssetPath!, image),
                     X = (float)position.X, Y = (float)position.Y,
-                    Width = (float)(width * t.ScaleX), Height = (float)(height * t.ScaleY),
+                    Width = (float)(size.Width * t.ScaleX), Height = (float)(size.Height * t.ScaleY),
                     Degrees = (float)t.RotationDegrees, Layer = 0, Flags = 0,
                     Rgba = (image is not null ? 0xFFFFFF00u : item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 };

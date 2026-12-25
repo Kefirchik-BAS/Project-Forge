@@ -1698,6 +1698,68 @@ public partial class MainWindow
             throw new Exception("Graph speed mutated source");
     }
 
+    /// <summary>Creates the independent contact tutorial and plays the authored graph/HUD in the real Box2D preview.</summary>
+    private async Task VerifyContactExampleAsync(DirectoryInfo root)
+    {
+        string source = Path.GetFullPath("samples/2D-Demo");
+        var sourceScene = File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"));
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Проверка лаборатории", source, contactExample: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Contact lab missing graph");
+        var player = ScenePlayer.Read(scene);
+        var actor = scene.Entities.Single(e => e.Id == player.Id);
+        var ground = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ContactLabGround"));
+        var beacon = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ContactLabIndicator"));
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var hud = SceneHud.Read(scene);
+        if (scene.Entities.Length != 5 || SceneBox2D.Read(actor) is not { Dynamic: true, Platformer: true } ||
+            SceneBox2D.Read(beacon) is not null || SceneSpritePresentation.Read(beacon)?.OpacityPercent != 25 ||
+            !graph.Compiled.ContactPairs.SequenceEqual([GraphContactPair.Create(actor.Id, ground.Id)]) ||
+            hud.Texts.Count(t => t.Binding?.Source == HudValueSource.GraphInt) != 2 ||
+            !sourceScene.SequenceEqual(File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"))) ||
+            File.Exists(Path.Combine(source, "Assets/Sprites/ContactLab-Panel.png")) || !File.Exists(Path.Combine(directory, "README.md")))
+            throw new Exception("Contact lab ownership or authoring");
+        using (var tile = new Avalonia.Media.Imaging.Bitmap(Path.Combine(directory, "Assets/Sprites/ContactLab-Panel.png")))
+            if (tile.PixelSize != new PixelSize(64, 64)) throw new Exception("Contact lab panel image");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        var enter = hud.Texts.Single(t => t.Text == EditorLocalization.Get("ContactLabEnter")).Binding!;
+        var exit = hud.Texts.Single(t => t.Text == EditorLocalization.Get("ContactLabExit")).Binding!;
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, actor, player.Speed,
+            SceneMovementKeys.Read(scene), graph: graph.Compiled, hud: hud);
+        world.SetPaused(true);
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(100);
+            world.SetPreviewFocus(true);
+            preview.SetPlaybackState(true);
+            int? Alpha() => world.CaptureSnapshot().Single(e => e.Id == beacon.Id).Presentation?.OpacityPercent;
+            if (Alpha() != 25 || world.ReadHudValue(enter) != 0 || world.ReadHudValue(exit) != 0)
+                throw new Exception("Contact lab initial HUD");
+            for (int tick = 0; tick < 180; tick++) world.Step();
+            preview.Render(world.CaptureSnapshot());
+            if (SpritePreviewGeometry.BaseSize(new PixelSize(512, 24)) is not { Width: 128, Height: 6 } ||
+                SpritePreviewGeometry.BaseSize(new PixelSize(64, 64)) != new Size(64, 64))
+                throw new Exception("Contact lab sprite aspect");
+            if (Alpha() != 100 || world.ReadHudValue(enter) != 1 || world.ReadHudValue(exit) != 0 ||
+                world.LogicStatus != EditorLocalization.Get("ContactLabOn")) throw new Exception("Contact lab landing");
+            await Task.Delay(80);
+            CaptureTestWindow(preview, "contact-tutorial");
+            world.SetJumpKey(true); world.Step(); world.SetJumpKey(false);
+            for (int tick = 0; tick < 12; tick++) world.Step();
+            preview.Render(world.CaptureSnapshot());
+            if (Alpha() != 25 || world.ReadHudValue(enter) != 1 || world.ReadHudValue(exit) != 1 ||
+                world.LogicStatus != EditorLocalization.Get("ContactLabOff")) throw new Exception("Contact lab jump");
+            for (int tick = 0; tick < 180; tick++) world.Step();
+            if (Alpha() != 100 || world.ReadHudValue(enter) != 2 || world.ReadHudValue(exit) != 1 ||
+                world.InspectLogic()?.Error != null) throw new Exception("Contact lab re-entry");
+            if (SceneSpritePresentation.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == beacon.Id))?.OpacityPercent != 25)
+                throw new Exception("Contact lab runtime changed saved appearance");
+        }
+        finally { preview.Close(); }
+    }
+
     /// <summary>Authors a pair, validates both UUIDs, checks inspector/undo, remaps scene copy and observes real solver edges.</summary>
     private async Task VerifyContactGraphAsync(DirectoryInfo root)
     {
@@ -2885,6 +2947,7 @@ public partial class MainWindow
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);
         await VerifyContactGraphAsync(root);
+        await VerifyContactExampleAsync(root);
         await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);

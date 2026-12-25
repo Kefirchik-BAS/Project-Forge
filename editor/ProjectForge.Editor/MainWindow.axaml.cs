@@ -103,6 +103,8 @@ public partial class MainWindow : Window
         TemplateAdventureOption.IsEnabled = BundledTemplate("Adventure") != null;
         TemplateCameraOption.IsEnabled = TemplateDemoOption.IsEnabled;
         TemplateDecorOption.IsEnabled = TemplateDemoOption.IsEnabled;
+        // Box2D example directory is packaged only in the experimental physics build.
+        TemplateContactOption.IsEnabled = TemplateDemoOption.IsEnabled && BundledTemplate("Box2D") is not null;
         Log("Project Forge editor started.");
     }
 
@@ -134,9 +136,12 @@ public partial class MainWindow : Window
 
             bool cameraExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 3;
             bool decorExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 4;
+            bool contactExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 5;
+            if (contactExample && BundledTemplate("Box2D") is null)
+                throw new NotSupportedException(EditorLocalization.Get("PhysicsBuildRequired"));
             var template = _currentProject is null ? ProjectTemplateChoice.SelectedIndex switch
             {
-                1 or 3 or 4 => BundledTemplate("2D-Demo"),
+                1 or 3 or 4 or 5 => BundledTemplate("2D-Demo"),
                 2 => BundledTemplate("Adventure"),
                 _ => null
             } : null;
@@ -144,7 +149,7 @@ public partial class MainWindow : Window
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
             var project = await SwitchAsync(() => template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
-                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample));
+                : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample));
             if (project is null) return;
             _recentProjects.Add(project.Name, project.ProjectFilePath);
             RefreshRecentProjects();
@@ -159,7 +164,7 @@ public partial class MainWindow : Window
     /// <summary>Returns only bundled example directories beside the installed Editor folder.</summary>
     private static string? BundledTemplate(string name)
     {
-        if (name is not ("2D-Demo" or "Adventure")) return null;
+        if (name is not ("2D-Demo" or "Adventure" or "Box2D")) return null;
         var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Examples", name));
         return File.Exists(Path.Combine(path, "Project.forgeproj")) ? path : null;
     }
@@ -1265,7 +1270,8 @@ public partial class MainWindow : Window
             return new Image
             {
                 Source = bitmap,
-                Stretch = Stretch.Uniform,
+                // Preserve the explicitly authored nonuniform scale, not the original aspect twice.
+                Stretch = Stretch.Fill,
                 Opacity = (SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default).Opacity,
                 Margin = new Thickness(2),
                 IsHitTestVisible = false
