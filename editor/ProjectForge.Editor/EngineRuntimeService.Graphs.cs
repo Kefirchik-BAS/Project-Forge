@@ -134,6 +134,9 @@ internal sealed partial class EngineRuntimeService
                 case GraphGameCommandKind.ZoomCamera:
                     _pendingCamera.Percent = command.Value;
                     break;
+                case GraphGameCommandKind.ApplyImpulse2D:
+                    ApplyGraphImpulse(command);
+                    break;
                 case GraphGameCommandKind.PlayerSpeed:
                     SetPlayerSpeedPercent(command.Value);
                     break;
@@ -160,6 +163,24 @@ internal sealed partial class EngineRuntimeService
                     break;
             }
         }
+    }
+
+    /// <summary>Applies an accepted graph impulse at an event boundary; solver remains pose authority.</summary>
+    private void ApplyGraphImpulse(GraphGameCommand command)
+    {
+        if (!_physicsEnabled || command.EntityId is not Guid id || !_boxes.TryGetValue(id, out var box) ||
+            !box.Shape.Dynamic || box.Shape.IsTrigger || box.Shape.Moving ||
+            !GraphNodeTypes.ValidImpulse(command.Value, command.SecondaryValue) ||
+            !TryFindGraphBody(id, out ulong handle) ||
+            ForgeNative.ApplyPhysicsImpulse2D(_engine, _world, handle, command.Value / 10f, command.SecondaryValue / 10f) != 0)
+            throw new GraphDiagnosticException("GRAPH_PHYSICS", _logic?.GraphId ?? Guid.Empty, null, "Dynamic 2D body impulse unavailable.");
+    }
+
+    /// <summary>Resolve a scene-local entity to its current opaque solver handle.</summary>
+    private bool TryFindGraphBody(Guid id, out ulong handle)
+    {
+        handle = _entityHandles.FirstOrDefault(entity => entity.Key == id).Value;
+        return handle != 0;
     }
 
     /// <summary>Terminates only the faulty graph instance, never the existing native game world.</summary>
