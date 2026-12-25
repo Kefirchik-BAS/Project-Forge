@@ -13,6 +13,15 @@ internal sealed partial class RuntimePreviewWindow
     internal int SubmittedSprites { get; private set; }
     internal int UploadedImageCount => _gpuTextures.Keys.Count(path=>path.Length>0);
     internal bool UploadedImage => UploadedImageCount>0;
+#if FORGE_EDITOR_TEST
+    /// <summary>Checks diagnostic submissions without exposing mutable command storage.</summary>
+    internal bool HasSubmittedTint(uint rgba)
+    {
+        for (int i = 0; i < SubmittedSprites; i++)
+            if (_commands[i].Rgba == rgba) return true;
+        return false;
+    }
+#endif
 
     /// <summary>Converts a decoded asset once to straight-alpha RGBA and caches its device handle.</summary>
     private unsafe ulong TextureFor(string path, Bitmap? bitmap)
@@ -102,7 +111,7 @@ internal sealed partial class RuntimePreviewWindow
                     X = (float)position.X, Y = (float)position.Y,
                     Width = (float)(size.Width * t.ScaleX), Height = (float)(size.Height * t.ScaleY),
                     Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = image is null ? 0u : (uint)appearance.MirrorFlags,
-                    Rgba = (image is not null ? 0xFFFFFF00u : item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
+                    Rgba = image is not null ? appearance.Rgba : (item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 },image is null?null:item.Region,image?.PixelSize??default);
             }
             foreach (var particle in ParticlesForView(visible, count + map.Visible(visible, true).Count() + (lightPixels is null ? 0 : 1)))

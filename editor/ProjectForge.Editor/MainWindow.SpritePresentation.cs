@@ -15,11 +15,12 @@ public partial class MainWindow
         SpriteParallaxYInput.Text = settings.ParallaxYPercent.ToString(CultureInfo.InvariantCulture);
         SpriteRenderLayerInput.Text = settings.RenderLayer.ToString(CultureInfo.InvariantCulture);
         SpriteSortOffsetInput.Text = settings.SortOffsetY.ToString(CultureInfo.InvariantCulture);
+        SpriteTintInput.Text = settings.TintRgb.ToString("X6", CultureInfo.InvariantCulture);
         SpriteMirrorXInput.IsChecked = settings.MirrorX;
         SpriteMirrorYInput.IsChecked = settings.MirrorY;
         DepthSortInput.IsChecked = SceneDepthSort.Read(_currentScene);
         DepthSortInput.IsEnabled = _currentScene is not null;
-        SpriteMirrorXInput.IsEnabled = SpriteMirrorYInput.IsEnabled = SpriteSortOffsetInput.IsEnabled = SpriteRenderLayerInput.IsEnabled = SpriteOpacityInput.IsEnabled = SpriteParallaxXInput.IsEnabled = SpriteParallaxYInput.IsEnabled =
+        SpriteTintInput.IsEnabled = SpriteMirrorXInput.IsEnabled = SpriteMirrorYInput.IsEnabled = SpriteSortOffsetInput.IsEnabled = SpriteRenderLayerInput.IsEnabled = SpriteOpacityInput.IsEnabled = SpriteParallaxXInput.IsEnabled = SpriteParallaxYInput.IsEnabled =
             ApplySpritePresentation.IsEnabled = entity is not null;
         ResetSpritePresentation.IsEnabled = authored.HasValue;
     }
@@ -35,12 +36,15 @@ public partial class MainWindow
         var next = SceneSpritePresentation.Default;
         if (sender != ResetSpritePresentation)
         {
+            string rgb = SpriteTintInput.Text?.Trim() ?? "";
+            if (rgb.StartsWith('#')) rgb = rgb[1..];
             if (!int.TryParse(SpriteOpacityInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int opacity) ||
                 !int.TryParse(SpriteParallaxXInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
                 !int.TryParse(SpriteParallaxYInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ||
                 !int.TryParse(SpriteRenderLayerInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int layer) ||
                 !int.TryParse(SpriteSortOffsetInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int offset) ||
-                !(next = new(opacity, x, y, layer, offset, (SpriteMirrorXInput.IsChecked == true ? 1 : 0) | (SpriteMirrorYInput.IsChecked == true ? 2 : 0))).IsValid)
+                rgb.Length != 6 || !int.TryParse(rgb, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int tint) ||
+                !(next = new(opacity, x, y, layer, offset, (SpriteMirrorXInput.IsChecked == true ? 1 : 0) | (SpriteMirrorYInput.IsChecked == true ? 2 : 0), tint)).IsValid)
             {
                 SetStatus(EditorLocalization.Get("SpritePresentationInvalid"));
                 return;

@@ -473,6 +473,135 @@ public partial class MainWindow
         Console.WriteLine("2D sprite reflection: legacy/v4 persistence, cropped raster pixels, real inspector, history, prefab and native snapshot PASS");
     }
 
+    /// <summary>Checks authored tint, strict compatibility, actual atlas pixels, cache pressure and live rendering.</summary>
+    private async Task VerifySpriteTintAsync(ForgeProjectManifest project)
+    {
+        var baseline = _currentScene!;
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string path = Path.Combine(directory, SpriteRegionTestAsset);
+        byte[] source = File.ReadAllBytes(path);
+        var pose = new ForgeTransform2D(210, -30, 25, 1, 1);
+        var region = new TileSourceRect(8, 0, 8, 16);
+        var appearance = new SceneSpritePresentation(100, 100, 100, 2, 5, 3);
+        var entity = appearance.Write(SceneSpriteRegion.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            CreateSceneEntity("Цвет спрайта"), pose), SpriteRegionTestAsset), region));
+        RememberScene();
+        _currentScene = baseline with { Entities = baseline.Entities.Append(entity).ToArray() };
+        var initial = _currentScene;
+        RefreshHierarchy(entity.Id);
+        if (SpriteTintInput.Text != "FFFFFF" || !SpriteTintInput.IsEnabled)
+            throw new Exception("Legacy tint default");
+        SpriteTintInput.Text = "#80A040";
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        var changed = _currentScene!;
+        var authored = changed.Entities.Single(e => e.Id == entity.Id);
+        var tinted = appearance with { TintRgb = 0x80A040 };
+        if (SceneSpritePresentation.Read(authored) != tinted || tinted.Rgba != 0x80A040FF ||
+            (tinted with { OpacityPercent = 50 }).Rgba != 0x80A04080 ||
+            authored.Components.Single(c => c.TypeId == SceneSpritePresentation.TypeId).SchemaVersion != 5 ||
+            SceneSpritePresentation.Read(JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(authored))!) != tinted ||
+            ForgeSceneTransform2D.Read(authored) != pose || SceneSpriteRegion.Read(authored) != region)
+            throw new Exception("Tint v5 compatibility or RGB packing");
+        foreach (object malformed in new object[] { -1, 0x1000000, "80A040", 1.5 })
+        {
+            var invalid = authored with { Components = authored.Components.Select(c => c.TypeId == SceneSpritePresentation.TypeId ?
+                c with { Data = new(c.Data) { ["tint_rgb"] = malformed } } : c).ToArray() };
+            try { _ = SceneSpritePresentation.Read(invalid); throw new Exception("Invalid tint accepted"); }
+            catch (InvalidDataException) { }
+        }
+        SpriteTintInput.Text = "G00000";
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Invalid tint inspector edit");
+        RefreshHierarchy(entity.Id);
+        var sprite = CreateSceneMarkerContent(authored) as Image ?? throw new Exception("Tinted editor image");
+        CheckPixels(sprite.Source!, sprite.RenderTransform, "editor");
+        var prefab = await _projectService.CreatePrefabAsync(project, "TintPrefab", authored);
+        if (SceneSpritePresentation.Read(await _projectService.InstantiatePrefabAsync(project, prefab)) != tinted)
+            throw new Exception("Tint prefab did not preserve material");
+        SpriteTintInput.Text = "FFFFFF";
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        var neutral = _currentScene!.Entities.Single(e => e.Id == entity.Id);
+        if (SceneSpritePresentation.Read(neutral) != appearance ||
+            neutral.Components.Single(c => c.TypeId == SceneSpritePresentation.TypeId).SchemaVersion != 4)
+            throw new Exception("Neutral tint did not restore legacy encoding");
+        MoveHistory(false);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Tint neutral undo");
+        MoveHistory(false);
+        if (!ReferenceEquals(initial, _currentScene)) throw new Exception("Tint undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Tint redo");
+        MoveHistory(false); MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Tint fixture history");
+
+        // One small cache slot: white is free, a live derivative cannot be evicted until the next frame.
+        using (var original = new Bitmap(path))
+        using (var cache = new SpriteTintCache(1024, 1))
+        {
+            if (!ReferenceEquals(original, cache.Get(original, 0xFFFFFF)) || cache.Count != 0)
+                throw new Exception("White tint allocated a derivative");
+            var first = cache.Get(original, 0x80A040);
+            if (first is null || !ReferenceEquals(first, cache.Get(original, 0x80A040)) ||
+                cache.Get(original, 0x010203) is not null || cache.Count != 1)
+                throw new Exception("Tint cache reused or evicted current-frame resources incorrectly");
+            cache.BeginFrame();
+            if (cache.Get(original, 0x010203) is null || cache.Count != 1)
+                throw new Exception("Tint cache did not reclaim detached-frame resources");
+            cache.RemoveSource(original);
+            if (cache.Count != 0) throw new Exception("Tint source invalidation");
+        }
+        // A semitransparent premultiplied pixel preserves alpha and channel ordering exactly.
+        using (var alphaSource = new WriteableBitmap(new PixelSize(1,1), new Vector(96,96),
+            Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul))
+        using (var alphaCache = new SpriteTintCache())
+        {
+            byte[] original = [40,80,120,128];
+            using (var buffer = alphaSource.Lock()) System.Runtime.InteropServices.Marshal.Copy(original, 0, buffer.Address, 4);
+            var result = alphaCache.Get(alphaSource, 0xFF8040) as WriteableBitmap
+                ?? throw new Exception("Premultiplied tint unavailable");
+            byte[] actual = new byte[4];
+            using (var buffer = result.Lock()) System.Runtime.InteropServices.Marshal.Copy(buffer.Address, actual, 0, 4);
+            if (!actual.SequenceEqual(new byte[] { 10,40,120,128 })) throw new Exception("Tint modified alpha or premultiplied channels");
+            using (var buffer = alphaSource.Lock()) System.Runtime.InteropServices.Marshal.Copy(buffer.Address, actual, 0, 4);
+            if (!actual.SequenceEqual(original)) throw new Exception("Tint mutated source pixels");
+        }
+        using var world = EngineRuntimeService.StartScene(directory, [authored], null, 100, "WASD");
+        var snapshot = world.CaptureSnapshot().Single();
+        if (snapshot.Presentation != tinted || snapshot.Region != region || snapshot.Transform != pose)
+            throw new Exception("Tint snapshot changed region or pose");
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Default);
+        try
+        {
+            preview.Show(); await Task.Delay(150);
+            preview.Render(world.CaptureSnapshot()); await Task.Delay(50);
+            var image = preview.GetVisualDescendants().OfType<Border>().Single(b => Equals(b.Tag, entity.Id)).Child as Image
+                ?? throw new Exception("Tinted F5 image");
+            CheckPixels(image.Source!, image.RenderTransform, "F5");
+            var firstSource = ((CroppedBitmap)image.Source!).Source;
+            preview.Render(world.CaptureSnapshot());
+            image = preview.GetVisualDescendants().OfType<Border>().Single(b => Equals(b.Tag, entity.Id)).Child as Image
+                ?? throw new Exception("Tinted F5 repeat image");
+            if (!ReferenceEquals(firstSource, ((CroppedBitmap)image.Source!).Source))
+                throw new Exception("F5 tint recreated the atlas each frame");
+        }
+        finally { preview.Close(); }
+        if (!source.SequenceEqual(File.ReadAllBytes(path))) throw new Exception("Tint changed source asset");
+        Console.WriteLine("2D tint: v5 and legacy, real inspector/history/prefab, atlas pixels and alpha, bounded cache and F5 PASS");
+
+        static void CheckPixels(IImage source, ITransform? mirror, string surface)
+        {
+            var image = new Image { Source = source, Stretch = Stretch.Fill, RenderTransform = mirror,
+                RenderTransformOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative) };
+            var wrapper = new Border { Width = 32, Height = 64, Child = image };
+            wrapper.Measure(new Size(32,64)); wrapper.Arrange(new Rect(0,0,32,64));
+            using var raster = new RenderTargetBitmap(new PixelSize(32,64));
+            raster.Render(wrapper);
+            using var png = new MemoryStream(); raster.Save(png, new PngBitmapEncoderOptions());
+            using var pixels = SKBitmap.Decode(png.ToArray());
+            if (pixels.GetPixel(16, 8) != new SKColor(0, 160, 0) || pixels.GetPixel(16, 48).Alpha != 0)
+                throw new Exception($"Tinted mirrored atlas colour/alpha mismatch: {surface}");
+        }
+    }
+
     /// <summary>Visual Logic can change the reflection without editing saved pixels, transform, opacity or collision.</summary>
     private async Task VerifySpriteMirrorGraphAsync(DirectoryInfo root)
     {
@@ -588,7 +717,8 @@ public partial class MainWindow
                 new ForgeTransform2D((i*2-1)*60,0,0,1,1)),asset),new TileSourceRect(i,0,1,1))).ToArray();
         var animated=new SceneSpriteAnimation([asset,asset],60,true,Regions:[new TileSourceRect(0,0,1,1),new TileSourceRect(1,0,1,1)])
             .Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Animated atlas"},new ForgeTransform2D(0,-90,0,1,1)));
-        animated = (SceneSpritePresentation.Default with { MirrorFlags = 1 }).Write(animated);
+        animated = (SceneSpritePresentation.Default with { MirrorFlags = 1, TintRgb = 0x607080 }).Write(animated);
+        entities[0] = (SceneSpritePresentation.Default with { TintRgb = 0x804020 }).Write(entities[0]);
         animated = SceneParticleEmitter.Write(animated, ProjectForge.Gameplay.ParticleEmitterSettings.Default with
             { Rate = 60, Shape = ProjectForge.Gameplay.ParticleShape.Circle });
         entities[0] = SceneParticleEmitter.Write(entities[0], ProjectForge.Gameplay.ParticleEmitterSettings.Default with
@@ -601,7 +731,8 @@ public partial class MainWindow
             preview.Show();await Task.Delay(150);
             preview.ToggleNativePreview();await Task.Delay(800);preview.Render(world.CaptureSnapshot());
             if(!preview.IsNativeRendererVisible||!world.RendererActive||preview.SubmittedSprites!=4||preview.UploadedImageCount!=1||preview.NativeLightHandle==0||
-                world.TileMap.Cells.Count!=0) throw new Exception("GPU sprite atlas batch or shared source upload");
+                world.TileMap.Cells.Count!=0 || !preview.HasSubmittedTint(0x607080FF) || !preview.HasSubmittedTint(0x804020FF))
+                throw new Exception("GPU sprite atlas batch, tint or shared source upload");
             var first=world.CaptureSnapshot().Single(e=>e.Id==animated.Id).Region;
             var firstLight=preview.NativeLightHandle;
             preview.Render(world.CaptureSnapshot());

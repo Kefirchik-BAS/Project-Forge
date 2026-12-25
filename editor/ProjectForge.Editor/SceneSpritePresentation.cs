@@ -5,15 +5,19 @@ using Avalonia.Media;
 namespace ProjectForge.Editor;
 
 /// <summary>Versioned, visual-only sprite presentation. Does not change ECS transforms or collisions.</summary>
-internal readonly record struct SceneSpritePresentation(int OpacityPercent, int ParallaxXPercent, int ParallaxYPercent, int RenderLayer = 0, int SortOffsetY = 0, int MirrorFlags = 0)
+internal readonly record struct SceneSpritePresentation(int OpacityPercent, int ParallaxXPercent, int ParallaxYPercent, int RenderLayer = 0, int SortOffsetY = 0, int MirrorFlags = 0, int TintRgb = 0xFFFFFF)
 {
     internal const string TypeId = "forge.sprite_presentation2d";
     internal static SceneSpritePresentation Default => new(100, 100, 100);
     internal bool IsValid => OpacityPercent is >= 0 and <= 100 &&
         ParallaxXPercent is >= 0 and <= 200 && ParallaxYPercent is >= 0 and <= 200 &&
-        RenderLayer is >= -1000 and <= 1000 && SortOffsetY is >= -10000 and <= 10000 && MirrorFlags is >= 0 and <= 3;
+        RenderLayer is >= -1000 and <= 1000 && SortOffsetY is >= -10000 and <= 10000 && MirrorFlags is >= 0 and <= 3 && TintRgb is >= 0 and <= 0xFFFFFF;
     internal double Opacity => OpacityPercent / 100.0;
     internal uint AlphaByte => (uint)((OpacityPercent * 255 + 50) / 100);
+
+    /// <summary>Multiplicative RGB tint, packed with independent opacity for the native sprite shader.</summary>
+    internal uint Rgba => ((uint)TintRgb << 8) | AlphaByte;
+    internal bool IsTinted => TintRgb != 0xFFFFFF;
 
     internal bool MirrorX => (MirrorFlags & 1) != 0;
     internal bool MirrorY => (MirrorFlags & 2) != 0;
@@ -32,10 +36,11 @@ internal readonly record struct SceneSpritePresentation(int OpacityPercent, int 
     {
         var c = entity.Components.FirstOrDefault(item => item.TypeId == TypeId);
         if (c is null) return null;
-        bool layered = c.SchemaVersion is 2 or 3 or 4;
-        bool depth = c.SchemaVersion is 3 or 4;
-        bool mirrored = c.SchemaVersion == 4;
-        if (c.SchemaVersion is not (1 or 2 or 3 or 4) || c.Data.Count != (mirrored ? 6 : depth ? 5 : layered ? 4 : 3) ||
+        bool layered = c.SchemaVersion is 2 or 3 or 4 or 5;
+        bool depth = c.SchemaVersion is 3 or 4 or 5;
+        bool mirrored = c.SchemaVersion is 4 or 5;
+        bool tinted = c.SchemaVersion == 5;
+        if (c.SchemaVersion is not (1 or 2 or 3 or 4 or 5) || c.Data.Count != (tinted ? 7 : mirrored ? 6 : depth ? 5 : layered ? 4 : 3) ||
             !c.Data.TryGetValue("opacity_percent", out var opacity) ||
             !c.Data.TryGetValue("parallax_x_percent", out var x) ||
             !c.Data.TryGetValue("parallax_y_percent", out var y))
@@ -43,7 +48,8 @@ internal readonly record struct SceneSpritePresentation(int OpacityPercent, int 
         int layer = layered ? c.Data.TryGetValue("render_layer", out var value) ? Integer(value) : int.MinValue : 0;
         int offset = depth ? c.Data.TryGetValue("sort_offset_y", out var raw) ? Integer(raw) : int.MinValue : 0;
         int mirror = mirrored ? c.Data.TryGetValue("mirror_flags", out var flags) ? Integer(flags) : int.MinValue : 0;
-        var result = new SceneSpritePresentation(Integer(opacity), Integer(x), Integer(y), layer, offset, mirror);
+        int tint = tinted ? c.Data.TryGetValue("tint_rgb", out var rgb) ? Integer(rgb) : int.MinValue : 0xFFFFFF;
+        var result = new SceneSpritePresentation(Integer(opacity), Integer(x), Integer(y), layer, offset, mirror, tint);
         if (!result.IsValid) throw new InvalidDataException("Invalid 2D sprite presentation range.");
         return result;
     }
@@ -71,16 +77,17 @@ internal readonly record struct SceneSpritePresentation(int OpacityPercent, int 
         if (!IsValid) throw new ArgumentOutOfRangeException(nameof(entity), "Invalid sprite presentation.");
         var components = entity.Components.Where(item => item.TypeId != TypeId);
         if (this == Default) return entity with { Components = components.ToArray() };
-        // Preserve v1–v3 encodings when no reflection is authored.
-        var component = new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = IsMirrored ? 4 : SortOffsetY != 0 ? 3 : RenderLayer == 0 ? 1 : 2, Data = new()
+        // Preserve v1–v4 encodings when their exact legacy defaults apply.
+        var component = new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = IsTinted ? 5 : IsMirrored ? 4 : SortOffsetY != 0 ? 3 : RenderLayer == 0 ? 1 : 2, Data = new()
         {
             ["opacity_percent"] = OpacityPercent,
             ["parallax_x_percent"] = ParallaxXPercent,
             ["parallax_y_percent"] = ParallaxYPercent
         } };
-        if (RenderLayer != 0 || SortOffsetY != 0 || IsMirrored) component.Data["render_layer"] = RenderLayer;
-        if (SortOffsetY != 0 || IsMirrored) component.Data["sort_offset_y"] = SortOffsetY;
-        if (IsMirrored) component.Data["mirror_flags"] = MirrorFlags;
+        if (RenderLayer != 0 || SortOffsetY != 0 || IsMirrored || IsTinted) component.Data["render_layer"] = RenderLayer;
+        if (SortOffsetY != 0 || IsMirrored || IsTinted) component.Data["sort_offset_y"] = SortOffsetY;
+        if (IsMirrored || IsTinted) component.Data["mirror_flags"] = MirrorFlags;
+        if (IsTinted) component.Data["tint_rgb"] = TintRgb;
         return entity with { Components = components.Append(component).ToArray() };
     }
 }

@@ -17,6 +17,11 @@ public partial class MainWindow
         var player = scene.Entities.Single(e => e.Id == ScenePlayer.Read(scene).Id);
         var left = scene.Entities.Single(e => e.Name == EditorLocalization.Get("NightWarmLamp"));
         var right = scene.Entities.Single(e => e.Name == EditorLocalization.Get("NightCoolLamp"));
+        var posts = scene.Entities.Where(e => e.Name == EditorLocalization.Get("NightPost")).OrderBy(e => ForgeSceneTransform2D.Read(e).PositionX).ToArray();
+        if (posts.Length != 2 || SceneSpritePresentation.Read(posts[0])?.TintRgb != 0xFFD49A ||
+            SceneSpritePresentation.Read(posts[1])?.TintRgb != 0x9ACBFF ||
+            ForgeSceneSprite2D.ReadAssetPath(posts[0]) != ForgeSceneSprite2D.ReadAssetPath(posts[1]))
+            throw new Exception("Night garden posts do not share one tinted asset");
         var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Night garden graph missing");
         var status = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("NightLightsStatus")).Id;
         var hud = SceneHud.Read(scene);

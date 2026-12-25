@@ -65,6 +65,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly NativeRenderSurfaceHost? _nativeHost;
     private bool _nativeRendererActive;
     private readonly ProjectBitmapCache _bitmapCache;
+    private readonly SpriteTintCache _spriteTints = new();
     private IReadOnlyList<RuntimeEntitySnapshot> _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
     private double _cameraZoom = 1.0;
     private Point _cameraOffset = new(0, 0);
@@ -351,6 +352,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
 
         _canvas.Children.Clear();
+        _spriteTints.BeginFrame();
         if (!_gameMode) DrawGrid();
         if (_runtimeService.TileMap.HasBackground)
             _canvas.Children.Add(new TileMapCanvas(_runtimeService.TileMap, CameraCenter, _cameraZoom, GetBitmap)
@@ -582,6 +584,12 @@ internal sealed partial class RuntimePreviewWindow : Window
         var bitmap = entity.SpriteAssetPath is null ? null : GetBitmap(entity.SpriteAssetPath);
         var pixels=SceneSpriteRegion.Pixels(bitmap,entity.Region);
         if(!pixels.HasValue) bitmap=null;
+        bool tintUnavailable = false;
+        if (bitmap is not null)
+        {
+            bitmap = _spriteTints.Get(bitmap, appearance.TintRgb);
+            tintUnavailable = bitmap is null;
+        }
         var size = SpritePreviewGeometry.BaseSize(pixels);
         var width = Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640);
         var height = Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640);
@@ -594,7 +602,8 @@ internal sealed partial class RuntimePreviewWindow : Window
                 Margin = new Thickness(2),
                 Child = new TextBlock
                 {
-                    Text = entity.SpriteAssetPath is null ? entity.Name : EditorLocalization.Get("PreviewMissingSprite"),
+                    Text = tintUnavailable ? EditorLocalization.Get("SpriteTintUnavailable") :
+                        entity.SpriteAssetPath is null ? entity.Name : EditorLocalization.Get("PreviewMissingSprite"),
                     Foreground = Brushes.White,
                     FontSize = 11,
                     MaxWidth = Math.Max(64, width - 6),
@@ -744,7 +753,9 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
+        _canvas.Children.Clear();
         DisposeLightBitmap();
+        _spriteTints.Dispose();
         _bitmapCache.Dispose();
         _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
         DestroyNativeRenderer();

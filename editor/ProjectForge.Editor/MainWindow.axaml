@@ -339,7 +339,7 @@
               <CheckBox x:Name="DepthSortInput" IsEnabled="False" Click="OnDepthSortClick">
                 <TextBlock Text="{DynamicResource DepthSortLabel}" TextWrapping="Wrap"/>
               </CheckBox>
-              <Grid ColumnDefinitions="*,74" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+              <Grid ColumnDefinitions="*,92" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
                 <TextBlock Text="{DynamicResource SpriteOpacityLabel}" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
                 <TextBox x:Name="SpriteOpacityInput" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
                 <TextBlock Text="{DynamicResource SpriteParallaxXLabel}" Grid.Row="1" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
@@ -350,6 +350,8 @@
                 <TextBox x:Name="SpriteRenderLayerInput" Grid.Row="3" Grid.Column="1" Text="0" MaxLength="5" IsEnabled="False"/>
                 <TextBlock Text="{DynamicResource SpriteSortOffsetLabel}" Grid.Row="4" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
                 <TextBox x:Name="SpriteSortOffsetInput" Grid.Row="4" Grid.Column="1" Text="0" MaxLength="6" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource SpriteTintLabel}" Grid.Row="5" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteTintInput" Grid.Row="5" Grid.Column="1" Text="FFFFFF" MaxLength="7" IsEnabled="False"/>
               </Grid>
               <CheckBox x:Name="SpriteMirrorXInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorX}" TextWrapping="Wrap"/></CheckBox>
               <CheckBox x:Name="SpriteMirrorYInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorY}" TextWrapping="Wrap"/></CheckBox>
