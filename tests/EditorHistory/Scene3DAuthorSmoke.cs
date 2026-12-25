@@ -1,3 +1,4 @@
+using ProjectForge.VisualLogic;
 using ProjectForge.GameSdk;
 using System.Numerics;
 using System.Text.Json;
@@ -166,6 +167,155 @@ public partial class MainWindow
         finally{exportedGame.Close();}
         _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
     }
+    /// <summary>Exercise 3D graph authoring, source isolation, scene-copy remap and live start/fixed-step behavior.</summary>
+    private async Task VerifyRay3DGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "3D графы");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var origin3D = new ScenePrimitive3D(Guid.NewGuid(),"Начало",true,"cube",Vector3.Zero,Vector3.Zero,Vector3.One,0x88AACC);
+        origin3D = origin3D with {Body=SceneBody3D.DefaultFor(origin3D)};
+        var to = origin3D with {Id=Guid.NewGuid(),Name="Цель",Position=new(5,0,0),Body=null};
+        var blocker = origin3D with {Id=Guid.NewGuid(),Name="Препятствие",Position=new(2.5f,0,0)};
+        var disabled = to with {Id=Guid.NewGuid(),Name="Выключен",Enabled=false};
+        var items = new[]{origin3D,to,blocker,disabled};
+        // Intentionally reuse a 3D UUID in the 2D world; graph references still resolve only in the 3D namespace.
+        var twoD = ForgeSceneTransform2D.Write(new ForgeSceneEntity {Id=origin3D.Id,Name="2D alias",Enabled=true},
+            new ForgeTransform2D(0,0,0,1,1));
+        scene = ScenePrimitives3D.Write(scene with {Entities=[twoD]},items);
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft = SceneGraphDraft.Create("Отрезок 3D",[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneObjects3D:ProjectService.GraphObjects3D(scene));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var yes=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var ray=draft.AddNode(GraphNodeTypes.BranchRay3D,276,220);
+        var no=draft.AddNode(GraphNodeTypes.Message,520,260);
+        var timer=draft.AddNode(GraphNodeTypes.Timer,40,220);
+        draft.SetProperties(ray,"",origin3D.Id,1,otherEntity:to.Id);
+        draft.SetProperties(yes,"Попадание 3D",null,0);draft.SetProperties(no,"Промах 3D",null,0);
+        draft.SetProperties(timer,"",null,1,repeat:true);
+        draft.Disconnect(start,"out");draft.Connect(start,"out",ray);draft.Connect(timer,"out",ray);
+        draft.Connect(ray,"true",yes);draft.Connect(ray,"false",no);draft.Connect(no,"out",end);
+        var saved=draft.Document;
+        try {draft.SetProperties(ray,"",origin3D.Id,0,otherEntity:to.Id);throw new Exception("Invalid 3D ray mask accepted");}
+        catch(InvalidOperationException e) when(e.Message==EditorLocalization.Get("GraphRay3DInvalid")){}
+        try {draft.SetProperties(ray,"",origin3D.Id,1,otherEntity:disabled.Id);throw new Exception("Disabled 3D object accepted");}
+        catch(InvalidOperationException e) when(e.Message==EditorLocalization.Get("GraphRay3DInvalid")){}
+        if(!ReferenceEquals(saved,draft.Document))throw new Exception("Invalid 3D graph edit changed draft");
+        draft.SetProperties(ray,"",origin3D.Id,2,otherEntity:to.Id);
+        draft.Undo(false);if(!ReferenceEquals(saved,draft.Document))throw new Exception("3D graph undo");
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,saved,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        if(source is null || !ProjectService.GraphReferences3D(source.Document).SetEquals([origin3D.Id,to.Id]))
+            throw new Exception("3D reference catalogue");
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var search=dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText");
+            search.Text=ray.ToString("D");await Task.Delay(80);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(80);
+            var first=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Ray3DFromInput");
+            var second=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Ray3DToInput");
+            if(first.Items.Count!=3||second.Items.Count!=2||!first.SelectedItem!.ToString()!.Contains("Начало")||
+                !second.SelectedItem!.ToString()!.Contains("Цель"))throw new Exception("3D inspector reference namespace");
+            ComboBox Mask()=>dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Ray3DMaskInput");
+            Mask().SelectedIndex=1;Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Mask().SelectedIndex!=1)throw new Exception("3D mask apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Mask().SelectedIndex!=0)throw new Exception("3D mask undo");
+        }
+        finally{dialog.Close(false);await opened;}
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source.Digest)
+            throw new Exception("3D graph dialog modified source");
+        // A real authoring dialog may not disable an endpoint of a stored graph.
+        var authorProject = _currentProject; var authorScene = _currentScene;
+        try
+        {
+            _currentProject=project;_currentScene=scene;
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+            var modal=OwnedWindows.OfType<Scene3DWindow>().Single();
+            T Control<T>(string name) where T:Control => modal.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            var list=Control<ListBox>("Scene3DObjects");list.SelectedIndex=0;
+            Control<CheckBox>("Scene3DEnabled").IsChecked=false;
+            await Task.Delay(50);
+            Control<Button>("Scene3DApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<30 && StatusText.Text!=EditorLocalization.Get("GraphRay3DReferenced");i++)await Task.Delay(30);
+            if(!ReferenceEquals(scene,_currentScene)||StatusText.Text!=EditorLocalization.Get("GraphRay3DReferenced"))
+                throw new Exception("3D graph endpoint disable guard");
+        }
+        finally
+        {
+            _currentProject=authorProject;_currentScene=authorScene;ResetHistory();RefreshHierarchy();
+        }
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"3D копия");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy);
+        var copiedRay=copied?.Document.Nodes.Single(n=>n.Id==ray)??throw new Exception("Missing copied 3D graph");
+        var objects=ScenePrimitives3D.Read(copy);
+        if(SceneGraphDraft.ReadId(copiedRay,"from_3d_id")!=objects.Single(p=>p.Name=="Начало").Id||
+            SceneGraphDraft.ReadId(copiedRay,"to_3d_id")!=objects.Single(p=>p.Name=="Цель").Id||
+            SceneGraphDraft.ReadId(copiedRay,"from_3d_id")==copy.Entities.Single(e=>e.Name=="2D alias").Id)
+            throw new Exception("3D scene copy used the 2D UUID map");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        using(var absent=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,
+            scene3D:items.Select(p=>p with {Body=null}).ToArray()))
+            if(absent.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS")!=true)
+                throw new Exception("Unavailable 3D solver interpreted as miss");
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")!="1")return;
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:items))
+        {
+            if(world.LogicStatus!="Попадание 3D"||world.InspectLogic()?.Trace.Any(n=>n.Id==ray)!=true)
+                throw new Exception("Start callback did not see live 3D geometry");
+            world.SetPaused(true);
+            if(!world.TrySetScene3DPose(to.Id,new(0,5,0),Vector3.Zero,Vector3.One))throw new Exception("3D live endpoint move");
+            world.Step();
+            if(world.LogicStatus!="Промах 3D")throw new Exception("3D segment did not follow live pose or exclude start collider");
+            var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
+            try
+            {
+                preview.ShowPreparedScene3D(scene);
+                if(world.CaptureScene3D().Single(p=>p.Id==to.Id).Position!=new Vector3(0,5,0))
+                    throw new Exception("Binding preview reset the staged scene");
+            }
+            finally{preview.Close();}
+        }
+        draft.SetProperties(ray,"",origin3D.Id,2,otherEntity:to.Id);
+        using(var filtered=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:draft.Compile(),scene3D:items))
+            if(filtered.LogicStatus!="Промах 3D")throw new Exception("3D dynamic-only mask hit static collider");
+        // Exercise the real F5 production start, then export a separate game and verify Start there too.
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        try
+        {
+            _currentProject=project;_currentScene=scene;
+            StartRuntimeLevel(scene,[scene,copy],null,new Dictionary<Guid,SceneGraphAsset>{{scene.SceneId,asset}});
+            await Task.Delay(100);
+            if(_runtimeService?.LogicStatus!="Попадание 3D"||_runtimePreview?.NativeScene3DCount!=3)
+                throw new Exception("F5 3D graph start or prepared world");
+        }
+        finally{StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();}
+        string fixture=Path.Combine(root.FullName,"Ray3D runtime fixture"),output=Path.Combine(root.FullName,"Ray3D export");
+        Directory.CreateDirectory(Path.Combine(fixture,"Engine"));Directory.CreateDirectory(Path.Combine(fixture,"Editor"));
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(fixture,"Project Forge.exe"),"fixture");
+        File.WriteAllText(Path.Combine(fixture,"Engine","forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(fixture,"Engine","runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(fixture,"jolt.txt"),"MIT test fixture");
+        string exe=await ProjectService.ExportGameAsync(fixture,output,project,scene,scene.SceneId);
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),Path.Combine(root.FullName,"Ray3D saves"));
+        try
+        {
+            game.Show();
+            for(int i=0;i<80&&!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Попадание 3D");i++)await Task.Delay(50);
+            if(!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Попадание 3D"))
+                throw new Exception("Exported game graph start missed 3D geometry");
+        }
+        finally{game.Close();}
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source.Digest)
+            throw new Exception("Runtime changed original graph");
+    }
+
     /// <summary>Test v5 authoring in the real modal, old builds, and actual Jolt ECS preview.</summary>
     private async Task VerifyScene3DPhysicsAsync(DirectoryInfo root)
     {

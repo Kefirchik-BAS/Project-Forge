@@ -28,6 +28,17 @@ internal static class VisualLogicSmoke
         }
     }
 
+    /// <summary>Portable 3D read adapter with distinct scene namespace and explicit availability.</summary>
+    private sealed class Ray3DReader(bool available, bool hit) : IGraphRay3DReader
+    {
+        internal GraphRay3DQuery Last;
+        internal int Calls;
+        public bool TryReadRay3D(in GraphRay3DQuery query, out bool intersection)
+        {
+            Last = query; Calls++; intersection = hit; return available;
+        }
+    }
+
     private sealed class JointReader(bool available, GraphJointSample sample) : IGraphJointReader
     {
         internal int Calls;
@@ -164,6 +175,30 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(rayGraph with { Connections = rayGraph.Connections.Where(c => c.FromNodeId != ray.Id || c.FromPortId != "false").ToArray() }), "GRAPH_CONNECTION");
 
         // A live rectangle branch remains transactional under missing geometry or exhausted budget.
+        // A 3D branch has a separate reference context and transactional hit/miss/unavailable result.
+        var ray3D = Node(GraphNodeTypes.BranchRay3D, ("from_3d_id", from), ("to_3d_id", to), ("mask", 2));
+        var rayGraph3D = rayGraph with { GraphId = Guid.NewGuid(), Nodes = [start, set, ray3D, win, keep, end],
+            Connections = [Connect(start,"out",set),Connect(set,"out",ray3D),Connect(ray3D,"true",win),
+                Connect(ray3D,"false",keep),Connect(win,"out",end),Connect(keep,"out",end)] };
+        var compiled3D = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(rayGraph3D)), sceneObjects3D: rayEntities);
+        var hit3D = new Ray3DReader(true,true);
+        var miss3D = new Ray3DReader(true,false);
+        var yes3D = compiled3D.Instantiate().Start(new GraphGameSnapshot(100,0,0) {Ray3DReader=hit3D});
+        var no3D = compiled3D.Instantiate().Start(new GraphGameSnapshot(100,0,0) {Ray3DReader=miss3D});
+        if (yes3D.Message!="Собрано" || no3D.Message!="Ещё один" || !yes3D.Trace.Contains(ray3D.Id) ||
+            hit3D.Calls!=1 || miss3D.Calls!=1 || hit3D.Last!=new GraphRay3DQuery(from,to,2))
+            throw new Exception("3D graph hit/miss or mask");
+        var unavailable3D=compiled3D.Instantiate();
+        Reject(() => unavailable3D.Start(new GraphGameSnapshot(100,0,0) {RayReader=hitReader}), "GRAPH_PHYSICS");
+        Reject(() => unavailable3D.Start(new GraphGameSnapshot(100,0,0) {Ray3DReader=new Ray3DReader(false,true)}), "GRAPH_PHYSICS");
+        if (unavailable3D.ReadInt(variable)!=10) throw new Exception("3D ray failure committed variable");
+        Reject(() => GraphCompiler.Compile(rayGraph3D, sceneEntities:rayEntities,sceneObjects3D:new HashSet<Guid>()), "GRAPH_REFERENCE");
+        GraphDocument Replace3D(string key,object value) => rayGraph3D with
+        {Nodes=rayGraph3D.Nodes.Select(n=>n.Id==ray3D.Id?n with {Properties=new(n.Properties){[key]=JsonSerializer.SerializeToElement(value)}}:n).ToArray()};
+        Reject(() => GraphCompiler.Compile(Replace3D("mask",4),sceneObjects3D:rayEntities), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(Replace3D("to_3d_id",from),sceneObjects3D:rayEntities), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(Replace3D("to_3d_id",Guid.NewGuid()),sceneObjects3D:rayEntities), "GRAPH_REFERENCE");
+
         var area = Node(GraphNodeTypes.BranchArea2D, ("entity_id", from), ("half_width", 45),
             ("half_height", 8), ("layer", 3), ("mask", 19), ("include_sensors", true));
         var areaGraph = graph with { GraphId = Guid.NewGuid(), Events = [Entry(start)],

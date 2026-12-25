@@ -11,6 +11,27 @@ public sealed partial class MainWindow
         var result=await new Scene3DWindow(scene,_currentProject is null?null:Path.GetDirectoryName(_currentProject.ProjectFilePath)).ShowDialog<ForgeSceneManifest?>(this);
         if(result is null||!ReferenceEquals(scene,_currentScene)||
             (ScenePrimitives3D.Read(scene).SequenceEqual(ScenePrimitives3D.Read(result))&&SceneCamera3D.Read(scene)==SceneCamera3D.Read(result)&&SceneLighting3D.Read(scene)==SceneLighting3D.Read(result)))return;
+        // A 3D object can now be an authored graph endpoint. Never silently disable or delete such a reference.
+        var removed = ProjectService.GraphObjects3D(scene);
+        removed.ExceptWith(ProjectService.GraphObjects3D(result));
+        if (removed.Count != 0 && _currentProject is { } project)
+        {
+            try
+            {
+                var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+                if (!ReferenceEquals(scene, _currentScene) || !ReferenceEquals(project, _currentProject)) return;
+                if (source is not null && ProjectService.GraphReferences3D(source.Document).Overlaps(removed))
+                {
+                    SetStatus(EditorLocalization.Get("GraphRay3DReferenced"));
+                    return;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+            {
+                SetStatus(EditorLocalization.Format("GraphRay3DReferenceCheck", error.Message));
+                return;
+            }
+        }
         RememberScene();_currentScene=result;RefreshHierarchy(selectionIds:SelectedIds());
         SetStatus(EditorLocalization.Get("Scene3DSaved"));
     }

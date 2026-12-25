@@ -268,6 +268,7 @@
                           <ComboBoxItem x:Name="TemplateNightGardenOption" Content="{DynamicResource TemplateNightGarden}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="Template3DLabOption" Content="{DynamicResource Template3DLab}"/>
                           <ComboBoxItem x:Name="Template3DPhysicsLabOption" Content="{DynamicResource Template3DPhysicsLab}"/>
+                          <ComboBoxItem x:Name="Template3DRayLabOption" Content="{DynamicResource Template3DRayLab}"/>
                         </ComboBox>
                         <Button Classes="primary" Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnNewProjectClick"/>
                         <Button Content="{DynamicResource ButtonOpenProject}" HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick"/>

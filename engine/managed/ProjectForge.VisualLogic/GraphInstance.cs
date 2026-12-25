@@ -41,6 +41,16 @@ public interface IGraphRayReader
     bool TryReadRay(in GraphRayQuery query, out bool hit);
 }
 
+/// <summary>Finite segment between scene-local 3D object identities, not 2D entities.</summary>
+public readonly record struct GraphRay3DQuery(Guid From, Guid To, int Mask);
+
+/// <summary>Optional immutable read-only adapter for the owning native 3D solver.</summary>
+public interface IGraphRay3DReader
+{
+    /// <summary>True means completed; hit distinguishes intersection from a miss. False means unavailable.</summary>
+    bool TryReadRay3D(in GraphRay3DQuery query, out bool hit);
+}
+
 /// <summary>Oriented rectangle centered on a live entity, with world-unit half extents.</summary>
 public readonly record struct GraphAreaQuery(Guid Center, int HalfWidth, int HalfHeight, int Layer, int Mask, bool IncludeSensors);
 
@@ -99,6 +109,9 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 {
     /// <summary>Optional world-local read-only physics provider for the duration of dispatch.</summary>
     public IGraphRayReader? RayReader { get; init; }
+
+    /// <summary>Separate provider for 3D scene-local geometry.</summary>
+    public IGraphRay3DReader? Ray3DReader { get; init; }
 
     /// <summary>Optional world-local area provider; unavailable does not mean empty.</summary>
     public IGraphAreaReader? AreaReader { get; init; }
@@ -366,6 +379,14 @@ public sealed class GraphInstance
                             instruction.Value, instruction.SecondaryValue, instruction.IncludeRaySensors);
                         if (game?.RayReader is not { } reader || !reader.TryReadRay(in query, out bool intersected))
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D segment query unavailable.");
+                        index = intersected ? instruction.Next : instruction.FalseNext;
+                        continue;
+                    }
+                    case Op.BranchRay3D:
+                    {
+                        var query = new GraphRay3DQuery(instruction.Target, instruction.SecondaryTarget, instruction.Value);
+                        if (game?.Ray3DReader is not { } reader || !reader.TryReadRay3D(in query, out bool intersected))
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "3D segment query unavailable.");
                         index = intersected ? instruction.Next : instruction.FalseNext;
                         continue;
                     }

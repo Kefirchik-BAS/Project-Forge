@@ -61,7 +61,8 @@ internal sealed partial class GraphEditorWindow : Window
         var transformTargets = ProjectService.GraphTransformTargets(scene);
         var sceneLights = ProjectService.GraphLights(scene);
         var sceneEmitters = ProjectService.GraphEmitters(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters);
+        var sceneObjects3D = ProjectService.GraphObjects3D(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -263,7 +264,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Group stable type namespaces without altering the supported node catalog or serialization.</summary>
     internal static int PaletteCategory(string type) => type.Split('.')[1] switch
     {
-        "event"=>1, "flow" or "variable" or "session"=>2, "physics2d"=>3,
+        "event"=>1, "flow" or "variable" or "session"=>2, "physics2d" or "physics3d"=>3,
         "sprite" or "animation" or "transform2d" or "light2d" or "particle2d"=>4, "game" or "player"=>5,
         "camera"=>6, "ui"=>7, "audio"=>8, _=>0
     };
@@ -283,7 +284,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity", GraphNodeTypes.SetAngularVelocity2D => "GraphAngularVelocity", GraphNodeTypes.ApplyAngularImpulse2D => "GraphAngularImpulse",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchRay3D => "GraphRay3DCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity", GraphNodeTypes.SetAngularVelocity2D => "GraphAngularVelocity", GraphNodeTypes.ApplyAngularImpulse2D => "GraphAngularImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -514,6 +515,12 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " → " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"));
+        if (node.NodeTypeId == GraphNodeTypes.BranchRay3D)
+        {
+            var objects = ScenePrimitives3D.Read(_scene);
+            return (objects.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "from_3d_id")).Name ?? T("GraphMissing"))
+                + " → " + (objects.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "to_3d_id")).Name ?? T("GraphMissing"));
+        }
         if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · ½ " + SceneGraphDraft.ReadValue(node, "half_width") + " × " + SceneGraphDraft.ReadValue(node, "half_height");
@@ -614,7 +621,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null, secondaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, clipChoice = null, otherChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
+        TextBox? text = null, number = null, secondaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, clipChoice = null, otherChoice = null, ray3DMaskChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -760,6 +767,35 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSegmentGeometry")));
             _inspector.Children.Add(preview);
             UpdatePreview();
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.BranchRay3D)
+        {
+            var choices = ScenePrimitives3D.Read(_scene).Where(e => e.Enabled)
+                .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+            var targets = choices.Where(c => c.Id != SceneGraphDraft.ReadId(node, "from_3d_id")).ToArray();
+            reference = new ComboBox { Name = "Ray3DFromInput", ItemsSource = choices,
+                SelectedIndex = Array.FindIndex(choices, c => c.Id == SceneGraphDraft.ReadId(node, "from_3d_id")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            var other = new ComboBox { Name = "Ray3DToInput", ItemsSource = targets,
+                SelectedIndex = Array.FindIndex(targets, c => c.Id == SceneGraphDraft.ReadId(node, "to_3d_id")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            otherChoice = other;
+            reference.SelectionChanged += (sender, _) =>
+            {
+                var old = (other.SelectedItem as Choice)?.Id;
+                var selected = ((sender as ComboBox)?.SelectedItem as Choice)?.Id;
+                var valid = choices.Where(c => c.Id != selected).ToArray();
+                other.ItemsSource = valid;
+                other.SelectedIndex = Array.FindIndex(valid, c => c.Id == old);
+            };
+            ray3DMaskChoice = new ComboBox { Name = "Ray3DMaskInput",
+                ItemsSource = new[] { T("GraphRay3DMaskStatic"), T("GraphRay3DMaskDynamic"), T("GraphRay3DMaskBoth") },
+                SelectedIndex = int.TryParse(SceneGraphDraft.ReadValue(node, "mask"), out int mask) && GraphNodeTypes.ValidRay3DMask(mask) ? mask-1 : -1,
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphRay3DFrom"))); _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphRay3DTo"))); _inspector.Children.Add(other);
+            _inspector.Children.Add(Label(T("GraphRay3DMask"))); _inspector.Children.Add(ray3DMaskChoice);
+            _inspector.Children.Add(Label(T("GraphRay3DHelp")));
         }
         else if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
         {
@@ -1154,6 +1190,7 @@ internal sealed partial class GraphEditorWindow : Window
                 if (!(tint ? SceneSpritePresentation.TryParseTint(number.Text, out value) : int.TryParse(number.Text, out value)))
                     throw new InvalidOperationException(T(tint ? "GraphTintInvalid" : "GraphIntInvalid"));
             }
+            if (ray3DMaskChoice is not null) value = ray3DMaskChoice.SelectedIndex + 1;
             if (secondaryNumber is not null && secondaryOperand is null && !int.TryParse(secondaryNumber.Text, out secondaryValue))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
             if (areaWidthInput is not null && (!int.TryParse(areaWidthInput.Text, out areaWidth) ||

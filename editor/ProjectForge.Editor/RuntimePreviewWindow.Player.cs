@@ -50,7 +50,7 @@ internal sealed partial class RuntimePreviewWindow
             var player = ScenePlayer.Read(level);
             return EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level));
+                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level), ScenePrimitives3D.Read(level));
         }
 
         var runtime = StartWorld(scene, null, null);
@@ -61,7 +61,7 @@ internal sealed partial class RuntimePreviewWindow
                 Title = project.Name,
                 _gameMode = true
             };
-            game.SetScene3D(scene);
+            game.ShowPreparedScene3D(scene);
             game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
             return game;
         }
@@ -121,7 +121,7 @@ internal sealed partial class RuntimePreviewWindow
                 current = level;
                 SetPlaybackState(false);
                 ResetSceneCamera(SceneCamera.Read(level));
-                SetScene3D(level);
+                ShowPreparedScene3D(level);
                 ApplyLanguage();
                 Title = projectName + " · " + level.Name;
                 _runtimeService.SetPreviewFocus(true);

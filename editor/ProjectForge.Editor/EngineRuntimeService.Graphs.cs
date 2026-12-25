@@ -1,3 +1,4 @@
+using System.Numerics;
 using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
@@ -6,7 +7,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphTransformReader
+internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphTransformReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -56,7 +57,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
-        { RayReader = _physicsEnabled ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, TransformReader = this };
+        { RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, TransformReader = this };
 
     /// <summary>Read any existing native object pose, without taking ownership away from physics, input or scripts.</summary>
     bool IGraphTransformReader.TryReadTransform(Guid entity,out GraphTransformSample sample)
@@ -85,6 +86,35 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
         if (!TryReadPhysicsRay(in ray, from, out var result)) return false;
         hit = result.Hit == 1;
         return true;
+    }
+
+    /// <summary>Read two live 3D poses and the actual Jolt segment; exclude the origin collider if attached.</summary>
+    bool IGraphRay3DReader.TryReadRay3D(in GraphRay3DQuery query, out bool hit)
+    {
+        hit = false;
+        if (_disposed || _world3D == 0 || query.From == query.To || !GraphNodeTypes.ValidRay3DMask(query.Mask) ||
+            !TryReadGraphPosition3D(query.From, out var from, out bool excludeSource) ||
+            !TryReadGraphPosition3D(query.To, out var to, out _) ||
+            !TryQueryScene3DSegment(from, to, (uint)query.Mask, excludeSource ? query.From : null, out var result))
+            return false;
+        hit = result.Entity.HasValue;
+        return true;
+    }
+
+    /// <summary>Resolve only currently enabled 3D objects; read pose from their separate native world.</summary>
+    private bool TryReadGraphPosition3D(Guid id, out Vector3 position, out bool hasBody)
+    {
+        position = default; hasBody = false;
+        if (!_scene3DHandles.TryGetValue(id, out ulong handle)) return false;
+        var item = _scene3DSnapshot.FirstOrDefault(p => p.Id == id && p.Enabled);
+        if (item.Id == Guid.Empty) return false;
+        var native = new ForgeAbiTransform3D { StructSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform3D>() };
+        if (ForgeNative.GetEntityTransform3D(_engine, _world3D, handle, ref native) != 0 ||
+            native.StructSize != System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform3D>() || native.Reserved != 0)
+            return false;
+        position = new((float)native.X, (float)native.Y, (float)native.Z);
+        hasBody = item.Body.HasValue;
+        return FiniteDiagnostic(position);
     }
 
     /// <summary>Read the current ECS pose and exact area geometry; the center entity is excluded.</summary>
