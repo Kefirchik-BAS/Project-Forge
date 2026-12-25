@@ -17,6 +17,13 @@ internal sealed partial class EngineRuntimeService
     private bool _hasHealthZones;
     private PreviewCheckpoint? _checkpoint;
     internal PreviewCheckpoint? RetryCheckpoint => GameLost ? _checkpoint : null;
+    /// <summary>Whether the current scene has a reached checkpoint eligible for explicit game saving.</summary>
+    internal bool HasCheckpoint => _checkpoint is not null;
+
+    /// <summary>Copies the checkpoint for persistence; the caller cannot mutate the live retry snapshot.</summary>
+    internal PreviewCheckpoint? CaptureCheckpoint() => _checkpoint is { } saved
+        ? saved with { Collected = saved.Collected.ToArray(), UsedHealing = saved.UsedHealing.ToArray(),
+            SharedState = saved.SharedState?.Clone() } : null;
     internal int PlayerHealth { get; private set; } = 100;
     internal bool HasHealthZones => _hasHealthZones || _logicHasHealth;
     internal int CollectedCount => _collected.Count;
