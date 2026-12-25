@@ -24,6 +24,19 @@ public sealed class GraphSessionState
     /// <summary>Returns a sorted detached copy for a read-only debugger.</summary>
     public KeyValuePair<string, int>[] Inspect() => _values.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
 
+    /// <summary>Reconstructs a validated, detached session snapshot for a persisted checkpoint.</summary>
+    public static GraphSessionState FromValues(IEnumerable<KeyValuePair<string, int>> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var result = new GraphSessionState();
+        foreach (var pair in values)
+        {
+            if (result.Count >= MaxKeys || !IsValidKey(pair.Key) || !result._values.TryAdd(pair.Key, pair.Value))
+                throw new InvalidDataException("Invalid session snapshot.");
+        }
+        return result;
+    }
+
     /// <summary>Creates an isolated snapshot suitable for restoring a checkpoint.</summary>
     public GraphSessionState Clone() => new() { _values = Snapshot() };
 

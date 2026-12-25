@@ -1,0 +1,83 @@
+using System.Text;
+using ProjectForge.Gameplay;
+using ProjectForge.VisualLogic;
+
+/// <summary>Portable persistence contract: no device, editor window, or project file is touched.</summary>
+internal static class CheckpointSaveSmoke
+{
+    internal static void Run()
+    {
+        Guid project = Guid.NewGuid(), item = Guid.NewGuid();
+        var save = new CheckpointSave
+        {
+            Format = CheckpointSaveCodec.Format, Version = CheckpointSaveCodec.Version,
+            ProjectId = project, SceneId = Guid.NewGuid(), PlayerId = Guid.NewGuid(), ZoneId = Guid.NewGuid(),
+            X = 47.25, Y = -12.5, Collected = [item], UsedHealing = [Guid.NewGuid()],
+            Session = [new SavedSessionValue { Key = "Экспедиция.Этап", Value = 3 }]
+        };
+        static void Reject(Action action)
+        {
+            try { action(); }
+            catch (InvalidDataException) { return; }
+            throw new Exception("Invalid checkpoint accepted");
+        }
+        byte[] bytes = CheckpointSaveCodec.Encode(save, project);
+        var decoded = CheckpointSaveCodec.Decode(bytes, project);
+        if (decoded.SceneId != save.SceneId || decoded.X != save.X || decoded.Y != save.Y ||
+            !decoded.Collected.SequenceEqual(save.Collected) || !decoded.UsedHealing.SequenceEqual(save.UsedHealing) ||
+            decoded.Session.Single().Key != "Экспедиция.Этап" || decoded.Session.Single().Value != 3)
+            throw new Exception("Checkpoint round trip");
+        Reject(() => CheckpointSaveCodec.Decode(bytes, Guid.NewGuid()));
+        Reject(() => CheckpointSaveCodec.Encode(save with { Version = 2 }, project));
+        Reject(() => CheckpointSaveCodec.Encode(save with { X = double.NaN }, project));
+        Reject(() => CheckpointSaveCodec.Encode(save with { Y = -10001 }, project));
+        Reject(() => CheckpointSaveCodec.Encode(save with { Collected = [item, item] }, project));
+        Reject(() => CheckpointSaveCodec.Encode(save with { UsedHealing = [item] }, project));
+        Reject(() => CheckpointSaveCodec.Encode(save with { Session = [save.Session[0], save.Session[0]] }, project));
+        Reject(() => CheckpointSaveCodec.Encode(save with { Session = [new SavedSessionValue { Key = "../x", Value = 1 }] }, project));
+        Reject(() => CheckpointSaveCodec.Decode(new byte[CheckpointSaveCodec.MaxBytes + 1], project));
+        var json = Encoding.UTF8.GetString(bytes);
+        Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json.Replace("\"version\":1", "\"version\":1,\"version\":1")), project));
+        Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json[..^1] + ",\"unknown\":true}"), project));
+        Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json.Replace("\"x\":47.25,", "")), project));
+        Reject(() => CheckpointSaveCodec.Decode(bytes.AsMemory(0, bytes.Length - 1), project));
+        var session = GraphSessionState.FromValues(decoded.Session.Select(v => new KeyValuePair<string, int>(v.Key, v.Value)));
+        if (session.Read("Экспедиция.Этап") != 3) throw new Exception("Saved session reconstruction");
+        Reject(() => GraphSessionState.FromValues([new("A", 1), new("A", 2)]));
+
+        string root = Path.Combine(Path.GetTempPath(), "forge-save-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var store = new CheckpointSaveStore(root, project);
+            if (store.Exists() || Directory.EnumerateFileSystemEntries(root).Any())
+                throw new Exception("Presence check wrote files");
+            store.Save(save);
+            if (!store.Exists() || !new CheckpointSaveStore(root, project).Load().Collected.SequenceEqual(save.Collected))
+                throw new Exception("Save did not survive a fresh store");
+            if (new CheckpointSaveStore(root, Guid.NewGuid()).Exists())
+                throw new Exception("Checkpoint leaked across projects");
+            var next = save with { X = 55 };
+            store.Save(next);
+            Reject(() => store.Save(save with { ZoneId = Guid.Empty }));
+            if (store.Load().X != 55) throw new Exception("Failed save modified existing slot");
+            var folder = Path.Combine(root, "ProjectForge", "Saves", project.ToString("N"));
+            if (Directory.GetFiles(folder).Length != 1) throw new Exception("Save left temporary files");
+            var slot = Path.Combine(folder, "checkpoint.json");
+            File.WriteAllText(slot, "{bad");
+            Reject(() => store.Load());
+            // A redirected slot must not be read or overwritten, even if it stays under the test root.
+            if (OperatingSystem.IsLinux())
+            {
+                File.Delete(slot);
+                var other = Path.Combine(root, "sentinel");
+                File.WriteAllText(other, "untouched");
+                File.CreateSymbolicLink(slot, other);
+                Reject(() => store.Load());
+                Reject(() => store.Save(next));
+                if (File.ReadAllText(other) != "untouched") throw new Exception("Redirected target was modified");
+            }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}

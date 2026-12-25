@@ -45,6 +45,9 @@ internal sealed partial class RuntimePreviewWindow : Window
     };
     private readonly WrapPanel _meters = new() { IsVisible = false };
     private readonly Button _retry = new() { IsVisible = false };
+    private readonly Button _saveCheckpoint = new() { IsVisible = false };
+    private readonly Button _loadCheckpoint = new() { IsVisible = false };
+    private readonly TextBlock _saveStatus = new() { Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap, IsVisible = false };
     internal event EventHandler<RoutedEventArgs>? RetryRequested;
     private readonly Button _pause = new();
     private readonly Button _step = new();
@@ -161,7 +164,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _stop.Click += (_, _) => Close();
         _followCameraButton.Click += (_, _) => ToggleFollowCamera();
         _followCameraButton.IsEnabled = camera.Target.HasValue;
-        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _retry })
+        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _retry, _saveCheckpoint, _loadCheckpoint })
         {
             button.Margin = new Thickness(3);
             button.Padding = new Thickness(10, 5);
@@ -171,6 +174,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         BuildLogicDebugger(controls, footer);
         footer.Children.Add(_logicText);
         footer.Children.Add(_gameStatus);
+        footer.Children.Add(_saveStatus);
         _meters.Children.Add(_healthMeter);
         _meters.Children.Add(_goalMeter);
         footer.Children.Add(_meters);
@@ -219,6 +223,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     internal void SetPlaybackState(bool paused)
     {
         _paused = paused;
+        _saveCheckpoint.Content = EditorLocalization.Get("GameSaveCheckpoint");
+        _loadCheckpoint.Content = EditorLocalization.Get("GameLoadCheckpoint");
         _pause.Content = EditorLocalization.Get(paused ? "ButtonResume" : "ButtonPause") + "  F7";
         _step.Content = EditorLocalization.Get("ButtonStep") + "  F6";
         _step.IsEnabled = paused;
@@ -230,7 +236,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         bool down = e.RoutedEvent == KeyDownEvent;
         // Space and Enter activate focused HUD controls instead of firing gameplay keyboard edges.
-        if (e.Source is Button button && button.Tag is Guid && (e.Key is Key.Space or Key.Enter))
+        if (e.Source is Button button && (button.Tag is Guid || button == _saveCheckpoint || button == _loadCheckpoint) && (e.Key is Key.Space or Key.Enter))
         {
             // A key previously held in the world must still be released after focus moves to a button.
             if (!down)
@@ -313,6 +319,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshGameMeters();
         _retry.IsVisible = _runtimeService.GameEnded;
         _retry.Content = EditorLocalization.Get(_runtimeService.RetryCheckpoint is null ? "GameRetry" : "GameCheckpointRetry");
+        RefreshGameSaveControls();
         _lastSnapshot = entities.ToArray();
         UpdateFollowCamera();
         if (IsNativeRendererVisible)

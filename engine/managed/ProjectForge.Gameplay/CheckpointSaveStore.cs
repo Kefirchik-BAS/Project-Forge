@@ -1,0 +1,92 @@
+namespace ProjectForge.Gameplay;
+
+/// <summary>One explicit local save slot per immutable project ID; no automatic game or project writes.</summary>
+public sealed class CheckpointSaveStore
+{
+    private readonly string _appData;
+    private readonly Guid _project;
+
+    public CheckpointSaveStore(string appData, Guid project)
+    {
+        if (project == Guid.Empty || !Path.IsPathFullyQualified(appData))
+            throw new ArgumentException("Expected an absolute app-data root and a project identity.");
+        _appData = Path.GetFullPath(appData);
+        _project = project;
+    }
+
+    /// <summary>Rejects redirected or non-directory path segments beneath the application-data root.</summary>
+    private static bool DirectoryReady(string directory, bool create)
+    {
+        if (!Directory.Exists(directory))
+        {
+            if (!create) return false;
+            Directory.CreateDirectory(directory);
+        }
+        if ((File.GetAttributes(directory) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            throw new InvalidDataException("Checkpoint folder is redirected.");
+        return true;
+    }
+
+    /// <summary>Returns the fixed slot path only after checking all existing segments.</summary>
+    private string? SlotPath(bool create)
+    {
+        string directory = _appData;
+        if (!DirectoryReady(directory, create)) return null;
+        foreach (var name in new[] { "ProjectForge", "Saves", _project.ToString("N") })
+        {
+            directory = Path.Combine(directory, name);
+            if (!DirectoryReady(directory, create)) return null;
+        }
+        string slot = Path.Combine(directory, "checkpoint.json");
+        // GetAttributes also rejects an existing dangling symlink on platforms that expose it.
+        try
+        {
+            if ((File.GetAttributes(slot) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new InvalidDataException("Checkpoint slot is redirected.");
+        }
+        catch (FileNotFoundException) { }
+        return slot;
+    }
+
+    /// <summary>Checks presence without creating directories or reading a save.</summary>
+    public bool Exists()
+    {
+        var path = SlotPath(false);
+        return path is not null && File.Exists(path);
+    }
+
+    /// <summary>Reads the exact file length and rejects growth or truncation during the read.</summary>
+    public CheckpointSave Load()
+    {
+        string path = SlotPath(false) ?? throw new FileNotFoundException("No checkpoint save.");
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length is < 1 or > CheckpointSaveCodec.MaxBytes)
+            throw new InvalidDataException("Checkpoint size limit.");
+        var bytes = new byte[checked((int)stream.Length)];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) throw new InvalidDataException("Checkpoint changed during read.");
+        return CheckpointSaveCodec.Decode(bytes, _project);
+    }
+
+    /// <summary>Atomically replaces the explicit slot only after successful validation and durable staging.</summary>
+    public void Save(CheckpointSave save)
+    {
+        byte[] bytes = CheckpointSaveCodec.Encode(save, _project);
+        string path = SlotPath(true)!;
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool owned = false;
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                owned = true;
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+            // Recheck target before replacing the slot, never follow a redirected filename.
+            if (SlotPath(false) != path) throw new IOException("Checkpoint directory changed.");
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally { if (owned && File.Exists(temporary)) File.Delete(temporary); }
+    }
+}

@@ -1106,6 +1106,59 @@ public partial class MainWindow
         if (retry.GameEnded || retry.PlayerHealth != 100 ||
             !retry.GameStatus().Contains(EditorLocalization.Get("GameCheckpoint")))
             throw new Exception("Adventure checkpoint retry");
+        retry.Dispose();
+
+        // Persist the real reached checkpoint, then reopen the standalone UI and explicitly load/save it.
+        string saveRoot = Path.Combine(Path.GetTempPath(), "forge-game-save-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(saveRoot);
+        try
+        {
+            var store = new ProjectForge.Gameplay.CheckpointSaveStore(saveRoot, project.ProjectId);
+            var data = GameCheckpointPersistence.Capture(project.ProjectId, start.SceneId, saved!);
+            store.Save(data);
+            var restored = GameCheckpointPersistence.Restore(project.ProjectId, levels, store.Load());
+            if (restored.Scene.SceneId != start.SceneId || restored.Checkpoint.SharedState?.Read("Экспедиция.Этап") != 1)
+                throw new Exception("Persisted checkpoint mapping");
+            try
+            {
+                _ = GameCheckpointPersistence.Restore(project.ProjectId, levels, data with { ZoneId = Guid.NewGuid() });
+                throw new Exception("Missing checkpoint accepted");
+            }
+            catch (InvalidDataException) { }
+            var game = RuntimePreviewWindow.OpenGame(project.ProjectFilePath, saveRoot);
+            try
+            {
+                game.Show();
+                await Task.Delay(120);
+                Button Find(string key) => game.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Content?.ToString() == EditorLocalization.Get(key));
+                var load = Find("GameLoadCheckpoint");
+                var saveButton = Find("GameSaveCheckpoint");
+                if (load.IsVisible || saveButton.IsVisible) throw new Exception("Save controls visible during gameplay");
+                game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
+                if (!load.IsVisible || !load.IsEnabled || saveButton.IsEnabled) throw new Exception("Initial checkpoint pause menu");
+                load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(120);
+                if (load.IsVisible || !game.Title!.EndsWith(start.Name) ||
+                    !game.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                        text.IsVisible && text.Text?.Contains(EditorLocalization.Get("GameCheckpoint")) == true))
+                    throw new Exception("Standalone persisted checkpoint restore");
+                game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
+                if (!saveButton.IsVisible || !saveButton.IsEnabled) throw new Exception("Reached checkpoint save menu");
+                saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (store.Load().ZoneId != data.ZoneId || !game.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                    text.IsVisible && text.Text == EditorLocalization.Get("GameSaveDone")))
+                    throw new Exception("Standalone explicit checkpoint save");
+                // Invalid slot must preserve the paused game, rather than tearing down its World.
+                File.WriteAllText(Path.Combine(saveRoot, "ProjectForge", "Saves", project.ProjectId.ToString("N"), "checkpoint.json"), "{bad");
+                load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!saveButton.IsEnabled || !load.IsVisible) throw new Exception("Failed load discarded active world");
+                saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (store.Load().ZoneId != data.ZoneId) throw new Exception("Game could not recover corrupt slot");
+            }
+            finally { game.Close(); }
+        }
+        finally { Directory.Delete(saveRoot, true); }
     }
 
     /// <summary>Checks independent new projects from both bundled examples without changing original files.</summary>

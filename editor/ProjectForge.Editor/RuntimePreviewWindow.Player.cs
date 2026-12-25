@@ -2,16 +2,32 @@ using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ProjectForge.VisualLogic;
+using ProjectForge.Gameplay;
 
 namespace ProjectForge.Editor;
 
 internal sealed partial class RuntimePreviewWindow
 {
     private bool _gameMode;
+    private bool _hasSaveSlot, _gameSaveFailed, _saveStorageAvailable;
+
+    /// <summary>Only standalone pause/end menus expose explicit checkpoint controls.</summary>
+    private void RefreshGameSaveControls()
+    {
+        bool show = _gameMode && !_gameSaveFailed && (_paused || _runtimeService.GameEnded);
+        _saveCheckpoint.IsVisible = _loadCheckpoint.IsVisible = show;
+        _saveCheckpoint.IsEnabled = show && _saveStorageAvailable && _runtimeService.HasCheckpoint;
+        _loadCheckpoint.IsEnabled = show && _hasSaveSlot;
+        _saveStatus.IsVisible = show && !string.IsNullOrEmpty(_saveStatus.Text);
+    }
+
+    /// <summary>Local save failures remain in the pause menu without breaking gameplay.</summary>
+    private static bool IsSaveError(Exception error) => error is IOException or InvalidDataException or
+        UnauthorizedAccessException or ArgumentException or NotSupportedException;
     private DispatcherTimer? _gameTimer;
 
     /// <summary>Load the project before opening a window. Only data loading runs off the UI thread.</summary>
-    internal static RuntimePreviewWindow OpenGame(string path)
+    internal static RuntimePreviewWindow OpenGame(string path, string? saveRoot = null)
     {
         var (project, catalog, graphs) = Task.Run(async () =>
         {
@@ -39,14 +55,29 @@ internal sealed partial class RuntimePreviewWindow
             Title = project.Name,
             _gameMode = true
         };
-        game.EnableGameMode(project.Name, scene, catalog, StartWorld);
+        game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
         return game;
     }
 
     /// <summary>Use the shared runtime without editor tools, grid or debug controls.</summary>
-    private void EnableGameMode(string projectName, ForgeSceneManifest current, ForgeSceneManifest[] catalog,
-        Func<ForgeSceneManifest, PreviewCheckpoint?, GraphSessionState?, EngineRuntimeService> startWorld)
+    private void EnableGameMode(ForgeProjectManifest project, ForgeSceneManifest current, ForgeSceneManifest[] catalog,
+        Func<ForgeSceneManifest, PreviewCheckpoint?, GraphSessionState?, EngineRuntimeService> startWorld, string? saveRoot)
     {
+        string projectName = project.Name;
+        // A standalone game uses a fixed local application-data slot, not its exported Data directory.
+        var appData = saveRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        CheckpointSaveStore? saves = Path.IsPathFullyQualified(appData) ? new(appData, project.ProjectId) : null;
+        _saveStorageAvailable = saves is not null;
+        void CheckSaveSlot()
+        {
+            try { _hasSaveSlot = saves?.Exists() == true; }
+            catch (Exception error) when (IsSaveError(error))
+            {
+                _hasSaveSlot = false;
+                _saveStatus.Text = EditorLocalization.Format("GameSaveFailed", error.Message);
+            }
+        }
+        CheckSaveSlot();
         var layout = (Grid)Content!;
         layout.Children[0].IsVisible = false;
         foreach (var control in new Control[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _movementHint, _logicDebugButton, _logicDebugPanel })
@@ -64,6 +95,7 @@ internal sealed partial class RuntimePreviewWindow
                 _runtimeService.Dispose();
                 _runtimeService = startWorld(level, checkpoint, session);
                 current = level;
+                SetPlaybackState(false);
                 ResetSceneCamera(SceneCamera.Read(level));
                 ApplyLanguage();
                 Title = projectName + " · " + level.Name;
@@ -74,6 +106,8 @@ internal sealed partial class RuntimePreviewWindow
             catch (Exception error)
             {
                 failed = true;
+                _gameSaveFailed = true;
+                RefreshGameSaveControls();
                 timer.Stop();
                 _gameStatus.IsVisible = true;
                 _gameStatus.Text = EditorLocalization.Format("GameSceneFailed", error.Message);
@@ -107,11 +141,42 @@ internal sealed partial class RuntimePreviewWindow
         PauseRequested += (_, _) =>
         {
             if (failed || _runtimeService.GameEnded) return;
+            if (!_paused) { _saveStatus.Text = ""; CheckSaveSlot(); }
             _runtimeService.SetPaused(!_paused);
             SetPlaybackState(!_paused);
             _runtimeService.SetPreviewFocus(!_paused);
             clock.Restart();
             Render(_runtimeService.CaptureSnapshot());
+        };
+        _saveCheckpoint.Click += (_, _) =>
+        {
+            if (failed || !(_paused || _runtimeService.GameEnded) || saves is null ||
+                _runtimeService.CaptureCheckpoint() is not { } checkpoint) return;
+            try
+            {
+                saves.Save(GameCheckpointPersistence.Capture(project.ProjectId, current.SceneId, checkpoint));
+                _hasSaveSlot = true;
+                _saveStatus.Text = EditorLocalization.Get("GameSaveDone");
+            }
+            catch (Exception error) when (IsSaveError(error))
+            { _saveStatus.Text = EditorLocalization.Format("GameSaveFailed", error.Message); }
+            RefreshGameSaveControls();
+        };
+        _loadCheckpoint.Click += (_, _) =>
+        {
+            if (failed || !(_paused || _runtimeService.GameEnded) || saves is null) return;
+            try
+            {
+                // All file, project and scene validation happens before disposing the current World.
+                var (level, checkpoint) = GameCheckpointPersistence.Restore(project.ProjectId, catalog, saves.Load());
+                _saveStatus.Text = "";
+                ReplaceWorld(level, checkpoint, null);
+            }
+            catch (Exception error) when (IsSaveError(error))
+            {
+                _saveStatus.Text = EditorLocalization.Format("GameLoadFailed", error.Message);
+                RefreshGameSaveControls();
+            }
         };
         RetryRequested += (_, _) =>
         {
