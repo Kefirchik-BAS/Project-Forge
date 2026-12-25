@@ -74,6 +74,9 @@ public partial class MainWindow
             }
             var solid=dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileMapSolid");
             solid.IsChecked=true;
+            dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapCollisionLayer").SelectedIndex=1;
+            foreach(var toggle in dialog.GetVisualDescendants().OfType<CheckBox>().Where(c=>c.Name?.StartsWith("TileMapMask")==true))
+                toggle.IsChecked=toggle.Name=="TileMapMask1";
             Stroke(10,4,12,4,false);
             Stroke(11,4,11,4,true);
             ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -84,7 +87,8 @@ public partial class MainWindow
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} result)
                 throw new Exception("Tile dialog did not save");
             if(result.Cells.Count!=2||result.Cells.Any(c=>c.AssetPath!=tile||c.Y!=-5||!c.Solid)||
-                !result.Cells.Select(c=>c.X).SequenceEqual([-2,0])||result.CollisionRects.Count!=2)
+                !result.Cells.Select(c=>c.X).SequenceEqual([-2,0])||result.CollisionRects.Count!=2||
+                result.CollisionLayer!=2||result.CollisionMask!=1)
                 throw new Exception("Tile painting, interpolation, eraser or history");
             PublishTileMap(scene,result);
             if(!HasChanges||!SceneCanvas.Children.OfType<TileMapCanvas>().Any()||
@@ -93,7 +97,8 @@ public partial class MainWindow
             MoveHistory(false);
             if(SceneTileMap.Read(_currentScene).Cells.Count!=0) throw new Exception("Scene tile undo");
             MoveHistory(true);
-            if(!SceneTileMap.Read(_currentScene).Cells.SequenceEqual(result.Cells)) throw new Exception("Scene tile redo");
+            if(!SceneTileMap.Read(_currentScene).Cells.SequenceEqual(result.Cells)||SceneTileMap.Read(_currentScene).CollisionLayer!=2||
+                SceneTileMap.Read(_currentScene).CollisionMask!=1) throw new Exception("Scene tile redo");
         }
         finally { if(dialog.IsVisible) dialog.Close(null); }
         var saved=await _projectService.LoadSceneAsync(project,Path.GetFileName(scene.SceneFilePath));
@@ -124,9 +129,16 @@ public partial class MainWindow
         if(raw.GetProperty("Version").GetInt32()!=2||
             !SceneTileMap.Read(scene with { Settings=new() { [SceneTileMap.Key]=raw.Clone() } }).Cells.SequenceEqual(map.Cells))
             throw new Exception("Solid tile map round trip");
-        var bodies=SceneTileCollision.Build(map,[]);
-        if(bodies.Length!=2||!bodies.Select(b=>b.Id).SequenceEqual(SceneTileCollision.Build(map,[]).Select(b=>b.Id))||
-            SceneTileCollision.Build(map,[bodies[0]]).Any(b=>b.Id==bodies[0].Id))
+        var filtered=new SceneTileMap(map.CellSize,map.Cells,2,1);
+        var filteredRaw=(JsonElement)filtered.Write(scene).Settings![SceneTileMap.Key]!;
+        var roundTrip=SceneTileMap.Read(scene with { Settings=new() { [SceneTileMap.Key]=filteredRaw.Clone() } });
+        if(filteredRaw.GetProperty("Version").GetInt32()!=3||roundTrip.CollisionLayer!=2||roundTrip.CollisionMask!=1||
+            !roundTrip.Cells.SequenceEqual(map.Cells)) throw new Exception("Tile collision filters v3 round trip");
+        var bodies=SceneTileCollision.Build(filtered,[]);
+        if(bodies.Any(b=>SceneBox2D.Read(b) is not {Layer:2,CollidesWith:1})) throw new Exception("Tile proxy filter");
+
+        if(bodies.Length!=2||!bodies.Select(b=>b.Id).SequenceEqual(SceneTileCollision.Build(filtered,[]).Select(b=>b.Id))||
+            SceneTileCollision.Build(filtered,[bodies[0]]).Any(b=>b.Id==bodies[0].Id))
             throw new Exception("Runtime tile body identity");
         var draft=new TileMapDraft(new SceneTileMap(32,[new(0,0,tile,true)]));
         draft.Apply([(0,0)],alternate,32,false);draft.Undo(false);
@@ -141,16 +153,16 @@ public partial class MainWindow
 
         var robot=ForgeSceneTransform2D.Write(new ForgeSceneEntity {Id=Guid.NewGuid(),Name="Tile test robot",Enabled=true},
             new ForgeTransform2D(-80,0,0,1,1));
-        void Simulate(bool native,int mask)
+        void Simulate(bool native,int mask,int playerLayer=1)
         {
-            var player=SceneBox2D.Write(robot,new SceneBox2D(16,16,CollidesWith:mask,Dynamic:native,Gravity:0,FixedRotation:true));
-            using var world=EngineRuntimeService.StartScene(directory,[player],player,120,"WASD",tileMap:map);
+            var player=SceneBox2D.Write(robot,new SceneBox2D(16,16,Layer:playerLayer,CollidesWith:mask,Dynamic:native,Gravity:0,FixedRotation:true));
+            using var world=EngineRuntimeService.StartScene(directory,[player],player,120,"WASD",tileMap:filtered);
             world.SetPaused(true);world.SetPreviewFocus(true);world.SetMovementKey(3,true);
             for(int i=0;i<100;i++) world.Step();
             var snapshots=world.CaptureSnapshot();
             var position=snapshots.Single(e=>e.Id==player.Id).Transform.PositionX;
             if(snapshots.Count!=3||snapshots.Count(e=>!e.Visible)!=2||
-                (mask==0 ? position<70 : position < -29 || position> -21))
+                ((mask&2)==0||playerLayer!=1 ? position<70 : position < -29 || position> -21))
                 throw new Exception($"Tile collision movement/native={native}, mask={mask}: {position}");
             if(native)
             {
@@ -158,13 +170,13 @@ public partial class MainWindow
                 world.AttachTrustedBehaviour(player.Id,probe);
                 var lifetime=probe.WorldAccess;
                 if(!lifetime.TryGetEntity(new(player.Id),out var playerHandle)) throw new Exception("Tile collision SDK player");
-                var query=new ProjectForge.GameSdk.Raycast2DQuery(-80,0,80,0,Layer:1,Mask:1,Ignore:playerHandle);
+                var query=new ProjectForge.GameSdk.Raycast2DQuery(-80,0,80,0,Layer:1,Mask:2,Ignore:playerHandle);
                 if(!lifetime.TryRaycast2D(query,out var hit)||!hit.HasHit||
                     !bodies.Any(b=>b.Id==hit.Entity.Id.Value))
                     throw new Exception("Native tile ray hit not exposed");
             }
         }
-        Simulate(false,255); Simulate(false,0);
+        Simulate(false,255); Simulate(false,1); Simulate(false,255,3);
         if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1") Simulate(true,255);
         Console.WriteLine("Solid tile map: merged rectangles, deterministic identities, kinematic/native collision and masks PASS");
     }
