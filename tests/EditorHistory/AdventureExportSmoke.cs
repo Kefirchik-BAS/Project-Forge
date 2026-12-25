@@ -286,6 +286,47 @@ public partial class MainWindow
         await Until(() => ProjectScenesList.GetVisualDescendants().OfType<TextBlock>()
             .Any(block => block.IsVisible && block.Text?.Contains(renamed) == true), "Scene browser selected name is rendered");
         CaptureEditorView("adventure-scene-rename");
+
+        // A connection overview includes both direct portal directions, unsaved disabled state, and graph source nodes.
+        var sourcePortal = reloaded.Entities.Single(entity => SceneBox2D.Read(entity) is { TriggerAction: 7 });
+        var disabled = reloaded with { Entities = reloaded.Entities.Select(entity => entity.Id == sourcePortal.Id
+            ? entity with { Enabled = false } : entity).ToArray() };
+        string graphFile = Path.Combine(directory, ProjectService.SceneGraphRelative(reloaded.SceneId));
+        byte[] sourceBytes = File.ReadAllBytes(graphFile);
+        var graphNodeId = Guid.NewGuid(); var invalidId = Guid.NewGuid();
+        GraphNode LinkNode(Guid id, Guid target) => new()
+        {
+            Id = id, NodeTypeId = GraphNodeTypes.ChangeScene, NodeVersion = 1, Position = new GraphPosition { X = 0, Y = 0 },
+            Properties = new() { ["scene_id"] = JsonSerializer.SerializeToElement(target) }
+        };
+        try
+        {
+            var graphDocument = graphAfter!.Document with { Nodes = graphAfter.Document.Nodes
+                .Concat([LinkNode(graphNodeId, storage.SceneId), LinkNode(invalidId, Guid.NewGuid())]).ToArray() };
+            File.WriteAllBytes(graphFile, GraphJson.Serialize(graphDocument));
+            var map = await _projectService.ReadSceneConnectionsAsync(updated, disabled);
+            if (map.Truncated || map.UnreadableGraphs.Length != 0 ||
+                !map.Links.Any(link => link.ReferenceId == sourcePortal.Id && link.Disabled && !link.Invalid && link.TargetId == storage.SceneId) ||
+                !map.Links.Any(link => link.SourceId == storage.SceneId && link.TargetId == reloaded.SceneId && !link.Graph) ||
+                !map.Links.Any(link => link.ReferenceId == graphNodeId && link.Graph && !link.Invalid) ||
+                !map.Links.Any(link => link.ReferenceId == invalidId && link.Graph && link.Invalid))
+                throw new Exception("Scene connection snapshot and broken graph reference");
+            var connectionDialog = new SceneConnectionsWindow(map, reloaded.SceneId);
+            var connectionOpen = connectionDialog.ShowDialog<SceneConnection?>(this);
+            await Task.Delay(100);
+            var filterBox = connectionDialog.GetVisualDescendants().OfType<ComboBox>().Single(box => box.Name == "ConnectionFilter");
+            var listBox = connectionDialog.GetVisualDescendants().OfType<ListBox>().Single(box => box.Name == "ConnectionList");
+            filterBox.SelectedIndex = 2;
+            if (listBox.Items.Count != 1) throw new Exception("Incoming scene connection filter");
+            await Task.Delay(100);
+            CaptureTestWindow(connectionDialog, "adventure-scene-connections");
+            connectionDialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ConnectionOpenSource")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (await Task.WhenAny(connectionOpen, Task.Delay(5000)) != connectionOpen ||
+                (await connectionOpen)?.SourceId != storage.SceneId)
+                throw new Exception("Connection source navigation selection");
+        }
+        finally { File.WriteAllBytes(graphFile, sourceBytes); }
         Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
     }
 }
