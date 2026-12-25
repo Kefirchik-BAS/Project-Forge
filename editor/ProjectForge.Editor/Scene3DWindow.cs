@@ -294,6 +294,8 @@ internal sealed class Scene3DCanvas : Control
     internal float Angle { get; set; }=30;
     internal bool ShowBodies { get; set; }
     internal SceneBody3DDiagnostic[] BodyDiagnostics { get; set; }=[];
+    internal Scene3DSegmentProbe? SegmentProbe {get;set;}
+    internal int VisibleProbeSegments {get;private set;}
     internal int VisibleBodySegments {get;private set;}
     internal int VisibleVelocitySegments {get;private set;}
 
@@ -302,7 +304,7 @@ internal sealed class Scene3DCanvas : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);context.FillRectangle(new SolidColorBrush(Color.Parse("#18202D")),new Rect(Bounds.Size));
-        VisibleBodySegments=0;VisibleVelocitySegments=0;
+        VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty)return;
         foreach(var t in ProjectFaces())
         {
@@ -314,6 +316,31 @@ internal sealed class Scene3DCanvas : Control
             context.DrawGeometry(brush,pen,shape);
         }
         if(ShowBodies)DrawBodyWire(context);
+        if(SegmentProbe is { } probe)DrawSegmentProbe(context,probe);
+    }
+
+    /// <summary>Draw a clipped diagnostic line, with contact marker and surface normal independent of the mesh.</summary>
+    private void DrawSegmentProbe(DrawingContext context,Scene3DSegmentProbe probe)
+    {
+        if(_mesh is null)return;
+        var projection=new SceneProjection3D(_mesh.Camera(Bounds.Width,Bounds.Height,Angle,Camera),Bounds.Width,Bounds.Height);
+        void Draw(Vector3 a,Vector3 b,IBrush brush)
+        {
+            if(Vector3.DistanceSquared(a,b)>1e-10f && projection.Segment(a,b) is { } line)
+            {
+                context.DrawLine(new Pen(brush,2.4),line.A,line.B);
+                VisibleProbeSegments++;
+            }
+        }
+        if(probe.Hit.Entity.HasValue)
+        {
+            Draw(probe.Start,probe.Hit.Point,Brushes.Lime);
+            Draw(probe.Hit.Point,probe.End,Brushes.Gray);
+            if(projection.Segment(probe.Hit.Point,probe.Hit.Point) is { } point)
+                context.DrawEllipse(Brushes.White,new Pen(Brushes.Black,1),point.A,4,4);
+            Draw(probe.Hit.Point,probe.Hit.Point+probe.Hit.Normal*.65f,Brushes.White);
+        }
+        else Draw(probe.Start,probe.End,Brushes.Goldenrod);
     }
 
     /// <summary>Batch clipped static/dynamic outlines and live velocity arrows into three non-interactive paths.</summary>
