@@ -518,7 +518,7 @@ internal sealed class Scene3DCanvas : Control
     {
         base.Render(context);context.FillRectangle(new SolidColorBrush(Color.Parse("#18202D")),new Rect(Bounds.Size));
         VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleGridSegments=0;
-        if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty)return;
+        if(Bounds.Width<1||Bounds.Height<1||_mesh is null||!_mesh.HasGeometry)return;
         foreach(var t in ProjectFaces())
         {
             var points=t.Polygon!.Value.Points;

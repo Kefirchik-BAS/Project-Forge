@@ -11,23 +11,30 @@ internal sealed class SceneMeshBatch
     private readonly Vector3 _center;
     private readonly float _radius;
     internal bool IsEmpty => Indices.Length == 0;
+    internal bool HasGeometry { get; }
 
     /// <summary>Generate a bounded batch of opaque face-coloured triangles with stable ordering.</summary>
     internal SceneMeshBatch(ScenePrimitive3D[] items,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null,SceneLighting3D? lighting=null)
     {
-        var triangles=ScenePrimitives3D.Triangles(items,assets,lighting).Take(ProjectMeshAssets.MaxSceneTriangles+1).ToArray();
-        if(triangles.Length>ProjectMeshAssets.MaxSceneTriangles)throw new InvalidDataException("Scene 3D triangle limit exceeded.");
+        var geometry=ScenePrimitives3D.Triangles(items,assets,lighting,includeHidden:true).Take(ProjectMeshAssets.MaxSceneTriangles+1).ToArray();
+        if(geometry.Length>ProjectMeshAssets.MaxSceneTriangles)throw new InvalidDataException("Scene 3D triangle limit exceeded.");
+        HasGeometry=geometry.Length>0;
+        var hidden=items.Where(p=>p.RenderHidden).Select(p=>p.Id).ToHashSet();
+        var triangles=hidden.Count==0?geometry:geometry.Where(t=>!hidden.Contains(t.Id)).ToArray();
         Vertices=new ForgeMeshVertex3D[triangles.Length*3];Indices=new ushort[Vertices.Length];
         int i=0;var min=new Vector3(float.MaxValue);var max=new Vector3(float.MinValue);
+        // Fit the active world, not a transient visibility subset; even the last hidden object keeps camera framing.
+        foreach(var triangle in geometry)
+            foreach(var p in new[]{triangle.A,triangle.B,triangle.C})
+            {min=Vector3.Min(min,p);max=Vector3.Max(max,p);}
         foreach(var triangle in triangles)
             foreach(var p in new[]{triangle.A,triangle.B,triangle.C})
             {
-                min=Vector3.Min(min,p);max=Vector3.Max(max,p);
                 Vertices[i]=new(p.X,p.Y,p.Z,((uint)triangle.Rgb<<8)|255);
                 Indices[i]=checked((ushort)i);i++;
             }
-        _center=IsEmpty?Vector3.Zero:(min+max)/2;
-        _radius=IsEmpty?1:Math.Max(1,Vector3.Distance(min,max)/2);
+        _center=HasGeometry?(min+max)/2:Vector3.Zero;
+        _radius=HasGeometry?Math.Max(1,Vector3.Distance(min,max)/2):1;
     }
 
     internal static readonly float DefaultElevation=MathF.Atan(.65f)*180/MathF.PI;

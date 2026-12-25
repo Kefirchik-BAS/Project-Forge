@@ -113,7 +113,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             items.FirstOrDefault(p=>p.Id==follow) is { Enabled:true } target)
             _sceneCamera=camera.FollowDisplacement(target.Position-_cameraFollowOrigin);
         _sceneMesh = new SceneMeshBatch(items,_scene3DAssets,_sceneLighting);
-        if (_sceneMesh.IsEmpty) _sceneMesh = null;
+        if (!_sceneMesh.HasGeometry) _sceneMesh = null;
         if (_sceneMesh is null && _scene3DPreview is not null)
         {
             _viewportGrid.Children.Remove(_scene3DPreview);

@@ -4253,6 +4253,7 @@ public partial class MainWindow
         await VerifyRay3DGraphAsync(root);
         await VerifyRay3DLabAsync(root);
         await VerifyColor3DGraphAsync(root);
+        await VerifyVisible3DGraphAsync(root);
         await VerifyPhysics3DLabAsync(root);
         await VerifyScene3DMotionAsync(root);
         await VerifyScene3DCameraAsync(root);

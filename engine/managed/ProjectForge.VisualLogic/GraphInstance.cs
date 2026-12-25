@@ -1,7 +1,7 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, SetLightIntensity, SetAmbientLight, SetMirror, ParticleBurst, SetTint, SetColor3D }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, SetLightIntensity, SetAmbientLight, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
@@ -341,6 +341,7 @@ public sealed class GraphInstance
                     case Op.SelectAnimation: commands.Add(new(GraphGameCommandKind.SelectAnimation, EntityId: instruction.Target, AnimationClipId: instruction.SecondaryTarget)); break;
                     case Op.ControlAnimation: commands.Add(new(GraphGameCommandKind.ControlAnimation, instruction.Value, EntityId: instruction.Target)); break;
                     case Op.SetVisible: commands.Add(new(GraphGameCommandKind.SetVisible, EntityId: instruction.Target, Visible: instruction.Value != 0)); break;
+                    case Op.SetVisible3D: commands.Add(new(GraphGameCommandKind.SetVisible3D, EntityId: instruction.Target, Visible: instruction.Value != 0)); break;
                     case Op.PlayAudio: commands.Add(new(GraphGameCommandKind.PlayAudio, instruction.Value, AudioAsset: instruction.Message, LoopAudio: instruction.LoopAudio)); break;
                     case Op.SetAudioVolume: commands.Add(new(GraphGameCommandKind.SetAudioVolume, instruction.Value, AudioAsset: instruction.Message)); break;
                     case Op.StopAudio: commands.Add(new(GraphGameCommandKind.StopAudio, AudioAsset: instruction.Message)); break;

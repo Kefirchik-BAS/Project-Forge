@@ -44,6 +44,24 @@ public partial class MainWindow
                 world.CaptureScene3D().Single(p=>p.Id==block.Id).Rgb!=0xDC845B)
                 throw new Exception("3D lab expected intersection");
             void Key3D(PhysicalKey key,bool down)=>view.RaiseEvent(new KeyEventArgs {PhysicalKey=key,Key=Key.None,RoutedEvent=down?KeyDownEvent:KeyUpEvent});
+            // The real Jolt collider stays in the query when its visual mesh is hidden.
+            int shown=new SceneMeshBatch(world.CaptureScene3D()).Indices.Length;
+            var poseBefore=world.CaptureScene3D().Single(p=>p.Id==block.Id);
+            Key3D(PhysicalKey.H,true);world.Step();Key3D(PhysicalKey.H,false);world.Step();
+            view.Render(world.CaptureSnapshot());
+            var hidden=world.CaptureScene3D();
+            var hiddenCube=hidden.Single(p=>p.Id==block.Id);
+            if(hiddenCube!=(poseBefore with {RenderHidden=true}) ||
+                world.LogicStatus!=EditorLocalization.Get("Ray3DLabHit") ||
+                new SceneMeshBatch(hidden).Indices.Length!=shown-36 ||
+                ScenePrimitives3D.Triangles(hidden).Any(t=>t.Id==block.Id) ||
+                !world.TryQueryScene3DSegment(origin.Position,endpoint.Position,1,null,out var hit)||hit.Entity!=block.Id)
+                throw new Exception("Hidden 3D mesh disabled collider or changed pose");
+            Key3D(PhysicalKey.V,true);world.Step();Key3D(PhysicalKey.V,false);world.Step();
+            view.Render(world.CaptureSnapshot());
+            if(world.CaptureScene3D().Single(p=>p.Id==block.Id)!=poseBefore ||
+                new SceneMeshBatch(world.CaptureScene3D()).Indices.Length!=shown)
+                throw new Exception("3D mesh did not reappear");
             Key3D(PhysicalKey.W,true);
             for(int i=0;i<110;i++)world.Step();
             Key3D(PhysicalKey.W,false);
@@ -90,6 +108,108 @@ public partial class MainWindow
         finally{game.Close();}
         Console.WriteLine("3D segment lab: independent projects, keyboard movement, real graph state, F5 and standalone PASS");
     }
+    /// <summary>Verify the last hidden mesh keeps the 3D view and camera, and the graph cannot alias a 2D object.</summary>
+    private async Task VerifyVisible3DGraphAsync(DirectoryInfo root)
+    {
+        if(GraphEditorWindow.PaletteCategory(GraphNodeTypes.SetVisible3D)!=4)throw new Exception("3D visibility palette");
+        var project=await _projectService.CreateAsync(root.FullName,"3D visibility");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var cube=new ScenePrimitive3D(Guid.NewGuid(),"Скрываемый куб",true,"cube",new(2,1,-1),Vector3.Zero,Vector3.One,0x88AACC);
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1")cube=cube with {Body=SceneBody3D.DefaultFor(cube)};
+        var twoD=ForgeSceneTransform2D.Write(new ForgeSceneEntity {Id=cube.Id,Name="2D alias",Enabled=true},
+            new ForgeTransform2D(0,0,0,1,1));
+        scene=ScenePrimitives3D.Write(scene with {Entities=[twoD]},[cube]);
+        await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Видимость 3D",[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneObjects3D:ProjectService.GraphObjects3D(scene));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        var hide=draft.AddNode(GraphNodeTypes.SetVisible3D,300,120);
+        var repeat=draft.AddNode(GraphNodeTypes.Timer,30,320);
+        var show=draft.AddNode(GraphNodeTypes.SetVisible3D,300,520);
+        var showTimer=draft.AddNode(GraphNodeTypes.Timer,30,520);
+        draft.SetProperties(hide,"",cube.Id,0,visible:false);
+        draft.SetProperties(show,"",cube.Id,0,visible:true);
+        draft.SetProperties(repeat,"",null,1);
+        draft.SetProperties(showTimer,"",null,2);
+        draft.Disconnect(start,"out");draft.Connect(start,"out",hide);draft.Connect(hide,"out",end);
+        draft.Connect(repeat,"out",hide);draft.Connect(showTimer,"out",show);draft.Connect(show,"out",end);
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("3D visibility source");
+        if(!ProjectService.GraphReferences3D(source.Document).SetEquals([cube.Id]))throw new Exception("3D visibility reference catalogue");
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var search=dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText");
+            search.Text=hide.ToString("D");await Task.Delay(60);Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            CheckBox Flag()=>dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Visible3DFlagInput");
+            var target=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Visible3DTargetInput");
+            if(target.Items.Count!=1 || !target.SelectedItem!.ToString()!.Contains("Скрываемый куб")||Flag().IsChecked!=false)
+                throw new Exception("3D visibility inspector namespace");
+            Flag().IsChecked=true;Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Flag().IsChecked!=true)throw new Exception("3D visibility inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Flag().IsChecked!=false)throw new Exception("3D visibility inspector undo");
+        }
+        finally{dialog.Close(false);await opened;}
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"3D visibility copy");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("3D visibility copy");
+        if(!ProjectService.GraphReferences3D(copied.Document).SetEquals([ScenePrimitives3D.Read(copy).Single().Id]) ||
+            ProjectService.GraphReferences3D(copied.Document).Contains(copy.Entities.Single().Id))
+            throw new Exception("3D visibility used wrong UUID map");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube]);
+        var hidden=world.CaptureScene3D();
+        var mesh=new SceneMeshBatch(hidden);
+        var originalMesh=new SceneMeshBatch([cube]);
+        if(hidden.Single()!=(cube with {RenderHidden=true})||!mesh.IsEmpty||!mesh.HasGeometry||
+            !mesh.Camera(640,480).Equals(originalMesh.Camera(640,480))||ScenePrimitives3D.Triangles(hidden).Any()||
+            world.CaptureSnapshot().Count!=1)
+            throw new Exception("3D visibility Start or camera/2D namespace");
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
+        try
+        {
+            preview.ShowPreparedScene3D(scene);preview.Show();
+            world.SetPaused(true);world.Step();preview.Render(world.CaptureSnapshot());
+            var canvas=preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+            if(!ReferenceEquals(hidden,world.CaptureScene3D())||!canvas.Items.Single().RenderHidden)
+                throw new Exception("Hidden last object lost preview or identical command recreated snapshot");
+            if(cube.Body.HasValue)
+            {
+                if(!world.TryQueryScene3DSegment(cube.Position-new Vector3(3,0,0),cube.Position+new Vector3(3,0,0),1,null,out var hit)||hit.Entity!=cube.Id)
+                    throw new Exception("Hidden last collider not queryable");
+                // Even with no visible triangles, the same software canvas still paints the collider wire.
+                canvas.ShowBodies=true;
+                canvas.Measure(new Size(640,480));canvas.Arrange(new Rect(0,0,640,480));Paint(canvas);
+                if(canvas.VisibleBodySegments==0)throw new Exception("Hidden last collider did not draw diagnostics");
+            }
+            world.Step();preview.Render(world.CaptureSnapshot());
+            if(!ReferenceEquals(canvas,preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single())||
+                world.CaptureScene3D().Single()!=cube||canvas.Items.Single().RenderHidden||
+                !new SceneMeshBatch(world.CaptureScene3D()).Indices.SequenceEqual(originalMesh.Indices)||
+                ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).Single()!=cube||
+                (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source.Digest)
+                throw new Exception("3D visibility restore or source isolation");
+        }
+        finally{preview.Close();}
+        // Release the editor-owned Engine before opening the separate standalone session.
+        world.Dispose();
+        // The standalone game entry stages the world before Start, including the last hidden mesh.
+        var game=RuntimePreviewWindow.OpenGame(project.ProjectFilePath,Path.Combine(root.FullName,"3D visibility saves"));
+        try
+        {
+            game.Show();
+            if(!game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.Single().RenderHidden)
+                throw new Exception("Standalone 3D visibility Start did not hide mesh");
+        }
+        finally{game.Close();}
+        Console.WriteLine("3D visibility graph: authoring, hidden last mesh, camera, physics, idempotency, standalone and source isolation PASS");
+    }
+
     /// <summary>Exercise independent 3D color action and constant/variable inspector, with or without Jolt.</summary>
     private async Task VerifyColor3DGraphAsync(DirectoryInfo root)
     {

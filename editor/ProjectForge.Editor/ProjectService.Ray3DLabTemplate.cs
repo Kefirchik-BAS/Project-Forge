@@ -42,6 +42,16 @@ public sealed partial class ProjectService
         }
         Branch("true",yes,1,"Ray3DLabHit",80);
         Branch("false",draft.AddNode(GraphNodeTypes.Message,740,440),0,"Ray3DLabMiss",440);
+        // Hide/show only the collider's mesh; the spatial query keeps reporting the same real body.
+        void Visibility(string key,bool visible,double y)
+        {
+            var entry=draft.AddNode(GraphNodeTypes.KeyDown,40,y);
+            draft.SetProperties(entry,key,null,0);
+            var action=draft.AddNode(GraphNodeTypes.SetVisible3D,276,y);
+            draft.SetProperties(action,"",block.Id,0,visible:visible);
+            draft.Connect(entry,"out",action);draft.Connect(action,"out",end);
+        }
+        Visibility("H",false,650);Visibility("V",true,810);
         draft.Move(end,1200,250);
         scene=SceneHud.Write(scene,new HudDocument {Version=1,Texts=
         [
