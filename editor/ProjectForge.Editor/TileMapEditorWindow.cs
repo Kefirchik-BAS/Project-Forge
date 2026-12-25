@@ -70,6 +70,8 @@ internal sealed class TileMapEditorWindow : Window
 {
     internal const int Columns=24,Rows=18,PixelCell=26;
     private readonly TileMapDraft _draft;
+    private readonly string _directory;
+    internal string? LastImportedAsset { get; private set; }
     private readonly ProjectBitmapCache _cache;
     private readonly ComboBox _asset;
     private readonly ComboBox _layer,_mode;
@@ -87,6 +89,7 @@ internal sealed class TileMapEditorWindow : Window
 
     internal TileMapEditorWindow(SceneTileMap current,string directory,IEnumerable<string> paths,string? selected=null)
     {
+        _directory=directory;
         _draft=new(current);
         _cache=new(directory,128L*1024*1024);
         Title=T("TileMapEditor");Width=920;Height=690;MinWidth=740;MinHeight=570;
@@ -125,7 +128,6 @@ internal sealed class TileMapEditorWindow : Window
         Add(_mode);
         _undo=Button("GraphUndo",()=>{_draft.Undo(false);RefreshStatus(null);});_undo.Name="TileMapUndo";
         _redo=Button("GraphRedo",()=>{_draft.Undo(true);RefreshStatus(null);});_redo.Name="TileMapRedo";
-        Add(_undo);Add(_redo);
         var nav=new WrapPanel { Orientation=Orientation.Horizontal };
         void Nav(Control c){c.Margin=new Thickness(3);nav.Children.Add(c);}
         Nav(Button("TileMapLeft",()=>Navigate(_x-Columns,_y)));
@@ -136,6 +138,7 @@ internal sealed class TileMapEditorWindow : Window
         Nav(new TextBlock{Text=T("TileMapOrigin")+" X",VerticalAlignment=VerticalAlignment.Center});Nav(_originX);
         Nav(new TextBlock{Text="Y",VerticalAlignment=VerticalAlignment.Center});Nav(_originY);
         Nav(Button("TileMapGo",()=>{if(int.TryParse(_originX.Text,out int x)&&int.TryParse(_originY.Text,out int y)) Navigate(x,y);else RefreshStatus(T("TileMapInvalidOrigin"));}));
+        Nav(_undo);Nav(_redo);
         var filters=new WrapPanel{Orientation=Orientation.Horizontal};
         void Filter(Control c){c.Margin=new Thickness(3);filters.Children.Add(c);}
         Filter(new TextBlock{Text=T("TileMapCollisionLayer"),VerticalAlignment=VerticalAlignment.Center});
@@ -148,6 +151,11 @@ internal sealed class TileMapEditorWindow : Window
         layers.Children.Add(new TextBlock{Text=T("TileMapVisualLayer"),Margin=new Thickness(3),VerticalAlignment=VerticalAlignment.Center});
         _layer.Margin=new Thickness(3);layers.Children.Add(_layer);
         _otherLayers.Margin=new Thickness(3);layers.Children.Add(_otherLayers);
+        var palette=new Button{Name="TileMapPalette",Content=T("TileMapPalette"),Margin=new Thickness(3)};
+        palette.Click+=async(_,_)=>await OpenPaletteAsync();
+        var atlas=new Button{Name="TileMapAtlas",Content=T("TileAtlasTitle"),Margin=new Thickness(3)};
+        atlas.Click+=async(_,_)=>await OpenAtlasAsync();
+        layers.Children.Add(palette);layers.Children.Add(atlas);
         var controls=new StackPanel{Spacing=3,Children={toolbar,nav,layers,filters}};
         var grid=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto")};
         grid.Children.Add(controls);
@@ -169,6 +177,35 @@ internal sealed class TileMapEditorWindow : Window
         Content=grid;
         Closed+=(_,_)=>_cache.Dispose();
         RefreshStatus(null);
+    }
+
+    /// <summary>Pick a known asset visually; the palette owns only small decoded thumbnails.</summary>
+    private async Task OpenPaletteAsync()
+    {
+        _surface.Cancel();
+        var paths=_asset.Items.OfType<AssetChoice>().Select(c=>c.Path).ToArray();
+        var dialog=new TileAssetPaletteWindow(_directory,paths,(_asset.SelectedItem as AssetChoice)?.Path);
+        var selected=await dialog.ShowDialog<string?>(this);
+        if(selected is not null)
+            _asset.SelectedItem=_asset.Items.OfType<AssetChoice>().Single(c=>c.Path==selected);
+    }
+
+    /// <summary>Explicitly create independent PNG resources from the selected sheet, without editing the map.</summary>
+    private async Task OpenAtlasAsync()
+    {
+        _surface.Cancel();
+        if(_asset.SelectedItem is not AssetChoice chosen||_cache.Get(chosen.Path) is not {} image)
+        {RefreshStatus(T("SpriteUnavailable"));return;}
+        var dialog=new TileAtlasWindow(_directory,chosen.Path,image);
+        var paths=await dialog.ShowDialog<string[]?>(this);
+        if(paths is not {Length:>0}) return;
+        LastImportedAsset=paths[0];
+        var old=_asset.Items.OfType<AssetChoice>().Select(c=>c.Path).ToArray();
+        var all=old.Concat(paths).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
+            .Select(path=>new AssetChoice(path)).ToArray();
+        _asset.ItemsSource=all;
+        _asset.SelectedItem=all.Single(c=>c.Path==LastImportedAsset);
+        RefreshStatus(EditorLocalization.Format("TileAtlasCreated",paths.Length));
     }
 
     /// <summary>Sample the active layer's exact texture and solidity without changing map history.</summary>
@@ -334,6 +371,7 @@ public partial class MainWindow
             var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
             var dialog=new TileMapEditorWindow(old,directory,_allSpriteAssets.Select(asset=>asset.AssetPath),(SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath);
             var result=await dialog.ShowDialog<SceneTileMap?>(this);
+            if(dialog.LastImportedAsset is {} imported) RefreshSpriteAssets(imported);
             PublishTileMap(scene,result);
         }
         catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException){SetStatus(error.Message);}

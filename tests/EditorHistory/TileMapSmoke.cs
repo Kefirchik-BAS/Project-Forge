@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using System.Text.Json;
+using SkiaSharp;
 
 namespace ProjectForge.Editor;
 
@@ -12,11 +13,23 @@ public partial class MainWindow
     /// <summary>Exercise signed chunks, atomic editing and real modal paint/erase/save before Adventure preview/export.</summary>
     private async Task VerifyTileMapAuthoringAsync(ForgeProjectManifest project)
     {
-        const string tile = "Assets/Sprites/tile-only.png", alternate = "Assets/Sprites/beacon.png", foreground = "Assets/Sprites/foreground-only.png";
+        const string tile = "Assets/Sprites/tile-only.png", alternate = "Assets/Sprites/beacon.png", foreground = "Assets/Sprites/foreground-only.png", atlasPath="Assets/Sprites/tile-atlas.png";
         var scene = _currentScene ?? throw new Exception("TileMap test scene missing");
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         File.Copy(Path.Combine(directory,"Assets/Sprites/crystal.png"), Path.Combine(directory,tile));
         File.Copy(Path.Combine(directory,alternate),Path.Combine(directory,foreground));
+        // A tiny original four-colour atlas makes region extraction verifiable without external assets.
+        var atlasColors=new[]{SKColors.Red,SKColors.Lime,SKColors.Blue,SKColors.Gold};
+        using(var atlasBitmap=new SKBitmap(8,4,SKColorType.Rgba8888,SKAlphaType.Premul))
+        {
+            using var atlasCanvas=new SKCanvas(atlasBitmap);
+            using var paint=new SKPaint{IsAntialias=false};
+            for(int i=0;i<4;i++){paint.Color=atlasColors[i];atlasCanvas.DrawRect(i%2*4,i/2*2,4,2,paint);}
+            atlasCanvas.Flush();
+            using var png=atlasBitmap.Encode(SKEncodedImageFormat.Png,100);
+            using var file=File.Create(Path.Combine(directory,atlasPath));png.SaveTo(file);
+        }
+        byte[] sourceAtlas=File.ReadAllBytes(Path.Combine(directory,atlasPath));
         RefreshSpriteAssets();
 
         static void Reject(Action action)
@@ -97,7 +110,8 @@ public partial class MainWindow
         layerDraft.Undo(false);layerDraft.Undo(true);layerDraft.Undo(false);
         if(!layerDraft.Finish(32,2,1).Cells.SequenceEqual(layered.Cells)) throw new Exception("Layer-local history");
         // Exercise real pointer event handlers in both Avalonia Windows and Headless, with a coalesced drag.
-        var dialog = new TileMapEditorWindow(SceneTileMap.Empty,directory,[tile,alternate,foreground],tile);
+        var choices=new[]{tile,alternate,foreground,atlasPath}.Concat(Enumerable.Range(0,26).Select(i=>$"Assets/Sprites/extra-{i:D2}.png"));
+        var dialog = new TileMapEditorWindow(SceneTileMap.Empty,directory,choices,tile);
         var opened = dialog.ShowDialog<SceneTileMap?>(this);
         try
         {
@@ -117,6 +131,52 @@ public partial class MainWindow
                 surface.RaiseEvent(new PointerReleasedEventArgs(surface,pointer,dialog,Position(endX,endY),2,
                     new PointerPointProperties(RawInputModifiers.None,up),KeyModifiers.None,erase?MouseButton.Right:MouseButton.Left));
             }
+            // Open the real visual palette from the map, navigate pages, then choose a valid thumbnail by filename.
+            ButtonNamed("TileMapPalette").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var palette=dialog.OwnedWindows.OfType<TileAssetPaletteWindow>().Single();
+            Button PaletteButton(string n)=>palette.GetVisualDescendants().OfType<Button>().Single(b=>b.Name==n);
+            if(!PaletteButton("TilePalettePrevious").IsEnabled) throw new Exception("Palette initial page");
+            PaletteButton("TilePalettePrevious").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!PaletteButton("TilePaletteNext").IsEnabled) throw new Exception("Palette next page");
+            PaletteButton("TilePaletteNext").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var search=palette.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="TilePaletteSearch");
+            search.Text="tile-atlas";
+            await Task.Delay(100);
+            var choice=palette.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="TilePaletteAsset");
+            if(choice.Tag as string!=atlasPath||!choice.IsEnabled||!choice.GetVisualDescendants().OfType<Image>().Any(i=>i.Source is not null))
+                throw new Exception("Palette thumbnail and search");
+            CaptureTestWindow(palette,"tile-map-palette");
+            choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var assetChoice=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapAsset");
+            if(assetChoice.SelectedItem?.ToString()!="tile-atlas.png") throw new Exception("Palette selection not applied");
+            ButtonNamed("TileMapAtlas").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var atlasDialog=dialog.OwnedWindows.OfType<TileAtlasWindow>().Single();
+            var columns=atlasDialog.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="TileAtlasColumns");
+            var create=atlasDialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="TileAtlasCreate");
+            columns.Text="3";
+            await Task.Delay(50);
+            if(create.IsEnabled||Directory.EnumerateFiles(Path.Combine(directory,"Assets/Sprites"),"tile-atlas-*.png").Any())
+                throw new Exception("Invalid atlas grid created resources");
+            columns.Text="2";
+            await Task.Delay(80);
+            if(!create.IsEnabled) throw new Exception("Valid atlas grid disabled");
+            CaptureTestWindow(atlasDialog,"tile-map-atlas");
+            create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(150);
+            var pieces=Directory.EnumerateFiles(Path.Combine(directory,"Assets/Sprites"),"tile-atlas-*.png").Order().ToArray();
+            if(pieces.Length!=4||dialog.LastImportedAsset is null||!sourceAtlas.SequenceEqual(File.ReadAllBytes(Path.Combine(directory,atlasPath))))
+                throw new Exception("Atlas import source isolation");
+            for(int i=0;i<pieces.Length;i++)
+            {
+                using var part=SKBitmap.Decode(pieces[i]);
+                if(part is null||part.Width!=4||part.Height!=2||part.GetPixel(1,1)!=atlasColors[i])
+                    throw new Exception("Atlas crop dimensions or pixels");
+            }
+            if(assetChoice.SelectedItem?.ToString()!=Path.GetFileName(pieces[0])) throw new Exception("Imported tile not selected");
+            assetChoice.SelectedItem=assetChoice.Items.Cast<object>().Single(i=>i.ToString()=="tile-only.png");
             var solid=dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileMapSolid");
             solid.IsChecked=true;
             dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapCollisionLayer").SelectedIndex=1;
@@ -199,7 +259,7 @@ public partial class MainWindow
         Reject(()=>SceneTileMap.ValidateAssets(directory,missing));
         if(!(await _projectService.InspectProjectAsync(project,missing)).Issues.Any(i=>i.Code=="PI_SPRITE_MISSING"&&i.Location.Contains("TileMap2D")))
             throw new Exception("Missing tile not diagnosed");
-        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shape tools, flood and resource audit PASS");
+        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shapes, palette, atlas and resource audit PASS");
     }
 
     /// <summary>Exercise solid-cell merging, legacy format, native/fallback movement and collision filtering.</summary>
