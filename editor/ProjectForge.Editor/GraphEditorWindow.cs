@@ -13,6 +13,7 @@ internal sealed partial class GraphEditorWindow : Window
 {
     private const double CardWidth = 210, CardHeight = 142;
     private readonly SceneGraphDraft _draft;
+    private GraphWorkspacePreferences _workspace = GraphWorkspacePreferences.Load();
     private readonly ForgeProjectManifest _project;
     private readonly ForgeSceneManifest _scene;
     private readonly ForgeSceneManifest[] _targets;
@@ -100,7 +101,9 @@ internal sealed partial class GraphEditorWindow : Window
         {
             var selected=preferred ?? (choice.SelectedItem as PaletteChoice)?.Type;
             var query=(paletteSearch.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var results=SceneGraphDraft.Types.Where(type=>category.SelectedIndex<=0 || PaletteCategory(type)==category.SelectedIndex)
+            var results=SceneGraphDraft.Types.Where(type => !_workspace.HiddenCategories.Contains(PaletteCategory(type)))
+                .Where(type=>category.SelectedIndex<=0 || (category.SelectedIndex == PaletteCategories.Length - 1
+                    ? _workspace.Favorites.Contains(type) : PaletteCategory(type)==category.SelectedIndex))
                 .Select(type=>new PaletteChoice(type,NodeLabel(type)))
                 .Where(item=>query.All(term=>ContainsPaletteTerm(item.Label,term) || ContainsPaletteTerm(item.Type,term)))
                 .ToArray();
@@ -116,23 +119,43 @@ internal sealed partial class GraphEditorWindow : Window
         RefreshPalette(SceneGraphDraft.Types[2]);
         toolbar.Children.Add(category); toolbar.Children.Add(paletteSearch); toolbar.Children.Add(choice);
         toolbar.Children.Add(add); toolbar.Children.Add(paletteCount);
+        toolbar.Children.Add(MakeButton("GraphWorkspaceSettings", async () =>
+        {
+            var updated = await EditWorkspaceAsync();
+            if (updated is null) return;
+            try { updated.Save(); _workspace = updated; RefreshPalette(); Refresh(); }
+            catch (Exception e) { _status.Text = e.Message; }
+        }));
+        toolbar.Children.Add(MakeButton("GraphRecipes", async () =>
+        {
+            var recipe = await SelectRecipeAsync();
+            if (recipe is not { } settings) return;
+            TryEdit(() =>
+            {
+                _selected = _draft.InsertRecipe(settings.Index, settings.Message, settings.Variable, settings.Threshold);
+                _armed = null; Refresh(); if (_selected is Guid id) FocusNode(id);
+            });
+        }));
+        var advanced = new WrapPanel { Orientation = Orientation.Horizontal, IsVisible = false };
+        var showTools = MakeButton("GraphMoreTools", () => { advanced.IsVisible = !advanced.IsVisible; });
+        toolbar.Children.Add(showTools);
         _delete = MakeButton("GraphDeleteNode", () =>
         {
             if (_selected is Guid id) { _draft.Remove(id); _selected = null; _armed = null; Refresh(); }
         });
-        toolbar.Children.Add(_delete);
+        advanced.Children.Add(_delete);
         _duplicate = MakeButton("GraphDuplicateNode", () => TryEdit(DuplicateSelection));
-        toolbar.Children.Add(_duplicate);
+        advanced.Children.Add(_duplicate);
         _disconnect = MakeButton("GraphDisconnect", () =>
         {
             if (_armed is { } output) { _draft.Disconnect(output.Id, output.Port); _armed = null; Refresh(); }
         });
-        toolbar.Children.Add(_disconnect);
+        advanced.Children.Add(_disconnect);
         _undo = MakeButton("GraphUndo", () => { _draft.Undo(false); _armed = null; Refresh(); });
         _redo = MakeButton("GraphRedo", () => { _draft.Undo(true); _armed = null; Refresh(); });
-        toolbar.Children.Add(_undo); toolbar.Children.Add(_redo);
-        toolbar.Children.Add(MakeButton("GraphCheck", Validate));
-        toolbar.Children.Add(MakeButton("GraphHome", GoToStart));
+        advanced.Children.Add(_undo); advanced.Children.Add(_redo);
+        advanced.Children.Add(MakeButton("GraphCheck", Validate));
+        advanced.Children.Add(MakeButton("GraphHome", GoToStart));
         var arrange=MakeButton("GraphArrange",()=>TryEdit(()=>
         {
             if (!_draft.Arrange()) { _status.Text=T("GraphAlreadyArranged"); return; }
@@ -143,7 +166,7 @@ internal sealed partial class GraphEditorWindow : Window
         }));
         arrange.Name="GraphArrangeButton";
         ToolTip.SetTip(arrange,T("GraphArrangeHelp"));
-        toolbar.Children.Add(arrange);
+        advanced.Children.Add(arrange);
         var zoomOut=MakeButton("GraphZoomOut",()=>SetGraphZoom(_zoom/1.25));
         zoomOut.Name="GraphZoomOutButton"; ToolTip.SetTip(zoomOut,T("GraphZoomOutHint"));
         var zoomIn=MakeButton("GraphZoomIn",()=>SetGraphZoom(_zoom*1.25));
@@ -152,9 +175,11 @@ internal sealed partial class GraphEditorWindow : Window
         zoomReset.Name="GraphZoomResetButton";
         var zoomFit=MakeButton("GraphZoomFit",FitGraph);
         zoomFit.Name="GraphZoomFitButton";
-        toolbar.Children.Add(zoomOut); toolbar.Children.Add(_zoomText); toolbar.Children.Add(zoomIn);
-        toolbar.Children.Add(zoomReset); toolbar.Children.Add(zoomFit);
-        root.Children.Add(toolbar);
+        advanced.Children.Add(zoomOut); advanced.Children.Add(_zoomText); advanced.Children.Add(zoomIn);
+        advanced.Children.Add(zoomReset); advanced.Children.Add(zoomFit);
+        var toolArea = new StackPanel { Spacing = 3 };
+        toolArea.Children.Add(toolbar); toolArea.Children.Add(advanced);
+        root.Children.Add(toolArea);
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
         body.Children.Add(_scroll);
@@ -240,6 +265,15 @@ internal sealed partial class GraphEditorWindow : Window
         buttons.Children.Add(cancel); Grid.SetColumn(buttons, 1); footer.Children.Add(buttons);
         Grid.SetRow(footer, 2); root.Children.Add(footer);
         Closing += (_, e) => { if (_saving) e.Cancel = true; };
+        KeyDown += (_, e) =>
+        {
+            if (e.Source is TextBox || !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            if (e.Key == Key.Z || e.Key == Key.Y)
+            {
+                _draft.Undo(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                _armed = null; Refresh(); e.Handled = true;
+            }
+        };
         Content = root;
         Refresh();
     }
@@ -260,7 +294,7 @@ internal sealed partial class GraphEditorWindow : Window
 
     private sealed record PaletteChoice(string Type,string Label) { public override string ToString()=>Label; }
     private static readonly string[] PaletteCategories=["GraphPaletteAll","GraphPaletteEvents","GraphPaletteLogic","GraphPalettePhysics",
-        "GraphPaletteObjects","GraphPaletteGame","GraphPaletteCamera","GraphPaletteUi","GraphPaletteAudio"];
+        "GraphPaletteObjects","GraphPaletteGame","GraphPaletteCamera","GraphPaletteUi","GraphPaletteAudio","GraphFavorites"];
 
     /// <summary>Group stable type namespaces without altering the supported node catalog or serialization.</summary>
     internal static int PaletteCategory(string type) => type.Split('.')[1] switch
@@ -405,6 +439,9 @@ internal sealed partial class GraphEditorWindow : Window
         };
         Canvas.SetLeft(summary, 8); Canvas.SetTop(summary, 38); content.Children.Add(summary);
         var ports = GraphNodeTypes.Ports(node.NodeTypeId);
+        bool hasTop = _workspace.Layout(node.NodeTypeId).Any(p => p.EndsWith(":top", StringComparison.Ordinal));
+        if (hasTop) { header.Height = 27; Canvas.SetTop(header, 24); }
+        if (hasTop) { Canvas.SetTop(summary, 53); summary.Height = 23; }
         foreach (var port in ports)
         {
             bool outgoing = port.Direction == "output";
@@ -412,8 +449,22 @@ internal sealed partial class GraphEditorWindow : Window
                 HorizontalContentAlignment = outgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left,
                 Background = port.Id == "false" ? new SolidColorBrush(Color.Parse("#7E454D")) :
                     new SolidColorBrush(Color.Parse("#3D655E")) };
-            Canvas.SetLeft(button, outgoing ? CardWidth - 98 : 4);
-            Canvas.SetTop(button, PortOffset(port.Id) - 13);
+            var anchor = _workspace.Anchor(node.NodeTypeId, port.Id, CardWidth, CardHeight);
+            var side = _workspace.Layout(node.NodeTypeId).Single(p => p.StartsWith(port.Id + ":", StringComparison.Ordinal)).Split(':')[1];
+            if (side is "top" or "bottom")
+            {
+                button.Width = 62; button.Height = 22;
+                button.HorizontalContentAlignment = HorizontalAlignment.Center;
+                Canvas.SetLeft(button, Math.Clamp(anchor.X - 31, 0, CardWidth - 62));
+                Canvas.SetTop(button, side == "top" ? 0 : CardHeight - 22);
+            }
+            else
+            {
+                button.Width = 92; button.Height = 22;
+                Canvas.SetLeft(button, side == "right" ? CardWidth - 94 : 2);
+                Canvas.SetTop(button, anchor.Y - 11);
+                button.HorizontalContentAlignment = side == "right" ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            }
             button.Click += (_, _) =>
             {
                 _selected = node.Id;
@@ -604,7 +655,7 @@ internal sealed partial class GraphEditorWindow : Window
         return "";
     }
 
-    private static double PortOffset(string port) => port == "false" ? 124 : 93;
+
 
     /// <summary>Redraws flow arrows behind cards and uses different colors for branch outputs.</summary>
     private void DrawEdges()
@@ -614,8 +665,13 @@ internal sealed partial class GraphEditorWindow : Window
         foreach (var edge in _draft.Document.Connections)
         {
             if (!_cards.TryGetValue(edge.FromNodeId, out var from) || !_cards.TryGetValue(edge.ToNodeId, out var to)) continue;
-            var a = new Point(Canvas.GetLeft(from) + CardWidth, Canvas.GetTop(from) + PortOffset(edge.FromPortId));
-            var b = new Point(Canvas.GetLeft(to), Canvas.GetTop(to) + PortOffset(edge.ToPortId));
+            var source = _draft.Find(edge.FromNodeId);
+            var target = _draft.Find(edge.ToNodeId);
+            if (source is null || target is null) continue;
+            var sa = _workspace.Anchor(source.NodeTypeId, edge.FromPortId, CardWidth, CardHeight);
+            var ta = _workspace.Anchor(target.NodeTypeId, edge.ToPortId, CardWidth, CardHeight);
+            var a = new Point(Canvas.GetLeft(from) + sa.X, Canvas.GetTop(from) + sa.Y);
+            var b = new Point(Canvas.GetLeft(to) + ta.X, Canvas.GetTop(to) + ta.Y);
             var line = new Line { StartPoint = a, EndPoint = b, StrokeThickness = 2.5,
                 Stroke = edge.FromPortId == "false" ? Brushes.Salmon : Brushes.MediumAquamarine, IsHitTestVisible = false };
             _canvas.Children.Insert(0, line); _lines.Add(line);

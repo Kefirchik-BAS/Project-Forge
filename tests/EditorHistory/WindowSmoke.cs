@@ -3503,6 +3503,32 @@ public partial class MainWindow
         var sceneProject = await _projectService.CreateAsync(root.FullName, "Graph editor smoke");
         var scene = await _projectService.LoadMainSceneAsync(sceneProject);
         var trigger = Guid.NewGuid();
+        // Recipes must compile and undo as a single operation without changing the source graph.
+        for (int recipe = 0; recipe < 3; recipe++)
+        {
+            var recipeDraft = SceneGraphDraft.Create("Шаблоны", []);
+            var original = recipeDraft.Document;
+            recipeDraft.InsertRecipe(recipe, "Готово", "Попытки", 3);
+            var inserted = recipeDraft.Document;
+            recipeDraft.Compile();
+            recipeDraft.Undo(false);
+            if (!ReferenceEquals(recipeDraft.Document, original)) throw new Exception("Recipe undo is not atomic");
+            recipeDraft.Undo(true);
+            if (!ReferenceEquals(recipeDraft.Document, inserted)) throw new Exception("Recipe redo failed");
+            try { recipeDraft.InsertRecipe(2, "Готово", "", 0); throw new Exception("Invalid recipe accepted"); }
+            catch (InvalidOperationException) { }
+            if (!ReferenceEquals(recipeDraft.Document, inserted)) throw new Exception("Invalid recipe changed graph");
+        }
+        var branchLayout = new GraphWorkspacePreferences
+        {
+            PortLayouts = new() { [GraphNodeTypes.BranchIntGe] = ["in:top", "false:bottom", "true:bottom"] }
+        };
+        var top = branchLayout.Anchor(GraphNodeTypes.BranchIntGe, "in", 210, 142);
+        var bottom = branchLayout.Anchor(GraphNodeTypes.BranchIntGe, "false", 210, 142);
+        var other = branchLayout.Anchor(GraphNodeTypes.BranchIntGe, "true", 210, 142);
+        if (top.Y != 0 || bottom.Y != 142 || bottom.X >= other.X ||
+            GraphWorkspacePreferences.ValidLayout(GraphNodeTypes.BranchIntGe, ["in:top", "in:left", "true:right"]))
+            throw new Exception("Graph port presentation layout");
         var draft = SceneGraphDraft.Create("Граф", [trigger]);
         draft.Compile();
         var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
