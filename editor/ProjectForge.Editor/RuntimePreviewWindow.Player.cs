@@ -50,7 +50,7 @@ internal sealed partial class RuntimePreviewWindow
             var player = ScenePlayer.Read(level);
             return EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level));
+                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level));
         }
 
         var game = new RuntimePreviewWindow(directory, StartWorld(scene, null, null), SceneCamera.Read(scene))

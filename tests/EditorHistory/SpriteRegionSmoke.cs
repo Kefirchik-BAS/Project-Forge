@@ -419,22 +419,30 @@ public partial class MainWindow
         var animated=new SceneSpriteAnimation([asset,asset],60,true,Regions:[new TileSourceRect(0,0,1,1),new TileSourceRect(1,0,1,1)])
             .Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Animated atlas"},new ForgeTransform2D(0,-90,0,1,1)));
         animated = SceneParticleEmitter.Write(animated, ProjectForge.Gameplay.ParticleEmitterSettings.Default with { Rate = 60 });
-        using var world=EngineRuntimeService.StartScene(directory,entities.Append(animated).ToArray(),null,100,"WASD");
+        animated = SceneLighting2D.Write(animated, new PointLight2D(180, 90, 0xFFD49A, 25));
+        using var world=EngineRuntimeService.StartScene(directory,entities.Append(animated).ToArray(),animated,100,"WASD",ambientLight:35);
         var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
         try
         {
             preview.Show();await Task.Delay(150);
             preview.ToggleNativePreview();await Task.Delay(800);preview.Render(world.CaptureSnapshot());
-            if(!preview.IsNativeRendererVisible||!world.RendererActive||preview.SubmittedSprites!=3||preview.UploadedImageCount!=1||
+            if(!preview.IsNativeRendererVisible||!world.RendererActive||preview.SubmittedSprites!=4||preview.UploadedImageCount!=1||preview.NativeLightHandle==0||
                 world.TileMap.Cells.Count!=0) throw new Exception("GPU sprite atlas batch or shared source upload");
             var first=world.CaptureSnapshot().Single(e=>e.Id==animated.Id).Region;
+            var firstLight=preview.NativeLightHandle;
+            preview.Render(world.CaptureSnapshot());
+            if(preview.NativeLightHandle!=firstLight) throw new Exception("GPU static light texture re-upload");
+            world.SetPreviewFocus(true); world.SetMovementKey(3,true);
             world.Update(1.0/60);var next=world.CaptureSnapshot();
+            world.SetMovementKey(3,false);
             preview.Render(next);
-            if(next.Single(e=>e.Id==animated.Id).Region==first||preview.SubmittedSprites!=4||preview.UploadedImageCount!=1 || world.ParticleCount != 1)
+            if(next.Single(e=>e.Id==animated.Id).Region==first||preview.SubmittedSprites!=5||preview.UploadedImageCount!=1 || world.ParticleCount != 1 ||
+                preview.NativeLightHandle==0 || preview.NativeLightHandle==firstLight)
                 throw new Exception("GPU same-atlas animation did not advance or re-uploaded source");
             preview.ToggleNativePreview();await Task.Delay(100);
             if(preview.IsNativeRendererVisible||preview.GetVisualDescendants().OfType<Image>().Count(i=>i.Source is CroppedBitmap)!=3 ||
-                preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count != 1)
+                preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count != 1 ||
+                !preview.GetVisualDescendants().OfType<Image>().Any(i=>Equals(i.Tag,"forge.light-overlay")))
                 throw new Exception("GPU static atlas fallback to Avalonia");
         }
         finally{preview.Close();File.Delete(path);}

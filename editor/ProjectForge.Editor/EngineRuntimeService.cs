@@ -148,6 +148,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     AttachPhysics(sceneEntity, entityHandle, collider.Shape, sceneTransform);
                 InitializeSprite(sceneEntity, entityHandle);
                 InitializeParticles(sceneEntity, entityHandle);
+                InitializeLight(sceneEntity);
                 if(SceneSpriteAnimation.Read(sceneEntity) is null&&SceneSpriteRegion.Read(sceneEntity) is {} region) _spriteRegions.Add(sceneEntity.Id,region);
                 if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);
             }
@@ -363,6 +364,13 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 out var texture), "Forge_CreateTexture2D");
             return texture;
         }
+    }
+
+    /// <summary>Releases a transient texture outside the native frame, on the owning graphics thread.</summary>
+    internal void ReleaseSpriteTexture(ulong texture)
+    {
+        ThrowIfDisposed();
+        ThrowIfFailed(ForgeNative.DestroyTexture(_engine, texture), "Forge_DestroyTexture2D");
     }
 
     /// <summary>Releases the device and all uploaded textures.</summary>
@@ -816,6 +824,11 @@ internal static partial class ForgeNative
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint CreateTexture(ulong engine, ref ForgeTextureDesc desc, IntPtr pixels,
         ulong bytes, out ulong handle);
+
+    /// <summary>Destroys a device-owned texture after its frame has ended.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_DestroyTexture2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint DestroyTexture(ulong engine, ulong texture);
 
     /// <summary>Submits a borrowed array of sprite commands.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_DrawSprites")]

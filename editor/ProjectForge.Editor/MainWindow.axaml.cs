@@ -764,6 +764,7 @@ public partial class MainWindow : Window
         RefreshDecorBehaviour(entity);
         RefreshSpritePresentation(entity);
         RefreshParticleEmitter(entity);
+        RefreshLighting(entity);
         UpdatePrefabInspector(entity);
         RefreshPlayer();
         RefreshCamera();
@@ -786,6 +787,7 @@ public partial class MainWindow : Window
         RefreshDecorBehaviour(null);
         RefreshSpritePresentation(null);
         RefreshParticleEmitter(null);
+        RefreshLighting(null);
         UpdatePrefabInspector(null);
         RefreshPlayer();
         RefreshCamera();
@@ -1375,7 +1377,11 @@ public partial class MainWindow : Window
                 {Width=SceneCanvas.Bounds.Width,Height=SceneCanvas.Bounds.Height,Opacity=.65,IsHitTestVisible=false});
         DrawDistanceJoints(entities);
         var active = entities.FirstOrDefault(item => item.Id == _selectedEntityId);
-        if (active is not null && CanPick(active.Id)) DrawHandles(active);
+        if (active is not null && CanPick(active.Id))
+        {
+            DrawLightGuide(active);
+            DrawHandles(active);
+        }
     }
 
     /// <summary>Switch editor-only foreground visibility without modifying scene or runtime.</summary>
