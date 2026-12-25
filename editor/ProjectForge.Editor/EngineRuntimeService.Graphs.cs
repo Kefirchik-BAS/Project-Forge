@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
-internal sealed partial class EngineRuntimeService
+internal sealed partial class EngineRuntimeService : IGraphRayReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -55,7 +55,26 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
-    private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving);
+    private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
+        { RayReader = _physicsEnabled ? this : null };
+
+    /// <summary>Read the current ECS positions and native solver geometry, excluding the source's body.</summary>
+    bool IGraphRayReader.TryReadRay(in GraphRayQuery query, out bool hit)
+    {
+        hit = false;
+        if (_disposed || !_physicsEnabled || query.From == query.To ||
+            !TryFindGraphBody(query.From, out ulong from) ||
+            !TryFindGraphBody(query.To, out ulong to)) return false;
+        var a = new ForgeAbiTransform2D { StructSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform2D>() };
+        var b = a;
+        if (ForgeNative.GetEntityTransform2D(_engine, _world, from, ref a) != 0 ||
+            ForgeNative.GetEntityTransform2D(_engine, _world, to, ref b) != 0) return false;
+        var ray = new ProjectForge.GameSdk.Raycast2DQuery(a.PositionX, a.PositionY,
+            b.PositionX, b.PositionY, query.Layer, query.Mask, query.IncludeSensors);
+        if (!TryReadPhysicsRay(in ray, from, out var result)) return false;
+        hit = result.Hit == 1;
+        return true;
+    }
 
     /// <summary>Executes Start after gameplay initialization but before the first trigger observation.</summary>
     private void StartLogic()

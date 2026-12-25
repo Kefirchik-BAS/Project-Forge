@@ -213,7 +213,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -416,6 +416,9 @@ internal sealed class GraphEditorWindow : Window
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) +
                 $" · ({SceneGraphDraft.ReadValue(node, "x_tenths")}, {SceneGraphDraft.ReadValue(node, "y_tenths")})";
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
+        if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
+            return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
+                + " → " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"));
         if (SceneGraphDraft.IsContactEvent(node.NodeTypeId))
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " ↔ " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"));
@@ -587,6 +590,38 @@ internal sealed class GraphEditorWindow : Window
             text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 280,
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
+        {
+            var ids = ProjectService.GraphEntities(_scene);
+            var choices = _scene.Entities.Where(e => ids.Contains(e.Id))
+                .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+            var targets = choices.Where(c => c.Id != SceneGraphDraft.ReadId(node, "entity_id")).ToArray();
+            reference = new ComboBox { Name = "RayFromInput", ItemsSource = choices,
+                SelectedIndex = Array.FindIndex(choices, c => c.Id == SceneGraphDraft.ReadId(node, "entity_id")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            var other = new ComboBox { Name = "RayToInput", ItemsSource = targets,
+                SelectedIndex = Array.FindIndex(targets, c => c.Id == SceneGraphDraft.ReadId(node, "other_entity_id")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            otherChoice = other;
+            reference.SelectionChanged += (sender, _) =>
+            {
+                var old = (other.SelectedItem as Choice)?.Id;
+                var selected = ((sender as ComboBox)?.SelectedItem as Choice)?.Id;
+                var valid = choices.Where(c => c.Id != selected).ToArray();
+                other.ItemsSource = valid;
+                other.SelectedIndex = Array.FindIndex(valid, c => c.Id == old);
+            };
+            number = new TextBox { Name = "RayLayerInput", Text = SceneGraphDraft.ReadValue(node, "layer"), MaxLength = 1 };
+            secondaryNumber = new TextBox { Name = "RayMaskInput", Text = SceneGraphDraft.ReadValue(node, "mask"), MaxLength = 3 };
+            visualFlag = new CheckBox { Name = "RaySensorsInput", Content = T("GraphRaySensors"),
+                IsChecked = node.Properties.TryGetValue("include_sensors", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True };
+            _inspector.Children.Add(Label(T("GraphRayFrom"))); _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphRayTo"))); _inspector.Children.Add(other);
+            _inspector.Children.Add(Label(T("GraphRayLayer"))); _inspector.Children.Add(number);
+            _inspector.Children.Add(Label(T("GraphRayMask"))); _inspector.Children.Add(secondaryNumber);
+            _inspector.Children.Add(visualFlag);
+            _inspector.Children.Add(Label(T("GraphRayHelp")));
         }
         else if (SceneGraphDraft.IsContactEvent(node.NodeTypeId))
         {
