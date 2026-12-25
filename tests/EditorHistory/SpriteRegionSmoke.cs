@@ -418,6 +418,7 @@ public partial class MainWindow
                 new ForgeTransform2D((i*2-1)*60,0,0,1,1)),asset),new TileSourceRect(i,0,1,1))).ToArray();
         var animated=new SceneSpriteAnimation([asset,asset],60,true,Regions:[new TileSourceRect(0,0,1,1),new TileSourceRect(1,0,1,1)])
             .Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Animated atlas"},new ForgeTransform2D(0,-90,0,1,1)));
+        animated = SceneParticleEmitter.Write(animated, ProjectForge.Gameplay.ParticleEmitterSettings.Default with { Rate = 60 });
         using var world=EngineRuntimeService.StartScene(directory,entities.Append(animated).ToArray(),null,100,"WASD");
         var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
         try
@@ -429,10 +430,11 @@ public partial class MainWindow
             var first=world.CaptureSnapshot().Single(e=>e.Id==animated.Id).Region;
             world.Update(1.0/60);var next=world.CaptureSnapshot();
             preview.Render(next);
-            if(next.Single(e=>e.Id==animated.Id).Region==first||preview.SubmittedSprites!=3||preview.UploadedImageCount!=1)
+            if(next.Single(e=>e.Id==animated.Id).Region==first||preview.SubmittedSprites!=4||preview.UploadedImageCount!=1 || world.ParticleCount != 1)
                 throw new Exception("GPU same-atlas animation did not advance or re-uploaded source");
             preview.ToggleNativePreview();await Task.Delay(100);
-            if(preview.IsNativeRendererVisible||preview.GetVisualDescendants().OfType<Image>().Count(i=>i.Source is CroppedBitmap)!=3)
+            if(preview.IsNativeRendererVisible||preview.GetVisualDescendants().OfType<Image>().Count(i=>i.Source is CroppedBitmap)!=3 ||
+                preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count != 1)
                 throw new Exception("GPU static atlas fallback to Avalonia");
         }
         finally{preview.Close();File.Delete(path);}

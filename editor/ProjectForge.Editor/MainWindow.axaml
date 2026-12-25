@@ -624,6 +624,12 @@
           <Button x:Name="RemoveSpriteButton" Content="{DynamicResource RemoveSprite}" IsEnabled="False" Click="OnRemoveSpriteClick" />
           </StackPanel></Border>
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">
+          <TextBlock Text="{DynamicResource ParticleHeading}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD"/>
+          <TextBlock x:Name="ParticleEmitterText" Text="{DynamicResource ParticleNone}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>
+          <Button x:Name="EditParticleEmitter" Content="{DynamicResource ParticleEdit}" Click="OnParticleEmitterClick" IsEnabled="False"/>
+          <Button x:Name="RemoveParticleEmitter" Content="{DynamicResource ParticleRemove}" Click="OnParticleEmitterClick" IsEnabled="False"/>
+          </StackPanel></Border>
+          <Border Classes="card" Padding="12"><StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource HeadingAnimation}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <TextBlock Text="{DynamicResource AnimationHint}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9" />
           <ComboBox x:Name="AnimationClipList" HorizontalAlignment="Stretch" IsEnabled="False"/>

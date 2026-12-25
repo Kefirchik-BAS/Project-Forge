@@ -52,12 +52,12 @@ internal sealed partial class RuntimePreviewWindow
     {
         try
         {
-            if (_lastSnapshot.Count(item => item.Visible) > _commands.Length)
+            if (_lastSnapshot.Count(_runtimeService.ShouldDrawRuntimeSprite) > _commands.Length)
                 throw new InvalidOperationException("GPU preview limit exceeded (4096 sprites).");
             int count = 0;
             var center = CameraCenter;
             var map=_runtimeService.TileMap;
-            bool regions=map.HasRegions||map.HasMirrored||_lastSnapshot.Any(item=>item.Visible&&item.Region.HasValue);
+            bool regions=map.HasRegions||map.HasMirrored||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Region.HasValue);
             var view=_viewportGrid.Bounds;
             var visible=new Rect(center.X-view.Width/(2*CameraZoom),center.Y-view.Height/(2*CameraZoom),view.Width/CameraZoom,view.Height/CameraZoom);
             void Append(ForgeSpriteDraw sprite,TileSourceRect? region=null,PixelSize pixels=default)
@@ -84,7 +84,7 @@ internal sealed partial class RuntimePreviewWindow
             AppendTiles(false);
             foreach (var item in _lastSnapshot)
             {
-                if (!item.Visible) continue;
+                if (!_runtimeService.ShouldDrawRuntimeSprite(item)) continue;
                 if (count>=_commands.Length) throw new InvalidOperationException("GPU preview sprite/tile capacity exceeded.");
                 var t = item.Transform;
                 var appearance = item.Presentation ?? SceneSpritePresentation.Default;
@@ -102,6 +102,13 @@ internal sealed partial class RuntimePreviewWindow
                     Rgba = (image is not null ? 0xFFFFFF00u : item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 },image is null?null:item.Region,image?.PixelSize??default);
             }
+            foreach (var particle in ParticlesForView(visible, count + map.Visible(visible, true).Count()))
+                Append(new ForgeSpriteDraw
+                {
+                    Texture = TextureFor("", null), X = (float)particle.X, Y = (float)particle.Y,
+                    Width = particle.Size, Height = particle.Size, Degrees = 0, Layer = 1000, Flags = 0,
+                    Rgba = particle.Rgba
+                });
             AppendTiles(true);
             if(regions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,map.HasMirrored);
             else _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
