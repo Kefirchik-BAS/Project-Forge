@@ -815,6 +815,24 @@ internal static class VisualLogicSmoke
         }
 
 
+        // Position and rotation are bounded, typed absolute values and have a dedicated target allowlist.
+        var position = Node(GraphNodeTypes.SetPosition2D, ("entity_id", bodyId), ("x", -123), ("y", 456));
+        var rotation = Node(GraphNodeTypes.SetRotation2D, ("entity_id", bodyId), ("degrees", -90));
+        var transformGraph = impulseGraph with { Nodes = [start, position, rotation, end],
+            Connections = [Connect(start,"out",position), Connect(position,"out",rotation), Connect(rotation,"out",end)] };
+        var transformProgram = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(transformGraph)),
+            sceneEntities: bodySet, transformTargets: bodySet);
+        var transforms = transformProgram.Instantiate().Start().Commands;
+        if (transforms.Length != 2 || transforms[0] is not { Kind: GraphGameCommandKind.SetPosition2D, Value: -123, SecondaryValue: 456 } ||
+            transforms[1] is not { Kind: GraphGameCommandKind.SetRotation2D, Value: -90 } || transforms.Any(c => c.EntityId != bodyId))
+            throw new Exception("Typed absolute transform commands");
+        Reject(() => GraphCompiler.Compile(transformGraph, transformTargets: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        var badPosition = position with { Properties = new(position.Properties) { ["x"] = JsonSerializer.SerializeToElement(10001) } };
+        Reject(() => GraphCompiler.Compile(transformGraph with { Nodes = [start,badPosition,rotation,end] }), "GRAPH_TYPE");
+        var badRotation = rotation with { Properties = new(rotation.Properties) { ["degrees"] = JsonSerializer.SerializeToElement(-361) } };
+        Reject(() => GraphCompiler.Compile(transformGraph with { Nodes = [start,position,badRotation,end] }), "GRAPH_TYPE");
+        Reject(() => transformProgram.Instantiate(maxSteps:2).Start(), "GRAPH_BUDGET");
+
         // A variable can drive alpha after previous nodes in the current transaction; constants are strict.
         var opacity = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("percent", 35));
         var opacityGraph = impulseGraph with { Nodes = [start, opacity, end],

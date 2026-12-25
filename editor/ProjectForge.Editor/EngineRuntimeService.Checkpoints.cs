@@ -31,6 +31,7 @@ internal sealed partial class EngineRuntimeService
         world.SessionState = checkpoint?.SharedState?.Clone() ?? session ?? new GraphSessionState();
         try
         {
+            if (player is not null) world._graphTransformTargets.Remove(player.Id);
             world.InitializeLogic(graph);
             world.InitializeHud(hud);
             world._sceneAudio = SceneAudioPlayback.Open(directory, graph);

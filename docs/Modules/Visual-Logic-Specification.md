@@ -347,3 +347,8 @@ VL-19: `forge.animation.select_clip` (v1), Flow in/out, exact UUID properties `e
 ### VL-32: угловое движение Box2D
 
 `forge.physics2d.set_angular_velocity` и `forge.physics2d.apply_angular_impulse`: entity_id свободного включённого dynamic-тела и Int32 angular_units от −1000 до 1000, соответственно ×0,1 rad/s (0 = stop) и ×0,01 kg·m²/s (0 недопустим). Выдают отложенные типизированные команды, исполнитель проверяет live Box2D ABI 1.11 и возвращает GRAPH_PHYSICS при недоступности/невалидном результате. Сцена и линейное движение не меняются. RU/EN инспектор, undo, remap при копии. В лаборатории T — вращение, G — остановка, H — угловой импульс.
+
+
+### VL-33 — Абсолютная поза объекта 2D
+
+`forge.transform2d.set_position` задаёт Int32 x, y (−10000…10000 мировых единиц), `forge.transform2d.set_rotation` — Int32 degrees (−360…360). Оба используют entity_id включённого объекта без авторского коллайдера, управления игроком или поведения декора. Команды отложены до принятия события, независимо проверены живым исполнителем и используют native transform ABI, сохраняя остальные поля. Ошибка владения/недоступность — GRAPH_TRANSFORM. F5/Game.exe создают новый мир; граф не меняет авторскую сцену, undo/remap применяются к графу, не к runtime.

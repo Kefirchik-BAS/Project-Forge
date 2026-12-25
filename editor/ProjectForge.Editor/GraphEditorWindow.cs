@@ -55,7 +55,8 @@ internal sealed partial class GraphEditorWindow : Window
         var dynamicBodies = ProjectService.GraphDynamicBodies(scene);
         var solidBodies = ProjectService.GraphSolidBodies(scene);
         var angularBodies = ProjectService.GraphAngularBodies(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies);
+        var transformTargets = ProjectService.GraphTransformTargets(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -218,7 +219,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
-        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
@@ -419,6 +420,11 @@ internal sealed partial class GraphEditorWindow : Window
         if(node.NodeTypeId is GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D)
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + SceneGraphDraft.ReadValue(node,"angular_units");
+        if (node.NodeTypeId is GraphNodeTypes.SetPosition2D or GraphNodeTypes.SetRotation2D)
+            return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) +
+                (node.NodeTypeId == GraphNodeTypes.SetPosition2D
+                    ? $" · ({SceneGraphDraft.ReadValue(node, "x")}, {SceneGraphDraft.ReadValue(node, "y")})"
+                    : $" · {SceneGraphDraft.ReadValue(node, "degrees")}°");
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
         if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
@@ -960,6 +966,27 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T(rate?"GraphAngularVelocityHelp":"GraphAngularImpulseHelp")));
             number=new TextBox { Name="AngularUnitsInput",Text=SceneGraphDraft.ReadValue(node,"angular_units") };
             _inspector.Children.Add(number);
+        }
+        else if (node.NodeTypeId is GraphNodeTypes.SetPosition2D or GraphNodeTypes.SetRotation2D)
+        {
+            bool position = node.NodeTypeId == GraphNodeTypes.SetPosition2D;
+            var ids = ProjectService.GraphTransformTargets(_scene);
+            var choices = _scene.Entities.Where(e => ids.Contains(e.Id)).Select(e => new Choice(e.Id, e.Name)).ToArray();
+            var active = SceneGraphDraft.ReadId(node, "entity_id");
+            reference = new ComboBox { Name = "TransformTargetInput", ItemsSource = choices,
+                SelectedIndex = Array.FindIndex(choices, c => c.Id == active), HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphTransformTargetInvalid")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T(position ? "GraphPositionHelp" : "GraphRotationHelp")));
+            _inspector.Children.Add(Label(position ? "X" : "°"));
+            number = new TextBox { Name = "TransformValueInput", Text = SceneGraphDraft.ReadValue(node, position ? "x" : "degrees"), MaxLength = 6 };
+            _inspector.Children.Add(number);
+            if (position)
+            {
+                _inspector.Children.Add(Label("Y"));
+                secondaryNumber = new TextBox { Name = "TransformYInput", Text = SceneGraphDraft.ReadValue(node, "y"), MaxLength = 6 };
+                _inspector.Children.Add(secondaryNumber);
+            }
         }
         else if (node.NodeTypeId == GraphNodeTypes.PlayerSpeed)
         {

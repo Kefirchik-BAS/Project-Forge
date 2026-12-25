@@ -96,6 +96,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             var allEntities = sceneEntities.ToArray();
             SceneDistanceJoint2D.ValidateScene(allEntities);
             var enabledEntities = allEntities.Where(e => e.Enabled).ToArray();
+            _graphTransformTargets.UnionWith(enabledEntities.Where(ProjectService.IsGraphTransformTarget).Select(entity => entity.Id));
             if (enabledEntities.Any(e => SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true })) EnablePhysics();
             foreach (var sceneEntity in enabledEntities)
             {

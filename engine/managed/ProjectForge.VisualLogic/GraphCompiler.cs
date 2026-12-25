@@ -83,6 +83,14 @@ public static class GraphNodeTypes
     public const string ResetCamera = "forge.camera.reset";
     public const string SetVisible = "forge.game.set_visible";
     public const string SetOpacity = "forge.sprite.set_opacity";
+    public const string SetPosition2D = "forge.transform2d.set_position";
+    public const string SetRotation2D = "forge.transform2d.set_rotation";
+
+    /// <summary>Absolute world positions follow the Native Core authoring range.</summary>
+    public static bool ValidPosition2D(int x, int y) => x is >= -10000 and <= 10000 && y is >= -10000 and <= 10000;
+
+    /// <summary>Absolute rotation in whole degrees; zero restores the unrotated pose.</summary>
+    public static bool ValidRotation2D(int degrees) => degrees is >= -360 and <= 360;
     public const string ControlAnimation = "forge.animation.control";
     public const string SelectAnimation = "forge.animation.select_clip";
 
@@ -136,7 +144,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetPosition2D or SetRotation2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -144,7 +152,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -237,7 +245,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -363,6 +371,8 @@ public static class GraphCompiler
                 GraphNodeTypes.ResetCamera => Op.ResetCamera,
                 GraphNodeTypes.SetVisible => Op.SetVisible,
                 GraphNodeTypes.SetOpacity => Op.SetOpacity,
+                GraphNodeTypes.SetPosition2D => Op.SetPosition2D,
+                GraphNodeTypes.SetRotation2D => Op.SetRotation2D,
                 GraphNodeTypes.ControlAnimation => Op.ControlAnimation,
                 GraphNodeTypes.SelectAnimation => Op.SelectAnimation,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
@@ -599,6 +609,28 @@ public static class GraphCompiler
                 if (action.ValueKind != JsonValueKind.String || !GraphNodeTypes.TryAnimationAction(action.GetString(), out var parsed))
                     throw Error("GRAPH_TYPE", node.Id, "Animation action must be pause, resume or restart.");
                 value = (int)parsed;
+            }
+            else if (op is Op.SetPosition2D or Op.SetRotation2D)
+            {
+                if (op == Op.SetPosition2D) Exact(node, "entity_id", "x", "y");
+                else Exact(node, "entity_id", "degrees");
+                target = Identity(node, "entity_id");
+                if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
+                    (transformTargets is not null && !transformTargets.Contains(target)))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Transform target must be an enabled object without a collider, player control or decoration behaviour.");
+                if (op == Op.SetPosition2D)
+                {
+                    value = IntValue(node, "x");
+                    secondaryValue = IntValue(node, "y");
+                    if (!GraphNodeTypes.ValidPosition2D(value, secondaryValue))
+                        throw Error("GRAPH_TYPE", node.Id, "Position axes must be between -10000 and 10000.");
+                }
+                else
+                {
+                    value = IntValue(node, "degrees");
+                    if (!GraphNodeTypes.ValidRotation2D(value))
+                        throw Error("GRAPH_TYPE", node.Id, "Rotation must be between -360 and 360 degrees.");
+                }
             }
             else if (op == Op.SetOpacity)
             {
