@@ -252,6 +252,31 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         return new string(mask);
     }
 
+    /// <summary>Build a static collision mask from every distinct animation frame without retaining decoded bitmaps.</summary>
+    internal static string FromAnimationAlpha(IEnumerable<string> paths, Func<string, Bitmap?> load,
+        int threshold, int size, bool intersection = false)
+    {
+        if (size is not (16 or 32 or 64 or 128) || threshold is < 1 or > 255)
+            throw new ArgumentOutOfRangeException(nameof(size));
+        var frames = paths.Distinct(StringComparer.Ordinal).Take(SceneAnimationLibrary.MaxTotalFrames + 1).ToArray();
+        if (frames.Length is < 1 or > SceneAnimationLibrary.MaxTotalFrames || frames.Any(path => !SceneSpriteAnimation.IsFramePath(path)))
+            throw new InvalidDataException("Invalid animation mask frame references.");
+        var result = new char[size * size];
+        Array.Fill(result, intersection ? '1' : '0');
+        const long maxPixels = 64L * 1024 * 1024;
+        long pixels = 0;
+        foreach (string path in frames)
+        {
+            using var image = load(path) ?? throw new InvalidDataException($"Animation mask frame unavailable: {path}");
+            pixels = checked(pixels + (long)image.PixelSize.Width * image.PixelSize.Height);
+            if (pixels > maxPixels) throw new InvalidDataException("Animation mask scan exceeds 64 Mi pixels.");
+            var mask = FromAlpha(image, threshold, size);
+            for (int i = 0; i < result.Length; i++)
+                if (intersection ? mask[i] == '0' : mask[i] == '1') result[i] = mask[i];
+        }
+        return new string(result);
+    }
+
     /// <summary>Merges adjacent solid cells into disjoint oriented rectangles.</summary>
     internal WorldBox[] Parts(ForgeTransform2D t)
     {
