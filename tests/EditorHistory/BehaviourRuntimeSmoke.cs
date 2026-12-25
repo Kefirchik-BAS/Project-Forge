@@ -4,7 +4,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -22,6 +22,17 @@ internal static class BehaviourRuntimeSmoke
         internal Raycast2DQuery LastRay;
         internal bool RayAvailable;
         internal int RayReads;
+        internal EntityId[]? AreaIds;
+        internal OverlapArea2DQuery LastArea;
+        internal int AreaReads;
+        public bool TryReadArea(in OverlapArea2DQuery query, out EntityId[] entities)
+        {
+            AreaReads++;
+            LastArea = query;
+            entities = AreaIds ?? [];
+            return AreaIds is not null;
+        }
+
         public bool TryReadRaycast(in Raycast2DQuery query, out WorldRaycastSample sample)
         {
             RayReads++;
@@ -354,11 +365,74 @@ internal static class BehaviourRuntimeSmoke
         if (view.TryRaycast2D(query, out hit) || hit != default) throw new Exception("Disposed ray");
     }
 
+    /// <summary>Area queries validate every identity before copying any part of the caller buffer.</summary>
+    private static void VerifyArea()
+    {
+        var world = new TestLifetime();
+        var id = new EntityId(Guid.NewGuid());
+        var other = new EntityId(Guid.NewGuid());
+        var third = new EntityId(Guid.NewGuid());
+        world.Generations[id] = world.Generations[other] = world.Generations[third] = 1;
+        using var runtime = new BehaviourRuntime(world);
+        var probe = new Probe([]);
+        runtime.Attach(id, 1, probe);
+        var view = probe.WorldAccess;
+        var query = new OverlapArea2DQuery(30, 40, 100, 50, Math.PI / 4, Layer: 3, Mask: 4, IncludeSensors: true, Ignore: probe.Entity);
+        Entity[] output = [probe.Entity, probe.Entity, probe.Entity];
+        if (view.TryOverlapArea2D(query, output, out int count) || count != 0 || !output[0].Equals(probe.Entity))
+            throw new Exception("Unavailable area");
+        world.AreaIds = [];
+        if (!view.TryOverlapArea2D(query, output, out count) || count != 0 || !output[0].Equals(probe.Entity))
+            throw new Exception("Empty area");
+        world.AreaIds = [other, third];
+        if (view.TryOverlapArea2D(query, output.AsSpan(0, 1), out count) || count != 2 || !output[0].Equals(probe.Entity) ||
+            !view.TryOverlapArea2D(query, output, out count) || count != 2 || output[0].Id != other ||
+            output[1].Id != third || !output[2].Equals(probe.Entity) || !output[0].IsValid || world.LastArea != query)
+            throw new Exception("Area capacity, order or forwarded filters");
+        int reads = world.AreaReads;
+        foreach (var invalid in new[] { default, query with { Layer = 9 }, query with { Mask = 256 },
+            query with { HalfExtentY = 0 }, query with { CenterX = double.NaN },
+            query with { HalfExtentX = double.PositiveInfinity }, query with { AngleRadians = 101 } })
+            if (view.TryOverlapArea2D(invalid, output, out count) || count != 0 || output[0].Id != other)
+                throw new Exception("Invalid area geometry");
+        var foreign = new TestLifetime();
+        foreign.Generations[id] = 1;
+        using var foreignRuntime = new BehaviourRuntime(foreign);
+        var foreignProbe = new Probe([]);
+        foreignRuntime.Attach(id, 1, foreignProbe);
+        if (view.TryOverlapArea2D(query with { Ignore = foreignProbe.Entity }, output, out count) || count != 0)
+            throw new Exception("Foreign area exclusion");
+        world.Generations[id] = 2;
+        if (view.TryOverlapArea2D(query, output, out count) || count != 0 || world.AreaReads != reads)
+            throw new Exception("Stale area exclusion");
+        world.Generations[id] = 1;
+        foreach (var invalid in new EntityId[][] { [other,id], [other,other], [other,default],
+            [other,new(Guid.NewGuid())], Enumerable.Repeat(other, BehaviourRuntime.MaxQueryEntities + 1).ToArray() })
+        {
+            world.AreaIds = invalid;
+            if (view.TryOverlapArea2D(query, output, out count) || count != 0 || output[0].Id != other ||
+                output[1].Id != third || !output[2].Equals(probe.Entity))
+                throw new Exception("Invalid host area snapshot");
+        }
+        world.AreaIds = [other];
+        world.Generations[other] = 2;
+        if (!view.TryOverlapArea2D(query, output, out count) || count != 1 || !output[0].IsValid ||
+            output[0].Id != other) throw new Exception("Current area generation");
+        bool wrongThread = true;
+        var thread = new Thread(() => wrongThread = view.TryOverlapArea2D(query, output, out _));
+        thread.Start(); thread.Join();
+        if (wrongThread) throw new Exception("Cross-thread area");
+        runtime.Dispose();
+        if (view.TryOverlapArea2D(query, output, out count) || count != 0 || output[0].Id != other)
+            throw new Exception("Disposed area world");
+    }
+
     internal static void Run()
     {
         VerifyContactCallbacks();
         VerifySensorCallbacks();
         VerifyRaycast();
+        VerifyArea();
         var world = new TestLifetime();
         var id = new EntityId(Guid.NewGuid());
         var other = new EntityId(Guid.NewGuid());

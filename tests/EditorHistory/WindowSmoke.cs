@@ -376,6 +376,7 @@ public partial class MainWindow
         {
             VerifyContactSdk(directory);
             VerifyRaycastSdk(directory);
+            VerifyAreaSdk(directory);
             var falling = SceneBox2D.Write(player, new SceneBox2D(20, 20, Dynamic: true, Density: 2.5, FixedRotation: true, Platformer: true, JumpSpeed: 7.5));
             var floor = SceneBox2D.Write(ForgeSceneTransform2D.Write(obstacle, origin with { PositionY = 100 }),
                 new SceneBox2D(300, 20));
@@ -565,6 +566,64 @@ public partial class MainWindow
         if (legacyProbe.WorldAccess.TryRaycast2D(segment, out miss) || miss != default ||
             legacyProbe.WorldAccess.TryRaycast2D(segment with { Ignore = solidHandle }, out miss) || miss != default)
             throw new Exception("Legacy world or stale entity accepted");
+    }
+
+    /// <summary>Exercise the managed area SDK against actual geometry, including the paused live world.</summary>
+    private static void VerifyAreaSdk(string directory)
+    {
+        ForgeSceneEntity Create(string name, double x, double y, SceneBox2D shape) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+                { Id = Guid.NewGuid(), Name = name, Enabled = true }, new ForgeTransform2D(x, y, 0, 1, 1)), shape);
+        var rider = Create("Rider", 150, 100, new SceneBox2D(20, 20, Dynamic: true, FixedRotation: true));
+        var solid = Create("Solid", 40, 0, new SceneBox2D(20, 20, Layer: 2));
+        var sensor = Create("Sensor", 20, 0, new SceneBox2D(10, 10, Layer: 3, IsTrigger: true));
+        var corner = Create("Corner", -20, 20, new SceneBox2D(8, 8, Layer: 2));
+        using var physics = new EngineRuntimeService(directory, [rider, solid, sensor, corner]);
+        physics.ConfigureMovement(rider, 100, "WASD");
+        physics.SetPaused(true);
+        var probe = new NativeBehaviourProbe();
+        physics.AttachTrustedBehaviour(rider.Id, probe);
+        var world = probe.WorldAccess;
+        if (System.Runtime.InteropServices.Marshal.SizeOf<PhysicsArea>() != 64 ||
+            !world.TryGetEntity(new(solid.Id), out var solidHandle) ||
+            !world.TryGetEntity(new(sensor.Id), out var sensorHandle))
+            throw new Exception("Native area ABI or fixture");
+        var area = new ProjectForge.GameSdk.OverlapArea2DQuery(30, 0, 20, 5);
+        ProjectForge.GameSdk.Entity[] output = [probe.Entity, probe.Entity, probe.Entity];
+        if (world.TryOverlapArea2D(area, Span<ProjectForge.GameSdk.Entity>.Empty, out int count) || count != 1 ||
+            !world.TryOverlapArea2D(area, output, out count) || count != 1 || output[0].Id.Value != solid.Id ||
+            !output[1].Equals(probe.Entity) || !output[0].IsValid)
+            throw new Exception("Native area solid/initial overlap");
+        var both = area with { IncludeSensors = true };
+        if (world.TryOverlapArea2D(both, output.AsSpan(0,1), out count) || count != 2 ||
+            output[0].Id.Value != solid.Id || !output[1].Equals(probe.Entity) ||
+            !world.TryOverlapArea2D(both, output, out count) || count != 2 ||
+            !output.Take(count).Select(x => x.Id.Value).ToHashSet().SetEquals([solid.Id, sensor.Id]))
+            throw new Exception("Native area sensor/all-or-nothing");
+        if (!world.TryOverlapArea2D(both with { Ignore = sensorHandle }, output, out count) || count != 1 ||
+            output[0].Id.Value != solid.Id ||
+            !world.TryOverlapArea2D(both with { Mask = 4 }, output, out count) || count != 1 ||
+            output[0].Id.Value != sensor.Id ||
+            !world.TryOverlapArea2D(area with { Mask = 0 }, output, out count) || count != 0)
+            throw new Exception("Native area filters");
+        var diagonal = new ProjectForge.GameSdk.OverlapArea2DQuery(0, 0, 50, 2, Math.PI / 4);
+        if (!world.TryOverlapArea2D(diagonal, output, out count) || count != 0)
+            throw new Exception("Native area AABB corner incorrectly accepted");
+        var initial = new ProjectForge.GameSdk.OverlapArea2DQuery(150,100,10,10);
+        if (!world.TryOverlapArea2D(initial, output, out count) || count != 1 || output[0].Id.Value != rider.Id)
+            throw new Exception("Native area initial rider");
+        for (int tick = 0; tick < 30; tick++) physics.Step();
+        if (!world.TryOverlapArea2D(initial, output, out count) || count != 0)
+            throw new Exception("Native area stale pose after F6");
+        physics.Dispose();
+        if (world.TryOverlapArea2D(area, output, out count) || count != 0 || solidHandle.IsValid)
+            throw new Exception("Disposed area world");
+        using var legacy = new EngineRuntimeService(directory, [solid,sensor]);
+        var legacyProbe = new NativeBehaviourProbe();
+        legacy.AttachTrustedBehaviour(solid.Id, legacyProbe);
+        if (legacyProbe.WorldAccess.TryOverlapArea2D(area, output, out count) || count != 0 ||
+            legacyProbe.WorldAccess.TryOverlapArea2D(area with { Ignore = solidHandle }, output, out count) || count != 0)
+            throw new Exception("Legacy world or foreign area ignore");
     }
 
     /// <summary>Exercises the SDK contact buffer against actual native solver contacts, including a sensor.</summary>

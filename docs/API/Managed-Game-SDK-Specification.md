@@ -416,3 +416,19 @@ if (World.TryRaycast2D(query, out var hit) && hit.HasHit)
 ```
 
 Старый внешний IWorld может не реализовывать этот необязательный метод; тогда возвращается false. VL-26 использует тот же native query в визуальном условии пересечения отрезка между двумя сущностями. Overlap произвольной формы и редактирование физики остаются отдельными этапами.
+
+
+### SDK-18: перекрытие ориентированной области Physics 2D
+
+`World.TryOverlapArea2D(in OverlapArea2DQuery query, Span<Entity> destination, out int requiredCount)` читает актуальное геометрическое перекрытие реального Box2D, не AABB и не снимок контактов/сенсора. Центр и положительные полуразмеры в world units, угол в радианах, слой 1–8, mask 0–255, сенсоры по флагу, Ignore — необязательная живая сущность этого мира. Включает начальное перекрытие и касание в пределах допуска backend, работает до первого шага и на паузе. Уникальные Entity возвращаются в порядке native handles; до 4096 reported shapes, дедупликация по сущности. Проверяется каждый UUID, мир, поколение и поток. False с положительным requiredCount означает маленький буфер, с нулём — недоступность/ошибку; true с нулём — успешная пустая область. Частичных записей нет. OFF, legacy world и старый native ABI возвращают false.
+
+```csharp
+var query = new OverlapArea2DQuery(0, 0, 100, 50, Math.PI / 4, Ignore: Entity);
+var entities = new Entity[16];
+if (World.TryOverlapArea2D(query, entities, out int count))
+    for (int i = 0; i < count; ++i)
+        if (entities[i].IsValid) { /* inspect live entity */ }
+// false with count > entities.Length: allocate bounded capacity and retry
+```
+
+API доступен в доверенных C# GameBehaviour в F5/Game.exe; визуальный граф области — отдельный этап.

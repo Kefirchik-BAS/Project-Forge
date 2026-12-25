@@ -44,6 +44,13 @@ public interface IWorldRaycastReader
     bool TryReadRaycast(in Raycast2DQuery query, out WorldRaycastSample sample);
 }
 
+/// <summary>Optional host adapter for live oriented rectangle overlap, not a sensor/contact snapshot.</summary>
+public interface IWorldAreaReader
+{
+    /// <summary>Returns a complete ordered snapshot of identities from the owning native solver.</summary>
+    bool TryReadArea(in OverlapArea2DQuery query, out EntityId[] entities);
+}
+
 /// <summary>Optional host adapter for the owning solver's bounded solid-contact snapshot.</summary>
 public interface IEntitySolidContactReader
 {
@@ -177,6 +184,33 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 !float.IsFinite(sample.Fraction) || sample.Fraction is <= 0 or > 1 ||
                 !TryGetEntity(sample.Entity, out var entity)) return false;
             hit = new(true, entity, sample.X, sample.Y, sample.NormalX, sample.NormalY, sample.Fraction);
+            return true;
+        }
+
+        /// <summary>Only publish a complete bounded, generation-validated area snapshot.</summary>
+        public bool TryOverlapArea2D(in OverlapArea2DQuery query, Span<Entity> destination, out int requiredCount)
+        {
+            requiredCount = 0;
+            if (owner._disposed || Environment.CurrentManagedThreadId != owner._ownerThread ||
+                owner._world.WorldId != Id || !query.IsValid ||
+                owner._world is not IWorldAreaReader reader) return false;
+            if (query.Ignore.WorldId != Guid.Empty || query.Ignore.Id.Value != Guid.Empty)
+            {
+                if (query.Ignore.WorldId != Id || !query.Ignore.IsValid ||
+                    !TryGetEntity(query.Ignore.Id, out var ignored) ||
+                    ignored.Generation != query.Ignore.Generation) return false;
+            }
+            if (!reader.TryReadArea(in query, out var ids) || ids is null || ids.Length > MaxQueryEntities)
+                return false;
+            if (ids.Length == 0) return true;
+            var entities = new Entity[ids.Length];
+            var seen = new HashSet<EntityId>();
+            for (int i = 0; i < ids.Length; i++)
+                if (ids[i] == query.Ignore.Id || !seen.Add(ids[i]) || !TryGetEntity(ids[i], out entities[i]))
+                    return false;
+            requiredCount = entities.Length;
+            if (destination.Length < requiredCount) return false;
+            entities.AsSpan().CopyTo(destination);
             return true;
         }
     }
