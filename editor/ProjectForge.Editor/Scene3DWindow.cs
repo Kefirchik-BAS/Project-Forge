@@ -86,10 +86,24 @@ internal sealed class Scene3DWindow : Window
             { _assetStatus.Text=T("Scene3DMeshImportError")+": "+e.Message; }
             finally{_importing=false;import.IsEnabled=true;}
         };
+        var library=Button("Scene3DMeshLibrary","Scene3DMeshLibrary");
+        library.Click+=async(_,_) =>
+        {
+            if(_importing||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+            _importing=true;library.IsEnabled=false;
+            try
+            {
+                string? selected=await new SceneMeshLibraryWindow(_projectDirectory).ShowDialog<string?>(this);
+                if(selected is not null&&IsVisible)AddExistingMesh(selected);
+            }
+            catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            { _assetStatus.Text=T("Scene3DMeshImportError")+": "+e.Message; }
+            finally{_importing=false;library.IsEnabled=true;}
+        };
         _undoDraft.Content=T("GraphUndo");_redoDraft.Content=T("GraphRedo");
         ToolTip.SetTip(_undoDraft,T("Scene3DUndoHelp")+" (Ctrl+Z)");
         ToolTip.SetTip(_redoDraft,T("Scene3DRedoHelp")+" (Ctrl+Y)");
-        var buttons=new WrapPanel { Children={cube,plane,import,copy,remove,_undoDraft,_redoDraft} };
+        var buttons=new WrapPanel { Children={cube,plane,import,library,copy,remove,_undoDraft,_redoDraft} };
         _enabled.Content=T("CheckEnabled");
         _fields.Children.Add(Label(T("LabelName")));_fields.Children.Add(_name);_fields.Children.Add(_enabled);
         for (int i=0;i<4;i++)
@@ -449,11 +463,24 @@ internal sealed class Scene3DWindow : Window
     internal void AddImportedObj(string source)
     {
         if(_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
-        var before=CaptureDraft();
         var imported=ProjectMeshAssets.Import(_projectDirectory,source);
-        _meshAssets[imported.Path]=imported.Triangles;
-        var name=Path.GetFileNameWithoutExtension(imported.Path);name=name[..Math.Min(name.Length,80)];
-        _draft.Add(new(Guid.NewGuid(),name,true,"obj",Vector3.Zero,Vector3.Zero,Vector3.One,0xC0C9D9,imported.Path));
+        AddMeshInstance(imported.Path,imported.Triangles);
+    }
+
+    /// <summary>Reuse an existing project-local mesh; validate bytes again at insertion time.</summary>
+    internal void AddExistingMesh(string assetPath)
+    {
+        if(_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+        AddMeshInstance(assetPath,ProjectMeshAssets.Read(_projectDirectory,assetPath));
+    }
+
+    /// <summary>Create one undoable instance without altering the reusable mesh file.</summary>
+    private void AddMeshInstance(string assetPath,ObjTriangle[] triangles)
+    {
+        var before=CaptureDraft();
+        _meshAssets[assetPath]=triangles;
+        var name=Path.GetFileNameWithoutExtension(assetPath);name=name[..Math.Min(name.Length,80)];
+        _draft.Add(new(Guid.NewGuid(),name,true,"obj",Vector3.Zero,Vector3.Zero,Vector3.One,0xC0C9D9,assetPath));
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
         RecordDraft(before);RefreshList(_draft.Count-1);
     }
