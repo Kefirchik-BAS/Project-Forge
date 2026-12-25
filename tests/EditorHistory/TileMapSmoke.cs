@@ -164,6 +164,47 @@ public partial class MainWindow
         Reject(()=>full.Apply([(0,0),(128,0)],alternate,8));
         if(full.At((0,0))!=tile||full.Count!=SceneTileMap.MaxCells) throw new Exception("Tile capacity was not atomic");
 
+        // An immutable heterogeneous stamp can be repeated or pasted to a different layer; empty cells are explicit.
+        var stampSource=new SceneTileMap(32,[new(-3,-2,atlasPath,true,1,crop,orientation),new(-1,-1,alternate,false,1),
+            new(-2,-2,tile,true,2),new(5,5,tile,false,3),new(6,5,tile,true,3),new(5,6,tile,false,0)]);
+        var stamps=new TileMapDraft(stampSource);
+        var pattern=stamps.Copy((-1,-1),(-3,-2),32,1);
+        if(pattern.Width!=3||pattern.Height!=2||pattern.Tiles.Count!=2||pattern.Tiles[0]!=new TileCell(0,0,atlasPath,true,0,crop,orientation)||
+            pattern.Tiles[1]!=new TileCell(2,1,alternate)||stamps.CanUndo||!pattern.FitsPage((9,7),(-12,-9))||
+            pattern.FitsPage((10,7),(-12,-9))) throw new Exception("Stamp rectangle, bounds, layer isolation or attributes");
+        Reject(()=>stamps.Copy((0,0),(1,1),32,1));
+        Reject(()=>stamps.Copy((-30,0),(0,0),32,1));
+        Reject(()=>stamps.Stamp(pattern,(311,0),32,3,false));
+        Reject(()=>stamps.Stamp(pattern,(int.MaxValue,0),32,3,true));
+        Reject(()=>stamps.Stamp(pattern with{Tiles=[pattern.Tiles[0],pattern.Tiles[0]]},(5,5),32,3,false));
+        if(stamps.CanUndo||!stamps.Finish(32).Cells.SequenceEqual(stampSource.Cells)) throw new Exception("Rejected stamp changed history");
+        stamps.Stamp(pattern,(5,5),32,3,false);
+        if(stamps.ValueAt((5,5),3)!=new TileCell(5,5,atlasPath,true,3,crop,orientation)||
+            stamps.ValueAt((7,6),3)!=new TileCell(7,6,alternate,false,3)||stamps.ValueAt((6,5),3)?.AssetPath!=tile||
+            stamps.ValueAt((5,6),0)?.AssetPath!=tile) throw new Exception("Transparent stamp overwrote holes or layers");
+        stamps.Stamp(pattern,(5,5),32,3,true);
+        if(stamps.ValueAt((6,5),3) is not null||stamps.ValueAt((5,6),0)?.AssetPath!=tile) throw new Exception("Exact stamp did not erase hole or erased another layer");
+        stamps.Undo(false);if(stamps.ValueAt((6,5),3) is null) throw new Exception("Hole undo");
+        stamps.Undo(false);if(!stamps.Finish(32).Cells.SequenceEqual(stampSource.Cells)) throw new Exception("Atomic stamp undo");
+        stamps.Undo(true);stamps.Undo(true);
+        var afterStamp=stamps.Finish(32);
+        if(afterStamp.Cells.Count!=6||afterStamp.CollisionRects.Count!=2||stamps.Stamp(pattern,(5,5),32,3,true))
+            throw new Exception("Stamp redo, collision shape or no-op");
+        var roundTrip=SceneTileMap.Read(afterStamp.Write(scene));
+        if(!roundTrip.Cells.SequenceEqual(afterStamp.Cells)) throw new Exception("Stamp scene serialization");
+        SceneTileMap.ValidateAssets(directory,afterStamp.Write(scene));
+        var collisionFull=new TileMapDraft(new SceneTileMap(8,Enumerable.Range(0,SceneTileMap.MaxCollisionRects)
+            .Select(i=>new TileCell(i*2%64,i/32*2,tile,true))));
+        Reject(()=>collisionFull.Stamp(pattern,(100,100),8,0,false));
+        if(collisionFull.Count!=SceneTileMap.MaxCollisionRects||collisionFull.CanUndo)
+            throw new Exception("Stamp collision limit atomicity");
+        stamps.Apply([(-3,-2)],null,32,layer:1);
+        stamps.Stamp(pattern,(-8,-7),32,0,false);
+        if(stamps.ValueAt((-8,-7))!=new TileCell(-8,-7,atlasPath,true,0,crop,orientation))
+            throw new Exception("Copied stamp changed with source");
+        Reject(()=>full.Stamp(pattern,(128,0),8,0,false));
+        if(full.Count!=SceneTileMap.MaxCells||full.CanUndo) throw new Exception("Stamp capacity atomicity");
+
         VerifySolidTileMap(directory,tile,alternate,scene);
         var layered=new SceneTileMap(32,[new(0,0,tile,true,0),new(0,0,alternate,true,1),
             new(0,0,foreground,false,2),new(0,0,tile,false,3)],2,1);
@@ -375,6 +416,34 @@ public partial class MainWindow
                 flipX.IsChecked!=true||flipY.IsChecked!=true) throw new Exception("Region and orientation eyedropper");
             Stroke(13,5,13,5,false);Count(5);
             ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(4);
+            // Copy two solid tiles with a hole, change destination layer, place twice, reject page overflow.
+            layerControl.SelectedIndex=0;
+            mode.SelectedIndex=(int)TileMapPaintMode.Copy;
+            Stroke(12,4,10,4,false);Count(4);
+            if(mode.SelectedIndex!=(int)TileMapPaintMode.Stamp||status.Text?.Contains(EditorLocalization.Format("TileStampSize",3,1,2))!=true)
+                throw new Exception("Copy gesture did not enter stamp mode");
+            layerControl.SelectedIndex=1;
+            var stampHoles=dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileStampHoles");
+            if(!stampHoles.IsEnabled||stampHoles.IsChecked==true) throw new Exception("Stamp default hole behavior");
+            Stroke(22,4,22,4,false);
+            if(status.Text!=EditorLocalization.Get("TileStampOutsidePage")) throw new Exception("Stamp page overflow");
+            Stroke(5,6,5,6,false);Count(6);
+            CaptureTestWindow(dialog,"tile-map-stamp");
+            Stroke(8,6,8,6,false);Count(8);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(6);
+            ButtonNamed("TileMapRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(8);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(6);
+            // Fill the omitted destination with an ordinary tile and use exact mode to erase only that hole.
+            mode.SelectedIndex=(int)TileMapPaintMode.Brush;
+            Stroke(6,6,6,6,false);Count(7);
+            mode.SelectedIndex=(int)TileMapPaintMode.Stamp;
+            stampHoles.IsChecked=true;
+            Stroke(5,6,5,6,false);Count(6);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(7);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(6);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(4);
+            mode.SelectedIndex=(int)TileMapPaintMode.Brush;
+            layerControl.SelectedIndex=3;
             await Task.Delay(80);
             CaptureTestWindow(dialog,"tile-map-editor");
             ButtonNamed("TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -456,7 +525,7 @@ public partial class MainWindow
         var invalidRegion=new SceneTileMap(32,[new(0,0,atlasPath,Region:new TileSourceRect(7,0,2,2))]).Write(_currentScene!);
         if(!(await _projectService.InspectProjectAsync(project,invalidRegion)).Issues.Any(i=>i.Code=="PI_TILE_REGION"&&i.Location.Contains(atlasPath)))
             throw new Exception("Invalid atlas region not diagnosed");
-        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shapes, palette, atlas regions, orientation, saved brushes, ABI layout and resource audit PASS");
+        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shapes, palette, atlas regions, orientation, saved brushes, area stamps, ABI layout and resource audit PASS");
     }
 
     /// <summary>Exercise bounded serialization, stale snapshots, invalid file preservation and symlink rejection.</summary>

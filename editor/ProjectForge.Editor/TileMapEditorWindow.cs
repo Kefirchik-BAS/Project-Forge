@@ -28,6 +28,49 @@ internal sealed class TileMapDraft
             (asset is not null && (!orientation.IsValid||region is {IsValid:false} || asset.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(asset))))
             throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
         var changes=cells.Distinct().Select(cell=>new CellChange((layer,cell.X,cell.Y),ValueAt(cell,layer),asset is null?null:new TileCell(cell.X,cell.Y,asset,solid,layer,region,orientation))).Where(c=>c.Before!=c.After).ToArray();
+        return Commit(changes,cellSize);
+    }
+
+    /// <summary>Copy a layer-local rectangle into an immutable relative stamp; no map history is changed.</summary>
+    internal TileMapStamp Copy((int X,int Y) first,(int X,int Y) last,int cellSize,int layer)
+    {
+        if(layer is <0 or >=SceneTileMap.LayerCount||!SceneTileMap.ValidCell(cellSize,first.X,first.Y)||
+            !SceneTileMap.ValidCell(cellSize,last.X,last.Y)) throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
+        int x=Math.Min(first.X,last.X),y=Math.Min(first.Y,last.Y);
+        int width=Math.Abs(first.X-last.X)+1,height=Math.Abs(first.Y-last.Y)+1;
+        if(width>TileMapEditorWindow.Columns||height>TileMapEditorWindow.Rows)
+            throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
+        var tiles=new List<TileCell>();
+        for(int dy=0;dy<height;dy++)
+        for(int dx=0;dx<width;dx++)
+            if(ValueAt((x+dx,y+dy),layer) is {} cell) tiles.Add(cell with{X=dx,Y=dy,Layer=0});
+        if(tiles.Count==0) throw new InvalidDataException(EditorLocalization.Get("TileStampEmpty"));
+        return new(width,height,Array.AsReadOnly(tiles.ToArray()));
+    }
+
+    /// <summary>Apply a complete stamp atomically, retaining unoccupied destinations unless holes are enabled.</summary>
+    internal bool Stamp(TileMapStamp stamp,(int X,int Y) anchor,int cellSize,int layer,bool holes)
+    {
+        if(layer is <0 or >=SceneTileMap.LayerCount||!stamp.Fits(anchor,cellSize))
+            throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
+        var cells=stamp.Tiles.ToDictionary(c=>(c.X,c.Y));
+        var changes=new List<CellChange>();
+        for(int dy=0;dy<stamp.Height;dy++)
+        for(int dx=0;dx<stamp.Width;dx++)
+        {
+            var relative=(dx,dy);
+            var position=(anchor.X+dx,anchor.Y+dy);
+            var before=ValueAt(position,layer);
+            var after=cells.TryGetValue(relative,out var tile)?tile with{X=position.Item1,Y=position.Item2,Layer=layer}:null;
+            if(after is null&&!holes||before==after) continue;
+            changes.Add(new((layer,position.Item1,position.Item2),before,after));
+        }
+        return Commit(changes.ToArray(),cellSize);
+    }
+
+    /// <summary>Preflight shared limits and collision geometry for any heterogeneous or uniform operation.</summary>
+    private bool Commit(CellChange[] changes,int cellSize)
+    {
         int count=_cells.Count+changes.Count(c=>c.Before is null && c.After is not null)-changes.Count(c=>c.Before is not null && c.After is null);
         if (count>SceneTileMap.MaxCells || _cells.Values.Sum(p=>(long)p.AssetPath.Length) +
             changes.Sum(c=>(long)(c.After?.AssetPath.Length??0)-(c.Before?.AssetPath.Length??0)) > SceneTileMap.MaxAssetChars) throw new InvalidDataException(EditorLocalization.Get("TileMapLimit"));
@@ -75,7 +118,8 @@ internal sealed class TileMapEditorWindow : Window
     private readonly ProjectBitmapCache _cache;
     private readonly ComboBox _asset;
     private readonly ComboBox _layer,_mode;
-    private readonly CheckBox _otherLayers;
+    private readonly CheckBox _otherLayers,_stampHoles;
+    private TileMapStamp? _stamp;
     private readonly CheckBox _solid;
     private readonly ComboBox _collisionLayer;
     private readonly CheckBox[] _collisionMask;
@@ -117,6 +161,7 @@ internal sealed class TileMapEditorWindow : Window
             .Select(mode=>T("TileMapMode"+mode)).ToArray(),SelectedIndex=0,MinWidth=150};
         _otherLayers=new CheckBox {Name="TileMapOtherLayers",Content=T("TileMapOtherLayers"),IsChecked=true,
             VerticalAlignment=VerticalAlignment.Center};
+        _stampHoles=new CheckBox{Name="TileStampHoles",Content=T("TileStampHoles"),VerticalAlignment=VerticalAlignment.Center};
         _solid=new CheckBox {Name="TileMapSolid",Content=T("TileMapSolid"),IsChecked=false,VerticalAlignment=VerticalAlignment.Center};
         _collisionLayer=new ComboBox {Name="TileMapCollisionLayer",ItemsSource=Enumerable.Range(1,8).ToArray(),
             SelectedIndex=current.CollisionLayer-1,MinWidth=56};
@@ -127,11 +172,13 @@ internal sealed class TileMapEditorWindow : Window
         _originY=new TextBox { Name="TileMapOriginY",Text=_y.ToString(),Width=66,MaxLength=6 };
         _status=new TextBlock { Name="TileMapStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold };
         _surface=new TilePaintSurface(_draft,_cache.Get,()=>((_asset.SelectedItem as AssetChoice)?.Path,ReadSize(),_solid.IsChecked==true,_layer.SelectedIndex,(TileMapPaintMode)_mode.SelectedIndex,_region,CurrentOrientation),
-            ()=> (_x,_y),()=> (_layer.SelectedIndex,_otherLayers.IsChecked==true),SampleTile,RefreshStatus)
+            ()=> (_x,_y),()=> (_layer.SelectedIndex,_otherLayers.IsChecked==true),SampleTile,RefreshStatus,
+            ()=> (_stamp,_stampHoles.IsChecked==true,(TileMapPaintMode)_mode.SelectedIndex),CopyStamp)
             { Name="TileMapSurface",Width=Columns*PixelCell,Height=Rows*PixelCell };
         _layer.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         _mode.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         _otherLayers.IsCheckedChanged+=(_,_)=>_surface.InvalidateVisual();
+        _stampHoles.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         var toolbar=new WrapPanel { Orientation=Orientation.Horizontal };
         void Add(Control control){ control.Margin=new Thickness(4);toolbar.Children.Add(control); }
         Add(new TextBlock{Text=T("TileMapAssetLabel"),VerticalAlignment=VerticalAlignment.Center});
@@ -152,7 +199,7 @@ internal sealed class TileMapEditorWindow : Window
         RefreshBrush();
         Add(_preview);Add(_asset);
         Add(new TextBlock{Text=T("TileMapCellSize"),VerticalAlignment=VerticalAlignment.Center});Add(_size);Add(_solid);
-        Add(_mode);Add(_clearRegion);Add(_rotate);Add(_flipX);Add(_flipY);
+        Add(_mode);Add(_stampHoles);Add(_clearRegion);Add(_rotate);Add(_flipX);Add(_flipY);
         _undo=Button("GraphUndo",()=>{_draft.Undo(false);RefreshStatus(null);});_undo.Name="TileMapUndo";
         _redo=Button("GraphRedo",()=>{_draft.Undo(true);RefreshStatus(null);});_redo.Name="TileMapRedo";
         var nav=new WrapPanel { Orientation=Orientation.Horizontal };
@@ -360,6 +407,14 @@ internal sealed class TileMapEditorWindow : Window
         RefreshBrush();RefreshStatus(null);
     }
 
+    /// <summary>Keep the copied rectangle in this dialog only; switch directly to reusable placement mode.</summary>
+    private void CopyStamp((int X,int Y) first,(int X,int Y) last,int size,int layer)
+    {
+        _stamp=_draft.Copy(first,last,size,layer);
+        _mode.SelectedIndex=(int)TileMapPaintMode.Stamp;
+        RefreshStatus(null);
+    }
+
     /// <summary>Round-trippable bounded integer world cell size.</summary>
     private int ReadSize()=>int.TryParse(_size.Text,out int size)&&size is >=SceneTileMap.MinCellSize and <=SceneTileMap.MaxCellSize
         ? size : throw new InvalidDataException(T("TileMapInvalidSize"));
@@ -375,7 +430,13 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Show count and current operation errors; invalidate only the single paint surface.</summary>
     private void RefreshStatus(string? error)
     {
-        _status.Text=error??EditorLocalization.Format("TileMapCount",_draft.Count,SceneTileMap.MaxCells)+(_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+T("TileMapHint");
+        var mode=(TileMapPaintMode)_mode.SelectedIndex;
+        _stampHoles.IsEnabled=mode==TileMapPaintMode.Stamp;
+        string hint=mode switch{TileMapPaintMode.Copy=>T("TileStampCopyHint"),TileMapPaintMode.Stamp=>T("TileStampPlaceHint"),_=>T("TileMapHint")};
+        _status.Text=error??EditorLocalization.Format("TileMapCount",_draft.Count,SceneTileMap.MaxCells)+
+            (mode is TileMapPaintMode.Stamp or TileMapPaintMode.Copy
+                ?_stamp is {} stamp?" · "+EditorLocalization.Format("TileStampSize",stamp.Width,stamp.Height,stamp.Tiles.Count):""
+                :_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+hint;
         _undo.IsEnabled=_draft.CanUndo;_redo.IsEnabled=_draft.CanRedo;_surface.InvalidateVisual();
     }
 
@@ -399,7 +460,8 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Paints one fixed view of a sparse map and accumulates captured freehand strokes.</summary>
     private sealed class TilePaintSurface(TileMapDraft draft,Func<string,Bitmap?> bitmap,
         Func<(string? Asset,int Size,bool Solid,int Layer,TileMapPaintMode Mode,TileSourceRect? Region,TileOrientation Orientation)> selection,Func<(int X,int Y)> origin,
-        Func<(int Layer,bool Other)> display,Action<(int X,int Y)> pick,Action<string?> refresh):Control
+        Func<(int Layer,bool Other)> display,Action<(int X,int Y)> pick,Action<string?> refresh,
+        Func<(TileMapStamp? Stamp,bool Holes,TileMapPaintMode Mode)> stampSelection, Action<(int X,int Y),(int X,int Y),int,int> copyStamp):Control
     {
         private TileMapPaintStroke? _stroke;
         private string? _paint;
@@ -408,6 +470,10 @@ internal sealed class TileMapEditorWindow : Window
         private int _size,_strokeLayer;
         private bool _solid;
         private IPointer? _pointer;
+        private TileMapPaintMode _gestureMode;
+        private (int X,int Y)? _copyStart,_hover;
+        private TileMapStamp? _placingStamp;
+        private bool _placeHoles;
 
         /// <summary>Draw visible grid and immediate stroke feedback without changing the draft.</summary>
         public override void Render(DrawingContext context)
@@ -440,13 +506,34 @@ internal sealed class TileMapEditorWindow : Window
                 foreach(var cell in _stroke.Cells)
                 {
                     var rect=new Rect((cell.X-ox)*PixelCell,(cell.Y-oy)*PixelCell,PixelCell,PixelCell);
-                    if (_paint is not null)
+                    if (_gestureMode!=TileMapPaintMode.Copy&&_paint is not null)
                     {
                         TileMapCanvas.DrawTile(context,bitmap(_paint),rect,_strokeRegion,_strokeOrientation);
                         if(_solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
                     }
                     context.DrawRectangle(new SolidColorBrush(Color.Parse(_stroke.Exceeded?"#60FF3333":"#408AA9FF")),null,rect);
                 }
+            var stampChoice=stampSelection();
+            if(stampChoice.Mode==TileMapPaintMode.Stamp&&stampChoice.Stamp is {} stamp&&_hover is {} anchor)
+            {
+                bool fits=stamp.FitsPage(anchor,(ox,oy));
+                try{fits&=stamp.Fits(anchor,selection().Size);}catch(InvalidDataException){fits=false;}
+                var tiles=stamp.Tiles.ToDictionary(t=>(t.X,t.Y));
+                for(int dy=0;dy<stamp.Height;dy++)
+                for(int dx=0;dx<stamp.Width;dx++)
+                {
+                    int x=anchor.X-ox+dx,y=anchor.Y-oy+dy;
+                    if(x<0||x>=Columns||y<0||y>=Rows) continue;
+                    var rect=new Rect(x*PixelCell,y*PixelCell,PixelCell,PixelCell);
+                    if(tiles.TryGetValue((dx,dy),out var tile))
+                    {
+                        using(context.PushOpacity(.65)) TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect,tile.Region,tile.Orientation);
+                        if(tile.Solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
+                    }
+                    var color=!fits?"#70FF3333":tiles.ContainsKey((dx,dy))?"#4098E6AF":stampChoice.Holes?"#60F5BC61":"#203FD9DB";
+                    context.DrawRectangle(new SolidColorBrush(Color.Parse(color)),null,rect);
+                }
+            }
         }
 
         /// <summary>Resolve pointer in the displayed page to a signed world cell.</summary>
@@ -460,13 +547,29 @@ internal sealed class TileMapEditorWindow : Window
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
             base.OnPointerPressed(e);
-            if(_stroke is not null || Cell(e.GetPosition(this)) is not {} cell) return;
+            if(_pointer is not null || Cell(e.GetPosition(this)) is not {} cell) return;
             var props=e.GetCurrentPoint(this).Properties;
             if(props.IsMiddleButtonPressed){pick(cell);e.Handled=true;return;}
             if(!props.IsLeftButtonPressed&&!props.IsRightButtonPressed) return;
             try
             {
-                var chosen=selection();_size=chosen.Size;_solid=chosen.Solid;_strokeLayer=chosen.Layer;
+                var chosen=selection();_size=chosen.Size;_solid=chosen.Solid;_strokeLayer=chosen.Layer;_gestureMode=chosen.Mode;
+                if(chosen.Mode is TileMapPaintMode.Copy or TileMapPaintMode.Stamp)
+                {
+                    if(!props.IsLeftButtonPressed) return;
+                    if(chosen.Mode==TileMapPaintMode.Copy)
+                    {
+                        _copyStart=cell;_paint=null;_stroke=new TileMapPaintStroke(TileMapPaintMode.Rectangle,origin(),draft,_strokeLayer);
+                        _stroke.Extend(cell);
+                    }
+                    else
+                    {
+                        var stamp=stampSelection();
+                        _placingStamp=stamp.Stamp??throw new InvalidDataException(T("TileStampEmpty"));
+                        _placeHoles=stamp.Holes;_hover=cell;
+                    }
+                    _pointer=e.Pointer;e.Pointer.Capture(this);InvalidateVisual();e.Handled=true;return;
+                }
                 _paint=props.IsRightButtonPressed?null:chosen.Asset;
                 _strokeRegion=_paint is null?null:chosen.Region;_strokeOrientation=_paint is null?default:chosen.Orientation;
                 if(!props.IsRightButtonPressed&&(_paint is null||bitmap(_paint) is null))
@@ -483,16 +586,47 @@ internal sealed class TileMapEditorWindow : Window
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             base.OnPointerMoved(e);
-            if(_pointer==e.Pointer&&_stroke is {} stroke&&Cell(e.GetPosition(this)) is {} cell)
-            {stroke.Extend(cell);InvalidateVisual();e.Handled=true;}
+            var cell=Cell(e.GetPosition(this));
+            if(stampSelection().Mode==TileMapPaintMode.Stamp){_hover=cell;InvalidateVisual();}
+            if(_pointer==e.Pointer&&_stroke is {} stroke&&cell is {} next)
+            {stroke.Extend(next);InvalidateVisual();e.Handled=true;}
         }
+
+        /// <summary>Remove the transient placement preview when the pointer leaves the grid.</summary>
+        protected override void OnPointerExited(PointerEventArgs e)
+        {base.OnPointerExited(e);_hover=null;InvalidateVisual();}
 
         /// <summary>Commit a complete stroke once, or leave all cells untouched on a rejected stroke.</summary>
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             base.OnPointerReleased(e);
-            if(_pointer!=e.Pointer||_stroke is not {} stroke) return;
-            if(Cell(e.GetPosition(this)) is {} cell) stroke.Extend(cell);
+            if(_pointer!=e.Pointer) return;
+            var end=Cell(e.GetPosition(this));
+            if(_gestureMode is TileMapPaintMode.Copy or TileMapPaintMode.Stamp)
+            {
+                var mode=_gestureMode;var first=_copyStart;var stamp=_placingStamp;int chosenSize=_size,chosenLayer=_strokeLayer;bool holes=_placeHoles;
+                Cancel();
+                try
+                {
+                    if(end is not {} target) return;
+                    if(mode==TileMapPaintMode.Copy&&first is {} start) copyStamp(start,target,chosenSize,chosenLayer);
+                    else if(mode==TileMapPaintMode.Stamp&&stamp is not null)
+                    {
+                        if(!stamp.FitsPage(target,origin())) throw new InvalidDataException(T("TileStampOutsidePage"));
+                        foreach(var group in stamp.Tiles.GroupBy(t=>t.AssetPath,StringComparer.Ordinal))
+                        {
+                            var image=bitmap(group.Key)??throw new InvalidDataException(T("SpriteUnavailable")+": "+group.Key);
+                            if(group.Any(t=>t.Region is {} r&&!r.Fits(image.PixelSize))) throw new InvalidDataException(T("TileRegionInvalid"));
+                        }
+                        draft.Stamp(stamp,target,chosenSize,chosenLayer,holes);
+                        _hover=target;refresh(null);
+                    }
+                }
+                catch(InvalidDataException error){refresh(error.Message);}
+                e.Handled=true;return;
+            }
+            if(_stroke is not {} stroke){Cancel();return;}
+            if(end is {} cell) stroke.Extend(cell);
             var asset=_paint;int size=_size;bool solid=_solid;int layer=_strokeLayer;var region=_strokeRegion;var orientation=_strokeOrientation;Cancel();
             try
             {
@@ -507,7 +641,7 @@ internal sealed class TileMapEditorWindow : Window
         protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e){base.OnPointerCaptureLost(e);Cancel();}
         internal void Cancel()
         {
-            var pointer=_pointer;_pointer=null;_stroke=null;
+            var pointer=_pointer;_pointer=null;_stroke=null;_copyStart=null;_placingStamp=null;_hover=null;
             if(pointer?.Captured==this) pointer.Capture(null);
             InvalidateVisual();
         }
