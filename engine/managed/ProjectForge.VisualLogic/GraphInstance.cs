@@ -68,6 +68,32 @@ public interface IGraphBodySpeedReader
     bool TryReadBodySpeed(Guid entity,out double speed);
 }
 
+/// <summary>Read-only native world pose. Positions and angle use world units and degrees; scales are factors.</summary>
+public readonly record struct GraphTransformSample(double X,double Y,double Degrees,double ScaleX,double ScaleY)
+{
+    /// <summary>Convert one known finite field to Int32, using nearest integer, ties away from zero.</summary>
+    internal bool TryReadInt(string? source,out int result)
+    {
+        result=0;
+        double raw=source switch
+        {
+            "position_x"=>X, "position_y"=>Y, "rotation_degrees"=>Degrees,
+            "scale_x_percent"=>ScaleX*100, "scale_y_percent"=>ScaleY*100, _=>double.NaN
+        };
+        double rounded=Math.Round(raw,MidpointRounding.AwayFromZero);
+        if (!double.IsFinite(rounded) || rounded<int.MinValue || rounded>int.MaxValue) return false;
+        result=(int)rounded;
+        return true;
+    }
+}
+
+/// <summary>World-local reader of committed native pose; graph commands remain deferred until dispatch succeeds.</summary>
+public interface IGraphTransformReader
+{
+    /// <summary>Returns false for a missing object or unavailable native transform.</summary>
+    bool TryReadTransform(Guid entity,out GraphTransformSample sample);
+}
+
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
 public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
@@ -82,6 +108,9 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 
     /// <summary>Optional exact solver speed reader, before the event commits deferred game commands.</summary>
     public IGraphBodySpeedReader? BodySpeedReader { get; init; }
+
+    /// <summary>Optional committed live pose reader, independent of the physics backend.</summary>
+    public IGraphTransformReader? TransformReader { get; init; }
 
     /// <summary>Retain the original three-counter constructor for callers of the earlier graph surface.</summary>
     public GraphGameSnapshot(int health, int collected, int goal) : this(health, collected, goal, 100, false) { }
@@ -306,6 +335,15 @@ public sealed class GraphInstance
                         break;
                     }
                     case Op.LoadSessionInt: values[instruction.Slot] = session!.GetValueOrDefault(instruction.Message!); break;
+                    case Op.ReadTransform2D:
+                    {
+                        if (game?.TransformReader is not { } transformReader ||
+                            !transformReader.TryReadTransform(instruction.Target,out var pose) ||
+                            !pose.TryReadInt(instruction.Message,out int poseValue))
+                            throw new GraphDiagnosticException("GRAPH_TRANSFORM",_graph.GraphId,instruction.Node,"Live 2D transform field unavailable or out of Int32 range.");
+                        values[instruction.Slot]=poseValue;
+                        break;
+                    }
                     case Op.ReadGameInt:
                         if (game is not { } snapshot || !snapshot.TryRead(instruction.Message, out int counter))
                             throw new GraphDiagnosticException("GRAPH_CONTEXT", _graph.GraphId, instruction.Node, "Game counter snapshot is unavailable or invalid.");

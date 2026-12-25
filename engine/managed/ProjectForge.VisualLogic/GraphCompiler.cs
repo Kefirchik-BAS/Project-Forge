@@ -88,6 +88,11 @@ public static class GraphNodeTypes
     public const string Translate2D = "forge.transform2d.translate";
     public const string Rotate2D = "forge.transform2d.rotate";
     public const string SetScale2D = "forge.transform2d.set_scale";
+    public const string ReadTransform2D = "forge.transform2d.read_int";
+
+    /// <summary>Stable read-only pose fields; no arbitrary component paths are accepted.</summary>
+    public static bool IsTransformReadSource(string? source) =>
+        source is "position_x" or "position_y" or "rotation_degrees" or "scale_x_percent" or "scale_y_percent";
 
     /// <summary>Both relative translation axes and rotation use tenths for small fixed-tick movements.</summary>
     public static bool ValidTranslation2D(int x, int y) => x is >= -10000 and <= 10000 && y is >= -10000 and <= 10000 && (x != 0 || y != 0);
@@ -173,7 +178,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -181,7 +186,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -405,6 +410,7 @@ public static class GraphCompiler
                 GraphNodeTypes.Translate2D => Op.Translate2D,
                 GraphNodeTypes.Rotate2D => Op.Rotate2D,
                 GraphNodeTypes.SetScale2D => Op.SetScale2D,
+                GraphNodeTypes.ReadTransform2D => Op.ReadTransform2D,
                 GraphNodeTypes.ControlAnimation => Op.ControlAnimation,
                 GraphNodeTypes.SelectAnimation => Op.SelectAnimation,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
@@ -519,6 +525,18 @@ public static class GraphCompiler
                     if (!GraphNodeTypes.ValidJointThreshold(value))
                         throw Error("GRAPH_TYPE", node.Id, "Joint length must be between 1 and 50000 world units.");
                 }
+            }
+            else if (op == Op.ReadTransform2D)
+            {
+                Exact(node,"entity_id","variable_id","source");
+                target=Identity(node,"entity_id");
+                if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
+                    !slots.TryGetValue(Identity(node,"variable_id"),out slot))
+                    throw Error("GRAPH_REFERENCE",node.Id,"Pose read requires a live scene entity and local Int32 variable.");
+                var source=node.Properties["source"];
+                if (source.ValueKind!=JsonValueKind.String || !GraphNodeTypes.IsTransformReadSource(source.GetString()))
+                    throw Error("GRAPH_TYPE",node.Id,"Unknown 2D transform field.");
+                message=source.GetString();
             }
             else if (op == Op.ReadGameInt)
             {
