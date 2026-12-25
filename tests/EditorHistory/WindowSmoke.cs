@@ -1345,6 +1345,37 @@ public partial class MainWindow
         finally { preview.Close(); }
     }
 
+    /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
+    private async Task VerifyDecorExampleAsync(DirectoryInfo root)
+    {
+        var source = Path.GetFullPath("samples/2D-Demo");
+        var sourceScene = Path.Combine(source, "Scenes", "Main.forgeScene");
+        byte[] original = File.ReadAllBytes(sourceScene);
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Живой декор", source, decorExample: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var spin = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "rotate");
+        var bob = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "bob");
+        var player = scene.Entities.Single(e => e.Id == ScenePlayer.Read(scene).Id);
+        if (SceneBox2D.Read(spin) is not null || SceneBox2D.Read(bob) is not null || SceneBox2D.Read(player) is null ||
+            !original.SequenceEqual(File.ReadAllBytes(sourceScene)) || SceneCamera.Read(scene).Target != player.Id)
+            throw new Exception("Decoration template data or source isolation");
+        var prefab = await _projectService.InstantiatePrefabAsync(project, "BobbingCrystal.forgePrefab");
+        if (prefab.Id == bob.Id || SceneDecorBehaviour.Read(prefab) != SceneDecorBehaviour.Read(bob) || SceneBox2D.Read(prefab) != null)
+            throw new Exception("Decoration template prefab");
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        if (!File.ReadAllText(Path.Combine(directory, "README.md")).Contains("F10"))
+            throw new Exception("Decoration tutorial instructions missing");
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, player, ScenePlayer.Read(scene).Speed, "WASD");
+        world.SetPaused(true);
+        for (int tick = 0; tick < 15; tick++) world.Step();
+        var state = world.CaptureSnapshot();
+        if (world.BehaviourCount != 2 || world.DrainBehaviourDiagnostics().Length != 0 ||
+            Math.Abs(state.Single(e => e.Id == spin.Id).Transform.RotationDegrees - 22.5) > .001 ||
+            Math.Abs(state.Single(e => e.Id == bob.Id).Transform.PositionY - (-46)) > .001 ||
+            ForgeSceneTransform2D.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == bob.Id)).PositionY != -70)
+            throw new Exception("Decoration template did not simulate or modified authored scene");
+    }
+
     /// <summary>Checks independent new projects from both bundled examples without changing original files.</summary>
     private async Task VerifyTemplateCopiesAsync(DirectoryInfo root)
     {
@@ -2064,6 +2095,7 @@ public partial class MainWindow
         await VerifyTemplateCopiesAsync(root);
         await VerifyCameraExampleAsync(root);
         await VerifyDecorBehavioursAsync(root);
+        await VerifyDecorExampleAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
