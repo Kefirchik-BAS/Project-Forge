@@ -3,9 +3,9 @@ namespace ProjectForge.Editor;
 public sealed partial class ProjectService
 {
     /// <summary>Creates a separate editable project from a bundled example, without changing the source project.</summary>
-    internal async Task<ForgeProjectManifest> CreateFromTemplateAsync(string parentDirectory, string projectName, string templateRoot, bool cameraExample = false, bool decorExample = false, bool contactExample = false, bool rayExample = false)
+    internal async Task<ForgeProjectManifest> CreateFromTemplateAsync(string parentDirectory, string projectName, string templateRoot, bool cameraExample = false, bool decorExample = false, bool contactExample = false, bool rayExample = false, bool areaExample = false)
     {
-        if ((cameraExample ? 1 : 0) + (decorExample ? 1 : 0) + (contactExample ? 1 : 0) + (rayExample ? 1 : 0) > 1) throw new ArgumentException("Choose only one example.");
+        if ((cameraExample ? 1 : 0) + (decorExample ? 1 : 0) + (contactExample ? 1 : 0) + (rayExample ? 1 : 0) + (areaExample ? 1 : 0) > 1) throw new ArgumentException("Choose only one example.");
         ValidateProjectName(projectName);
         if (projectName.EndsWith(".", StringComparison.Ordinal) || IsReservedWindowsName(projectName))
             throw new ArgumentException("Choose a non-reserved project name.", nameof(projectName));
@@ -70,7 +70,7 @@ public sealed partial class ProjectService
                 await File.WriteAllBytesAsync(graphPath, graph.Bytes);
             }
             var readme = new FileInfo(Path.Combine(root, "README.md"));
-            if (!cameraExample && !decorExample && !contactExample && !rayExample && readme.Exists && (readme.Attributes & FileAttributes.ReparsePoint) == 0 && readme.Length <= 1024 * 1024)
+            if (!cameraExample && !decorExample && !contactExample && !rayExample && !areaExample && readme.Exists && (readme.Attributes & FileAttributes.ReparsePoint) == 0 && readme.Length <= 1024 * 1024)
                 File.Copy(readme.FullName, Path.Combine(stage, "README.md"));
             await WriteJsonAtomicallyAsync(Path.Combine(stage, "Project.forgeproj"), result);
             // Validate that all project-relative sprite references resolve in the copied tree.
@@ -79,6 +79,7 @@ public sealed partial class ProjectService
             if (decorExample) await BuildDecorExampleAsync(copied);
             if (contactExample) await BuildContactExampleAsync(copied);
             if (rayExample) await BuildRayExampleAsync(copied);
+            if (areaExample) await BuildAreaExampleAsync(copied);
             var copiedScenes = await LoadSceneCatalogAsync(copied);
             ValidateSceneTransitions(copiedScenes);
             _ = await LoadSceneGraphsAsync(copied, copiedScenes);

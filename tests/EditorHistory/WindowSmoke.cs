@@ -2015,6 +2015,61 @@ public partial class MainWindow
         finally { preview.Close(); }
     }
 
+    /// <summary>Creates a separate oriented-area tutorial and walks through its live Box2D geometry.</summary>
+    private async Task VerifyAreaExampleAsync(DirectoryInfo root)
+    {
+        string source = Path.GetFullPath("samples/2D-Demo");
+        var sourceScene = File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"));
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Проверка области", source, areaExample: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Area lab missing graph");
+        var player = ScenePlayer.Read(scene);
+        var actor = scene.Entities.Single(e => e.Id == player.Id);
+        var region = scene.Entities.Single(e => e.Name == EditorLocalization.Get("AreaLabRegion"));
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var hud = SceneHud.Read(scene);
+        var binding = hud.Texts.Single(t => t.Binding is not null).Binding!;
+        var area = graph.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.BranchArea2D);
+        var pose = ForgeSceneTransform2D.Read(region);
+        if (scene.Entities.Length != 6 || SceneBox2D.Read(actor) is not { Dynamic: true, Gravity: 0, Layer: 2 } ||
+            SceneBox2D.Read(region) is not null || pose.RotationDegrees != 30 || pose.ScaleX * 64 != 160 || pose.ScaleY * 64 != 56 ||
+            SceneSpritePresentation.Read(region)?.OpacityPercent != 25 || binding.Source != HudValueSource.GraphInt ||
+            SceneGraphDraft.ReadId(area, "entity_id") != region.Id || SceneGraphDraft.ReadValue(area, "half_width") != "80" ||
+            SceneGraphDraft.ReadValue(area, "half_height") != "28" || SceneGraphDraft.ReadValue(area, "mask") != "2" ||
+            !sourceScene.SequenceEqual(File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"))) ||
+            File.Exists(Path.Combine(source, "Assets/Sprites/AreaLab-Region.png")) ||
+            !File.Exists(Path.Combine(directory, "README.md")))
+            throw new Exception("Area lab ownership or authored graph");
+        using (var marker = SkiaSharp.SKBitmap.Decode(Path.Combine(directory, "Assets/Sprites/AreaLab-Region.png")))
+            if (marker is null || marker.Width != 64 || marker.Height != 64 ||
+                marker.GetPixel(0,0).Alpha <= marker.GetPixel(32,32).Alpha)
+                throw new Exception("Area lab marker");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, actor, player.Speed,
+            SceneMovementKeys.Read(scene), graph: graph.Compiled, hud: hud);
+        world.SetPaused(true);
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(100);
+            world.SetPreviewFocus(true); preview.SetPlaybackState(true);
+            int? Alpha() => world.CaptureSnapshot().Single(e => e.Id == region.Id).Presentation?.OpacityPercent;
+            if (world.ReadHudValue(binding) != 0 || Alpha() != 25) throw new Exception("Area lab start");
+            world.SetMovementKey(2, true);
+            for (int tick = 0; tick < 32; tick++) world.Step();
+            if (world.ReadHudValue(binding) != 1 || Alpha() != 100) throw new Exception("Area lab overlap");
+            for (int tick = 0; tick < 32; tick++) world.Step();
+            if (world.ReadHudValue(binding) != 0 || Alpha() != 25) throw new Exception("Area lab exit");
+            world.SetMovementKey(2, false); world.SetMovementKey(0, true);
+            for (int tick = 0; tick < 32; tick++) world.Step();
+            if (world.ReadHudValue(binding) != 1 || Alpha() != 100 ||
+                SceneSpritePresentation.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == region.Id))?.OpacityPercent != 25)
+                throw new Exception("Area lab return or runtime source mutation");
+        }
+        finally { preview.Close(); }
+    }
+
     /// <summary>Authors a pair, validates both UUIDs, checks inspector/undo, remaps scene copy and observes real solver edges.</summary>
     private async Task VerifyContactGraphAsync(DirectoryInfo root)
     {
@@ -3508,6 +3563,7 @@ public partial class MainWindow
         await VerifyAreaGraphAsync(root);
         await VerifyContactExampleAsync(root);
         await VerifyRayExampleAsync(root);
+        await VerifyAreaExampleAsync(root);
         await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);
