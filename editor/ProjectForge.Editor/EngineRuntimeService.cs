@@ -28,7 +28,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public string? RendererBackendName => _rendererBackendName;
     // Preserve painter order across both preview backends.
     private readonly List<(Guid Key, ulong Value, string Name)> _entityHandles = new();
-    public int ActiveObjectCount => _entityHandles.Count;
+    public int ActiveObjectCount => _entityHandles.Count + NativeScene3DCount;
     internal SceneTileMap TileMap { get; private set; } = SceneTileMap.Empty;
     internal bool DepthSortEnabled { get; private set; }
 
@@ -212,6 +212,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfFailed(
             ForgeNative.UpdateWorld(_engine, _world, frameDeltaSeconds, ref result),
             "Forge_UpdateWorld");
+        AdvanceWorld3D(frameDeltaSeconds, result.StepsExecuted);
         _platformTick += result.StepsExecuted;
         AdvanceGraphInput(result.StepsExecuted);
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(result.StepsExecuted);
@@ -322,22 +323,22 @@ internal sealed partial class EngineRuntimeService : IDisposable
         }
     }
 
-    private int? _rendererAbiMinor;
+    private int? _nativeAbiMinor;
 
-    /// <summary>Resolve the optional renderer ABI once without loading unavailable entry points.</summary>
-    private int RendererAbiMinor()
+    /// <summary>Resolve the native ABI once without loading unavailable entry points.</summary>
+    private int NativeAbiMinor()
     {
-        if (!_rendererAbiMinor.HasValue)
+        if (!_nativeAbiMinor.HasValue)
         {
             var version = new JointAbiVersion { Size=(uint)Marshal.SizeOf<JointAbiVersion>() };
             try
             {
-                _rendererAbiMinor = ForgeNative.GetJointApiVersion(ref version)==0 &&
+                _nativeAbiMinor = ForgeNative.GetJointApiVersion(ref version)==0 &&
                     version.Size==Marshal.SizeOf<JointAbiVersion>() && version.Major==1 ? checked((int)version.Minor) : 0;
             }
-            catch (EntryPointNotFoundException) { _rendererAbiMinor=0; }
+            catch (EntryPointNotFoundException) { _nativeAbiMinor=0; }
         }
-        return _rendererAbiMinor.Value;
+        return _nativeAbiMinor.Value;
     }
 
     /// <summary>Submit region commands only against native ABI 1.12 or newer.</summary>
@@ -346,7 +347,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         if(!_rendererActive) return;
         if(count<0||count>batch.Length) throw new ArgumentOutOfRangeException(nameof(count));
-        int abi=RendererAbiMinor();
+        int abi=NativeAbiMinor();
         if(abi<12) throw new NotSupportedException(EditorLocalization.Get("TileRegionAbi"));
         if(requiresMirroring&&abi<13) throw new NotSupportedException(EditorLocalization.Get("TileMirrorAbi"));
         if(requiresAdditive&&abi<14) throw new NotSupportedException(EditorLocalization.Get("SpriteBlendAbi"));
@@ -365,7 +366,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// <summary>Check optional 3D ABI before opening a frame; existing 2D calls are unchanged.</summary>
     private void RequireMeshAbi(SceneMeshBatch? mesh)
     {
-        if(mesh is { IsEmpty:false } && RendererAbiMinor()<15)
+        if(mesh is { IsEmpty:false } && NativeAbiMinor()<15)
             throw new NotSupportedException(EditorLocalization.Get("Mesh3DAbi"));
     }
 
@@ -384,7 +385,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     {
         ThrowIfDisposed();
         if (!_rendererActive) return;
-        if (RendererAbiMinor()<15) throw new NotSupportedException(EditorLocalization.Get("Mesh3DAbi"));
+        if (NativeAbiMinor()<15) throw new NotSupportedException(EditorLocalization.Get("Mesh3DAbi"));
         ThrowIfFailed(ForgeNative.BeginFrame(_engine),"Forge_BeginFrame");
         try
         {
@@ -544,6 +545,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfFailed(
             ForgeNative.SetWorldPaused(_engine, _world, paused ? (byte)1 : (byte)0),
             "Forge_SetWorldPaused");
+        PauseWorld3D(paused);
         _behaviourPaused = paused;
         _sceneAudio?.SetPaused(paused);
     }
@@ -560,6 +562,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         DriveBody();
         DrivePlatforms();
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world), "Forge_StepWorld");
+        StepWorld3D();
         _platformTick++;
         AdvanceGraphInput(1);
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(1);
@@ -597,6 +600,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
         _sceneAudio?.Dispose();
         _sceneAudio = null;
+        ReleaseWorld3D();
         _disposed = true;
         if (_world != 0 && _engine != 0)
         {

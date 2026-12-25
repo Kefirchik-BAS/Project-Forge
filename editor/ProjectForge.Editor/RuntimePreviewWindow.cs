@@ -65,25 +65,57 @@ internal sealed partial class RuntimePreviewWindow : Window
     private SceneCamera3D? _sceneCamera;
     private Scene3DCanvas? _scene3DPreview;
 
-    /// <summary>Replace all scene 3D geometry on startup or a scene transition, with no simulation state.</summary>
+    private bool _scene3DConfigured;
+    private ScenePrimitive3D[] _renderedScene3D = [];
+    private IReadOnlyDictionary<string, ObjTriangle[]> _scene3DAssets = new Dictionary<string, ObjTriangle[]>();
+    internal int NativeScene3DCount => _runtimeService.NativeScene3DCount;
+
+    /// <summary>Load scene meshes and a separate native 3D World, replacing the previous scene.</summary>
     internal void SetScene3D(ForgeSceneManifest? scene)
     {
-        var items=scene is null?Array.Empty<ScenePrimitive3D>():ScenePrimitives3D.Read(scene);
-        var meshes=ProjectMeshAssets.Load(_projectDirectory,items);
-        _sceneMesh=new SceneMeshBatch(items,meshes);
-        _sceneCamera=scene is null?null:SceneCamera3D.Read(scene);
-        // The static software 3D layer lives below the dynamic 2D canvas, not in its per-frame rebuild.
-        if(_scene3DPreview is not null)_viewportGrid.Children.Remove(_scene3DPreview);
-        _scene3DPreview=_sceneMesh.IsEmpty?null:new Scene3DCanvas { Assets=meshes,Items=items,Camera=_sceneCamera,IsHitTestVisible=false,ClipToBounds=true };
-        if(_sceneMesh.IsEmpty)_sceneMesh=null;
-        if(_scene3DPreview is not null)
+        var items = scene is null ? Array.Empty<ScenePrimitive3D>() : ScenePrimitives3D.Read(scene);
+        _scene3DAssets = ProjectMeshAssets.Load(_projectDirectory,items);
+        _runtimeService.ConfigureScene3D(items);
+        _sceneCamera = scene is null ? null : SceneCamera3D.Read(scene);
+        _scene3DConfigured = true;
+        RebuildScene3D(_runtimeService.CaptureScene3D());
+    }
+
+    /// <summary>Rebuild the shared native/software geometry only when a runtime pose actually changes.</summary>
+    private void RefreshScene3D()
+    {
+        if (!_scene3DConfigured) return;
+        var current = _runtimeService.CaptureScene3D();
+        if (!ReferenceEquals(current, _renderedScene3D)) RebuildScene3D(current);
+    }
+
+    /// <summary>Keep the software 3D layer beneath the dynamic 2D canvas and reuse unchanged geometry.</summary>
+    private void RebuildScene3D(ScenePrimitive3D[] items)
+    {
+        _renderedScene3D = items;
+        _sceneMesh = new SceneMeshBatch(items,_scene3DAssets);
+        if (_sceneMesh.IsEmpty) _sceneMesh = null;
+        if (_sceneMesh is null && _scene3DPreview is not null)
         {
-            _scene3DPreview.IsVisible=_nativeHost?.IsVisible!=true;
-            _viewportGrid.Children.Insert(0,_scene3DPreview);
+            _viewportGrid.Children.Remove(_scene3DPreview);
+            _scene3DPreview = null;
         }
-        _canvas.Background=_scene3DPreview is null?new SolidColorBrush(Color.Parse("#242834")):Brushes.Transparent;
+        else if (_sceneMesh is not null)
+        {
+            if (_scene3DPreview is null)
+            {
+                _scene3DPreview = new Scene3DCanvas { IsHitTestVisible=false,ClipToBounds=true };
+                _viewportGrid.Children.Insert(0,_scene3DPreview);
+            }
+            _scene3DPreview.Assets = _scene3DAssets;
+            _scene3DPreview.Camera = _sceneCamera;
+            _scene3DPreview.Items = items;
+            _scene3DPreview.IsVisible = _nativeHost?.IsVisible != true;
+        }
+        _canvas.Background = _scene3DPreview is null ? new SolidColorBrush(Color.Parse("#242834")) : Brushes.Transparent;
         SubmittedMeshIndices=0;
-        if(!IsNativeRendererVisible)_headerText.Text=EditorLocalization.Get(_sceneMesh is null?"RuntimePreviewHeader":"RuntimePreviewHybrid");
+        if (!IsNativeRendererVisible)
+            _headerText.Text=EditorLocalization.Get(_sceneMesh is null?"RuntimePreviewHeader":"RuntimePreviewHybrid");
     }
 
     private readonly HudPreviewCanvas _authoredHud = new();
@@ -351,6 +383,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0)
     {
+        RefreshScene3D();
         RefreshLogicDebugger();
         RefreshScriptDebugger();
         _authoredHud.SetDocument(_runtimeService.Hud);

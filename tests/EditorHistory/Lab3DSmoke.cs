@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 
@@ -8,6 +10,10 @@ public partial class MainWindow
     /// <summary>Exercise standalone template creation, resource isolation, F5, native submission and exported player.</summary>
     private async Task VerifyLab3DAsync(DirectoryInfo root)
     {
+        if (Marshal.SizeOf<ForgeAbiTransform3D>() != 80 ||
+            Marshal.OffsetOf<ForgeAbiTransform3D>(nameof(ForgeAbiTransform3D.X)).ToInt32() != 8 ||
+            Marshal.OffsetOf<ForgeAbiTransform3D>(nameof(ForgeAbiTransform3D.ScaleZ)).ToInt32() != 72)
+            throw new Exception("Managed Transform3D ABI layout");
         if (!Template3DLabOption.IsEnabled) throw new Exception("Built-in 3D lab should always be available");
         var project = await _projectService.Create3DLabAsync(root.FullName, "3D Laboratory");
         var independent = await _projectService.Create3DLabAsync(root.FullName, "3D Laboratory independent");
@@ -44,14 +50,50 @@ public partial class MainWindow
                 !window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == scene.Name))
                 throw new Exception("3D lab mesh or HUD is missing");
         }
+        bool nativeSupportForExport=false;
         try
         {
-            StartPreview(directory, scene.Entities, false, runtimeScene: scene);
+            // The authored 3D and 2D UUID namespaces are intentionally independent.
+            var crystal = items.First(p => p.AssetPath == asset);
+            var overlay = new ForgeSceneEntity { Id=crystal.Id,Name="2D namespace",Enabled=true };
+            var mixed = scene with { Entities=[overlay] };
+            StartPreview(directory, mixed.Entities, false, runtimeScene: mixed);
             try
             {
                 await Task.Delay(180);
                 var view = _runtimePreview!;
                 Verify(view);
+                var runtime = _runtimeService!;
+                bool native = runtime.SupportsNativeScene3D;
+                nativeSupportForExport = native;
+                if (runtime.NativeScene3DCount != (native ? 7 : 0) || runtime.CaptureSnapshot().Count != 1)
+                    throw new Exception("Native 3D World or independent 2D UUID scope");
+                var original = runtime.CaptureScene3D();
+                if (!ReferenceEquals(original,runtime.CaptureScene3D())) throw new Exception("Unchanged pose snapshot was rebuilt");
+                var moved = crystal.Position + new Vector3(.75f,0,0);
+                if (native)
+                {
+                    runtime.SetPaused(true);
+                    if (runtime.TrySetScene3DPose(crystal.Id,moved,crystal.Rotation,Vector3.Zero) ||
+                        runtime.TrySetScene3DPose(Guid.NewGuid(),moved,crystal.Rotation,crystal.Scale) ||
+                        !runtime.TrySetScene3DPose(crystal.Id,moved,crystal.Rotation,crystal.Scale))
+                        throw new Exception("Runtime Transform3D validation");
+                    runtime.Step();
+                    view.Render(runtime.CaptureSnapshot());
+                    var pose=runtime.CaptureScene3D().Single(p=>p.Id==crystal.Id);
+                    var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+                    if (pose.Position!=moved || canvas.Items.Single(p=>p.Id==crystal.Id).Position!=moved ||
+                        original.Single(p=>p.Id==crystal.Id).Position!=crystal.Position ||
+                        runtime.CaptureSnapshot().Single().Transform.PositionX!=0)
+                        throw new Exception("Native 3D pose was not reflected in the software scene or affected 2D");
+                    if (!runtime.TrySetScene3DPose(crystal.Id,crystal.Position,crystal.Rotation,crystal.Scale))
+                        throw new Exception("Restore runtime 3D pose for screenshot");
+                    runtime.SetPaused(false);
+                    runtime.Update(1.0/60);
+                    view.Render(runtime.CaptureSnapshot());
+                }
+                else if(runtime.TrySetScene3DPose(crystal.Id,moved,crystal.Rotation,crystal.Scale))
+                    throw new Exception("Old ABI must preserve static fallback");
                 CaptureTestWindow(view, "3d-laboratory-f5");
                 if (Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") == "1")
                 {
@@ -82,6 +124,8 @@ public partial class MainWindow
                 for (int i = 0; i < 80 && !game.GetVisualDescendants().OfType<Scene3DCanvas>().Any(); i++) await Task.Delay(50);
                 await Task.Delay(100);
                 Verify(game);
+                if (game.NativeScene3DCount != (nativeSupportForExport ? 7 : 0))
+                    throw new Exception("Exported game did not initialize native 3D objects");
                 CaptureTestWindow(game, "3d-laboratory-game");
             }
             finally { game.Close(); }
@@ -90,6 +134,6 @@ public partial class MainWindow
         if (!sourceScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
             !sourceMesh.SequenceEqual(File.ReadAllBytes(Path.Combine(directory, asset))))
             throw new Exception("3D lab testing changed original project");
-        Console.WriteLine("3D laboratory: built-in independent projects, clone resource isolation, F5 HUD, exact export and player PASS");
+        Console.WriteLine("3D laboratory: independent projects, native poses or static fallback, F5 HUD, exact export and player PASS");
     }
 }

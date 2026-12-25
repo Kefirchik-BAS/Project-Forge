@@ -53,14 +53,19 @@ internal sealed partial class RuntimePreviewWindow
                 SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level));
         }
 
-        var game = new RuntimePreviewWindow(directory, StartWorld(scene, null, null), SceneCamera.Read(scene))
+        var runtime = StartWorld(scene, null, null);
+        try
         {
-            Title = project.Name,
-            _gameMode = true
-        };
-        game.SetScene3D(scene);
-        game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
-        return game;
+            var game = new RuntimePreviewWindow(directory, runtime, SceneCamera.Read(scene))
+            {
+                Title = project.Name,
+                _gameMode = true
+            };
+            game.SetScene3D(scene);
+            game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
+            return game;
+        }
+        catch { runtime.Dispose(); throw; }
     }
 
     /// <summary>Use the shared runtime without editor tools, grid or debug controls.</summary>
