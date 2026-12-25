@@ -19,6 +19,8 @@ internal sealed partial class EngineRuntimeService
     internal PreviewCheckpoint? RetryCheckpoint => GameLost ? _checkpoint : null;
     /// <summary>Whether the current scene has a reached checkpoint eligible for explicit game saving.</summary>
     internal bool HasCheckpoint => _checkpoint is not null;
+    /// <summary>Changes only upon a newly reached checkpoint within this World, not on restore.</summary>
+    internal ulong CheckpointRevision { get; private set; }
 
     /// <summary>Copies the checkpoint for persistence; the caller cannot mutate the live retry snapshot.</summary>
     internal PreviewCheckpoint? CaptureCheckpoint() => _checkpoint is { } saved
@@ -55,6 +57,7 @@ internal sealed partial class EngineRuntimeService
         _collected.Clear();
         _consumedHealing.Clear();
         _checkpoint = null;
+        CheckpointRevision = 0;
         PlayerHealth = 100;
         GameWon = GameLost = _lockedFinish = false;
         PendingScene = null;
@@ -99,6 +102,7 @@ internal sealed partial class EngineRuntimeService
                     break;
                 case 6:
                     _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone());
+                    CheckpointRevision++;
                     break;
                 case 7:
                     PendingScene = shape.TargetScene;

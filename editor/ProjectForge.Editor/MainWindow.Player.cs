@@ -51,6 +51,8 @@ public partial class MainWindow
     private void RefreshPlayer()
     {
         RefreshMovementKeys();
+        CheckpointAutosaveInput.IsEnabled = _currentScene is not null;
+        CheckpointAutosaveInput.IsChecked = SceneCheckpointAutosave.Read(_currentScene);
         var player = ScenePlayer.Read(_currentScene);
         var entity = _currentScene?.Entities.FirstOrDefault(item => item.Id == player.Id);
         PlayerName.Text = entity is null ? EditorLocalization.Get("PlayerAuto") :
@@ -60,6 +62,22 @@ public partial class MainWindow
         ClearPlayer.IsEnabled = player.Id.HasValue;
         AssignPlayer.Content = EditorLocalization.Get(player.Id.HasValue && player.Id == _selectedEntityId
             ? "ApplySpeed" : "ChoosePlayer");
+    }
+
+    /// <summary>Enable standalone checkpoint autosave for this scene as one undoable edit.</summary>
+    private void OnCheckpointAutosaveClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentScene is null || _dragEntityId.HasValue)
+        {
+            RefreshPlayer();
+            return;
+        }
+        bool enabled = CheckpointAutosaveInput.IsChecked == true;
+        if (enabled == SceneCheckpointAutosave.Read(_currentScene)) return;
+        RememberScene();
+        _currentScene = SceneCheckpointAutosave.Write(_currentScene, enabled);
+        RefreshPlayer();
+        SetStatus(EditorLocalization.Get("CheckpointAutosaveUpdated"));
     }
 
     /// <summary>Assigns the selected object for the next run or restores selection-based control.</summary>

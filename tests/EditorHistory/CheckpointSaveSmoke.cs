@@ -73,8 +73,13 @@ internal static class CheckpointSaveSmoke
                 try { _ = new CheckpointSaveStore(root, project, bad); throw new Exception("Out of range slot accepted"); }
                 catch (ArgumentException) { }
             }
+            var automatic = CheckpointSaveStore.Autosave(root, project);
+            if (automatic.Exists()) throw new Exception("Unwritten autosave visible");
+            automatic.Save(save with { X = 88 });
+            if (automatic.Load().X != 88 || store.Load().X != 55 || second.Load().X != 66 || third.Load().X != 77)
+                throw new Exception("Autosave overwrote a manual slot");
             var folder = Path.Combine(root, "ProjectForge", "Saves", project.ToString("N"));
-            if (Directory.GetFiles(folder).Length != 3) throw new Exception("Save left temporary files");
+            if (Directory.GetFiles(folder).Length != 4) throw new Exception("Save left temporary files");
             var slot = Path.Combine(folder, "checkpoint.json");
             File.WriteAllText(slot, "{bad");
             Reject(() => store.Load());

@@ -49,6 +49,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly TextBlock _saveSlotStatus = new() { IsVisible = false, Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap };
     private readonly Button _saveCheckpoint = new() { IsVisible = false };
     private readonly Button _loadCheckpoint = new() { IsVisible = false };
+    private readonly TextBlock _autoSaveStatus = new() { Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBlock _saveStatus = new() { Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap, IsVisible = false };
     internal event EventHandler<RoutedEventArgs>? RetryRequested;
     private readonly Button _pause = new();
@@ -179,6 +180,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         footer.Children.Add(_gameStatus);
         footer.Children.Add(_saveSlotStatus);
         footer.Children.Add(_saveStatus);
+        footer.Children.Add(_autoSaveStatus);
         _meters.Children.Add(_healthMeter);
         _meters.Children.Add(_goalMeter);
         footer.Children.Add(_meters);
