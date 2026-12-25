@@ -22,6 +22,20 @@ internal sealed class SceneProjection3D
         _width=width;_height=height;
     }
 
+    /// <summary>Unproject a viewport point onto a horizontal world plane using the same perspective basis.</summary>
+    internal Vector3? OnHorizontalPlane(Point point,float y)
+    {
+        if(!float.IsFinite(y)||!double.IsFinite(point.X)||!double.IsFinite(point.Y)||
+            _width<1||_height<1||point.X<0||point.X>_width||point.Y<0||point.Y>_height)return null;
+        var ray=_forward+_right*((float)(2*point.X/_width-1)*_tanX)+
+            _up*((float)(1-2*point.Y/_height)*_tanY);
+        if(Math.Abs(ray.Y)<1e-5f)return null;
+        float depth=(y-_eye.Y)/ray.Y;
+        if(!float.IsFinite(depth)||depth<_near||depth>_far)return null;
+        var hit=_eye+ray*depth;
+        return Finite(hit)?new(hit.X,y,hit.Z):null;
+    }
+
     /// <summary>Clip and project one triangle; returns null when fully outside the view.</summary>
     internal (Point[] Points,float Depth)? Triangle(Vector3 a,Vector3 b,Vector3 c)
     {

@@ -94,7 +94,43 @@ public partial class MainWindow
             Math.Abs(elevation.Value-SceneMeshBatch.DefaultElevation)>.001||
             Math.Abs(Distance(canvas.ViewCamera())-Distance(initialView))>.001f)
             throw new Exception("Free view fit/reset");
-        toggle.IsChecked=true;
+        var move=Find<CheckBox>(dialog,"Scene3DMoveXZ");
+        var snap=Find<ComboBox>(dialog,"Scene3DMoveSnap");
+        var dragProjection=new SceneProjection3D(canvas.ViewCamera(),canvas.Bounds.Width,canvas.Bounds.Height);
+        var center=dragProjection.Segment(Vector3.Zero,Vector3.Zero)!.Value.A;
+        var target=new Vector3(.69f,0,-.8f);
+        var end=dragProjection.Segment(target,target)!.Value.A;
+        if(dragProjection.OnHorizontalPlane(end,0) is not Vector3 planeHit ||
+            Vector3.Distance(planeHit,target)>.001f ||
+            dragProjection.OnHorizontalPlane(new Point(-1,-1),0) is not null)
+            throw new Exception("Free view perspective plane inversion");
+        if(dialog.BeginObjectDrag(center))throw new Exception("XZ drag should be opt-in");
+        move.IsChecked=true;snap.SelectedIndex=2;
+        Find<CheckBox>(dialog,"Scene3DGrid").IsChecked=true;
+        Paint(canvas);
+        if(canvas.GridStep!=.5f || canvas.GridOrigin!=Vector3.Zero || canvas.VisibleGridSegments is <2 or >42)
+            throw new Exception("XZ placement grid clipping or snap spacing");
+        if(!dialog.BeginObjectDrag(center)||dialog.UpdateObjectDrag(center)||!dialog.UpdateObjectDrag(end))
+            throw new Exception("XZ drag capture, click threshold or update");
+        if(canvas.Items.Single().Position!=new Vector3(.5f,0,-1f) ||
+            Find<TextBox>(dialog,"Scene3DNumber0").Text!="0.5" ||
+            Find<TextBox>(dialog,"Scene3DNumber2").Text!="-1" || canvas.DragCamera is null || canvas.GridOrigin!=Vector3.Zero)
+            throw new Exception("XZ snapped delta, inspector synchronization or frozen projection");
+        var frozen=canvas.ViewCamera();
+        dialog.EndObjectDrag();
+        var restored=canvas.ViewCamera();
+        if(canvas.DragCamera is not null||canvas.GridOrigin!=new Vector3(.5f,0,-1f)||Distance(restored)<=0||
+            Math.Abs(restored.TargetX-frozen.TargetX)>.001f||Math.Abs(restored.TargetZ-frozen.TargetZ)>.001f)
+            throw new Exception("XZ free camera preservation on release");
+        Find<TextBox>(dialog,"Scene3DNumber0").Text="0";
+        Find<TextBox>(dialog,"Scene3DNumber2").Text="0";
+        await Task.Delay(70);
+        move.IsChecked=false;
+        if(canvas.Items.Single().Position!=Vector3.Zero)throw new Exception("XZ drag restoration in authoring draft");
+        Click(dialog,"Scene3DFit");
+        toggle.IsChecked=true;Paint(canvas);
+        if(canvas.VisibleGridSegments!=0||Find<CheckBox>(dialog,"Scene3DGrid").IsEnabled)
+            throw new Exception("Editor grid leaked into game camera view");
         Click(dialog,"Scene3DOpenCamera");await Task.Delay(120);
         var camera=dialog.OwnedWindows.OfType<SceneCamera3DWindow>().Single();
         Find<TextBox>(camera,"Scene3DCameraNumber6").Text="10";await Task.Delay(60);
@@ -112,6 +148,34 @@ public partial class MainWindow
             throw new Exception("Camera-only edit was not applied");
         MoveHistory(false);if(SceneCamera3D.Read(_currentScene!)!=p)throw new Exception("Camera undo");
         MoveHistory(true);if(SceneCamera3D.Read(_currentScene!)!=draft)throw new Exception("Camera redo");
+        var beforeDragApply=_currentScene;
+        async Task<Scene3DWindow> DragInNewDialog()
+        {
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(100);
+            var view=OwnedWindows.OfType<Scene3DWindow>().Single();
+            Find<CheckBox>(view,"Scene3DGameView").IsChecked=false;
+            Find<CheckBox>(view,"Scene3DMoveXZ").IsChecked=true;
+            Find<ComboBox>(view,"Scene3DMoveSnap").SelectedIndex=3;
+            var surface=Find<Scene3DCanvas>(view,"Scene3DPreview");
+            var mapping=new SceneProjection3D(surface.ViewCamera(),surface.Bounds.Width,surface.Bounds.Height);
+            if(!view.BeginObjectDrag(mapping.Segment(Vector3.Zero,Vector3.Zero)!.Value.A)||
+                !view.UpdateObjectDrag(mapping.Segment(new(.9f,0,.1f),new(.9f,0,.1f))!.Value.A))
+                throw new Exception("XZ drag in reopened dialog");
+            view.EndObjectDrag();
+            return view;
+        }
+        var dragged=await DragInNewDialog();
+        Click(dragged,"Scene3DApply");await Task.Delay(100);
+        if(ScenePrimitives3D.Read(_currentScene!).Single().Position!=Vector3.UnitX||SceneCamera3D.Read(_currentScene!)!=draft)
+            throw new Exception("XZ apply failed or changed game camera");
+        MoveHistory(false);
+        if(!ReferenceEquals(beforeDragApply,_currentScene))throw new Exception("XZ single-step undo");
+        MoveHistory(true);
+        if(ScenePrimitives3D.Read(_currentScene!).Single().Position!=Vector3.UnitX)throw new Exception("XZ redo");
+        MoveHistory(false);
+        var cancelledDrag=await DragInNewDialog();
+        Click(cancelledDrag,"Scene3DCancel");await Task.Delay(100);
+        if(!ReferenceEquals(beforeDragApply,_currentScene))throw new Exception("XZ cancel changed source scene");
         await _projectService.SaveSceneAsync(project,_currentScene!);
         var followed=await _projectService.DuplicateSceneAsync(project,"Main.forgeScene","Копия следящей камеры");
         var copiedId=ScenePrimitives3D.Read(followed).Single().Id;
