@@ -352,6 +352,19 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                     var tintAppearance = _presentations.GetValueOrDefault(tintTarget, SceneSpritePresentation.Default);
                     _presentations[tintTarget] = tintAppearance with { TintRgb = Math.Clamp(command.Value, 0, GraphNodeTypes.MaxSpriteTint) };
                     break;
+                case GraphGameCommandKind.SetColor3D when command.EntityId is Guid colorTarget:
+                    // Separate 3D identity namespace; replace only the runtime-local base RGB.
+                    int colorIndex = Array.FindIndex(_scene3DSnapshot,p=>p.Id==colorTarget&&p.Enabled);
+                    if (colorIndex < 0)
+                        throw new GraphDiagnosticException("GRAPH_VISUAL", _logic?.GraphId ?? Guid.Empty, null, "3D color target unavailable.");
+                    int rgb = Math.Clamp(command.Value, 0, GraphNodeTypes.MaxSpriteTint);
+                    if (_scene3DSnapshot[colorIndex].Rgb != rgb)
+                    {
+                        var recolored = _scene3DSnapshot.ToArray();
+                        recolored[colorIndex] = recolored[colorIndex] with { Rgb = rgb };
+                        _scene3DSnapshot = recolored;
+                    }
+                    break;
                 case GraphGameCommandKind.ParticleBurst when command.EntityId is Guid emitter:
                     // The next executed fixed tick samples the live source pose and consumes the burst once.
                     if (!_particles.QueueBurst(emitter, Math.Clamp(command.Value, 0, GraphNodeTypes.MaxParticleBurst)))

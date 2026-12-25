@@ -1048,6 +1048,29 @@ internal static class VisualLogicSmoke
         var extraTint = Node(GraphNodeTypes.SetTint, ("entity_id", bodyId), ("rgb", 1), ("operand_variable_id", variable)) with { Id = tintConstant.Id };
         Reject(() => GraphCompiler.Compile(constantTint with { Nodes = [start, extraTint, end] }), "GRAPH_PROPERTY");
 
+        // A 3D color command uses only the explicit 3D scene namespace and the current transaction.
+        var color3D = Node(GraphNodeTypes.SetColor3D, ("object_3d_id", bodyId), ("rgb", 0x564738));
+        var color3DGraph = graph with { Nodes=[start,color3D,end], Events=[Entry(start)],
+            Connections=[Connect(start,"out",color3D),Connect(color3D,"out",end)] };
+        if(GraphCompiler.Compile(color3DGraph,sceneEntities:new HashSet<Guid>(),sceneObjects3D:bodySet)
+            .Instantiate().Start().Commands.Single() is not {Kind:GraphGameCommandKind.SetColor3D,EntityId:var objectId,Value:0x564738} || objectId!=bodyId)
+            throw new Exception("3D color constant");
+        Reject(()=>GraphCompiler.Compile(color3DGraph,sceneEntities:bodySet,sceneObjects3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        foreach(int bad in new[]{-1,0x1000000})
+        {
+            var badColor=Node(GraphNodeTypes.SetColor3D,("object_3d_id",bodyId),("rgb",bad)) with {Id=color3D.Id};
+            Reject(()=>GraphCompiler.Compile(color3DGraph with {Nodes=[start,badColor,end]}),"GRAPH_TYPE");
+        }
+        foreach(var (input,expected) in new[]{(-1,0),(0x123456,0x123456),(0x1000000,0xFFFFFF)})
+        {
+            var setColorVariable=Node(GraphNodeTypes.SetInt,("variable_id",variable),("value",input));
+            var fromVariable=Node(GraphNodeTypes.SetColor3D,("object_3d_id",bodyId),("operand_variable_id",variable));
+            var program=GraphCompiler.Compile(color3DGraph with {Nodes=[start,setColorVariable,fromVariable,end],
+                Connections=[Connect(start,"out",setColorVariable),Connect(setColorVariable,"out",fromVariable),Connect(fromVariable,"out",end)]},sceneObjects3D:bodySet);
+            if(program.Instantiate().Start().Commands.Single().Value!=expected)throw new Exception("3D color variable clamp");
+            Reject(()=>program.Instantiate(maxSteps:3).Start(),"GRAPH_BUDGET");
+        }
+
         // A burst is an allowlisted visual command with independently validated emitter identity.
         var particle = Node(GraphNodeTypes.ParticleBurst, ("entity_id", bodyId), ("count", 24));
         var burstGraph = graph with { Nodes = [start, particle, end], Events = [Entry(start)],

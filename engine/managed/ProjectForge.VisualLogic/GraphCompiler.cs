@@ -88,6 +88,7 @@ public static class GraphNodeTypes
     public const string SetOpacity = "forge.sprite.set_opacity";
     public const string SetMirror = "forge.sprite.set_mirror";
     public const string SetTint = "forge.sprite.set_tint";
+    public const string SetColor3D = "forge.material3d.set_color";
     public const int MaxSpriteTint = 0xFFFFFF;
     public const string ParticleBurst = "forge.particle2d.burst";
     public const int MaxParticleBurst = 128;
@@ -188,7 +189,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or ParticleBurst or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or ParticleBurst or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -196,7 +197,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -418,6 +419,7 @@ public static class GraphCompiler
                 GraphNodeTypes.SetOpacity => Op.SetOpacity,
                 GraphNodeTypes.SetMirror => Op.SetMirror,
                 GraphNodeTypes.SetTint => Op.SetTint,
+                GraphNodeTypes.SetColor3D => Op.SetColor3D,
                 GraphNodeTypes.ParticleBurst => Op.ParticleBurst,
                 GraphNodeTypes.SetLightIntensity => Op.SetLightIntensity,
                 GraphNodeTypes.SetAmbientLight => Op.SetAmbientLight,
@@ -719,6 +721,25 @@ public static class GraphCompiler
                 if (!GraphNodeTypes.ValidTransformConstants(node.NodeTypeId,
                     firstVariable ? null : value, !pair || secondVariable ? null : secondaryValue))
                     throw Error("GRAPH_TYPE", node.Id, "Transform constant is outside its authored range or a zero relative shift.");
+            }
+            else if (op == Op.SetColor3D)
+            {
+                bool variable = node.Properties.ContainsKey("operand_variable_id");
+                Exact(node, "object_3d_id", variable ? "operand_variable_id" : "rgb");
+                target = Identity(node, "object_3d_id");
+                if (sceneObjects3D is not null && !sceneObjects3D.Contains(target))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Color target must be an enabled 3D scene object.");
+                if (variable)
+                {
+                    if (!slots.TryGetValue(Identity(node, "operand_variable_id"), out operandSlot))
+                        throw Error("GRAPH_REFERENCE", node.Id, "Color operand variable does not exist.");
+                }
+                else
+                {
+                    value = IntValue(node, "rgb");
+                    if (value is < 0 or > GraphNodeTypes.MaxSpriteTint)
+                        throw Error("GRAPH_TYPE", node.Id, "3D RGB outside its authored range.");
+                }
             }
             else if (op is Op.SetOpacity or Op.SetMirror or Op.SetTint or Op.ParticleBurst or Op.SetLightIntensity or Op.SetAmbientLight)
             {
