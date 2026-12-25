@@ -1345,6 +1345,41 @@ public partial class MainWindow
         finally { preview.Close(); }
     }
 
+    /// <summary>Checks sprite references, unsaved overlay, missing assets and no destructive audit changes.</summary>
+    private async Task VerifySpriteAuditAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Проверка спрайтов", Path.GetFullPath("samples/2D-Demo"));
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var source = Path.Combine(directory, "Assets/Sprites/crystal.png");
+        foreach (var name in new[] { "unused.png", "hud-only.png", "prefab-only.png" })
+            File.Copy(source, Path.Combine(directory, "Assets/Sprites", name));
+        await _projectService.CreatePrefabAsync(project, "Audit", ForgeSceneSprite2D.Write(new ForgeSceneEntity
+        { Id = Guid.NewGuid(), Name = "Prefab only" }, "Assets/Sprites/prefab-only.png"));
+        var hudPicture = new HudImage { Id = Guid.NewGuid(), Text = "Знак", AssetPath = "Assets/Sprites/hud-only.png",
+            Anchor = HudAnchor.TopLeft, OffsetX = 0, OffsetY = 0, Width = 32, Height = 32, FontSize = 12, Color = "#FFFFFF" };
+        var active = SceneHud.Write(scene with { Entities = scene.Entities.Append(ForgeSceneSprite2D.Write(new ForgeSceneEntity
+        { Id = Guid.NewGuid(), Name = "Missing fixture" }, "Assets/Sprites/missing.png")).ToArray() },
+            HudDocument.Empty with { Images = [hudPicture] });
+        var before = File.ReadAllBytes(scene.SceneFilePath);
+        var rows = await _projectService.InspectSpriteAssetsAsync(project, active);
+        SpriteAuditEntry Row(string file) => rows.Single(r => r.AssetPath == "Assets/Sprites/" + file);
+        if (Row("unused.png").Status != SpriteAuditStatus.NoKnownReferences ||
+            Row("missing.png").Status != SpriteAuditStatus.MissingOrUnsafe ||
+            Row("hud-only.png").Status != SpriteAuditStatus.Used || !Row("hud-only.png").References.Any(r => r.Contains("HUD")) ||
+            Row("prefab-only.png").Status != SpriteAuditStatus.Used || !Row("prefab-only.png").References.Any(r => r.StartsWith("Prefabs/")) ||
+            Row("robot-02.png").Status != SpriteAuditStatus.Used || !Row("robot-02.png").References.Any(r => r.Contains("Animation")) ||
+            !before.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) || !File.Exists(Path.Combine(directory, "Assets/Sprites/unused.png")))
+            throw new Exception("Sprite audit classification or mutation");
+        var saved = await _projectService.InspectSpriteAssetsAsync(project);
+        if (saved.Any(r => r.AssetPath.EndsWith("/missing.png")) || saved.Single(r => r.AssetPath.EndsWith("/hud-only.png")).Status != SpriteAuditStatus.NoKnownReferences)
+            throw new Exception("Sprite audit ignored saved versus unsaved scope");
+        var dialog = new SpriteAuditWindow(rows);
+        dialog.Show(this);
+        await Task.Delay(100);
+        dialog.Close();
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -2118,6 +2153,7 @@ public partial class MainWindow
         await VerifyCameraExampleAsync(root);
         await VerifyDecorBehavioursAsync(root);
         await VerifyDecorExampleAsync(root);
+        await VerifySpriteAuditAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));
