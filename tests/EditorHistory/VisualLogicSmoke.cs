@@ -492,6 +492,37 @@ internal static class VisualLogicSmoke
             Events = motion.Events.Append(Entry(duplicateStart)).ToArray(),
             Connections = motion.Connections.Append(Connect(duplicateStart, "out", end)).ToArray() }), "GRAPH_EVENT");
 
+        // A contact edge is keyed by an unordered pair, not by player or collider shape index.
+        var actorId = Guid.NewGuid();
+        var supportId = Guid.NewGuid();
+        var contactEnter = Node(GraphNodeTypes.ContactEnter, ("entity_id", actorId), ("other_entity_id", supportId));
+        var contactExit = Node(GraphNodeTypes.ContactExit, ("entity_id", actorId), ("other_entity_id", supportId));
+        var contacts = graph with { Nodes = [start, contactEnter, contactExit, movingMessage, idleMessage, end],
+            Events = [Entry(start), Entry(contactEnter), Entry(contactExit)],
+            Connections = [Connect(start, "out", end), Connect(contactEnter, "out", movingMessage), Connect(movingMessage, "out", end),
+                Connect(contactExit, "out", idleMessage), Connect(idleMessage, "out", end)] };
+        var dynamicContacts = new HashSet<Guid> { actorId };
+        var solidContacts = new HashSet<Guid> { actorId, supportId };
+        var compiledContacts = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(contacts)),
+            sceneEntities: solidContacts, dynamicBodies: dynamicContacts, solidBodies: solidContacts);
+        var pair = GraphContactPair.Create(actorId, supportId);
+        if (!compiledContacts.ContactPairs.SequenceEqual([pair])) throw new Exception("Unique contact pair");
+        var contactInstance = compiledContacts.Instantiate();
+        contactInstance.Start();
+        if (contactInstance.ContactChanged(new(supportId, actorId), true, 256).Message != "Движение" ||
+            contactInstance.ContactChanged(pair, false, 256).Message != "Покой" ||
+            contactInstance.ContactChanged(new(actorId, Guid.NewGuid()), true, 256).Trace.Length != 0)
+            throw new Exception("Contact pair dispatch or canonical direction");
+        Reject(() => contactInstance.ContactChanged(pair, true, 1), "GRAPH_BUDGET");
+        Reject(() => GraphCompiler.Compile(contacts, dynamicBodies: new HashSet<Guid>(), solidBodies: solidContacts), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(contacts, dynamicBodies: dynamicContacts, solidBodies: dynamicContacts), "GRAPH_REFERENCE");
+        var self = contactEnter with { Properties = new(contactEnter.Properties) { ["other_entity_id"] = JsonSerializer.SerializeToElement(actorId) } };
+        Reject(() => GraphCompiler.Compile(contacts with { Nodes = [start, self, contactExit, movingMessage, idleMessage, end] }), "GRAPH_REFERENCE");
+        var reversed = Node(GraphNodeTypes.ContactEnter, ("entity_id", supportId), ("other_entity_id", actorId));
+        Reject(() => GraphCompiler.Compile(contacts with { Nodes = contacts.Nodes.Append(reversed).ToArray(),
+            Events = contacts.Events.Append(Entry(reversed)).ToArray(), Connections = contacts.Connections.Append(Connect(reversed, "out", end)).ToArray() },
+            dynamicBodies: solidContacts, solidBodies: solidContacts), "GRAPH_EVENT");
+
         var speedChange = Node(GraphNodeTypes.PlayerSpeed, ("percent", 200));
         var readSpeed = Node(GraphNodeTypes.ReadGameInt, ("variable_id", variable), ("source", "speed_percent"));
         var readMoving = Node(GraphNodeTypes.ReadGameInt, ("variable_id", variable), ("source", "player_moving"));

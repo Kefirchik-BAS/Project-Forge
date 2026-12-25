@@ -65,30 +65,17 @@ internal sealed partial class EngineRuntimeService
         }
 
         /// <summary>Reads the current native solver contact snapshot, resolving only handles in this scene.</summary>
-        public unsafe bool TryReadSolidContacts(EntityId entity, uint generation, out EntityId[] contacts)
+        public bool TryReadSolidContacts(EntityId entity, uint generation, out EntityId[] contacts)
         {
             contacts = [];
             ulong handle = Find(entity, generation);
-            if (handle == 0 || !owner._physicsEnabled || !owner._boxes.TryGetValue(entity.Value, out var box) || box.Shape.IsTrigger)
-                return false;
-            try
-            {
-                const uint BufferTooSmall = 6;
-                uint status = ForgeNative.GetPhysicsContacts2D(owner._engine, owner._world, handle, IntPtr.Zero, 0, out uint count);
-                if (status == 0) return count == 0;
-                if (status != BufferTooSmall || count == 0 || count > BehaviourRuntime.MaxQueryEntities) return false;
-                var native = new ulong[count];
-                fixed (ulong* ptr = native)
-                    if (ForgeNative.GetPhysicsContacts2D(owner._engine, owner._world, handle, (IntPtr)ptr, count, out uint actual) != 0 ||
-                        actual != count) return false;
-                var ids = new EntityId[count];
-                for (int i = 0; i < native.Length; i++)
-                    if (!_reverseHandles.TryGetValue(native[i], out ids[i])) return false;
-                contacts = ids;
-                return true;
-            }
-            // An older compatible native library can lack this additive export.
-            catch (EntryPointNotFoundException) { return false; }
+            if (handle == 0 || !owner._boxes.TryGetValue(entity.Value, out var box) || box.Shape.IsTrigger ||
+                !owner.TryReadPhysicsContactHandles(handle, out var native)) return false;
+            var ids = new EntityId[native.Length];
+            for (int i = 0; i < native.Length; i++)
+                if (!_reverseHandles.TryGetValue(native[i], out ids[i])) return false;
+            contacts = ids;
+            return true;
         }
 
         /// <summary>Read a typed copy directly from Native Core. Unsupported component types return false.</summary>

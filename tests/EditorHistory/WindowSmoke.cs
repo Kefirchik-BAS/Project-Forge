@@ -1698,6 +1698,109 @@ public partial class MainWindow
             throw new Exception("Graph speed mutated source");
     }
 
+    /// <summary>Authors a pair, validates both UUIDs, checks inspector/undo, remaps scene copy and observes real solver edges.</summary>
+    private async Task VerifyContactGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф контактов");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Create(string name, double x, double y, SceneBox2D shape) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, Enabled = true },
+                new ForgeTransform2D(x, y, 0, 1, 1)), shape);
+        var actor = Create("Rider", 0, 0, new SceneBox2D(20, 20, Dynamic: true, FixedRotation: true, Platformer: true, JumpSpeed: 7.5));
+        var floor = Create("Floor", 0, 100, new SceneBox2D(300, 20));
+        var spare = Create("Spare", 500, 100, new SceneBox2D(100, 20));
+        var sensor = Create("Sensor", 0, 80, new SceneBox2D(100, 4, IsTrigger: true));
+        scene = scene with { Entities = [actor, floor, spare, sensor] };
+        await _projectService.SaveSceneAsync(project, scene);
+        var dynamicBodies = ProjectService.GraphDynamicBodies(scene);
+        var solids = ProjectService.GraphSolidBodies(scene);
+        if (!dynamicBodies.SetEquals([actor.Id]) || !solids.SetEquals([actor.Id, floor.Id, spare.Id]))
+            throw new Exception("Contact body filters");
+        var draft = SceneGraphDraft.Create("Contact", [], sceneEntities: ProjectService.GraphEntities(scene),
+            dynamicBodies: dynamicBodies, solidBodies: solids);
+        Guid enters = draft.AddVariable("Enters", 0), exits = draft.AddVariable("Exits", 0);
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        Guid AddEdge(string type, Guid variable, double y)
+        {
+            var edge = draft.AddNode(type, 20, y);
+            draft.SetProperties(edge, "", actor.Id, 0, otherEntity: floor.Id);
+            var add = draft.AddNode(GraphNodeTypes.AddInt, 260, y);
+            draft.SetProperties(add, "", variable, 1);
+            draft.Connect(edge, "out", add); draft.Connect(add, "out", end);
+            return edge;
+        }
+        var begin = AddEdge(GraphNodeTypes.ContactEnter, enters, 250);
+        AddEdge(GraphNodeTypes.ContactExit, exits, 440);
+        var prior = draft.Document;
+        try { draft.SetProperties(begin, "", actor.Id, 0, otherEntity: sensor.Id); throw new Exception("Sensor pair accepted"); }
+        catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphContactInvalid")) { }
+        try { draft.SetProperties(begin, "", actor.Id, 0, otherEntity: actor.Id); throw new Exception("Self contact accepted"); }
+        catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphContactInvalid")) { }
+        if (!ReferenceEquals(draft.Document, prior)) throw new Exception("Rejected contact changed the draft");
+        draft.SetProperties(begin, "", actor.Id, 0, otherEntity: spare.Id);
+        draft.Undo(false);
+        if (!ReferenceEquals(draft.Document, prior)) throw new Exception("Contact undo");
+        var asset = await ProjectService.SaveSceneGraphAsync(project, scene, prior, null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var dialog = new GraphEditorWindow(project, scene, source);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "FindGraphNodeText");
+            search.Text = begin.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var first = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ContactBodyInput");
+            var second = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ContactOtherInput");
+            if (first.Items.Count != 1 || second.Items.Count != 2 || !second.SelectedItem!.ToString()!.Contains(floor.Name))
+                throw new Exception("Contact inspector target filters");
+            second.SelectedIndex = 1;  // Spare follows floor; the selected dynamic body is excluded.
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (!dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ContactOtherInput").SelectedItem!.ToString()!.Contains(spare.Name))
+                throw new Exception("Contact inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (!dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ContactOtherInput").SelectedItem!.ToString()!.Contains(floor.Name))
+                throw new Exception("Contact inspector undo");
+            dialog.Close(false); await opened;
+        }
+        finally { if (dialog.IsVisible) dialog.Close(false); }
+        if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != source?.Digest)
+            throw new Exception("Contact dialog mutated the saved source");
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Contact copy");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        var copiedActor = copy.Entities.Single(e => e.Name == actor.Name);
+        var copiedFloor = copy.Entities.Single(e => e.Name == floor.Name);
+        if (copied is null || copiedActor.Id == actor.Id || copiedFloor.Id == floor.Id ||
+            !copied.Compiled.ContactPairs.SequenceEqual([GraphContactPair.Create(copiedActor.Id, copiedFloor.Id)]))
+            throw new Exception("Contact copy did not remap both UUIDs");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        // A graph pair works with no controlled player; catch-up slices still observe every tick.
+        using (var independent = EngineRuntimeService.StartScene(directory, scene.Entities, null, 100, "WASD", graph: asset.Compiled))
+        {
+            for (int batch = 0; batch < 36; batch++) independent.Update(5.0 / 60);
+            if (independent.InspectLogic()?.Variables.Single(v => v.Id == enters).Value != 1 ||
+                independent.InspectLogic()?.Variables.Single(v => v.Id == exits).Value != 0)
+                throw new Exception("Contact begin without a player or repeated resting edge");
+        }
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, actor, 100, "WASD", graph: asset.Compiled);
+        int Count(Guid id) => world.InspectLogic()!.Variables.Single(v => v.Id == id).Value;
+        world.SetPaused(true);
+        for (int tick = 0; tick < 180; tick++) world.Step();
+        if (Count(enters) != 1 || Count(exits) != 0 || world.InspectLogic()?.EventType != "GraphContactEnter" ||
+            world.InspectLogic()?.OtherEntityId != GraphContactPair.Create(actor.Id, floor.Id).Second)
+            throw new Exception("Contact entry or debugger pair");
+        await Task.Delay(50); // A paused preview does not call UpdateWorld.
+        if (Count(enters) != 1 || Count(exits) != 0) throw new Exception("Contact while paused");
+        world.SetPreviewFocus(true); world.SetJumpKey(true); world.Step(); world.SetJumpKey(false);
+        for (int tick = 0; tick < 8; tick++) world.Step();
+        if (Count(exits) != 1 || Count(enters) != 1 || world.InspectLogic()?.EventType != "GraphContactExit")
+            throw new Exception("Contact exit");
+        for (int tick = 0; tick < 180; tick++) world.Step();
+        if (Count(enters) != 2 || Count(exits) != 1) throw new Exception("Contact re-entry");
+    }
+
     /// <summary>Round-trips graph impulse authoring, validation, scene copying and real Box2D event commands.</summary>
     private async Task VerifyImpulseGraphAsync(DirectoryInfo root)
     {
@@ -2781,6 +2884,7 @@ public partial class MainWindow
         await VerifyProjectInspectionAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);
+        await VerifyContactGraphAsync(root);
         await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);

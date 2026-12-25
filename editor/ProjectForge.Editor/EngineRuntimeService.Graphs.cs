@@ -4,7 +4,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>Read-only snapshot of the last successful dispatch and any subsequent graph fault.</summary>
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
-    GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null);
+    GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
 internal sealed partial class EngineRuntimeService
 {
@@ -26,7 +26,10 @@ internal sealed partial class EngineRuntimeService
     private bool _logicHasHealth;
     private GraphDispatchResult? _logicLast;
     private string _logicEvent = "";
-    private Guid? _logicEventEntity;
+    private Guid? _logicEventEntity, _logicOtherEntity;
+    private GraphContactPair[] _graphContactPairs = [];
+    private HashSet<GraphContactPair> _activeGraphContacts = [];
+    private bool HasGraphContactBindings => _logic is not null && _graphContactPairs.Length != 0;
     private string? _logicEventKey;
     private LogicDebugSnapshot? _logicStoppedSnapshot;
     internal GraphSessionState SessionState { get; private set; } = new();
@@ -36,7 +39,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Copies the current graph state only when the editor debugger requests it.</summary>
     internal LogicDebugSnapshot? InspectLogic() => _logicStoppedSnapshot ?? (_logic is { } graph
         ? new(_logicEvent, _logicEventEntity, graph.DescribeTrace(_logicLast?.Trace ?? []),
-            graph.InspectVariables(), _logicMessage, _logicFault, _logicEventKey) : null);
+            graph.InspectVariables(), _logicMessage, _logicFault, _logicEventKey, _logicOtherEntity) : null);
 
     /// <summary>Last graph-authored text or the isolated runtime fault, visible in the preview and standalone HUD.</summary>
     internal string? LogicStatus => _logicFault ?? _logicMessage;
@@ -47,6 +50,8 @@ internal sealed partial class EngineRuntimeService
         _logic = graph?.Instantiate(session: SessionState);
         HasLogicGraph = graph is not null;
         _logicHasHealth = graph?.HasHealthCommands == true;
+        _graphContactPairs = graph?.ContactPairs ?? [];
+        _activeGraphContacts = [];
     }
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
@@ -85,6 +90,54 @@ internal sealed partial class EngineRuntimeService
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
     }
 
+    /// <summary>Observes the authored body pairs once per real fixed step, never by geometry heuristics.</summary>
+    private void ObserveLogicContacts(uint executedSteps)
+    {
+        if (executedSteps == 0 || !HasGraphContactBindings || GameEnded || PendingScene is not null ||
+            _logic is not { } graph) return;
+        try
+        {
+            // Complete the read of every pair before dispatch: an unavailable snapshot cannot synthesize exits.
+            var snapshots = new Dictionary<Guid, ulong[]>();
+            var current = new HashSet<GraphContactPair>();
+            foreach (var pair in _graphContactPairs)
+            {
+                // Query the dynamic side, avoiding a huge static floor's unrelated contact list.
+                if (!_boxes.TryGetValue(pair.First, out var firstBox) || firstBox.Shape.IsTrigger ||
+                    !_boxes.TryGetValue(pair.Second, out var secondBox) || secondBox.Shape.IsTrigger)
+                    throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Contact body unavailable.");
+                bool firstDynamic = firstBox.Shape is { Dynamic: true, Moving: false };
+                bool secondDynamic = secondBox.Shape is { Dynamic: true, Moving: false };
+                if (!firstDynamic && !secondDynamic)
+                    throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Contact pair requires a dynamic body.");
+                Guid dynamicId = firstDynamic ? pair.First : pair.Second;
+                Guid otherId = firstDynamic ? pair.Second : pair.First;
+                if (!TryFindGraphBody(dynamicId, out ulong first) || !TryFindGraphBody(otherId, out ulong second))
+                    throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Contact body unavailable.");
+                if (!snapshots.TryGetValue(dynamicId, out var contacts))
+                {
+                    if (!TryReadPhysicsContactHandles(first, out contacts))
+                        throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Contact snapshot unavailable.");
+                    snapshots.Add(dynamicId, contacts);
+                }
+                if (Array.BinarySearch(contacts, second) >= 0) current.Add(pair);
+            }
+            var previous = _activeGraphContacts;
+            _activeGraphContacts = current;
+            // Exit first, then enter, each in the compiler's stable pair order. All share this update's budget.
+            foreach (bool entered in new[] { false, true })
+                foreach (var pair in _graphContactPairs)
+                {
+                    if (GameEnded || PendingScene is not null) return;
+                    if (entered ? !current.Contains(pair) || previous.Contains(pair)
+                                : current.Contains(pair) || !previous.Contains(pair)) continue;
+                    ApplyLogicResult(graph.ContactChanged(pair, entered, _logicBudget, CaptureGraphGameSnapshot()),
+                        entered ? "GraphContactEnter" : "GraphContactExit", pair.First, otherEntity: pair.Second);
+                }
+        }
+        catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
+    }
+
     /// <summary>Advances graph timers by actual fixed ticks, not wall time. All events consume the shared update budget.</summary>
     private void AdvanceLogicTimers(uint steps)
     {
@@ -102,7 +155,7 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Commits the graph presentation result only after the compiler runtime accepts the whole event.</summary>
-    private void ApplyLogicResult(GraphDispatchResult result, string eventType, Guid? entity, string? key = null)
+    private void ApplyLogicResult(GraphDispatchResult result, string eventType, Guid? entity, string? key = null, Guid? otherEntity = null)
     {
         _logicBudget -= result.Trace.Length;
         if (result.Trace.Length != 0)
@@ -111,6 +164,7 @@ internal sealed partial class EngineRuntimeService
             _logicEvent = eventType;
             _logicEventEntity = entity;
             _logicEventKey = key;
+            _logicOtherEntity = otherEntity;
             LogicRevision++;
         }
         if (result.Message is not null) _logicMessage = result.Message;

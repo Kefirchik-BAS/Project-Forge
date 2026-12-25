@@ -161,7 +161,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         // Split platform and timer worlds to preserve event ordering within the native five-step catch-up budget.
         ResetLogicBudget();
-        if ((_behaviourRuntime is null && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true) ||
+        if ((_behaviourRuntime is null && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true && !HasGraphContactBindings) ||
             frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);
@@ -199,6 +199,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(result.StepsExecuted);
         AdvanceSpriteAnimations(result.StepsExecuted, moving);
         CommitPlayerMotion(result.StepsExecuted, moving);
+        ObserveLogicContacts(result.StepsExecuted);
         ObserveLogicMovement(result.StepsExecuted, moving);
         AdvanceLogicTimers(result.StepsExecuted);
         if (dispatch) DispatchBehaviourSteps(result.StepsExecuted);
@@ -456,6 +457,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(1);
         AdvanceSpriteAnimations(1, moving);
         CommitPlayerMotion(1, moving);
+        ObserveLogicContacts(1);
         ObserveLogicMovement(1, moving);
         AdvanceLogicTimers(1);
         if (dispatch) DispatchBehaviourSteps(1);
