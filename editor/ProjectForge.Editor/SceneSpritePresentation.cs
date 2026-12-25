@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
 
@@ -18,6 +19,15 @@ internal readonly record struct SceneSpritePresentation(int OpacityPercent, int 
     /// <summary>Multiplicative RGB tint, packed with independent opacity for the native sprite shader.</summary>
     internal uint Rgba => ((uint)TintRgb << 8) | AlphaByte;
     internal bool IsTinted => TintRgb != 0xFFFFFF;
+
+    /// <summary>Parses exactly six hex digits with an optional leading hash, identically in both inspectors.</summary>
+    internal static bool TryParseTint(string? text, out int rgb)
+    {
+        string value = text?.Trim() ?? "";
+        if (value.StartsWith('#')) value = value[1..];
+        rgb = 0;
+        return value.Length == 6 && int.TryParse(value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out rgb);
+    }
 
     internal bool MirrorX => (MirrorFlags & 1) != 0;
     internal bool MirrorY => (MirrorFlags & 2) != 0;

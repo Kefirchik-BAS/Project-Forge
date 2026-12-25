@@ -317,6 +317,11 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                     var mirrorAppearance = _presentations.GetValueOrDefault(mirrorTarget, SceneSpritePresentation.Default);
                     _presentations[mirrorTarget] = mirrorAppearance with { MirrorFlags = Math.Clamp(command.Value, 0, 3) };
                     break;
+                case GraphGameCommandKind.SetTint when command.EntityId is Guid tintTarget:
+                    // Runtime-local color only; independent alpha, mirror, transform, collision and source identity remain intact.
+                    var tintAppearance = _presentations.GetValueOrDefault(tintTarget, SceneSpritePresentation.Default);
+                    _presentations[tintTarget] = tintAppearance with { TintRgb = Math.Clamp(command.Value, 0, GraphNodeTypes.MaxSpriteTint) };
+                    break;
                 case GraphGameCommandKind.ParticleBurst when command.EntityId is Guid emitter:
                     // The next executed fixed tick samples the live source pose and consumes the burst once.
                     if (!_particles.QueueBurst(emitter, Math.Clamp(command.Value, 0, GraphNodeTypes.MaxParticleBurst)))

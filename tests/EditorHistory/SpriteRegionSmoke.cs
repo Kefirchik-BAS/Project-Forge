@@ -701,6 +701,115 @@ public partial class MainWindow
         Console.WriteLine("2D reflection graph: mode/variable, inspector undo, copy remap, live Avalonia image and source isolation PASS");
     }
 
+    /// <summary>Exercises the real RGB node UI, scene copy, variable execution and visible runtime color.</summary>
+    private async Task VerifySpriteTintGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф цвета");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string asset = "Assets/Sprites/tint-white.png";
+        string path = Path.Combine(directory, asset);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var bitmap = new SKBitmap(8,8))
+        {
+            bitmap.Erase(SKColors.White);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png,100); using var file = File.Create(path); png.SaveTo(file);
+        }
+        byte[] source = File.ReadAllBytes(path);
+        var pose = new ForgeTransform2D(0,0,15,1,1);
+        var material = new SceneSpritePresentation(60, 90, 100, 2, 5, 1, 0xABCDEF);
+        var sprite = material.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Цветной объект", Enabled=true }, pose), asset));
+        scene = scene with { Entities = [sprite] };
+        await _projectService.SaveSceneAsync(project, scene);
+        byte[] sceneBytes = File.ReadAllBytes(scene.SceneFilePath);
+        var draft = SceneGraphDraft.Create("Цвет", [], sceneEntities: ProjectService.GraphEntities(scene));
+        var variable = draft.AddVariable("RGB", 0);
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var initial = draft.AddNode(GraphNodeTypes.SetTint, 240, 40);
+        if (SceneGraphDraft.ReadValue(draft.Find(initial)!, "rgb") != "16777215")
+            throw new Exception("New graph tint default");
+        draft.SetProperties(initial, "", sprite.Id, 0xA04080);
+        draft.Connect(start, "out", initial); draft.Connect(initial, "out", message);
+        var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 260); draft.SetProperties(timer, "", null, 1, repeat:true);
+        var set = draft.AddNode(GraphNodeTypes.SetInt, 200,260); draft.SetProperties(set, "", variable, 0x2040FF);
+        var color = draft.AddNode(GraphNodeTypes.SetTint, 400,260); draft.SetProperties(color, "", sprite.Id, 0, operandVariable:variable);
+        draft.Connect(timer, "out", set); draft.Connect(set, "out", color); draft.Connect(color, "out", end);
+        var authored = draft.Document;
+        try { draft.SetProperties(initial, "", sprite.Id, 0x1000000); throw new Exception("Invalid graph tint accepted"); }
+        catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphTintInvalid")) { }
+        if (!ReferenceEquals(authored, draft.Document)) throw new Exception("Invalid tint edited draft");
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, authored, null);
+        var graphSource = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+
+        var dialog = new GraphEditorWindow(project, scene, graphSource);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var category = dialog.GetVisualDescendants().OfType<ComboBox>().Single(b => b.Name == "GraphPaletteCategory");
+            var paletteSearch = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "GraphPaletteSearch");
+            category.SelectedIndex = 4; paletteSearch.Text = "set_tint"; await Task.Delay(50);
+            var palette = dialog.GetVisualDescendants().OfType<ComboBox>().Single(b => b.Name == "GraphPaletteType");
+            if (palette.Items.Count != 1 || palette.SelectedItem?.ToString() != EditorLocalization.Get("GraphSetTint"))
+                throw new Exception("Tint palette/search");
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "FindGraphNodeText");
+            search.Text = color.ToString("D"); await Task.Delay(80);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(80);
+            ComboBox Operand() => dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TintOperandInput");
+            TextBox Rgb() => dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="TintRgbInput");
+            if (Operand().SelectedIndex != 1 || Rgb().IsEnabled) throw new Exception("Tint graph inspector variable");
+            Operand().SelectedIndex = 0; Rgb().Text = "#12ab34";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (Operand().SelectedIndex != 0 || Rgb().Text != "12AB34") throw new Exception("Tint graph hex constant");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (Operand().SelectedIndex != 1 || Rgb().IsEnabled) throw new Exception("Tint graph inspector undo");
+            dialog.Close(false); await opened;
+        }
+        finally { if (dialog.IsVisible) dialog.Close(false); }
+
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Копия цвета");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        if (copied is null || copy.Entities.Single().Id == sprite.Id || copied.Document.Nodes
+            .Where(n=>n.NodeTypeId == GraphNodeTypes.SetTint).Any(n=>SceneGraphDraft.ReadId(n,"entity_id") != copy.Entities.Single().Id))
+            throw new Exception("Tint graph copy remap");
+        using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default, graph:graph.Compiled))
+        {
+            world.SetPaused(true);
+            var view = new RuntimePreviewWindow(directory, world, SceneCamera.Default);
+            try
+            {
+                view.Show(); await Task.Delay(100);
+                void Check(int rgb)
+                {
+                    var snapshot = world.CaptureSnapshot().Single();
+                    if (snapshot.Presentation != (material with { TintRgb=rgb }) || snapshot.Transform != pose ||
+                        world.InspectLogic()?.Error is not null) throw new Exception("Runtime tint changed unrelated state");
+                    view.Render([snapshot]);
+                    var marker = view.GetVisualDescendants().OfType<Border>().Single(b=>Equals(b.Tag,sprite.Id));
+                    var image = marker.Child as Image ?? throw new Exception("Runtime tint image");
+                    if (Math.Abs(marker.Opacity-.6)>.001 || image.RenderTransform is not ScaleTransform{ScaleX:-1,ScaleY:1} ||
+                        image.Source is not Bitmap bitmap) throw new Exception("Runtime tint alpha or mirror");
+                    using var png = new MemoryStream(); bitmap.Save(png, new PngBitmapEncoderOptions());
+                    using var pixels = SKBitmap.Decode(png.ToArray());
+                    if (pixels.GetPixel(4,4) != new SKColor((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb))
+                        throw new Exception("Runtime graph tint raster");
+                }
+                Check(0xA04080);
+                world.Step(); Check(0x2040FF);
+            }
+            finally { view.Close(); }
+        }
+        using (var fresh = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default))
+            if (fresh.CaptureSnapshot().Single().Presentation != material) throw new Exception("Tint graph leaked to authoring");
+        if (!source.SequenceEqual(File.ReadAllBytes(path)) || !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Tint graph modified source files");
+        Console.WriteLine("2D tint graph: palette, HEX/variable, inspector undo, copy remap, live pixels, runtime-local RGB PASS");
+    }
+
     /// <summary>Actual managed/native entity-only cropped batch; both sprites share one uploaded atlas.</summary>
     private async Task VerifyGpuStaticRegionsAsync(string directory)
     {

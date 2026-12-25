@@ -36,14 +36,12 @@ public partial class MainWindow
         var next = SceneSpritePresentation.Default;
         if (sender != ResetSpritePresentation)
         {
-            string rgb = SpriteTintInput.Text?.Trim() ?? "";
-            if (rgb.StartsWith('#')) rgb = rgb[1..];
             if (!int.TryParse(SpriteOpacityInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int opacity) ||
                 !int.TryParse(SpriteParallaxXInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
                 !int.TryParse(SpriteParallaxYInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ||
                 !int.TryParse(SpriteRenderLayerInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int layer) ||
                 !int.TryParse(SpriteSortOffsetInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int offset) ||
-                rgb.Length != 6 || !int.TryParse(rgb, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int tint) ||
+                !SceneSpritePresentation.TryParseTint(SpriteTintInput.Text, out int tint) ||
                 !(next = new(opacity, x, y, layer, offset, (SpriteMirrorXInput.IsChecked == true ? 1 : 0) | (SpriteMirrorYInput.IsChecked == true ? 2 : 0), tint)).IsValid)
             {
                 SetStatus(EditorLocalization.Get("SpritePresentationInvalid"));

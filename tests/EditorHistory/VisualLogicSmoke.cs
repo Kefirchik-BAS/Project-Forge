@@ -985,6 +985,34 @@ internal static class VisualLogicSmoke
         var extraMirror = Node(GraphNodeTypes.SetMirror, ("entity_id", bodyId), ("mode", 1), ("operand_variable_id", variable)) with { Id = mirrorConstant.Id };
         Reject(() => GraphCompiler.Compile(mirrorGraph with { Nodes = [start, extraMirror, end] }), "GRAPH_PROPERTY");
 
+        // A material tint is a packed RGB integer; clamping applies only to variables.
+        foreach (var (value, expected) in new[] { (int.MinValue, 0), (0, 0), (0x1234AB, 0x1234AB), (int.MaxValue, 0xFFFFFF) })
+        {
+            var setTint = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", value));
+            var tint = Node(GraphNodeTypes.SetTint, ("entity_id", bodyId), ("operand_variable_id", variable));
+            var tintGraph = graph with { Nodes = [start, setTint, tint, end], Events = [Entry(start)],
+                Connections = [Connect(start, "out", setTint), Connect(setTint, "out", tint), Connect(tint, "out", end)] };
+            var program = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(tintGraph)), sceneEntities: bodySet);
+            if (program.Instantiate().Start().Commands.Single() is not
+                { Kind: GraphGameCommandKind.SetTint, EntityId: var tintTarget, Value: var rgb } ||
+                tintTarget != bodyId || rgb != expected)
+                throw new Exception("Tint variable clamp or current transaction");
+            Reject(() => program.Instantiate(maxSteps: 3).Start(), "GRAPH_BUDGET");
+        }
+        var tintConstant = Node(GraphNodeTypes.SetTint, ("entity_id", bodyId), ("rgb", 0xFFBD40));
+        var constantTint = graph with { Nodes = [start, tintConstant, end], Events = [Entry(start)],
+            Connections = [Connect(start, "out", tintConstant), Connect(tintConstant, "out", end)] };
+        if (GraphCompiler.Compile(constantTint, sceneEntities: bodySet).Instantiate().Start().Commands.Single().Value != 0xFFBD40)
+            throw new Exception("Tint constant");
+        Reject(() => GraphCompiler.Compile(constantTint, sceneEntities: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        foreach (int bad in new[] {-1, 0x1000000})
+        {
+            var badTint = Node(GraphNodeTypes.SetTint, ("entity_id", bodyId), ("rgb", bad)) with { Id = tintConstant.Id };
+            Reject(() => GraphCompiler.Compile(constantTint with { Nodes = [start, badTint, end] }), "GRAPH_TYPE");
+        }
+        var extraTint = Node(GraphNodeTypes.SetTint, ("entity_id", bodyId), ("rgb", 1), ("operand_variable_id", variable)) with { Id = tintConstant.Id };
+        Reject(() => GraphCompiler.Compile(constantTint with { Nodes = [start, extraTint, end] }), "GRAPH_PROPERTY");
+
         // A burst is an allowlisted visual command with independently validated emitter identity.
         var particle = Node(GraphNodeTypes.ParticleBurst, ("entity_id", bodyId), ("count", 24));
         var burstGraph = graph with { Nodes = [start, particle, end], Events = [Entry(start)],
