@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     private void SetHudVisible(Guid id, bool visible)
     {
         if (visible) _hiddenHud.Remove(id);
-        else if (Hud.Texts.Any(t => t.Id == id) || Hud.Meters.Any(t => t.Id == id) || Hud.Buttons.Any(t => t.Id == id))
+        else if (Hud.Texts.Any(t => t.Id == id) || Hud.Images.Any(t => t.Id == id) || Hud.Meters.Any(t => t.Id == id) || Hud.Buttons.Any(t => t.Id == id))
             _hiddenHud.Add(id);
     }
 
@@ -43,6 +43,6 @@ internal sealed partial class EngineRuntimeService
         var next = document ?? HudDocument.Empty;
         HudLayout.Validate(next);
         _hiddenHud.Clear();
-        Hud = next with { Texts = next.Texts.ToArray(), Buttons = next.Buttons.ToArray(), Meters = next.Meters.ToArray() };
+        Hud = next with { Texts = next.Texts.ToArray(), Buttons = next.Buttons.ToArray(), Meters = next.Meters.ToArray(), Images = next.Images.ToArray() };
     }
 }

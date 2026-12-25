@@ -22,10 +22,14 @@ internal sealed class HudEditorWindow : Window
     private readonly ComboBox _binding = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly BindingChoice[] _bindings;
     private readonly TextBox _background = new() { MaxLength = 7 };
+    private readonly ComboBox _asset = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly CheckBox _stretch = new();
+    private readonly string[] _assetPaths;
+    private readonly ProjectBitmapCache? _imageCache;
     private readonly TextBox _fill = new() { MaxLength = 7 };
     private readonly TextBox _minimum = new();
     private readonly TextBox _maximum = new();
-    private HudText[] Items => _draft.Texts.Concat(_draft.Meters).Concat(_draft.Buttons).ToArray();
+    private HudText[] Items => _draft.Texts.Concat(_draft.Images).Concat(_draft.Meters).Concat(_draft.Buttons).ToArray();
     private readonly TextBox _color = new() { MaxLength = 7 };
     private readonly TextBlock _status = new() { Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
     private readonly HudPreviewCanvas _preview = new();
@@ -33,10 +37,19 @@ internal sealed class HudEditorWindow : Window
     private bool _refreshing;
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
-    internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null)
+    internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null)
     {
         HudLayout.Validate(document);
-        _draft = document with { Texts = document.Texts.ToArray(), Buttons = document.Buttons.ToArray(), Meters = document.Meters.ToArray() };
+        _draft = document with { Texts = document.Texts.ToArray(), Buttons = document.Buttons.ToArray(), Meters = document.Meters.ToArray(), Images = document.Images.ToArray() };
+        _assetPaths = (projectDirectory is null ? Array.Empty<string>() : ListImages(projectDirectory))
+            .Concat(document.Images.Select(image => image.AssetPath)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
+        _asset.ItemsSource = _assetPaths.Select(path => path["Assets/Sprites/".Length..]).ToArray();
+        if (projectDirectory is not null)
+        {
+            _imageCache = new ProjectBitmapCache(projectDirectory, 64L * 1024 * 1024);
+            _preview.ReadImage = _imageCache.Get;
+        }
         var choices = new List<BindingChoice>
         {
             new(null, T("HudStatic"), null),
@@ -69,6 +82,7 @@ internal sealed class HudEditorWindow : Window
         listButtons.Children.Add(Button("HudAdd", Add));
         listButtons.Children.Add(Button("HudAddButton", AddButton));
         listButtons.Children.Add(Button("HudAddMeter", AddMeter));
+        listButtons.Children.Add(Button("HudAddImage", AddImage));
         _remove = Button("HudRemove", Remove);
         listButtons.Children.Add(_remove); Grid.SetRow(listButtons, 1); listPanel.Children.Add(listButtons);
         Grid.SetRow(listPanel, 1); grid.Children.Add(listPanel);
@@ -89,6 +103,9 @@ internal sealed class HudEditorWindow : Window
         Field("HudMeterFill", _fill);
         Field("HudMinimum", _minimum);
         Field("HudMaximum", _maximum);
+        Field("HudImageAsset", _asset);
+        _stretch.Content = T("HudImageStretch");
+        fields.Children.Add(_stretch);
         _apply = Button("GraphApply", () => { Apply(); });
         fields.Children.Add(_apply);
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
@@ -122,7 +139,7 @@ internal sealed class HudEditorWindow : Window
     private void Refresh(int index)
     {
         _refreshing = true;
-        _list.ItemsSource = Items.Select(t => (t is HudButton ? "▣ " : t is HudMeter ? "▰ " : "") + t.Text.Replace('\n', ' ')[..Math.Min(40, t.Text.Length)]).ToArray();
+        _list.ItemsSource = Items.Select(t => (t is HudButton ? "▣ " : t is HudMeter ? "▰ " : t is HudImage ? "▧ " : "") + t.Text.Replace('\n', ' ')[..Math.Min(40, t.Text.Length)]).ToArray();
         _list.SelectedIndex = Items.Length == 0 ? -1 : Math.Clamp(index, 0, Items.Length - 1);
         _refreshing = false;
         LoadSelection();
@@ -138,17 +155,21 @@ internal sealed class HudEditorWindow : Window
         foreach (var field in _numbers) field.IsEnabled = selected;
         _background.IsEnabled = selected && (Items[index] is HudButton or HudMeter);
         _fill.IsEnabled = _minimum.IsEnabled = _maximum.IsEnabled = selected && Items[index] is HudMeter;
-        _binding.IsEnabled = selected && Items[index] is not HudButton;
+        _binding.IsEnabled = selected && Items[index] is not HudButton and not HudImage;
+        _asset.IsEnabled = _stretch.IsEnabled = selected && Items[index] is HudImage;
         if (!selected)
         {
             _text.Text = _color.Text = _background.Text = _fill.Text = _minimum.Text = _maximum.Text = "";
             _anchor.SelectedIndex = -1;
             _binding.SelectedIndex = -1;
+            _asset.SelectedIndex = -1; _stretch.IsChecked = false;
             foreach (var field in _numbers) field.Text = "";
             return;
         }
         var item = Items[index];
         _binding.SelectedIndex = Array.FindIndex(_bindings, choice => choice.Binding == item.Binding);
+        _asset.SelectedIndex = item is HudImage picture ? Array.FindIndex(_assetPaths, path => StringComparer.OrdinalIgnoreCase.Equals(path, picture.AssetPath)) : -1;
+        _stretch.IsChecked = item is HudImage current && current.Stretch;
         _background.Text = item switch { HudButton button => button.Background, HudMeter meter => meter.Background, _ => "" };
         _fill.Text = item is HudMeter m ? m.Fill : "";
         _minimum.Text = item is HudMeter min ? min.Minimum.ToString(CultureInfo.InvariantCulture) : "";
@@ -178,6 +199,12 @@ internal sealed class HudEditorWindow : Window
                 !int.TryParse(_maximum.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maximum))
             { _status.Text = T("HudInvalid"); return false; }
             elements[index] = meter with { Minimum = minimum, Maximum = maximum, Fill = _fill.Text ?? "", Background = _background.Text ?? "" };
+        }
+        if (elements[index] is HudImage image)
+        {
+            if (_asset.SelectedIndex < 0 || _asset.SelectedIndex >= _assetPaths.Length)
+            { _status.Text = T("HudImageMissing"); return false; }
+            elements[index] = image with { AssetPath = _assetPaths[_asset.SelectedIndex], Stretch = _stretch.IsChecked == true, Binding = null };
         }
         var candidate = WithItems(elements);
         try { HudLayout.Validate(candidate); }
@@ -223,14 +250,48 @@ internal sealed class HudEditorWindow : Window
             Color = "#FFFFFF", Fill = "#397E6D", Background = "#263142", Minimum = 0, Maximum = 100,
             Binding = new HudBinding { Source = HudValueSource.Health } };
         _draft = _draft with { Meters = _draft.Meters.Append(item).ToArray() };
-        Refresh(_draft.Texts.Length + _draft.Meters.Length - 1);
+        Refresh(_draft.Texts.Length + _draft.Images.Length + _draft.Meters.Length - 1);
+    }
+
+    /// <summary>Enumerates bounded direct image references without following redirected project paths.</summary>
+    private static string[] ListImages(string directory)
+    {
+        try
+        {
+            var folder = Path.Combine(directory, "Assets", "Sprites");
+            if (!Directory.Exists(folder) || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0 ||
+                (File.GetAttributes(Path.Combine(directory, "Assets")) & FileAttributes.ReparsePoint) != 0) return [];
+            return Directory.EnumerateFiles(folder).Take(4096).Select(file => "Assets/Sprites/" + Path.GetFileName(file))
+                .Where(path => HudLayout.IsAssetPath(path) && ProjectSpritePath.Resolve(directory, path) is not null).ToArray();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>Adds one picture using a preexisting project asset; no source file is modified.</summary>
+    private void AddImage()
+    {
+        if (_draft.Images.Length >= HudLayout.MaxImages) { _status.Text = T("HudImageLimit"); return; }
+        if (_assetPaths.Length == 0) { _status.Text = T("HudImportImage"); return; }
+        if (!Apply()) return;
+        var label = Path.GetFileNameWithoutExtension(_assetPaths[0]);
+        var item = new HudImage { Id = Guid.NewGuid(), Text = string.IsNullOrWhiteSpace(label) ? T("HudImageAsset") : label, AssetPath = _assetPaths[0],
+            Anchor = HudAnchor.TopLeft, OffsetX = 12, OffsetY = 60, Width = 96, Height = 96, FontSize = 14, Color = "#FFFFFF" };
+        _draft = _draft with { Images = _draft.Images.Append(item).ToArray() };
+        Refresh(_draft.Texts.Length + _draft.Images.Length - 1);
+    }
+
+    /// <summary>Releases only this modal's cached bitmap resources.</summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        _imageCache?.Dispose();
+        base.OnClosed(e);
     }
 
     /// <summary>Splits the combined property list into independently serialized element types.</summary>
     private HudDocument WithItems(IEnumerable<HudText> items)
     {
         var list = items.ToArray();
-        return _draft with { Texts = list.Where(x => x is not HudButton and not HudMeter).ToArray(), Buttons = list.OfType<HudButton>().ToArray(), Meters = list.OfType<HudMeter>().ToArray() };
+        return _draft with { Texts = list.Where(x => x is not HudButton and not HudMeter and not HudImage).ToArray(), Buttons = list.OfType<HudButton>().ToArray(), Meters = list.OfType<HudMeter>().ToArray(), Images = list.OfType<HudImage>().ToArray() };
     }
 
     /// <summary>Removes the selected item from the draft only; closing without save keeps the original document.</summary>
@@ -256,10 +317,12 @@ public partial class MainWindow
             var project = _currentProject;
             var originalGraph = project is not null ? await ProjectService.ReadSceneGraphSourceAsync(project, scene) : null;
             if (!ReferenceEquals(_currentScene, scene)) return;
-            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables);
+            var directory = project is not null ? Path.GetDirectoryName(project.ProjectFilePath) : null;
+            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables, directory);
             var result = await dialog.ShowDialog<HudDocument?>(this);
-            if (result is null || !ReferenceEquals(_currentScene, scene) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons) && previous.Meters.SequenceEqual(result.Meters))) return;
+            if (result is null || !ReferenceEquals(_currentScene, scene) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons) && previous.Meters.SequenceEqual(result.Meters) && previous.Images.SequenceEqual(result.Images))) return;
             var next = SceneHud.Write(scene, result);
+            if (directory is not null) SceneHud.ValidateImageReferences(directory, next);
             // Do not remove a button still referenced by an authored event.
             if (project is not null)
             {

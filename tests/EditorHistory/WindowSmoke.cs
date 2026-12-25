@@ -766,6 +766,9 @@ public partial class MainWindow
         var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJk0AAAAASUVORK5CYII=");
         File.WriteAllBytes(Path.Combine(spriteRoot, "shared.png"), png);
         File.WriteAllBytes(Path.Combine(spriteRoot, "main-only.png"), png);
+        File.WriteAllBytes(Path.Combine(spriteRoot, "hud-only.png"), png);
+        var hudPicture = new HudImage { Id = Guid.NewGuid(), Text = "Знак", AssetPath = "Assets/Sprites/hud-only.png",
+            Anchor = HudAnchor.BottomLeft, OffsetX = 12, OffsetY = 12, Width = 52, Height = 52, FontSize = 14, Color = "#FFFFFF" };
         main = main with { Entities = [
             ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Shared" }, "Assets/Sprites/shared.png"),
             ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Main only" }, "Assets/Sprites/main-only.png")
@@ -773,13 +776,15 @@ public partial class MainWindow
         await service.SaveMainSceneAsync(multi, main);
         var draft = other with { Entities = [ForgeSceneSprite2D.Write(
             new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Unsaved" }, "Assets/Sprites/shared.png")] };
+        draft = SceneHud.Write(draft, new HudDocument { Version = 1, Texts = [], Images = [hudPicture] });
         var multiExe = await ProjectService.ExportGameAsync(root, root, multi, draft);
         var exported = await service.OpenAsync(Path.Combine(Path.GetDirectoryName(multiExe)!, "Data", "Project.forgeproj"));
         var exportedScenes = await service.LoadSceneCatalogAsync(exported);
         if (exported.DefaultScene != other.SceneId || exportedScenes.Length != 2 ||
             exportedScenes.Single(s => s.SceneId == other.SceneId).Entities.Single().Name != "Unsaved" ||
             exportedScenes.Single(s => s.SceneId == main.SceneId).Entities.Length != 2 ||
-            Directory.GetFiles(Path.Combine(Path.GetDirectoryName(exported.ProjectFilePath)!, "Assets", "Sprites")).Length != 2 ||
+            Directory.GetFiles(Path.Combine(Path.GetDirectoryName(exported.ProjectFilePath)!, "Assets", "Sprites")).Length != 3 ||
+            !File.Exists(Path.Combine(Path.GetDirectoryName(exported.ProjectFilePath)!, "Assets", "Sprites", "hud-only.png")) ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(exported.ProjectFilePath)!, "Assets", "Sprites", "main-only.png")) ||
             (await service.LoadSceneAsync(multi, "Уровень 2.forgeScene")).Entities.Length != 0 ||
             (await service.OpenAsync(multi.ProjectFilePath)).DefaultScene != main.SceneId)
@@ -803,7 +808,7 @@ public partial class MainWindow
         main = SceneHud.Write(main, LevelHud("HUD первого уровня"));
         var nextButton = new HudButton { Id = Guid.NewGuid(), Text = "Задание", Anchor = HudAnchor.TopLeft,
             OffsetX = 12, OffsetY = 12, Width = 140, Height = 50, FontSize = 20, Color = "#FFFFFF", Background = "#405A78" };
-        other = SceneHud.Write(other, LevelHud("HUD второго уровня") with { Buttons = [nextButton] });
+        other = SceneHud.Write(other, LevelHud("HUD второго уровня") with { Buttons = [nextButton], Images = [hudPicture] });
         await service.SaveMainSceneAsync(multi, main);
         await service.SaveSceneAsync(multi, other);
         var travelDraft = new SceneGraphDraft(MessageGraph("Граф первого уровня", main.Entities[1].Id),
@@ -848,6 +853,10 @@ public partial class MainWindow
             }
             catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
         }
+        var missingImage = SceneHud.Write(main, LevelHud("Missing image") with
+            { Images = [hudPicture with { AssetPath = "Assets/Sprites/not-present.png" }] });
+        try { _ = await ProjectService.ExportGameAsync(root, root, multi, missingImage); throw new Exception("Missing HUD asset exported"); }
+        catch (InvalidDataException) { }
         var portalExe = await ProjectService.ExportGameAsync(root, root, multi, main);
         var graphExport = Path.Combine(Path.GetDirectoryName(portalExe)!, "Data");
         if (!File.ReadAllBytes(Path.Combine(graphExport, ProjectService.SceneGraphRelative(main.SceneId))).SequenceEqual(firstGraph.Bytes) ||
@@ -866,6 +875,8 @@ public partial class MainWindow
             if (!portalGame.Title!.EndsWith(other.Name) || !DisplaysLogic("Граф второго уровня") ||
                 !DisplaysLogic("HUD второго уровня") || DisplaysLogic("HUD первого уровня"))
                 throw new Exception("Portal did not open second level with its graph and HUD");
+            if (!portalGame.GetVisualDescendants().OfType<Image>().Any(image => image.Tag is Guid id && id == hudPicture.Id && image.Source is not null))
+                throw new Exception("HUD-only image omitted from Game.exe");
             var taskButton = portalGame.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid id && id == nextButton.Id);
             portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
             taskButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -948,7 +959,7 @@ public partial class MainWindow
         var project = await service.OpenAsync(Path.Combine(directory, "Project.forgeproj"));
         var levels = await service.LoadSceneCatalogAsync(project);
         ProjectService.ValidateSceneTransitions(levels);
-        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 2 || SceneHud.Read(level).Buttons.Length != 1 || SceneHud.Read(level).Meters.Length != 1)) throw new Exception("Adventure scene count / HUD");
+        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 2 || SceneHud.Read(level).Buttons.Length != 1 || SceneHud.Read(level).Meters.Length != 1 || SceneHud.Read(level).Images.Length != 1)) throw new Exception("Adventure scene count / HUD");
         var events = DescribeSceneEvents(levels.Single(level => level.SceneId == project.DefaultScene), levels);
         if (events.Length != 5 || !events.Any(row => row.Label.Contains(levels.Single(level => level.SceneId != project.DefaultScene).Name)) ||
             !events.Any(row => row.Label.Contains("25")))
@@ -1388,7 +1399,11 @@ public partial class MainWindow
         var project = await _projectService.CreateAsync(root.FullName, "HUD editor smoke");
         var scene = await _projectService.LoadMainSceneAsync(project);
         var previous = SceneHud.Read(scene);
-        var dialog = new HudEditorWindow(previous);
+        var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        Directory.CreateDirectory(Path.Combine(projectDirectory, "Assets", "Sprites"));
+        const string imageAsset = "Assets/Sprites/hud.png";
+        File.WriteAllBytes(Path.Combine(projectDirectory, imageAsset), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJk0AAAAASUVORK5CYII="));
+        var dialog = new HudEditorWindow(previous, projectDirectory: projectDirectory);
         var opened = dialog.ShowDialog<HudDocument?>(this);
         try
         {
@@ -1415,14 +1430,18 @@ public partial class MainWindow
             await Task.Delay(100);
             if (!dialog.GetVisualDescendants().OfType<ProgressBar>().Any(b => b.Tag is Guid && b.Value == 1))
                 throw new Exception("HUD meter preview");
+            Find("HudAddImage").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if (!dialog.GetVisualDescendants().OfType<Image>().Any(image => image.Tag is Guid && image.Source is not null))
+                throw new Exception("HUD image preview");
             Find("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (await Task.WhenAny(opened, Task.Delay(5000)) != opened) throw new Exception("HUD dialog timeout");
             var document = await opened ?? throw new Exception("HUD dialog save");
-            if (previous.Texts.Length != 0 || document.Texts.Length != 1 || previous.Buttons.Length != 0 || document.Buttons.Length != 1 || previous.Meters.Length != 0 || document.Meters.Length != 1) throw new Exception("HUD dialog isolation");
+            if (previous.Texts.Length != 0 || document.Texts.Length != 1 || previous.Buttons.Length != 0 || document.Buttons.Length != 1 || previous.Meters.Length != 0 || document.Meters.Length != 1 || previous.Images.Length != 0 || document.Images.Length != 1) throw new Exception("HUD dialog isolation");
             scene = SceneHud.Write(scene, document);
             await _projectService.SaveSceneAsync(project, scene);
             var reloaded = await _projectService.LoadMainSceneAsync(project);
-            if (!SceneHud.Read(reloaded).Texts.SequenceEqual(document.Texts) || !SceneHud.Read(reloaded).Buttons.SequenceEqual(document.Buttons) || !SceneHud.Read(reloaded).Meters.SequenceEqual(document.Meters)) throw new Exception("HUD persistence");
+            if (!SceneHud.Read(reloaded).Texts.SequenceEqual(document.Texts) || !SceneHud.Read(reloaded).Buttons.SequenceEqual(document.Buttons) || !SceneHud.Read(reloaded).Meters.SequenceEqual(document.Meters) || !SceneHud.Read(reloaded).Images.SequenceEqual(document.Images)) throw new Exception("HUD persistence");
             var buttonId = document.Buttons[0].Id;
             var draft = SceneGraphDraft.Create("HUD graph", [], sceneButtons: new HashSet<Guid> { buttonId },
                 hudElements: new HashSet<Guid> { buttonId, document.Texts[0].Id });
@@ -1462,7 +1481,7 @@ public partial class MainWindow
             try { await ProjectService.SaveSceneGraphAsync(project, reloaded, deleted, graph.Digest); throw new Exception("Deleted bound variable accepted"); }
             catch (InvalidDataException) { }
             var copy = await _projectService.DuplicateSceneAsync(project, "Main.forgeScene", "HUD copy");
-            if (!SceneHud.Read(copy).Texts.SequenceEqual(document.Texts) || !SceneHud.Read(copy).Buttons.SequenceEqual(document.Buttons) || !SceneHud.Read(copy).Meters.SequenceEqual(document.Meters)) throw new Exception("HUD scene copy");
+            if (!SceneHud.Read(copy).Texts.SequenceEqual(document.Texts) || !SceneHud.Read(copy).Buttons.SequenceEqual(document.Buttons) || !SceneHud.Read(copy).Meters.SequenceEqual(document.Meters) || !SceneHud.Read(copy).Images.SequenceEqual(document.Images)) throw new Exception("HUD scene copy");
             if ((await ProjectService.LoadSceneGraphAsync(project, copy))?.Compiled.HasUiBindings != true)
                 throw new Exception("HUD button copied graph reference");
             using var runtime = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,
@@ -1475,6 +1494,8 @@ public partial class MainWindow
                 preview.Render(runtime.CaptureSnapshot());
                 if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == document.Texts[0].Text))
                     throw new Exception("HUD in F5 preview");
+                if (!preview.GetVisualDescendants().OfType<Image>().Any(image => image.Tag is Guid id && id == document.Images[0].Id && image.Source is not null))
+                    throw new Exception("HUD image in F5 preview");
                 var button = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid id && id == buttonId);
                 runtime.SetPaused(true); runtime.SetPreviewFocus(true);
                 int Count() => runtime.InspectLogic()!.Variables.Single(v => v.Id == count).Value;

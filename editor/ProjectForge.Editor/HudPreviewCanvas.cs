@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
@@ -12,6 +13,7 @@ internal sealed class HudPreviewCanvas : Canvas
     private HudDocument? _document;
     internal Action<Guid>? Activated { get; set; }
     internal Func<HudBinding, int?>? ReadValue { get; set; }
+    internal Func<string, Bitmap?>? ReadImage { get; set; }
     internal Func<Guid, bool>? IsElementVisible { get; set; }
 
     /// <summary>Applies runtime visibility in place, including the hit-test state of buttons.</summary>
@@ -82,6 +84,16 @@ internal sealed class HudPreviewCanvas : Canvas
                 HudAnchor.Center => TextAlignment.Center,
                 _ => TextAlignment.Left
             };
+            if (item is HudImage picture && ReadImage?.Invoke(picture.AssetPath) is { } bitmap)
+            {
+                var image = new Image
+                {
+                    Source = bitmap, Tag = picture.Id, Width = placement.Width, Height = placement.Height,
+                    Stretch = picture.Stretch ? Stretch.Fill : Stretch.Uniform, IsHitTestVisible = false
+                };
+                SetLeft(image, placement.X); SetTop(image, placement.Y); Children.Add(image);
+                continue;
+            }
             if (item is HudButton button)
             {
                 var control = new Button

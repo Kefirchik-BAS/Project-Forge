@@ -47,6 +47,13 @@ public sealed record HudMeter : HudText
     [JsonPropertyName("background")] public required string Background { get; init; }
 }
 
+/// <summary>Project-local picture; text, font and color define the fallback caption if decoding fails.</summary>
+public sealed record HudImage : HudText
+{
+    [JsonPropertyName("asset_path")] public required string AssetPath { get; init; }
+    [JsonPropertyName("stretch")] public bool Stretch { get; init; }
+}
+
 /// <summary>Authored screen HUD. Independent of editor, renderer backend and file system.</summary>
 public sealed record HudDocument
 {
@@ -54,6 +61,7 @@ public sealed record HudDocument
     [JsonPropertyName("texts")] public required HudText[] Texts { get; init; }
     [JsonPropertyName("buttons")] public HudButton[] Buttons { get; init; } = [];
     [JsonPropertyName("meters")] public HudMeter[] Meters { get; init; } = [];
+    [JsonPropertyName("images")] public HudImage[] Images { get; init; } = [];
     public static HudDocument Empty => new() { Version = 1, Texts = [] };
 }
 
@@ -63,16 +71,16 @@ public readonly record struct HudPlacement(HudText Element, double X, double Y, 
 /// <summary>Bounded, resolution-independent layout for static authored text.</summary>
 public static class HudLayout
 {
-    public const int MaxTexts = 32, MaxButtons = 16, MaxMeters = 16;
+    public const int MaxTexts = 32, MaxButtons = 16, MaxMeters = 16, MaxImages = 16;
     public const double ReferenceWidth = 960, ReferenceHeight = 540;
 
     /// <summary>Rejects malformed documents before layout, saving, or runtime activation.</summary>
     public static void Validate(HudDocument document)
     {
-        if (document.Version != 1 || document.Texts is null || document.Texts.Length > MaxTexts || document.Buttons is null || document.Buttons.Length > MaxButtons || document.Meters is null || document.Meters.Length > MaxMeters || document.Texts.Any(x => x is HudButton or HudMeter))
+        if (document.Version != 1 || document.Texts is null || document.Texts.Length > MaxTexts || document.Buttons is null || document.Buttons.Length > MaxButtons || document.Meters is null || document.Meters.Length > MaxMeters || document.Images is null || document.Images.Length > MaxImages || document.Texts.Any(x => x is HudButton or HudMeter or HudImage))
             throw new InvalidDataException("HUD document version or element limit is invalid.");
         var ids = new HashSet<Guid>();
-        foreach (var item in document.Texts.Concat(document.Meters).Concat(document.Buttons))
+        foreach (var item in document.Texts.Concat(document.Images).Concat(document.Meters).Concat(document.Buttons))
         {
             if (item is null || item.Id == Guid.Empty || !ids.Add(item.Id) ||
                 (item.Binding is null ? string.IsNullOrWhiteSpace(item.Text) : item.Text is null || item.Text.Length > 280) || item.Text.Length > 300 ||
@@ -81,11 +89,23 @@ public static class HudLayout
                 !InRange(item.OffsetX, item.Anchor == HudAnchor.Center ? -ReferenceWidth : 0, ReferenceWidth) ||
                 !InRange(item.OffsetY, item.Anchor == HudAnchor.Center ? -ReferenceHeight : 0, ReferenceHeight) ||
                 (!IsColor(item.Color) || (item is HudButton button && (!IsColor(button.Background) || item.Binding is not null))) ||
+                (item is HudImage picture && (picture.Binding is not null || !IsAssetPath(picture.AssetPath))) ||
                 (item is HudMeter meter && (meter.Binding is null || meter.Minimum >= meter.Maximum || !IsColor(meter.Fill) || !IsColor(meter.Background))) ||
                 (item.Binding is { } binding && (!Enum.IsDefined(binding.Source) ||
                     (binding.Source == HudValueSource.GraphInt ? binding.VariableId is not Guid id || id == Guid.Empty : binding.VariableId is not null))))
                 throw new InvalidDataException("Invalid HUD element.");
         }
+    }
+
+    /// <summary>Checks an authored PNG/JPEG path without accessing a file system.</summary>
+    public static bool IsAssetPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Length > 240 ||
+            !path.StartsWith("Assets/Sprites/", StringComparison.Ordinal) ||
+            path.Any(c => char.IsControl(c) || c is ':' or '\\' or '*' or '?' or '"' or '<' or '>' or '|') ||
+            path.Split('/').Any(s => s is "" or "." or ".." || s.EndsWith('.') || s.EndsWith(' '))) return false;
+        return path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Formats the latest integer value with a literal prefix; no expression or template evaluation.</summary>
@@ -102,7 +122,7 @@ public static class HudLayout
         Validate(document);
         if (!InRange(viewportWidth, 1, 100000) || !InRange(viewportHeight, 1, 100000)) return [];
         double scale = Math.Min(viewportWidth / ReferenceWidth, viewportHeight / ReferenceHeight);
-        return document.Texts.Concat(document.Meters).Concat(document.Buttons).Select(item =>
+        return document.Texts.Concat(document.Images).Concat(document.Meters).Concat(document.Buttons).Select(item =>
         {
             double width = item.Width * scale, height = item.Height * scale;
             double offsetX = item.OffsetX * scale, offsetY = item.OffsetY * scale;

@@ -26,7 +26,7 @@
           "id": "6a6b47a0-d171-5bad-8e88-a76d4a8d3a24",
           "text": "Собрано: ",
           "anchor": 2,
-          "offset_x": 200,
+          "offset_x": 236,
           "offset_y": 14,
           "width": 180,
           "height": 35,
@@ -69,6 +69,21 @@
           "max": 100,
           "fill": "#397E6D",
           "background": "#263142"
+        }
+      ],
+      "images": [
+        {
+          "id": "f774d04e-7dfe-5195-b167-228452dbf5d9",
+          "text": "Кристалл",
+          "anchor": 2,
+          "offset_x": 200,
+          "offset_y": 14,
+          "width": 32,
+          "height": 35,
+          "font_size": 12,
+          "color": "#A6E5FF",
+          "asset_path": "Assets/Sprites/crystal.png",
+          "stretch": false
         }
       ]
     }
