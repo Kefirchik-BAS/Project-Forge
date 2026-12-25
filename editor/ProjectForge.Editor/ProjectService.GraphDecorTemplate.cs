@@ -27,6 +27,8 @@ public sealed partial class ProjectService
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene),sceneButtons:GraphButtons(scene),
             transformTargets:GraphTransformTargets(scene));
         var phase=draft.AddVariable(EditorLocalization.Get("GraphDecorPhase"),0);
+        var pulse=draft.AddVariable(EditorLocalization.Get("GraphDecorPulse"),180);
+        var measuredX=draft.AddVariable(EditorLocalization.Get("GraphDecorMeasuredX"),30);
         var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
         draft.SetProperties(message,EditorLocalization.Get("GraphDecorHint"),null,0);
         // Keep the entry chains separate and readable on the editing canvas.
@@ -48,17 +50,24 @@ public sealed partial class ProjectService
 
         var slideTimer=draft.AddNode(GraphNodeTypes.Timer,0,400);
         draft.SetProperties(slideTimer,"",null,1,repeat:true);
-        var direction=Node(GraphNodeTypes.BranchIntGe,260,400,phase,60);
-        var left=Node(GraphNodeTypes.Translate2D,520,400,slider.Id,-20);
-        var right=Node(GraphNodeTypes.Translate2D,520,580,slider.Id,20);
-        var advance=Node(GraphNodeTypes.AddInt,780,490,phase,1);
-        var wrap=Node(GraphNodeTypes.BranchIntGe,1040,490,phase,120);
-        var zero=Node(GraphNodeTypes.SetInt,1300,400,phase,0);
-        Link(slideTimer,direction);
+        // Observe the last committed pose. The same event then moves and scales the crystal via local variables.
+        var readX=draft.AddNode(GraphNodeTypes.ReadTransform2D,260,400);
+        draft.SetProperties(readX,"position_x",slider.Id,0,otherEntity:measuredX);
+        var direction=Node(GraphNodeTypes.BranchIntGe,520,400,phase,60);
+        var left=Node(GraphNodeTypes.Translate2D,780,400,slider.Id,-20);
+        var right=Node(GraphNodeTypes.Translate2D,780,580,slider.Id,20);
+        var shrink=Node(GraphNodeTypes.SubtractInt,1040,400,pulse,1);
+        var grow=Node(GraphNodeTypes.AddInt,1040,580,pulse,1);
+        var advance=Node(GraphNodeTypes.AddInt,1300,490,phase,1);
+        var wrap=Node(GraphNodeTypes.BranchIntGe,1560,490,phase,120);
+        var zero=Node(GraphNodeTypes.SetInt,1820,400,phase,0);
+        var scale=draft.AddNode(GraphNodeTypes.SetScale2D,2080,490);
+        draft.SetProperties(scale,"",slider.Id,0,operandVariable:pulse,secondaryOperandVariable:pulse);
+        Link(slideTimer,readX,direction);
         draft.Connect(direction,"true",left); draft.Connect(direction,"false",right);
-        Link(left,advance,wrap); Link(right,advance);
-        var slideEnd=draft.AddNode(GraphNodeTypes.End,1560,490);
-        draft.Connect(wrap,"true",zero); draft.Connect(wrap,"false",slideEnd); Link(zero,slideEnd);
+        Link(left,shrink,advance,wrap); Link(right,grow,advance);
+        var slideEnd=draft.AddNode(GraphNodeTypes.End,2340,490);
+        draft.Connect(wrap,"true",zero); draft.Connect(wrap,"false",scale); Link(zero,scale,slideEnd);
         // Both R and the HUD button reset one shared chain; timers intentionally continue the next tick.
         var key=draft.AddNode(GraphNodeTypes.KeyDown,0,810);
         draft.SetProperties(key,"R",null,0);
@@ -66,14 +75,23 @@ public sealed partial class ProjectService
         var resetSlide=Node(GraphNodeTypes.SetPosition2D,260,900,slider.Id,30,-70);
         var resetSpin=Node(GraphNodeTypes.SetRotation2D,520,900,spin.Id,0);
         var resetPhase=Node(GraphNodeTypes.SetInt,780,900,phase,0);
-        var resetEnd=draft.AddNode(GraphNodeTypes.End,1040,900);
-        Link(key,resetSlide,resetSpin,resetPhase,resetEnd); Link(click,resetSlide);
+        var resetPulse=Node(GraphNodeTypes.SetInt,1040,900,pulse,180);
+        var resetScale=Node(GraphNodeTypes.SetScale2D,1300,900,slider.Id,180,180);
+        var resetMeasured=Node(GraphNodeTypes.SetInt,1560,900,measuredX,30);
+        var resetEnd=draft.AddNode(GraphNodeTypes.End,1820,900);
+        Link(key,resetSlide,resetSpin,resetPhase,resetPulse,resetScale,resetMeasured,resetEnd); Link(click,resetSlide);
         scene=SceneHud.Write(scene,new HudDocument { Version=1, Buttons=[resetButton], Texts=[
             new HudText { Id=Guid.NewGuid(), Text=scene.Name, Anchor=HudAnchor.TopLeft, OffsetX=16,OffsetY=16,
                 Width=430,Height=45,FontSize=24,Color="#85F4DB" },
             new HudText { Id=Guid.NewGuid(), Text=EditorLocalization.Get("GraphDecorPhase")+": ", Anchor=HudAnchor.TopLeft,
                 OffsetX=16,OffsetY=60,Width=280,Height=40,FontSize=20,Color="#F2F6FB",
                 Binding=new HudBinding { Source=HudValueSource.GraphInt,VariableId=phase } },
+            new HudText { Id=Guid.NewGuid(), Text=EditorLocalization.Get("GraphDecorPulse")+": ", Anchor=HudAnchor.TopLeft,
+                OffsetX=16,OffsetY=100,Width=280,Height=40,FontSize=20,Color="#F2F6FB",
+                Binding=new HudBinding { Source=HudValueSource.GraphInt,VariableId=pulse } },
+            new HudText { Id=Guid.NewGuid(), Text=EditorLocalization.Get("GraphDecorMeasuredX")+": ", Anchor=HudAnchor.TopLeft,
+                OffsetX=16,OffsetY=140,Width=320,Height=40,FontSize=20,Color="#F2F6FB",
+                Binding=new HudBinding { Source=HudValueSource.GraphInt,VariableId=measuredX } },
             new HudText { Id=Guid.NewGuid(), Text=EditorLocalization.Get("GraphDecorHint"), Anchor=HudAnchor.BottomLeft,
                 OffsetX=16,OffsetY=16,Width=740,Height=44,FontSize=18,Color="#F2F6FB" }] });
         await SaveSceneAsync(project,scene);
