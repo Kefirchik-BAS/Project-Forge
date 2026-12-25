@@ -2005,6 +2005,109 @@ public partial class MainWindow
         if (Count(enters) != 2 || Count(exits) != 1) throw new Exception("Contact re-entry");
     }
 
+    /// <summary>Author a segment branch, edit its filters, duplicate endpoints and query actual live geometry.</summary>
+    private async Task VerifyRayGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф отрезка");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Create(string name, double x, double y, SceneBox2D? shape = null, bool enabled = true)
+        {
+            var entity = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, Enabled = enabled },
+                new ForgeTransform2D(x, y, 0, 1, 1));
+            return shape is { } collider ? SceneBox2D.Write(entity, collider) : entity;
+        }
+        var from = Create("From", 0, 0, new SceneBox2D(8, 8));
+        var to = Create("To", 100, 0);
+        var solid = Create("Solid", 40, 0, new SceneBox2D(20, 20, Layer: 2));
+        var sensor = Create("Sensor", 20, 0, new SceneBox2D(10, 10, Layer: 3, IsTrigger: true));
+        var moving = Create("Mover", 150, 100, new SceneBox2D(20, 20, Dynamic: true));
+        var disabled = Create("Disabled", 50, 0, enabled: false);
+        scene = scene with { Entities = [from, to, solid, sensor, moving, disabled] };
+        await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Ray", [], sceneEntities: ProjectService.GraphEntities(scene));
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var yes = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var ray = draft.AddNode(GraphNodeTypes.BranchRay2D, 276, 250);
+        var no = draft.AddNode(GraphNodeTypes.Message, 500, 300);
+        var timer = draft.AddNode(GraphNodeTypes.Timer, 40, 250);
+        draft.SetProperties(ray, "", from.Id, 1, visible: false, secondaryValue: 2, otherEntity: to.Id);
+        draft.SetProperties(yes, "Hit", null, 0); draft.SetProperties(no, "Miss", null, 0);
+        draft.SetProperties(timer, "", null, 1, repeat: true);
+        draft.Disconnect(start, "out"); draft.Connect(start, "out", ray); draft.Connect(timer, "out", ray);
+        draft.Connect(ray, "true", yes); draft.Connect(ray, "false", no); draft.Connect(no, "out", end);
+        var saved = draft.Document;
+        try { draft.SetProperties(ray, "", from.Id, 0, secondaryValue: 2, otherEntity: to.Id); throw new Exception("Invalid ray layer accepted"); }
+        catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphRayInvalid")) { }
+        try { draft.SetProperties(ray, "", from.Id, 1, secondaryValue: 2, otherEntity: disabled.Id); throw new Exception("Disabled endpoint accepted"); }
+        catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphRayInvalid")) { }
+        if (!ReferenceEquals(saved, draft.Document)) throw new Exception("Invalid ray changed draft");
+        draft.SetProperties(ray, "", from.Id, 3, visible: true, secondaryValue: 4, otherEntity: to.Id);
+        draft.Undo(false); if (!ReferenceEquals(saved, draft.Document)) throw new Exception("Ray undo");
+        var asset = await ProjectService.SaveSceneGraphAsync(project, scene, saved, null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var dialog = new GraphEditorWindow(project, scene, source);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "FindGraphNodeText");
+            search.Text = ray.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var first = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "RayFromInput");
+            var second = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "RayToInput");
+            if (first.Items.Count != 5 || second.Items.Count != 4 ||
+                !first.SelectedItem!.ToString()!.Contains("From") || !second.SelectedItem!.ToString()!.Contains("To"))
+                throw new Exception("Ray inspector endpoint choices");
+            TextBox Mask() => dialog.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "RayMaskInput");
+            Mask().Text = "4";
+            dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "RaySensorsInput").IsChecked = true;
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (Mask().Text != "4") throw new Exception("Ray inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (Mask().Text != "2" || dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "RaySensorsInput").IsChecked == true)
+                throw new Exception("Ray inspector undo");
+            dialog.Close(false); await opened;
+        }
+        finally { if (dialog.IsVisible) dialog.Close(false); }
+        if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != source?.Digest)
+            throw new Exception("Ray dialog changed source");
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Ray copy");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        var copiedRay = copied?.Document.Nodes.Single(n => n.Id == ray) ?? throw new Exception("Ray scene copy");
+        if (SceneGraphDraft.ReadId(copiedRay, "entity_id") != copy.Entities.Single(e => e.Name == "From").Id ||
+            SceneGraphDraft.ReadId(copiedRay, "other_entity_id") != copy.Entities.Single(e => e.Name == "To").Id ||
+            SceneGraphDraft.ReadId(copiedRay, "entity_id") == from.Id) throw new Exception("Ray copied endpoints");
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using (var noSolver = EngineRuntimeService.StartScene(directory, [from, to, solid, sensor], null, 100, "WASD", graph: asset.Compiled))
+            if (noSolver.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS") != true) throw new Exception("Unavailable ray interpreted as miss");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, moving, 100, "WASD", graph: asset.Compiled);
+        if (world.LogicStatus != "Hit" || world.InspectLogic()?.Trace.Any(n => n.Id == ray) != true)
+            throw new Exception("Native graph ray hit");
+        world.SetPaused(true);
+        var target = new NativeBehaviourProbe(); world.AttachTrustedBehaviour(to.Id, target);
+        var pose = target.Entity.Get<ProjectForge.GameSdk.Transform2D>();
+        target.Entity.Set(pose with { X = 10 });
+        world.Step();
+        if (world.LogicStatus != "Miss") throw new Exception("Native graph ray did not follow live endpoint");
+        target.Entity.Set(pose); world.Step();
+        if (world.LogicStatus != "Hit") throw new Exception("Native graph ray missing restored hit");
+        target.Entity.Set(pose with { X = 0 }); world.Step();
+        if (world.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS") != true)
+            throw new Exception("Coincident ray endpoints treated as a miss");
+        world.Dispose();
+        // Keep the same authored endpoints and change only query flags; no saved files are touched.
+        foreach (bool includeSensors in new[] { false, true })
+        {
+            draft.SetProperties(ray, "", from.Id, 1, visible: includeSensors, secondaryValue: 4, otherEntity: to.Id);
+            using var filtered = EngineRuntimeService.StartScene(directory, scene.Entities, moving, 100, "WASD", graph: draft.Compile());
+            if (filtered.LogicStatus != (includeSensors ? "Hit" : "Miss"))
+                throw new Exception("Native graph sensor opt-in or mask");
+        }
+    }
+
     /// <summary>Author, edit, duplicate and execute directed native sensor graph pairs; legacy triggers are independent.</summary>
     private async Task VerifySensorGraphAsync(DirectoryInfo root)
     {
@@ -3192,6 +3295,7 @@ public partial class MainWindow
         await VerifyImpulseGraphAsync(root);
         await VerifyContactGraphAsync(root);
         await VerifySensorGraphAsync(root);
+        await VerifyRayGraphAsync(root);
         await VerifyContactExampleAsync(root);
         await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);

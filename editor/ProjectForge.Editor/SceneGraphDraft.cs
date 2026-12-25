@@ -11,7 +11,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
-        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
+        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
@@ -180,6 +180,16 @@ internal sealed class SceneGraphDraft
             properties["text"] = JsonSerializer.SerializeToElement(EditorLocalization.Get("GraphCountPrefix"));
             properties["variable_id"] = JsonSerializer.SerializeToElement(variables[0].Id);
         }
+        else if (type == GraphNodeTypes.BranchRay2D)
+        {
+            var endpoints = _sceneEntities.OrderBy(id => id).Take(2).ToArray();
+            if (endpoints.Length != 2) throw new InvalidOperationException(EditorLocalization.Get("GraphRayInvalid"));
+            properties["entity_id"] = JsonSerializer.SerializeToElement(endpoints[0]);
+            properties["other_entity_id"] = JsonSerializer.SerializeToElement(endpoints[1]);
+            properties["layer"] = JsonSerializer.SerializeToElement(1);
+            properties["mask"] = JsonSerializer.SerializeToElement(255);
+            properties["include_sensors"] = JsonSerializer.SerializeToElement(false);
+        }
         else if (IsContactEvent(type))
         {
             bool sensor = GraphNodeTypes.IsSensorEvent(type);
@@ -322,6 +332,17 @@ internal sealed class SceneGraphDraft
                 throw new InvalidOperationException(EditorLocalization.Get("GraphIntMessageInvalid"));
             properties["text"] = JsonSerializer.SerializeToElement(text);
             properties["variable_id"] = JsonSerializer.SerializeToElement(variable);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
+        {
+            if (reference is not Guid from || otherEntity is not Guid to || from == to ||
+                !_sceneEntities.Contains(from) || !_sceneEntities.Contains(to) || !GraphNodeTypes.ValidRayFilter(value, secondaryValue))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphRayInvalid"));
+            properties["entity_id"] = JsonSerializer.SerializeToElement(from);
+            properties["other_entity_id"] = JsonSerializer.SerializeToElement(to);
+            properties["layer"] = JsonSerializer.SerializeToElement(value);
+            properties["mask"] = JsonSerializer.SerializeToElement(secondaryValue);
+            properties["include_sensors"] = JsonSerializer.SerializeToElement(visible);
         }
         else if (IsContactEvent(node.NodeTypeId))
         {

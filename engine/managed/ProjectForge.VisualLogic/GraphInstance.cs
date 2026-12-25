@@ -21,9 +21,22 @@ public readonly record struct GraphVariableValue(Guid Id, string Name, int Value
 /// <summary>Maps a traced node UUID to its source node type without exposing compiled instructions.</summary>
 public readonly record struct GraphTraceNode(Guid Id, string Type);
 
+/// <summary>Finite segment between the current world positions of two authored entities.</summary>
+public readonly record struct GraphRayQuery(Guid From, Guid To, int Layer, int Mask, bool IncludeSensors);
+
+/// <summary>Optional host-only reader of actual native physics; no mutable engine access.</summary>
+public interface IGraphRayReader
+{
+    /// <summary>True means completed, hit indicates intersection. False is unavailability, not a miss.</summary>
+    bool TryReadRay(in GraphRayQuery query, out bool hit);
+}
+
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
 public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
+    /// <summary>Optional world-local read-only physics provider for the duration of dispatch.</summary>
+    public IGraphRayReader? RayReader { get; init; }
+
     /// <summary>Retain the original three-counter constructor for callers of the earlier graph surface.</summary>
     public GraphGameSnapshot(int health, int collected, int goal) : this(health, collected, goal, 100, false) { }
 
@@ -240,6 +253,15 @@ public sealed class GraphInstance
                     case Op.MultiplyInt: values[instruction.Slot] = checked(values[instruction.Slot] * operand); break;
                     case Op.DivideInt: values[instruction.Slot] = checked(values[instruction.Slot] / operand); break;
                     case Op.ModuloInt: values[instruction.Slot] = operand == -1 ? 0 : values[instruction.Slot] % operand; break;
+                    case Op.BranchRay:
+                    {
+                        var query = new GraphRayQuery(instruction.Target, instruction.SecondaryTarget,
+                            instruction.Value, instruction.SecondaryValue, instruction.IncludeRaySensors);
+                        if (game?.RayReader is not { } reader || !reader.TryReadRay(in query, out bool intersected))
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D segment query unavailable.");
+                        index = intersected ? instruction.Next : instruction.FalseNext;
+                        continue;
+                    }
                     case Op.BranchGe:
                     case Op.BranchGt:
                     case Op.BranchLe:

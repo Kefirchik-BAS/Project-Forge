@@ -4,6 +4,17 @@ using ProjectForge.VisualLogic;
 /// <summary>Portable compiler and runtime smoke without an editor window or native runtime.</summary>
 internal static class VisualLogicSmoke
 {
+    /// <summary>Portable test adapter; a missing backend must not be interpreted as a miss.</summary>
+    private sealed class RayReader(bool available, bool hit) : IGraphRayReader
+    {
+        internal GraphRayQuery Last;
+        internal int Calls;
+        public bool TryReadRay(in GraphRayQuery query, out bool intersection)
+        {
+            Last = query; Calls++; intersection = hit; return available;
+        }
+    }
+
     internal static void Run()
     {
         Guid variable = Guid.NewGuid(), trigger = Guid.NewGuid();
@@ -75,6 +86,38 @@ internal static class VisualLogicSmoke
             catch (GraphDiagnosticException error) when (error.Code == code) { return; }
             throw new Exception("Expected graph diagnostic: " + code);
         }
+        // The ray branch is typed, transactional, bounded by the ordinary instruction budget.
+        Guid from = Guid.NewGuid(), to = Guid.NewGuid();
+        var ray = Node(GraphNodeTypes.BranchRay2D, ("entity_id", from), ("other_entity_id", to),
+            ("layer", 3), ("mask", 19), ("include_sensors", true));
+        var rayGraph = graph with { GraphId = Guid.NewGuid(), Events = [Entry(start)],
+            Nodes = [start, set, ray, win, keep, end], Connections =
+            [Connect(start, "out", set), Connect(set, "out", ray), Connect(ray, "true", win),
+             Connect(ray, "false", keep), Connect(win, "out", end), Connect(keep, "out", end)] };
+        var rayEntities = new HashSet<Guid> { from, to };
+        var rayCompiled = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(rayGraph)), sceneEntities: rayEntities);
+        var hitReader = new RayReader(true, true);
+        var missReader = new RayReader(true, false);
+        var hitResult = rayCompiled.Instantiate().Start(new GraphGameSnapshot(100, 0, 0) { RayReader = hitReader });
+        var missResult = rayCompiled.Instantiate().Start(new GraphGameSnapshot(100, 0, 0) { RayReader = missReader });
+        if (hitResult.Message != "Собрано" || missResult.Message != "Ещё один" ||
+            !hitResult.Trace.Contains(ray.Id) || hitReader.Calls != 1 || missReader.Calls != 1 ||
+            hitReader.Last != new GraphRayQuery(from, to, 3, 19, true))
+            throw new Exception("Ray branch, trace or filter");
+        var unavailable = rayCompiled.Instantiate();
+        Reject(() => unavailable.Start(), "GRAPH_PHYSICS");
+        Reject(() => unavailable.Start(new GraphGameSnapshot(100, 0, 0) { RayReader = new RayReader(false, true) }), "GRAPH_PHYSICS");
+        if (unavailable.ReadInt(variable) != 10) throw new Exception("Unavailable ray committed transaction");
+        Reject(() => rayCompiled.Instantiate(maxSteps: 2).Start(new GraphGameSnapshot(100, 0, 0) { RayReader = hitReader }), "GRAPH_BUDGET");
+        Reject(() => GraphCompiler.Compile(rayGraph, sceneEntities: new HashSet<Guid> { from }), "GRAPH_REFERENCE");
+        GraphDocument MutateRay(string property, object value) => rayGraph with { Nodes = rayGraph.Nodes.Select(n =>
+            n.Id == ray.Id ? n with { Properties = new(n.Properties) { [property] = JsonSerializer.SerializeToElement(value) } } : n).ToArray() };
+        Reject(() => GraphCompiler.Compile(MutateRay("other_entity_id", from)), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(MutateRay("layer", 0)), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(MutateRay("mask", 256)), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(MutateRay("include_sensors", 1)), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(rayGraph with { Connections = rayGraph.Connections.Where(c => c.FromNodeId != ray.Id || c.FromPortId != "false").ToArray() }), "GRAPH_CONNECTION");
+
         Reject(() => GraphCompiler.Compile(graph, new HashSet<Guid>()), "GRAPH_REFERENCE");
         var badVersion = graph with { Nodes = graph.Nodes.Select(n => n.Id == start.Id ? n with { NodeVersion = 2 } : n).ToArray() };
         Reject(() => GraphCompiler.Compile(badVersion), "GRAPH_NODE");
