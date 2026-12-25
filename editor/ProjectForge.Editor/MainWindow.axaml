@@ -154,6 +154,7 @@
             </Border>
             <TextBlock Grid.Column="1" x:Name="SpriteAssetDetails" FontSize="11" Foreground="#B3BAC9" TextWrapping="Wrap" VerticalAlignment="Center"/>
           </Grid>
+          <Button x:Name="ImportLibraryButton" Content="{DynamicResource ImportLibrary}" Click="OnImportLibraryClick" IsEnabled="False" HorizontalAlignment="Stretch"/>
           <Button x:Name="PlaceSpriteButton" Content="{DynamicResource PlaceSprite}" IsEnabled="False" Click="OnPlaceSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="StampSpriteButton" Content="{DynamicResource StampSprite}" IsEnabled="False" Click="OnStampSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="PaintSpriteButton" Content="{DynamicResource PaintSprite}" IsEnabled="False" Click="OnPaintSpriteClick" HorizontalAlignment="Stretch"/>

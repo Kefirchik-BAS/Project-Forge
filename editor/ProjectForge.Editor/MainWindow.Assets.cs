@@ -137,6 +137,7 @@ public partial class MainWindow
             ? EditorLocalization.Format("SpriteAssetDimensions", bitmap.PixelSize.Width, bitmap.PixelSize.Height)
             : EditorLocalization.Get("SpriteUnavailable");
         AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _groupSelection.Length == 0;
+        ImportLibraryButton.IsEnabled = _currentProject is not null && !_importingSprites;
         PlaceSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _currentScene is not null;
         StampSpriteButton.IsEnabled = PlaceSpriteButton.IsEnabled;
         PaintSpriteButton.IsEnabled = EraseSpriteButton.IsEnabled = PlaceSpriteButton.IsEnabled;
