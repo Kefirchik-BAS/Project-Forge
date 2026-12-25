@@ -1,0 +1,223 @@
+using ProjectForge.GameSdk;
+
+namespace ProjectForge.ManagedRuntime;
+
+/// <summary>Host-owned adapter to the real world's entity lifetime; never owns a second ECS.</summary>
+public interface IEntityLifetime
+{
+    /// <summary>Stable identity for the live world instance.</summary>
+    Guid WorldId { get; }
+
+    /// <summary>Checks world ownership and generation without returning native memory.</summary>
+    bool IsAlive(EntityId entity, uint generation);
+}
+
+/// <summary>Bounded diagnostic for a callback exception, tied to one instance and entity.</summary>
+/// <param name="CorrelationId">Unique diagnostic identity.</param>
+/// <param name="BindingId">Runtime binding token.</param>
+/// <param name="Entity">Stable entity UUID.</param>
+/// <param name="Assembly">Behaviour assembly name.</param>
+/// <param name="Type">Behaviour type name.</param>
+/// <param name="Callback">Failed lifecycle phase.</param>
+/// <param name="Message">Bounded exception details.</param>
+/// <param name="StackTrace">Bounded managed stack trace.</param>
+public sealed record BehaviourDiagnostic(Guid CorrelationId, Guid BindingId, EntityId Entity,
+    string Assembly, string Type, string Callback, string Message, string StackTrace);
+
+/// <summary>
+/// Simulation-thread lifecycle dispatcher. Accepts already-created trusted behaviours only;
+/// assembly discovery, compilation, loading, security policy and native adapter are separate stages.
+/// </summary>
+public sealed class BehaviourRuntime : IDisposable, IEntityLease
+{
+    private sealed class Entry(Guid id, GameBehaviour behaviour)
+    {
+        internal readonly Guid Id = id;
+        internal readonly GameBehaviour Behaviour = behaviour;
+        internal bool Enabled, Started, Faulted;
+    }
+
+    private readonly IEntityLifetime _world;
+    private readonly int _ownerThread = Environment.CurrentManagedThreadId;
+    private readonly List<Entry> _entries = [];
+    private readonly Queue<BehaviourDiagnostic> _diagnostics = new();
+    private bool _dispatching, _disposed;
+
+    /// <summary>Upper bound on a world's active script instances.</summary>
+    public const int MaxBindings = 4096;
+
+    /// <summary>Most recent diagnostics retained per world until drained.</summary>
+    public const int MaxDiagnostics = 256;
+
+    /// <summary>Creates a dispatcher for an existing world on its simulation thread.</summary>
+    public BehaviourRuntime(IEntityLifetime world)
+    {
+        _world = world ?? throw new ArgumentNullException(nameof(world));
+        WorldId = world.WorldId;
+        if (WorldId == Guid.Empty) throw new ArgumentException("World identity is empty.", nameof(world));
+    }
+
+    /// <summary>Owning world identity, retained after teardown for diagnostics.</summary>
+    public Guid WorldId { get; }
+
+    bool IEntityLease.IsAlive(EntityId id, uint generation) => !_disposed &&
+        Environment.CurrentManagedThreadId == _ownerThread && id.Value != Guid.Empty && generation != 0 &&
+        _world.WorldId == WorldId && _world.IsAlive(id, generation);
+
+    /// <summary>Attaches a fresh behaviour instance and executes create/optional enable on the owner thread.</summary>
+    public Guid Attach(EntityId entity, uint generation, GameBehaviour behaviour, bool enabled = true)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(behaviour);
+        if (_entries.Count >= MaxBindings) throw new InvalidOperationException("Behaviour binding limit.");
+        behaviour.Bind(new Entity(this, entity, generation));
+        var entry = new Entry(Guid.NewGuid(), behaviour);
+        _entries.Add(entry);
+        if (Invoke(entry, "OnCreate", behaviour.Create) && enabled) EnableEntry(entry);
+        return entry.Id;
+    }
+
+    /// <summary>Changes enable state; faulted instances stay quarantined until destroyed.</summary>
+    public bool SetEnabled(Guid binding, bool enabled)
+    {
+        VerifyAccess();
+        if (Find(binding) is not { } entry) return false;
+        if (!entry.Behaviour.Entity.IsValid) { DestroyEntry(entry); return false; }
+        if (entry.Faulted) return false;
+        if (enabled && !entry.Enabled) EnableEntry(entry);
+        else if (!enabled && entry.Enabled) DisableEntry(entry);
+        return !entry.Faulted;
+    }
+
+    /// <summary>Destroys the binding once, without destroying its entity.</summary>
+    public bool Destroy(Guid binding)
+    {
+        VerifyAccess();
+        if (Find(binding) is not { } entry) return false;
+        DestroyEntry(entry);
+        return true;
+    }
+
+    /// <summary>Dispatches a variable update to enabled live behaviours in attachment order.</summary>
+    public void Update(float deltaSeconds) => Tick(deltaSeconds, false);
+
+    /// <summary>Dispatches one fixed simulation step; OnStart precedes the first enabled phase.</summary>
+    public void FixedUpdate(float fixedDeltaSeconds) => Tick(fixedDeltaSeconds, true);
+
+    /// <summary>Returns and clears diagnostics. May be called on the owner thread after disposal.</summary>
+    public BehaviourDiagnostic[] DrainDiagnostics()
+    {
+        VerifyThread();
+        var result = _diagnostics.ToArray();
+        _diagnostics.Clear();
+        return result;
+    }
+
+    /// <summary>Destroys all bindings once and invalidates their runtime handles.</summary>
+    public void Dispose()
+    {
+        VerifyThread();
+        if (_disposed) return;
+        VerifyAccess();
+        while (_entries.Count > 0) DestroyEntry(_entries[0]);
+        _disposed = true;
+    }
+
+    /// <summary>Locates a binding in the bounded attachment registry.</summary>
+    private Entry? Find(Guid binding) => _entries.Find(entry => entry.Id == binding);
+
+    /// <summary>Enforces thread affinity and rejects reentrant dispatch/registry mutation.</summary>
+    private void VerifyThread()
+    {
+        if (Environment.CurrentManagedThreadId != _ownerThread)
+            throw new InvalidOperationException("Behaviour runtime is simulation-thread-only.");
+        if (_dispatching) throw new InvalidOperationException("Structural mutation from a lifecycle callback is not allowed.");
+    }
+
+    /// <summary>Rejects calls to a disposed or busy runtime.</summary>
+    private void VerifyAccess()
+    {
+        VerifyThread();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+
+    /// <summary>Enters enabled state before dispatch; a failure immediately disables the instance.</summary>
+    private void EnableEntry(Entry entry)
+    {
+        entry.Enabled = true;
+        if (!Invoke(entry, "OnEnable", entry.Behaviour.Enable)) DisableEntry(entry);
+    }
+
+    /// <summary>Leaves enabled state once before invoking cleanup.</summary>
+    private void DisableEntry(Entry entry)
+    {
+        if (!entry.Enabled) return;
+        entry.Enabled = false;
+        Invoke(entry, "OnDisable", entry.Behaviour.Disable);
+    }
+
+    /// <summary>Disables, destroys and removes the binding in deterministic order.</summary>
+    private void DestroyEntry(Entry entry)
+    {
+        DisableEntry(entry);
+        Invoke(entry, "OnDestroy", entry.Behaviour.Destroy);
+        _entries.Remove(entry);
+    }
+
+    /// <summary>Visits the registry in attachment order, pruning stale entities before dispatch.</summary>
+    private void Tick(float seconds, bool fixedPhase)
+    {
+        VerifyAccess();
+        if (!float.IsFinite(seconds) || seconds < 0 || (fixedPhase && seconds == 0))
+            throw new ArgumentOutOfRangeException(nameof(seconds));
+
+        // No callback can mutate the registry. Remove stale entries without allocating a frame snapshot.
+        for (int index = 0; index < _entries.Count;)
+        {
+            var entry = _entries[index];
+            if (!entry.Behaviour.Entity.IsValid) { DestroyEntry(entry); continue; }
+            index++;
+            if (!entry.Enabled || entry.Faulted) continue;
+            if (!entry.Started)
+            {
+                entry.Started = true;
+                if (!Invoke(entry, "OnStart", entry.Behaviour.Start))
+                {
+                    DisableEntry(entry);
+                    continue;
+                }
+            }
+            if (!Invoke(entry, fixedPhase ? "OnFixedUpdate" : "OnUpdate", () =>
+                {
+                    if (fixedPhase) entry.Behaviour.FixedUpdate(seconds);
+                    else entry.Behaviour.Update(seconds);
+                }))
+                DisableEntry(entry);
+        }
+    }
+
+    /// <summary>Contains callback exceptions and emits a bounded diagnostic for the failing instance.</summary>
+    private bool Invoke(Entry entry, string callback, Action action)
+    {
+        _dispatching = true;
+        try { action(); return true; }
+        catch (Exception error)
+        {
+            entry.Faulted = true;
+            if (_diagnostics.Count == MaxDiagnostics) _diagnostics.Dequeue();
+            var type = entry.Behaviour.GetType();
+            // Exception implementations can override Message/StackTrace; reporting must not propagate a second fault.
+            string message = error.GetType().FullName ?? "Exception", stack = "";
+            try { message += ": " + error.Message; stack = error.StackTrace ?? ""; }
+            catch (Exception) { }
+            _diagnostics.Enqueue(new(Guid.NewGuid(), entry.Id, entry.Behaviour.Entity.Id,
+                type.Assembly.GetName().Name ?? "", type.FullName ?? type.Name, callback,
+                Bound(message, 2048), Bound(stack, 8192)));
+            return false;
+        }
+        finally { _dispatching = false; }
+    }
+
+    /// <summary>Caps diagnostic text without retaining arbitrarily large exception strings.</summary>
+    private static string Bound(string value, int limit) => value.Length > limit ? value[..limit] : value;
+}
