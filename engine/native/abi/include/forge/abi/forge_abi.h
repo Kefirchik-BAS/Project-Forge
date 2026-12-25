@@ -611,8 +611,16 @@ typedef struct ForgeSpriteRegionDraw
     float u0, v0, u1, v1;
 } ForgeSpriteRegionDraw;
 
+/// @brief ABI 1.13 flags accepted only by Forge_DrawSpriteRegions; legacy Forge_DrawSprites still requires zero.
+typedef enum ForgeSpriteRegionFlags
+{
+    FORGE_SPRITE_REGION_FLIP_X = 1,
+    FORGE_SPRITE_REGION_FLIP_Y = 2
+} ForgeSpriteRegionFlags;
+
 /// @brief Draws normalized texture sampling regions (constant U/V allowed) in one ordered mixed-region batch.
 /// @remarks Uses the same active-frame/thread/4096-command contract as Forge_DrawSprites.
+/// Since ABI 1.13, sprite.flags may contain ForgeSpriteRegionFlags; mirroring precedes rotation.
 FORGE_API ForgeResult FORGE_CALL Forge_DrawSpriteRegions(
     ForgeEngineHandle engine, float camera_x, float camera_y, float zoom,
     const ForgeSpriteRegionDraw* sprites, uint32_t count);

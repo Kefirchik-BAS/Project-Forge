@@ -20,20 +20,27 @@ internal sealed class TileMapCanvas(SceneTileMap map, Point cameraCenter, double
         {
             var bounds = map.BoundsOf(cell);
             var dest = new Rect((bounds.X-world.X)*zoom,(bounds.Y-world.Y)*zoom, bounds.Width*zoom,bounds.Height*zoom);
-            DrawTile(context, bitmap(cell.AssetPath), dest,cell.Region);
+            DrawTile(context, bitmap(cell.AssetPath), dest,cell.Region,cell.Orientation);
         }
     }
 
     /// <summary>Draw a full cell or an explicit missing-image marker.</summary>
-    internal static void DrawTile(DrawingContext context, Bitmap? image, Rect dest,TileSourceRect? region=null)
+    internal static void DrawTile(DrawingContext context, Bitmap? image, Rect dest,TileSourceRect? region=null,TileOrientation orientation=default)
     {
         if(image is null||region is {} crop&&!crop.Fits(image.PixelSize))
-            context.DrawRectangle(Brushes.IndianRed,null,dest);
-        else if(region is {} source)
         {
-            using(context.PushRenderOptions(new RenderOptions{BitmapInterpolationMode=BitmapInterpolationMode.None}))
-                context.DrawImage(image,source.ToImageRect(image.PixelSize,image.Size),dest);
+            context.DrawRectangle(Brushes.IndianRed,null,dest);return;
         }
-        else context.DrawImage(image,dest);
+        void Draw()
+        {
+            if(region is {} source)
+            {
+                using(context.PushRenderOptions(new RenderOptions{BitmapInterpolationMode=BitmapInterpolationMode.None}))
+                    context.DrawImage(image,source.ToImageRect(image.PixelSize,image.Size),dest);
+            }
+            else context.DrawImage(image,dest);
+        }
+        if(orientation==default) Draw();
+        else using(context.PushTransform(orientation.Around(dest.Center))) Draw();
     }
 }

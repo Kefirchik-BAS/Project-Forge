@@ -86,6 +86,37 @@ public partial class MainWindow
             otherCrop.Step(new PixelSize(8,4),-1)!=new TileSourceRect(4,2,4,2)||
             new TileSourceRect(1,0,4,2).TryGetGrid(new PixelSize(8,4),out _))
             throw new Exception("Atlas aligned grid and cyclic brush");
+        var orientation=new TileOrientation(1,true,false);
+        var orientedMap=new SceneTileMap(32,[new(0,0,atlasPath,Orientation:orientation),new(1,0,atlasPath)]);
+        var orientedRaw=(JsonElement)orientedMap.Write(scene).Settings![SceneTileMap.Key]!;
+        if(!orientedMap.HasMirrored||!orientedMap.HasOrientations||orientedMap.HasRegions||
+            orientedRaw.GetProperty("Version").GetInt32()!=6||
+            !SceneTileMap.Read(scene with {Settings=new(){[SceneTileMap.Key]=orientedRaw.Clone()}}).Cells.SequenceEqual(orientedMap.Cells)||
+            orientation.RegionFlags!=1||orientation.Degrees!=90)
+            throw new Exception("Tile orientation v6 and native flags");
+        Reject(()=>SceneTileMap.Read(scene with {Settings=new(){[SceneTileMap.Key]=JsonSerializer.SerializeToElement(
+            new {Version=5,CellSize=32,Cells=orientedMap.Cells,CollisionLayer=1,CollisionMask=255})}}));
+        Reject(()=>new SceneTileMap(32,[new(0,0,atlasPath,Orientation:new TileOrientation(4,false,false))]));
+        // Full image, mirrored around local X then clockwise rotation, exactly four quadrant colours.
+        using(var image=new Avalonia.Media.Imaging.Bitmap(Path.Combine(directory,atlasPath)))
+        {
+            var canvas=new TileMapCanvas(orientedMap,new Point(16,0),1,_=>image);
+            canvas.Measure(new Size(64,32));canvas.Arrange(new Rect(0,0,64,32));
+            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(64,32));
+            raster.Render(canvas);
+            using var png=new MemoryStream();raster.Save(png,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            using var pixels=SKBitmap.Decode(png.ToArray());
+            if(pixels.GetPixel(8,8)!=SKColors.Gold||pixels.GetPixel(24,8)!=SKColors.Lime||
+                pixels.GetPixel(8,24)!=SKColors.Blue||pixels.GetPixel(24,24)!=SKColors.Red||
+                pixels.GetPixel(40,8)!=SKColors.Red)
+                throw new Exception("Tile mirrored clockwise raster pixels");
+        }
+        var orientationDraft=new TileMapDraft(orientedMap);
+        var orientationFlood=new TileMapPaintStroke(TileMapPaintMode.Flood,(-12,-9),orientationDraft,0);
+        orientationFlood.Extend((0,0));
+        if(!orientationFlood.Cells.SequenceEqual([(0,0)])) throw new Exception("Flood crossed differently oriented cells");
+        orientationDraft.Apply([(0,0)],atlasPath,32,orientation:default);orientationDraft.Undo(false);
+        if(orientationDraft.ValueAt((0,0))?.Orientation!=orientation) throw new Exception("Tile orientation history");
         var regionDraft=new TileMapDraft(atlasMap);
         var regionFlood=new TileMapPaintStroke(TileMapPaintMode.Flood,(-12,-9),regionDraft,0);
         regionFlood.Extend((0,0));
@@ -307,11 +338,18 @@ public partial class MainWindow
             ButtonNamed("TileMapAtlas").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             await PickRegion(dialog.OwnedWindows.OfType<TileAtlasWindow>().Single());
+            ButtonNamed("TileMapRotate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var flipX=dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileMapFlipX");
+            var flipY=dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileMapFlipY");
+            flipX.IsChecked=true;flipY.IsChecked=true;
             Stroke(12,5,12,5,false);Count(4);
             ButtonNamed("TileMapWholeSprite").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ButtonNamed("TileMapRotate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            flipX.IsChecked=false;flipY.IsChecked=false;
             surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,Position(12,5),4,
                 new PointerPointProperties(RawInputModifiers.MiddleMouseButton,PointerUpdateKind.MiddleButtonPressed),KeyModifiers.None,1));
-            if(!ButtonNamed("TileMapWholeSprite").IsEnabled) throw new Exception("Region eyedropper");
+            if(!ButtonNamed("TileMapWholeSprite").IsEnabled||ButtonNamed("TileMapRotate").Content?.ToString()!="↻ 90°"||
+                flipX.IsChecked!=true||flipY.IsChecked!=true) throw new Exception("Region and orientation eyedropper");
             Stroke(13,5,13,5,false);Count(5);
             ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(4);
             await Task.Delay(80);
@@ -319,7 +357,7 @@ public partial class MainWindow
             ButtonNamed("TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} result)
                 throw new Exception("Tile dialog did not save");
-            if(result.Cells.Count!=4||result.Cells.Single(c=>c.Layer==3)!=new TileCell(0,-4,atlasPath,false,3,crop)||result.Cells.Where(c=>c.Layer==0).Any(c=>c.AssetPath!=tile||c.Y!=-5||!c.Solid)||
+            if(result.Cells.Count!=4||result.Cells.Single(c=>c.Layer==3)!=new TileCell(0,-4,atlasPath,false,3,crop,new TileOrientation(1,true,true))||result.Cells.Where(c=>c.Layer==0).Any(c=>c.AssetPath!=tile||c.Y!=-5||!c.Solid)||
                 !result.Cells.Where(c=>c.Layer==0).Select(c=>c.X).SequenceEqual([-2,0])||
                 result.Cells.Single(c=>c.Layer==2)!=new TileCell(-2,-5,foreground,false,2)||result.CollisionRects.Count!=2||
                 result.CollisionLayer!=2||result.CollisionMask!=1)
@@ -355,7 +393,7 @@ public partial class MainWindow
         var invalidRegion=new SceneTileMap(32,[new(0,0,atlasPath,Region:new TileSourceRect(7,0,2,2))]).Write(_currentScene!);
         if(!(await _projectService.InspectProjectAsync(project,invalidRegion)).Issues.Any(i=>i.Code=="PI_TILE_REGION"&&i.Location.Contains(atlasPath)))
             throw new Exception("Invalid atlas region not diagnosed");
-        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shapes, palette, atlas regions, ABI layout and resource audit PASS");
+        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shapes, palette, atlas regions, orientation, ABI layout and resource audit PASS");
     }
 
     /// <summary>Exercise the actual managed-to-bgfx region batch, one texture with two independent regions.</summary>
@@ -370,8 +408,8 @@ public partial class MainWindow
             using var png=pixels.Encode(SKEncodedImageFormat.Png,100);
             using var file=File.Create(path);png.SaveTo(file);
         }
-        var map=new SceneTileMap(32,[new(-1,0,asset,Region:new TileSourceRect(0,0,1,1)),
-            new(1,0,asset,Region:new TileSourceRect(1,0,1,1))]);
+        var map=new SceneTileMap(32,[new(-1,0,asset,Region:new TileSourceRect(0,0,1,1),Orientation:new TileOrientation(1,true,false)),
+            new(1,0,asset,Region:new TileSourceRect(1,0,1,1),Orientation:new TileOrientation(2,false,true))]);
         using var world=EngineRuntimeService.StartScene(directory,[],null,100,"WASD",tileMap:map);
         var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
         try

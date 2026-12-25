@@ -304,25 +304,26 @@ internal sealed partial class EngineRuntimeService : IDisposable
         }
     }
 
-    private bool? _spriteRegionAbiSupported;
+    private int? _spriteRegionAbiMinor;
 
     /// <summary>Submit region commands only against native ABI 1.12 or newer.</summary>
-    internal unsafe void RenderNativeRegionFrame(float x,float y,float zoom,ForgeSpriteRegionDraw[] batch,int count)
+    internal unsafe void RenderNativeRegionFrame(float x,float y,float zoom,ForgeSpriteRegionDraw[] batch,int count,bool requiresMirroring=false)
     {
         ThrowIfDisposed();
         if(!_rendererActive) return;
         if(count<0||count>batch.Length) throw new ArgumentOutOfRangeException(nameof(count));
-        if(!_spriteRegionAbiSupported.HasValue)
+        if(!_spriteRegionAbiMinor.HasValue)
         {
             var version=new JointAbiVersion{Size=(uint)Marshal.SizeOf<JointAbiVersion>()};
             try
             {
-                _spriteRegionAbiSupported=ForgeNative.GetJointApiVersion(ref version)==0&&
-                    version.Size==Marshal.SizeOf<JointAbiVersion>()&&version.Major==1&&version.Minor>=12;
+                _spriteRegionAbiMinor=ForgeNative.GetJointApiVersion(ref version)==0&&
+                    version.Size==Marshal.SizeOf<JointAbiVersion>()&&version.Major==1?checked((int)version.Minor):0;
             }
-            catch(EntryPointNotFoundException){_spriteRegionAbiSupported=false;}
+            catch(EntryPointNotFoundException){_spriteRegionAbiMinor=0;}
         }
-        if(_spriteRegionAbiSupported!=true) throw new NotSupportedException(EditorLocalization.Get("TileRegionAbi"));
+        if(_spriteRegionAbiMinor<12) throw new NotSupportedException(EditorLocalization.Get("TileRegionAbi"));
+        if(requiresMirroring&&_spriteRegionAbiMinor<13) throw new NotSupportedException(EditorLocalization.Get("TileMirrorAbi"));
         ThrowIfFailed(ForgeNative.BeginFrame(_engine),"Forge_BeginFrame");
         try
         {
