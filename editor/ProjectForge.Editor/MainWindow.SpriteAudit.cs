@@ -30,4 +30,18 @@ public partial class MainWindow
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("AudioAudit"), error); }
     }
+
+    /// <summary>Verify bounded project-local OBJ geometry and authored references on a background worker; never change resources.</summary>
+    private async void OnMeshAuditClick(object? sender, RoutedEventArgs args)
+    {
+        if(_currentProject is not { } project||_switching||_saving||_confirming)return;
+        try
+        {
+            var active=_currentScene;
+            var entries=await Task.Run(()=>_projectService.InspectMeshAssetsAsync(project,active));
+            if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(active,_currentScene))return;
+            await new AssetAuditWindow(entries,AssetAuditKind.Mesh).ShowDialog(this);
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("MeshAudit"),error);}
+    }
 }
