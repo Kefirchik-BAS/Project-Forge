@@ -12,10 +12,11 @@ internal sealed class HudPreviewCanvas : Canvas
     private HudDocument? _document;
     internal Action<Guid>? Activated { get; set; }
     internal Func<HudBinding, int?>? ReadValue { get; set; }
-    private sealed class BoundLabel(HudText item, TextBlock control)
+    private sealed class BoundLabel(HudText item, TextBlock control, ProgressBar? meter = null)
     {
         internal readonly HudText Item = item;
         internal readonly TextBlock Control = control;
+        internal readonly ProgressBar? Meter = meter;
         internal int? Last;
     }
     private readonly List<BoundLabel> _boundLabels = new();
@@ -29,6 +30,7 @@ internal sealed class HudPreviewCanvas : Canvas
             if (label.Last == next) continue;
             label.Last = next;
             label.Control.Text = HudLayout.DisplayText(label.Item, next);
+            if (label.Item is HudMeter meter && label.Meter is { } bar) bar.Value = HudLayout.MeterFraction(meter, next);
         }
     }
 
@@ -78,6 +80,28 @@ internal sealed class HudPreviewCanvas : Canvas
                 };
                 control.Click += (_, _) => Activated?.Invoke(button.Id);
                 SetLeft(control, placement.X); SetTop(control, placement.Y); Children.Add(control);
+                continue;
+            }
+            if (item is HudMeter meter)
+            {
+                var bar = new ProgressBar
+                {
+                    Minimum = 0, Maximum = 1, Value = 0, Tag = meter.Id,
+                    Foreground = new SolidColorBrush(Color.Parse(meter.Fill)),
+                    Background = new SolidColorBrush(Color.Parse(meter.Background)),
+                    HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    IsHitTestVisible = false
+                };
+                var meterLabel = new TextBlock
+                {
+                    Text = HudLayout.DisplayText(meter, null), Foreground = new SolidColorBrush(Color.Parse(meter.Color)),
+                    FontSize = Math.Max(1, placement.FontSize), HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+                };
+                var grid = new Grid { Width = placement.Width, Height = placement.Height, ClipToBounds = true, IsHitTestVisible = false };
+                grid.Children.Add(bar); grid.Children.Add(meterLabel);
+                _boundLabels.Add(new BoundLabel(meter, meterLabel, bar));
+                SetLeft(grid, placement.X); SetTop(grid, placement.Y); Children.Add(grid);
                 continue;
             }
             var box = new Border

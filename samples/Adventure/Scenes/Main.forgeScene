@@ -23,20 +23,6 @@
           "color": "#A6E5FF"
         },
         {
-          "id": "4c6ebd73-a8cf-5ae5-bbde-407ce55c373e",
-          "text": "Здоровье: ",
-          "anchor": 2,
-          "offset_x": 16,
-          "offset_y": 14,
-          "width": 180,
-          "height": 35,
-          "font_size": 18,
-          "color": "#A6E5FF",
-          "binding": {
-            "source": 0
-          }
-        },
-        {
           "id": "7835d264-1839-5402-ad5e-0c554248a5e8",
           "text": "Собрано: ",
           "anchor": 2,
@@ -63,6 +49,26 @@
           "font_size": 18,
           "color": "#FFFFFF",
           "background": "#405A78"
+        }
+      ],
+      "meters": [
+        {
+          "id": "4c6ebd73-a8cf-5ae5-bbde-407ce55c373e",
+          "text": "Здоровье: ",
+          "anchor": 2,
+          "offset_x": 16,
+          "offset_y": 14,
+          "width": 180,
+          "height": 35,
+          "font_size": 18,
+          "color": "#A6E5FF",
+          "binding": {
+            "source": 0
+          },
+          "min": 0,
+          "max": 100,
+          "fill": "#397E6D",
+          "background": "#263142"
         }
       ]
     }
