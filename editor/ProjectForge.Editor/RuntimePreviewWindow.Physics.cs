@@ -89,7 +89,8 @@ internal sealed partial class RuntimePreviewWindow
             var moving=bodies3D.Where(b=>b.Dynamic).ToArray();
             if(moving.Length>0)
                 _physicsStats.Text+=" · "+string.Join(" · ",moving.Take(4).Select(b=>
-                    $"{(b.Name.Length>24?b.Name[..24]+"…":b.Name)} {b.Velocity.Length():0.00} "+EditorLocalization.Get("Physics3DSpeedUnit")))+
+                    $"{(b.Name.Length>24?b.Name[..24]+"…":b.Name)} {b.Velocity.Length():0.00} "+EditorLocalization.Get("Physics3DSpeedUnit")+
+                    $" / {b.AngularVelocity.Length():0.00} "+EditorLocalization.Get("Physics3DAngularSpeedUnit")))+
                     (moving.Length>4?" …":"");
         }
     }

@@ -482,3 +482,11 @@ The window adapter owns delivery of focus events and must not feed editor shortc
 | Forge_ApplyPhysicsBody3DImpulse | Dynamic body only, world-space kg·m/s at center of mass. |
 
 Reserved fields must be zero; undersized structures fail with BUFFER_TOO_SMALL. Duplicate binding is CONFLICT; stale/foreign entity is INVALID_HANDLE. The default OFF build retains all exports as UNSUPPORTED.
+
+### Physics3D motion (ABI 1.18)
+
+| Function | Contract |
+|---|---|
+| Forge_AttachPhysicsBody3DWithMotion | Atomic extended attach; 24-byte motion description, unchanged base description. |
+| Forge_SetPhysicsBody3DAngularVelocity | Dynamic body only, world-space rad/s. |
+| Forge_ApplyPhysicsBody3DAngularImpulse | Dynamic body only, world-space kg·m²/s. |

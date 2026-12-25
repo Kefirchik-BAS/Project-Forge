@@ -99,6 +99,9 @@ public sealed partial class ProjectService
         if (!File.Exists(Path.Combine(root,"jolt.txt")) &&
             catalog.SelectMany(ScenePrimitives3D.Read).Any(p=>p.Enabled && p.Body.HasValue))
             throw new InvalidOperationException(EditorLocalization.Get("Scene3DPhysicsUnavailable"));
+        if(catalog.SelectMany(ScenePrimitives3D.Read).Any(p=>p.Enabled && p.Body is {HasMotionExtension:true}) &&
+            EngineRuntimeService.QueryNativeAbiMinor()<18)
+            throw new InvalidOperationException(EditorLocalization.Get("Scene3DPhysicsMotionUnavailable"));
         string projectFolder = Path.GetDirectoryName(project.ProjectFilePath)!;
         string staging = Path.Combine(parent, ".forge-export-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(parent, "Game");

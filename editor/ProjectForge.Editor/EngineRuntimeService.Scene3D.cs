@@ -14,6 +14,7 @@ internal sealed partial class EngineRuntimeService
 
     internal int NativeScene3DCount => _scene3DHandles.Count;
     internal bool SupportsNativeScene3D => NativeAbiMinor() >= 16;
+    internal bool SupportsPhysics3DMotion => NativeAbiMinor() >= 18;
     internal bool HasScene3DMovement => _world3D != 0 && _scene3DSnapshot.Any(p=>p.Enabled && p.ControlSpeed>0);
 
     /// <summary>Stage native poses independently of the 2D World, then replace the previous scene atomically.</summary>
@@ -28,6 +29,8 @@ internal sealed partial class EngineRuntimeService
         bool needsPhysics=snapshot.Any(p=>p.Enabled && p.Body.HasValue);
         if(needsPhysics && NativeAbiMinor()<17)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsUnavailable"));
+        if(snapshot.Any(p=>p.Enabled && p.Body is {HasMotionExtension:true}) && !SupportsPhysics3DMotion)
+            throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsMotionUnavailable"));
         // Older engines retain the existing static 3D rendering path and never load 1.16 symbols.
         if (!SupportsNativeScene3D || !snapshot.Any(p => p.Enabled))
         {
@@ -66,7 +69,13 @@ internal sealed partial class EngineRuntimeService
                     if(item.Body is { } body)
                     {
                         var desc=ForgeAbiPhysics3DBodyDesc.From(body);
-                        ThrowIfFailed(ForgeNative.AttachPhysicsBody3D(_engine,staged,handle,ref desc),
+                        if(body.HasMotionExtension)
+                        {
+                            var motion=ForgeAbiPhysics3DMotionDesc.From(body);
+                            ThrowIfFailed(ForgeNative.AttachPhysicsBody3DWithMotion(_engine,staged,handle,ref desc,ref motion),
+                                $"Forge_AttachPhysicsBody3DWithMotion({item.Id})");
+                        }
+                        else ThrowIfFailed(ForgeNative.AttachPhysicsBody3D(_engine,staged,handle,ref desc),
                             $"Forge_AttachPhysicsBody3D({item.Id})");
                     }
                     handles.Add(item.Id, handle);
@@ -239,8 +248,27 @@ internal struct ForgeAbiTransform3D
     }
 }
 
+/// <summary>ABI 1.18 initial angular velocity and damping; remains separate from the ABI 1.17 description.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DMotionDesc
+{
+    internal uint StructSize;
+    internal float WX,WY,WZ,LinearDamping,AngularDamping;
+    internal static ForgeAbiPhysics3DMotionDesc From(SceneBody3D body)=>new()
+    {
+        StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DMotionDesc>(),
+        WX=body.AngularVelocity.X,WY=body.AngularVelocity.Y,WZ=body.AngularVelocity.Z,
+        LinearDamping=body.LinearDamping,AngularDamping=body.AngularDamping
+    };
+}
+
 internal static partial class ForgeNative
 {
+    [LibraryImport("forge_abi",EntryPoint="Forge_AttachPhysicsBody3DWithMotion")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint AttachPhysicsBody3DWithMotion(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc,ref ForgeAbiPhysics3DMotionDesc motion);
+
+
     /// <summary>Create one explicit 3D entity in a native World using a borrowed UUID and pose.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_CreateEntity3D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

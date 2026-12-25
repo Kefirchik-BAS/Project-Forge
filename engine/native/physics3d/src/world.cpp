@@ -109,7 +109,10 @@ bool valid(const BodyDescription& d) noexcept {
     if (!bounded(d.position,100.0f) || !bounded(d.velocity,100.0f) || !normalized(d.rotation) ||
         !positive_range(d.density,0.1f,10000.0f) || !positive_range(d.friction,0.0f,1.0f) ||
         !positive_range(d.restitution,0.0f,1.0f) || !positive_range(d.gravity_factor,0.0f,4.0f)) return false;
-    if (d.motion==MotionType::Static && d.velocity!=Vec3{}) return false;
+    if (!bounded(d.angular_velocity,25.0f) || !positive_range(d.linear_damping,0,10) ||
+        !positive_range(d.angular_damping,0,10)) return false;
+    if (d.motion==MotionType::Static && (d.velocity!=Vec3{} || d.angular_velocity!=Vec3{} ||
+        d.linear_damping!=0.05f || d.angular_damping!=0.05f)) return false;
     if (d.shape==ShapeType::Sphere) return positive_range(d.radius,0.025f,10.0f);
     return positive_range(d.half_extent.x,0.025f,10.0f) &&
         positive_range(d.half_extent.y,0.025f,10.0f) && positive_range(d.half_extent.z,0.025f,10.0f);
@@ -199,6 +202,9 @@ BodyId World::create(const BodyDescription& description) {
     settings.mRestitution=description.restitution;
     settings.mGravityFactor=description.gravity_factor;
     settings.mLinearVelocity=vector(description.velocity);
+    settings.mAngularVelocity=vector(description.angular_velocity);
+    settings.mLinearDamping=description.linear_damping;
+    settings.mAngularDamping=description.angular_damping;
     settings.mMotionQuality=dynamic?JPH::EMotionQuality::LinearCast:JPH::EMotionQuality::Discrete;
     auto& api=impl_->system.GetBodyInterface();
     const auto id=allocate_id();
@@ -244,6 +250,21 @@ bool World::apply_impulse(BodyId id, Vec3 impulse) {
     if (!impl_->healthy || entry==impl_->bodies.end() || entry->second.motion!=MotionType::Dynamic ||
         !bounded(impulse,10000.0f)) return false;
     impl_->system.GetBodyInterface().AddImpulse(entry->second.backend,vector(impulse));
+    return true;
+}
+// World-space angular commands preserve the solver-owned position and ECS synchronization.
+bool World::set_angular_velocity(BodyId id, Vec3 radians_per_second) {
+    const auto entry=impl_->bodies.find(id);
+    if (!impl_->healthy || entry==impl_->bodies.end() || entry->second.motion!=MotionType::Dynamic ||
+        !bounded(radians_per_second,25.0f)) return false;
+    impl_->system.GetBodyInterface().SetAngularVelocity(entry->second.backend,vector(radians_per_second));
+    return true;
+}
+bool World::apply_angular_impulse(BodyId id, Vec3 impulse) {
+    const auto entry=impl_->bodies.find(id);
+    if (!impl_->healthy || entry==impl_->bodies.end() || entry->second.motion!=MotionType::Dynamic ||
+        !bounded(impulse,10000.0f)) return false;
+    impl_->system.GetBodyInterface().AddAngularImpulse(entry->second.backend,vector(impulse));
     return true;
 }
 bool World::step() {

@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        17,
+        18,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1448,12 +1448,15 @@ extern "C" ForgeResult FORGE_CALL Forge_EnablePhysics3D(
 #endif
 }
 
-extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3D(
-    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, const ForgePhysics3DBodyDesc* description) {
+// Share validation and creation between the 1.17 and 1.18 attach entrypoints.
+static ForgeResult attach_physics_body3d(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion) {
 #if defined(FORGE_PHYSICS_HAS_JOLT)
     using namespace forge::physics3d;
     if (!description) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: body description is null.");
     if (description->struct_size<sizeof(*description)) return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: description is undersized.");
+    if (motion && motion->struct_size<sizeof(*motion)) return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: motion description is undersized.");
     if (description->reserved || (description->motion!=FORGE_PHYSICS_STATIC && description->motion!=FORGE_PHYSICS_DYNAMIC)
         || (description->shape!=FORGE_PHYSICS3D_BOX && description->shape!=FORGE_PHYSICS3D_SPHERE))
         return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid motion, shape or reserved field.");
@@ -1477,6 +1480,10 @@ extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3D(
         body.velocity={description->velocity_x,description->velocity_y,description->velocity_z};
         body.density=description->density; body.friction=description->friction;
         body.restitution=description->restitution; body.gravity_factor=description->gravity_factor;
+        if (motion) {
+            body.angular_velocity={motion->angular_velocity_x,motion->angular_velocity_y,motion->angular_velocity_z};
+            body.linear_damping=motion->linear_damping; body.angular_damping=motion->angular_damping;
+        }
         const auto id=target.physics3d->create(body);
         if (!id) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: body rejected by solver.");
         try {target.physics3d_bodies.emplace(entity,id);}
@@ -1484,7 +1491,22 @@ extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3D(
         return FORGE_OK;
     });
 #else
-    return unsupported_physics3d(engine,world,entity,description);
+    return unsupported_physics3d(engine,world,entity,description,motion);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, const ForgePhysics3DBodyDesc* description) {
+    return attach_physics_body3d(engine,world,entity,description,nullptr);
+}
+extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DWithMotion(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if (!motion) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: motion description is null.");
+    return attach_physics_body3d(engine,world,entity,description,motion);
+#else
+    return unsupported_physics3d(engine,world,entity,description,motion);
 #endif
 }
 
@@ -1535,6 +1557,29 @@ extern "C" ForgeResult FORGE_CALL Forge_ApplyPhysicsBody3DImpulse(
 #if defined(FORGE_PHYSICS_HAS_JOLT)
     return with_physics3d_body(engine,world,entity,[&](WorldSession& target,forge::physics3d::BodyId id) {
         if (!target.physics3d->apply_impulse(id,{x,y,z})) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: impulse rejected.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,entity,x,y,z);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_SetPhysicsBody3DAngularVelocity(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,float x,float y,float z) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    return with_physics3d_body(engine,world,entity,[&](WorldSession& target,forge::physics3d::BodyId id) {
+        if (!target.physics3d->set_angular_velocity(id,{x,y,z})) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: angular velocity rejected.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,entity,x,y,z);
+#endif
+}
+extern "C" ForgeResult FORGE_CALL Forge_ApplyPhysicsBody3DAngularImpulse(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,float x,float y,float z) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    return with_physics3d_body(engine,world,entity,[&](WorldSession& target,forge::physics3d::BodyId id) {
+        if (!target.physics3d->apply_angular_impulse(id,{x,y,z})) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: angular impulse rejected.");
         return FORGE_OK;
     });
 #else
@@ -2849,4 +2894,3 @@ extern "C" ForgeResult FORGE_CALL Forge_EndFrame(const ForgeEngineHandle engine)
     return FORGE_UNSUPPORTED;
 #endif
 }
-

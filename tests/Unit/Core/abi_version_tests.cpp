@@ -16,6 +16,7 @@ bool verify_physics3d(ForgeEngineHandle engine)
 {
     ForgePhysics3DConfig gravity{sizeof(gravity),0,-9.81f,0};
     ForgePhysics3DBodyDesc box{sizeof(box),FORGE_PHYSICS_STATIC,FORGE_PHYSICS3D_BOX,0,4,.5f,4,.5f,0,0,0,1000,.5f,0,1};
+    ForgePhysics3DMotionDesc motion{sizeof(motion),0,3,0,.05f,0};
     ForgePhysics3DBodyState state{};
     state.struct_size=sizeof(state);
 #if !defined(FORGE_EXPECT_JOLT)
@@ -24,7 +25,10 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_GetPhysicsBody3DState(engine,0,0,&state)==FORGE_UNSUPPORTED &&
         Forge_DetachPhysicsBody3D(engine,0,0)==FORGE_UNSUPPORTED &&
         Forge_SetPhysicsBody3DVelocity(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
-        Forge_ApplyPhysicsBody3DImpulse(engine,0,0,1,2,3)==FORGE_UNSUPPORTED;
+        Forge_ApplyPhysicsBody3DImpulse(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
+        Forge_AttachPhysicsBody3DWithMotion(engine,0,0,&box,&motion)==FORGE_UNSUPPORTED &&
+        Forge_SetPhysicsBody3DAngularVelocity(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
+        Forge_ApplyPhysicsBody3DAngularImpulse(engine,0,0,1,2,3)==FORGE_UNSUPPORTED;
 #else
     ForgeWorldConfig config{sizeof(config),FORGE_WORLD_KIND_3D,1.0/60.0,4,1,0};
     ForgeWorldHandle world{}, other{}, flat{}, slow{};
@@ -91,6 +95,29 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_UpdateWorld(engine,world,1.0/60.0,&frame)!=FORGE_OK ||
         Forge_GetEntityTransform3D(engine,world,sphere,&pose)!=FORGE_OK || pose.position_y<=.52)
         return false;
+    // With-motion attachment is atomic: invalid fields never create a body.
+    ForgeEntityHandle spinner{};
+    ForgeTransform3D spinner_pose{sizeof(spinner_pose),0,6,6,0,0,0,0,1,1,1};
+    auto spin_body=box;spin_body.shape=FORGE_PHYSICS3D_BOX;spin_body.gravity_factor=0;
+    spin_body.half_x=.5f;spin_body.half_y=.5f;spin_body.half_z=.5f;
+    if (Forge_CreateEntity3D(engine,world,nullptr,&spinner_pose,&spinner)!=FORGE_OK) return false;
+    auto bad_motion=motion;bad_motion.angular_damping=-1;
+    auto small_motion=motion;small_motion.struct_size=4;
+    if (Forge_AttachPhysicsBody3DWithMotion(engine,world,spinner,&spin_body,nullptr)!=FORGE_INVALID_ARGUMENT ||
+        Forge_AttachPhysicsBody3DWithMotion(engine,world,spinner,&spin_body,&small_motion)!=FORGE_BUFFER_TOO_SMALL ||
+        Forge_AttachPhysicsBody3DWithMotion(engine,world,spinner,&spin_body,&bad_motion)!=FORGE_INVALID_ARGUMENT ||
+        Forge_GetPhysicsBody3DState(engine,world,spinner,&state)!=FORGE_NOT_FOUND ||
+        Forge_AttachPhysicsBody3DWithMotion(engine,world,spinner,&spin_body,&motion)!=FORGE_OK ||
+        Forge_GetPhysicsBody3DState(engine,world,spinner,&state)!=FORGE_OK || std::abs(state.angular_velocity_y-3)>.001f ||
+        Forge_SetPhysicsBody3DAngularVelocity(engine,world,floor,0,3,0)!=FORGE_INVALID_ARGUMENT ||
+        Forge_ApplyPhysicsBody3DAngularImpulse(engine,other,spinner,0,3,0)!=FORGE_INVALID_HANDLE ||
+        Forge_SetPhysicsBody3DAngularVelocity(engine,world,spinner,0,26,0)!=FORGE_INVALID_ARGUMENT ||
+        Forge_SetPhysicsBody3DAngularVelocity(engine,world,spinner,0,2,0)!=FORGE_OK ||
+        Forge_ApplyPhysicsBody3DAngularImpulse(engine,world,spinner,0,50,0)!=FORGE_OK ||
+        Forge_GetPhysicsBody3DState(engine,world,spinner,&state)!=FORGE_OK || state.angular_velocity_y<=2 ||
+        Forge_SetWorldPaused(engine,world,1)!=FORGE_OK || Forge_StepWorld(engine,world)!=FORGE_OK ||
+        Forge_GetEntityTransform3D(engine,world,spinner,&pose)!=FORGE_OK || pose.rotation_y_degrees<.5 ||
+        Forge_SetWorldPaused(engine,world,0)!=FORGE_OK) return false;
     const auto previous=state;state.struct_size=1;
     if (Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_BUFFER_TOO_SMALL || state.position_y!=previous.position_y)
         return false;
@@ -687,7 +714,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 17 ||
+        version.abi_major != 1 || version.abi_minor != 18 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

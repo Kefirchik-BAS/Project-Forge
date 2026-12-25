@@ -301,6 +301,23 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsBody3DVelocity(
 FORGE_API ForgeResult FORGE_CALL Forge_ApplyPhysicsBody3DImpulse(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y, float z);
 
+/// @brief ABI 1.18 additive initial rotation/damping extension, seconds and radians.
+typedef struct ForgePhysics3DMotionDesc {
+    uint32_t struct_size;
+    float angular_velocity_x, angular_velocity_y, angular_velocity_z;
+    float linear_damping, angular_damping;
+} ForgePhysics3DMotionDesc;
+/// @brief Attaches a body atomically with explicit initial angular velocity and damping.
+FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DWithMotion(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion);
+/// @brief Replaces a dynamic body's world-space angular velocity (radians/s).
+FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsBody3DAngularVelocity(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y, float z);
+/// @brief Adds a dynamic body's world-space angular impulse (kg*m^2/s).
+FORGE_API ForgeResult FORGE_CALL Forge_ApplyPhysicsBody3DAngularImpulse(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y, float z);
+
 /// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
 FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,

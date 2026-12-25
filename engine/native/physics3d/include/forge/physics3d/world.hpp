@@ -35,6 +35,9 @@ struct BodyDescription {
     float friction{0.5f};
     float restitution{};
     float gravity_factor{1.0f};
+    Vec3 angular_velocity{}; // radians/s
+    float linear_damping{0.05f};
+    float angular_damping{0.05f};
 };
 
 struct BodyState {
@@ -59,9 +62,11 @@ public:
     [[nodiscard]] std::optional<BodyState> state(BodyId id) const;
     [[nodiscard]] std::size_t body_count() const noexcept;
     [[nodiscard]] std::uint64_t tick() const noexcept;
-    // Dynamic bodies only. Teleport, angular control, character motion and constraints follow later.
+    // Dynamic bodies only. Teleport, character motion and constraints follow later.
     bool set_velocity(BodyId id, Vec3 velocity);
     bool apply_impulse(BodyId id, Vec3 impulse);
+    bool set_angular_velocity(BodyId id, Vec3 radians_per_second);
+    bool apply_angular_impulse(BodyId id, Vec3 impulse);
     // Exactly one 1/60 s solve. A backend failure is sticky: no further states or mutations are published.
     bool step();
 

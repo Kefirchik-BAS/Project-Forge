@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.17.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.18.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -286,3 +286,7 @@ Forge_GetPhysicsContacts2D — read-only снимок уникальных Entit
 ### Native Physics3D (ABI 1.17)
 
 Additive optional Jolt extensions: Forge_EnablePhysics3D, Forge_AttachPhysicsBody3D, Forge_DetachPhysicsBody3D, Forge_GetPhysicsBody3DState, Forge_SetPhysicsBody3DVelocity, Forge_ApplyPhysicsBody3DImpulse. The 60 Hz 3D World owns the solver and all entity bindings. Explicit pre-scaled box/sphere geometry is in metres; the attached Transform3D is solver-authoritative until detach. Fixed-step and paused single-step publish equivalent Euler poses and preserve render scales. Caller-owned versioned structures are 16/60/60 bytes (config/description/state), align 4; the state contains XYZW quaternion and velocity vectors. No mutation of output on rejection. OFF retains all six exports and returns FORGE_UNSUPPORTED. See Physics-Specification for supported ranges and limitations.
+
+### Native Physics3D motion extension (ABI 1.18)
+
+Forge_AttachPhysicsBody3DWithMotion accepts the unchanged 60-byte 1.17 description and a separate 24-byte, align-4 ForgePhysics3DMotionDesc (size, angular velocity XYZ in rad/s, linear and angular damping in inverse seconds). Creation validates both before publication. Forge_SetPhysicsBody3DAngularVelocity and Forge_ApplyPhysicsBody3DAngularImpulse affect dynamic bodies only, in world axes; see Physics-Specification for bounds. Older entrypoints retain their exact behaviour. With Jolt OFF all three return FORGE_UNSUPPORTED.

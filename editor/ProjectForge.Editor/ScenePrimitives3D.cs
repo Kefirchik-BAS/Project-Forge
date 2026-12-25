@@ -5,12 +5,16 @@ namespace ProjectForge.Editor;
 
 /// <summary>Explicit SI collider geometry and material; independent of visual scale.</summary>
 internal readonly record struct SceneBody3D(string Motion,string Shape,Vector3 HalfExtent,float Radius,
-    Vector3 Velocity,float Density,float Friction,float Restitution,float GravityFactor)
+    Vector3 Velocity,float Density,float Friction,float Restitution,float GravityFactor,
+    Vector3 AngularVelocity=default,float LinearDamping=.05f,float AngularDamping=.05f)
 {
     internal bool IsValid => (Motion is "static" or "dynamic") && (Shape is "box" or "sphere") &&
         InRange(HalfExtent,.025f,10) && Radius is >= .025f and <= 10 && InRange(Velocity,-100,100) &&
-        (Motion=="dynamic" || Velocity==Vector3.Zero) && Density is >= .1f and <= 10000 &&
+        InRange(AngularVelocity,-25,25) && LinearDamping is >=0 and <=10 && AngularDamping is >=0 and <=10 &&
+        (Motion=="dynamic" || (Velocity==Vector3.Zero && !HasMotionExtension)) && Density is >= .1f and <= 10000 &&
         Friction is >=0 and <=1 && Restitution is >=0 and <=1 && GravityFactor is >=0 and <=4;
+
+    internal bool HasMotionExtension => AngularVelocity!=Vector3.Zero || LinearDamping!=.05f || AngularDamping!=.05f;
 
     private static bool InRange(Vector3 v,float lower,float upper) =>
         v.X>=lower && v.X<=upper && v.Y>=lower && v.Y<=upper && v.Z>=lower && v.Z<=upper;
@@ -47,14 +51,14 @@ internal static class ScenePrimitives3D
     internal const string Key = "forge.primitives3d";
     internal const int Limit = 128;
 
-    /// <summary>Read strict v1–v5 JSON, whether just authored or loaded from the project file.</summary>
+    /// <summary>Read strict v1–v6 JSON, whether just authored or loaded from the project file.</summary>
     internal static ScenePrimitive3D[] Read(ForgeSceneManifest scene)
     {
         if (scene.Settings is null || !scene.Settings.TryGetValue(Key,out var raw)) return [];
         try
         {
             if (raw is not JsonElement root || root.ValueKind != JsonValueKind.Object ||
-                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2 or 3 or 4 or 5))
+                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2 or 3 or 4 or 5 or 6))
                 throw Invalid();
             int version=root.GetProperty("version").GetInt32();
             bool assets=version>=2;
@@ -63,14 +67,14 @@ internal static class ScenePrimitives3D
             var result = new List<ScenePrimitive3D>();
             foreach (var item in items.EnumerateArray())
             {
-                if (item.ValueKind != JsonValueKind.Object || item.EnumerateObject().Count() != (version==5?12:version==4?11:version==3?10:assets?9:8)) throw Invalid();
+                if (item.ValueKind != JsonValueKind.Object || item.EnumerateObject().Count() != (version>=5?12:version==4?11:version==3?10:assets?9:8)) throw Invalid();
                 result.Add(new(item.GetProperty("id").GetGuid(),item.GetProperty("name").GetString() ?? "",
                     item.GetProperty("enabled").GetBoolean(),item.GetProperty("kind").GetString() ?? "",
                     Vector(item.GetProperty("position")),Vector(item.GetProperty("rotation")),
                     Vector(item.GetProperty("scale")),item.GetProperty("rgb").GetInt32(),assets?item.GetProperty("asset").GetString():null,
                     version>=3?Vector(item.GetProperty("angular_velocity")):Vector3.Zero,
                     version>=4?item.GetProperty("control_speed").GetSingle():0,
-                    version==5?ReadBody(item.GetProperty("body")):null));
+                    version>=5?ReadBody(item.GetProperty("body"),version):null));
             }
             Validate(result);
             return result.ToArray();
@@ -79,19 +83,25 @@ internal static class ScenePrimitives3D
         { throw Invalid(); }
     }
 
-    /// <summary>Read the optional exact v5 body contract, with no inherited defaults for missing fields.</summary>
-    private static SceneBody3D? ReadBody(JsonElement raw)
+    /// <summary>Read the optional exact v5/v6 body contract, with no inherited defaults for missing fields.</summary>
+    private static SceneBody3D? ReadBody(JsonElement raw,int version)
     {
         if(raw.ValueKind==JsonValueKind.Null)return null;
-        if(raw.ValueKind!=JsonValueKind.Object || raw.EnumerateObject().Count()!=9)throw Invalid();
+        if(raw.ValueKind!=JsonValueKind.Object || raw.EnumerateObject().Count()!=(version==6?12:9))throw Invalid();
         return new SceneBody3D(raw.GetProperty("motion").GetString()??"",raw.GetProperty("shape").GetString()??"",
             Vector(raw.GetProperty("half_extent")),raw.GetProperty("radius").GetSingle(),Vector(raw.GetProperty("velocity")),
             raw.GetProperty("density").GetSingle(),raw.GetProperty("friction").GetSingle(),raw.GetProperty("restitution").GetSingle(),
-            raw.GetProperty("gravity_factor").GetSingle());
+            raw.GetProperty("gravity_factor").GetSingle(),version==6?Vector(raw.GetProperty("angular_velocity")):Vector3.Zero,
+            version==6?raw.GetProperty("linear_damping").GetSingle():.05f,version==6?raw.GetProperty("angular_damping").GetSingle():.05f);
     }
 
     /// <summary>Encode a nullable body using the canonical field names.</summary>
-    private static object? WriteBody(SceneBody3D? body) => body is { } b ? new {
+    private static object? WriteBody(SceneBody3D? body,bool extended) => body is { } b ? extended ? new
+    {
+        motion=b.Motion,shape=b.Shape,half_extent=Values(b.HalfExtent),radius=b.Radius,velocity=Values(b.Velocity),
+        density=b.Density,friction=b.Friction,restitution=b.Restitution,gravity_factor=b.GravityFactor,
+        angular_velocity=Values(b.AngularVelocity),linear_damping=b.LinearDamping,angular_damping=b.AngularDamping
+    } : (object)new {
         motion=b.Motion,shape=b.Shape,half_extent=Values(b.HalfExtent),radius=b.Radius,velocity=Values(b.Velocity),
         density=b.Density,friction=b.Friction,restitution=b.Restitution,gravity_factor=b.GravityFactor} : null;
 
@@ -102,12 +112,15 @@ internal static class ScenePrimitives3D
         var settings = new Dictionary<string,object?>(scene.Settings ?? new());
         if (items.Count == 0) settings.Remove(Key);
         else if(items.Any(p=>p.Body.HasValue))
-            settings[Key] = JsonSerializer.SerializeToElement(new {version=5,items=items.Select(p=>new
+        {
+            bool extended=items.Any(p=>p.Body is {HasMotionExtension:true});
+            settings[Key] = JsonSerializer.SerializeToElement(new {version=extended?6:5,items=items.Select(p=>new
             {
                 id=p.Id,name=p.Name,enabled=p.Enabled,kind=p.Kind,position=Values(p.Position),
                 rotation=Values(p.Rotation),scale=Values(p.Scale),rgb=p.Rgb,asset=p.AssetPath,
-                angular_velocity=Values(p.AngularVelocity),control_speed=p.ControlSpeed,body=WriteBody(p.Body)
+                angular_velocity=Values(p.AngularVelocity),control_speed=p.ControlSpeed,body=WriteBody(p.Body,extended)
             }).ToArray()});
+        }
         else if(items.Any(p=>p.ControlSpeed>0))
             settings[Key] = JsonSerializer.SerializeToElement(new { version=4,items=items.Select(p=>new
             {
