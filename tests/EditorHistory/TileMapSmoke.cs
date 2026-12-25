@@ -35,7 +35,7 @@ public partial class MainWindow
         Reject(()=>new SceneTileMap(2,[]));
         Reject(()=>new SceneTileMap(32,[new(0,0,"Assets/Sprites/../bad.png")]));
         Reject(()=>SceneTileMap.Read(scene with { Settings = new() {
-            [SceneTileMap.Key]=JsonSerializer.SerializeToElement(new { Version=2, CellSize=32, Cells=Array.Empty<TileCell>() }) } }));
+            [SceneTileMap.Key]=JsonSerializer.SerializeToElement(new { Version=99, CellSize=32, Cells=Array.Empty<TileCell>() }) } }));
         var draft = new TileMapDraft(sparse);
         Reject(()=>draft.Apply([(0,0),(400,0)],alternate,32));
         if(draft.At((0,0))!=tile||draft.Count!=4||draft.CanUndo) throw new Exception("Rejected stroke changed draft");
@@ -50,6 +50,7 @@ public partial class MainWindow
         Reject(()=>full.Apply([(0,0),(128,0)],alternate,8));
         if(full.At((0,0))!=tile||full.Count!=SceneTileMap.MaxCells) throw new Exception("Tile capacity was not atomic");
 
+        VerifySolidTileMap(directory,tile,alternate,scene);
         // Exercise real pointer event handlers in both Avalonia Windows and Headless, with a coalesced drag.
         var dialog = new TileMapEditorWindow(SceneTileMap.Empty,directory,[tile,alternate],tile);
         var opened = dialog.ShowDialog<SceneTileMap?>(this);
@@ -71,8 +72,10 @@ public partial class MainWindow
                 surface.RaiseEvent(new PointerReleasedEventArgs(surface,pointer,dialog,Position(endX,endY),2,
                     new PointerPointProperties(RawInputModifiers.None,up),KeyModifiers.None,erase?MouseButton.Right:MouseButton.Left));
             }
-            Stroke(10,8,12,8,false);
-            Stroke(11,8,11,8,true);
+            var solid=dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileMapSolid");
+            solid.IsChecked=true;
+            Stroke(10,4,12,4,false);
+            Stroke(11,4,11,4,true);
             ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ButtonNamed("TileMapRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(80);
@@ -80,8 +83,8 @@ public partial class MainWindow
             ButtonNamed("TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} result)
                 throw new Exception("Tile dialog did not save");
-            if(result.Cells.Count!=2||result.Cells.Any(c=>c.AssetPath!=tile||c.Y!=-1)||
-                !result.Cells.Select(c=>c.X).SequenceEqual([-2,0]))
+            if(result.Cells.Count!=2||result.Cells.Any(c=>c.AssetPath!=tile||c.Y!=-5||!c.Solid)||
+                !result.Cells.Select(c=>c.X).SequenceEqual([-2,0])||result.CollisionRects.Count!=2)
                 throw new Exception("Tile painting, interpolation, eraser or history");
             PublishTileMap(scene,result);
             if(!HasChanges||!SceneCanvas.Children.OfType<TileMapCanvas>().Any()||
@@ -104,4 +107,125 @@ public partial class MainWindow
             throw new Exception("Missing tile not diagnosed");
         Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation and resource audit PASS");
     }
+
+    /// <summary>Exercise solid-cell merging, legacy format, native/fallback movement and collision filtering.</summary>
+    private static void VerifySolidTileMap(string directory,string tile,string alternate,ForgeSceneManifest scene)
+    {
+        var map=new SceneTileMap(32,[new(0,-1,tile,true),new(0,0,tile,true),new(0,1,alternate,true),
+            new(1,1,tile,true),new(1,-1,tile,false),new(2,0,tile,false)]);
+        if(map.CollisionRects.Count!=2||map.CollisionRects.Sum(r=>r.Width*r.Height)!=4*32*32||
+            map.CollisionRects.Any(r=>r.Contains(new Point(32,0))))
+            throw new Exception("Merged collision map filled a hole or lost a solid tile");
+        var old=new SceneTileMap(32,[new(0,0,tile)]).Write(scene);
+        if(((JsonElement)old.Settings![SceneTileMap.Key]!).GetProperty("Version").GetInt32()!=1)
+            throw new Exception("Legacy decorative tile version");
+        var solid=map.Write(scene);
+        var raw=(JsonElement)solid.Settings![SceneTileMap.Key]!;
+        if(raw.GetProperty("Version").GetInt32()!=2||
+            !SceneTileMap.Read(scene with { Settings=new() { [SceneTileMap.Key]=raw.Clone() } }).Cells.SequenceEqual(map.Cells))
+            throw new Exception("Solid tile map round trip");
+        var bodies=SceneTileCollision.Build(map,[]);
+        if(bodies.Length!=2||!bodies.Select(b=>b.Id).SequenceEqual(SceneTileCollision.Build(map,[]).Select(b=>b.Id))||
+            SceneTileCollision.Build(map,[bodies[0]]).Any(b=>b.Id==bodies[0].Id))
+            throw new Exception("Runtime tile body identity");
+        var draft=new TileMapDraft(new SceneTileMap(32,[new(0,0,tile,true)]));
+        draft.Apply([(0,0)],alternate,32,false);draft.Undo(false);
+        if(draft.ValueAt((0,0)) is not { Solid:true } cell||cell.AssetPath!=tile)
+            throw new Exception("Tile material and solid flag history");
+        var scattered=Enumerable.Range(0,SceneTileMap.MaxCollisionRects).Select(i=>new TileCell((i%32)*2,(i/32)*2,tile,true));
+        var capped=new TileMapDraft(new SceneTileMap(8,scattered));
+        try { capped.Apply([(0,0),(64,64)],alternate,8,true); throw new Exception("Too many collision rectangles"); }
+        catch(InvalidDataException) { }
+        if(capped.Count!=SceneTileMap.MaxCollisionRects||capped.At((0,0))!=tile||capped.CanUndo)
+            throw new Exception("Rejected collider stroke changed cells");
+
+        var robot=ForgeSceneTransform2D.Write(new ForgeSceneEntity {Id=Guid.NewGuid(),Name="Tile test robot",Enabled=true},
+            new ForgeTransform2D(-80,0,0,1,1));
+        void Simulate(bool native,int mask)
+        {
+            var player=SceneBox2D.Write(robot,new SceneBox2D(16,16,CollidesWith:mask,Dynamic:native,Gravity:0,FixedRotation:true));
+            using var world=EngineRuntimeService.StartScene(directory,[player],player,120,"WASD",tileMap:map);
+            world.SetPaused(true);world.SetPreviewFocus(true);world.SetMovementKey(3,true);
+            for(int i=0;i<100;i++) world.Step();
+            var snapshots=world.CaptureSnapshot();
+            var position=snapshots.Single(e=>e.Id==player.Id).Transform.PositionX;
+            if(snapshots.Count!=3||snapshots.Count(e=>!e.Visible)!=2||
+                (mask==0 ? position<70 : position < -29 || position> -21))
+                throw new Exception($"Tile collision movement/native={native}, mask={mask}: {position}");
+            if(native)
+            {
+                var probe=new NativeBehaviourProbe();
+                world.AttachTrustedBehaviour(player.Id,probe);
+                var lifetime=probe.WorldAccess;
+                if(!lifetime.TryGetEntity(new(player.Id),out var playerHandle)) throw new Exception("Tile collision SDK player");
+                var query=new ProjectForge.GameSdk.Raycast2DQuery(-80,0,80,0,Layer:1,Mask:1,Ignore:playerHandle);
+                if(!lifetime.TryRaycast2D(query,out var hit)||!hit.HasHit||
+                    !bodies.Any(b=>b.Id==hit.Entity.Id.Value))
+                    throw new Exception("Native tile ray hit not exposed");
+            }
+        }
+        Simulate(false,255); Simulate(false,0);
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1") Simulate(true,255);
+        Console.WriteLine("Solid tile map: merged rectangles, deterministic identities, kinematic/native collision and masks PASS");
+    }
+    /// <summary>Open the bundled tile maze, show F8 colliders and navigate an actual route to the exit.</summary>
+    private async Task VerifyTileMazeExampleAsync(DirectoryInfo root)
+    {
+        string source=Path.GetFullPath("samples/2D-Demo");
+        byte[] sourceBytes=File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene"));
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Тайловый лабиринт",source,tileMapExample:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var player=ScenePlayer.Read(scene);
+        var robot=scene.Entities.Single(e=>e.Id==player.Id);
+        var map=SceneTileMap.Read(scene);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        if(scene.Entities.Length!=2||map.Cells.Count!=187||map.CollisionRects.Count is <3 or >12||map.Assets.Count()!=3||
+            scene.Entities.Count(e=>SceneBox2D.Read(e) is {TriggerAction:3})!=1||
+            !sourceBytes.SequenceEqual(File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene")))||
+            File.Exists(Path.Combine(source,"Assets/Sprites/TileMaze-Wall.png")))
+            throw new Exception("Tile maze template or source isolation");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия лабиринта");
+        if(copy.SceneId==scene.SceneId||!SceneTileMap.Read(copy).Cells.SequenceEqual(map.Cells))
+            throw new Exception("Tile maze copied scene");
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,robot,player.Speed,
+            SceneMovementKeys.Read(scene),hud:SceneHud.Read(scene),tileMap:map);
+        world.SetPaused(true);
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(130);
+            preview.SetPlaybackState(true);
+            preview.Render(world.CaptureSnapshot());
+            await Task.Delay(150);
+            if(!preview.GetVisualDescendants().OfType<TileMapCanvas>().Any(c=>c.Bounds.Width>0&&c.Bounds.Height>0))
+                throw new Exception("Tile maze canvas was not arranged");
+            CaptureTestWindow(preview,"tile-map-maze");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.F8 });
+            if(!preview.PhysicsVisible||preview.VisibleParts!=map.CollisionRects.Count+2||
+                !preview.GetVisualDescendants().OfType<TileMapCanvas>().Any())
+                throw new Exception("F8 generated maze geometry");
+            await Task.Delay(150);
+            CaptureTestWindow(preview,"tile-map-maze-collisions");
+            world.SetPreviewFocus(true);
+            void Walk(int key,int ticks)
+            {
+                world.SetMovementKey(key,true);
+                for(int i=0;i<ticks;i++) world.Step();
+                world.SetMovementKey(key,false);
+            }
+            Walk(3,100);
+            var blocked=world.CaptureSnapshot().Single(e=>e.Id==robot.Id).Transform;
+            if(blocked.PositionX < -40||blocked.PositionX > -34||world.GameWon)
+                throw new Exception("Maze central wall did not block");
+            Walk(2,32);Walk(3,106);Walk(0,32);
+            if(!world.GameWon) throw new Exception("Maze route through openings did not reach exit");
+            preview.Render(world.CaptureSnapshot());
+            if(!SceneTileMap.Read(await _projectService.LoadMainSceneAsync(project)).Cells.SequenceEqual(map.Cells))
+                throw new Exception("Simulation changed authored maze");
+        }
+        finally { preview.Close(); }
+        Console.WriteLine("Tile maze template: editable map, duplicate, actual route and F8 generated bodies PASS");
+    }
+
 }

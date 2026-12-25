@@ -27,7 +27,12 @@ internal sealed partial class EngineRuntimeService
         }
         else checkpoint = null;
 
-        var world = new EngineRuntimeService(directory, entities) { TileMap = tileMap ?? SceneTileMap.Empty };
+        // The authored entity catalog remains unchanged. Only consolidated static tile bodies enter the live world;
+        // their hidden snapshots retain valid IDs for SDK ray queries, contacts and F8 diagnostics.
+        tileMap ??= SceneTileMap.Empty;
+        var tileBodies=SceneTileCollision.Build(tileMap,entities);
+        var world = new EngineRuntimeService(directory, entities.Concat(tileBodies)) { TileMap = tileMap };
+        world._hiddenVisuals.UnionWith(tileBodies.Select(body=>body.Id));
         world.SessionState = checkpoint?.SharedState?.Clone() ?? session ?? new GraphSessionState();
         try
         {
