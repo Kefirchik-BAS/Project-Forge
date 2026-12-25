@@ -79,3 +79,10 @@ target_link_libraries(forge_recovery_executor_tests PRIVATE forge_core)
 target_compile_features(forge_recovery_executor_tests PRIVATE cxx_std_20)
 
 add_test(NAME core.recovery.executor COMMAND forge_recovery_executor_tests)
+
+# Exercise the exact internal ABI component codecs through the real ECS snapshot contract.
+add_executable(forge_runtime_components_tests runtime_components_tests.cpp)
+target_include_directories(forge_runtime_components_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/native/abi/src)
+target_link_libraries(forge_runtime_components_tests PRIVATE forge_abi)
+target_compile_features(forge_runtime_components_tests PRIVATE cxx_std_20)
+add_test(NAME core.abi.runtime_components COMMAND forge_runtime_components_tests)

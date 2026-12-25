@@ -54,6 +54,7 @@ struct WorldSession {
     std::unordered_map<ForgeEntityHandle, forge::ecs::Entity> entities;
     const forge::ecs::ComponentDescriptor* transform2d_descriptor{nullptr};
     const forge::ecs::ComponentDescriptor* sprite2d_descriptor{nullptr};
+    const forge::ecs::ComponentDescriptor* transform3d_descriptor{nullptr};
     std::mutex mutex;
     forge::input::DigitalInput input;
     std::uint32_t world_kind{FORGE_WORLD_KIND_2D};
@@ -214,7 +215,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        15,
+        16,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -574,7 +575,8 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateWorld(
         const auto components_registered = forge::abi::runtime::register_runtime_components(
             *world_session->world,
             world_session->transform2d_descriptor,
-            world_session->sprite2d_descriptor);
+            world_session->sprite2d_descriptor,
+            world_session->transform3d_descriptor);
         if (!components_registered) return return_ecs_error(components_registered.error());
         const auto started = world_session->world->start();
         if (!started) return return_ecs_error(started.error());
@@ -1106,6 +1108,166 @@ extern "C" ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
         component.value()->scale_y
     };
     return FORGE_OK;
+}
+
+namespace {
+using forge::abi::runtime::Transform3DComponent;
+
+/// Copy the borrowed input header and fields only after validating their advertised layout.
+ForgeResult decode_transform3d(const ForgeTransform3D* input, Transform3DComponent& output) noexcept {
+    if (!input) {
+        set_thread_error("Transform3D: input is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (input->struct_size < sizeof(ForgeTransform3D)) {
+        set_thread_error("Transform3D: structure is too small.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    const Transform3DComponent value{input->position_x,input->position_y,input->position_z,
+        input->rotation_x_degrees,input->rotation_y_degrees,input->rotation_z_degrees,
+        input->scale_x,input->scale_y,input->scale_z};
+    if (input->reserved != 0 || !forge::abi::runtime::is_valid_transform3d(value)) {
+        set_thread_error("Transform3D: invalid values or reserved flags.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    output = value;
+    return FORGE_OK;
+}
+
+/// Resolve one entity under its owning World lock, containing native exceptions.
+template<class Operation>
+ForgeResult with_transform3d_entity(ForgeEngineHandle engine, ForgeWorldHandle world,
+    ForgeEntityHandle entity, Operation operation) noexcept {
+    try {
+        const auto session = find_session(engine);
+        if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+            set_thread_error("Transform3D: invalid Engine.");
+            return FORGE_INVALID_HANDLE;
+        }
+        const auto target = find_world(session, world);
+        if (!target) {
+            set_thread_error("Transform3D: invalid World.");
+            return FORGE_INVALID_HANDLE;
+        }
+        std::lock_guard lock(target->mutex);
+        const auto found = target->entities.find(entity);
+        if (!target->world || found == target->entities.end()) {
+            set_thread_error("Transform3D: invalid entity in this World.");
+            return FORGE_INVALID_HANDLE;
+        }
+        return operation(*target->world, found->second);
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Transform3D: allocation failed.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Transform3D: unexpected native failure.");
+        return FORGE_INTERNAL_ERROR;
+    }
+}
+} // namespace
+
+/// Creates an explicit 3D entity, publishing its handle only after the structural commit succeeds.
+extern "C" ForgeResult FORGE_CALL Forge_CreateEntity3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgeUuid* entity_uuid_or_null,
+    const ForgeTransform3D* transform_or_null, ForgeEntityHandle* out_entity) {
+    if (!out_entity) {
+        set_thread_error("Forge_CreateEntity3D: output is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    *out_entity = 0;
+    Transform3DComponent value{};
+    if (transform_or_null) {
+        const auto result = decode_transform3d(transform_or_null, value);
+        if (result != FORGE_OK) return result;
+    }
+    try {
+        const auto session = find_session(engine);
+        if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
+            set_thread_error("Forge_CreateEntity3D: invalid Engine.");
+            return FORGE_INVALID_HANDLE;
+        }
+        const auto target = find_world(session, world);
+        if (!target) {
+            set_thread_error("Forge_CreateEntity3D: invalid World.");
+            return FORGE_INVALID_HANDLE;
+        }
+        const auto handle = session->next_entity_handle.fetch_add(1);
+        if (handle == 0 || handle == UINT64_MAX) {
+            set_thread_error("Forge_CreateEntity3D: handle space exhausted.");
+            return FORGE_RESOURCE_EXHAUSTED;
+        }
+        std::lock_guard lock(target->mutex);
+        if (!target->world || !target->transform3d_descriptor ||
+            target->world->state() != forge::ecs::WorldState::Running ||
+            target->world->pending_command_count() != 0) {
+            set_thread_error("Forge_CreateEntity3D: World is not at a structural safe point.");
+            return FORGE_INVALID_STATE;
+        }
+        const auto uuid = entity_uuid_or_null ? uuid_from_abi(*entity_uuid_or_null) : forge::core::Uuid::generate_v7();
+        const auto* descriptor = target->transform3d_descriptor;
+        const auto queued = target->world->queue_create_entity(uuid, {descriptor}, {{descriptor->id,&value}});
+        if (!queued) return return_ecs_error(queued.error());
+        // Reserve the public map entry before commit so allocation cannot orphan a live ECS entity.
+        try {
+            const auto [_, inserted] = target->entities.emplace(handle, queued.value());
+            if (!inserted) {
+                target->world->clear_commands();
+                set_thread_error("Forge_CreateEntity3D: handle collision.");
+                return FORGE_RESOURCE_EXHAUSTED;
+            }
+            const auto committed = target->world->commit_commands();
+            if (!committed) {
+                target->entities.erase(handle);
+                target->world->clear_commands();
+                return return_ecs_error(committed.error());
+            }
+        } catch (...) {
+            target->entities.erase(handle);
+            target->world->clear_commands();
+            throw;
+        }
+        *out_entity = handle;
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_CreateEntity3D: allocation failed.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_CreateEntity3D: unexpected failure.");
+        return FORGE_INTERNAL_ERROR;
+    }
+}
+
+/// Replace the existing 3D pose; a legacy 2D entity has no such component.
+extern "C" ForgeResult FORGE_CALL Forge_SetEntityTransform3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, const ForgeTransform3D* transform) {
+    Transform3DComponent value{};
+    const auto valid = decode_transform3d(transform, value);
+    if (valid != FORGE_OK) return valid;
+    return with_transform3d_entity(engine, world, entity, [&](forge::ecs::World& target, forge::ecs::Entity id) {
+        const auto result = target.set_component(id, value);
+        return result ? FORGE_OK : return_ecs_error(result.error());
+    });
+}
+
+/// Copy a valid 3D pose without touching the result on any error.
+extern "C" ForgeResult FORGE_CALL Forge_GetEntityTransform3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, ForgeTransform3D* out_transform) {
+    if (!out_transform) {
+        set_thread_error("Forge_GetEntityTransform3D: output is null.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+    if (out_transform->struct_size < sizeof(ForgeTransform3D)) {
+        set_thread_error("Forge_GetEntityTransform3D: output structure is too small.");
+        return FORGE_BUFFER_TOO_SMALL;
+    }
+    return with_transform3d_entity(engine, world, entity, [&](forge::ecs::World& target, forge::ecs::Entity id) {
+        const auto result = target.get_component<Transform3DComponent>(id);
+        if (!result) return return_ecs_error(result.error());
+        const auto& t = *result.value();
+        *out_transform = ForgeTransform3D{sizeof(ForgeTransform3D),0,t.position_x,t.position_y,t.position_z,
+            t.rotation_x_degrees,t.rotation_y_degrees,t.rotation_z_degrees,t.scale_x,t.scale_y,t.scale_z};
+        return FORGE_OK;
+    });
 }
 
 namespace {
@@ -1705,6 +1867,14 @@ extern "C" ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
             return FORGE_INVALID_HANDLE;
         }
 
+        // A 3D-only entity cannot be converted to 2D by the sprite archetype migration.
+        const auto has_transform = world_session->world->has_component(
+            found->second, world_session->transform2d_descriptor->id);
+        if (!has_transform) return return_ecs_error(has_transform.error());
+        if (!has_transform.value()) {
+            set_thread_error("Forge_SetEntitySprite2D: entity does not contain Transform2D.");
+            return FORGE_NOT_FOUND;
+        }
         const forge::abi::runtime::Sprite2DComponent sprite{asset_path};
         const auto has_sprite = world_session->world->has_component(
             found->second, world_session->sprite2d_descriptor->id);

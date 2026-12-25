@@ -11,6 +11,72 @@
 #include <thread>
 #include <vector>
 
+/// @brief Exercises mixed 2D/3D Worlds, explicit creation, atomic validation and handle lifetime.
+bool verify_transform3d(ForgeEngineHandle engine)
+{
+    ForgeWorldConfig config{sizeof(ForgeWorldConfig), FORGE_WORLD_KIND_2D, 1.0/60.0, 4, 1, 0};
+    ForgeWorldHandle world{}, other{};
+    if (Forge_CreateWorld(engine,&config,&world)!=FORGE_OK) return false;
+    config.world_kind=FORGE_WORLD_KIND_3D;
+    if (Forge_CreateWorld(engine,&config,&other)!=FORGE_OK) return false;
+    ForgeEntityHandle two{}, three{}, distant{}, duplicate=77;
+    ForgeTransform3D initial{sizeof(ForgeTransform3D),0,1.25,-2,3,10,20,-30,.5,2,4};
+    ForgeTransform3D out{sizeof(ForgeTransform3D),0,99,0,0,0,0,0,1,1,1};
+    ForgeTransform2D old{sizeof(ForgeTransform2D),0,0,0,1,1};
+    if (Forge_CreateEntity(engine,world,nullptr,&two)!=FORGE_OK ||
+        Forge_CreateEntity3D(engine,world,nullptr,&initial,&three)!=FORGE_OK ||
+        Forge_CreateEntity3D(engine,other,nullptr,nullptr,&distant)!=FORGE_OK ||
+        !two||!three||!distant||three==two||three==distant ||
+        Forge_GetEntityTransform3D(engine,world,three,&out)!=FORGE_OK ||
+        out.position_x!=1.25||out.position_y!=-2||out.position_z!=3||out.rotation_z_degrees!=-30||out.scale_y!=2 ||
+        Forge_GetEntityTransform3D(engine,other,distant,&out)!=FORGE_OK ||
+        out.position_x!=0||out.rotation_x_degrees!=0||out.scale_x!=1||out.scale_y!=1||out.scale_z!=1 ||
+        Forge_GetEntityTransform2D(engine,world,three,&old)!=FORGE_NOT_FOUND ||
+        Forge_SetEntityTransform2D(engine,world,three,&old)!=FORGE_NOT_FOUND ||
+        Forge_SetEntitySprite2D(engine,world,three,"Assets/Sprites/test.png",23)!=FORGE_NOT_FOUND ||
+        Forge_SetEntityTransform3D(engine,world,two,&initial)!=FORGE_NOT_FOUND ||
+        Forge_GetEntityTransform3D(engine,world,two,&out)!=FORGE_NOT_FOUND ||
+        Forge_GetEntityTransform2D(engine,world,two,&old)!=FORGE_OK) return false;
+    ForgeUuid uuid{}, found{};
+    if (Forge_GetEntityUuid(engine,world,three,&uuid)!=FORGE_OK ||
+        Forge_CreateEntity3D(engine,world,&uuid,&initial,&duplicate)!=FORGE_CONFLICT || duplicate!=0 ||
+        Forge_GetEntityUuid(engine,world,three,&found)!=FORGE_OK ||
+        std::memcmp(uuid.bytes,found.bytes,sizeof(uuid.bytes))!=0) return false;
+    auto bad=initial; bad.scale_x=0;
+    if (Forge_CreateEntity3D(engine,world,nullptr,&bad,&duplicate)!=FORGE_INVALID_ARGUMENT || duplicate!=0 ||
+        Forge_SetEntityTransform3D(engine,world,three,&bad)!=FORGE_INVALID_ARGUMENT) return false;
+    bad=initial; bad.position_z=std::numeric_limits<double>::quiet_NaN();
+    if (Forge_SetEntityTransform3D(engine,world,three,&bad)!=FORGE_INVALID_ARGUMENT) return false;
+    bad=initial; bad.rotation_x_degrees=361;
+    if (Forge_SetEntityTransform3D(engine,world,three,&bad)!=FORGE_INVALID_ARGUMENT) return false;
+    bad=initial; bad.reserved=1;
+    if (Forge_SetEntityTransform3D(engine,world,three,&bad)!=FORGE_INVALID_ARGUMENT) return false;
+    bad=initial; bad.struct_size=8;
+    if (Forge_SetEntityTransform3D(engine,world,three,&bad)!=FORGE_BUFFER_TOO_SMALL) return false;
+    out.struct_size=8;out.position_x=123;
+    if (Forge_GetEntityTransform3D(engine,world,three,&out)!=FORGE_BUFFER_TOO_SMALL || out.position_x!=123) return false;
+    out.struct_size=sizeof(out);
+    if (Forge_GetEntityTransform3D(engine,other,three,&out)!=FORGE_INVALID_HANDLE || out.position_x!=123 ||
+        Forge_GetEntityTransform3D(engine,world,three,&out)!=FORGE_OK || out.position_x!=initial.position_x ||
+        out.scale_x!=initial.scale_x || out.rotation_x_degrees!=initial.rotation_x_degrees) return false;
+    initial.position_x=-100;initial.rotation_y_degrees=360;initial.scale_z=20;
+    if (Forge_SetWorldPaused(engine,world,1)!=FORGE_OK ||
+        Forge_SetEntityTransform3D(engine,world,three,&initial)!=FORGE_OK ||
+        Forge_StepWorld(engine,world)!=FORGE_OK ||
+        Forge_GetEntityTransform3D(engine,world,three,&out)!=FORGE_OK ||
+        out.position_x!=-100||out.rotation_y_degrees!=360||out.scale_z!=20 ||
+        Forge_CreateEntity3D(engine,world,nullptr,nullptr,&duplicate)!=FORGE_INVALID_STATE || duplicate!=0 ||
+        Forge_SetWorldPaused(engine,world,0)!=FORGE_OK ||
+        Forge_DestroyEntity(engine,world,three)!=FORGE_OK ||
+        Forge_GetEntityTransform3D(engine,world,three,&out)!=FORGE_INVALID_HANDLE || out.position_x!=-100 ||
+        Forge_CreateEntity3D(engine,world,&uuid,nullptr,&duplicate)!=FORGE_OK || duplicate==three ||
+        Forge_GetEntityTransform3D(engine,world,duplicate,&out)!=FORGE_OK || out.scale_z!=1 ||
+        Forge_DestroyWorld(engine,world)!=FORGE_OK ||
+        Forge_SetEntityTransform3D(engine,world,duplicate,&initial)!=FORGE_INVALID_HANDLE ||
+        Forge_DestroyWorld(engine,other)!=FORGE_OK) return false;
+    return true;
+}
+
 /// @brief Exercises the complete digital action ABI against separate live Worlds.
 bool verify_input(ForgeEngineHandle engine)
 {
@@ -509,7 +575,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 15 ||
+        version.abi_major != 1 || version.abi_minor != 16 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -656,6 +722,13 @@ int main()
         (void)Forge_Shutdown(engine);
         std::filesystem::remove_all(project_root, filesystem_error);
         return 15;
+    }
+
+    if (!verify_transform3d(engine)) {
+        std::cerr << "Transform3D ABI lifecycle test failed.\n";
+        (void)Forge_Shutdown(engine);
+        std::filesystem::remove_all(project_root, filesystem_error);
+        return 22;
     }
 
     if (!verify_input(engine))
