@@ -99,7 +99,7 @@ public sealed partial class ProjectService
         ValidateSceneEntities([prefab.Root]);
         foreach (var component in prefab.Root.Components)
         {
-            if (component.TypeId == SceneSpriteAnimation.TypeId || component.TypeId == SceneBox2D.TypeId || component.TypeId == SceneDecorBehaviour.TypeId || component.TypeId == SceneSpritePresentation.TypeId || component.TypeId == SceneSpriteRegion.TypeId || component.TypeId == SceneParticleEmitter.TypeId) continue; // Validated by ValidateSceneEntities.
+            if (component.TypeId == SceneSpriteAnimation.TypeId || component.TypeId == SceneBox2D.TypeId || component.TypeId == SceneDecorBehaviour.TypeId || component.TypeId == SceneSpritePresentation.TypeId || component.TypeId == SceneSpriteRegion.TypeId || component.TypeId == SceneParticleEmitter.TypeId || component.TypeId == SceneLighting2D.TypeId) continue; // Validated by ValidateSceneEntities.
             if (component.SchemaVersion != 1 ||
                 component.TypeId is not ("forge.transform2d" or "forge.sprite2d"))
                 throw new InvalidDataException("Prefab contains an unsupported component.");

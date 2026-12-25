@@ -100,6 +100,7 @@ public sealed partial class ProjectService
                 _ = SceneHud.Read(scene);
                 _ = SceneTileMap.Read(scene);
                 _ = SceneDepthSort.Read(scene);
+                _ = SceneLighting2D.Ambient(scene);
                 scene = scene with { SceneFilePath = path };
                 bool isActive = active is not null && active.SceneId == scene.SceneId;
                 if (isActive)
@@ -111,6 +112,7 @@ public sealed partial class ProjectService
                     _ = SceneHud.Read(active);
                     _ = SceneTileMap.Read(active);
                     _ = SceneDepthSort.Read(active);
+                    _ = SceneLighting2D.Ambient(active);
                     scene = active;
                 }
                 if (!ids.Add(scene.SceneId)) throw new InvalidDataException("Duplicate scene identity.");

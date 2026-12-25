@@ -46,7 +46,7 @@ internal sealed partial class RuntimePreviewWindow
             view.Width / zoom, view.Height / zoom);
         var map = _runtimeService.TileMap;
         int reserved = _lastSnapshot.Count(_runtimeService.ShouldDrawRuntimeSprite) +
-            map.Visible(visible, false).Count() + map.Visible(visible, true).Count();
+            map.Visible(visible, false).Count() + map.Visible(visible, true).Count() + (LightPixels(visible) is null ? 0 : 1);
         var particles = ParticlesForView(visible, reserved);
         if (particles.Length > 0) _canvas.Children.Add(new ParticleCanvas(particles, center, zoom)
         {

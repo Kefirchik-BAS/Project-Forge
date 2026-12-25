@@ -17,13 +17,13 @@ internal sealed partial class EngineRuntimeService
         if (SceneParticleEmitter.Read(entity) is not { } settings) return;
         _particles.Add(entity.Id, settings);
         _particleHandles.Add(entity.Id, handle);
-        if (entity.Components.All(c => c.TypeId is "forge.transform2d" or SceneParticleEmitter.TypeId))
+        if (entity.Components.All(c => c.TypeId is "forge.transform2d" or SceneParticleEmitter.TypeId or SceneLighting2D.TypeId))
             _particleOnlyEntities.Add(entity.Id);
     }
 
     /// <summary>Emitter-only objects have no artificial sprite in the game; their editor marker remains available.</summary>
     internal bool ShouldDrawRuntimeSprite(RuntimeEntitySnapshot entity) =>
-        entity.Visible && (entity.SpriteAssetPath is not null || !_particleOnlyEntities.Contains(entity.Id));
+        entity.Visible && (entity.SpriteAssetPath is not null || (!_particleOnlyEntities.Contains(entity.Id) && !_lightOnlyEntities.Contains(entity.Id)));
 
     /// <summary>Reads the current world pose, once per emitter and executed fixed tick, without querying sprite data.</summary>
     private ParticleOrigin? ReadParticleOrigin(Guid id)

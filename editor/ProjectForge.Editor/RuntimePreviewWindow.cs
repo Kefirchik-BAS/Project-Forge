@@ -363,6 +363,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (_runtimeService.TileMap.HasForeground)
             _canvas.Children.Add(new TileMapCanvas(_runtimeService.TileMap,CameraCenter,_cameraZoom,GetBitmap,true)
                 {Width=_canvas.Bounds.Width,Height=_canvas.Bounds.Height,IsHitTestVisible=false});
+        DrawLighting();
         DrawPhysics();
     }
 
@@ -499,6 +500,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         }
         finally
         {
+            ResetNativeLightTexture();
             _gpuTextures.Clear();
             _textureBytes = 0;
             _nativeRendererActive = false;
@@ -739,6 +741,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
+        DisposeLightBitmap();
         _bitmapCache.Dispose();
         _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
         DestroyNativeRenderer();

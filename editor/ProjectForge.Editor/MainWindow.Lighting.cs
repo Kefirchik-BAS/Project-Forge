@@ -1,0 +1,85 @@
+using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Displays the scene ambient and selected source independently; no changes occur on selection.</summary>
+    private void RefreshLighting(ForgeSceneEntity? entity)
+    {
+        var value = entity is null ? null : SceneLighting2D.Read(entity);
+        var light = value ?? PointLight2D.Default;
+        AmbientLightInput.Text = SceneLighting2D.Ambient(_currentScene).ToString(CultureInfo.InvariantCulture);
+        AmbientLightInput.IsEnabled = ApplyAmbientLight.IsEnabled = _currentScene is not null;
+        LightRadiusInput.Text = light.Radius.ToString(CultureInfo.InvariantCulture);
+        LightIntensityInput.Text = light.Intensity.ToString(CultureInfo.InvariantCulture);
+        LightColorInput.Text = light.Rgb.ToString("X6", CultureInfo.InvariantCulture);
+        LightTintInput.Text = light.Tint.ToString(CultureInfo.InvariantCulture);
+        LightRadiusInput.IsEnabled = LightIntensityInput.IsEnabled = LightColorInput.IsEnabled =
+            LightTintInput.IsEnabled = ApplyPointLight.IsEnabled = entity is not null;
+        RemovePointLight.IsEnabled = value.HasValue;
+        LightStatus.Text = value.HasValue ? EditorLocalization.Get("LightConfigured") : EditorLocalization.Get("LightNone");
+    }
+
+    /// <summary>Applies an ambient-only scene change as one undoable operation.</summary>
+    private void OnAmbientLightClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is not { } scene || _dragEntityId.HasValue || _switching || _confirming || _saving) return;
+        if (!int.TryParse(AmbientLightInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ambient) ||
+            ambient is < 0 or > 100) { SetStatus(EditorLocalization.Get("LightInvalid")); return; }
+        if (ambient == SceneLighting2D.Ambient(scene)) return;
+        RememberScene();
+        _currentScene = SceneLighting2D.WriteAmbient(scene, ambient);
+        RefreshLighting(scene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
+        SetStatus(EditorLocalization.Get("LightUpdated"));
+    }
+
+    /// <summary>Validates an independent light component, protecting groups, fixed objects and scene budget.</summary>
+    private void OnPointLightClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is not { } scene || _dragEntityId.HasValue || _switching || _confirming || _saving ||
+            _groupSelection.Length > 1 || ProtectedSelection()) return;
+        var entity = scene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId);
+        if (entity is null) return;
+        PointLight2D? next = null;
+        if (sender != RemovePointLight)
+        {
+            if (!int.TryParse(LightRadiusInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int radius) ||
+                !int.TryParse(LightIntensityInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int intensity) ||
+                !int.TryParse(LightTintInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int tint) ||
+                !int.TryParse(LightColorInput.Text?.Trim().TrimStart('#'), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb) ||
+                !(next = new PointLight2D(radius, intensity, rgb, tint)).Value.IsValid)
+            { SetStatus(EditorLocalization.Get("LightInvalid")); return; }
+        }
+        if (SceneLighting2D.Read(entity) == next) return;
+        var updated = scene.Entities.Select(e => e.Id == entity.Id ? SceneLighting2D.Write(e, next) : e).ToArray();
+        try { SceneLighting2D.Validate(updated); }
+        catch (InvalidDataException error) { SetStatus(error.Message); return; }
+        RememberScene();
+        _currentScene = scene with { Entities = updated };
+        RefreshHierarchy(entity.Id);
+        SetStatus(EditorLocalization.Get("LightUpdated"));
+    }
+
+    /// <summary>Draws the selected source's world-space radius as a noninteractive editor-only ring.</summary>
+    private void DrawLightGuide(ForgeSceneEntity? entity)
+    {
+        if (entity is null || SceneLighting2D.Read(entity) is not { } light || _hiddenObjects.Contains(entity.Id)) return;
+        var pose = ForgeSceneTransform2D.Read(entity);
+        double diameter = light.Radius * 2 * _cameraZoom;
+        var color = Color.FromRgb((byte)(light.Rgb >> 16), (byte)(light.Rgb >> 8), (byte)light.Rgb);
+        var ring = new Ellipse
+        {
+            Width = diameter, Height = diameter, Stroke = new SolidColorBrush(color), StrokeThickness = 1.5,
+            StrokeDashArray = new Avalonia.Collections.AvaloniaList<double>(5, 3), IsHitTestVisible = false,
+            Opacity = .8
+        };
+        Canvas.SetLeft(ring, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + pose.PositionX * _cameraZoom - diameter / 2);
+        Canvas.SetTop(ring, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + pose.PositionY * _cameraZoom - diameter / 2);
+        SceneCanvas.Children.Add(ring);
+    }
+}

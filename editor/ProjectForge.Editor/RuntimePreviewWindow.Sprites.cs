@@ -60,6 +60,8 @@ internal sealed partial class RuntimePreviewWindow
             bool regions=map.HasRegions||map.HasMirrored||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Region.HasValue);
             var view=_viewportGrid.Bounds;
             var visible=new Rect(center.X-view.Width/(2*CameraZoom),center.Y-view.Height/(2*CameraZoom),view.Width/CameraZoom,view.Height/CameraZoom);
+            if (visible.Width <= 0 || visible.Height <= 0) return;
+            var lightPixels = LightPixels(visible);
             void Append(ForgeSpriteDraw sprite,TileSourceRect? region=null,PixelSize pixels=default)
             {
                 _commands[count]=sprite;
@@ -102,7 +104,7 @@ internal sealed partial class RuntimePreviewWindow
                     Rgba = (image is not null ? 0xFFFFFF00u : item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 },image is null?null:item.Region,image?.PixelSize??default);
             }
-            foreach (var particle in ParticlesForView(visible, count + map.Visible(visible, true).Count()))
+            foreach (var particle in ParticlesForView(visible, count + map.Visible(visible, true).Count() + (lightPixels is null ? 0 : 1)))
                 Append(new ForgeSpriteDraw
                 {
                     Texture = TextureFor("", null), X = (float)particle.X, Y = (float)particle.Y,
@@ -110,6 +112,17 @@ internal sealed partial class RuntimePreviewWindow
                     Rgba = particle.Rgba
                 });
             AppendTiles(true);
+            var lightTexture = NativeLightTexture(lightPixels);
+            if (lightTexture != 0)
+            {
+                if (count >= _commands.Length) throw new InvalidOperationException("GPU preview has no room for the scene light mask.");
+                Append(new ForgeSpriteDraw
+                {
+                    Texture = lightTexture, X = (float)center.X, Y = (float)center.Y,
+                    Width = (float)visible.Width, Height = (float)visible.Height, Degrees = 0,
+                    Layer = 1000, Flags = 0, Rgba = 0xFFFFFFFFu
+                });
+            }
             if(regions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,map.HasMirrored);
             else _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
             SubmittedSprites = count;
