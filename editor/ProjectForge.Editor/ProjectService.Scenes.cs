@@ -111,7 +111,7 @@ public sealed partial class ProjectService
             graphCopy = graphCopy with
             {
                 GraphId = Guid.NewGuid(),
-                Nodes = graphCopy.Nodes.Select(node => node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SetVisible or GraphNodeTypes.FollowCamera or GraphNodeTypes.ControlAnimation or GraphNodeTypes.SelectAnimation or GraphNodeTypes.ApplyImpulse2D
+                Nodes = graphCopy.Nodes.Select(node => node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.FollowCamera or GraphNodeTypes.ControlAnimation or GraphNodeTypes.SelectAnimation or GraphNodeTypes.ApplyImpulse2D
                     ? node with
                     {
                         Properties = new(node.Properties)

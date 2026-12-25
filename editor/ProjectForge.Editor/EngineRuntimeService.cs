@@ -29,7 +29,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     private readonly List<(Guid Key, ulong Value, string Name)> _entityHandles = new();
     public int ActiveObjectCount => _entityHandles.Count;
 
-    // Immutable authored presentation settings for this runtime session.
+    // Scene presentation state, initialized from the authored settings; graph changes are session-local.
     private readonly Dictionary<Guid, SceneSpritePresentation> _presentations = new();
 
     /// <summary>

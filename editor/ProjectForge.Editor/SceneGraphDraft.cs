@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation
     ];
     private readonly HashSet<Guid> _triggers;
@@ -210,12 +210,13 @@ internal sealed class SceneGraphDraft
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             properties["action"] = JsonSerializer.SerializeToElement("restart");
         }
-        else if (type is GraphNodeTypes.SetVisible or GraphNodeTypes.FollowCamera)
+        else if (type is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.FollowCamera)
         {
             var entity = _sceneEntities.OrderBy(id => id).FirstOrDefault();
             if (entity == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphVisualTargetInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             if (type == GraphNodeTypes.SetVisible) properties["visible"] = JsonSerializer.SerializeToElement(false);
+            if (type == GraphNodeTypes.SetOpacity) properties["percent"] = JsonSerializer.SerializeToElement(100);
         }
         else if (type == GraphNodeTypes.ChangeScene)
         {
@@ -337,12 +338,26 @@ internal sealed class SceneGraphDraft
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             properties["action"] = JsonSerializer.SerializeToElement(text);
         }
-        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.FollowCamera)
+        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.FollowCamera)
         {
             if (reference is not Guid entity || !_sceneEntities.Contains(entity))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVisualTargetInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             if (node.NodeTypeId == GraphNodeTypes.SetVisible) properties["visible"] = JsonSerializer.SerializeToElement(visible);
+            if (node.NodeTypeId == GraphNodeTypes.SetOpacity)
+            {
+                if (operandVariable is Guid variable)
+                {
+                    if (!Document.Variables.Any(entry => entry.Id == variable))
+                        throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+                    properties["operand_variable_id"] = JsonSerializer.SerializeToElement(variable);
+                }
+                else
+                {
+                    if (value is < 0 or > 100) throw new InvalidOperationException(EditorLocalization.Get("GraphOpacityInvalid"));
+                    properties["percent"] = JsonSerializer.SerializeToElement(value);
+                }
+            }
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
         {

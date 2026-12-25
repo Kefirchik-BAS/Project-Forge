@@ -156,6 +156,11 @@ internal sealed partial class EngineRuntimeService
                 case GraphGameCommandKind.SetHudVisible when command.HudElementId is Guid hudId:
                     SetHudVisible(hudId, command.Visible);
                     break;
+                case GraphGameCommandKind.SetOpacity when command.EntityId is Guid opacityTarget:
+                    // Keep the authored parallax and change only this world's visual alpha.
+                    var appearance = _presentations.GetValueOrDefault(opacityTarget, SceneSpritePresentation.Default);
+                    _presentations[opacityTarget] = appearance with { OpacityPercent = Math.Clamp(command.Value, 0, 100) };
+                    break;
                 case GraphGameCommandKind.SetVisible when command.EntityId is Guid entityId:
                     // Rendering only: ECS identity, camera target, physics and trigger state are unchanged.
                     if (command.Visible) _hiddenVisuals.Remove(entityId);

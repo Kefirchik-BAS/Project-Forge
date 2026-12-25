@@ -216,7 +216,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
-        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
@@ -432,6 +432,11 @@ internal sealed class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.ControlAnimation)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + AnimationActionLabel(SceneGraphDraft.ReadValue(node, "action"));
+        if (node.NodeTypeId == GraphNodeTypes.SetOpacity)
+            return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
+                + " · " + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid variable
+                    ? _draft.Document.Variables.FirstOrDefault(v => v.Id == variable)?.Name ?? T("GraphMissing")
+                    : SceneGraphDraft.ReadValue(node, "percent") + "%");
         if (node.NodeTypeId == GraphNodeTypes.SetVisible)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + T(node.Properties.TryGetValue("visible", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True
@@ -683,7 +688,7 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(keyChoice);
             _inspector.Children.Add(Label(T("GraphAnimationHelp")));
         }
-        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.FollowCamera)
+        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.FollowCamera)
         {
             var choices = _scene.Entities.Where(e => e.Enabled).Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
             var active = SceneGraphDraft.ReadId(node, "entity_id");
@@ -697,6 +702,24 @@ internal sealed class GraphEditorWindow : Window
                     IsChecked = node.Properties.TryGetValue("visible", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True };
                 _inspector.Children.Add(visualFlag);
                 _inspector.Children.Add(Label(T("GraphVisualOnly")));
+            }
+            else if (node.NodeTypeId == GraphNodeTypes.SetOpacity)
+            {
+                var operands = new[] { new Choice(Guid.Empty, T("GraphOperandConstant")) }
+                    .Concat(_draft.Document.Variables.Select(v => new Choice(v.Id, v.Name))).ToArray();
+                var variable = SceneGraphDraft.ReadId(node, "operand_variable_id") ?? Guid.Empty;
+                var percent = SceneGraphDraft.ReadValue(node, "percent");
+                var input = new TextBox { Name = "OpacityPercentInput", Text = percent.Length == 0 ? "100" : percent,
+                    IsEnabled = variable == Guid.Empty };
+                operandChoice = new ComboBox { Name = "OpacityOperandInput", ItemsSource = operands,
+                    SelectedIndex = Array.FindIndex(operands, item => item.Id == variable), HorizontalAlignment = HorizontalAlignment.Stretch };
+                operandChoice.SelectionChanged += (sender, _) =>
+                    input.IsEnabled = (sender as ComboBox)?.SelectedItem is Choice { Id: var selected } && selected == Guid.Empty;
+                _inspector.Children.Add(Label(T("GraphOpacitySource")));
+                _inspector.Children.Add(operandChoice);
+                _inspector.Children.Add(Label(T("GraphOpacityHelp")));
+                number = input;
+                _inspector.Children.Add(input);
             }
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
