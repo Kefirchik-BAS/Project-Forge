@@ -235,9 +235,13 @@ public partial class MainWindow
         var player=scene.Entities.Single(e=>e.Id==ScenePlayer.Read(scene).Id);
         var spin=scene.Entities.Single(e=>e.Name==EditorLocalization.Get("GraphDecorSpin"));
         var slide=scene.Entities.Single(e=>e.Name==EditorLocalization.Get("GraphDecorSlide"));
-        var phase=graph.Document.Variables.Single().Id;
+        Guid Variable(string key)=>graph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get(key)).Id;
+        var phase=Variable("GraphDecorPhase");
+        var pulse=Variable("GraphDecorPulse");
+        var measured=Variable("GraphDecorMeasuredX");
         if(!ProjectService.GraphTransformTargets(scene).SetEquals([spin.Id,slide.Id]) ||
-           graph.Document.Nodes.Count(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))!=5 ||
+           graph.Document.Nodes.Count(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))!=7 ||
+           graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.ReadTransform2D)!=1 ||
            originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Graph decor template source isolation or targets");
         var original=File.ReadAllBytes(scene.SceneFilePath);
@@ -253,32 +257,38 @@ public partial class MainWindow
             preview.SetPlaybackState(true);
             world.SetPreviewFocus(true);
             void Step(int count) { for(int i=0;i<count;i++) world.Step(); preview.Render(world.CaptureSnapshot()); }
-            void Check(double x,double angle,int expectedPhase)
+            void Check(double x,double angle,int expectedPhase,int expectedPulse,int expectedMeasured)
             {
                 var state=world.CaptureSnapshot();
-                if(Math.Abs(state.Single(e=>e.Id==slide.Id).Transform.PositionX-x)>1e-8 ||
+                var pose=state.Single(e=>e.Id==slide.Id).Transform;
+                int Read(Guid id)=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value;
+                if(Math.Abs(pose.PositionX-x)>1e-8 ||
+                    Math.Abs(pose.ScaleX-expectedPulse/100.0)>1e-8 || Math.Abs(pose.ScaleY-expectedPulse/100.0)>1e-8 ||
                     Math.Abs(state.Single(e=>e.Id==spin.Id).Transform.RotationDegrees-angle)>1e-8 ||
-                    world.InspectLogic()?.Variables.Single(v=>v.Id==phase).Value!=expectedPhase || world.InspectLogic()?.Error is not null)
+                    Read(phase)!=expectedPhase || Read(pulse)!=expectedPulse || Read(measured)!=expectedMeasured ||
+                    world.InspectLogic()?.Error is not null)
                     throw new Exception($"Graph decor phase {expectedPhase}");
             }
-            Step(60); Check(150,90,60);
-            if(!preview.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible && t.Text==EditorLocalization.Get("GraphDecorPhase")+": 60"))
+            Step(60); Check(150,90,60,240,148);
+            bool Hud(string key,int value)=>preview.GetVisualDescendants().OfType<TextBlock>()
+                .Any(t=>t.IsVisible && t.Text==EditorLocalization.Get(key)+": "+value);
+            if(!Hud("GraphDecorPhase",60) || !Hud("GraphDecorPulse",240) || !Hud("GraphDecorMeasuredX",148))
                 throw new Exception("No-code template HUD phase not visible");
             CaptureTestWindow(preview,"visual-graph-decoration");
-            Step(60); Check(30,180,0);
-            Step(12); Check(54,198,12);
+            Step(60); Check(30,180,0,180,32);
+            Step(12); Check(54,198,12,192,52);
             var buttonId=SceneHud.Read(scene).Buttons.Single().Id;
             var button=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid id && id==buttonId);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Step(1); Check(32,1.5,1);
-            Step(5); Check(42,9,6);
+            Step(1); Check(32,1.5,1,181,30);
+            Step(5); Check(42,9,6,186,40);
             if(!world.SetGraphKey("R",true)) throw new Exception("No-code reset key");
-            Step(1); Check(32,1.5,1);
+            Step(1); Check(32,1.5,1,181,30);
         }
         finally { preview.Close(); }
         if(!original.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) || originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("No-code template changed original files");
-        Console.WriteLine("Visual decor sample: live animation, phase/HUD, reset key/button, source isolation PASS");
+        Console.WriteLine("Visual decor sample: live animation, variable scale, native X readback, three HUD counters, reset key/button, source isolation PASS");
     }
 
 }
