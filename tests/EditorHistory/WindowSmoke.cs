@@ -1953,6 +1953,69 @@ public partial class MainWindow
             throw new Exception("Native behaviour disposal order or stale component read");
     }
 
+    /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
+    private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Decoration smoke");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var spin = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Spin", Enabled = true },
+            new ForgeTransform2D(10, -5, 0, 1, 1));
+        var bob = new SceneDecorBehaviour("bob", 1, 20).Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Bob", Enabled = true }, new ForgeTransform2D(0, 50, 0, 1, 1)));
+        var blocked = new SceneDecorBehaviour("rotate", 90, 0).Write(SceneBox2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Blocked", Enabled = true }, new SceneBox2D(10, 10)));
+        scene = scene with { Entities = [spin, bob, blocked] };
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project);
+        RefreshHierarchy(spin.Id);
+        if (!ApplyDecor.IsEnabled || ClearDecor.IsEnabled) throw new Exception("Decor selection defaults");
+        DecorMode.SelectedIndex = 0;
+        DecorRotation.Text = "90";
+        OnDecorBehaviourClick(ApplyDecor, new RoutedEventArgs());
+        if (SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == spin.Id)) is not { Mode: "rotate", Rate: 90 })
+            throw new Exception("Decor authoring");
+        MoveHistory(false);
+        if (SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == spin.Id)).HasValue)
+            throw new Exception("Decor undo");
+        MoveHistory(true);
+        var savedSpin = _currentScene!.Entities.Single(e => e.Id == spin.Id);
+        if (SceneDecorBehaviour.Read(savedSpin) is not { Mode: "rotate" } || !ClearDecor.IsEnabled)
+            throw new Exception("Decor redo");
+        await _projectService.SaveSceneAsync(project, _currentScene);
+        var loaded = await _projectService.LoadMainSceneAsync(project);
+        if (SceneDecorBehaviour.Read(loaded.Entities.Single(e => e.Id == bob.Id)) is not { Mode: "bob", Rate: 1, Amplitude: 20 })
+            throw new Exception("Decor save/load");
+        var prefab = await _projectService.CreatePrefabAsync(project, "Spin decoration", savedSpin);
+        var instance = await _projectService.InstantiatePrefabAsync(project, prefab);
+        if (instance.Id == savedSpin.Id || SceneDecorBehaviour.Read(instance) != SceneDecorBehaviour.Read(savedSpin))
+            throw new Exception("Decor prefab");
+        RefreshHierarchy(blocked.Id);
+        if (ApplyDecor.IsEnabled || !ClearDecor.IsEnabled) throw new Exception("Collider decor inspector guard");
+        RefreshHierarchy(spin.Id);
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using (var world = EngineRuntimeService.StartScene(directory, loaded.Entities, null, 180, "WASD"))
+        {
+            world.SetPaused(true);
+            for (int tick = 0; tick < 15; tick++) world.Step();
+            var snapshots = world.CaptureSnapshot();
+            if (Math.Abs(snapshots.Single(e => e.Id == spin.Id).Transform.RotationDegrees - 22.5) > .001 ||
+                Math.Abs(snapshots.Single(e => e.Id == bob.Id).Transform.PositionY - 70) > .001 ||
+                snapshots.Single(e => e.Id == blocked.Id).Transform.RotationDegrees != 0 ||
+                world.DrainBehaviourDiagnostics().Length != 0)
+                throw new Exception("Built-in behaviours did not run through native ECS");
+        }
+        // F5 with the decorated object selected must not auto-assign it as the controlled player.
+        StartPreview(directory, loaded.Entities, false);
+        try
+        {
+            if (_runtimeService?.ControlledName is not null) throw new Exception("F5 selected decoration became a player");
+        }
+        finally { StopRuntime(); }
+        OnDecorBehaviourClick(ClearDecor, new RoutedEventArgs());
+        if (SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == spin.Id)).HasValue)
+            throw new Exception("Decor remove");
+    }
+
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
         await VerifyHudEditorAsync(root);
@@ -1960,6 +2023,7 @@ public partial class MainWindow
         await VerifyAdventureAsync();
         await VerifyTemplateCopiesAsync(root);
         await VerifyCameraExampleAsync(root);
+        await VerifyDecorBehavioursAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));

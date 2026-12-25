@@ -292,6 +292,24 @@
           <Button x:Name="ApplyObjectNameButton" Content="{DynamicResource ButtonApplyName}" IsEnabled="False" Click="OnApplyObjectNameClick" />
           <TextBlock x:Name="SelectedObjectIdText" Text="{DynamicResource NothingSelected}" FontSize="10" Foreground="#B3BAC9" TextWrapping="Wrap" />
           </StackPanel></Border>
+          <Border Classes="card" Padding="6"><Expander Header="{DynamicResource DecorHeading}" IsExpanded="False" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="6">
+            <TextBlock x:Name="DecorStatus" FontSize="11" TextWrapping="Wrap"/>
+            <ComboBox x:Name="DecorMode" IsEnabled="False" SelectedIndex="0" HorizontalAlignment="Stretch">
+              <ComboBoxItem Content="{DynamicResource DecorRotate}"/>
+              <ComboBoxItem Content="{DynamicResource DecorBob}"/>
+            </ComboBox>
+            <TextBlock Text="{DynamicResource DecorRotation}" FontSize="11" TextWrapping="Wrap"/>
+            <TextBox x:Name="DecorRotation" Text="90" IsEnabled="False" MaxLength="20"/>
+            <TextBlock Text="{DynamicResource DecorFrequency}" FontSize="11" TextWrapping="Wrap"/>
+            <TextBox x:Name="DecorFrequency" Text="1" IsEnabled="False" MaxLength="20"/>
+            <TextBlock Text="{DynamicResource DecorAmplitude}" FontSize="11" TextWrapping="Wrap"/>
+            <TextBox x:Name="DecorAmplitude" Text="24" IsEnabled="False" MaxLength="20"/>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <Button x:Name="ApplyDecor" Content="{DynamicResource DecorApply}" IsEnabled="False" Click="OnDecorBehaviourClick"/>
+              <Button x:Name="ClearDecor" Grid.Column="1" Content="{DynamicResource DecorRemove}" IsEnabled="False" Click="OnDecorBehaviourClick"/>
+            </Grid>
+          </StackPanel></Expander></Border>
           <Border Classes="card" Padding="12">
             <StackPanel Spacing="6">
               <TextBlock Text="{DynamicResource PlayerHeading}" FontWeight="SemiBold" Foreground="#FFA572"/>
