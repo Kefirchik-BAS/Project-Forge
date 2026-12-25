@@ -51,9 +51,24 @@ internal static class HudLayoutSmoke
             throw new Exception("HUD meter range and layer");
         var meterRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(metered));
         if (meterRoundTrip?.Meters.Single() != meter) throw new Exception("HUD meter serialization");
+        var picture = new HudImage { Id = Guid.NewGuid(), Text = "Логотип", Anchor = HudAnchor.TopLeft,
+            OffsetX = 0, OffsetY = 0, Width = 96, Height = 96, FontSize = 14, Color = "#FFFFFF",
+            AssetPath = "Assets/Sprites/logo.png", Stretch = false };
+        var pictured = metered with { Images = [picture] };
+        HudLayout.Validate(pictured);
+        if (HudLayout.Arrange(pictured, 960, 540)[3].Element != picture || !HudLayout.IsAssetPath("Assets/Sprites/Текстура.JPG"))
+            throw new Exception("HUD image placement or valid path");
+        foreach (var unsafePath in new[] { "../logo.png", "Assets/Sprites/../logo.png", "Assets/Sprites/C:logo.png",
+            "Assets/Sprites/dir\\logo.png", "Assets/Sprites/logo.exe", "Assets/Sprites/logo.png " })
+            if (HudLayout.IsAssetPath(unsafePath)) throw new Exception("HUD unsafe image path accepted");
+        var pictureRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(pictured));
+        if (pictureRoundTrip?.Images.Single() != picture) throw new Exception("HUD image serialization");
         foreach (var invalid in new[]
         {
             document with { Version = 2 },
+            pictured with { Images = [picture with { AssetPath = "Assets/Sprites/../logo.png" }] },
+            pictured with { Images = [picture with { Binding = binding }] },
+            pictured with { Images = [picture with { Id = button.Id }] },
             metered with { Meters = [meter with { Maximum = meter.Minimum }] },
             metered with { Meters = [meter with { Binding = null }] },
             metered with { Meters = [meter with { Background = "#bad" }] },

@@ -58,10 +58,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly HudPreviewCanvas _authoredHud = new();
     private readonly NativeRenderSurfaceHost? _nativeHost;
     private bool _nativeRendererActive;
-    private readonly Dictionary<string, Bitmap> _bitmaps = new(StringComparer.OrdinalIgnoreCase);
-    private long _decodedBitmapBytes;
-    private const long PreviewBitmapBudget = 256L * 1024 * 1024;
-    private readonly HashSet<string> _invalidAssets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ProjectBitmapCache _bitmapCache;
     private IReadOnlyList<RuntimeEntitySnapshot> _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
     private double _cameraZoom = 1.0;
     private Point _cameraOffset = new(0, 0);
@@ -75,6 +72,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     public RuntimePreviewWindow(string projectDirectory, EngineRuntimeService runtimeService, SceneCamera camera)
     {
         _projectDirectory = Path.GetFullPath(projectDirectory);
+        _bitmapCache = new ProjectBitmapCache(_projectDirectory, 256L * 1024 * 1024);
         _runtimeService = runtimeService;
         _authoredCamera = camera;
         _cameraZoom = camera.Zoom;
@@ -138,6 +136,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _canvas.SizeChanged += OnCanvasSizeChanged;
         _viewportGrid = new Grid();
         _viewportGrid.Children.Add(_canvas);
+        _authoredHud.ReadImage = GetBitmap;
         _authoredHud.ReadValue = binding => _runtimeService.ReadHudValue(binding);
         _authoredHud.IsElementVisible = id => _runtimeService.IsHudVisible(id);
         _authoredHud.Activated = id => { if (!(_gameMode && _paused)) _runtimeService.QueueHudClick(id); };
@@ -688,74 +687,14 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>
     /// Loads a bounded PNG/JPEG texture from the validated Assets/Sprites project directory.
     /// </summary>
-    private Bitmap? GetBitmap(string assetPath)
-    {
-        if (_bitmaps.TryGetValue(assetPath, out var cached))
-        {
-            return cached;
-        }
-        if (_invalidAssets.Contains(assetPath) || !ForgeSceneSprite2D.IsValidAssetPath(assetPath))
-        {
-            return null;
-        }
-
-        try
-        {
-            var fullPath = ProjectSpritePath.Resolve(_projectDirectory, assetPath);
-            if (fullPath is null)
-            {
-                _invalidAssets.Add(assetPath);
-                return null;
-            }
-
-            var info = new FileInfo(fullPath);
-            if (info.Length <= 0 || info.Length > 64L * 1024 * 1024)
-            {
-                _invalidAssets.Add(assetPath);
-                return null;
-            }
-
-            using var stream = File.OpenRead(fullPath);
-            var bitmap = new Bitmap(stream);
-            if (bitmap.PixelSize.Width <= 0 || bitmap.PixelSize.Height <= 0 ||
-                bitmap.PixelSize.Width > 8192 || bitmap.PixelSize.Height > 8192 ||
-                (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height > 64_000_000)
-            {
-                bitmap.Dispose();
-                _invalidAssets.Add(assetPath);
-                return null;
-            }
-
-            var decodedBytes = (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
-            if (_decodedBitmapBytes + decodedBytes > PreviewBitmapBudget)
-            {
-                bitmap.Dispose();
-                _invalidAssets.Add(assetPath);
-                return null;
-            }
-            _decodedBitmapBytes += decodedBytes;
-            _bitmaps.Add(assetPath, bitmap);
-            return bitmap;
-        }
-        catch
-        {
-            _invalidAssets.Add(assetPath);
-            return null;
-        }
-    }
+    private Bitmap? GetBitmap(string assetPath) => _bitmapCache.Get(assetPath);
 
     /// <summary>
     /// Releases cached GPU-backed/decoded image resources when the preview window closes.
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
-        foreach (var bitmap in _bitmaps.Values)
-        {
-            bitmap.Dispose();
-        }
-        _bitmaps.Clear();
-        _decodedBitmapBytes = 0;
-        _invalidAssets.Clear();
+        _bitmapCache.Dispose();
         _lastSnapshot = Array.Empty<RuntimeEntitySnapshot>();
         DestroyNativeRenderer();
         if (_gameMode)

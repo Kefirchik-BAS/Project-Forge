@@ -102,8 +102,10 @@ public sealed partial class ProjectService
         var graphs = new Dictionary<Guid, SceneGraphAsset>();
         var graphIds = new HashSet<Guid>();
         long total = 0;
+        string projectDirectory = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
         foreach (var scene in catalog)
         {
+            SceneHud.ValidateImageReferences(projectDirectory, scene);
             var graph = await LoadSceneGraphAsync(project, scene, GraphSceneTargets(scene, catalog)).ConfigureAwait(false);
             if (graph is null) continue;
             if ((total += graph.Bytes.Length) > 16L * 1024 * 1024 || !graphIds.Add(graph.Document.GraphId))

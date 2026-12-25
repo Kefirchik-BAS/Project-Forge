@@ -33,7 +33,15 @@ internal static class SceneHud
     internal static HudText[] Elements(ForgeSceneManifest scene)
     {
         var hud = Read(scene);
-        return hud.Texts.Concat(hud.Meters).Concat(hud.Buttons).ToArray();
+        return hud.Texts.Concat(hud.Images).Concat(hud.Meters).Concat(hud.Buttons).ToArray();
+    }
+
+    /// <summary>Rejects missing or redirected HUD assets before launch, export or template copy.</summary>
+    internal static void ValidateImageReferences(string projectDirectory, ForgeSceneManifest scene)
+    {
+        foreach (var image in Read(scene).Images)
+            if (ProjectSpritePath.Resolve(projectDirectory, image.AssetPath) is null)
+                throw new InvalidDataException(EditorLocalization.Get("HudImageMissing") + ": " + image.AssetPath);
     }
 
     /// <summary>Validates graph-local binding UUIDs against an actual authored graph, not display names.</summary>
@@ -50,7 +58,7 @@ internal static class SceneHud
     {
         HudLayout.Validate(document);
         var settings = new Dictionary<string, object?>(scene.Settings ?? new());
-        if (document.Texts.Length == 0 && document.Buttons.Length == 0 && document.Meters.Length == 0) settings.Remove(Key);
+        if (document.Texts.Length == 0 && document.Buttons.Length == 0 && document.Meters.Length == 0 && document.Images.Length == 0) settings.Remove(Key);
         else settings[Key] = JsonSerializer.SerializeToElement(document, Options);
         return scene with { Settings = settings };
     }
