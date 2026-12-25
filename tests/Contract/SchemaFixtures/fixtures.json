@@ -4,6 +4,117 @@
   "description": "Positive, structural-negative and semantic-negative fixtures. Semantic fixtures must first pass their JSON Schema and then fail the corresponding semantic validator.",
   "fixtures": [
     {
+      "id": "scene.lighting3d.valid",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D light",
+        "settings": {
+          "forge.lighting3d": {
+            "version": 1,
+            "ambient": 0.3,
+            "intensity": 0.7,
+            "azimuth": 60,
+            "elevation": 45
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.lighting3d.bad_intensity",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D light",
+        "settings": {
+          "forge.lighting3d": {
+            "version": 1,
+            "ambient": 0.3,
+            "intensity": 1.1,
+            "azimuth": 60,
+            "elevation": 45
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.lighting3d.bad_version",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D light",
+        "settings": {
+          "forge.lighting3d": {
+            "version": 2,
+            "ambient": 0.3,
+            "intensity": 0.7,
+            "azimuth": 60,
+            "elevation": 45
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.lighting3d.bad_angle",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D light",
+        "settings": {
+          "forge.lighting3d": {
+            "version": 1,
+            "ambient": 0.3,
+            "intensity": 0.7,
+            "azimuth": 60,
+            "elevation": 91
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.lighting3d.extra",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D light",
+        "settings": {
+          "forge.lighting3d": {
+            "version": 1,
+            "ambient": 0.3,
+            "intensity": 0.7,
+            "azimuth": 60,
+            "elevation": 45,
+            "foo": 1
+          }
+        },
+        "entities": []
+      }
+    },
+    {
       "id": "project.valid.minimal",
       "schema": "docs/DataFormats/schemas/forgeproj.schema.json",
       "layer": "schema",

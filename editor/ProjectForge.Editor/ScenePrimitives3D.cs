@@ -167,7 +167,7 @@ internal static class ScenePrimitives3D
     private static InvalidDataException Invalid() => new("Invalid scene 3D primitive data.");
 
     /// <summary>Generate bounded world-space triangles; a plane is horizontal in local XZ.</summary>
-    internal static IEnumerable<(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)> Triangles(IEnumerable<ScenePrimitive3D> items,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null)
+    internal static IEnumerable<(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)> Triangles(IEnumerable<ScenePrimitive3D> items,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null,SceneLighting3D? lighting=null)
     {
         Vector3[] corners = [new(-.5f,-.5f,-.5f),new(.5f,-.5f,-.5f),new(.5f,.5f,-.5f),new(-.5f,.5f,-.5f),
             new(-.5f,-.5f,.5f),new(.5f,-.5f,.5f),new(.5f,.5f,.5f),new(-.5f,.5f,.5f)];
@@ -184,7 +184,7 @@ internal static class ScenePrimitives3D
                         var cross=Vector3.Cross(b-a,c-a);
                         // Very small faces may collapse at large world positions due to float precision.
                         if(cross.LengthSquared()<=1e-20f)continue;
-                        float light=.48f+.52f*MathF.Abs(Vector3.Dot(Vector3.Normalize(cross),Vector3.Normalize(new(.5f,1,.65f))));
+                        float light=lighting?.Factor(Vector3.Normalize(cross))??(.48f+.52f*MathF.Abs(Vector3.Dot(Vector3.Normalize(cross),Vector3.Normalize(new(.5f,1,.65f)))));
                         yield return (a,b,c,Shade(primitive.Rgb,light),primitive.Id);
                     }
                 continue;
@@ -193,21 +193,22 @@ internal static class ScenePrimitives3D
             {
                 var a=Vector3.Transform(new(-.5f,0,-.5f),matrix);var b=Vector3.Transform(new(.5f,0,-.5f),matrix);
                 var c=Vector3.Transform(new(.5f,0,.5f),matrix);var d=Vector3.Transform(new(-.5f,0,.5f),matrix);
-                yield return (a,b,c,primitive.Rgb,primitive.Id);yield return (a,c,d,primitive.Rgb,primitive.Id);continue;
+                int planeRgb=lighting is { } l?Shade(primitive.Rgb,l.Factor(Vector3.Normalize(Vector3.Cross(b-a,c-a)))):primitive.Rgb;
+                yield return (a,b,c,planeRgb,primitive.Id);yield return (a,c,d,planeRgb,primitive.Id);continue;
             }
             var vertices = corners.Select(v=>Vector3.Transform(v,matrix)).ToArray();
             foreach (var face in faces)
             {
                 var a=vertices[face[0]];var b=vertices[face[1]];var c=vertices[face[2]];var d=vertices[face[3]];
                 var normal=Vector3.Normalize(Vector3.Cross(b-a,c-a));
-                float light=.48f+.52f*MathF.Abs(Vector3.Dot(normal,Vector3.Normalize(new(.5f,1,.65f))));
+                float light=lighting?.Factor(normal)??(.48f+.52f*MathF.Abs(Vector3.Dot(normal,Vector3.Normalize(new(.5f,1,.65f)))));
                 int rgb=Shade(primitive.Rgb,light);
                 yield return (a,b,c,rgb,primitive.Id);yield return (a,c,d,rgb,primitive.Id);
             }
         }
     }
 
-    /// <summary>Simple face contrast for authoring, not runtime lighting.</summary>
+    /// <summary>Apply bounded flat colour contrast; both rendering backends share these vertex colours.</summary>
     private static int Shade(int rgb,float factor) =>
         ((int)(((rgb>>16)&255)*factor)<<16)|((int)(((rgb>>8)&255)*factor)<<8)|(int)((rgb&255)*factor);
 }

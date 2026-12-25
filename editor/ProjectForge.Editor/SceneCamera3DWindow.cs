@@ -21,14 +21,14 @@ internal sealed class SceneCamera3DWindow : Window
     private bool _refreshing;
 
     /// <summary>Display real framing at a configurable camera position and clip range; Apply returns a draft only.</summary>
-    internal SceneCamera3DWindow(ScenePrimitive3D[] items,SceneCamera3D? current,float angle,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null)
+    internal SceneCamera3DWindow(ScenePrimitive3D[] items,SceneCamera3D? current,float angle,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null,SceneLighting3D? lighting=null)
     {
         _followIds=new Guid?[]{null}.Concat(items.Select(p=>(Guid?)p.Id)).ToArray();
         _follow.ItemsSource=new[]{T("Scene3DCameraNoFollow")}.Concat(items.Select(p=>(p.Enabled?"":"○ ")+p.Name+" · "+p.Id.ToString("N")[..8])).ToArray();
         Title=T("Scene3DCamera");Width=900;Height=570;MinWidth=650;MinHeight=440;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var fitted=SceneCamera3D.FromFit(new SceneMeshBatch(items,assets).Camera(16,9,angle));
-        _preview.Assets=assets;_preview.Items=items;_preview.Angle=angle;
+        _preview.Assets=assets;_preview.Lighting=lighting;_preview.Items=items;_preview.Angle=angle;
         _auto.Content=T("Scene3DCameraAuto");_auto.IsChecked=current is null;
         for(int i=0;i<2;i++)
         {

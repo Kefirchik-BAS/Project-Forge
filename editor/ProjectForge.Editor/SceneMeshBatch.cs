@@ -13,9 +13,9 @@ internal sealed class SceneMeshBatch
     internal bool IsEmpty => Indices.Length == 0;
 
     /// <summary>Generate a bounded batch of opaque face-coloured triangles with stable ordering.</summary>
-    internal SceneMeshBatch(ScenePrimitive3D[] items,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null)
+    internal SceneMeshBatch(ScenePrimitive3D[] items,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null,SceneLighting3D? lighting=null)
     {
-        var triangles=ScenePrimitives3D.Triangles(items,assets).Take(ProjectMeshAssets.MaxSceneTriangles+1).ToArray();
+        var triangles=ScenePrimitives3D.Triangles(items,assets,lighting).Take(ProjectMeshAssets.MaxSceneTriangles+1).ToArray();
         if(triangles.Length>ProjectMeshAssets.MaxSceneTriangles)throw new InvalidDataException("Scene 3D triangle limit exceeded.");
         Vertices=new ForgeMeshVertex3D[triangles.Length*3];Indices=new ushort[Vertices.Length];
         int i=0;var min=new Vector3(float.MaxValue);var max=new Vector3(float.MinValue);

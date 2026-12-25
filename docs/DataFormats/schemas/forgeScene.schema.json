@@ -37,6 +37,9 @@
         },
         "forge.camera3d": {
           "$ref": "#/$defs/camera3d"
+        },
+        "forge.lighting3d": {
+          "$ref": "#/$defs/lighting3d"
         }
       }
     },
@@ -52,6 +55,18 @@
     }
   },
   "$defs": {
+    "lighting3d": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "ambient", "intensity", "azimuth", "elevation"],
+      "properties": {
+        "version": { "const": 1 },
+        "ambient": { "type": "number", "minimum": 0, "maximum": 1 },
+        "intensity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "azimuth": { "type": "number", "minimum": -180, "maximum": 180 },
+        "elevation": { "type": "number", "minimum": -90, "maximum": 90 }
+      }
+    },
     "camera3d": {
       "oneOf": [
         {

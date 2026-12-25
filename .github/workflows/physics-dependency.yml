@@ -64,7 +64,8 @@ jobs:
           ./scripts/package-physics-demo.ps1
           $env:FORGE_TEST_BOX2D = '1'
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
-          if (!$p.WaitForExit(60000)) {
+          # This runs the complete editor window suite as well as native physics checks.
+          if (!$p.WaitForExit(120000)) {
             $p.Kill()
             $p.WaitForExit()
             Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
