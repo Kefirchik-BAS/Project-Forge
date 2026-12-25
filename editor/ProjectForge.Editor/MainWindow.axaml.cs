@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private Guid? _dragEntityId;
     private Point _dragStartPointer;
     private ForgeTransform2D _dragStartTransform = ForgeTransform2D.Default;
+    private readonly SpriteTintCache _spriteTints = new();
     private readonly Dictionary<string, Bitmap> _spriteBitmaps = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _invalidSpriteAssets = new(StringComparer.OrdinalIgnoreCase);
     private ForgeSceneManifest[]? _runtimeCatalog;
@@ -1219,6 +1220,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ClearSpriteCache()
     {
+        _spriteTints.Dispose();
         foreach (var bitmap in _spriteBitmaps.Values)
         {
             bitmap.Dispose();
@@ -1303,9 +1305,13 @@ public partial class MainWindow : Window
         if (bitmap is not null&&SceneSpriteRegion.Pixels(bitmap,region).HasValue)
         {
             var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
+            var tinted = _spriteTints.Get(bitmap, appearance.TintRgb);
+            if (tinted is null)
+                return new TextBlock { Text = EditorLocalization.Get("SpriteTintUnavailable"), TextWrapping = TextWrapping.Wrap,
+                    Foreground = Brushes.Gold, TextAlignment = TextAlignment.Center, IsHitTestVisible = false };
             return new Image
             {
-                Source = SceneSpriteRegion.Image(bitmap,region),
+                Source = SceneSpriteRegion.Image(tinted,region),
                 // Preserve the explicitly authored nonuniform scale, not the original aspect twice.
                 Stretch = Stretch.Fill,
                 Opacity = appearance.Opacity,
@@ -1336,6 +1342,7 @@ public partial class MainWindow : Window
     private void RenderScene()
     {
         SceneCanvas.Children.Clear();
+        _spriteTints.BeginFrame();
         RenderSceneGrid();
         DrawCameraGuide();
         var entities = _currentScene?.Entities ?? [];

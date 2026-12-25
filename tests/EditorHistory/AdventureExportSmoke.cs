@@ -100,6 +100,7 @@ public partial class MainWindow
         var appearanceAsset = _currentScene!.Entities.Select(ForgeSceneSprite2D.ReadAssetPath).First(path => path is not null)!;
         await VerifySpritePresentationAuthoringAsync(appearanceAsset, _currentScene!);
         await VerifySpriteMirrorAuthoringAsync(project);
+        await VerifySpriteTintAsync(project);
         Console.WriteLine("2D depth sort: opt-in inspector, stable baseline, context picking, undo/redo, persistence and live movement PASS");
         if(!await SaveCurrentAsync()) throw new Exception("Save edited HUD");
         if(!await SwitchSceneAsync(()=>_projectService.LoadMainSceneAsync(project))) throw new Exception("Return to first scene");

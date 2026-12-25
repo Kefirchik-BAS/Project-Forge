@@ -71,7 +71,11 @@ public partial class MainWindow
             foreach (var item in successful)
             {
                 var asset = item.AssetPath!;
-                if (_spriteBitmaps.Remove(asset, out var bitmap)) bitmap.Dispose();
+                if (_spriteBitmaps.Remove(asset, out var bitmap))
+                {
+                    _spriteTints.RemoveSource(bitmap);
+                    bitmap.Dispose();
+                }
                 _invalidSpriteAssets.Remove(asset);
             }
             RenderScene();
