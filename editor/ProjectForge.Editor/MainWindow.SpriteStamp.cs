@@ -10,7 +10,7 @@ public partial class MainWindow
     private bool _stampMode;
     private bool _stampCollider;
     private (int X, int Y)? _stampStart;
-    private const int StampLimit = 256;
+    private const int StampLimit = GridBrushStroke.Limit;
 
     /// <summary>Arms an atomic two-corner grid fill using a project sprite.</summary>
     private void OnStampSpriteClick(object? sender, RoutedEventArgs e)
@@ -98,11 +98,23 @@ public partial class MainWindow
             UpdateStampGhost(point);
             return true;
         }
+        var cells = new List<(int X, int Y)>((int)bounds.Count);
+        for (var y = bounds.Top; y <= bounds.Bottom; y++)
+        for (var x = bounds.Left; x <= bounds.Right; x++)
+            cells.Add((x, y));
+        CommitGridCells(path, cells, _stampCollider);
+        return true;
+    }
+
+    /// <summary>Creates one atomic grid edit shared by rectangle and freehand tools.</summary>
+    private bool CommitGridCells(string path, IReadOnlyList<(int X, int Y)> cells, bool collider)
+    {
+        if (_currentScene is null || cells.Count == 0 || cells.Count > StampLimit) return false;
         if (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is not { } image)
         {
             CancelSpritePlacement();
             SetStatus(EditorLocalization.Get("SpriteUnavailable"));
-            return true;
+            return false;
         }
         // Match the existing sprite geometry; uniform scale fits the largest dimension inside the grid cell.
         var ratio = image.PixelSize.Width / (double)image.PixelSize.Height;
@@ -112,15 +124,14 @@ public partial class MainWindow
             .Where(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == path)
             .Select(ForgeSceneTransform2D.Read)
             .Select(transform => (transform.PositionX, transform.PositionY)).ToHashSet();
-        var created = new List<ForgeSceneEntity>((int)bounds.Count);
-        for (var y = bounds.Top; y <= bounds.Bottom; y++)
-        for (var x = bounds.Left; x <= bounds.Right; x++)
+        var created = new List<ForgeSceneEntity>(cells.Count);
+        foreach (var (x, y) in cells)
         {
             var worldX = (double)x * _gridStep; var worldY = (double)y * _gridStep;
-            if (occupied.Contains((worldX, worldY))) continue;
+            if (!occupied.Add((worldX, worldY))) continue;
             var entity = ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
             entity = ForgeSceneTransform2D.Write(entity, new ForgeTransform2D(worldX, worldY, 0, scale, scale));
-            if (_stampCollider)
+            if (collider)
             {
                 // Local dimensions use the image aspect ratio, before applying the uniform cell scale.
                 var width = ratio >= 1 ? size : size * ratio;
@@ -133,7 +144,7 @@ public partial class MainWindow
         if (created.Count > 0 && _currentScene.Entities.Length > 4096 - created.Count)
         {
             SetStatus(EditorLocalization.Get("StampSceneLimit"));
-            return true;
+            return false;
         }
         CancelSpritePlacement();
         if (created.Count > 0)
@@ -142,7 +153,7 @@ public partial class MainWindow
             _currentScene = _currentScene with { Entities = _currentScene.Entities.Concat(created).ToArray() };
             RefreshHierarchy(selectionIds: created.Select(entity => entity.Id).ToArray());
         }
-        SetStatus(EditorLocalization.Format("StampDone", created.Count, bounds.Count - created.Count));
+        SetStatus(EditorLocalization.Format("StampDone", created.Count, cells.Count - created.Count));
         return true;
     }
 }

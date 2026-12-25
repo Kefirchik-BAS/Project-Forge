@@ -189,6 +189,11 @@ public partial class MainWindow
     /// <summary>Aborts an interrupted drag when another control takes the pointer.</summary>
     private void OnViewportCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
+        if (_brushPointer == e.Pointer)
+        {
+            CancelSpritePlacement();
+            return;
+        }
         _isPanning = false;
         FinishBox(null);
         FinishTransform(true);

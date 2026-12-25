@@ -139,7 +139,8 @@ public partial class MainWindow
         AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _groupSelection.Length == 0;
         PlaceSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _currentScene is not null;
         StampSpriteButton.IsEnabled = PlaceSpriteButton.IsEnabled;
-        StampColliderInput.IsEnabled = StampSpriteButton.IsEnabled;
+        PaintSpriteButton.IsEnabled = PlaceSpriteButton.IsEnabled;
+        StampColliderInput.IsEnabled = StampSpriteButton.IsEnabled && !_stampMode && !_brushMode;
         UpdateAnimationButtons();
     }
 
@@ -165,7 +166,7 @@ public partial class MainWindow
     {
         if (_placementAsset is not null)
         {
-            var wasStamp = _stampMode;
+            var wasStamp = _stampMode || _brushMode;
             CancelSpritePlacement();
             if (!wasStamp)
             {
@@ -206,11 +207,16 @@ public partial class MainWindow
     }
 
     /// <summary>Leaving the viewport hides the marker but keeps the selected tool active.</summary>
-    private void OnPlacementExited(object? sender, Avalonia.Input.PointerEventArgs e) => HidePlacementGhost();
+    private void OnPlacementExited(object? sender, Avalonia.Input.PointerEventArgs e)
+    {
+        HidePlacementGhost();
+        if (_brushStroke is null) HideBrushGhost();
+    }
 
     /// <summary>Reuses one noninteractive marker while the pointer moves.</summary>
     private void UpdatePlacementGhost(Point point, bool snap)
     {
+        if (_brushMode) { UpdateBrushGhost(point); return; }
         if (_stampMode) { UpdateStampGhost(point); return; }
         if (_placementAsset is not string path || PlacementTransform(point, snap) is not { } transform) return;
         _ghostEntity ??= ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
@@ -232,6 +238,9 @@ public partial class MainWindow
     private void CancelSpritePlacement()
     {
         HidePlacementGhost();
+        CancelBrushStroke();
+        _brushMode = false;
+        PaintSpriteButton.Content = EditorLocalization.Get("PaintSprite");
         _ghostEntity = null;
         _placementAsset = null;
         _stampMode = false;
@@ -248,6 +257,7 @@ public partial class MainWindow
     {
         if (_placementAsset is not string path || _currentScene is null) return false;
         if (_switching || _confirming || _saving || _dragEntityId.HasValue) return true;
+        if (_brushMode) return true; // Brush commits only on pointer release.
         if (_stampMode) return TryStampSprite(point, path);
         CancelSpritePlacement();
         if (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null)
