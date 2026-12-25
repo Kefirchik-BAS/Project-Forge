@@ -148,19 +148,30 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Queries the bounded native snapshot without exposing native pointers to managed code.</summary>
-    private unsafe bool TryReadPhysicsContactHandles(ulong handle, out ulong[] contacts)
+    private bool TryReadPhysicsContactHandles(ulong handle, out ulong[] contacts) =>
+        TryReadPhysicsNeighborHandles(handle, false, out contacts);
+
+    /// <summary>Reads the native sensor's latest visitor snapshot, independent of legacy gameplay triggers.</summary>
+    private bool TryReadPhysicsSensorHandles(ulong handle, out ulong[] contacts) =>
+        TryReadPhysicsNeighborHandles(handle, true, out contacts);
+
+    /// <summary>Read the additive native ABI with a checked bounded two-call buffer.</summary>
+    private unsafe bool TryReadPhysicsNeighborHandles(ulong handle, bool sensor, out ulong[] contacts)
     {
         contacts = [];
         if (!_physicsEnabled || handle == 0) return false;
         try
         {
             const uint BufferTooSmall = 6;
-            uint status = ForgeNative.GetPhysicsContacts2D(_engine, _world, handle, IntPtr.Zero, 0, out uint count);
+            uint Read(IntPtr buffer, uint capacity, out uint count) => sensor
+                ? ForgeNative.GetPhysicsSensorOverlaps2D(_engine, _world, handle, buffer, capacity, out count)
+                : ForgeNative.GetPhysicsContacts2D(_engine, _world, handle, buffer, capacity, out count);
+            uint status = Read(IntPtr.Zero, 0, out uint count);
             if (status == 0) return count == 0;
             if (status != BufferTooSmall || count is 0 or > 4096) return false;
             var native = new ulong[count];
             fixed (ulong* ptr = native)
-                if (ForgeNative.GetPhysicsContacts2D(_engine, _world, handle, (IntPtr)ptr, count, out uint actual) != 0 ||
+                if (Read((IntPtr)ptr, count, out uint actual) != 0 ||
                     actual != count) return false;
             contacts = native;
             return true;
@@ -187,7 +198,12 @@ internal sealed partial class EngineRuntimeService
         var parts = shape.Parts(transform with { PositionX = 0, PositionY = 0, RotationDegrees = 0 });
         if (parts.Length is < 1 or > 4096 ||
             parts.Any(p => p.HalfX is < 0.5 or > 50000 || p.HalfY is < 0.5 or > 50000))
+        {
+            // Existing narrow/oversized legacy gameplay trigger volumes remain valid. Native readback
+            // is unavailable for those shapes, rather than changing the scene or blocking F5.
+            if (shape.IsTrigger) return;
             throw new InvalidDataException(EditorLocalization.Format("PhysicsGeometry", entity.Name));
+        }
         var boxes = new PhysicsBox[parts.Length];
         for (int i = 0; i < parts.Length; i++)
         {
@@ -196,14 +212,19 @@ internal sealed partial class EngineRuntimeService
             {
                 X = (float)part.Center.X / UnitsPerMetre, Y = (float)part.Center.Y / UnitsPerMetre,
                 HalfX = (float)part.HalfX / UnitsPerMetre, HalfY = (float)part.HalfY / UnitsPerMetre,
-                Flags = shape.OneWay ? 2u : 0u,
+                Flags = shape.IsTrigger ? 1u : shape.OneWay ? 2u : 0u,
                 Density = (float)shape.Density, Friction = (float)shape.Friction, Restitution = (float)shape.Bounce, Layer = (uint)(shape.Layer - 1), Mask = (uint)shape.CollidesWith
             };
         }
         var body = new PhysicsBody { Size = (uint)sizeof(PhysicsBody), Motion = shape.Moving ? 2u : shape.Dynamic ? 3u : 1u, Flags = shape.FixedRotation ? 1u : 0u, GravityScale = (float)shape.Gravity };
         fixed (PhysicsBox* data = boxes)
-            ThrowIfFailed(ForgeNative.AttachPhysicsBody2D(_engine, _world, handle, ref body, (IntPtr)data, (uint)boxes.Length),
-                $"Forge_AttachPhysicsBody2D({entity.Name})");
+        {
+            uint result = ForgeNative.AttachPhysicsBody2D(_engine, _world, handle, ref body, (IntPtr)data, (uint)boxes.Length);
+            // An authored legacy trigger may exceed other native geometry bounds as well.
+            // Keep its existing gameplay behavior when the optional sensor cannot be represented.
+            if (shape.IsTrigger && result == 1) return; // FORGE_INVALID_ARGUMENT
+            ThrowIfFailed(result, $"Forge_AttachPhysicsBody2D({entity.Name})");
+        }
         if (shape.Moving)
             _platforms.Add(entity.Id, new Platform(handle, shape, transform, (int)Math.Round(shape.TravelSeconds * 60)));
     }
@@ -263,6 +284,11 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi", EntryPoint = "Forge_GetPhysicsContacts2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint GetPhysicsContacts2D(ulong engine, ulong world, ulong entity, IntPtr buffer, uint capacity, out uint required);
+
+    /// <summary>Copies ABI 1.7 sensor visitors, not legacy trigger or AABB tests.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_GetPhysicsSensorOverlaps2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint GetPhysicsSensorOverlaps2D(ulong engine, ulong world, ulong sensor, IntPtr buffer, uint capacity, out uint required);
 
     /// <summary>Activates the ABI 1.5 fixed-step solver.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_EnablePhysics2D")]

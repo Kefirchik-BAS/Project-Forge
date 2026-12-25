@@ -72,6 +72,8 @@ bool verify_physics(ForgeEngineHandle engine)
     uint32_t count = 77;
     ForgeEntityHandle marker = 123;
     return Forge_GetPhysicsContacts2D(engine, world, 0, &marker, 1, &count) == FORGE_UNSUPPORTED &&
+        count == 77 && marker == 123 &&
+        Forge_GetPhysicsSensorOverlaps2D(engine, world, 0, &marker, 1, &count) == FORGE_UNSUPPORTED &&
         count == 77 && marker == 123 && Forge_EnablePhysics2D(engine, world, &settings) == FORGE_UNSUPPORTED &&
         Forge_DestroyWorld(engine, world) == FORGE_OK;
 #else
@@ -152,6 +154,60 @@ bool verify_physics(ForgeEngineHandle engine)
 #endif
 }
 
+/// @brief Exercises bounded sensor-overlap ABI with a dynamic visitor and real solver steps.
+bool verify_sensor_overlaps(ForgeEngineHandle engine)
+{
+#ifndef FORGE_EXPECT_BOX2D
+    (void)engine;
+    return true;
+#else
+    ForgeWorldConfig config{sizeof(ForgeWorldConfig), FORGE_WORLD_KIND_2D, 1.0 / 60.0, 4, 1.0, 0};
+    ForgeWorldHandle world{}, other{};
+    ForgePhysics2DConfig settings{sizeof(ForgePhysics2DConfig), 0, 0, 10};
+    if (Forge_CreateWorld(engine, &config, &world) != FORGE_OK ||
+        Forge_CreateWorld(engine, &config, &other) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine, world, &settings) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine, other, &settings) != FORGE_OK) return false;
+    ForgeEntityHandle sensor{}, visitor{};
+    ForgeTransform2D zone{sizeof(ForgeTransform2D), 0, 0, 0, 1, 1};
+    ForgeTransform2D pose{sizeof(ForgeTransform2D), -30, 0, 0, 1, 1};
+    ForgePhysics2DBodyDesc fixed{sizeof(ForgePhysics2DBodyDesc), FORGE_PHYSICS_STATIC, 0, 0, 0, 0, 0, 0, 0};
+    ForgePhysics2DBodyDesc moving{sizeof(ForgePhysics2DBodyDesc), FORGE_PHYSICS_DYNAMIC,
+        FORGE_PHYSICS_FIXED_ROTATION, 2, 0, 0, 0, 0, 0};
+    ForgePhysics2DBox trigger{0,0,1.5f,1.5f,0,1,0.3f,0,0,255,FORGE_PHYSICS_SENSOR};
+    ForgePhysics2DBox shape{0,0,0.2f,0.2f,0,1,0.3f,0,0,255,0};
+    if (Forge_CreateEntity(engine, world, nullptr, &sensor) != FORGE_OK ||
+        Forge_CreateEntity(engine, world, nullptr, &visitor) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine, world, sensor, &zone) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine, world, visitor, &pose) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, world, sensor, &fixed, &trigger, 1) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine, world, visitor, &moving, &shape, 1) != FORGE_OK) return false;
+    uint32_t count = 77;
+    ForgeEntityHandle output[2]{123,456};
+    if (Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, nullptr, 0, &count) != FORGE_OK || count != 0 ||
+        Forge_GetPhysicsSensorOverlaps2D(engine, world, visitor, output, 2, &count) != FORGE_INVALID_ARGUMENT ||
+        count != 0 || output[0] != 123 ||
+        Forge_SetWorldPaused(engine, world, 1) != FORGE_OK) return false;
+    for (int i = 0; i < 90; ++i) if (Forge_StepWorld(engine, world) != FORGE_OK) return false;
+    if (Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, nullptr, 0, &count) != FORGE_BUFFER_TOO_SMALL || count != 1 ||
+        Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, output, 0, &count) != FORGE_BUFFER_TOO_SMALL || output[0] != 123 ||
+        Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, output, 2, &count) != FORGE_OK ||
+        count != 1 || output[0] != visitor || output[1] != 456 ||
+        Forge_GetPhysicsSensorOverlaps2D(engine, other, sensor, output, 2, &count) != FORGE_INVALID_HANDLE ||
+        Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, output, 4097, &count) != FORGE_INVALID_ARGUMENT ||
+        Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, nullptr, 1, &count) != FORGE_INVALID_ARGUMENT ||
+        Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, output, 2, nullptr) != FORGE_INVALID_ARGUMENT ||
+        count != 1 || output[0] != visitor ||
+        Forge_SetWorldPaused(engine, world, 0) != FORGE_OK ||
+        Forge_DestroyEntity(engine, world, visitor) != FORGE_OK ||
+        Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, nullptr, 0, &count) != FORGE_OK || count != 0 ||
+        Forge_DestroyEntity(engine, world, sensor) != FORGE_OK ||
+        Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, output, 2, &count) != FORGE_INVALID_HANDLE ||
+        Forge_DestroyWorld(engine, world) != FORGE_OK || Forge_DestroyWorld(engine, other) != FORGE_OK) return false;
+    return true;
+#endif
+}
+
 /// @brief Verifies version discovery, diagnostics and forward-compatible output semantics.
 /// @return Zero when the process-independent ABI queries follow their contracts.
 int main()
@@ -166,7 +222,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 6 ||
+        version.abi_major != 1 || version.abi_minor != 7 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -323,7 +379,7 @@ int main()
         return 20;
     }
 
-    if (!verify_physics(engine)) {
+    if (!(verify_physics(engine) && verify_sensor_overlaps(engine))) {
         std::cerr << "Physics ABI test failed.\n";
         (void)Forge_Shutdown(engine);
         std::filesystem::remove_all(project_root, filesystem_error);

@@ -156,6 +156,8 @@ BodyId World::create(const BodyDescription& description) {
             shape.filter.categoryBits = std::uint64_t{1} << box.layer;
             shape.filter.maskBits = box.mask;
             shape.isSensor = box.sensor;
+            // Box2D requires opt-in on both sensor and visitor shapes for its overlap list.
+            shape.enableSensorEvents = true;
             shape.userData = &contact;
             shape.enablePreSolveEvents = box.one_way;
             const auto polygon = b2MakeOffsetBox(box.half_extent.x, box.half_extent.y,
@@ -230,6 +232,50 @@ ContactSnapshot World::contacting(BodyId id) const {
             return {ContactStatus::BackendError, {}};
         result.push_back(other);
     }
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return {ContactStatus::Success, std::move(result)};
+}
+
+// Read exact solver-maintained sensor data; no scan of unrelated bodies or AABB approximation.
+ContactSnapshot World::overlapping(BodyId sensor) const {
+    std::lock_guard lock(backend_mutex);
+    const auto it = impl_->bodies.find(sensor);
+    if (it == impl_->bodies.end()) return {ContactStatus::InvalidBody, {}};
+    const int shape_count = b2Body_GetShapeCount(it->second);
+    if (shape_count <= 0 || static_cast<std::size_t>(shape_count) > max_shapes)
+        return {ContactStatus::BackendError, {}};
+    std::vector<b2ShapeId> shapes(static_cast<std::size_t>(shape_count));
+    if (b2Body_GetShapes(it->second, shapes.data(), shape_count) != shape_count)
+        return {ContactStatus::BackendError, {}};
+    std::vector<BodyId> result;
+    std::vector<b2ShapeId> raw;
+    std::size_t remaining = max_contact_pairs;
+    bool has_sensor = false;
+    for (const auto shape : shapes) {
+        if (!b2Shape_IsValid(shape)) return {ContactStatus::BackendError, {}};
+        if (!b2Shape_IsSensor(shape)) continue;
+        has_sensor = true;
+        const int capacity = b2Shape_GetSensorCapacity(shape);
+        if (capacity < 0) return {ContactStatus::BackendError, {}};
+        if (static_cast<std::size_t>(capacity) > remaining)
+            return {ContactStatus::ResourceExhausted, {}};
+        remaining -= static_cast<std::size_t>(capacity);
+        if (capacity == 0) continue;
+        raw.resize(static_cast<std::size_t>(capacity));
+        const int count = b2Shape_GetSensorData(shape, raw.data(), capacity);
+        if (count < 0 || count > capacity) return {ContactStatus::BackendError, {}};
+        for (int i = 0; i < count; ++i) {
+            const auto visitor = raw[static_cast<std::size_t>(i)];
+            // Box2D's previous-step snapshot may contain recently destroyed shapes.
+            if (!b2Shape_IsValid(visitor) || b2Shape_IsSensor(visitor)) continue;
+            const auto* state = static_cast<const ContactState*>(b2Shape_GetUserData(visitor));
+            if (!state || state->id == sensor || !impl_->bodies.contains(state->id))
+                return {ContactStatus::BackendError, {}};
+            result.push_back(state->id);
+        }
+    }
+    if (!has_sensor) return {ContactStatus::NotSensor, {}};
     std::sort(result.begin(), result.end());
     result.erase(std::unique(result.begin(), result.end()), result.end());
     return {ContactStatus::Success, std::move(result)};

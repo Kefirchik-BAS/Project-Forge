@@ -66,10 +66,50 @@ void contact_contract() {
     require(supports.contacting(pair).bodies == std::vector<BodyId>{right, left}, "unique sorted, filtered contacts");
 
 }
+// Exact sensor overlaps, filtered visitors, compound deduplication and destruction before next tick.
+void sensor_contract() {
+    World world({0, 0});
+    auto zone = box(Motion::Static, {0, 0}, {1.5f, 1.5f});
+    zone.boxes.front().sensor = true;
+    zone.boxes.front().center = {-0.2f, 0};
+    zone.boxes.push_back(zone.boxes.front());
+    zone.boxes.back().center = {0.2f, 0};
+    const auto sensor = world.create(zone);
+    const auto fixed = world.create(box(Motion::Static, {0, 1}, {0.2f, 0.2f}));
+    auto compound = box(Motion::Dynamic, {-3, 0}, {0.2f, 0.2f});
+    compound.gravity_scale = 0;
+    compound.velocity = {2, 0};
+    compound.boxes.front().center = {-0.15f, 0};
+    compound.boxes.push_back(compound.boxes.front());
+    compound.boxes.back().center = {0.15f, 0};
+    const auto visitor = world.create(compound);
+    auto filtered = box(Motion::Static, {0, -1}, {0.2f, 0.2f});
+    filtered.boxes.front().mask = 0;
+    require(sensor && fixed && visitor && world.create(filtered) && world.create(zone), "sensor fixtures");
+    require(world.overlapping(sensor).status == ContactStatus::Success &&
+        world.overlapping(sensor).bodies.empty(), "sensor before fixed step");
+    require(world.overlapping(visitor).status == ContactStatus::NotSensor, "non-sensor query");
+    advance(world, 90);
+    const auto sample = world.overlapping(sensor);
+    require(sample.status == ContactStatus::Success && sample.bodies == std::vector<BodyId>{fixed, visitor},
+        "sensor exact compound overlap, filters and stable IDs");
+    require(world.contacting(sensor).bodies.empty(), "sensor not a solid");
+    require(world.destroy(fixed) && world.overlapping(sensor).bodies == std::vector<BodyId>{visitor},
+        "destroyed visitor excluded before next step");
+    advance(world, 90);
+    require(world.overlapping(sensor).bodies.empty() && sample.bodies == std::vector<BodyId>{fixed, visitor},
+        "visitor left sensor, snapshot immutable");
+    World other;
+    require(other.overlapping(sensor).status == ContactStatus::InvalidBody &&
+        world.destroy(sensor) && world.overlapping(sensor).status == ContactStatus::InvalidBody,
+        "sensor world isolation and stale handle");
+}
+
 } // namespace
 
 int main() {
     contact_contract();
+    sensor_contract();
     World world;
     auto floor = box(Motion::Static, {0, -0.5f}, {20, 0.5f});
     require(world.create(floor) != 0, "floor creation");

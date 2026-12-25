@@ -12,6 +12,7 @@ internal interface IEntityLease
     bool TryRead<T>(EntityId id, uint generation, out T value) where T : struct, IComponent;
     bool TryWrite<T>(EntityId id, uint generation, in T value) where T : struct, IComponent;
     bool TryReadSolidContacts(EntityId id, uint generation, Span<Entity> destination, out int requiredCount);
+    bool TryReadSensorOverlaps(EntityId id, uint generation, Span<Entity> destination, out int requiredCount);
 }
 
 /// <summary>Generation-checked runtime identity; does not own entity storage or native memory.</summary>
@@ -59,6 +60,17 @@ public readonly struct Entity
     {
         requiredCount = 0;
         return _lease is not null && _lease.TryReadSolidContacts(Id, _generation, destination, out requiredCount);
+    }
+
+    /// <summary>
+    /// Copies the sensor body's unique non-sensor visitors from the latest completed solver step.
+    /// False with a positive requiredCount means the destination is too small; false with zero means unavailable.
+    /// No elements are written on failure. Non-sensor entities and worlds without a native solver are unavailable.
+    /// </summary>
+    public bool TryGetSensorOverlaps(Span<Entity> destination, out int requiredCount)
+    {
+        requiredCount = 0;
+        return _lease is not null && _lease.TryReadSensorOverlaps(Id, _generation, destination, out requiredCount);
     }
 
     /// <summary>Reads a required component; throws if missing, unsupported or the entity is stale.</summary>
