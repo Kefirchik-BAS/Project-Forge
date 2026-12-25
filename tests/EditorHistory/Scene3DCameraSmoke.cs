@@ -21,6 +21,10 @@ public partial class MainWindow
             projection.Triangle(new(100,0,0),new(101,0,0),new(100,1,0)) is not null||
             projection.Triangle(new(0,0,-6),new(1,0,-6),new(0,1,-6)) is not null)
             throw new Exception("3D camera frustum clipping");
+        if(projection.OnPlane(new Point(400,300),PlacementPlane3D.YZ,Vector3.Zero) is not null ||
+            projection.OnPlane(new Point(400,300),PlacementPlane3D.XZ,Vector3.Zero) is not null ||
+            projection.OnPlane(new Point(400,300),PlacementPlane3D.XY,new Vector3(0,0,1))!=new Vector3(0,0,1))
+            throw new Exception("Parallel or locked-axis 3D plane intersection");
         var project=await _projectService.CreateAsync(root.FullName,"Камера 3D");
         var initial=await _projectService.LoadMainSceneAsync(project);
         var cube=new ScenePrimitive3D(Guid.NewGuid(),"Куб камеры",true,"cube",Vector3.Zero,Vector3.Zero,Vector3.One,0xF5A040);
@@ -152,11 +156,42 @@ public partial class MainWindow
         Find<TextBox>(dialog,"Scene3DNumber0").Text="0";
         Find<TextBox>(dialog,"Scene3DNumber2").Text="0";
         await Task.Delay(70);
+        var planeChoice=Find<ComboBox>(dialog,"Scene3DMovePlane");
+        foreach(var (choice,planeType,offset,expected) in new[]{
+            (1,PlacementPlane3D.XY,new Vector3(.30f,.77f,0),new Vector3(.5f,1,0)),
+            (2,PlacementPlane3D.YZ,new Vector3(0,-.69f,.8f),new Vector3(0,-.5f,1))})
+        {
+            Click(dialog,"Scene3DFit");
+            planeChoice.SelectedIndex=choice;
+            await Task.Delay(80);
+            Paint(canvas);
+            var map=new SceneProjection3D(canvas.ViewCamera(),canvas.Bounds.Width,canvas.Bounds.Height);
+            var zero=map.Segment(Vector3.Zero,Vector3.Zero)!.Value.A;
+            var destination=map.Segment(offset,offset)!.Value.A;
+            bool began=dialog.BeginObjectDrag(zero);
+            bool updated=began&&dialog.UpdateObjectDrag(destination);
+            if(canvas.GridPlane!=planeType||canvas.VisibleGridSegments is <2 or >42||
+                !began||!updated||canvas.Items.Single().Position!=expected||canvas.GridOrigin!=Vector3.Zero)
+                throw new Exception($"Vertical plane {planeType}: grid {canvas.GridPlane}/{canvas.VisibleGridSegments}, begin {began}, update {updated}, position {canvas.Items.Single().Position}, expected {expected}, origin {canvas.GridOrigin}, mapped {map.OnPlane(destination,planeType,Vector3.Zero)}, anchor {map.OnPlane(zero,planeType,Vector3.Zero)}");
+            dialog.EndObjectDrag();
+            if(canvas.GridOrigin!=expected)throw new Exception("Vertical grid origin after drag");
+            Find<TextBox>(dialog,"Scene3DNumber0").Text="0";
+            Find<TextBox>(dialog,"Scene3DNumber1").Text="0";
+            Find<TextBox>(dialog,"Scene3DNumber2").Text="0";
+        }
+        Click(dialog,"Scene3DFit");planeChoice.SelectedIndex=1;
+        await Task.Delay(80);
+        var switchedProjection=new SceneProjection3D(canvas.ViewCamera(),canvas.Bounds.Width,canvas.Bounds.Height);
+        var switchedCenter=switchedProjection.Segment(Vector3.Zero,Vector3.Zero)!.Value.A;
+        if(!dialog.BeginObjectDrag(switchedCenter))throw new Exception($"Plane switch setup, position {canvas.Items.Single().Position}, picked {canvas.Pick(switchedCenter)}, mapping {switchedProjection.OnPlane(switchedCenter,PlacementPlane3D.XY,Vector3.Zero)}");
+        planeChoice.SelectedIndex=0;
+        if(canvas.DragCamera is not null||dialog.UpdateObjectDrag(switchedCenter)||canvas.GridPlane!=PlacementPlane3D.XZ)
+            throw new Exception("Plane switch retained captured drag");
         move.IsChecked=false;
         if(canvas.Items.Single().Position!=Vector3.Zero)throw new Exception("XZ drag restoration in authoring draft");
         Click(dialog,"Scene3DFit");
         toggle.IsChecked=true;Paint(canvas);
-        if(canvas.VisibleGridSegments!=0||Find<CheckBox>(dialog,"Scene3DGrid").IsEnabled)
+        if(canvas.VisibleGridSegments!=0||Find<CheckBox>(dialog,"Scene3DGrid").IsEnabled||planeChoice.IsEnabled)
             throw new Exception("Editor grid leaked into game camera view");
         Click(dialog,"Scene3DOpenCamera");await Task.Delay(120);
         var camera=dialog.OwnedWindows.OfType<SceneCamera3DWindow>().Single();

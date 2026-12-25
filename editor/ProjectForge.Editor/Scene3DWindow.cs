@@ -36,7 +36,8 @@ internal sealed class Scene3DWindow : Window
     private bool _importing;
     private readonly CheckBox _moveXZ=new() {Name="Scene3DMoveXZ"};
     private readonly ComboBox _snapXZ=new() {Name="Scene3DMoveSnap",MinWidth=90};
-    private sealed record ObjectDrag(Guid Id,Vector3 Original,Vector3 Anchor,Point Start,SceneProjection3D Projection);
+    private readonly ComboBox _plane=new(){Name="Scene3DMovePlane",MinWidth=75};
+    private sealed record ObjectDrag(Guid Id,Vector3 Original,Vector3 Anchor,Point Start,SceneProjection3D Projection,PlacementPlane3D Plane,float Snap);
     private ObjectDrag? _objectDrag;
     private bool _dragMoved;
 
@@ -109,16 +110,17 @@ internal sealed class Scene3DWindow : Window
         _moveXZ.Content=T("Scene3DMoveXZ");
         _snapXZ.ItemsSource=new[]{T("Scene3DNoSnap"),"0.1 m","0.5 m","1 m"};
         _snapXZ.SelectedIndex=0;
+        _plane.ItemsSource=new[]{"XZ","XY","YZ"};_plane.SelectedIndex=0;
         var gridToggle=new CheckBox {Name="Scene3DGrid",Content=T("Scene3DGrid")};
-        var moveControls=new WrapPanel {Children={_moveXZ,Label(T("Scene3DSnap")),_snapXZ,gridToggle}};
+        var moveControls=new WrapPanel {Children={_moveXZ,Label(T("Scene3DPlacementPlane")),_plane,Label(T("Scene3DSnap")),_snapXZ,gridToggle}};
         void UpdateGrid()
         {
             _canvas.ShowGrid=gridToggle.IsChecked==true;
+            _canvas.GridPlane=SelectedPlane();
             _canvas.GridStep=_snapXZ.SelectedIndex switch{1=>.1f,2=>.5f,_=>1f};
             _canvas.InvalidateVisual();
         }
         gridToggle.IsCheckedChanged+=(_,_)=>UpdateGrid();
-        _snapXZ.SelectionChanged+=(_,_)=>UpdateGrid();
 
         var freeControls=new WrapPanel {Children={new StackPanel {Children={Label(T("Scene3DOrbit")),orbit}},
             new StackPanel {Children={Label(T("Scene3DElevation")),elevation}},
@@ -140,7 +142,7 @@ internal sealed class Scene3DWindow : Window
         void EndNavigation()
         {
             var pointer=navigationPointer;navigationPointer=null;
-            if(objectDrag){EndObjectDrag();zoom.Value=_canvas.Zoom;}
+            if(_objectDrag is not null){EndObjectDrag();zoom.Value=_canvas.Zoom;}
             objectDrag=false;
             if(pointer?.Captured==_canvas)pointer.Capture(null);
         }
@@ -149,11 +151,13 @@ internal sealed class Scene3DWindow : Window
             EndNavigation();
             _canvas.Camera=gameView.IsChecked==true?_camera:null;
             freeControls.IsEnabled=moveControls.IsEnabled=_canvas.Camera is null;
-            _moveXZ.IsEnabled=_snapXZ.IsEnabled=gridToggle.IsEnabled=moveControls.IsEnabled;
+            _moveXZ.IsEnabled=_snapXZ.IsEnabled=_plane.IsEnabled=gridToggle.IsEnabled=moveControls.IsEnabled;
             // Keep each control's own state explicit for accessibility and automated authoring.
             orbit.IsEnabled=elevation.IsEnabled=zoom.IsEnabled=fit.IsEnabled=freeControls.IsEnabled;
             _canvas.InvalidateVisual();
         }
+        _snapXZ.SelectionChanged+=(_,_)=>{if(_objectDrag is not null)EndNavigation();UpdateGrid();};
+        _plane.SelectionChanged+=(_,_)=>{if(_objectDrag is not null)EndNavigation();UpdateGrid();};
         gameView.IsCheckedChanged+=(_,_)=>UpdateView();
         UpdateFreeView();UpdateView();
         _canvas.PointerPressed+=(_,e)=>
@@ -166,9 +170,12 @@ internal sealed class Scene3DWindow : Window
                 e.Pointer.Capture(_canvas);e.Handled=true;return;
             }
             if(!point.Properties.IsLeftButtonPressed)return;
-            if(_moveXZ.IsChecked==true && BeginObjectDrag(point.Position))
+            if(_moveXZ.IsChecked==true && _canvas.Camera is null)
             {
-                objectDrag=true;navigationPointer=e.Pointer;e.Pointer.Capture(_canvas);
+                if(BeginObjectDrag(point.Position))
+                {
+                    objectDrag=true;navigationPointer=e.Pointer;e.Pointer.Capture(_canvas);
+                }
             }
             else SelectAt(point.Position);
             e.Handled=true;
@@ -196,7 +203,7 @@ internal sealed class Scene3DWindow : Window
         _canvas.PointerReleased+=(_,e)=>{if(e.Pointer==navigationPointer){EndNavigation();e.Handled=true;}};
         _canvas.PointerCaptureLost+=(_,_)=>{if(navigationPointer is not null)EndNavigation();};
         _canvas.SizeChanged+=(_,_)=>{if(navigationPointer is not null)EndNavigation();};
-        _moveXZ.IsCheckedChanged+=(_,_)=>{if(objectDrag)EndNavigation();};
+        _moveXZ.IsCheckedChanged+=(_,_)=>{if(_objectDrag is not null)EndNavigation();};
         _canvas.PointerWheelChanged+=(_,e)=>
         {
             if(_canvas.Camera is not null||objectDrag)return;
@@ -249,7 +256,10 @@ internal sealed class Scene3DWindow : Window
         RefreshList(_draft.Count>0?0:-1);
     }
 
-    /// <summary>Begin a translation of the visible selected face, at the object's existing Y plane.</summary>
+    /// <summary>Read the selected world plane; unknown selection defaults to XZ.</summary>
+    private PlacementPlane3D SelectedPlane()=>_plane.SelectedIndex switch{1=>PlacementPlane3D.XY,2=>PlacementPlane3D.YZ,_=>PlacementPlane3D.XZ};
+
+    /// <summary>Begin a translation of the visible selected face on the chosen plane through the object origin.</summary>
     internal bool BeginObjectDrag(Point point)
     {
         if(_canvas.Camera is not null||_moveXZ.IsChecked!=true||!CommitFields()||_objectDrag is not null)return false;
@@ -258,30 +268,31 @@ internal sealed class Scene3DWindow : Window
         if(index<0)return false;
         var item=_draft[index];var camera=_canvas.ViewCamera();
         var projection=new SceneProjection3D(camera,_canvas.Bounds.Width,_canvas.Bounds.Height);
-        if(projection.OnHorizontalPlane(point,item.Position.Y) is not Vector3 anchor)return false;
-        _objectDrag=new(item.Id,item.Position,anchor,point,projection);
+        var plane=SelectedPlane();
+        if(projection.OnPlane(point,plane,item.Position) is not Vector3 anchor){_status.Text=T("Scene3DPlaneNotVisible");return false;}
+        float snap=_snapXZ.SelectedIndex switch{1=>.1f,2=>.5f,3=>1f,_=>0f};
+        _objectDrag=new(item.Id,item.Position,anchor,point,projection,plane,snap);
         _dragMoved=false;
         _canvas.DragCamera=camera;
         _canvas.DragGridOrigin=item.Position;
         return true;
     }
 
-    /// <summary>Translate in XZ with optional relative grid increments, keeping a stable projection throughout the gesture.</summary>
+    /// <summary>Translate in the captured plane with optional relative grid increments, keeping a stable projection throughout the gesture.</summary>
     internal bool UpdateObjectDrag(Point point)
     {
-        if(_objectDrag is not { } drag || drag.Projection.OnHorizontalPlane(point,drag.Original.Y) is not Vector3 hit)return false;
+        if(_objectDrag is not { } drag || drag.Projection.OnPlane(point,drag.Plane,drag.Original) is not Vector3 hit)return false;
         double dx=point.X-drag.Start.X,dy=point.Y-drag.Start.Y;
         if(!_dragMoved && dx*dx+dy*dy<9)return false;
         int index=_draft.FindIndex(item=>item.Id==drag.Id);
         if(index<0)return false;
         _dragMoved=true;
         var delta=hit-drag.Anchor;
-        float snap=_snapXZ.SelectedIndex switch{1=>.1f,2=>.5f,3=>1f,_=>0f};
-        if(snap>0)delta=new(MathF.Round(delta.X/snap,MidpointRounding.AwayFromZero)*snap,0,
-            MathF.Round(delta.Z/snap,MidpointRounding.AwayFromZero)*snap);
-        var position=new Vector3(Math.Clamp(drag.Original.X+delta.X,-100,100),drag.Original.Y,
-            Math.Clamp(drag.Original.Z+delta.Z,-100,100));
-        if(!float.IsFinite(position.X)||!float.IsFinite(position.Z))return false;
+        float snap=drag.Snap;
+        if(snap>0)delta=new(MathF.Round(delta.X/snap,MidpointRounding.AwayFromZero)*snap,
+            MathF.Round(delta.Y/snap,MidpointRounding.AwayFromZero)*snap,MathF.Round(delta.Z/snap,MidpointRounding.AwayFromZero)*snap);
+        var position=drag.Plane.Lock(Vector3.Clamp(drag.Original+delta,new(-100),new(100)),drag.Original);
+        if(!float.IsFinite(position.X)||!float.IsFinite(position.Y)||!float.IsFinite(position.Z))return false;
         if(_draft[index].Position==position)return true;
         _draft[index]=_draft[index] with {Position=position};
         LoadFields();
@@ -470,6 +481,7 @@ internal sealed class Scene3DCanvas : Control
     internal Vector3? DragGridOrigin {get;set;}
     internal bool ShowGrid {get;set;}
     internal float GridStep {get;set;}=1;
+    internal PlacementPlane3D GridPlane {get;set;}
     internal int VisibleGridSegments {get;private set;}
     internal Vector3 GridOrigin=>DragGridOrigin??_items.Where(p=>p.Id==Selected).Select(p=>p.Position).FirstOrDefault();
 
@@ -521,7 +533,7 @@ internal sealed class Scene3DCanvas : Control
         if(SegmentProbe is { } probe)DrawSegmentProbe(context,probe);
     }
 
-    /// <summary>Draw a bounded XZ reference grid centered at the selected origin, frozen while a drag is active.</summary>
+    /// <summary>Draw a bounded world-plane reference grid centered at the selected origin, frozen while a drag is active.</summary>
     private void DrawPlacementGrid(DrawingContext context)
     {
         if(!float.IsFinite(GridStep)||GridStep is <.1f or >1)return;
@@ -529,7 +541,10 @@ internal sealed class Scene3DCanvas : Control
         var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
         var regular=new Pen(new SolidColorBrush(Color.FromArgb(85,170,190,205)),1);
         var xAxis=new Pen(new SolidColorBrush(Color.FromArgb(210,255,140,130)),1.6);
+        var yAxis=new Pen(new SolidColorBrush(Color.FromArgb(210,125,225,145)),1.6);
         var zAxis=new Pen(new SolidColorBrush(Color.FromArgb(210,110,190,255)),1.6);
+        var (_,u,v)=GridPlane.Basis();
+        Pen Axis(Vector3 axis)=>axis==Vector3.UnitX?xAxis:axis==Vector3.UnitY?yAxis:zAxis;
         float extent=10*GridStep;
         void Draw(Vector3 a,Vector3 b,Pen pen)
         {
@@ -542,8 +557,8 @@ internal sealed class Scene3DCanvas : Control
         for(int i=-10;i<=10;i++)
         {
             float n=i*GridStep;
-            Draw(new(-extent,0,n),new(extent,0,n),i==0?xAxis:regular);
-            Draw(new(n,0,-extent),new(n,0,extent),i==0?zAxis:regular);
+            Draw(-u*extent+v*n,u*extent+v*n,i==0?Axis(u):regular);
+            Draw(u*n-v*extent,u*n+v*extent,i==0?Axis(v):regular);
         }
     }
 

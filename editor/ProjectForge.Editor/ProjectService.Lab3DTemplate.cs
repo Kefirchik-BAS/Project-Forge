@@ -43,6 +43,7 @@ public sealed partial class ProjectService
         };
         scene = ScenePrimitives3D.Write(scene with { Name = EditorLocalization.Get("Lab3DTitle") }, items);
         scene = SceneCamera3D.Write(scene, new SceneCamera3D(new(7, 5.2f, 9), new(0, .9f, 0), 48, .1f, 60, items[2].Id));
+        scene = SceneLighting3D.Write(scene, new SceneLighting3D(.45f,.55f,-35,55));
         scene = SceneHud.Write(scene, new HudDocument
         {
             Version = 1,

@@ -21,12 +21,14 @@ public partial class MainWindow
         var scene = await _projectService.LoadMainSceneAsync(project);
         var other = await _projectService.LoadMainSceneAsync(independent);
         var items = ScenePrimitives3D.Read(scene);
+        var labLighting=new SceneLighting3D(.45f,.55f,-35,55);
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         const string asset = ProjectMeshAssets.Prefix + "Crystal.obj";
         if (items.Length != 7 || items.Count(p => p.AssetPath == asset && p.AngularVelocity != Vector3.Zero) != 3 || items.Count(p=>p.ControlSpeed==2)!=1 ||
             items.Select(p => p.Id).Intersect(ScenePrimitives3D.Read(other).Select(p => p.Id)).Any() ||
             project.ProjectId == independent.ProjectId || scene.SceneId == other.SceneId ||
             SceneCamera3D.Read(scene)?.FollowId!=items.First(p=>p.ControlSpeed==2).Id || SceneHud.Read(scene).Texts.Length != 2 ||
+            SceneLighting3D.Read(scene)!=labLighting||SceneLighting3D.Read(other)!=labLighting||
             scene.Entities.Length != 0 || !File.Exists(Path.Combine(directory, "README.md")) ||
             ProjectMeshAssets.Read(directory, asset).Length != 8)
             throw new Exception("3D lab template content or independent identities");
@@ -38,7 +40,7 @@ public partial class MainWindow
         var copy = await _projectService.CreateFromTemplateAsync(root.FullName, "3D Laboratory clone", directory);
         string cloneRoot = Path.GetDirectoryName(copy.ProjectFilePath)!;
         var cloneScene = await _projectService.LoadMainSceneAsync(copy);
-        if (!ScenePrimitives3D.Read(cloneScene).SequenceEqual(items) ||
+        if (!ScenePrimitives3D.Read(cloneScene).SequenceEqual(items) || SceneLighting3D.Read(cloneScene)!=labLighting ||
             !sourceMesh.SequenceEqual(File.ReadAllBytes(Path.Combine(cloneRoot, asset))) ||
             File.Exists(Path.Combine(cloneRoot, ProjectMeshAssets.Prefix + "Unused.obj")))
             throw new Exception("3D lab clone did not copy required mesh exclusively");
@@ -47,7 +49,7 @@ public partial class MainWindow
         void Verify(RuntimePreviewWindow window)
         {
             var canvas = window.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
-            if (canvas.Items.Length != 7 || canvas.Assets?[asset].Length != 8 ||
+            if (canvas.Items.Length != 7 || canvas.Assets?[asset].Length != 8 || canvas.Lighting!=labLighting ||
                 !window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == scene.Name))
                 throw new Exception("3D lab mesh or HUD is missing");
         }
