@@ -98,7 +98,11 @@
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingScenes}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
-            <ComboBox x:Name="ProjectScenesList" HorizontalAlignment="Stretch" ToolTip.Tip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{DynamicResource HeadingScenes}" />
+            <ComboBox x:Name="ProjectScenesList" HorizontalAlignment="Stretch" ToolTip.Tip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{DynamicResource HeadingScenes}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxLines="1"/></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
             <Button Grid.Column="1" ToolTip.Tip="{DynamicResource ButtonOpen}" AutomationProperties.Name="{DynamicResource ButtonOpen}" Padding="8,5" Click="OnOpenSceneClick">
               <PathIcon Width="16" Height="16" Data="M2,4 L9,4 11,6 21,6 21,9 19,9 19,8 4,8 4,16 7,10 24,10 19,20 2,20 Z"/>
             </Button>
@@ -114,6 +118,7 @@
             <Button Grid.Column="1" Content="+" ToolTip.Tip="{DynamicResource CreateScene}" AutomationProperties.Name="{DynamicResource CreateScene}" Click="OnCreateSceneClick" />
             <Button Grid.Column="2" Content="⎘" ToolTip.Tip="{DynamicResource DuplicateScene}" AutomationProperties.Name="{DynamicResource DuplicateScene}" Click="OnDuplicateSceneClick" />
           </Grid>
+          <Button x:Name="RenameSceneButton" Content="{DynamicResource SceneRename}" ToolTip.Tip="{DynamicResource SceneRenameHelp}" HorizontalAlignment="Stretch" Click="OnRenameSceneClick"/>
           <Button Content="{DynamicResource SceneEvents}" HorizontalAlignment="Stretch" Click="OnSceneEventsClick"/>
           <Button Content="{DynamicResource GraphEditor}" HorizontalAlignment="Stretch" Click="OnSceneGraphClick"/>
           <Button Content="{DynamicResource HudEditor}" HorizontalAlignment="Stretch" Click="OnSceneHudClick"/>
