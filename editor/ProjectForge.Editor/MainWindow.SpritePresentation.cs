@@ -15,9 +15,11 @@ public partial class MainWindow
         SpriteParallaxYInput.Text = settings.ParallaxYPercent.ToString(CultureInfo.InvariantCulture);
         SpriteRenderLayerInput.Text = settings.RenderLayer.ToString(CultureInfo.InvariantCulture);
         SpriteSortOffsetInput.Text = settings.SortOffsetY.ToString(CultureInfo.InvariantCulture);
+        SpriteMirrorXInput.IsChecked = settings.MirrorX;
+        SpriteMirrorYInput.IsChecked = settings.MirrorY;
         DepthSortInput.IsChecked = SceneDepthSort.Read(_currentScene);
         DepthSortInput.IsEnabled = _currentScene is not null;
-        SpriteSortOffsetInput.IsEnabled = SpriteRenderLayerInput.IsEnabled = SpriteOpacityInput.IsEnabled = SpriteParallaxXInput.IsEnabled = SpriteParallaxYInput.IsEnabled =
+        SpriteMirrorXInput.IsEnabled = SpriteMirrorYInput.IsEnabled = SpriteSortOffsetInput.IsEnabled = SpriteRenderLayerInput.IsEnabled = SpriteOpacityInput.IsEnabled = SpriteParallaxXInput.IsEnabled = SpriteParallaxYInput.IsEnabled =
             ApplySpritePresentation.IsEnabled = entity is not null;
         ResetSpritePresentation.IsEnabled = authored.HasValue;
     }
@@ -38,7 +40,7 @@ public partial class MainWindow
                 !int.TryParse(SpriteParallaxYInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ||
                 !int.TryParse(SpriteRenderLayerInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int layer) ||
                 !int.TryParse(SpriteSortOffsetInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int offset) ||
-                !(next = new(opacity, x, y, layer, offset)).IsValid)
+                !(next = new(opacity, x, y, layer, offset, (SpriteMirrorXInput.IsChecked == true ? 1 : 0) | (SpriteMirrorYInput.IsChecked == true ? 2 : 0))).IsValid)
             {
                 SetStatus(EditorLocalization.Get("SpritePresentationInvalid"));
                 return;

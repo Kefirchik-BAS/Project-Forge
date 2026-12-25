@@ -312,6 +312,11 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                     var appearance = _presentations.GetValueOrDefault(opacityTarget, SceneSpritePresentation.Default);
                     _presentations[opacityTarget] = appearance with { OpacityPercent = Math.Clamp(command.Value, 0, 100) };
                     break;
+                case GraphGameCommandKind.SetMirror when command.EntityId is Guid mirrorTarget:
+                    // Only visual reflection; the ECS pose, collider, shadow and source asset remain unchanged.
+                    var mirrorAppearance = _presentations.GetValueOrDefault(mirrorTarget, SceneSpritePresentation.Default);
+                    _presentations[mirrorTarget] = mirrorAppearance with { MirrorFlags = Math.Clamp(command.Value, 0, 3) };
+                    break;
                 case GraphGameCommandKind.SetAmbientLight:
                     // Runtime-local override; fresh scene load restores authoring values before Start.
                     AmbientLight = Math.Clamp(command.Value, 0, 100);

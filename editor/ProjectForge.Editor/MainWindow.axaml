@@ -351,6 +351,8 @@
                 <TextBlock Text="{DynamicResource SpriteSortOffsetLabel}" Grid.Row="4" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
                 <TextBox x:Name="SpriteSortOffsetInput" Grid.Row="4" Grid.Column="1" Text="0" MaxLength="6" IsEnabled="False"/>
               </Grid>
+              <CheckBox x:Name="SpriteMirrorXInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorX}" TextWrapping="Wrap"/></CheckBox>
+              <CheckBox x:Name="SpriteMirrorYInput" IsEnabled="False"><TextBlock Text="{DynamicResource SpriteMirrorY}" TextWrapping="Wrap"/></CheckBox>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <Button x:Name="ApplySpritePresentation" Content="{DynamicResource SpritePresentationApply}" IsEnabled="False" Click="OnSpritePresentationClick"/>
                 <Button x:Name="ResetSpritePresentation" Grid.Column="1" Content="{DynamicResource SpritePresentationReset}" IsEnabled="False" Click="OnSpritePresentationClick"/>

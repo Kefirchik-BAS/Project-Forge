@@ -1302,12 +1302,15 @@ public partial class MainWindow : Window
         var region=SceneSpriteRegion.Displayed(entity);
         if (bitmap is not null&&SceneSpriteRegion.Pixels(bitmap,region).HasValue)
         {
+            var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
             return new Image
             {
                 Source = SceneSpriteRegion.Image(bitmap,region),
                 // Preserve the explicitly authored nonuniform scale, not the original aspect twice.
                 Stretch = Stretch.Fill,
-                Opacity = (SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default).Opacity,
+                Opacity = appearance.Opacity,
+                RenderTransform = appearance.ImageMirror(),
+                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
                 Margin = new Thickness(2),
                 IsHitTestVisible = false
             };

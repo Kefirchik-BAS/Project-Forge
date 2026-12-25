@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using SkiaSharp;
+using ProjectForge.VisualLogic;
 using System.Text.Json;
 
 namespace ProjectForge.Editor;
@@ -402,6 +403,175 @@ public partial class MainWindow
         Console.WriteLine("Atlas region authoring: real library modal, search/refresh, placement/repeat, stamped and brushed geometry, row-major switching, exact whole/region eraser and protection, undo/redo, animated eyedropper and group apply PASS");
     }
 
+    /// <summary>Editor reflection of uneven atlas pixels is visual-only, with exact v4 fields and reversible history.</summary>
+    private async Task VerifySpriteMirrorAuthoringAsync(ForgeProjectManifest project)
+    {
+        var baseline = _currentScene!;
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        string path = Path.Combine(directory, SpriteRegionTestAsset);
+        byte[] source = File.ReadAllBytes(path);
+        var pose = new ForgeTransform2D(210, -30, 25, 1, 1);
+        var entity = SceneSpriteRegion.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            CreateSceneEntity("Отражение"), pose), SpriteRegionTestAsset), new TileSourceRect(8, 0, 8, 16));
+        var appearance = new SceneSpritePresentation(100, 100, 100, 2, 5);
+        entity = appearance.Write(entity);
+        RememberScene();
+        _currentScene = baseline with { Entities = baseline.Entities.Append(entity).ToArray() };
+        var initial = _currentScene;
+        RefreshHierarchy(entity.Id);
+        if (SpriteMirrorXInput.IsChecked != false || SpriteMirrorYInput.IsChecked != false)
+            throw new Exception("Legacy sprite reflection defaults");
+        SpriteMirrorXInput.IsChecked = true; SpriteMirrorYInput.IsChecked = true;
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        var changed = _currentScene!;
+        var authored = changed.Entities.Single(e => e.Id == entity.Id);
+        var reflected = appearance with { MirrorFlags = 3 };
+        if (SceneSpritePresentation.Read(authored) != reflected ||
+            authored.Components.Single(c => c.TypeId == SceneSpritePresentation.TypeId).SchemaVersion != 4 ||
+            ForgeSceneTransform2D.Read(authored) != pose || SceneSpriteRegion.Read(authored) != SceneSpriteRegion.Read(entity) ||
+            !source.SequenceEqual(File.ReadAllBytes(path)))
+            throw new Exception("Mirror changed sprite region or world pose");
+        var reloaded = JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(authored))!;
+        if (SceneSpritePresentation.Read(reloaded) != reflected) throw new Exception("Reflection v4 round trip");
+        var malformed = authored with { Components = authored.Components.Select(c => c.TypeId == SceneSpritePresentation.TypeId ?
+            c with { Data = new(c.Data) { ["mirror_flags"] = 4 } } : c).ToArray() };
+        try { _ = SceneSpritePresentation.Read(malformed); throw new Exception("Bad mirror accepted"); }
+        catch (InvalidDataException) { }
+        var image = CreateSceneMarkerContent(authored) as Image ?? throw new Exception("Reflection editor image");
+        if (image.RenderTransform is not ScaleTransform { ScaleX: -1, ScaleY: -1 }) throw new Exception("Local reflection transform");
+        image.Margin = new Thickness(0);
+        var wrapper = new Border { Width = 32, Height = 64, Child = image };
+        wrapper.Measure(new Size(32,64)); wrapper.Arrange(new Rect(0,0,32,64));
+        using (var raster = new RenderTargetBitmap(new PixelSize(32,64)))
+        {
+            raster.Render(wrapper);
+            using var png = new MemoryStream(); raster.Save(png, new PngBitmapEncoderOptions());
+            using var pixels = SKBitmap.Decode(png.ToArray());
+            if (pixels.GetPixel(16, 8) != SKColors.Lime || pixels.GetPixel(16, 48).Alpha != 0)
+                throw new Exception("Mirror did not reflect the cropped alpha and colour pixels");
+        }
+        var prefab = await _projectService.CreatePrefabAsync(project, "MirrorPrefab", authored);
+        var instance = await _projectService.InstantiatePrefabAsync(project, prefab);
+        if (instance.Id == entity.Id || SceneSpritePresentation.Read(instance) != reflected)
+            throw new Exception("Reflection prefab");
+        _fixedObjects.Add(entity.Id);
+        SpriteMirrorXInput.IsChecked = false;
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        _fixedObjects.Remove(entity.Id);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Protected reflection changed");
+        RefreshHierarchy(entity.Id);
+        MoveHistory(false);
+        if (!ReferenceEquals(initial, _currentScene)) throw new Exception("Reflection undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Reflection redo");
+        MoveHistory(false); MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Reflection fixture history");
+        using var world = EngineRuntimeService.StartScene(directory, [authored], null, 100, "WASD");
+        var snapshot = world.CaptureSnapshot().Single();
+        if (snapshot.Transform != pose || snapshot.Presentation != reflected || snapshot.Region != SceneSpriteRegion.Read(entity))
+            throw new Exception("Native snapshot reflection");
+        Console.WriteLine("2D sprite reflection: legacy/v4 persistence, cropped raster pixels, real inspector, history, prefab and native snapshot PASS");
+    }
+
+    /// <summary>Visual Logic can change the reflection without editing saved pixels, transform, opacity or collision.</summary>
+    private async Task VerifySpriteMirrorGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф отражения");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string asset = "Assets/Sprites/mirror.png";
+        string path = Path.Combine(directory, asset);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var image = new SKBitmap(2, 1))
+        {
+            image.SetPixel(0, 0, SKColors.Red); image.SetPixel(1, 0, SKColors.Lime);
+            using var png = image.Encode(SKEncodedImageFormat.Png, 100); using var file = File.Create(path); png.SaveTo(file);
+        }
+        byte[] source = File.ReadAllBytes(path);
+        var pose = new ForgeTransform2D(0, 0, 0, 1, 1);
+        var presentation = new SceneSpritePresentation(70, 100, 100, 0, 0, 2);
+        var sprite = presentation.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Робот", Enabled=true }, pose), asset));
+        scene = scene with { Entities = [sprite] };
+        await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Отражение", [], sceneEntities: ProjectService.GraphEntities(scene));
+        var variable = draft.AddVariable("Режим", 0);
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var initial = draft.AddNode(GraphNodeTypes.SetMirror, 240, 40);
+        draft.SetProperties(initial, "", sprite.Id, 1);
+        draft.Connect(start, "out", initial); draft.Connect(initial, "out", message);
+        var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 260);
+        draft.SetProperties(timer, "", null, 1, repeat:true);
+        var add = draft.AddNode(GraphNodeTypes.AddInt, 200, 260);
+        draft.SetProperties(add, "", variable, 1);
+        var flip = draft.AddNode(GraphNodeTypes.SetMirror, 400, 260);
+        draft.SetProperties(flip, "", sprite.Id, 0, operandVariable:variable);
+        draft.Connect(timer, "out", add); draft.Connect(add, "out", flip); draft.Connect(flip, "out", end);
+        var authored = draft.Document;
+        try { draft.SetProperties(initial, "", sprite.Id, 4); throw new Exception("Invalid graph reflection accepted"); }
+        catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphMirrorInvalid")) { }
+        if (!ReferenceEquals(authored, draft.Document)) throw new Exception("Bad reflection mutated the graph");
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, authored, null);
+        var graphSource = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        byte[] savedScene = File.ReadAllBytes(scene.SceneFilePath);
+        var dialog = new GraphEditorWindow(project, scene, graphSource);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "FindGraphNodeText");
+            search.Text = flip.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            ComboBox Operand() => dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="MirrorOperandInput");
+            TextBox Mode() => dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="MirrorModeInput");
+            if (Operand().SelectedIndex != 1 || Mode().IsEnabled) throw new Exception("Reflection graph inspector variable");
+            Operand().SelectedIndex = 0; Mode().Text = "3";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (Operand().SelectedIndex != 0 || Mode().Text != "3") throw new Exception("Reflection graph inspector constant");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (Operand().SelectedIndex != 1 || Mode().IsEnabled) throw new Exception("Reflection inspector undo");
+            dialog.Close(false); await opened;
+        }
+        finally { if (dialog.IsVisible) dialog.Close(false); }
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Копия отражения");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        if (copied is null || copy.Entities.Single().Id == sprite.Id ||
+            copied.Document.Nodes.Where(n=>n.NodeTypeId == GraphNodeTypes.SetMirror)
+                .Any(n=>SceneGraphDraft.ReadId(n,"entity_id") != copy.Entities.Single().Id))
+            throw new Exception("Reflection graph copy remap");
+        using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default, graph:graph.Compiled))
+        {
+            world.SetPaused(true);
+            var view = new RuntimePreviewWindow(directory, world, SceneCamera.Default);
+            try
+            {
+                view.Show(); await Task.Delay(100);
+                void Check(int mode)
+                {
+                    var snapshot = world.CaptureSnapshot().Single();
+                    if (snapshot.Presentation != (presentation with { MirrorFlags = mode }) || snapshot.Transform != pose ||
+                        world.InspectLogic()?.Error is not null) throw new Exception("Runtime reflection leaked to pose or appearance");
+                    view.Render([snapshot]);
+                    var image = view.GetVisualDescendants().OfType<Image>().Single(i=>i.Source is Bitmap);
+                    if (image.RenderTransform is not ScaleTransform mirror ||
+                        mirror.ScaleX != ((mode&1)!=0?-1:1) || mirror.ScaleY != ((mode&2)!=0?-1:1))
+                        throw new Exception("Managed runtime reflection");
+                }
+                Check(1);
+                foreach (int mode in new[]{1,2,3,3}) { world.Step(); Check(mode); }
+            }
+            finally { view.Close(); }
+        }
+        using (var fresh = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default))
+            if (fresh.CaptureSnapshot().Single().Presentation != presentation) throw new Exception("Graph reflection leaked into authoring");
+        if (!source.SequenceEqual(File.ReadAllBytes(path)) || !savedScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+            throw new Exception("Graph reflection modified source data");
+        Console.WriteLine("2D reflection graph: mode/variable, inspector undo, copy remap, live Avalonia image and source isolation PASS");
+    }
+
     /// <summary>Actual managed/native entity-only cropped batch; both sprites share one uploaded atlas.</summary>
     private async Task VerifyGpuStaticRegionsAsync(string directory)
     {
@@ -418,6 +588,7 @@ public partial class MainWindow
                 new ForgeTransform2D((i*2-1)*60,0,0,1,1)),asset),new TileSourceRect(i,0,1,1))).ToArray();
         var animated=new SceneSpriteAnimation([asset,asset],60,true,Regions:[new TileSourceRect(0,0,1,1),new TileSourceRect(1,0,1,1)])
             .Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Animated atlas"},new ForgeTransform2D(0,-90,0,1,1)));
+        animated = (SceneSpritePresentation.Default with { MirrorFlags = 1 }).Write(animated);
         animated = SceneParticleEmitter.Write(animated, ProjectForge.Gameplay.ParticleEmitterSettings.Default with { Rate = 60 });
         animated = SceneLighting2D.Write(animated, new PointLight2D(180, 90, 0xFFD49A, 25));
         using var world=EngineRuntimeService.StartScene(directory,entities.Append(animated).ToArray(),animated,100,"WASD",ambientLight:35);
@@ -441,6 +612,7 @@ public partial class MainWindow
                 throw new Exception("GPU same-atlas animation did not advance or re-uploaded source");
             preview.ToggleNativePreview();await Task.Delay(100);
             if(preview.IsNativeRendererVisible||preview.GetVisualDescendants().OfType<Image>().Count(i=>i.Source is CroppedBitmap)!=3 ||
+                !preview.GetVisualDescendants().OfType<Image>().Any(i=>i.RenderTransform is ScaleTransform { ScaleX: -1, ScaleY: 1 }) ||
                 preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count != 1 ||
                 !preview.GetVisualDescendants().OfType<Image>().Any(i=>Equals(i.Tag,"forge.light-overlay")))
                 throw new Exception("GPU static atlas fallback to Avalonia");
