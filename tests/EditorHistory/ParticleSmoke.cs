@@ -51,6 +51,41 @@ internal static class ParticleSmoke
         if (cap.Count != 0) throw new Exception("Full budget did not drain");
         cap.Advance(_ => new ParticleOrigin(0, 0, 0));
         if (cap.Count != ParticleSimulation.EmitterLimit * 2) throw new Exception("Skipped spawns created backlog");
-        Console.WriteLine("2D particle model: deterministic 60 Hz, source rotation/motion, gravity, fade, fractional rate, bounds and independent lifetime PASS");
+        if (ProjectForge.VisualLogic.GraphNodeTypes.MaxParticleBurst != ParticleSimulation.PerEmitterLimit)
+            throw new Exception("Particle graph and simulation burst limits disagree");
+        var burst = new ParticleSimulation();
+        burst.Add(id, settings with { Rate = 0 });
+        burst.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (burst.Count != 0 || !burst.QueueBurst(id, 24) || burst.Count != 0 ||
+            burst.QueueBurst(Guid.Empty, 1)) throw new Exception("Burst-only mode or emitter queue");
+        burst.Advance(_ => new ParticleOrigin(12, -8, 90));
+        if (burst.Count != 24 || burst.Capture().Any(p => p.X != 12 || p.Y != -8 || p.Rgba != 0xFFA000FF))
+            throw new Exception("Burst did not sample live source and start at full alpha");
+        for (int i = 0; i < 3; i++) burst.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (burst.Count != 0) throw new Exception("One-shot burst repeated or failed to expire");
+        if (!burst.QueueBurst(id, 100) || !burst.QueueBurst(id, 100)) throw new Exception("Burst target lost");
+        burst.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (burst.Count != ParticleSimulation.PerEmitterLimit) throw new Exception("Burst queue cap");
+        burst.QueueBurst(id, 128);
+        burst.Advance(_ => new ParticleOrigin(0, 0, 0));
+        for (int i = 0; i < 3; i++) burst.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (burst.Count != 0) throw new Exception("Skipped burst was queued again");
+        burst.QueueBurst(id, 24);
+        burst.Advance(_ => null);
+        burst.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (burst.Count != 0) throw new Exception("Hidden source queued a later burst");
+        try { burst.QueueBurst(id, 129); throw new Exception("Oversized burst accepted"); } catch (ArgumentOutOfRangeException) { }
+        var burstCap = new ParticleSimulation();
+        for (int i = 0; i < ParticleSimulation.EmitterLimit; i++)
+        {
+            var source = Guid.NewGuid();
+            burstCap.Add(source, settings with { Rate = 0 });
+            burstCap.QueueBurst(source, ParticleSimulation.PerEmitterLimit);
+        }
+        burstCap.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (burstCap.Count != ParticleSimulation.ParticleLimit) throw new Exception("Global burst budget");
+        for (int i = 0; i < 3; i++) burstCap.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (burstCap.Count != 0) throw new Exception("Global skipped burst backlog");
+        Console.WriteLine("2D particle model: deterministic 60 Hz, source rotation/motion, gravity, fade, fractional rate, bounds, independent lifetime and one-shot bursts PASS");
     }
 }

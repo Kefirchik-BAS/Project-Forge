@@ -26,6 +26,7 @@ public sealed partial class ProjectService
 
         var water = Fountain("ParticleDemoWater", -155, new(65, 110, 150, -90, 34, 120, 6, 0x47DDEB));
         var sparks = Fountain("ParticleDemoSparks", 155, new(40, 85, 100, -90, 100, 25, 5, 0xFFB05A));
+        var burst = Fountain("ParticleDemoBurst", 0, new(0, 48, 180, 0, 360, 20, 7, 0xDD99FF));
         var left = Pedestal(crystals[0], "ParticleDemoWaterBase", -155);
         var right = Pedestal(crystals[1], "ParticleDemoSparksBase", 155);
         player = SceneParticleEmitter.Write(ForgeSceneTransform2D.Write(player,
@@ -33,7 +34,7 @@ public sealed partial class ProjectService
             new ParticleEmitterSettings(45, 50, 20, 0, 360, 0, 4, 0xA1EBA7));
         scene = SceneMovementKeys.Write(SceneCamera.Default.Write(scene with
         {
-            Name = EditorLocalization.Get("ParticleDemoName"), Entities = [left, right, water, sparks, player]
+            Name = EditorLocalization.Get("ParticleDemoName"), Entities = [left, right, water, sparks, burst, player]
         }), "WASD");
 
         var start = new HudButton { Id = Guid.NewGuid(), Text = EditorLocalization.Get("ParticleDemoStart"),
@@ -41,9 +42,11 @@ public sealed partial class ProjectService
             Background = "#256E6A", Color = "#FFFFFF" };
         var stop = start with { Id = Guid.NewGuid(), Text = EditorLocalization.Get("ParticleDemoStop"),
             OffsetY = 70, Background = "#966240" };
-        scene = SceneHud.Write(scene, new HudDocument { Version = 1, Buttons = [start, stop], Texts = [] });
+        var burstButton = start with { Id = Guid.NewGuid(), Text = EditorLocalization.Get("ParticleDemoBurstButton"),
+            OffsetY = 124, Background = "#7554A6" };
+        scene = SceneHud.Write(scene, new HudDocument { Version = 1, Buttons = [start, stop, burstButton], Texts = [] });
 
-        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: GraphEntities(scene), sceneButtons: GraphButtons(scene));
+        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: GraphEntities(scene), sceneButtons: GraphButtons(scene), sceneEmitters: GraphEmitters(scene));
         var active = draft.AddVariable(EditorLocalization.Get("ParticleDemoActive"), 1);
         var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
         draft.SetProperties(message, EditorLocalization.Get("ParticleDemoHint"), null, 0);
@@ -69,9 +72,20 @@ public sealed partial class ProjectService
         }
         Chain(true, "F", start, 240);
         Chain(false, "G", stop, 530);
+        // Burst-only emitter receives one bounded request from either a key or HUD click.
+        var burstKey = draft.AddNode(GraphNodeTypes.KeyDown, 0, 820);
+        draft.SetProperties(burstKey, "B", null, 0);
+        var burstClick = draft.AddNode(GraphNodeTypes.UiClick, 0, 950);
+        draft.SetProperties(burstClick, "", burstButton.Id, 0);
+        var burstAction = draft.AddNode(GraphNodeTypes.ParticleBurst, 270, 885);
+        draft.SetProperties(burstAction, "", burst.Id, 24);
+        var burstEnd = draft.AddNode(GraphNodeTypes.End, 550, 885);
+        draft.Connect(burstKey, "out", burstAction);
+        draft.Connect(burstClick, "out", burstAction);
+        draft.Connect(burstAction, "out", burstEnd);
         scene = SceneHud.Write(scene, new HudDocument
         {
-            Version = 1, Buttons = [start, stop],
+            Version = 1, Buttons = [start, stop, burstButton],
             Texts =
             [
                 new HudText { Id = Guid.NewGuid(), Text = scene.Name, Anchor = HudAnchor.TopLeft,
@@ -87,6 +101,7 @@ public sealed partial class ProjectService
         await SaveSceneGraphAsync(project, scene, draft.Document, null);
         await CreatePrefabAsync(project, "WaterParticles", water);
         await CreatePrefabAsync(project, "SparkParticles", sparks);
+        await CreatePrefabAsync(project, "BurstParticles", burst);
         await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "README.md"),
             "# " + scene.Name + "\n\n" + EditorLocalization.Get("ParticleDemoInstructions") + "\n");
     }

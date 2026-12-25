@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.Gameplay;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -18,12 +19,40 @@ public partial class MainWindow
         var player = scene.Entities.Single(e => e.Id == ScenePlayer.Read(scene).Id);
         var water = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ParticleDemoWater"));
         var sparks = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ParticleDemoSparks"));
+        var burst = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ParticleDemoBurst"));
         var hud = SceneHud.Read(scene);
         var active = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("ParticleDemoActive")).Id;
-        if (scene.Entities.Count(e => SceneParticleEmitter.Read(e).HasValue) != 3 ||
+        if (scene.Entities.Count(e => SceneParticleEmitter.Read(e).HasValue) != 4 ||
             SceneParticleEmitter.Read(water) is not { Rgb: 0x47DDEB } || SceneParticleEmitter.Read(sparks) is not { Rgb: 0xFFB05A } ||
-            hud.Buttons.Length != 2 || _projectService.ListPrefabFiles(project).Length < 2)
+            SceneParticleEmitter.Read(burst) is not { Rate: 0 } || hud.Buttons.Length != 3 || _projectService.ListPrefabFiles(project).Length < 3)
             throw new Exception("Particle template authored content");
+        var graphSource = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var burstNode = graph.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.ParticleBurst);
+        var editor = new GraphEditorWindow(project, scene, graphSource);
+        var opened = editor.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => editor.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = editor.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "FindGraphNodeText");
+            search.Text = burstNode.Id.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            TextBox CountBox() => editor.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "ParticleCountInput");
+            if (CountBox().Text != "24") throw new Exception("Burst graph inspector count");
+            CountBox().Text = "30";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (CountBox().Text != "30") throw new Exception("Burst graph inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (CountBox().Text != "24") throw new Exception("Burst graph inspector undo");
+            editor.Close(false); await opened;
+        }
+        finally { if (editor.IsVisible) editor.Close(false); }
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Копия всплеска");
+        var copiedGraph = await ProjectService.LoadSceneGraphAsync(project, copy);
+        var copiedBurst = copy.Entities.Single(e => e.Name == burst.Name);
+        if (copiedBurst.Id == burst.Id || copiedGraph is null ||
+            SceneGraphDraft.ReadId(copiedGraph.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.ParticleBurst), "entity_id") != copiedBurst.Id)
+            throw new Exception("Burst target did not remap in scene copy");
         byte[] source = File.ReadAllBytes(scene.SceneFilePath);
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         using var world = EngineRuntimeService.StartScene(directory, scene.Entities, player, ScenePlayer.Read(scene).Speed,
@@ -47,7 +76,20 @@ public partial class MainWindow
             if (Value() != 1 || Active(water.Id) < 30 || Active(sparks.Id) < 25 || Active(player.Id) < 10 ||
                 preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count < 60)
                 throw new Exception("Particle demo did not show all live effects");
+            if (Active(burst.Id) != 0) throw new Exception("Burst-only source emitted spontaneously");
+            if (!world.SetGraphKey("B", true)) throw new Exception("Particle burst key not bound");
+            Step(1);
+            world.SetGraphKey("B", false);
+            if (Active(burst.Id) != 24 || world.CaptureParticles().Where(p => p.Emitter == burst.Id).Any(p => p.Rgba != 0xDD99FFFF))
+                throw new Exception("Burst did not spawn at full alpha on the next tick");
             CaptureTestWindow(preview, "particle-fountain-courtyard");
+            Step(48);
+            if (Active(burst.Id) != 0) throw new Exception("Burst did not expire");
+            var burstButton = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == hud.Buttons[2].Id);
+            burstButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Step(1);
+            if (Active(burst.Id) != 24) throw new Exception("HUD burst did not emit");
+
             var before = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform;
             world.SetMovementKey(3, true);
             Step(15);
@@ -72,8 +114,9 @@ public partial class MainWindow
         }
         finally { preview.Close(); }
         if (!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
+            (await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graphSource?.Digest ||
             originals.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Particle demo modified template or authored source");
-        Console.WriteLine("Particle courtyard: editable templates/prefabs, two fountains, moving trail, HUD stop/drain/key restart, source isolation PASS");
+        Console.WriteLine("Particle courtyard: editable templates/prefabs, two fountains, moving trail, HUD stop/drain/key restart, burst graph inspector and activation, copy remap, source isolation PASS");
     }
 }

@@ -8,12 +8,12 @@ internal static class SceneParticleEmitter
 {
     internal const string TypeId = "forge.particle_emitter2d";
 
-    /// <summary>Reads the exact v1 integral fields, rejecting unknown, missing or out-of-range values.</summary>
+    /// <summary>Reads the exact v1/v2 integral fields; v2 adds a zero rate for burst-only sources.</summary>
     internal static ParticleEmitterSettings? Read(ForgeSceneEntity entity)
     {
         var c = entity.Components.FirstOrDefault(component => component.TypeId == TypeId);
         if (c is null) return null;
-        if (c.SchemaVersion != 1 || c.Data.Count != 8) throw Invalid();
+        if (c.SchemaVersion is not (1 or 2) || c.Data.Count != 8) throw Invalid();
         int Integer(string key) => c.Data.TryGetValue(key, out var raw) ? raw switch
         {
             int value => value,
@@ -23,7 +23,7 @@ internal static class SceneParticleEmitter
         } : int.MinValue;
         var settings = new ParticleEmitterSettings(Integer("rate"), Integer("lifetime_ticks"),
             Integer("speed"), Integer("direction"), Integer("spread"), Integer("gravity"), Integer("size"), Integer("rgb"));
-        if (!settings.IsValid) throw Invalid();
+        if (!settings.IsValid || c.SchemaVersion == 1 && settings.Rate == 0) throw Invalid();
         return settings;
     }
 
@@ -35,7 +35,7 @@ internal static class SceneParticleEmitter
         if (!value.IsValid) throw Invalid();
         return entity with { Components = components.Append(new ForgeSceneComponent
         {
-            TypeId = TypeId, SchemaVersion = 1, Data = new()
+            TypeId = TypeId, SchemaVersion = value.Rate == 0 ? 2 : 1, Data = new()
             {
                 ["rate"] = value.Rate, ["lifetime_ticks"] = value.LifetimeTicks,
                 ["speed"] = value.Speed, ["direction"] = value.Direction, ["spread"] = value.Spread,

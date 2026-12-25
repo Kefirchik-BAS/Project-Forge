@@ -186,12 +186,16 @@ Render thread affinity документируется. Editor UI thread не в�
 - Необязательный компонент `forge.particle_emitter2d` v1: восемь проверяемых целых `rate` (1–120/с), `lifetime_ticks` (1–300), `speed` (0–1000 мировых единиц/с), `direction` (−360…360°), `spread` (0–360°), `gravity` (−1000…1000 ед./с²), `size` (1–64 ед.) и `rgb` (0–0xFFFFFF). Поворот объекта прибавляется к направлению; положительная ось Y — вниз. Модальный инспектор применяет только полностью допустимый набор, одним шагом истории. Scene load/save, prefab, F5 и Game.exe используют тот же компонент.
 - Независимая managed-модель ProjectForge.Gameplay на фактически выполненных fixed ticks 60 Гц. Дробная частота учитывается целочисленным остатком; устойчивый UUID seed и xorshift32 обеспечивают воспроизводимое распределение углов. Выпущенные частицы остаются в мировом пространстве, полунеявно интегрируют гравитацию, линейно затухают и удаляются в конце срока жизни. Пауза не продвигает эффект, шаг продвигает один такт; скрытый/исчезнувший источник не выпускает новые, старые затухают. Disabled source не регистрируется.
 - До 32 авторских источников, 128 частиц на источник и 512 в мире; переполнение пропускает испускание без накопления очереди. Неподвижный snapshot без ECS-сущностей; кадр ограничивается оставшейся ёмкостью 4096 команд после всех объектов и тайлов. Оба рендерера отсекают по камере и рисуют квадраты RRGGBBAA поверх спрайтов, но под foreground tiles (нативный слой 1000, стабильный порядок). GPU использует ранее существующую белую текстуру. Источник только с Transform2D и эмиттером не рисует placeholder.
-- Косметические эффекты не участвуют в коллизиях, сохранениях и checkpoint state; пересоздание мира сбрасывает симуляцию. Пока нет пользовательских текстур, пакетных всплесков, локального пространства, графовых команд, освещения и material blend modes; последующие этапы расширяют контракт без изменения старых сцен.
+- Косметические эффекты не участвуют в коллизиях, сохранениях и checkpoint state; пересоздание мира сбрасывает симуляцию. Пока нет пользовательских текстур, локального пространства, освещения частиц и material blend modes; всплески и графовая команда добавлены ниже.
 
 ### Particles-02: интерактивный пример
 
-- Стартовый шаблон создаёт независимую копию 2D-Demo: два статичных источника с различными параметрами и след на движущемся игроке. Два prefab доступны отдельно. Граф F/G и кнопки HUD используют существующую команду SetVisible только на двух объектах-источниках, не скрывая их декоративные постаменты или игрока; остаточные частицы продолжают жить. Это пример использования нынешней визуальной семантики, не новое API эмиттера.
+- Стартовый шаблон создаёт независимую копию 2D-Demo: два статичных источника с различными параметрами и след на движущемся игроке. Водяной и искристый prefab доступны отдельно. Граф F/G и кнопки HUD используют существующую команду SetVisible только на двух объектах-источниках, не скрывая их декоративные постаменты или игрока; остаточные частицы продолжают жить. Это пример использования нынешней визуальной семантики, не новое API эмиттера.
 
+
+### Particles-03: одноразовые всплески
+
+Компонент v2 допускает частоту 0 (только по событию); v1 сохраняет прежний диапазон 1–120. Граф `forge.particle2d.burst` добавляет 0–128 частиц на ближайшем выполненном такте по живой позе выбранного активного источника. Несколько запросов этого такта ограничиваются 128; превышение лимита источника/мира или скрытый источник отбрасывают запрос без накопления. Непрерывная эмиссия, старение, случайный разброс и цвет используют ту же детерминированную симуляцию. Пауза не излучает частицы до шага, смена сцены очищает эффект. Лаборатория частиц теперь демонстрирует одноразовые 24 частицы (B/кнопка), отдельный BurstParticles prefab и нулевую частоту.
 
 ## 8. 3D pipeline — later milestone
 
@@ -290,6 +294,7 @@ The first native backend foundation is present in `engine/native/renderer`:
 - Current `Forge_RenderFrame` emits only a native bgfx debug-text diagnostic overlay with backend name and ECS entity count.
 
 Not implemented yet: a dedicated render thread/scheduler, GPU buffer handles, shader compilation/cache, camera transforms, SpriteBatch, texture-backed sprite submission, render graph, device-loss recovery, GPU timing and pixel-readback validation. The native-window smoke test now passes on Windows 2022 using the D3D11 backend and on Ubuntu 24.04 using OpenGL 4.3 under Xvfb/Mesa software rendering. It verifies device/swap-chain creation, backend query, diagnostic frame submission, resize and teardown; it does not perform pixel readback or measure physical-GPU performance. The Avalonia Windows child-HWND viewport is compile-verified but still needs a manual interactive check. Linux has an X11 backend and smoke surface, but no Avalonia X11 display-handle adapter yet. A successful source build is not runtime device or pixel-output verification.
+
 
 ### CAMERA-01 — камера предпросмотра 2D
 
