@@ -1071,6 +1071,21 @@ internal static class VisualLogicSmoke
             Reject(()=>program.Instantiate(maxSteps:3).Start(),"GRAPH_BUDGET");
         }
 
+        // Visibility is Boolean and uses the distinct 3D UUID namespace; no 2D command is emitted.
+        foreach(bool visible in new[]{false,true})
+        {
+            var spatial=Node(GraphNodeTypes.SetVisible3D,("object_3d_id",bodyId),("visible",visible));
+            var spatialGraph=color3DGraph with {Nodes=[start,spatial,end],Connections=[Connect(start,"out",spatial),Connect(spatial,"out",end)]};
+            var spatialProgram=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(spatialGraph)),
+                sceneEntities:new HashSet<Guid>(),sceneObjects3D:bodySet);
+            if(spatialProgram.Instantiate().Start().Commands.Single()!=new GraphGameCommand(GraphGameCommandKind.SetVisible3D,EntityId:bodyId,Visible:visible))
+                throw new Exception("3D visibility typed command");
+            Reject(()=>GraphCompiler.Compile(spatialGraph,sceneEntities:bodySet,sceneObjects3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+            Reject(()=>GraphCompiler.Compile(spatialGraph with {Nodes=[start,spatial with {Properties=new(spatial.Properties)
+                {["visible"]=JsonSerializer.SerializeToElement(1)}},end]}),"GRAPH_TYPE");
+            Reject(()=>spatialProgram.Instantiate(maxSteps:2).Start(),"GRAPH_BUDGET");
+        }
+
         // A burst is an allowlisted visual command with independently validated emitter identity.
         var particle = Node(GraphNodeTypes.ParticleBurst, ("entity_id", bodyId), ("count", 24));
         var burstGraph = graph with { Nodes = [start, particle, end], Events = [Entry(start)],

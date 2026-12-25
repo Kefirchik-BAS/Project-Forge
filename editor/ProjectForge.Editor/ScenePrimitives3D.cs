@@ -25,9 +25,9 @@ internal readonly record struct SceneBody3D(string Motion,string Shape,Vector3 H
         MathF.Min(item.Scale.X,MathF.Min(item.Scale.Y,item.Scale.Z))/2,Vector3.Zero,1000,.5f,0,1);
 }
 
-/// <summary>A scene-local, authorable primitive; angles are degrees, applied X then Y then Z.</summary>
+/// <summary>A scene-local primitive; angles are degrees, applied X then Y then Z. RenderHidden is a runtime-only override and is never serialized.</summary>
 internal readonly record struct ScenePrimitive3D(Guid Id, string Name, bool Enabled, string Kind,
-    Vector3 Position, Vector3 Rotation, Vector3 Scale, int Rgb, string? AssetPath=null, Vector3 AngularVelocity=default, float ControlSpeed=0, SceneBody3D? Body=null)
+    Vector3 Position, Vector3 Rotation, Vector3 Scale, int Rgb, string? AssetPath=null, Vector3 AngularVelocity=default, float ControlSpeed=0, SceneBody3D? Body=null, bool RenderHidden=false)
 {
     internal bool IsValid => Id != Guid.Empty && !string.IsNullOrWhiteSpace(Name) && Name.Length <= 80 &&
         !Name.Any(char.IsControl) && ((Kind is "cube" or "plane" && AssetPath is null)||(Kind=="obj"&&ProjectMeshAssets.IsPath(AssetPath))) && InRange(Position,-100,100) &&
@@ -167,12 +167,12 @@ internal static class ScenePrimitives3D
     private static InvalidDataException Invalid() => new("Invalid scene 3D primitive data.");
 
     /// <summary>Generate bounded world-space triangles; a plane is horizontal in local XZ.</summary>
-    internal static IEnumerable<(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)> Triangles(IEnumerable<ScenePrimitive3D> items,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null,SceneLighting3D? lighting=null)
+    internal static IEnumerable<(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)> Triangles(IEnumerable<ScenePrimitive3D> items,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null,SceneLighting3D? lighting=null,bool includeHidden=false)
     {
         Vector3[] corners = [new(-.5f,-.5f,-.5f),new(.5f,-.5f,-.5f),new(.5f,.5f,-.5f),new(-.5f,.5f,-.5f),
             new(-.5f,-.5f,.5f),new(.5f,-.5f,.5f),new(.5f,.5f,.5f),new(-.5f,.5f,.5f)];
         int[][] faces = [[0,1,2,3],[4,7,6,5],[0,3,7,4],[1,5,6,2],[0,4,5,1],[3,2,6,7]];
-        foreach (var primitive in items.Where(p => p.Enabled))
+        foreach (var primitive in items.Where(p => p.Enabled && (includeHidden || !p.RenderHidden)))
         {
             var matrix = primitive.Matrix;
             if(primitive.Kind=="obj")

@@ -365,6 +365,19 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                         _scene3DSnapshot = recolored;
                     }
                     break;
+                case GraphGameCommandKind.SetVisible3D when command.EntityId is Guid spatialTarget:
+                    // Visibility changes only rendering; enabled bodies, physics queries and camera targets remain live.
+                    int spatialIndex = Array.FindIndex(_scene3DSnapshot,p=>p.Id==spatialTarget&&p.Enabled);
+                    if (spatialIndex < 0)
+                        throw new GraphDiagnosticException("GRAPH_VISUAL", _logic?.GraphId ?? Guid.Empty, null, "3D visibility target unavailable.");
+                    bool hidden = !command.Visible;
+                    if (_scene3DSnapshot[spatialIndex].RenderHidden != hidden)
+                    {
+                        var presented = _scene3DSnapshot.ToArray();
+                        presented[spatialIndex] = presented[spatialIndex] with { RenderHidden = hidden };
+                        _scene3DSnapshot = presented;
+                    }
+                    break;
                 case GraphGameCommandKind.ParticleBurst when command.EntityId is Guid emitter:
                     // The next executed fixed tick samples the live source pose and consumes the burst once.
                     if (!_particles.QueueBurst(emitter, Math.Clamp(command.Value, 0, GraphNodeTypes.MaxParticleBurst)))

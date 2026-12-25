@@ -89,6 +89,7 @@ public static class GraphNodeTypes
     public const string SetMirror = "forge.sprite.set_mirror";
     public const string SetTint = "forge.sprite.set_tint";
     public const string SetColor3D = "forge.material3d.set_color";
+    public const string SetVisible3D = "forge.material3d.set_visible";
     public const int MaxSpriteTint = 0xFFFFFF;
     public const string ParticleBurst = "forge.particle2d.burst";
     public const int MaxParticleBurst = 128;
@@ -189,7 +190,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or ParticleBurst or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or ParticleBurst or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -197,7 +198,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -420,6 +421,7 @@ public static class GraphCompiler
                 GraphNodeTypes.SetMirror => Op.SetMirror,
                 GraphNodeTypes.SetTint => Op.SetTint,
                 GraphNodeTypes.SetColor3D => Op.SetColor3D,
+                GraphNodeTypes.SetVisible3D => Op.SetVisible3D,
                 GraphNodeTypes.ParticleBurst => Op.ParticleBurst,
                 GraphNodeTypes.SetLightIntensity => Op.SetLightIntensity,
                 GraphNodeTypes.SetAmbientLight => Op.SetAmbientLight,
@@ -768,12 +770,15 @@ public static class GraphCompiler
                         throw Error("GRAPH_TYPE", node.Id, "Visual value outside its authored range.");
                 }
             }
-            else if (op == Op.SetVisible)
+            else if (op is Op.SetVisible or Op.SetVisible3D)
             {
-                Exact(node, "entity_id", "visible");
-                target = Identity(node, "entity_id");
-                if (sceneEntities is not null && !sceneEntities.Contains(target))
-                    throw Error("GRAPH_REFERENCE", node.Id, "Visual target is not an enabled scene entity.");
+                bool spatial = op == Op.SetVisible3D;
+                string key = spatial ? "object_3d_id" : "entity_id";
+                Exact(node, key, "visible");
+                target = Identity(node, key);
+                var targets = spatial ? sceneObjects3D : sceneEntities;
+                if (targets is not null && !targets.Contains(target))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Visual target is not an enabled object in its scene namespace.");
                 var flag = node.Properties["visible"];
                 if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "Visibility must be Boolean.");
