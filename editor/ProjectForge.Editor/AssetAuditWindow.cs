@@ -5,23 +5,29 @@ using Avalonia.Media;
 
 namespace ProjectForge.Editor;
 
+internal enum AssetAuditKind { Sprite, Audio, Mesh }
+
 /// <summary>Read-only project resource audit; filters a snapshot without touching authored data or files.</summary>
 internal sealed class AssetAuditWindow : Window
 {
     private readonly AssetAuditEntry[] _entries;
-    private readonly ComboBox _filter = new() { MinWidth = 180, SelectedIndex = 0 };
-    private readonly TextBox _search = new() { MinWidth = 200 };
-    private readonly ListBox _list = new();
-    private readonly TextBox _detail = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+    private readonly ComboBox _filter = new() { Name = "AssetAuditFilter", MinWidth = 180, SelectedIndex = 0 };
+    private readonly TextBox _search = new() { Name = "AssetAuditSearch", MinWidth = 200 };
+    private readonly ListBox _list = new() { Name = "AssetAuditList" };
+    private readonly TextBox _detail = new() { Name = "AssetAuditDetail", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center };
 
     public AssetAuditWindow(AssetAuditEntry[] entries, bool audio = false)
+        : this(entries,audio?AssetAuditKind.Audio:AssetAuditKind.Sprite) { }
+
+    /// <summary>Use the shared report UI for sprite, audio and mesh inventory snapshots.</summary>
+    public AssetAuditWindow(AssetAuditEntry[] entries, AssetAuditKind kind)
     {
         _entries = entries;
-        Title = EditorLocalization.Get(audio ? "AudioAudit" : "SpriteAudit");
+        Title = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAudit",AssetAuditKind.Mesh=>"MeshAudit",_=>"SpriteAudit" });
         Width = 900; Height = 560; MinWidth = 600; MinHeight = 350;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
-        _filter.ItemsSource = new[] { EditorLocalization.Get(audio ? "AudioAuditAll" : "SpriteAuditAll"), EditorLocalization.Get("SpriteAuditMissing"),
+        _filter.ItemsSource = new[] { EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditAll",AssetAuditKind.Mesh=>"MeshAuditAll",_=>"SpriteAuditAll" }), EditorLocalization.Get("SpriteAuditMissing"),
             EditorLocalization.Get("SpriteAuditUnlinked"), EditorLocalization.Get("SpriteAuditUsed") };
         _filter.SelectedIndex = 0;
         _search.PlaceholderText = EditorLocalization.Get("SpriteAuditSearch");
@@ -31,7 +37,7 @@ internal sealed class AssetAuditWindow : Window
         Grid.SetColumn(_detail, 1);
         body.Children.Add(_detail);
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8, Margin = new Thickness(14) };
-        root.Children.Add(new TextBlock { Text = EditorLocalization.Get(audio ? "AudioAuditScope" : "SpriteAuditScope"), TextWrapping = TextWrapping.Wrap });
+        root.Children.Add(new TextBlock { Text = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditScope",AssetAuditKind.Mesh=>"MeshAuditScope",_=>"SpriteAuditScope" }), TextWrapping = TextWrapping.Wrap });
         Grid.SetRow(header, 1); root.Children.Add(header);
         Grid.SetRow(body, 2); root.Children.Add(body);
         Content = root;

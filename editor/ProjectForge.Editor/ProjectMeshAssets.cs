@@ -31,8 +31,8 @@ internal static class ProjectMeshAssets
             !(device.Length==4&&(device.StartsWith("COM")||device.StartsWith("LPT"))&&device[3] is >= '1' and <= '9');
     }
 
-    /// <summary>List direct portable OBJ resources only, without parsing or following redirected entries.</summary>
-    internal static string[] ListCatalog(string root)
+    /// <summary>List direct portable OBJ resources without parsing; audit additionally returns unsafe names for classification.</summary>
+    internal static string[] ListCatalog(string root,bool audit=false)
     {
         string full=Path.GetFullPath(root);
         if(!Directory.Exists(full)||(File.GetAttributes(full)&FileAttributes.ReparsePoint)!=0)
@@ -44,9 +44,9 @@ internal static class ProjectMeshAssets
         string directory=DirectoryPath(full,false);
         var entries=Directory.EnumerateFileSystemEntries(directory).Take(513).ToArray();
         if(entries.Length>512)throw new InvalidDataException("Mesh catalog directory entry limit.");
-        var paths=entries.Where(path=>(File.GetAttributes(path)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0)
+        var paths=entries.Where(path=>audit||(File.GetAttributes(path)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0)
             .Select(path=>Prefix+Path.GetFileName(path)).Where(IsPath).OrderBy(path=>path,StringComparer.OrdinalIgnoreCase).ToArray();
-        if(paths.Length>MaxCatalogFiles||paths.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=paths.Length)
+        if(paths.Length>MaxCatalogFiles||!audit&&paths.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=paths.Length)
             throw new InvalidDataException("Mesh catalog limit or ambiguous asset paths.");
         return paths;
     }

@@ -94,6 +94,46 @@ public partial class MainWindow
         await _projectService.SaveSceneAsync(project,authored);
         var saved=await _projectService.LoadMainSceneAsync(project);
         if(ScenePrimitives3D.Read(saved).Single()!=mesh)throw new Exception("OBJ v2 load");
+        // Project audit sees current unsaved references without changing saved scenes or resource files.
+        byte[] sourceScene=File.ReadAllBytes(saved.SceneFilePath);
+        var savedAudit=await _projectService.InspectMeshAssetsAsync(project);
+        AssetAuditEntry AuditRow(AssetAuditEntry[] rows,string path)=>rows.Single(row=>row.AssetPath==path);
+        string broken=ProjectMeshAssets.Prefix+"broken.obj",nested=ProjectMeshAssets.Prefix+"nested.obj",missing=ProjectMeshAssets.Prefix+"missing.obj";
+        if(AuditRow(savedAudit,first.Path).Status!=AssetAuditStatus.Used||
+            AuditRow(savedAudit,second.Path).Status!=AssetAuditStatus.NoKnownReferences||
+            AuditRow(savedAudit,broken).Status!=AssetAuditStatus.MissingOrUnsafe||
+            AuditRow(savedAudit,nested).Status!=AssetAuditStatus.MissingOrUnsafe||
+            AuditRow(savedAudit,first.Path).Diagnostic!=EditorLocalization.Format("MeshLibraryTriangles",2))
+            throw new Exception("OBJ audit used/unlinked/damaged/directory classification");
+        var unsaved=ScenePrimitives3D.Write(saved,[mesh with{AssetPath=second.Path,Enabled=false},
+            mesh with{Id=Guid.NewGuid(),Name="Отсутствующая",AssetPath=missing}]);
+        var activeAudit=await _projectService.InspectMeshAssetsAsync(project,unsaved);
+        if(AuditRow(activeAudit,first.Path).Status!=AssetAuditStatus.NoKnownReferences||
+            AuditRow(activeAudit,second.Path).Status!=AssetAuditStatus.Used||
+            !AuditRow(activeAudit,second.Path).References.Single().Contains(mesh.Id.ToString("D"))||
+            AuditRow(activeAudit,missing).Status!=AssetAuditStatus.MissingOrUnsafe||
+            AuditRow(activeAudit,missing).References.Length!=1||
+            !sourceScene.SequenceEqual(File.ReadAllBytes(saved.SceneFilePath))||
+            File.ReadAllText(Path.Combine(directory,first.Path))!=quad)
+            throw new Exception("OBJ audit unsaved/disabled scope or source mutation");
+        var casePath=ProjectMeshAssets.Prefix+Path.GetFileName(first.Path).ToUpperInvariant();
+        var caseAudit=await _projectService.InspectMeshAssetsAsync(project,ScenePrimitives3D.Write(saved,[mesh with{AssetPath=casePath}]));
+        if(AuditRow(caseAudit,first.Path).Status!=AssetAuditStatus.MissingOrUnsafe||
+            AuditRow(caseAudit,casePath).Diagnostic!=EditorLocalization.Get("MeshAuditCaseConflict"))
+            throw new Exception("OBJ audit portable case conflict");
+        var auditDialog=new AssetAuditWindow(activeAudit,AssetAuditKind.Mesh);
+        auditDialog.Show(this);await Task.Delay(70);
+        try
+        {
+            T AuditControl<T>(string name) where T:Control=>auditDialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            AuditControl<ComboBox>("AssetAuditFilter").SelectedIndex=1;await Task.Delay(40);
+            if(AuditControl<ListBox>("AssetAuditList").Items.Count!=3)throw new Exception("OBJ audit missing filter");
+            AuditControl<TextBox>("AssetAuditSearch").Text="missing.obj";await Task.Delay(40);
+            if(AuditControl<ListBox>("AssetAuditList").Items.Count!=1||
+               !(AuditControl<TextBox>("AssetAuditDetail").Text??"").Contains("Отсутствующая"))
+               throw new Exception("OBJ audit search/reference detail");
+        }
+        finally{auditDialog.Close();}
         string meshPath=Path.Combine(directory,first.Path),held=meshPath+".held";
         File.Move(meshPath,held);
         try
