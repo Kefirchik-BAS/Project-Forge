@@ -53,13 +53,26 @@ public interface IWorldAreaReader
 
 /// <summary>Host-only snapshot of a live authored distance constraint, without native handles.</summary>
 public readonly record struct WorldDistanceJointSample(EntityId Target, double RestLength, double CurrentLength,
-    bool Spring, bool CollideConnected);
+    bool Spring, bool CollideConnected, Guid Token = default);
 
 /// <summary>Optional host adapter for distance constraint solver state.</summary>
 public interface IWorldDistanceJointReader
 {
     /// <summary>Reads a live joint owned by this exact entity generation.</summary>
     bool TryReadDistanceJoint(EntityId entity, uint generation, out WorldDistanceJointSample sample);
+    /// <summary>Resolves an opaque host identity to its current owner and live constraint.</summary>
+    bool TryReadDistanceJoint(Guid token, out EntityId owner, out WorldDistanceJointSample sample)
+    { owner = default; sample = default; return false; }
+
+}
+
+/// <summary>Optional host adapter for temporary, world-local joint mutation.</summary>
+public interface IWorldDistanceJointWriter
+{
+    /// <summary>Creates a constraint using validated live endpoints, returning a unique opaque identity.</summary>
+    bool TryCreateDistanceJoint(in DistanceJoint2DDescription description, out Guid token);
+    /// <summary>Destroys precisely the constraint identified by this opaque identity.</summary>
+    bool TryDestroyDistanceJoint(Guid token);
 }
 
 /// <summary>Optional host adapter for the owning solver's bounded solid-contact snapshot.</summary>
@@ -224,21 +237,63 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             entities.AsSpan().CopyTo(destination);
             return true;
         }
+        /// <summary>Rejects wrong-thread, stale or foreign entity leases.</summary>
+        private bool TryGetLiveJointEntity(Entity entity, out Entity current)
+        {
+            current = default;
+            return !owner._disposed && Environment.CurrentManagedThreadId == owner._ownerThread &&
+                owner._world.WorldId == Id && entity.WorldId == Id && entity.IsValid &&
+                TryGetEntity(entity.Id, out current) && current.Generation == entity.Generation;
+        }
+
+        /// <summary>Validates the host sample, resolving both generations before exposing it.</summary>
+        private bool PublishJoint(Entity current, in WorldDistanceJointSample sample, out DistanceJoint2DState state)
+        {
+            state = default;
+            if (sample.Target == current.Id || !TryGetEntity(sample.Target, out var target) ||
+                !double.IsFinite(sample.RestLength) || sample.RestLength <= 0 ||
+                !double.IsFinite(sample.CurrentLength) || sample.CurrentLength < 0) return false;
+            state = new(current, target, sample.RestLength, sample.CurrentLength, sample.Spring, sample.CollideConnected)
+            { Handle = sample.Token == Guid.Empty ? default : new DistanceJoint2DHandle(this, sample.Token) };
+            return true;
+        }
+
         /// <summary>Checks owning world, thread and live endpoints before publishing solver state.</summary>
         public bool TryGetDistanceJoint2D(Entity entity, out DistanceJoint2DState state)
         {
             state = default;
-            if (owner._disposed || Environment.CurrentManagedThreadId != owner._ownerThread ||
-                owner._world.WorldId != Id || entity.WorldId != Id || !entity.IsValid ||
-                !TryGetEntity(entity.Id, out var current) || current.Generation != entity.Generation ||
-                owner._world is not IWorldDistanceJointReader reader ||
-                !reader.TryReadDistanceJoint(entity.Id, entity.Generation, out var sample) ||
-                sample.Target == entity.Id || !TryGetEntity(sample.Target, out var target) ||
-                !double.IsFinite(sample.RestLength) || sample.RestLength <= 0 ||
-                !double.IsFinite(sample.CurrentLength) || sample.CurrentLength < 0) return false;
-            state = new(current, target, sample.RestLength, sample.CurrentLength, sample.Spring, sample.CollideConnected);
+            return TryGetLiveJointEntity(entity, out var current) &&
+                owner._world is IWorldDistanceJointReader reader &&
+                reader.TryReadDistanceJoint(entity.Id, entity.Generation, out var sample) &&
+                PublishJoint(current, in sample, out state);
+        }
+
+        /// <summary>Creates a temporary joint only for current distinct endpoints on this simulation thread.</summary>
+        public bool TryCreateDistanceJoint2D(in DistanceJoint2DDescription description, out DistanceJoint2DHandle joint)
+        {
+            joint = default;
+            if (!description.IsValid || description.Owner.Id == description.Target.Id ||
+                !TryGetLiveJointEntity(description.Owner, out _) || !TryGetLiveJointEntity(description.Target, out _) ||
+                owner._world is not IWorldDistanceJointWriter writer || owner._world is not IWorldDistanceJointReader ||
+                !writer.TryCreateDistanceJoint(in description, out Guid token) || token == Guid.Empty) return false;
+            joint = new(this, token);
             return true;
         }
+
+        /// <summary>Reads exactly the constraint represented by the opaque identity.</summary>
+        public bool TryReadDistanceJoint2D(DistanceJoint2DHandle joint, out DistanceJoint2DState state)
+        {
+            state = default;
+            return !owner._disposed && Environment.CurrentManagedThreadId == owner._ownerThread &&
+                owner._world.WorldId == Id && joint.BelongsTo(this) && owner._world is IWorldDistanceJointReader reader &&
+                reader.TryReadDistanceJoint(joint.Token, out var id, out var sample) && sample.Token == joint.Token &&
+                TryGetEntity(id, out var current) && PublishJoint(current, in sample, out state);
+        }
+
+        /// <summary>Checks identity before destroying; no stale handle can break a replacement.</summary>
+        public bool TryDestroyDistanceJoint2D(DistanceJoint2DHandle joint) =>
+            TryReadDistanceJoint2D(joint, out _) && owner._world is IWorldDistanceJointWriter writer &&
+            writer.TryDestroyDistanceJoint(joint.Token);
 
     }
 

@@ -2037,7 +2037,18 @@ public partial class MainWindow
             throw new Exception("Joint lab template or ownership");
         using (var panel = SkiaSharp.SKBitmap.Decode(Path.Combine(directory, "Assets/Sprites/JointLab-Panel.png")))
             if (panel is null || panel.Width != 64 || panel.Height != 64) throw new Exception("Joint lab sprite");
-        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1")
+        {
+            var staticBodies = scene.Entities.Where(e => SceneBox2D.Read(e) is { Dynamic: false }).Take(2).ToArray();
+            using var legacy = new EngineRuntimeService(directory, staticBodies);
+            var legacyProbe = new NativeBehaviourProbe();
+            legacy.AttachTrustedBehaviour(staticBodies[0].Id, legacyProbe);
+            if (!legacyProbe.WorldAccess.TryGetEntity(new(staticBodies[1].Id), out var second) ||
+                legacyProbe.WorldAccess.TryCreateDistanceJoint2D(new(legacyProbe.Entity,second,100), out var absent) ||
+                absent.IsValid || legacyProbe.WorldAccess.TryGetDistanceJoint2D(legacyProbe.Entity,out _))
+                throw new Exception("Unsupported joint creation");
+            return;
+        }
         using var world = EngineRuntimeService.StartScene(directory, scene.Entities, robot, player.Speed,
             SceneMovementKeys.Read(scene), hud: SceneHud.Read(scene));
         world.SetPaused(true);
@@ -2076,6 +2087,34 @@ public partial class MainWindow
             if (!preview.PhysicsVisible || preview.VisibleJoints != 2) throw new Exception("Joint lab F8 diagnostics");
             preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F8 });
             if (preview.PhysicsVisible || preview.VisibleJoints != 0) throw new Exception("Joint lab F8 cleanup");
+            var api = probe.WorldAccess;
+            var old = springJoint.Handle;
+            var description = new ProjectForge.GameSdk.DistanceJoint2DDescription(springEntity, springJoint.Target,
+                70, Spring: true, Hertz: 4, Damping: .5, CollideConnected: true);
+            if (!old.IsValid || api.TryCreateDistanceJoint2D(in description, out _) ||
+                !api.TryDestroyDistanceJoint2D(old) || old.IsValid || api.TryDestroyDistanceJoint2D(old) ||
+                api.TryGetDistanceJoint2D(springEntity, out _) ||
+                world.PreviewJoints(world.CaptureSnapshot()).Count() != 1)
+                throw new Exception("Native authored joint break or duplicate");
+            if (!api.TryCreateDistanceJoint2D(in description, out var replacement) || !replacement.IsValid ||
+                !api.TryReadDistanceJoint2D(replacement, out var changed) ||
+                Math.Abs(changed.RestLength-70) > .001 || !changed.Spring || !changed.CollideConnected ||
+                changed.Target.Id != springJoint.Target.Id || api.TryDestroyDistanceJoint2D(old) ||
+                !replacement.IsValid || world.PreviewJoints(world.CaptureSnapshot()).Count() != 2)
+                throw new Exception("Native runtime replacement");
+            var staticPair = description with { Owner = joint.Target, Target = springJoint.Target };
+            if (api.TryCreateDistanceJoint2D(in staticPair, out _) ||
+                api.TryCreateDistanceJoint2D(description with { Length = 0 }, out _))
+                throw new Exception("Invalid native joint creation");
+            for (int tick = 0; tick < 180; tick++) world.Step();
+            if (!api.TryReadDistanceJoint2D(replacement, out var settled) ||
+                Math.Abs(settled.CurrentLength-changed.CurrentLength) < 5 ||
+                !api.TryDestroyDistanceJoint2D(replacement) || replacement.IsValid || !joint.Handle.IsValid)
+                throw new Exception("Runtime solver movement or joint lifetime");
+            if (SceneDistanceJoint2D.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == spring.Id)) !=
+                SceneDistanceJoint2D.Read(spring))
+                throw new Exception("Runtime joint edit altered saved authoring");
+
         }
         finally { preview.Close(); }
     }

@@ -4,7 +4,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -33,6 +33,33 @@ internal static class BehaviourRuntimeSmoke
             JointReads++;
             sample = JointSample;
             return JointAvailable && IsAlive(entity, generation);
+        }
+        internal EntityId JointOwner;
+        internal int JointCreates, JointDestroys;
+        public bool TryReadDistanceJoint(Guid token, out EntityId owner, out WorldDistanceJointSample sample)
+        {
+            JointReads++;
+            owner = JointOwner; sample = JointSample;
+            return JointAvailable && token == JointSample.Token && Generations.ContainsKey(JointOwner);
+        }
+        public bool TryCreateDistanceJoint(in DistanceJoint2DDescription description, out Guid token)
+        {
+            JointCreates++;
+            token = default;
+            if (JointAvailable) return false;
+            JointOwner = description.Owner.Id;
+            token = Guid.NewGuid();
+            JointSample = new(description.Target.Id, description.Length, description.Length,
+                description.Spring, description.CollideConnected, token);
+            JointAvailable = true;
+            return true;
+        }
+        public bool TryDestroyDistanceJoint(Guid token)
+        {
+            JointDestroys++;
+            if (!JointAvailable || token != JointSample.Token) return false;
+            JointAvailable = false;
+            return true;
         }
         public bool TryReadArea(in OverlapArea2DQuery query, out EntityId[] entities)
         {
@@ -487,6 +514,56 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Disposed joint world");
     }
 
+    /// <summary>Exercises temporary constraint lifetime and rejects old, wrong-world and wrong-thread handles.</summary>
+    private static void VerifyDistanceJointMutation()
+    {
+        var world = new TestLifetime();
+        var id = new EntityId(Guid.NewGuid());
+        var target = new EntityId(Guid.NewGuid());
+        world.Generations[id] = world.Generations[target] = 1;
+        using var runtime = new BehaviourRuntime(world);
+        var probe = new Probe([]);
+        runtime.Attach(id, 1, probe);
+        var view = probe.WorldAccess;
+        if (!view.TryGetEntity(target, out var other)) throw new Exception("Joint mutation target");
+        var description = new DistanceJoint2DDescription(probe.Entity, other, 100, AnchorX: 2, Spring: true, CollideConnected: true);
+        foreach (var invalid in new[] { default, description with { Length = 0 }, description with { Length = double.NaN },
+            description with { Target = probe.Entity }, description with { Hertz = 0 },
+            description with { TargetAnchorY = double.PositiveInfinity }, description with { Damping = 1.1 } })
+            if (view.TryCreateDistanceJoint2D(in invalid, out var rejected) || rejected.IsValid)
+                throw new Exception("Invalid joint creation");
+        if (world.JointCreates != 0 || !view.TryCreateDistanceJoint2D(in description, out var joint) ||
+            !joint.IsValid || joint.WorldId != view.Id || !view.TryReadDistanceJoint2D(joint, out var state) ||
+            !state.Handle.Equals(joint) || state.Owner.Id != id || state.Target.Id != target ||
+            !state.Spring || !state.CollideConnected || state.RestLength != 100 ||
+            !view.TryGetDistanceJoint2D(probe.Entity, out var byOwner) || !byOwner.Handle.Equals(joint) ||
+            view.TryCreateDistanceJoint2D(in description, out _))
+            throw new Exception("Valid joint or duplicate creation");
+        var foreign = new TestLifetime();
+        foreign.Generations[id] = 1;
+        using var foreignRuntime = new BehaviourRuntime(foreign);
+        var foreignProbe = new Probe([]);
+        foreignRuntime.Attach(id, 1, foreignProbe);
+        var bad = description with { Owner = foreignProbe.Entity };
+        int reads = world.JointReads, creates = world.JointCreates, destroys = world.JointDestroys;
+        bool crossThread = true;
+        var thread = new Thread(() => crossThread = joint.IsValid || view.TryDestroyDistanceJoint2D(joint) ||
+            view.TryCreateDistanceJoint2D(in description, out _));
+        thread.Start(); thread.Join();
+        if (crossThread || foreignProbe.WorldAccess.TryReadDistanceJoint2D(joint, out _) ||
+            foreignProbe.WorldAccess.TryDestroyDistanceJoint2D(joint) || view.TryCreateDistanceJoint2D(in bad, out _) ||
+            view.TryDestroyDistanceJoint2D(default) || world.JointReads != reads || world.JointCreates != creates || world.JointDestroys != destroys)
+            throw new Exception("Wrong-world or wrong-thread joint accepted");
+        if (!view.TryDestroyDistanceJoint2D(joint) || joint.IsValid || view.TryDestroyDistanceJoint2D(joint) ||
+            view.TryGetDistanceJoint2D(probe.Entity, out _) ||
+            !view.TryCreateDistanceJoint2D(in description, out var replacement) || !replacement.IsValid ||
+            joint.Equals(replacement) || view.TryDestroyDistanceJoint2D(joint) || !replacement.IsValid)
+            throw new Exception("Joint replacement lifetime");
+        runtime.Dispose();
+        if (replacement.IsValid || view.TryDestroyDistanceJoint2D(replacement))
+            throw new Exception("Disposed joint handle");
+    }
+
     internal static void Run()
     {
         VerifyContactCallbacks();
@@ -494,6 +571,7 @@ internal static class BehaviourRuntimeSmoke
         VerifyRaycast();
         VerifyArea();
         VerifyDistanceJoint();
+        VerifyDistanceJointMutation();
         var world = new TestLifetime();
         var id = new EntityId(Guid.NewGuid());
         var other = new EntityId(Guid.NewGuid());

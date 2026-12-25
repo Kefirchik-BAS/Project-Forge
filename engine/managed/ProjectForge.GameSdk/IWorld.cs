@@ -37,6 +37,17 @@ public interface IWorld
     /// Returns false with a default sample for no joint, disabled endpoint, unsupported solver or stale entity.</summary>
     bool TryGetDistanceJoint2D(Entity owner, out DistanceJoint2DState state) { state = default; return false; }
 
+    /// <summary>Creates a temporary distance joint without changing the saved scene. Does not replace an existing joint.</summary>
+    bool TryCreateDistanceJoint2D(in DistanceJoint2DDescription description, out DistanceJoint2DHandle joint)
+    { joint = default; return false; }
+
+    /// <summary>Reads a particular live joint; stale, foreign and unsupported handles return false/default.</summary>
+    bool TryReadDistanceJoint2D(DistanceJoint2DHandle joint, out DistanceJoint2DState state)
+    { state = default; return false; }
+
+    /// <summary>Destroys this exact runtime joint, including an authored joint in the running scene only.</summary>
+    bool TryDestroyDistanceJoint2D(DistanceJoint2DHandle joint) => false;
+
 }
 
 /// <summary>Read-only snapshot of the current native Sprite2D asset reference (including the current animation frame).</summary>
@@ -88,4 +99,8 @@ public readonly record struct OverlapArea2DQuery(double CenterX, double CenterY,
 /// <summary>Read-only native distance constraint snapshot; all distances are world units.
 /// Owner and target are live, world-local generation-checked entities.</summary>
 public readonly record struct DistanceJoint2DState(Entity Owner, Entity Target, double RestLength,
-    double CurrentLength, bool Spring, bool CollideConnected);
+    double CurrentLength, bool Spring, bool CollideConnected)
+{
+    /// <summary>Opaque runtime identity; may become invalid after a break, scene transition or world teardown.</summary>
+    public DistanceJoint2DHandle Handle { get; init; }
+}

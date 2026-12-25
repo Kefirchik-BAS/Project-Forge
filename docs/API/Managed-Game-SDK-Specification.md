@@ -444,3 +444,21 @@ if (World.TryGetDistanceJoint2D(Entity, out var joint))
     // Use stretch in behaviour; both joint endpoints belong to this world.
 }
 ```
+
+### SDK-20: создание и разрыв соединений в рантайме
+
+`World.TryCreateDistanceJoint2D(in DistanceJoint2DDescription description, out DistanceJoint2DHandle joint)` создаёт временное жёсткое или пружинное соединение между разными живыми телами текущего мира. Якоря локальны (с поворотом тела, без масштаба), длина в единицах сцены, `Hertz` и `Damping` задают пружину. Допускается одно действующее соединение на владельца; существующее не заменяется автоматически. Минимум одно тело динамическое, сенсоры не подходят. Ограничение 4096 связей на мир. Изменения работают на потоке симуляции, в том числе в паузе, не меняют файл сцены и видны в F8.
+
+`DistanceJoint2DHandle` — непрозрачный идентификатор экземпляра, не native handle; `IsValid` обращается к текущему solver. Снимок по владельцу (SDK-19) содержит `Handle` для авторского или временного соединения. `World.TryReadDistanceJoint2D(joint, out state)` и `World.TryDestroyDistanceJoint2D(joint)` обращаются к этой точной связи. После разрыва, замены или уничтожения мира старый handle недействителен. Разрыв авторского соединения действует только до перезапуска сцены. OFF/старые ABI возвращают false.
+
+```csharp
+if (World.TryGetDistanceJoint2D(Entity, out var existing))
+    World.TryDestroyDistanceJoint2D(existing.Handle);
+var description = new DistanceJoint2DDescription(Entity, support, 120,
+    Spring: true, Hertz: 4, Damping: .5);
+if (World.TryCreateDistanceJoint2D(in description, out var spring) &&
+    World.TryReadDistanceJoint2D(spring, out var state))
+{
+    double stretch = state.CurrentLength - state.RestLength;
+}
+```
