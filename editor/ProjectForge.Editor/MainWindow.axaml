@@ -23,6 +23,7 @@
           <MenuItem Header="{DynamicResource AudioAssets}" Click="OnAudioAssetsClick"/>
           <MenuItem Header="{DynamicResource SpriteAudit}" Click="OnSpriteAuditClick"/>
           <MenuItem Header="{DynamicResource AudioAudit}" Click="OnAudioAuditClick"/>
+          <MenuItem Header="{DynamicResource ProjectInspect}" Click="OnProjectInspectClick"/>
           <MenuItem Header="{DynamicResource ExportGame}" Click="OnExportGame"/>
           <MenuItem Header="{DynamicResource MenuClose}" Click="OnCloseProjectClick" />
           <MenuItem Header="{DynamicResource MenuExit}" Click="OnExitClick" />
