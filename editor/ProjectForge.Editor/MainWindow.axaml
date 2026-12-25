@@ -302,9 +302,12 @@
               <ComboBoxItem Content="{DynamicResource DecorRotate}"/>
               <ComboBoxItem Content="{DynamicResource DecorBob}"/>
               <ComboBoxItem Content="{DynamicResource DecorOrbit}"/>
+              <ComboBoxItem Content="{DynamicResource DecorInputMove}"/>
             </ComboBox>
             <TextBlock x:Name="DecorRotationLabel" Text="{DynamicResource DecorRotation}" FontSize="11" TextWrapping="Wrap"/>
             <TextBox x:Name="DecorRotation" Text="90" IsEnabled="False" MaxLength="20"/>
+            <TextBlock x:Name="DecorMovementSpeedLabel" IsVisible="False" Text="{DynamicResource DecorMovementSpeed}" FontSize="11" TextWrapping="Wrap"/>
+            <TextBox x:Name="DecorMovementSpeed" IsVisible="False" Text="90" IsEnabled="False" MaxLength="20"/>
             <TextBlock x:Name="DecorFrequencyLabel" IsVisible="False" Text="{DynamicResource DecorFrequency}" FontSize="11" TextWrapping="Wrap"/>
             <TextBox x:Name="DecorFrequency" IsVisible="False" Text="1" IsEnabled="False" MaxLength="20"/>
             <TextBlock x:Name="DecorAmplitudeLabel" IsVisible="False" Text="{DynamicResource DecorAmplitude}" FontSize="11" TextWrapping="Wrap"/>

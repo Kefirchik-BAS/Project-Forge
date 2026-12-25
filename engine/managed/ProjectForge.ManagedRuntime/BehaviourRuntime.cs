@@ -19,6 +19,13 @@ public interface IEntityResolver
     bool TryResolve(EntityId id, out uint generation);
 }
 
+/// <summary>Optional host interface for a read-only world-local movement snapshot.</summary>
+public interface IWorldMovementReader
+{
+    /// <summary>Provides configured held movement actions, not raw keys or global input.</summary>
+    bool TryReadMovement(out MovementInput input);
+}
+
 /// <summary>Optional typed read adapter to the real ECS; returned components are copies.</summary>
 public interface IEntityComponentReader
 {
@@ -77,6 +84,15 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 !((IEntityLease)owner).IsAlive(id, generation)) return false;
             entity = new Entity(owner, id, generation);
             return true;
+        }
+
+        /// <summary>Returns the current owning-world sample only on its simulation thread.</summary>
+        public bool TryGetMovementInput(out MovementInput input)
+        {
+            input = default;
+            return !owner._disposed && Environment.CurrentManagedThreadId == owner._ownerThread &&
+                owner._world.WorldId == Id && owner._world is IWorldMovementReader reader &&
+                reader.TryReadMovement(out input);
         }
     }
 
