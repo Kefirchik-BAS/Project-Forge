@@ -4,11 +4,12 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityComponentReader, IEntityComponentWriter
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityComponentReader, IEntityComponentWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
         private readonly Dictionary<EntityId, Transform2D> _poses = new();
+        public bool TryResolve(EntityId id, out uint generation) => Generations.TryGetValue(id, out generation);
         public bool IsAlive(EntityId entity, uint generation) => Generations.TryGetValue(entity, out uint value) && value == generation;
         public bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent
         {
@@ -29,6 +30,7 @@ internal static class BehaviourRuntimeSmoke
 
     private sealed class Probe(List<string> calls, string? fail = null, Action? update = null) : GameBehaviour
     {
+        internal IWorld WorldAccess => World;
         private void Call(string phase)
         {
             calls.Add(phase);
@@ -61,8 +63,15 @@ internal static class BehaviourRuntimeSmoke
         var calls = new List<string>();
         var probe = new Probe(calls);
         if (probe.Entity.IsValid || default(Entity).IsValid) throw new Exception("Default entity valid");
+        try { _ = probe.WorldAccess; throw new Exception("Unbound world"); }
+        catch (InvalidOperationException) { }
         Guid token = runtime.Attach(id, 1, probe, enabled: false);
         Equal(calls, "create");
+        var view = probe.WorldAccess;
+        if (view.Id != world.WorldId || !view.TryGetEntity(other, out var otherHandle) ||
+            otherHandle.Id != other || !otherHandle.IsValid || otherHandle.WorldId != view.Id ||
+            view.TryGetEntity(default, out _) || view.TryGetEntity(new EntityId(Guid.NewGuid()), out _))
+            throw new Exception("World identity or lookup");
         var waiting = runtime.InspectBindings().Single();
         if (runtime.BindingCount != 1 || waiting.BindingId != token || waiting.Enabled || waiting.Started || waiting.Faulted)
             throw new Exception("Initial binding inspection");
@@ -93,7 +102,7 @@ internal static class BehaviourRuntimeSmoke
         // A dedicated OS thread avoids thread-pool task inlining while the caller waits.
         var worker = new Thread(() =>
         {
-            crossThreadValid = probe.Entity.IsValid || probe.Entity.TrySet(next);
+            crossThreadValid = probe.Entity.IsValid || probe.Entity.TrySet(next) || view.TryGetEntity(other, out _);
             try { runtime.Update(.1f); }
             catch (InvalidOperationException) { crossThreadRejected = true; }
         });
@@ -103,11 +112,26 @@ internal static class BehaviourRuntimeSmoke
         try { runtime.Attach(other, 1, probe); throw new Exception("Behaviour reused"); }
         catch (InvalidOperationException) { }
 
+        // A UUID in a different world resolves locally, never to the first world or its generation.
+        var secondWorld = new TestLifetime();
+        secondWorld.Generations[id] = 9;
+        using (var secondRuntime = new BehaviourRuntime(secondWorld))
+        {
+            var secondProbe = new Probe([]);
+            secondRuntime.Attach(id, 9, secondProbe);
+            if (!secondProbe.WorldAccess.TryGetEntity(id, out var secondHandle) || secondHandle.WorldId == view.Id ||
+                secondProbe.WorldAccess.TryGetEntity(other, out _) || !view.TryGetEntity(id, out var firstHandle) ||
+                firstHandle.WorldId == secondHandle.WorldId || !firstHandle.IsValid || !secondHandle.IsValid)
+                throw new Exception("World lookup leaked across worlds");
+        }
+
         // Generation change invalidates this entity but never affects another one.
         world.Generations[id] = 2;
         runtime.Update(.1f);
         Equal(calls, "create", "enable", "start", "fixed", "update", "disable", "enable", "update", "disable", "destroy");
         if (probe.Entity.IsValid || probe.Entity.TryGet<Transform2D>(out _) || probe.Entity.TrySet(next) || runtime.Destroy(token)) throw new Exception("Stale binding retained");
+        if (!view.TryGetEntity(id, out var replacement) || !replacement.IsValid || replacement.Id != id || !otherHandle.IsValid)
+            throw new Exception("World did not resolve actual replacement generation");
         try { runtime.Attach(id, 1, new Probe([])); throw new Exception("Stale generation accepted"); }
         catch (ArgumentException) { }
 
@@ -160,6 +184,8 @@ internal static class BehaviourRuntimeSmoke
 
         runtime.Dispose();
         runtime.Dispose();
+        if (view.TryGetEntity(id, out _) || replacement.IsValid || otherHandle.IsValid)
+            throw new Exception("Disposed world lookup remained live");
         Equal(reentrant, "create", "enable", "start", "update", "disable", "destroy");
         Equal(healthy, "create", "enable", "start", "update", "fixed", "fixed", "update", "fixed", "disable", "destroy");
         if (nested.Entity.IsValid) throw new Exception("Disposed world handle valid");

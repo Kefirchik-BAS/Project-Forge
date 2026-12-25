@@ -14,12 +14,23 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityComponentReader, IEntityComponentWriter
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityComponentReader, IEntityComponentWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
+        // Authoring-only structural set is fixed for this slice; retain the list for painter order and index it once for scripts.
+        private readonly Dictionary<Guid, ulong> _handles = owner._entityHandles.ToDictionary(item => item.Key, item => item.Value);
+
+        /// <summary>Looks up a scene-local native handle by identity and generation without scanning every sprite.</summary>
         private ulong Find(EntityId id, uint generation) => generation == 1 && !owner._disposed && owner._world != 0
-            ? owner._entityHandles.Find(x => x.Key == id.Value).Value : 0;
+            ? _handles.GetValueOrDefault(id.Value) : 0;
+
+        /// <summary>Resolves only existing entities; lifetime validation independently checks the native UUID.</summary>
+        public bool TryResolve(EntityId id, out uint generation)
+        {
+            generation = Find(id, 1) != 0 ? 1u : 0u;
+            return generation != 0;
+        }
 
         /// <summary>Validate the actual opaque native handle and its UUID; no pointer escapes this adapter.</summary>
         public unsafe bool IsAlive(EntityId entity, uint generation)
@@ -37,7 +48,18 @@ internal sealed partial class EngineRuntimeService
         {
             value = default;
             ulong handle = Find(entity, generation);
-            if (typeof(T) != typeof(Transform2D) || handle == 0) return false;
+            if (handle == 0) return false;
+            if (typeof(T) == typeof(Sprite2D))
+            {
+                try
+                {
+                    if (owner.ReadSpriteAssetPath(handle) is not { } path) return false;
+                    value = (T)(object)new Sprite2D(path);
+                    return true;
+                }
+                catch (Exception error) when (error is InvalidDataException or InvalidOperationException) { return false; }
+            }
+            if (typeof(T) != typeof(Transform2D)) return false;
             var native = new ForgeAbiTransform2D
             {
                 StructSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform2D>()

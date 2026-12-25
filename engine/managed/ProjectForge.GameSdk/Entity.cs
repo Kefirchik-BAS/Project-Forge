@@ -7,6 +7,7 @@ public readonly record struct EntityId(Guid Value);
 internal interface IEntityLease
 {
     Guid WorldId { get; }
+    IWorld World { get; }
     bool IsAlive(EntityId id, uint generation);
     bool TryRead<T>(EntityId id, uint generation, out T value) where T : struct, IComponent;
     bool TryWrite<T>(EntityId id, uint generation, in T value) where T : struct, IComponent;
@@ -30,6 +31,9 @@ public readonly struct Entity
 
     /// <summary>Identity of the world that created this runtime handle.</summary>
     public Guid WorldId => _lease?.WorldId ?? Guid.Empty;
+
+    /// <summary>Host-created restricted world view for a bound behaviour.</summary>
+    internal IWorld GetWorld() => _lease?.World ?? throw new InvalidOperationException("Behaviour is not bound.");
 
     /// <summary>False for unbound, stale, disposed, or wrong-thread handles.</summary>
     public bool IsValid => _lease?.IsAlive(Id, _generation) == true;

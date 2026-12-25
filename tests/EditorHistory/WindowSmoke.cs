@@ -1924,6 +1924,7 @@ public partial class MainWindow
         internal int Fixed, Frames, Starts;
         internal bool Created, Destroyed, LiveDuringDestroy;
         internal ProjectForge.GameSdk.Transform2D Pose;
+        internal ProjectForge.GameSdk.IWorld WorldAccess => World;
         protected override void OnCreate()
         {
             Created = Entity.IsValid;
@@ -1960,6 +1961,13 @@ public partial class MainWindow
         if (!script.Created || script.Entity.Id.Value != actor.Id ||
             Math.Abs(script.Pose.X - authored.PositionX) > .001 || Math.Abs(script.Pose.Y - authored.PositionY) > .001)
             throw new Exception("Native behaviour could not read actual ECS transform");
+        if (!script.WorldAccess.TryGetEntity(new(collider.Id), out var colliderHandle) || !colliderHandle.IsValid ||
+            !script.WorldAccess.TryGetEntity(new(decor.Id), out var decorHandle) || decorHandle.WorldId != script.Entity.WorldId ||
+            script.WorldAccess.TryGetEntity(new(Guid.NewGuid()), out _) ||
+            !script.Entity.TryGet<ProjectForge.GameSdk.Sprite2D>(out var sprite) ||
+            sprite.AssetPath != session.CaptureSnapshot().Single(x => x.Id == actor.Id).SpriteAssetPath ||
+            decorHandle.TryGet<ProjectForge.GameSdk.Sprite2D>(out _) || script.Entity.TrySet(sprite))
+            throw new Exception("SDK same-world entity lookup or read-only native Sprite2D");
         try { session.AttachTrustedBehaviour(Guid.NewGuid(), new NativeBehaviourProbe()); throw new Exception("Unknown native entity accepted"); }
         catch (ArgumentException) { }
         var result = session.Update(1.0 / 30);
@@ -1980,6 +1988,7 @@ public partial class MainWindow
         if (session.DrainBehaviourDiagnostics().Length != 0) throw new Exception("Unexpected script diagnostics");
         session.Dispose();
         if (!script.Destroyed || !script.LiveDuringDestroy || script.Entity.IsValid ||
+            script.WorldAccess.TryGetEntity(new(decor.Id), out _) || decorHandle.IsValid ||
             script.Entity.TryGet<ProjectForge.GameSdk.Transform2D>(out _) || decorScript.Entity.TrySet(next))
             throw new Exception("Native behaviour disposal order or stale component read");
     }

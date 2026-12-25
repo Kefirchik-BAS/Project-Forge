@@ -8,6 +8,9 @@ public abstract class GameBehaviour
     /// <summary>Entity supplied by the owning runtime; never a native pointer.</summary>
     public Entity Entity { get; private set; }
 
+    /// <summary>Resolves stable entity references inside this behaviour's own runtime world.</summary>
+    protected IWorld World => Entity.GetWorld();
+
     /// <summary>Runs once after binding, before enable or simulation.</summary>
     protected virtual void OnCreate() { }
 
