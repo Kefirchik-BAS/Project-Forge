@@ -95,12 +95,22 @@ public sealed partial class ProjectService
             foreach (var asset in audioPaths)
             {
                 using var input = ProjectAudioAssets.OpenGraphClip(projectFolder, asset);
-                if ((audioBytes += input.Length) > ProjectAudioAssets.MaxLibraryBytes)
+                long expected = input.Length;
+                if (expected is <= 0 or > ProjectForge.Audio.WaveClip.MaxFileBytes ||
+                    (audioBytes += expected) > ProjectAudioAssets.MaxLibraryBytes)
                     throw new InvalidDataException("Export audio size limit exceeded.");
                 string destination = Path.Combine(data, asset);
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-                input.CopyTo(file);
+                var buffer = new byte[65536];
+                for (long remaining = expected; remaining > 0;)
+                {
+                    int count = (int)Math.Min(remaining, buffer.Length);
+                    input.ReadExactly(buffer.AsSpan(0, count));
+                    file.Write(buffer, 0, count);
+                    remaining -= count;
+                }
+                if (input.ReadByte() != -1) throw new InvalidDataException("Audio changed during export.");
                 _ = ProjectForge.Audio.WaveClip.Read(file);
             }
             File.WriteAllText(Path.Combine(data, "Project.forgeproj"),
