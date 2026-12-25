@@ -68,21 +68,45 @@ internal sealed partial class GraphEditorWindow : Window
         };
         var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10 };
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
-        var choice = new ComboBox { ItemsSource = SceneGraphDraft.Types.Select(NodeLabel).ToArray(), SelectedIndex = 2,
-            MinWidth = 175, Margin = new Thickness(0, 0, 8, 3) };
-        toolbar.Children.Add(choice);
-        toolbar.Children.Add(MakeButton("GraphAddNode", () =>
+        var category = new ComboBox { Name="GraphPaletteCategory", ItemsSource = PaletteCategories.Select(T).ToArray(),
+            SelectedIndex = 0, MinWidth=130, Margin=new Thickness(0,0,8,3) };
+        var paletteSearch = new TextBox { Name="GraphPaletteSearch", PlaceholderText=T("GraphPaletteSearch"),
+            Width=176, MaxLength=100, Margin=new Thickness(0,0,8,3) };
+        var choice = new ComboBox { Name="GraphPaletteType", MinWidth=195, MaxWidth=300, Margin=new Thickness(0,0,8,3) };
+        var add = MakeButton("GraphAddNode", () =>
         {
-            if (choice.SelectedIndex < 0) return;
+            if (choice.SelectedItem is not PaletteChoice selected) return;
             TryEdit(() =>
             {
                 var x = _scroll.Offset.X - _originX + 30;
                 var y = _scroll.Offset.Y - _originY + 30;
                 while (_draft.Document.Nodes.Any(n => Math.Abs(n.Position.X - x) < CardWidth + 10 && Math.Abs(n.Position.Y - y) < CardHeight + 10)) y += 155;
-                _selected = _draft.AddNode(SceneGraphDraft.Types[choice.SelectedIndex], x, y);
+                _selected = _draft.AddNode(selected.Type, x, y);
                 _armed = null; Refresh();
             });
-        }));
+        });
+        add.Name="GraphPaletteAdd";
+        var paletteCount=new TextBlock { Name="GraphPaletteCount", VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,0,8,3) };
+        void RefreshPalette(string? preferred=null)
+        {
+            var selected=preferred ?? (choice.SelectedItem as PaletteChoice)?.Type;
+            var query=(paletteSearch.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var results=SceneGraphDraft.Types.Where(type=>category.SelectedIndex<=0 || PaletteCategory(type)==category.SelectedIndex)
+                .Select(type=>new PaletteChoice(type,NodeLabel(type)))
+                .Where(item=>query.All(term=>ContainsPaletteTerm(item.Label,term) || ContainsPaletteTerm(item.Type,term)))
+                .ToArray();
+            choice.ItemsSource=results;
+            var index=Array.FindIndex(results,item=>item.Type==selected);
+            choice.SelectedIndex=index>=0 ? index : results.Length>0 ? 0 : -1;
+            add.IsEnabled=choice.SelectedItem is PaletteChoice;
+            paletteCount.Text=EditorLocalization.Format("GraphPaletteCount",results.Length);
+        }
+        category.SelectionChanged+=(_,_)=>RefreshPalette();
+        paletteSearch.TextChanged+=(_,_)=>RefreshPalette();
+        choice.SelectionChanged+=(_,_)=>add.IsEnabled=choice.SelectedItem is PaletteChoice;
+        RefreshPalette(SceneGraphDraft.Types[2]);
+        toolbar.Children.Add(category); toolbar.Children.Add(paletteSearch); toolbar.Children.Add(choice);
+        toolbar.Children.Add(add); toolbar.Children.Add(paletteCount);
         _delete = MakeButton("GraphDeleteNode", () =>
         {
             if (_selected is Guid id) { _draft.Remove(id); _selected = null; _armed = null; Refresh(); }
@@ -203,6 +227,22 @@ internal sealed partial class GraphEditorWindow : Window
         button.Click += (_, _) => action();
         return button;
     }
+
+    private sealed record PaletteChoice(string Type,string Label) { public override string ToString()=>Label; }
+    private static readonly string[] PaletteCategories=["GraphPaletteAll","GraphPaletteEvents","GraphPaletteLogic","GraphPalettePhysics",
+        "GraphPaletteObjects","GraphPaletteGame","GraphPaletteCamera","GraphPaletteUi","GraphPaletteAudio"];
+
+    /// <summary>Group stable type namespaces without altering the supported node catalog or serialization.</summary>
+    internal static int PaletteCategory(string type) => type.Split('.')[1] switch
+    {
+        "event"=>1, "flow" or "variable" or "session"=>2, "physics2d"=>3,
+        "sprite" or "animation" or "transform2d"=>4, "game" or "player"=>5,
+        "camera"=>6, "ui"=>7, "audio"=>8, _=>0
+    };
+
+    /// <summary>Search localized names and permanent identifiers, ignoring case and Russian ё/е variants.</summary>
+    private static bool ContainsPaletteTerm(string value,string term)=>
+        value.Replace('ё','е').Replace('Ё','Е').Contains(term.Replace('ё','е').Replace('Ё','Е'),StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
