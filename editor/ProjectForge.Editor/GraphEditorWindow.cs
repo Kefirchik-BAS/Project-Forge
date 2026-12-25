@@ -54,7 +54,8 @@ internal sealed partial class GraphEditorWindow : Window
         var animationClips = ProjectService.GraphAnimationClips(scene);
         var dynamicBodies = ProjectService.GraphDynamicBodies(scene);
         var solidBodies = ProjectService.GraphSolidBodies(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies);
+        var angularBodies = ProjectService.GraphAngularBodies(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -213,7 +214,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity", GraphNodeTypes.SetAngularVelocity2D => "GraphAngularVelocity", GraphNodeTypes.ApplyAngularImpulse2D => "GraphAngularImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -415,6 +416,9 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) +
                 $" · ({SceneGraphDraft.ReadValue(node, "x_tenths")}, {SceneGraphDraft.ReadValue(node, "y_tenths")})";
+        if(node.NodeTypeId is GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D)
+            return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing"))
+                + " · " + SceneGraphDraft.ReadValue(node,"angular_units");
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
         if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
@@ -942,6 +946,20 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T(velocity ? "GraphVelocityY" : "GraphImpulseY")));
             secondaryNumber = new TextBox { Name = velocity ? "VelocityYInput" : "ImpulseYInput", Text = SceneGraphDraft.ReadValue(node, "y_tenths") };
             _inspector.Children.Add(secondaryNumber);
+        }
+        else if(node.NodeTypeId is GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D)
+        {
+            bool rate=node.NodeTypeId==GraphNodeTypes.SetAngularVelocity2D;
+            var ids=ProjectService.GraphAngularBodies(_scene);
+            var choices=_scene.Entities.Where(e=>ids.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name)).ToArray();
+            var active=SceneGraphDraft.ReadId(node,"entity_id");
+            reference=new ComboBox { Name="AngularTargetInput",ItemsSource=choices,SelectedIndex=Array.FindIndex(choices,c=>c.Id==active),
+                HorizontalAlignment=HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphAngularTargetInvalid")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T(rate?"GraphAngularVelocityHelp":"GraphAngularImpulseHelp")));
+            number=new TextBox { Name="AngularUnitsInput",Text=SceneGraphDraft.ReadValue(node,"angular_units") };
+            _inspector.Children.Add(number);
         }
         else if (node.NodeTypeId == GraphNodeTypes.PlayerSpeed)
         {
