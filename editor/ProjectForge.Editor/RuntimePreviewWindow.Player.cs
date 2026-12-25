@@ -58,6 +58,7 @@ internal sealed partial class RuntimePreviewWindow
             Title = project.Name,
             _gameMode = true
         };
+        game.SetScene3D(scene);
         game.EnableGameMode(project, scene, catalog, StartWorld, saveRoot);
         return game;
     }
@@ -114,6 +115,7 @@ internal sealed partial class RuntimePreviewWindow
                 current = level;
                 SetPlaybackState(false);
                 ResetSceneCamera(SceneCamera.Read(level));
+                SetScene3D(level);
                 ApplyLanguage();
                 Title = projectName + " · " + level.Name;
                 _runtimeService.SetPreviewFocus(true);

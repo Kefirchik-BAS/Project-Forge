@@ -12,7 +12,7 @@ internal sealed class Scene3DWindow : Window
 {
     private readonly ForgeSceneManifest _source;
     private readonly List<ScenePrimitive3D> _draft;
-    private readonly ListBox _list = new() { Name="Scene3DObjects", MinHeight=120 };
+    private readonly ListBox _list = new() { Name="Scene3DObjects", MinHeight=120,MaxHeight=180 };
     private readonly TextBox _name = new() { Name="Scene3DName", MaxLength=80 };
     private readonly CheckBox _enabled = new() { Name="Scene3DEnabled" };
     private readonly TextBox[] _numbers = Enumerable.Range(0,9).Select(i=>new TextBox { Name="Scene3DNumber"+i }).ToArray();

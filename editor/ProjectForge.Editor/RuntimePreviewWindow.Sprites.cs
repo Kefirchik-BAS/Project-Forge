@@ -155,9 +155,12 @@ internal sealed partial class RuntimePreviewWindow
                     Layer = 1000, Flags = 0, Rgba = 0xFFFFFFFFu
                 });
             }
-            if(regions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,mirrored,additive);
-            else _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
+            var meshCamera=_sceneMesh?.Camera(view.Width,view.Height)??default;
+            if(regions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,mirrored,additive,_sceneMesh,meshCamera);
+            else _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count,_sceneMesh,meshCamera);
             SubmittedSprites = count;
+            SubmittedMeshIndices=_sceneMesh?.Indices.Length??0;
+            if(SubmittedMeshIndices>0)NativeMeshFrames++;
         }
         catch (Exception error)
         {
