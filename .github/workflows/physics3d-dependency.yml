@@ -6,6 +6,8 @@ on:
       - "CMakeLists.txt"
       - "cmake/ForgeJolt.cmake"
       - "engine/native/physics3d/**"
+      - "engine/native/abi/**"
+      - "tests/Unit/Core/**"
       - "tests/Unit/Physics3D/**"
       - "third_party/manifest.json"
       - "third_party/licenses/jolt.txt"
@@ -15,6 +17,8 @@ on:
       - "CMakeLists.txt"
       - "cmake/ForgeJolt.cmake"
       - "engine/native/physics3d/**"
+      - "engine/native/abi/**"
+      - "tests/Unit/Core/**"
       - "tests/Unit/Physics3D/**"
       - "third_party/manifest.json"
       - "third_party/licenses/jolt.txt"
@@ -40,6 +44,6 @@ jobs:
         if: runner.os == 'Linux'
         run: cmake -S . -B out/physics3d -DCMAKE_BUILD_TYPE=Release -DFORGE_ENABLE_JOLT=ON -DBUILD_TESTING=ON
       - name: Сборка CPU-бэкенда и контракта
-        run: cmake --build out/physics3d --config Release --target forge_physics3d_tests --parallel 4
+        run: cmake --build out/physics3d --config Release --target forge_physics3d_tests forge_abi_version_tests forge_abi_header_c_test forge_abi_layout_tests forge_abi_shared --parallel 4
       - name: Столкновения, гравитация и изоляция миров
-        run: ctest --test-dir out/physics3d -C Release -R forge_physics3d_world --output-on-failure --no-tests=error
+        run: ctest --test-dir out/physics3d -C Release -R "forge_physics3d_world|core.abi.version_query|core.abi.layout|core.abi.c_header" --output-on-failure --no-tests=error

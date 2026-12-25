@@ -11,6 +11,118 @@
 #include <thread>
 #include <vector>
 
+/// @brief Exercises native Jolt/ECS sync or stable optional exports in dependency-free builds.
+bool verify_physics3d(ForgeEngineHandle engine)
+{
+    ForgePhysics3DConfig gravity{sizeof(gravity),0,-9.81f,0};
+    ForgePhysics3DBodyDesc box{sizeof(box),FORGE_PHYSICS_STATIC,FORGE_PHYSICS3D_BOX,0,4,.5f,4,.5f,0,0,0,1000,.5f,0,1};
+    ForgePhysics3DBodyState state{};
+    state.struct_size=sizeof(state);
+#if !defined(FORGE_EXPECT_JOLT)
+    return Forge_EnablePhysics3D(engine,0,&gravity)==FORGE_UNSUPPORTED &&
+        Forge_AttachPhysicsBody3D(engine,0,0,&box)==FORGE_UNSUPPORTED &&
+        Forge_GetPhysicsBody3DState(engine,0,0,&state)==FORGE_UNSUPPORTED &&
+        Forge_DetachPhysicsBody3D(engine,0,0)==FORGE_UNSUPPORTED &&
+        Forge_SetPhysicsBody3DVelocity(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
+        Forge_ApplyPhysicsBody3DImpulse(engine,0,0,1,2,3)==FORGE_UNSUPPORTED;
+#else
+    ForgeWorldConfig config{sizeof(config),FORGE_WORLD_KIND_3D,1.0/60.0,4,1,0};
+    ForgeWorldHandle world{}, other{}, flat{}, slow{};
+    if (Forge_CreateWorld(engine,&config,&world)!=FORGE_OK || Forge_CreateWorld(engine,&config,&other)!=FORGE_OK)
+        return false;
+    config.world_kind=FORGE_WORLD_KIND_2D;
+    if (Forge_CreateWorld(engine,&config,&flat)!=FORGE_OK) return false;
+    config.world_kind=FORGE_WORLD_KIND_3D;config.fixed_delta_seconds=1.0/30.0;
+    if (Forge_CreateWorld(engine,&config,&slow)!=FORGE_OK) return false;
+    auto invalid=gravity;invalid.gravity_y=std::numeric_limits<float>::quiet_NaN();
+    if (Forge_EnablePhysics3D(engine,world,&invalid)!=FORGE_INVALID_ARGUMENT ||
+        Forge_EnablePhysics3D(engine,flat,&gravity)!=FORGE_INVALID_STATE ||
+        Forge_EnablePhysics3D(engine,slow,&gravity)!=FORGE_INVALID_STATE ||
+        Forge_EnablePhysics3D(engine,world,&gravity)!=FORGE_OK ||
+        Forge_EnablePhysics3D(engine,world,&gravity)!=FORGE_INVALID_STATE ||
+        Forge_EnablePhysics3D(engine,other,&gravity)!=FORGE_OK) return false;
+    ForgeEntityHandle floor{}, sphere{}, rotate{}, foreign{};
+    ForgeTransform3D floor_pose{sizeof(floor_pose),0,0,-.5,0,0,0,0,8,1,8};
+    ForgeTransform3D sphere_pose{sizeof(sphere_pose),0,0,4,0,10,20,30,1,1,1};
+    ForgeTransform3D rotated{sizeof(rotated),0,10,2,0,10,90,35,2,3,4};
+    if (Forge_CreateEntity3D(engine,world,nullptr,&floor_pose,&floor)!=FORGE_OK ||
+        Forge_CreateEntity3D(engine,world,nullptr,&sphere_pose,&sphere)!=FORGE_OK ||
+        Forge_CreateEntity3D(engine,world,nullptr,&rotated,&rotate)!=FORGE_OK ||
+        Forge_CreateEntity3D(engine,other,nullptr,&sphere_pose,&foreign)!=FORGE_OK ||
+        Forge_AttachPhysicsBody3D(engine,world,floor,&box)!=FORGE_OK ||
+        Forge_AttachPhysicsBody3D(engine,world,floor,&box)!=FORGE_CONFLICT) return false;
+    box.shape=FORGE_PHYSICS3D_SPHERE;
+    if (Forge_AttachPhysicsBody3D(engine,world,rotate,&box)!=FORGE_OK) return false;
+    box.motion=FORGE_PHYSICS_DYNAMIC;
+    auto invalid_box=box;invalid_box.radius=-1;
+    if (Forge_AttachPhysicsBody3D(engine,world,sphere,&invalid_box)!=FORGE_INVALID_ARGUMENT ||
+        Forge_AttachPhysicsBody3D(engine,world,sphere,&box)!=FORGE_OK ||
+        Forge_AttachPhysicsBody3D(engine,other,foreign,&box)!=FORGE_OK ||
+        Forge_GetPhysicsBody3DState(engine,other,sphere,&state)!=FORGE_INVALID_HANDLE ||
+        Forge_SetEntityTransform3D(engine,world,sphere,&sphere_pose)!=FORGE_INVALID_STATE ||
+        Forge_SetPhysicsBody3DVelocity(engine,world,floor,1,0,0)!=FORGE_INVALID_ARGUMENT ||
+        Forge_SetPhysicsBody3DVelocity(engine,world,sphere,std::numeric_limits<float>::infinity(),0,0)!=FORGE_INVALID_ARGUMENT)
+        return false;
+    ForgeTransform3D pose{};pose.struct_size=sizeof(pose);
+    if (Forge_SetWorldPaused(engine,world,1)!=FORGE_OK ||
+        Forge_StepWorld(engine,world)!=FORGE_OK ||
+        Forge_GetEntityTransform3D(engine,world,sphere,&pose)!=FORGE_OK || !(pose.position_y<4 && pose.position_y>3.9))
+        return false;
+    // At a gimbal singularity, X=0 and Z=35-10 represents the identical pose.
+    if (Forge_GetEntityTransform3D(engine,world,rotate,&pose)!=FORGE_OK ||
+        std::abs(pose.rotation_y_degrees-90)>0.003 || std::abs(pose.rotation_x_degrees)>0.003 ||
+        std::abs(pose.rotation_z_degrees-25)>0.003 || pose.scale_x!=2 || pose.scale_y!=3 || pose.scale_z!=4)
+        return false;
+    ForgeUpdateResult frame{};frame.struct_size=sizeof(frame);
+    if (Forge_SetWorldPaused(engine,world,0)!=FORGE_OK) return false;
+    for (int i=0;i<180;++i) {
+        if (Forge_UpdateWorld(engine,world,1.0/60.0,&frame)!=FORGE_OK || frame.steps_executed!=1)
+            return false;
+    }
+    if (Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_OK ||
+        state.motion!=FORGE_PHYSICS_DYNAMIC || std::abs(state.position_y-.5f)>.04f ||
+        Forge_GetEntityTransform3D(engine,world,sphere,&pose)!=FORGE_OK ||
+        std::abs(pose.position_y-state.position_y)>1e-5 || pose.scale_y!=1 ||
+        Forge_GetPhysicsBody3DState(engine,other,foreign,&state)!=FORGE_OK || state.position_y!=4)
+        return false;
+    if (Forge_SetPhysicsBody3DVelocity(engine,world,sphere,1,2,0)!=FORGE_OK ||
+        Forge_ApplyPhysicsBody3DImpulse(engine,world,sphere,0,1000,0)!=FORGE_OK ||
+        Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_OK || state.velocity_y<=2 ||
+        Forge_UpdateWorld(engine,world,1.0/60.0,&frame)!=FORGE_OK ||
+        Forge_GetEntityTransform3D(engine,world,sphere,&pose)!=FORGE_OK || pose.position_y<=.52)
+        return false;
+    const auto previous=state;state.struct_size=1;
+    if (Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_BUFFER_TOO_SMALL || state.position_y!=previous.position_y)
+        return false;
+    state.struct_size=sizeof(state);
+    // A coordinate overflow faults synchronization without publishing a partial pose.
+    ForgeTransform3D edge_pose{sizeof(edge_pose),0,99.9,0,0,0,0,0,1,1,1};
+    ForgeEntityHandle edge{};
+    auto fast=box;fast.velocity_x=50;fast.gravity_factor=0;
+    if (Forge_CreateEntity3D(engine,other,nullptr,&edge_pose,&edge)!=FORGE_OK ||
+        Forge_AttachPhysicsBody3D(engine,other,edge,&fast)!=FORGE_OK ||
+        Forge_UpdateWorld(engine,other,1.0/60.0,&frame)!=FORGE_INVALID_STATE ||
+        Forge_GetEntityTransform3D(engine,other,edge,&pose)!=FORGE_OK || pose.position_x!=99.9 ||
+        Forge_GetEntityTransform3D(engine,other,foreign,&pose)!=FORGE_OK || pose.position_y!=4 ||
+        Forge_GetPhysicsBody3DState(engine,other,edge,&state)!=FORGE_INVALID_STATE ||
+        Forge_UpdateWorld(engine,other,1.0/60.0,&frame)!=FORGE_INVALID_STATE ||
+        Forge_DetachPhysicsBody3D(engine,other,edge)!=FORGE_OK)
+        return false;
+    if (Forge_DetachPhysicsBody3D(engine,world,sphere)!=FORGE_OK ||
+        Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_NOT_FOUND ||
+        Forge_SetEntityTransform3D(engine,world,sphere,&sphere_pose)!=FORGE_OK ||
+        Forge_AttachPhysicsBody3D(engine,world,sphere,&box)!=FORGE_OK ||
+        Forge_DestroyEntity(engine,world,sphere)!=FORGE_OK ||
+        Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_INVALID_HANDLE ||
+        Forge_UpdateWorld(engine,world,1.0/60.0,&frame)!=FORGE_OK ||
+        Forge_DestroyWorld(engine,world)!=FORGE_OK ||
+        Forge_GetPhysicsBody3DState(engine,world,floor,&state)!=FORGE_INVALID_HANDLE ||
+        Forge_DestroyWorld(engine,other)!=FORGE_OK || Forge_DestroyWorld(engine,flat)!=FORGE_OK ||
+        Forge_DestroyWorld(engine,slow)!=FORGE_OK) return false;
+    return true;
+#endif
+}
+
 /// @brief Exercises mixed 2D/3D Worlds, explicit creation, atomic validation and handle lifetime.
 bool verify_transform3d(ForgeEngineHandle engine)
 {
@@ -575,7 +687,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 16 ||
+        version.abi_major != 1 || version.abi_minor != 17 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -724,6 +836,10 @@ int main()
         return 15;
     }
 
+    if (!verify_physics3d(engine)) {
+        std::cerr << "Physics3D ABI integration failed.\n";
+        return 81;
+    }
     if (!verify_transform3d(engine)) {
         std::cerr << "Transform3D ABI lifecycle test failed.\n";
         (void)Forge_Shutdown(engine);

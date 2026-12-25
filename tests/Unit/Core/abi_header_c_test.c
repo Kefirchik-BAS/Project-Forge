@@ -103,6 +103,9 @@ int main(void)
         transform_entity != 0 || Forge_SetEntityTransform3D(0, 0, 0, &pose) != FORGE_INVALID_HANDLE ||
         Forge_GetEntityTransform3D(0, 0, 0, &pose) != FORGE_INVALID_HANDLE || pose.scale_z != 1.0)
         return 7;
+    _Static_assert(sizeof(ForgePhysics3DConfig)==16, "Physics3D config ABI");
+    _Static_assert(sizeof(ForgePhysics3DBodyDesc)==60, "Physics3D body description ABI");
+    _Static_assert(sizeof(ForgePhysics3DBodyState)==60, "Physics3D body state ABI");
     ForgeApiVersion version = {0};
     version.struct_size = (uint32_t)sizeof(version);
     if (Forge_GetApiVersion(&version) != FORGE_OK)
@@ -110,7 +113,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 16 ||
+    if (version.abi_major != 1 || version.abi_minor != 17 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.16.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.17.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -282,3 +282,7 @@ Forge_GetPhysicsContacts2D — read-only снимок уникальных Entit
 ### Угловое управление Physics 2D (ABI 1.11)
 
 `Forge_SetPhysicsAngularVelocity2D(engine, world, entity, float radians_per_second)` и `Forge_ApplyPhysicsAngularImpulse2D(engine, world, entity, float impulse)` управляют только живым dynamic-телом текущего World с незаблокированным вращением и положительным моментом инерции. Единицы rad/s и kg·m²/s, диапазон входа ±10000; импульс отклоняется также при превышении результирующей скорости ±10000 rad/s. Ноль останавливает вращение в первой функции. Состояние Box2D меняется сразу, ECS-поворот — после fixed tick или F6; линейное движение не меняется. Недопустимые тела/значения не модифицируются, off-сборка сохраняет exports с UNSUPPORTED. Старые ABI структуры и функции не изменены.
+
+### Native Physics3D (ABI 1.17)
+
+Additive optional Jolt extensions: Forge_EnablePhysics3D, Forge_AttachPhysicsBody3D, Forge_DetachPhysicsBody3D, Forge_GetPhysicsBody3DState, Forge_SetPhysicsBody3DVelocity, Forge_ApplyPhysicsBody3DImpulse. The 60 Hz 3D World owns the solver and all entity bindings. Explicit pre-scaled box/sphere geometry is in metres; the attached Transform3D is solver-authoritative until detach. Fixed-step and paused single-step publish equivalent Euler poses and preserve render scales. Caller-owned versioned structures are 16/60/60 bytes (config/description/state), align 4; the state contains XYZW quaternion and velocity vectors. No mutation of output on rejection. OFF retains all six exports and returns FORGE_UNSUPPORTED. See Physics-Specification for supported ranges and limitations.

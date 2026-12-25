@@ -42,6 +42,10 @@ if(FORGE_ENABLE_BOX2D)
     target_compile_definitions(forge_abi_version_tests PRIVATE FORGE_EXPECT_BOX2D)
 endif()
 
+if(FORGE_ENABLE_JOLT)
+    target_compile_definitions(forge_abi_version_tests PRIVATE FORGE_EXPECT_JOLT)
+endif()
+
 add_test(NAME core.abi.version_query COMMAND forge_abi_version_tests)
 
 add_executable(forge_transaction_tests
