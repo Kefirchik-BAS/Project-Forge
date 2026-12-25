@@ -21,7 +21,8 @@ public partial class MainWindow
         using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true))
         {
             foreach (var name in new[] { "Project Forge.exe", "Editor/ProjectForge.Editor.exe", "Editor/ProjectForge.Editor.dll",
-                "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt" })
+                "Editor/ProjectForge.Editor.runtimeconfig.json", "Editor/ProjectForge.Editor.deps.json",
+                "Editor/coreclr.dll", "Editor/hostfxr.dll", "Editor/hostpolicy.dll", "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt" })
             {
                 using var writer = new StreamWriter(zip.CreateEntry(name).Open());
                 writer.Write("17");

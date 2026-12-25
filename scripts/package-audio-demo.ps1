@@ -16,7 +16,11 @@ Copy-Item -LiteralPath 'out/audio/Release/forge_audio.dll' -Destination (Join-Pa
 Copy-Item -LiteralPath 'third_party/licenses/miniaudio.txt' -Destination (Join-Path $destination 'Editor/miniaudio-license.txt')
 # Include the optional backend and its license in the standalone Game.exe runtime.
 Add-Content -LiteralPath (Join-Path $destination 'Engine/runtime-files.txt') -Value @('forge_audio.dll', 'miniaudio-license.txt') -Encoding utf8NoBOM
-if (!(Test-Path -LiteralPath (Join-Path $destination 'Editor/forge_audio.dll') -PathType Leaf)) { throw 'Audio backend missing' }
+# Проверяем файлы запуска автономной версии до публикации.
+foreach ($file in @('ProjectForge.Editor.runtimeconfig.json','ProjectForge.Editor.deps.json','coreclr.dll','hostfxr.dll','hostpolicy.dll','forge_audio.dll')) {
+    $item = Get-Item -LiteralPath (Join-Path $destination "Editor/$file")
+    if ($item.PSIsContainer -or $item.Length -eq 0) { throw "Повреждён файл редактора: $file" }
+}
 
 # Номер пакета сохраняется вне экспортируемой игры.
 if ($env:GITHUB_RUN_NUMBER) {

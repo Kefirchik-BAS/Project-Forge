@@ -14,11 +14,12 @@ internal static class UpdaterSmoke
     private static readonly string[] PackageFiles =
     [
         "Project Forge.exe", "Editor/ProjectForge.Editor.exe", "Editor/ProjectForge.Editor.dll",
-        "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt"
+        "Editor/ProjectForge.Editor.runtimeconfig.json", "Editor/ProjectForge.Editor.deps.json",
+        "Editor/coreclr.dll", "Editor/hostfxr.dll", "Editor/hostpolicy.dll", "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt"
     ];
 
     /// <summary>Produce two concrete differently versioned archives, including enough data to stream several chunks.</summary>
-    private static byte[] Archive(int version, string? omitted = null, bool traversal = false)
+    private static byte[] Archive(int version, string? omitted = null, bool traversal = false, string? empty = null)
     {
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
@@ -26,7 +27,7 @@ internal static class UpdaterSmoke
             foreach (var name in PackageFiles.Where(name => name != omitted))
             {
                 using var writer = new StreamWriter(zip.CreateEntry(name).Open());
-                writer.Write(version);
+                if (name != empty) writer.Write(version);
             }
             using (var payload = zip.CreateEntry("Editor/fixture.bin", CompressionLevel.NoCompression).Open())
                 payload.Write(new byte[190000]);
@@ -162,6 +163,9 @@ internal static class UpdaterSmoke
             await Reject(new ReleaseHandler(79, third, size: third.LongLength + 1), package78);
             await Reject(new ReleaseHandler(79, third, size: third.LongLength - 1), package78);
             await Reject(new ReleaseHandler(79, Archive(80)), package78);
+            await Reject(new ReleaseHandler(79, Archive(79, empty: "Editor/ProjectForge.Editor.dll")), package78);
+            await Reject(new ReleaseHandler(79, Archive(79, omitted: "Editor/ProjectForge.Editor.runtimeconfig.json")), package78);
+            await Reject(new ReleaseHandler(79, Archive(79, omitted: "Editor/coreclr.dll")), package78);
             await Reject(new ReleaseHandler(79, Archive(79, omitted: "Engine/forge_abi.dll")), package78);
             await Reject(new ReleaseHandler(79, Archive(79, traversal: true)), package78);
             await Reject(new ReleaseHandler(79, third, tag: "forge-win-079"), package78);

@@ -18,7 +18,8 @@ internal static class ForgeUpdater
     private static readonly string[] RequiredFiles =
     [
         "Project Forge.exe", "Editor/ProjectForge.Editor.exe", "Editor/ProjectForge.Editor.dll",
-        "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt"
+        "Editor/ProjectForge.Editor.runtimeconfig.json", "Editor/ProjectForge.Editor.deps.json",
+        "Editor/coreclr.dll", "Editor/hostfxr.dll", "Editor/hostpolicy.dll", "Editor/forge_audio.dll", "Engine/forge_abi.dll", "Engine/runtime-files.txt", "forge-build.txt"
     ];
     private static readonly DirectoryInfo Package = new DirectoryInfo(AppContext.BaseDirectory).Parent!;
     internal static bool Available => OperatingSystem.IsWindows() && File.Exists(Path.Combine(Package.FullName, "forge-build.txt"))
@@ -40,7 +41,7 @@ internal static class ForgeUpdater
 
     /// <summary>Use the same mandatory package files for staged-version recovery and fresh installation.</summary>
     private static bool IsComplete(string packagePath) =>
-        RequiredFiles.All(path => File.Exists(Path.Combine(packagePath, path)));
+        RequiredFiles.All(path => new FileInfo(Path.Combine(packagePath, path)) is { Exists: true, Length: > 0 });
 
     /// <summary>A partially removed version is not a valid pending installation.</summary>
     private static bool TryReadVersion(string packagePath, out int version)
@@ -149,8 +150,7 @@ internal static class ForgeUpdater
         if (zip.Entries.Count > 10000 || zip.Entries.Sum(e => e.Length) > 2147483648L ||
             zip.Entries.Any(e => e.FullName.Contains(':'))) throw new InvalidDataException();
         zip.ExtractToDirectory(target, false);
-        foreach (var path in RequiredFiles)
-            if (!File.Exists(Path.Combine(target, path))) throw new InvalidDataException(path);
+        if (!IsComplete(target)) throw new InvalidDataException("Incomplete editor package.");
         if (File.ReadAllText(Path.Combine(target, "forge-build.txt")).Trim() != version.ToString(CultureInfo.InvariantCulture))
             throw new InvalidDataException();
     }
