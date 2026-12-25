@@ -140,7 +140,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 if (_physicsEnabled && _boxes.TryGetValue(sceneEntity.Id, out var collider))
                     AttachPhysics(sceneEntity, entityHandle, collider.Shape, sceneTransform);
                 InitializeSprite(sceneEntity, entityHandle);
-                if(SceneSpriteRegion.Displayed(sceneEntity) is {} region) _spriteRegions.Add(sceneEntity.Id,region);
+                if(SceneSpriteAnimation.Read(sceneEntity) is null&&SceneSpriteRegion.Read(sceneEntity) is {} region) _spriteRegions.Add(sceneEntity.Id,region);
                 if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);
             }
             AttachDistanceJoints(allEntities);
@@ -425,6 +425,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     transform.ScaleY),
                 ReadSpriteAssetPath(pair.Value), pair.Name, !_hiddenVisuals.Contains(pair.Key),
                 _presentations.TryGetValue(pair.Key, out var presentation) ? presentation : null,
+                _spriteAnimations.TryGetValue(pair.Value,out var cursor)?cursor.CurrentRegion:
                 _spriteRegions.TryGetValue(pair.Key,out var region)?region:null));
         }
 

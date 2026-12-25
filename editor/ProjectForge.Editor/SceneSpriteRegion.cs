@@ -25,8 +25,8 @@ internal static class SceneSpriteRegion
         return region;
     }
 
-    /// <summary>Animation frames remain whole images; the static region is restored when the animation is removed.</summary>
-    internal static TileSourceRect? Displayed(ForgeSceneEntity entity)=>SceneSpriteAnimation.Read(entity) is null?Read(entity):null;
+    /// <summary>Use the initial animation frame region when animated, otherwise the authored static region.</summary>
+    internal static TileSourceRect? Displayed(ForgeSceneEntity entity)=>SceneSpriteAnimation.Read(entity) is {} clip?clip.InitialRegion:Read(entity);
 
     /// <summary>Keep sprite identity and all other components intact when setting or clearing the source rectangle.</summary>
     internal static ForgeSceneEntity Write(ForgeSceneEntity entity,TileSourceRect? region)
@@ -54,8 +54,11 @@ internal static class SceneSpriteRegion
     /// <summary>Validate all source rectangles against current project files, once per atlas.</summary>
     internal static IEnumerable<Guid> InvalidAssets(string directory,IEnumerable<ForgeSceneEntity> entities)
     {
-        var regions=entities.Select(e=>(e.Id,Asset:ForgeSceneSprite2D.ReadAssetPath(e),Region:Read(e)))
-            .Where(item=>item.Region.HasValue).GroupBy(item=>item.Asset!,StringComparer.Ordinal);
+        var regions=entities.SelectMany(e=>SceneAnimationLibrary.AllVisualFrames(e)
+            .Select(f=>(e.Id,Asset:(string?)f.Path,f.Region))
+            .Append((e.Id,Asset:ForgeSceneSprite2D.ReadAssetPath(e),Region:Read(e))))
+            .Where(item=>item.Region.HasValue).Distinct().GroupBy(item=>item.Asset!,StringComparer.Ordinal);
+        var invalid=new HashSet<Guid>();
         foreach(var group in regions)
         {
             PixelSize size=default;
@@ -72,7 +75,7 @@ internal static class SceneSpriteRegion
                 }
                 catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException){}
             }
-            foreach(var item in group) if(!item.Region!.Value.Fits(size)) yield return item.Id;
+            foreach(var item in group) if(!item.Region!.Value.Fits(size)&&invalid.Add(item.Id)) yield return item.Id;
         }
     }
 

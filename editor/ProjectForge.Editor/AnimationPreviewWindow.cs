@@ -74,20 +74,23 @@ internal sealed class AnimationPreviewWindow : Window
     /// <summary>Preview motion-only clips as moving, without manufacturing any actual input or simulation.</summary>
     internal void Advance(uint steps)
     {
-        var previous = _cursor.Current;
+        var previous = _cursor.CurrentVisual;
         _cursor.Advance(steps, moving: true);
-        if (previous != _cursor.Current) Paint();
+        if (previous != _cursor.CurrentVisual) Paint();
         if (_cursor.IsComplete) Pause();
     }
 
     /// <summary>Use the shared project-local decoder policy; a missing frame stays blank and is identified.</summary>
     private void Paint()
     {
-        string path = _cursor.Current;
-        _image.Source = _cache.Get(path);
-        _frame.Text = Path.GetFileName(path) + (_image.Source is null ? " · " + EditorLocalization.Get("SpriteUnavailable") : "");
+        var visual=_cursor.CurrentVisual;
+        var bitmap=_cache.Get(visual.Path);
+        _image.Source=bitmap is not null&&SceneSpriteRegion.Pixels(bitmap,visual.Region).HasValue
+            ?SceneSpriteRegion.Image(bitmap,visual.Region):null;
+        _frame.Text=visual.Label+(_image.Source is null?" · "+EditorLocalization.Get("SpriteUnavailable"):"");
     }
 
     /// <summary>Current preview asset for the UI contract test.</summary>
     internal string CurrentFrame => _cursor.Current;
+    internal TileSourceRect? CurrentRegion=>_cursor.CurrentRegion;
 }

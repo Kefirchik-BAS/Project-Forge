@@ -3,8 +3,14 @@ using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
+/// <summary>A frame references the original texture and optionally a single pixel region.</summary>
+internal readonly record struct SpriteFrameReference(string Path,TileSourceRect? Region=null)
+{
+    internal string Label=>System.IO.Path.GetFileName(Path)+(Region is {} r?$" [{r.X},{r.Y} {r.Width}×{r.Height}]":"");
+}
+
 /// <summary>Versioned, bounded sequence of project-local sprite frames at an integer playback rate.</summary>
-internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop, bool MotionOnly = false, bool PingPong = false, bool Reverse = false)
+internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond, bool Loop, bool MotionOnly = false, bool PingPong = false, bool Reverse = false, TileSourceRect?[]? Regions=null)
 {
     internal const string TypeId = "forge.sprite_animation2d";
     internal const int MaxFrames = 256;
@@ -65,9 +71,16 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     internal void Validate()
     {
         if (Frames.Length is < 1 or > MaxFrames || FramesPerSecond is < 1 or > 60 ||
-            Frames.Any(path => !IsFramePath(path)))
+            Frames.Any(path => !IsFramePath(path)) ||
+            (Regions is not null&&(Regions.Length!=Frames.Length||Regions.Any(r=>r is {IsValid:false}))))
             throw new InvalidDataException("Invalid 2D animation frames or frame rate.");
     }
+
+    /// <summary>Access exact frame identity without manufacturing derived filenames.</summary>
+    internal SpriteFrameReference FrameAt(int index)=>new(Frames[index],Regions?[index]);
+    internal IEnumerable<SpriteFrameReference> VisualFrames=>Enumerable.Range(0,Frames.Length).Select(FrameAt);
+    internal bool HasRegions=>Regions?.Any(r=>r.HasValue)==true;
+    internal TileSourceRect? InitialRegion=>Regions?[Reverse?Frames.Length-1:0];
 
     /// <summary>Uses the currently supported direct project-local sprite assets and native UTF-8 path limit.</summary>
     internal static bool IsFramePath(string? path) =>
@@ -79,11 +92,14 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         Validate();
-        if (entity.Components.Any(item => item.TypeId == TypeId && item.SchemaVersion is 4 or 5))
+        if (entity.Components.Any(item => item.TypeId == TypeId && item.SchemaVersion is 4 or 5 or 6))
         {
             var library = SceneAnimationLibrary.Read(entity)!;
             return library.Replace(library.DefaultId, this).Write(entity);
         }
+        if(HasRegions)
+            return new SceneAnimationLibrary(SceneAnimationLibrary.LegacyId,
+                [new(SceneAnimationLibrary.LegacyId,"Default",this)]).Write(entity);
         var component = new ForgeSceneComponent
         {
             TypeId = TypeId,
@@ -117,15 +133,18 @@ internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
     private long _phase;
     private bool _paused;
     /// <summary>Map the sequence phase to an authored frame without duplicating turnaround endpoints.</summary>
-    internal string Current
+    private int CurrentIndex
     {
         get
         {
-            int frame = (int)(_phase / 60);
-            if (clip.PingPong && frame >= clip.Frames.Length) frame = 2 * (clip.Frames.Length - 1) - frame;
-            return clip.Frames[clip.Reverse ? clip.Frames.Length - frame - 1 : frame];
+            int frame=(int)(_phase/60);
+            if(clip.PingPong&&frame>=clip.Frames.Length) frame=2*(clip.Frames.Length-1)-frame;
+            return clip.Reverse?clip.Frames.Length-frame-1:frame;
         }
     }
+    internal SpriteFrameReference CurrentVisual=>clip.FrameAt(CurrentIndex);
+    internal string Current=>CurrentVisual.Path;
+    internal TileSourceRect? CurrentRegion=>CurrentVisual.Region;
 
     /// <summary>One-shot ping-pong returns to the initial frame; looping does not repeat either endpoint.</summary>
     private int SequenceLength => clip.PingPong && clip.Frames.Length > 1
