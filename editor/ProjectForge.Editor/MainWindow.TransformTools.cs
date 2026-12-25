@@ -22,13 +22,11 @@ public partial class MainWindow
     /// <summary>Uses the same screen dimensions for rendering, picking and transform handles.</summary>
     private Size MarkerSize(ForgeSceneEntity entity, ForgeTransform2D transform)
     {
-        var path = ForgeSceneSprite2D.ReadAssetPath(entity);
+        var path = SceneSpriteAnimation.EditorSprite(entity);
         var bitmap = path is null ? null : GetSpriteBitmap(path);
-        var ratio = bitmap is null ? 1 : bitmap.PixelSize.Width / (double)bitmap.PixelSize.Height;
-        var width = bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio));
-        var height = bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio));
-        return new Size(Math.Clamp(width * transform.ScaleX * _cameraZoom, 8, 640),
-            Math.Clamp(height * transform.ScaleY * _cameraZoom, 8, 640));
+        var size = SpritePreviewGeometry.BaseSize(bitmap?.PixelSize);
+        return new Size(Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640),
+            Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640));
     }
 
     /// <summary>Projects a world-space object center onto the viewport.</summary>

@@ -570,9 +570,9 @@ internal sealed partial class RuntimePreviewWindow : Window
         var appearance = entity.Presentation ?? SceneSpritePresentation.Default;
         var position = appearance.Position(transform, CameraCenter);
         var bitmap = entity.SpriteAssetPath is null ? null : GetBitmap(entity.SpriteAssetPath);
-        var ratio = bitmap is null ? 64.0 / 36.0 : bitmap.PixelSize.Width / (double)bitmap.PixelSize.Height;
-        var width = Math.Clamp((bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio))) * transform.ScaleX * _cameraZoom, 8, 640);
-        var height = Math.Clamp((bitmap is null ? 36 : Math.Min(128, 64 * Math.Max(1, 1 / ratio))) * transform.ScaleY * _cameraZoom, 8, 640);
+        var size = SpritePreviewGeometry.BaseSize(bitmap?.PixelSize);
+        var width = Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640);
+        var height = Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640);
 
         Control content = bitmap is null
             ? new Viewbox
@@ -593,7 +593,8 @@ internal sealed partial class RuntimePreviewWindow : Window
             : new Image
             {
                 Source = bitmap,
-                Stretch = Stretch.Uniform,
+                // The base dimensions already preserve the asset ratio; authored X/Y scale may differ.
+                Stretch = Stretch.Fill,
                 Margin = new Thickness(0),
                 IsHitTestVisible = false
             };
