@@ -22,6 +22,20 @@
           "font_size": 20,
           "color": "#A6E5FF"
         }
+      ],
+      "buttons": [
+        {
+          "id": "e56f20dc-5c56-5e33-a09b-7835d9620f52",
+          "text": "Подсказка",
+          "anchor": 1,
+          "offset_x": 16,
+          "offset_y": 12,
+          "width": 142,
+          "height": 42,
+          "font_size": 18,
+          "color": "#FFFFFF",
+          "background": "#405A78"
+        }
       ]
     }
   },

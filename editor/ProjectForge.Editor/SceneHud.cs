@@ -34,7 +34,7 @@ internal static class SceneHud
     {
         HudLayout.Validate(document);
         var settings = new Dictionary<string, object?>(scene.Settings ?? new());
-        if (document.Texts.Length == 0) settings.Remove(Key);
+        if (document.Texts.Length == 0 && document.Buttons.Length == 0) settings.Remove(Key);
         else settings[Key] = JsonSerializer.SerializeToElement(document, Options);
         return scene with { Settings = settings };
     }

@@ -11,6 +11,6 @@ internal sealed partial class EngineRuntimeService
     {
         var next = document ?? HudDocument.Empty;
         HudLayout.Validate(next);
-        Hud = next with { Texts = next.Texts.ToArray() };
+        Hud = next with { Texts = next.Texts.ToArray(), Buttons = next.Buttons.ToArray() };
     }
 }

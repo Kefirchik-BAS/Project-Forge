@@ -20,6 +20,7 @@ public static class GraphNodeTypes
     public const string Timer = "forge.event.timer";
     public const string KeyDown = "forge.event.key_down";
     public const string KeyUp = "forge.event.key_up";
+    public const string UiClick = "forge.event.ui_click";
     public const string Message = "forge.flow.message";
     public const string MessageInt = "forge.flow.message_int";
     public const string ClearMessage = "forge.flow.clear_message";
@@ -58,7 +59,7 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp => [Output("out")],
+            Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
@@ -79,6 +80,7 @@ public sealed class CompiledGraph
     public bool HasHealthCommands => Instructions.Any(i => i.Code == Op.ChangeHealth);
     public bool HasTimers => Timers.Length != 0;
     public bool HasKeyBindings => KeyDownEntries.Count != 0 || KeyUpEntries.Count != 0;
+    public bool HasUiBindings => UiClickEntries.Count != 0;
     internal Instruction[] Instructions { get; }
     internal Dictionary<Guid, int> VariableSlots { get; }
     internal Dictionary<Guid, string> VariableNames { get; }
@@ -90,16 +92,17 @@ public sealed class CompiledGraph
     internal TimerEntry[] Timers { get; }
     internal Dictionary<string, int> KeyDownEntries { get; }
     internal Dictionary<string, int> KeyUpEntries { get; }
+    internal Dictionary<Guid, int> UiClickEntries { get; }
 
     internal CompiledGraph(Guid graphId, Instruction[] instructions, Dictionary<Guid, int> slots, int[] values,
         int start, Dictionary<Guid, int> triggers, Dictionary<Guid, int> exits,
         Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
-        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps)
+        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
         VariableNames = variableNames; NodeTypes = nodeTypes; Timers = timers;
-        KeyDownEntries = keyDowns; KeyUpEntries = keyUps;
+        KeyDownEntries = keyDowns; KeyUpEntries = keyUps; UiClickEntries = uiClicks;
     }
 
     /// <summary>Creates isolated graph state with a bounded dispatch budget, never sharing world variables.</summary>
@@ -115,7 +118,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -204,7 +207,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.MessageInt => Op.MessageInt,
                 GraphNodeTypes.ClearMessage => Op.ClearMessage,
@@ -303,6 +306,13 @@ public static class GraphCompiler
                     throw Error("GRAPH_TYPE", node.Id, "Unsupported physical graph key.");
                 message = key.GetString();
             }
+            else if (node.NodeTypeId == GraphNodeTypes.UiClick)
+            {
+                Exact(node, "button_id");
+                target = Identity(node, "button_id");
+                if (sceneButtons is not null && !sceneButtons.Contains(target))
+                    throw Error("GRAPH_REFERENCE", node.Id, "HUD button is missing from this scene.");
+            }
             else if (node.NodeTypeId == GraphNodeTypes.Timer)
             {
                 Exact(node, "interval_ticks", "repeat");
@@ -328,6 +338,7 @@ public static class GraphCompiler
         var timers = new List<TimerEntry>();
         var keyDowns = new Dictionary<string, int>(StringComparer.Ordinal);
         var keyUps = new Dictionary<string, int>(StringComparer.Ordinal);
+        var uiClicks = new Dictionary<Guid, int>();
         var entries = new HashSet<int>();
         foreach (var entry in graph.Events)
         {
@@ -345,6 +356,7 @@ public static class GraphCompiler
                     graph.Nodes[index].Properties["repeat"].GetBoolean()));
             else if (entry.EventTypeId == GraphNodeTypes.KeyDown && keyDowns.TryAdd(instructions[index].Message!, index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.KeyUp && keyUps.TryAdd(instructions[index].Message!, index)) { }
+            else if (entry.EventTypeId == GraphNodeTypes.UiClick && uiClicks.TryAdd(instructions[index].Target, index)) { }
             else throw Error("GRAPH_EVENT", entry.EntryNodeId, "Unsupported or duplicate event type/target.");
         }
         // Tri-colour DFS rejects every cycle and any unreachable source node. The fixed node cap bounds recursion.
@@ -362,6 +374,6 @@ public static class GraphCompiler
         for (int i = 0; i < colour.Length; i++)
             if (colour[i] == 0) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event.");
         return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits,
-            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps);
+            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks);
     }
 }

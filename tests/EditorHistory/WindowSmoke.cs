@@ -791,7 +791,9 @@ public partial class MainWindow
         HudDocument LevelHud(string text) => authored with
         { Texts = [authored.Texts[0] with { Id = Guid.NewGuid(), Text = text }] };
         main = SceneHud.Write(main, LevelHud("HUD первого уровня"));
-        other = SceneHud.Write(other, LevelHud("HUD второго уровня"));
+        var nextButton = new HudButton { Id = Guid.NewGuid(), Text = "Задание", Anchor = HudAnchor.TopLeft,
+            OffsetX = 12, OffsetY = 12, Width = 140, Height = 50, FontSize = 20, Color = "#FFFFFF", Background = "#405A78" };
+        other = SceneHud.Write(other, LevelHud("HUD второго уровня") with { Buttons = [nextButton] });
         await service.SaveMainSceneAsync(multi, main);
         await service.SaveSceneAsync(multi, other);
         var travelDraft = new SceneGraphDraft(MessageGraph("Граф первого уровня", main.Entities[1].Id),
@@ -803,7 +805,13 @@ public partial class MainWindow
         travelDraft.Connect(travelEntry, "out", travel);
         travelDraft.Connect(travel, "out", travelMessage);
         var firstGraph = await ProjectService.SaveSceneGraphAsync(multi, main, travelDraft.Document, null);
-        var secondGraph = await ProjectService.SaveSceneGraphAsync(multi, other, MessageGraph("Граф второго уровня"), null);
+        var secondDraft = new SceneGraphDraft(MessageGraph("Граф второго уровня"), [], sceneButtons: new HashSet<Guid> { nextButton.Id });
+        var nextClick = secondDraft.AddNode(GraphNodeTypes.UiClick, 40, 240);
+        var nextMessage = secondDraft.AddNode(GraphNodeTypes.Message, 300, 240);
+        secondDraft.SetProperties(nextMessage, "Задание получено", null, 0);
+        secondDraft.Connect(nextClick, "out", nextMessage);
+        secondDraft.Connect(nextMessage, "out", secondDraft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
+        var secondGraph = await ProjectService.SaveSceneGraphAsync(multi, other, secondDraft.Document, null);
         try
         {
             _ = await ProjectService.SaveSceneGraphAsync(multi, main, MessageGraph("Нельзя перезаписать"), null);
@@ -848,6 +856,15 @@ public partial class MainWindow
             if (!portalGame.Title!.EndsWith(other.Name) || !DisplaysLogic("Граф второго уровня") ||
                 !DisplaysLogic("HUD второго уровня") || DisplaysLogic("HUD первого уровня"))
                 throw new Exception("Portal did not open second level with its graph and HUD");
+            var taskButton = portalGame.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid id && id == nextButton.Id);
+            portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
+            taskButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            portalGame.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
+            await Task.Delay(150);
+            if (DisplaysLogic("Задание получено")) throw new Exception("Paused Game.exe accepted HUD button");
+            taskButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; i < 10 && !DisplaysLogic("Задание получено"); i++) await Task.Delay(50);
+            if (!DisplaysLogic("Задание получено")) throw new Exception("Exported game HUD button failed");
             // Player spawns inside the return portal; it must not immediately transition again.
             await Task.Delay(250);
             if (!portalGame.Title!.EndsWith(other.Name)) throw new Exception("Portal spawn bounced");
@@ -921,7 +938,7 @@ public partial class MainWindow
         var project = await service.OpenAsync(Path.Combine(directory, "Project.forgeproj"));
         var levels = await service.LoadSceneCatalogAsync(project);
         ProjectService.ValidateSceneTransitions(levels);
-        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 1)) throw new Exception("Adventure scene count / HUD");
+        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 1 || SceneHud.Read(level).Buttons.Length != 1)) throw new Exception("Adventure scene count / HUD");
         var events = DescribeSceneEvents(levels.Single(level => level.SceneId == project.DefaultScene), levels);
         if (events.Length != 5 || !events.Any(row => row.Label.Contains(levels.Single(level => level.SceneId != project.DefaultScene).Name)) ||
             !events.Any(row => row.Label.Contains("25")))
@@ -934,7 +951,7 @@ public partial class MainWindow
             var player = ScenePlayer.Read(level);
             var session = EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.Single(entity => entity.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled);
+                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, hud: SceneHud.Read(level));
             session.SetPaused(true);
             session.SetPreviewFocus(true);
             return session;
@@ -943,6 +960,10 @@ public partial class MainWindow
         using (var lab = Start(start))
         {
             if (lab.LogicStatus != "Экспедиция: двигайтесь вправо к порталу.") throw new Exception("Adventure start graph");
+            if (!lab.QueueHudClick(SceneHud.Read(start).Buttons.Single().Id)) throw new Exception("Adventure help button not bound");
+            lab.Step();
+            if (lab.InspectLogic()?.EventType != "GraphUiClick" || lab.LogicStatus != "Экспедиция: двигайтесь вправо к порталу.")
+                throw new Exception("Adventure help click");
             lab.SetMovementKey(3, true);
             for (int tick = 0; tick < 240 && !lab.GameEnded && lab.PendingScene is null; tick++) lab.Step();
             if (lab.PendingScene is not Guid target || lab.GameEnded || lab.PlayerHealth != 85 ||
@@ -1367,18 +1388,33 @@ public partial class MainWindow
             await Task.Delay(100);
             if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == EditorLocalization.Get("HudDefaultText")))
                 throw new Exception("HUD preview text");
+            Find("HudAddButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if (!dialog.GetVisualDescendants().OfType<Button>().Any(b => b.Tag is Guid && b.Content?.ToString() == EditorLocalization.Get("HudDefaultButton")))
+                throw new Exception("HUD button preview");
             Find("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (await Task.WhenAny(opened, Task.Delay(5000)) != opened) throw new Exception("HUD dialog timeout");
             var document = await opened ?? throw new Exception("HUD dialog save");
-            if (previous.Texts.Length != 0 || document.Texts.Length != 1) throw new Exception("HUD dialog isolation");
+            if (previous.Texts.Length != 0 || document.Texts.Length != 1 || previous.Buttons.Length != 0 || document.Buttons.Length != 1) throw new Exception("HUD dialog isolation");
             scene = SceneHud.Write(scene, document);
             await _projectService.SaveSceneAsync(project, scene);
             var reloaded = await _projectService.LoadMainSceneAsync(project);
-            if (!SceneHud.Read(reloaded).Texts.SequenceEqual(document.Texts)) throw new Exception("HUD persistence");
+            if (!SceneHud.Read(reloaded).Texts.SequenceEqual(document.Texts) || !SceneHud.Read(reloaded).Buttons.SequenceEqual(document.Buttons)) throw new Exception("HUD persistence");
+            var buttonId = document.Buttons[0].Id;
+            var draft = SceneGraphDraft.Create("HUD graph", [], sceneButtons: new HashSet<Guid> { buttonId });
+            var click = draft.AddNode(GraphNodeTypes.UiClick, 30, 200);
+            var count = draft.AddVariable("Clicks", 0);
+            var add = draft.AddNode(GraphNodeTypes.AddInt, 200, 200);
+            draft.SetProperties(add, "", count, 1);
+            draft.Connect(click, "out", add);
+            draft.Connect(add, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
+            var graph = await ProjectService.SaveSceneGraphAsync(project, reloaded, draft.Document, null);
             var copy = await _projectService.DuplicateSceneAsync(project, "Main.forgeScene", "HUD copy");
-            if (!SceneHud.Read(copy).Texts.SequenceEqual(document.Texts)) throw new Exception("HUD scene copy");
+            if (!SceneHud.Read(copy).Texts.SequenceEqual(document.Texts) || !SceneHud.Read(copy).Buttons.SequenceEqual(document.Buttons)) throw new Exception("HUD scene copy");
+            if ((await ProjectService.LoadSceneGraphAsync(project, copy))?.Compiled.HasUiBindings != true)
+                throw new Exception("HUD button copied graph reference");
             using var runtime = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,
-                reloaded.Entities, null, 1, SceneMovementKeys.Default, hud: SceneHud.Read(reloaded));
+                reloaded.Entities, null, 1, SceneMovementKeys.Default, graph: graph.Compiled, hud: SceneHud.Read(reloaded));
             var preview = new RuntimePreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, runtime, SceneCamera.Read(reloaded));
             preview.Show();
             try
@@ -1387,6 +1423,21 @@ public partial class MainWindow
                 preview.Render(runtime.CaptureSnapshot());
                 if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == document.Texts[0].Text))
                     throw new Exception("HUD in F5 preview");
+                var button = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid id && id == buttonId);
+                runtime.SetPaused(true); runtime.SetPreviewFocus(true);
+                int Count() => runtime.InspectLogic()!.Variables.Single(v => v.Id == count).Value;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (Count() != 0) throw new Exception("HUD button bypassed fixed tick");
+                runtime.Step();
+                if (Count() != 1 || runtime.InspectLogic()?.EventType != "GraphUiClick")
+                    throw new Exception("HUD button F6 graph dispatch");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                runtime.SetPreviewFocus(false); runtime.Step();
+                if (Count() != 1) throw new Exception("HUD button focus queue not discarded");
+                runtime.SetPreviewFocus(true);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                runtime.Step();
+                if (Count() != 3) throw new Exception("HUD button activations lost");
             }
             finally { preview.Close(); }
         }

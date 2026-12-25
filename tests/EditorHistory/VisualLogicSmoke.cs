@@ -366,5 +366,29 @@ internal static class VisualLogicSmoke
             Nodes = keys.Nodes.Select(n => n.Id == pressed.Id
                 ? n with { Properties = new() { ["key"] = JsonSerializer.SerializeToElement("Escape") } } : n).ToArray()
         }), "GRAPH_TYPE");
+        var buttonId = Guid.NewGuid();
+        var buttonEvent = Node(GraphNodeTypes.UiClick, ("button_id", buttonId));
+        var buttons = graph with
+        {
+            Nodes = graph.Nodes.Append(buttonEvent).ToArray(),
+            Events = graph.Events.Append(Entry(buttonEvent)).ToArray(),
+            Connections = graph.Connections.Append(Connect(buttonEvent, "out", add)).ToArray()
+        };
+        var buttonProgram = GraphCompiler.Compile(buttons, sceneButtons: new HashSet<Guid> { buttonId });
+        var buttonInstance = buttonProgram.Instantiate();
+        buttonInstance.Start();
+        if (!buttonProgram.HasUiBindings || !buttonInstance.HasUiEvent(buttonId) ||
+            buttonInstance.ClickUi(Guid.NewGuid(), 256).Trace.Length != 0 ||
+            buttonInstance.ClickUi(buttonId, 256).Message != "Ещё один" ||
+            buttonInstance.ClickUi(buttonId, 256).Message != "Собрано" || buttonInstance.ReadInt(variable) != 2)
+            throw new Exception("Graph UI dispatch");
+        Reject(() => GraphCompiler.Compile(buttons, sceneButtons: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        var duplicateButton = Node(GraphNodeTypes.UiClick, ("button_id", buttonId));
+        Reject(() => GraphCompiler.Compile(buttons with
+        {
+            Nodes = buttons.Nodes.Append(duplicateButton).ToArray(),
+            Events = buttons.Events.Append(Entry(duplicateButton)).ToArray(),
+            Connections = buttons.Connections.Append(Connect(duplicateButton, "out", end)).ToArray()
+        }), "GRAPH_EVENT");
     }
 }

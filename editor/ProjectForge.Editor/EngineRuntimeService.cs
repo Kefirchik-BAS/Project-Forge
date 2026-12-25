@@ -147,7 +147,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         // Split platform and timer worlds to preserve event ordering within the native five-step catch-up budget.
         ResetLogicBudget();
-        if ((_platforms.Count == 0 && !PlatformControls && _logic?.HasTimers != true && _logic?.HasKeyBindings != true) ||
+        if ((_platforms.Count == 0 && !PlatformControls && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true) ||
             frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);

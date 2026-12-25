@@ -16,6 +16,8 @@ internal sealed class HudEditorWindow : Window
     private readonly TextBox _text = new() { MaxLength = 300, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 65 };
     private readonly ComboBox _anchor = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox[] _numbers = Enumerable.Range(0, 5).Select(_ => new TextBox()).ToArray();
+    private readonly TextBox _background = new() { MaxLength = 7 };
+    private HudText[] Items => _draft.Texts.Concat(_draft.Buttons).ToArray();
     private readonly TextBox _color = new() { MaxLength = 7 };
     private readonly TextBlock _status = new() { Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap };
     private readonly HudPreviewCanvas _preview = new();
@@ -26,7 +28,7 @@ internal sealed class HudEditorWindow : Window
     internal HudEditorWindow(HudDocument document)
     {
         HudLayout.Validate(document);
-        _draft = document with { Texts = document.Texts.ToArray() };
+        _draft = document with { Texts = document.Texts.ToArray(), Buttons = document.Buttons.ToArray() };
         Title = T("HudEditor");
         Width = 1000; Height = 670; MinWidth = 780; MinHeight = 490;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -38,6 +40,7 @@ internal sealed class HudEditorWindow : Window
         listPanel.Children.Add(_list);
         var listButtons = new WrapPanel();
         listButtons.Children.Add(Button("HudAdd", Add));
+        listButtons.Children.Add(Button("HudAddButton", AddButton));
         _remove = Button("HudRemove", Remove);
         listButtons.Children.Add(_remove); Grid.SetRow(listButtons, 1); listPanel.Children.Add(listButtons);
         Grid.SetRow(listPanel, 1); grid.Children.Add(listPanel);
@@ -53,6 +56,7 @@ internal sealed class HudEditorWindow : Window
         string[] labels = ["HudX", "HudY", "HudWidth", "HudHeight", "HudFont"];
         for (int i = 0; i < labels.Length; i++) Field(labels[i], _numbers[i]);
         Field("HudColor", _color);
+        Field("HudBackground", _background);
         _apply = Button("GraphApply", () => { Apply(); });
         fields.Children.Add(_apply);
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
@@ -86,8 +90,8 @@ internal sealed class HudEditorWindow : Window
     private void Refresh(int index)
     {
         _refreshing = true;
-        _list.ItemsSource = _draft.Texts.Select(t => t.Text.Replace('\n', ' ')[..Math.Min(40, t.Text.Length)]).ToArray();
-        _list.SelectedIndex = _draft.Texts.Length == 0 ? -1 : Math.Clamp(index, 0, _draft.Texts.Length - 1);
+        _list.ItemsSource = Items.Select(t => (t is HudButton ? "▣ " : "") + t.Text.Replace('\n', ' ')[..Math.Min(40, t.Text.Length)]).ToArray();
+        _list.SelectedIndex = Items.Length == 0 ? -1 : Math.Clamp(index, 0, Items.Length - 1);
         _refreshing = false;
         LoadSelection();
         _preview.SetDocument(_draft);
@@ -97,17 +101,19 @@ internal sealed class HudEditorWindow : Window
     private void LoadSelection()
     {
         int index = _list.SelectedIndex;
-        bool selected = index >= 0 && index < _draft.Texts.Length;
+        bool selected = index >= 0 && index < Items.Length;
         _text.IsEnabled = _anchor.IsEnabled = _color.IsEnabled = _remove.IsEnabled = _apply.IsEnabled = selected;
         foreach (var field in _numbers) field.IsEnabled = selected;
+        _background.IsEnabled = selected && Items[index] is HudButton;
         if (!selected)
         {
-            _text.Text = _color.Text = "";
+            _text.Text = _color.Text = _background.Text = "";
             _anchor.SelectedIndex = -1;
             foreach (var field in _numbers) field.Text = "";
             return;
         }
-        var item = _draft.Texts[index];
+        var item = Items[index];
+        _background.Text = item is HudButton button ? button.Background : "";
         _text.Text = item.Text; _anchor.SelectedIndex = (int)item.Anchor; _color.Text = item.Color;
         double[] values = [item.OffsetX, item.OffsetY, item.Width, item.Height, item.FontSize];
         for (int i = 0; i < values.Length; i++) _numbers[i].Text = values[i].ToString(CultureInfo.InvariantCulture);
@@ -123,10 +129,11 @@ internal sealed class HudEditorWindow : Window
             if (!double.TryParse(_numbers[i].Text, NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]) &&
                 !double.TryParse(_numbers[i].Text, NumberStyles.Float, CultureInfo.CurrentCulture, out values[i]))
             { _status.Text = T("HudInvalid"); return false; }
-        var elements = _draft.Texts.ToArray();
+        var elements = Items;
         elements[index] = elements[index] with { Text = _text.Text ?? "", Anchor = (HudAnchor)_anchor.SelectedIndex,
             OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Color = _color.Text ?? "" };
-        var candidate = _draft with { Texts = elements };
+        if (elements[index] is HudButton button) elements[index] = button with { Background = _background.Text ?? "" };
+        var candidate = WithItems(elements);
         try { HudLayout.Validate(candidate); }
         catch (InvalidDataException) { _status.Text = T("HudInvalid"); return false; }
         _draft = candidate;
@@ -148,12 +155,31 @@ internal sealed class HudEditorWindow : Window
         Refresh(_draft.Texts.Length - 1);
     }
 
+    /// <summary>Creates a button with its own stable identity and default centered layout.</summary>
+    private void AddButton()
+    {
+        if (_draft.Buttons.Length >= HudLayout.MaxButtons) { _status.Text = T("HudButtonLimit"); return; }
+        if (!Apply()) return;
+        var item = new HudButton { Id = Guid.NewGuid(), Text = T("HudDefaultButton"), Anchor = HudAnchor.Center,
+            OffsetX = 0, OffsetY = Math.Min(240, _draft.Buttons.Length * 48), Width = 200, Height = 44, FontSize = 20,
+            Color = "#FFFFFF", Background = "#405A78" };
+        _draft = _draft with { Buttons = _draft.Buttons.Append(item).ToArray() };
+        Refresh(Items.Length - 1);
+    }
+
+    /// <summary>Splits the combined property list into independently serialized element types.</summary>
+    private HudDocument WithItems(IEnumerable<HudText> items)
+    {
+        var list = items.ToArray();
+        return _draft with { Texts = list.Where(x => x is not HudButton).ToArray(), Buttons = list.OfType<HudButton>().ToArray() };
+    }
+
     /// <summary>Removes the selected item from the draft only; closing without save keeps the original document.</summary>
     private void Remove()
     {
         int index = _list.SelectedIndex;
         if (index < 0) return;
-        _draft = _draft with { Texts = _draft.Texts.Where((_, i) => i != index).ToArray() };
+        _draft = WithItems(Items.Where((_, i) => i != index));
         _status.Text = "";
         Refresh(index);
     }
@@ -170,12 +196,21 @@ public partial class MainWindow
             var previous = SceneHud.Read(scene);
             var dialog = new HudEditorWindow(previous);
             var result = await dialog.ShowDialog<HudDocument?>(this);
-            if (result is null || !ReferenceEquals(_currentScene, scene) || previous.Texts.SequenceEqual(result.Texts)) return;
+            if (result is null || !ReferenceEquals(_currentScene, scene) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons))) return;
             var next = SceneHud.Write(scene, result);
+            // Do not remove a button still referenced by an authored event.
+            if (_currentProject is { } project && previous.Buttons.Any(b => !result.Buttons.Any(r => r.Id == b.Id)))
+            {
+                var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+                if (!ReferenceEquals(_currentScene, scene)) return;
+                if (source?.Document.Nodes?.Any(n => n is not null && n.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.UiClick &&
+                    SceneGraphDraft.ReadId(n, "button_id") is Guid id && !result.Buttons.Any(b => b.Id == id)) == true)
+                { SetStatus(EditorLocalization.Get("HudButtonInUse")); return; }
+            }
             RememberScene();
             _currentScene = next;
             SetStatus(EditorLocalization.Get("HudSaved"));
         }
-        catch (InvalidDataException error) { SetStatus(error.Message); }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException) { SetStatus(error.Message); }
     }
 }

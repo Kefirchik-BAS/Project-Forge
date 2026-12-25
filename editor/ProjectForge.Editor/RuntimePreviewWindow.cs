@@ -138,6 +138,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _canvas.SizeChanged += OnCanvasSizeChanged;
         _viewportGrid = new Grid();
         _viewportGrid.Children.Add(_canvas);
+        _authoredHud.Activated = id => { if (!(_gameMode && _paused)) _runtimeService.QueueHudClick(id); };
         _viewportGrid.Children.Add(_authoredHud);
         if (OperatingSystem.IsWindows())
         {
@@ -227,6 +228,17 @@ internal sealed partial class RuntimePreviewWindow : Window
     private void OnMovementKey(object? sender, KeyEventArgs e)
     {
         bool down = e.RoutedEvent == KeyDownEvent;
+        // Space and Enter activate focused HUD controls instead of firing gameplay keyboard edges.
+        if (e.Source is Button button && button.Tag is Guid && (e.Key is Key.Space or Key.Enter))
+        {
+            // A key previously held in the world must still be released after focus moves to a button.
+            if (!down)
+            {
+                if (ReadGraphKey(e) is { } released) _runtimeService.SetGraphKey(released, false);
+                if (e.Key == Key.Space) _runtimeService.SetJumpKey(false);
+            }
+            return;
+        }
         if (down && (e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Meta)) != 0) return;
         bool graphHandled = !(_gameMode && _paused) && ReadGraphKey(e) is { } graphKey && _runtimeService.SetGraphKey(graphKey, down);
         if (_runtimeService.ControlledName is null) { e.Handled = graphHandled; return; }

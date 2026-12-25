@@ -6,10 +6,11 @@ using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Temporary Avalonia adapter for the independent GameUI layout; no gameplay input is intercepted.</summary>
+/// <summary>Temporary Avalonia adapter for the independent GameUI layout; only authored buttons receive input.</summary>
 internal sealed class HudPreviewCanvas : Canvas
 {
     private HudDocument? _document;
+    internal Action<Guid>? Activated { get; set; }
 
     /// <summary>Creates a passive overlay that recomputes only on document or viewport size changes.</summary>
     internal HudPreviewCanvas()
@@ -34,6 +35,7 @@ internal sealed class HudPreviewCanvas : Canvas
     {
         Children.Clear();
         if (_document is null) return;
+        IsHitTestVisible = Activated is not null && _document.Buttons.Length != 0;
         foreach (var placement in HudLayout.Arrange(_document, Bounds.Width, Bounds.Height))
         {
             var item = placement.Element;
@@ -43,9 +45,23 @@ internal sealed class HudPreviewCanvas : Canvas
                 HudAnchor.Center => TextAlignment.Center,
                 _ => TextAlignment.Left
             };
+            if (item is HudButton button)
+            {
+                var control = new Button
+                {
+                    Tag = button.Id, Content = button.Text, FontSize = Math.Max(1, placement.FontSize),
+                    Foreground = new SolidColorBrush(Color.Parse(button.Color)), Background = new SolidColorBrush(Color.Parse(button.Background)),
+                    Width = placement.Width, Height = placement.Height, ClipToBounds = true,
+                    Padding = new Thickness(3), HorizontalContentAlignment = HorizontalAlignment.Center,
+                    VerticalContentAlignment = VerticalAlignment.Center, IsHitTestVisible = Activated is not null
+                };
+                control.Click += (_, _) => Activated?.Invoke(button.Id);
+                SetLeft(control, placement.X); SetTop(control, placement.Y); Children.Add(control);
+                continue;
+            }
             var box = new Border
             {
-                Tag = item.Id,
+                Tag = item.Id, IsHitTestVisible = false,
                 Width = placement.Width, Height = placement.Height, ClipToBounds = true,
                 Child = new TextBlock
                 {

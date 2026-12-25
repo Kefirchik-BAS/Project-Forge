@@ -47,6 +47,13 @@
       "event_type_id": "forge.event.trigger_enter",
       "payload_parameters": [],
       "entry_node_id": "0094c739-6bda-5408-94da-869cf682993f"
+    },
+    {
+      "id": "4fff4896-bedb-55a2-885c-84d342ae68fa",
+      "name": "Подсказка",
+      "event_type_id": "forge.event.ui_click",
+      "payload_parameters": [],
+      "entry_node_id": "881a4f0b-2c24-5e39-b588-e05993ab7112"
     }
   ],
   "nodes": [
@@ -341,6 +348,26 @@
           "cardinality": "multiple"
         }
       ]
+    },
+    {
+      "id": "881a4f0b-2c24-5e39-b588-e05993ab7112",
+      "node_type_id": "forge.event.ui_click",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": -130
+      },
+      "properties": {
+        "button_id": "e56f20dc-5c56-5e33-a09b-7835d9620f52"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
     }
   ],
   "connections": [
@@ -426,6 +453,13 @@
       "from_node_id": "0927026b-13e2-5aa9-bdce-699cfde3a7d5",
       "from_port_id": "out",
       "to_node_id": "4f9cb074-ba28-5937-a140-461bfa7115bc",
+      "to_port_id": "in"
+    },
+    {
+      "id": "f3a9b567-49c1-5575-8549-570d985bdbab",
+      "from_node_id": "881a4f0b-2c24-5e39-b588-e05993ab7112",
+      "from_port_id": "out",
+      "to_node_id": "b409de98-5ce1-5788-921c-c444f757e13b",
       "to_port_id": "in"
     }
   ],
