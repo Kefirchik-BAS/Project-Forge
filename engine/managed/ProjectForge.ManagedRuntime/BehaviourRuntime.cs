@@ -12,6 +12,13 @@ public interface IEntityLifetime
     bool IsAlive(EntityId entity, uint generation);
 }
 
+/// <summary>Optional host adapter for resolving a UUID to its actual current generation.</summary>
+public interface IEntityResolver
+{
+    /// <summary>Returns the current live generation, never a guessed generation or a native pointer.</summary>
+    bool TryResolve(EntityId id, out uint generation);
+}
+
 /// <summary>Optional typed read adapter to the real ECS; returned components are copies.</summary>
 public interface IEntityComponentReader
 {
@@ -55,6 +62,25 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         internal bool Enabled, Started, Faulted;
     }
 
+    /// <summary>Only the restricted SDK interface escapes; the mutable dispatcher remains host-owned.</summary>
+    private sealed class WorldView(BehaviourRuntime owner) : IWorld
+    {
+        public Guid Id => owner.WorldId;
+
+        /// <summary>Rejects absent, stale, wrong-thread, disposed and cross-world resolver results.</summary>
+        public bool TryGetEntity(EntityId id, out Entity entity)
+        {
+            entity = default;
+            if (owner._disposed || Environment.CurrentManagedThreadId != owner._ownerThread ||
+                id.Value == Guid.Empty || owner._world.WorldId != Id ||
+                owner._world is not IEntityResolver resolver || !resolver.TryResolve(id, out uint generation) ||
+                !((IEntityLease)owner).IsAlive(id, generation)) return false;
+            entity = new Entity(owner, id, generation);
+            return true;
+        }
+    }
+
+    private readonly IWorld _worldView;
     private readonly IEntityLifetime _world;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly List<Entry> _entries = [];
@@ -73,6 +99,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));
         WorldId = world.WorldId;
+        _worldView = new WorldView(this);
         if (WorldId == Guid.Empty) throw new ArgumentException("World identity is empty.", nameof(world));
     }
 
@@ -92,6 +119,8 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         return _entries.Select(entry => new BehaviourBindingSnapshot(entry.Id, entry.Behaviour.Entity.Id,
             entry.Behaviour.GetType().Name, entry.Enabled, entry.Started, entry.Faulted)).ToArray();
     }
+
+    IWorld IEntityLease.World => _worldView;
 
     bool IEntityLease.IsAlive(EntityId id, uint generation) => !_disposed &&
         Environment.CurrentManagedThreadId == _ownerThread && id.Value != Guid.Empty && generation != 0 &&

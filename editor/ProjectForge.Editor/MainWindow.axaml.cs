@@ -94,6 +94,7 @@ public partial class MainWindow : Window
         SpriteAssetSearch.TextChanged += OnSpriteAssetSearchChanged;
         AnimationFrameList.SelectionChanged += OnAnimationFrameSelectionChanged;
         PrefabFilesList.SelectionChanged += OnPrefabSelectionChanged;
+        DecorMode.SelectionChanged += (_, _) => UpdateDecorFields();
         RecentProjectsList.ItemsSource = _recentProjectItems;
         RefreshRecentProjects();
         SetProjectOpenState(false);
