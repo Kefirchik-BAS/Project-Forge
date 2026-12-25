@@ -51,6 +51,9 @@ public static class GraphNodeTypes
     public const string BranchRay2D = "forge.physics2d.branch_ray";
     public const string BranchArea2D = "forge.physics2d.branch_area";
     public const string BranchJointLength2D = "forge.physics2d.branch_joint_length";
+    public const string BranchBodySpeed2D = "forge.physics2d.branch_body_speed";
+    /// <summary>Positive speed threshold in tenths of metres per second.</summary>
+    public static bool ValidBodySpeedThreshold(int speed) => speed is >= 1 and <= 1000;
     public const string BreakJoint2D = "forge.physics2d.break_joint";
     public const string CreateJoint2D = "forge.physics2d.create_joint";
     /// <summary>Length threshold in world units.</summary>
@@ -129,14 +132,14 @@ public static class GraphNodeTypes
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
-            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D => [Input(), Output("true"), Output("false")],
+            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -337,6 +340,7 @@ public static class GraphCompiler
                 GraphNodeTypes.BranchRay2D => Op.BranchRay,
                 GraphNodeTypes.BranchArea2D => Op.BranchArea,
                 GraphNodeTypes.BranchJointLength2D => Op.BranchJointLength,
+                GraphNodeTypes.BranchBodySpeed2D => Op.BranchBodySpeed,
                 GraphNodeTypes.BreakJoint2D => Op.BreakJoint,
                 GraphNodeTypes.CreateJoint2D => Op.CreateJoint,
                 GraphNodeTypes.End => Op.End,
@@ -363,7 +367,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ReadGameInt => Op.ReadGameInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
-            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchArea or Op.BranchJointLength;
+            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed;
             int next = op == Op.End ? -1 : Next(node, branch ? "true" : "out");
             int other = branch ? Next(node, "false") : -1;
             int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0;
@@ -440,6 +444,17 @@ public static class GraphCompiler
                     IntValue(node,"hertz_tenths"), IntValue(node,"damping_percent"), collide.GetBoolean());
                 if (!creation.IsValid) throw Error("GRAPH_TYPE", node.Id, "Invalid joint geometry or spring settings.");
                 jointCreation = creation;
+            }
+            else if (op == Op.BranchBodySpeed)
+            {
+                Exact(node,"entity_id","speed_tenths");
+                target=Identity(node,"entity_id");
+                if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
+                    (dynamicBodies is not null && !dynamicBodies.Contains(target)))
+                    throw Error("GRAPH_REFERENCE",node.Id,"Speed condition requires a live dynamic 2D body.");
+                value=IntValue(node,"speed_tenths");
+                if (!GraphNodeTypes.ValidBodySpeedThreshold(value))
+                    throw Error("GRAPH_TYPE",node.Id,"Speed threshold must be 1..1000 tenths of m/s.");
             }
             else if (op is Op.BranchJointLength or Op.BreakJoint)
             {

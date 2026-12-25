@@ -85,6 +85,16 @@ internal sealed partial class EngineRuntimeService
         return (box.Shape, box.Shape.Parts(item.Transform));
     }
 
+    /// <summary>Read a valid native body sample without waking it; no mutable solver state escapes.</summary>
+    private bool TryReadPhysicsState(ulong handle,out BodyState state)
+    {
+        state = new BodyState { Size=(uint)Marshal.SizeOf<BodyState>() };
+        return !_disposed && _physicsEnabled && handle!=0 &&
+            ForgeNative.GetPhysicsBodyState2D(_engine,_world,handle,ref state)==0 &&
+            float.IsFinite(state.X) && float.IsFinite(state.Y) && float.IsFinite(state.Angular) &&
+            float.IsFinite(state.Mass) && state.Mass>=0;
+    }
+
     /// <summary>Read up to 128 live dynamic-body velocities in stable scene order; never approximate or wake the solver.</summary>
     internal IEnumerable<(Guid Id, string Name, Avalonia.Point Position, Avalonia.Vector Velocity, double Angular)> PreviewMotion(
         IReadOnlyList<RuntimeEntitySnapshot> snapshot)
@@ -97,9 +107,7 @@ internal sealed partial class EngineRuntimeService
             if (!_boxes.TryGetValue(id, out var box) || !box.Shape.Dynamic || box.Shape.IsTrigger ||
                 !poses.TryGetValue(id, out var item)) continue;
             if (++count > 128) yield break;
-            var state = new BodyState { Size = (uint)Marshal.SizeOf<BodyState>() };
-            if (ForgeNative.GetPhysicsBodyState2D(_engine,_world,handle,ref state) != 0 ||
-                !float.IsFinite(state.X) || !float.IsFinite(state.Y) || !float.IsFinite(state.Angular)) continue;
+            if (!TryReadPhysicsState(handle,out var state)) continue;
             yield return (id, name, new Avalonia.Point(item.Transform.PositionX,item.Transform.PositionY),
                 new Avalonia.Vector(state.X,state.Y),state.Angular);
         }

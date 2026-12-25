@@ -38,6 +38,16 @@ internal static class VisualLogicSmoke
         }
     }
 
+    /// <summary>Controlled speed sample strictly for portable condition tests.</summary>
+    private sealed class BodySpeedReader(bool available,double value) : IGraphBodySpeedReader
+    {
+        internal Guid Last;
+        public bool TryReadBodySpeed(Guid entity,out double speed)
+        {
+            Last=entity; speed=value; return available;
+        }
+    }
+
     internal static void Run()
     {
         Guid variable = Guid.NewGuid(), trigger = Guid.NewGuid();
@@ -204,6 +214,28 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(jointGraph, solidBodies: new HashSet<Guid>()), "GRAPH_REFERENCE");
         Reject(() => GraphCompiler.Compile(jointGraph with { Nodes = jointGraph.Nodes.Select(n => n.Id == joint.Id ?
             n with { Properties = new(n.Properties) { ["length"] = JsonSerializer.SerializeToElement(0) } } : n).ToArray() }), "GRAPH_TYPE");
+
+        var speedCondition=Node(GraphNodeTypes.BranchBodySpeed2D,("entity_id",from),("speed_tenths",10));
+        var speedConditionGraph=jointGraph with { GraphId=Guid.NewGuid(),Nodes=[start,set,speedCondition,win,keep,end],
+            Connections=[Connect(start,"out",set),Connect(set,"out",speedCondition),Connect(speedCondition,"true",win),
+                Connect(speedCondition,"false",keep),Connect(win,"out",end),Connect(keep,"out",end)] };
+        var speedConditionCompiled=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(speedConditionGraph)),
+            sceneEntities:new HashSet<Guid>{from},dynamicBodies:new HashSet<Guid>{from});
+        var exactSpeed=new BodySpeedReader(true,1);
+        GraphDispatchResult RunSpeed(BodySpeedReader reader)=>speedConditionCompiled.Instantiate().Start(
+            new GraphGameSnapshot(100,0,0){BodySpeedReader=reader});
+        if(RunSpeed(exactSpeed).Message!="Собрано" || exactSpeed.Last!=from ||
+            RunSpeed(new BodySpeedReader(true,.999)).Message!="Ещё один" ||
+            RunSpeed(new BodySpeedReader(true,0)).Message!="Ещё один")
+            throw new Exception("Native speed threshold branches");
+        foreach(var speedReader in new[]{new BodySpeedReader(false,0),new BodySpeedReader(true,double.NaN),new BodySpeedReader(true,-1)})
+            Reject(()=>RunSpeed(speedReader),"GRAPH_PHYSICS");
+        var speedFault=speedConditionCompiled.Instantiate();
+        Reject(()=>speedFault.Start(),"GRAPH_PHYSICS");
+        if(speedFault.ReadInt(variable)!=10) throw new Exception("Speed failure committed graph transaction");
+        Reject(()=>GraphCompiler.Compile(speedConditionGraph,dynamicBodies:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(speedConditionGraph with { Nodes=speedConditionGraph.Nodes.Select(n=>n.Id==speedCondition.Id?
+            n with { Properties=new(n.Properties){["speed_tenths"]=JsonSerializer.SerializeToElement(0)}}:n).ToArray() }),"GRAPH_TYPE");
 
         var createTarget = Guid.NewGuid();
         var createJoint = Node(GraphNodeTypes.CreateJoint2D, ("entity_id", from), ("other_entity_id", createTarget),

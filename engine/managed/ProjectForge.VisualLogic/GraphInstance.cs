@@ -61,6 +61,13 @@ public interface IGraphJointReader
     bool TryReadJoint(Guid owner, out GraphJointSample sample);
 }
 
+/// <summary>Optional read-only provider of actual dynamic-body speed, in metres per second.</summary>
+public interface IGraphBodySpeedReader
+{
+    /// <summary>Returns true for an available live body, including zero speed; false if unavailable.</summary>
+    bool TryReadBodySpeed(Guid entity,out double speed);
+}
+
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
 public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
@@ -72,6 +79,9 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 
     /// <summary>Optional joint reader; unavailable must not be interpreted as a broken joint.</summary>
     public IGraphJointReader? JointReader { get; init; }
+
+    /// <summary>Optional exact solver speed reader, before the event commits deferred game commands.</summary>
+    public IGraphBodySpeedReader? BodySpeedReader { get; init; }
 
     /// <summary>Retain the original three-counter constructor for callers of the earlier graph surface.</summary>
     public GraphGameSnapshot(int health, int collected, int goal) : this(health, collected, goal, 100, false) { }
@@ -317,6 +327,14 @@ public sealed class GraphInstance
                         // The host applies commands in order: a preceding break can free the owner.
                         commands.Add(new(GraphGameCommandKind.CreateJoint2D, Joint: creation));
                         break;
+                    }
+                    case Op.BranchBodySpeed:
+                    {
+                        if (game?.BodySpeedReader is not { } reader || !reader.TryReadBodySpeed(instruction.Target,out double speed) ||
+                            !double.IsFinite(speed) || speed < 0)
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"2D body speed unavailable.");
+                        index = speed >= instruction.Value / 10.0 ? instruction.Next : instruction.FalseNext;
+                        continue;
                     }
                     case Op.BranchJointLength:
                     case Op.BreakJoint:
