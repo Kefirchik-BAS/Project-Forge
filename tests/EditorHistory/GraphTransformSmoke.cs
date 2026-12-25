@@ -166,6 +166,26 @@ public partial class MainWindow
             arrangeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
             CaptureTestWindow(dialog,"graph-auto-arrange");
+            var graphScroll=dialog.GetVisualDescendants().OfType<ScrollViewer>().Single(v=>v.Name=="GraphCanvasScroll");
+            var zoomLabel=dialog.GetVisualDescendants().OfType<TextBlock>().Single(v=>v.Name=="GraphZoomValue");
+            var normalExtent=graphScroll.Extent;
+            void ZoomButton(string name)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name==name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ZoomButton("GraphZoomFitButton");
+            await Task.Delay(80);
+            if(zoomLabel.Text=="100%" || graphScroll.Extent.Width>=normalExtent.Width || graphScroll.Extent.Height>=normalExtent.Height)
+                throw new Exception("Fit graph did not scale scroll extent");
+            CaptureTestWindow(dialog,"graph-fit-all");
+            ZoomButton("GraphZoomInButton"); await Task.Delay(50);
+            ZoomButton("GraphZoomOutButton"); await Task.Delay(50);
+            // Navigate to a far node under the fitted coordinate conversion.
+            await Select(readPosition,transform:false);
+            if(graphScroll.Offset.X<0 || graphScroll.Offset.Y<0 || graphScroll.Offset.X>Math.Max(0,graphScroll.Extent.Width-graphScroll.Viewport.Width)+1)
+                throw new Exception("Zoomed node navigation has invalid offset");
+            ZoomButton("GraphZoomResetButton");
+            await Task.Delay(70);
+            if(zoomLabel.Text!="100%" || Math.Abs(graphScroll.Extent.Width-normalExtent.Width)>2)
+                throw new Exception("Graph zoom reset did not restore extent");
+
             Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
             Find("GraphRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -259,7 +279,7 @@ public partial class MainWindow
         if(copyActor.Id==actor.Id || duplicate.Document.Nodes.Where(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))
             .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copyActor.Id) || !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
             throw new Exception("Transform graph scene remap or authoring pose changed");
-        Console.WriteLine("Visual transform: real inspector, automatic graph layout, absolute and relative native pose, independent variable axes, live pose reads, scale, bounds, blocked targets, remap PASS");
+        Console.WriteLine("Visual transform: real inspector, automatic graph layout and zoom, absolute and relative native pose, independent variable axes, live pose reads, scale, bounds, blocked targets, remap PASS");
     }
     /// <summary>Verify the generated no-code template, two live cycles and reset through a real HUD button.</summary>
     private async Task VerifyGraphDecorTemplateAsync(DirectoryInfo root)

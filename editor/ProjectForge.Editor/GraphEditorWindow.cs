@@ -20,6 +20,9 @@ internal sealed partial class GraphEditorWindow : Window
     private KeyOption[]? _audioOptions;
     private readonly Canvas _canvas = new() { Background = new SolidColorBrush(Color.Parse("#191D27")) };
     private readonly ScrollViewer _scroll;
+    private readonly LayoutTransformControl _canvasLayout;
+    private double _zoom=1;
+    private readonly TextBlock _zoomText=new() { Name="GraphZoomValue",Text="100%",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,6,3) };
     private readonly StackPanel _inspector = new() { Spacing = 8 };
     private readonly ComboBox _cameraZone = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _insertCameraZone;
@@ -60,9 +63,11 @@ internal sealed partial class GraphEditorWindow : Window
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        _canvasLayout=new LayoutTransformControl { Child=_canvas,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top };
         _scroll = new ScrollViewer
         {
-            Content = _canvas,
+            Name="GraphCanvasScroll",
+            Content = _canvasLayout,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
@@ -78,8 +83,8 @@ internal sealed partial class GraphEditorWindow : Window
             if (choice.SelectedItem is not PaletteChoice selected) return;
             TryEdit(() =>
             {
-                var x = _scroll.Offset.X - _originX + 30;
-                var y = _scroll.Offset.Y - _originY + 30;
+                var x = _scroll.Offset.X / _zoom - _originX + 30;
+                var y = _scroll.Offset.Y / _zoom - _originY + 30;
                 while (_draft.Document.Nodes.Any(n => Math.Abs(n.Position.X - x) < CardWidth + 10 && Math.Abs(n.Position.Y - y) < CardHeight + 10)) y += 155;
                 _selected = _draft.AddNode(selected.Type, x, y);
                 _armed = null; Refresh();
@@ -135,6 +140,16 @@ internal sealed partial class GraphEditorWindow : Window
         arrange.Name="GraphArrangeButton";
         ToolTip.SetTip(arrange,T("GraphArrangeHelp"));
         toolbar.Children.Add(arrange);
+        var zoomOut=MakeButton("GraphZoomOut",()=>SetGraphZoom(_zoom/1.25));
+        zoomOut.Name="GraphZoomOutButton"; ToolTip.SetTip(zoomOut,T("GraphZoomOutHint"));
+        var zoomIn=MakeButton("GraphZoomIn",()=>SetGraphZoom(_zoom*1.25));
+        zoomIn.Name="GraphZoomInButton"; ToolTip.SetTip(zoomIn,T("GraphZoomInHint"));
+        var zoomReset=MakeButton("GraphZoomReset",()=>SetGraphZoom(1));
+        zoomReset.Name="GraphZoomResetButton";
+        var zoomFit=MakeButton("GraphZoomFit",FitGraph);
+        zoomFit.Name="GraphZoomFitButton";
+        toolbar.Children.Add(zoomOut); toolbar.Children.Add(_zoomText); toolbar.Children.Add(zoomIn);
+        toolbar.Children.Add(zoomReset); toolbar.Children.Add(zoomFit);
         root.Children.Add(toolbar);
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
@@ -164,7 +179,7 @@ internal sealed partial class GraphEditorWindow : Window
             FocusNode(zoom);
             // Keep the entry and exit nodes visible next to their commands on a desktop-sized canvas.
             if (_cards.TryGetValue(zoom, out var card))
-                _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card) - 256), Math.Max(0, Canvas.GetTop(card) - 32));
+                _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card)*_zoom - 256), Math.Max(0, Canvas.GetTop(card)*_zoom - 32));
         }));
         side.Children.Add(Label(T("GraphCameraZone"), true));
         _cameraZone.PlaceholderText = T("GraphZoneUnavailable");
@@ -319,7 +334,7 @@ internal sealed partial class GraphEditorWindow : Window
         var view = _scroll.Viewport;
         if (view.Width > 0 && view.Height > 0 && _cards.Count > 0 &&
             !_cards.Values.Any(card => new Rect(offset.X, offset.Y, view.Width, view.Height).Contains(
-                new Point(Canvas.GetLeft(card) + CardWidth / 2, Canvas.GetTop(card) + CardHeight / 2))))
+                new Point((Canvas.GetLeft(card) + CardWidth / 2)*_zoom, (Canvas.GetTop(card) + CardHeight / 2)*_zoom))))
             GoToStart();
         _undo.IsEnabled = _draft.CanUndo; _redo.IsEnabled = _draft.CanRedo;
         _status.Text = _armed is { } output
@@ -1147,13 +1162,41 @@ internal sealed partial class GraphEditorWindow : Window
         });
     }
 
+    /// <summary>Scale the scrollable layout, keeping the previous canvas center visible. Never edit graph data.</summary>
+    private void SetGraphZoom(double requested)
+    {
+        double next=Math.Clamp(requested,0.005,2);
+        if (Math.Abs(next-_zoom)<1e-8) return;
+        var view=_scroll.Viewport;
+        var previousCenter=(_scroll.Offset+new Vector(view.Width/2,view.Height/2))/_zoom;
+        _zoom=next;
+        _canvasLayout.LayoutTransform=new ScaleTransform(_zoom,_zoom);
+        _zoomText.Text=(_zoom*100).ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+"%";
+        // Apply the new extent before setting offset so ScrollViewer clamps against the new scale.
+        UpdateLayout();
+        view=_scroll.Viewport;
+        _scroll.Offset=new Vector(Math.Max(0,previousCenter.X*_zoom-view.Width/2),Math.Max(0,previousCenter.Y*_zoom-view.Height/2));
+    }
+
+    /// <summary>Fit all occupied card bounds rather than the canvas's large empty margins.</summary>
+    private void FitGraph()
+    {
+        var view=_scroll.Viewport;
+        if (_cards.Count==0 || view.Width<=48 || view.Height<=48) return;
+        double left=_cards.Values.Min(Canvas.GetLeft),top=_cards.Values.Min(Canvas.GetTop);
+        double width=_cards.Values.Max(Canvas.GetLeft)+CardWidth-left;
+        double height=_cards.Values.Max(Canvas.GetTop)+CardHeight-top;
+        SetGraphZoom(Math.Min(1,Math.Min((view.Width-40)/width,(view.Height-40)/height)));
+        _scroll.Offset=new Vector(Math.Max(0,left*_zoom-20),Math.Max(0,top*_zoom-20));
+    }
+
     /// <summary>Return to the first event without changing the selection, edges or undo stack.</summary>
     private void GoToStart()
     {
         var entry = _draft.Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.Start)
             ?? _draft.Document.Nodes.FirstOrDefault();
         if (entry != null && _cards.TryGetValue(entry.Id, out var card))
-            _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card) - 20), Math.Max(0, Canvas.GetTop(card) - 24));
+            _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card)*_zoom - 20), Math.Max(0, Canvas.GetTop(card)*_zoom - 24));
     }
 
     /// <summary>Highlights the invalid node and scrolls it into view.</summary>
@@ -1161,7 +1204,7 @@ internal sealed partial class GraphEditorWindow : Window
     {
         _selected = id; RefreshSelection(); RefreshInspector();
         if (_cards.TryGetValue(id, out var card))
-            _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card) - 25), Math.Max(0, Canvas.GetTop(card) - 25));
+            _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card)*_zoom - 25), Math.Max(0, Canvas.GetTop(card)*_zoom - 25));
     }
 
     private void TryEdit(Action action)
