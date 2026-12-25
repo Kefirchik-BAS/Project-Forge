@@ -369,6 +369,19 @@ public sealed class GraphInstance
                         break;
                     }
                     case Op.LoadSessionInt: values[instruction.Slot] = session!.GetValueOrDefault(instruction.Message!); break;
+                    case Op.ReadLinearSpeed3D:
+                    case Op.ReadAngularSpeed3D:
+                    {
+                        if(game?.BodySpeed3DReader is not { } spatial ||
+                            !spatial.TryReadBodySpeed3D(instruction.Target,instruction.Code==Op.ReadAngularSpeed3D,out double magnitude) ||
+                            !double.IsFinite(magnitude) || magnitude<0)
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D body speed unavailable.");
+                        double rounded=Math.Round(magnitude*10,MidpointRounding.AwayFromZero);
+                        if(!double.IsFinite(rounded) || rounded>int.MaxValue)
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D body speed outside Int32 range.");
+                        values[instruction.Slot]=(int)rounded;
+                        break;
+                    }
                     case Op.ReadTransform2D:
                     {
                         if (game?.TransformReader is not { } transformReader ||

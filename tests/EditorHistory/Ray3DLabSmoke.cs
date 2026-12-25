@@ -267,6 +267,7 @@ public partial class MainWindow
         var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
         draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
         var linear=draft.AddVariable("Скорость",0);var angular=draft.AddVariable("Вращение",0);
+        var linearValue=draft.AddVariable("Скорость ×10",0);var angularValue=draft.AddVariable("Вращение ×10",0);
         Guid Query(string type,Guid variable,Guid next,int threshold,int x)
         {
             if(GraphEditorWindow.PaletteCategory(type)!=3)throw new Exception("3D speed palette");
@@ -280,8 +281,12 @@ public partial class MainWindow
         }
         var spin=Query(GraphNodeTypes.BranchAngularSpeed3D,angular,end,20,800);
         var speed=Query(GraphNodeTypes.BranchLinearSpeed3D,linear,spin,50,300);
-        draft.Connect(start,"out",speed);
-        var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);draft.SetProperties(timer,"",null,1);draft.Connect(timer,"out",speed);
+        var readLinear=draft.AddNode(GraphNodeTypes.ReadLinearSpeed3D,100,650);
+        var readAngular=draft.AddNode(GraphNodeTypes.ReadAngularSpeed3D,350,650);
+        draft.SetProperties(readLinear,"",cube.Id,0,otherEntity:linearValue);
+        draft.SetProperties(readAngular,"",cube.Id,0,otherEntity:angularValue);
+        draft.Connect(start,"out",readLinear);draft.Connect(readLinear,"out",readAngular);draft.Connect(readAngular,"out",speed);
+        var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);draft.SetProperties(timer,"",null,1);draft.Connect(timer,"out",readLinear);
         var entry=draft.AddNode(GraphNodeTypes.KeyDown,40,550);draft.SetProperties(entry,"X",null,0);
         var stop=draft.AddNode(GraphNodeTypes.SetVelocity3D,300,550);draft.SetProperties(stop,"",cube.Id,0);
         var stopSpin=draft.AddNode(GraphNodeTypes.SetAngularVelocity3D,550,550);draft.SetProperties(stopSpin,"",cube.Id,0);
@@ -310,6 +315,15 @@ public partial class MainWindow
             if(Threshold().Text!="21")throw new Exception("3D angular threshold edit");
             Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
             if(Threshold().Text!="20")throw new Exception("3D threshold undo");
+            search.Text=readAngular.ToString("D");await Task.Delay(60);Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            ComboBox Variable()=>dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="ReadSpeed3DVariableInput");
+            var readTarget=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="ReadSpeed3DTargetInput");
+            if(readTarget.Items.Count!=1||Variable().Items.Count!=4||!Variable().SelectedItem!.ToString()!.Contains("Вращение ×10"))
+                throw new Exception("3D numeric read inspector");
+            Variable().SelectedIndex=0;Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Variable().SelectedIndex!=0)throw new Exception("3D numeric destination edit");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(!Variable().SelectedItem!.ToString()!.Contains("Вращение ×10"))throw new Exception("3D numeric destination undo");
         }
         finally{dialog.Close(false);await opened;}
         var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"3D speed copy");
@@ -329,19 +343,19 @@ public partial class MainWindow
         {
             if(!expected)throw new Exception("Unexpected Jolt");
             int Value(Guid id)=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value;
-            if(Value(linear)!=1||Value(angular)!=1||world.InspectLogic()?.Error is not null)
+            if(Value(linear)!=1||Value(angular)!=1||Value(linearValue)!=50||Value(angularValue)!=20||world.InspectLogic()?.Error is not null)
                 throw new Exception("Exact native speed thresholds");
             world.SetPaused(true);world.SetPreviewFocus(true);
             if(!world.SetGraphKey("X",true))throw new Exception("3D speed stop key");
             world.Step();world.SetGraphKey("X",false);world.Step();
-            if(Value(linear)!=0||Value(angular)!=0||world.InspectLogic()?.Error is not null ||
+            if(Value(linear)!=0||Value(angular)!=0||Value(linearValue)!=0||Value(angularValue)!=0||world.InspectLogic()?.Error is not null ||
                 world.CaptureSnapshot().Single().Transform!=ForgeSceneTransform2D.Read(twoD))
                 throw new Exception("3D speed comparisons did not observe actual stop");
         }
         if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source.Digest||
             !ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual([cube,staticCube]))
             throw new Exception("3D speed graph changed authored source");
-        Console.WriteLine("3D speed graph: exact live magnitudes, dynamic inspector, stop, copy and source isolation PASS");
+        Console.WriteLine("3D speed graph: exact live magnitude reads and conditions, dynamic inspector, stop, copy and source isolation PASS");
     }
 
     /// <summary>Verify the last hidden mesh keeps the 3D view and camera, and the graph cannot alias a 2D object.</summary>

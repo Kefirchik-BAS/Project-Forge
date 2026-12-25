@@ -318,6 +318,37 @@ internal static class VisualLogicSmoke
                     n with{Properties=new(n.Properties){["speed_tenths"]=JsonSerializer.SerializeToElement(invalid)}}:n).ToArray()}),"GRAPH_TYPE");
         }
 
+        foreach(var type in new[]{GraphNodeTypes.ReadLinearSpeed3D,GraphNodeTypes.ReadAngularSpeed3D})
+        {
+            var readSpatialSpeed=Node(type,("object_3d_id",from),("variable_id",variable));
+            var numericGraph=speedConditionGraph with {GraphId=Guid.NewGuid(),Nodes=[start,readSpatialSpeed,end],
+                Connections=[Connect(start,"out",readSpatialSpeed),Connect(readSpatialSpeed,"out",end)]};
+            var numericProgram=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(numericGraph)),
+                sceneEntities:new HashSet<Guid>(),sceneObjects3D:new HashSet<Guid>{from},dynamicBodies3D:new HashSet<Guid>{from});
+            foreach(var (input,expected) in new[]{(0.0,0),(1.24,12),(1.25,13),(214748364.7,int.MaxValue)})
+            {
+                var magnitudeReader=new BodySpeed3DReader(true,input);
+                var numericInstance=numericProgram.Instantiate();
+                numericInstance.Start(new GraphGameSnapshot(100,0,0){BodySpeed3DReader=magnitudeReader});
+                if(numericInstance.ReadInt(variable)!=expected||magnitudeReader.Last!=from||
+                    magnitudeReader.Angular!=(type==GraphNodeTypes.ReadAngularSpeed3D))
+                    throw new Exception("3D speed Int32 conversion");
+            }
+            foreach(var bad in new[]{new BodySpeed3DReader(false,0),new BodySpeed3DReader(true,double.NaN),
+                new BodySpeed3DReader(true,-1),new BodySpeed3DReader(true,214748364.8),new BodySpeed3DReader(true,double.MaxValue)})
+            {
+                var numericFault=numericProgram.Instantiate();
+                Reject(()=>numericFault.Start(new GraphGameSnapshot(100,0,0){BodySpeed3DReader=bad}),"GRAPH_PHYSICS");
+                if(numericFault.ReadInt(variable)!=10)throw new Exception("Invalid 3D speed changed variable");
+            }
+            var limitedNumeric=numericProgram.Instantiate(maxSteps:2);
+            Reject(()=>limitedNumeric.Start(new GraphGameSnapshot(100,0,0){BodySpeed3DReader=new BodySpeed3DReader(true,2)}),"GRAPH_BUDGET");
+            if(limitedNumeric.ReadInt(variable)!=10)throw new Exception("Budget-exhausted 3D speed read committed data");
+            Reject(()=>GraphCompiler.Compile(numericGraph,sceneObjects3D:new HashSet<Guid>{from},dynamicBodies3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+            Reject(()=>GraphCompiler.Compile(numericGraph with{Nodes=[start,readSpatialSpeed with{Properties=new(readSpatialSpeed.Properties)
+                {["variable_id"]=JsonSerializer.SerializeToElement(Guid.NewGuid())}},end]}),"GRAPH_REFERENCE");
+        }
+
         var createTarget = Guid.NewGuid();
         var createJoint = Node(GraphNodeTypes.CreateJoint2D, ("entity_id", from), ("other_entity_id", createTarget),
             ("length", 70), ("spring", true), ("hertz_tenths", 20), ("damping_percent", 15), ("collide_connected", false));
