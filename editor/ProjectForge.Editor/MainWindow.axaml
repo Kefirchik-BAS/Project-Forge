@@ -119,6 +119,7 @@
             <Button Grid.Column="2" Content="⎘" ToolTip.Tip="{DynamicResource DuplicateScene}" AutomationProperties.Name="{DynamicResource DuplicateScene}" Click="OnDuplicateSceneClick" />
           </Grid>
           <Button x:Name="RenameSceneButton" Content="{DynamicResource SceneRename}" ToolTip.Tip="{DynamicResource SceneRenameHelp}" HorizontalAlignment="Stretch" Click="OnRenameSceneClick"/>
+          <Button x:Name="SceneArchiveButton" Content="{DynamicResource SceneArchive}" HorizontalAlignment="Stretch" Click="OnSceneArchiveClick"/>
           <Button Content="{DynamicResource SceneConnections}" HorizontalAlignment="Stretch" Click="OnSceneConnectionsClick"/>
           <Button Content="{DynamicResource SceneEvents}" HorizontalAlignment="Stretch" Click="OnSceneEventsClick"/>
           <Button Content="{DynamicResource GraphEditor}" HorizontalAlignment="Stretch" Click="OnSceneGraphClick"/>

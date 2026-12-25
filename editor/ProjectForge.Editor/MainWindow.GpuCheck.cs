@@ -53,6 +53,7 @@ public partial class MainWindow
         RunPreviewButton.IsEnabled = false;
         SetProjectStartSceneButton.IsEnabled = false;
         RenameSceneButton.IsEnabled = false;
+        SceneArchiveButton.IsEnabled = false;
         PauseRuntimeButton.IsEnabled = true;
         PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
         StepRuntimeButton.IsEnabled = false;

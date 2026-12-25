@@ -220,7 +220,23 @@ public sealed partial class ProjectService
             rows.Add(new(location, scene.SceneId, isActive, scene.Entities.Length, scene.Entities.Count(entity => entity.Enabled),
                 scene.Entities.Sum(entity => (long)entity.Components.Length), SceneHud.Elements(scene).Length, graphNodes));
         }
-        // Find graph files that cannot be associated with a validated scene without reading their content.
+        // A valid archived scene remains the owner of its unchanged UUID-named graph.
+        var archiveIds = new HashSet<Guid>();
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var archived = await ReadArchivedSceneCatalogAsync(project).ConfigureAwait(false);
+            foreach (var scene in archived)
+            {
+                if (ids.Contains(scene.SceneId) || names.Contains(Path.GetFileName(scene.SceneFilePath)))
+                    Issue("PI_ARCHIVE_CONFLICT", "Scenes/Archive/" + Path.GetFileName(scene.SceneFilePath), "InspectArchiveInvalid");
+                else archiveIds.Add(scene.SceneId);
+            }
+        }
+        catch (Exception error) when (IsInspectionInputError(error))
+        { Issue("PI_ARCHIVE_INVALID", "Scenes/Archive/", "InspectArchiveInvalid"); }
+
+        // Find graph files that cannot be associated with a validated live or archived scene without reading their content.
         try
         {
             string scripts = Path.Combine(directory, "Scripts");
@@ -245,7 +261,7 @@ public sealed partial class ProjectService
                         else if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(file), "N", out var owner) || owner == Guid.Empty ||
                             !string.Equals(location, SceneGraphRelative(owner), comparison))
                             Issue("PI_GRAPH_NAME", location, "InspectGraphName");
-                        else if (!ids.Contains(owner)) Issue("PI_GRAPH_OWNER_UNKNOWN", location, "InspectGraphOwner");
+                        else if (!ids.Contains(owner) && !archiveIds.Contains(owner)) Issue("PI_GRAPH_OWNER_UNKNOWN", location, "InspectGraphOwner");
                     }
                 }
             }
