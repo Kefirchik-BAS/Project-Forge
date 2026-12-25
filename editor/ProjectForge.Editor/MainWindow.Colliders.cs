@@ -216,7 +216,7 @@ public partial class MainWindow
                 var bitmap = path is null ? null : GetSpriteBitmap(path);
                 var region=SceneSpriteRegion.Displayed(entity);
                 if(!SceneSpriteRegion.Pixels(bitmap,region).HasValue) bitmap=null;
-                try { mask = await EditMask(bitmap, mask, sender == ColliderAuto, width / height, resolution, SceneAnimationLibrary.AllFrames(entity),region); }
+                try { mask = await EditMask(bitmap, mask, sender == ColliderAuto, width / height, resolution, SceneAnimationLibrary.AllFrames(entity),region,SceneAnimationLibrary.AllVisualFrames(entity)); }
                 catch (Exception ex) { ReportError(EditorLocalization.Get("MaskShape"), ex); return; }
                 if (mask is null || !ReferenceEquals(scene, _currentScene) || id != _selectedEntityId) return;
             }
@@ -338,7 +338,7 @@ public partial class MainWindow
     }
 
     /// <summary>Edits a private mask over the sprite. Closing or cancelling discards the draft.</summary>
-    private async Task<string?> EditMask(Bitmap? bitmap, string? original, bool auto, double ratio, int n = SceneBox2D.Side, string[]? animationFrames = null,TileSourceRect? region=null)
+    private async Task<string?> EditMask(Bitmap? bitmap, string? original, bool auto, double ratio, int n = SceneBox2D.Side, string[]? animationFrames = null,TileSourceRect? region=null,SpriteFrameReference[]? visualFrames=null)
     {
         var cells = (original ?? new string('0', n * n)).ToCharArray();
         var dialog = new Window
@@ -440,13 +440,14 @@ public partial class MainWindow
         }).IsEnabled = bitmap is not null;
         // A static collider can enclose every authored pose, or retain only cells present in every pose.
         // Generate the complete draft before replacing it: a missing/oversized frame preserves undo history.
-        if (animationFrames is { Length: > 1 } && animationFrames.Distinct(StringComparer.Ordinal).Skip(1).Any())
+        visualFrames??=animationFrames?.Select(path=>new SpriteFrameReference(path)).ToArray();
+        if (visualFrames is { Length: > 1 } && visualFrames.Distinct().Skip(1).Any())
         {
             void GenerateAnimationMask(bool intersection)
             {
                 try
                 {
-                    var mask = SceneBox2D.FromAnimationAlpha(animationFrames, LoadSpriteBitmap, (int)threshold.Value, n, intersection);
+                    var mask = SceneBox2D.FromAnimationAlpha(visualFrames, LoadSpriteBitmap, (int)threshold.Value, n, intersection);
                     SaveStroke(); cells = mask.ToCharArray(); Refresh();
                 }
                 catch (Exception ex) { ReportError(EditorLocalization.Get("MaskAnimationError"), ex); }

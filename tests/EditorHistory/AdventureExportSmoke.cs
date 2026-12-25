@@ -92,6 +92,7 @@ public partial class MainWindow
         await EditHud(savedLabel);
         await VerifyTileMapAuthoringAsync(project);
         var regionEntity=await VerifyStaticSpriteRegionAsync(project);
+        var animationAtlasEntity=await VerifyAnimationAtlasAsync(project);
         if(!await SaveCurrentAsync()) throw new Exception("Save edited HUD");
         if(!await SwitchSceneAsync(()=>_projectService.LoadMainSceneAsync(project))) throw new Exception("Return to first scene");
 
@@ -107,6 +108,7 @@ public partial class MainWindow
                 _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7") ||
                 _runtimeService.TileMap.Cells.Count!=4 ||
                 _runtimeService.CaptureSnapshot().Single(e=>e.Id==regionEntity).Region!=new TileSourceRect(8,0,8,16) ||
+                !_runtimeService.CaptureSnapshot().Single(e=>e.Id==animationAtlasEntity).Region.HasValue ||
                 !_runtimePreview.GetVisualDescendants().OfType<Image>().Any(i=>i.Source is Avalonia.Media.Imaging.CroppedBitmap) ||
                 !_runtimePreview.GetVisualDescendants().OfType<TileMapCanvas>().Select(c=>c.Foreground).SequenceEqual([false,true]))
                 throw new Exception("Edited Adventure F5/F6 cross-scene state");
@@ -170,6 +172,8 @@ public partial class MainWindow
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/foreground-only.png")) ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/tile-atlas.png")) ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,SpriteRegionTestAsset)) ||
+            !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,AnimationAtlasTestAsset)) ||
+            SceneAnimationLibrary.AllVisualFrames(levels.Single(level=>level.SceneId==storage.SceneId).Entities.Single(e=>e.Id==animationAtlasEntity)).Count(f=>f.Region.HasValue)!=2 ||
             SceneSpriteRegion.Read(levels.Single(level=>level.SceneId==storage.SceneId).Entities.Single(e=>e.Id==regionEntity))!=new TileSourceRect(8,0,8,16) ||
             File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/brush-only.png")) ||
             File.Exists(Path.Combine(Path.GetDirectoryName(data)!,TileBrushStore.RelativePath)) ||

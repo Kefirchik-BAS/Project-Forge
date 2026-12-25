@@ -1047,6 +1047,8 @@ internal static class EditorLocalization
             ["SheetColumns"] = ("Столбцы", "Columns"),
             ["SheetRows"] = ("Строки", "Rows"),
             ["ImportSheetFrames"] = ("Нарезать в анимацию", "Slice into animation"),
+            ["AddAtlasFrames"] = ("Добавить кадры из атласа без нарезки", "Add atlas frames without slicing"),
+            ["AtlasFramesAdded"] = ("Добавлены области атласа: {0}", "Atlas regions added: {0}"),
             ["SheetGridError"] = ("Нужна ровная сетка 2–256 кадров, не превышающая остаток анимации. Лист до 4096×4096.", "Use an evenly divisible grid of 2–256 frames within the remaining clip capacity. Sheet up to 4096×4096."),
             ["SheetImportError"] = ("Не удалось нарезать лист. Проверьте изображение и доступ к папке спрайтов.", "Could not slice the sheet. Check the image and sprite folder access."),
             ["SheetImported"] = ("Добавлено кадров: {0}. F5 для просмотра.", "Added frames: {0}. F5 to preview."),

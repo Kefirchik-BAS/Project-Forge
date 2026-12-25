@@ -126,6 +126,110 @@ public partial class MainWindow
         return entity.Id;
     }
 
+    internal const string AnimationAtlasTestAsset="Assets/Sprites/animation-region-only.png";
+
+    /// <summary>Import actual atlas frame references, verify order, clip identity, cursor, preview, masks and runtime snapshot.</summary>
+    private async Task<Guid> VerifyAnimationAtlasAsync(ForgeProjectManifest project)
+    {
+        var scene=_currentScene??throw new Exception("Animation atlas scene missing");
+        var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var path=Path.Combine(directory,AnimationAtlasTestAsset);
+        File.Copy(Path.Combine(directory,SpriteRegionTestAsset),path);
+        byte[] source=File.ReadAllBytes(path);
+        var left=new TileSourceRect(0,0,8,16);var right=new TileSourceRect(8,0,8,16);
+        string asset=AnimationAtlasTestAsset;
+        var entity=ForgeSceneTransform2D.Write(CreateSceneEntity("Анимация из атласа"),new ForgeTransform2D(100,-150,0,1,1));
+        var direct=new SceneSpriteAnimation([asset,asset],60,true,Regions:[left,right]);
+        var cursor=new SpriteAnimationCursor(direct);
+        if(cursor.CurrentVisual!=new SpriteFrameReference(asset,left)) throw new Exception("Initial atlas frame");
+        cursor.Advance(1);
+        if(cursor.CurrentVisual!=new SpriteFrameReference(asset,right)) throw new Exception("Same-path atlas frame did not advance");
+        cursor.Pause();cursor.Advance(1);
+        if(cursor.CurrentRegion!=right) throw new Exception("Regional pause");
+        cursor.Restart();
+        if(cursor.CurrentRegion!=left) throw new Exception("Regional restart");
+        cursor=new SpriteAnimationCursor(direct with{Reverse=true,PingPong=true});
+        if(cursor.CurrentRegion!=right) throw new Exception("Reverse atlas region");
+        cursor.Advance(1);
+        if(cursor.CurrentRegion!=left) throw new Exception("Ping-pong atlas region");
+        var authored=direct.Write(entity);
+        var component=authored.Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId);
+        if(component.SchemaVersion!=6||SceneSpriteRegion.Displayed(authored)!=left) throw new Exception("Animation atlas schema or initial display");
+        var roundTrip=JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(authored))!;
+        if(!SceneAnimationLibrary.AllVisualFrames(roundTrip).SequenceEqual(direct.VisualFrames)) throw new Exception("Animation region serialization");
+        var whole=new NamedSpriteClip(Guid.NewGuid(),"Whole",new SceneSpriteAnimation([asset],12,true));
+        var library=SceneAnimationLibrary.Read(authored)!;
+        var mixed=(library with{Clips=library.Clips.Append(whole).ToArray(),MovingId=whole.Id}).Write(authored);
+        var mixedReload=SceneAnimationLibrary.Read(JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(mixed))!)!;
+        if(mixedReload.MovingId!=whole.Id||mixedReload.Find(whole.Id)!.Clip.HasRegions||
+            !mixedReload.Default.Clip.VisualFrames.SequenceEqual(direct.VisualFrames))
+            throw new Exception("Mixed whole and atlas clips");
+        static void Reject(Action action)
+        {try{action();throw new Exception("Invalid animation region accepted");}catch(InvalidDataException){}}
+        Reject(()=>(direct with{Regions=[left]}).Write(entity));
+        var invalid=(direct with{Regions=[left,new TileSourceRect(15,0,8,16)]}).Write(entity);
+        Reject(()=>SceneSpriteRegion.ValidateAssets(directory,[invalid]));
+        int loads=0;Bitmap? Load(string p){loads++;return new Bitmap(Path.Combine(directory,p));}
+        var union=SceneBox2D.FromAnimationAlpha(direct.VisualFrames,Load,64,16);
+        if(loads!=1||union!=new string('1',256)) throw new Exception("Atlas union alpha or shared decode");
+        var common=SceneBox2D.FromAnimationAlpha(direct.VisualFrames,Load,64,16,intersection:true);
+        if(loads!=2||common!=new string('0',128)+new string('1',128)) throw new Exception("Atlas intersection alpha");
+        RememberScene();_currentScene=scene with{Entities=scene.Entities.Append(entity).ToArray()};
+        RefreshHierarchy(entity.Id);RefreshSpriteAssets(asset);RefreshAnimationInspector(entity);
+        SheetColumns.Text="2";SheetRows.Text="1";
+        if(!AddAtlasFrames.IsEnabled) throw new Exception("Direct atlas frame import disabled");
+        AddAtlasFrames.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ForgeSceneEntity Current()=>_currentScene!.Entities.Single(e=>e.Id==entity.Id);
+        SceneSpriteAnimation Clip()=>SceneAnimationLibrary.Read(Current())!.Default.Clip;
+        if(!Clip().VisualFrames.SequenceEqual(direct.VisualFrames)||AnimationFrameList.Items.Count!=2||
+            AnimationFrameList.Items[0]?.ToString()==AnimationFrameList.Items[1]?.ToString()||
+            !source.SequenceEqual(File.ReadAllBytes(path))||Directory.EnumerateFiles(Path.GetDirectoryName(path)!,"animation-region-only-*.png").Any())
+            throw new Exception("Real atlas import, labels, or original file changed");
+        AddAnimationFrame.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Clip().Frames.Length!=3||Clip().Regions?[2] is not null||!Clip().VisualFrames.Take(2).SequenceEqual(direct.VisualFrames))
+            throw new Exception("Mixed whole frame append changed atlas frames");
+        AnimationFrameList.SelectedIndex=2;
+        RemoveAnimationFrame.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!Clip().VisualFrames.SequenceEqual(direct.VisualFrames)) throw new Exception("Mixed whole frame removal changed atlas regions");
+        AnimationFrameList.SelectedIndex=1;
+        MoveAnimationFrameUp.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!Clip().VisualFrames.SequenceEqual(direct.VisualFrames.Reverse())) throw new Exception("Reorder lost region identity");
+        MoveHistory(false);
+        if(!Clip().VisualFrames.SequenceEqual(direct.VisualFrames)) throw new Exception("Reorder undo lost region");
+        MoveHistory(true);
+        if(Clip().InitialRegion!=right) throw new Exception("Reorder redo region");
+        MoveHistory(false);
+        AnimationFps.Text="60";AnimationLoop.IsChecked=true;
+        ApplyAnimation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Clip().FramesPerSecond!=60||!Clip().VisualFrames.SequenceEqual(direct.VisualFrames)) throw new Exception("Playback options altered frame regions");
+        var dialog=new AnimationPreviewWindow(directory,Clip());
+        var shown=dialog.ShowDialog(this);
+        try
+        {
+            await Task.Delay(80);
+            if(dialog.CurrentRegion!=left) throw new Exception("Atlas preview initial cell");
+            dialog.Advance(1);
+            if(dialog.CurrentRegion!=right||!dialog.GetVisualDescendants().OfType<Image>().Any(i=>i.Source is CroppedBitmap))
+                throw new Exception("Same-path live preview region did not change");
+            CaptureTestWindow(dialog,"animation-atlas-preview");
+        }
+        finally{dialog.Close();}
+        await shown;
+        using(var world=EngineRuntimeService.StartScene(directory,[Current()],null,100,"WASD"))
+        {
+            if(world.CaptureSnapshot().Single().Region!=left) throw new Exception("Regional animation initial runtime snapshot");
+            world.Update(1.0/60);
+            if(world.CaptureSnapshot().Single() is not {Region:var currentRegion,SpriteAssetPath:var currentPath}||
+                currentRegion!=right||currentPath!=asset)
+                throw new Exception("Regional animation runtime same-source transition");
+        }
+        var diagnosticScene=_currentScene! with{Entities=_currentScene.Entities.Select(e=>e.Id==entity.Id?invalid:e).ToArray()};
+        if(!(await _projectService.InspectProjectAsync(project,diagnosticScene)).Issues.Any(i=>i.Code=="PI_SPRITE_REGION"&&i.Location.Contains(entity.Id.ToString())))
+            throw new Exception("Animation region diagnostic missing");
+        Console.WriteLine("Animation atlas: v6 mixed clips, row-major direct import, same-path playback, reverse/ping-pong, reorder/history, preview, alpha union/intersection, native snapshot and source diagnostics PASS");
+        return entity.Id;
+    }
+
     /// <summary>Actual managed/native entity-only cropped batch; both sprites share one uploaded atlas.</summary>
     private async Task VerifyGpuStaticRegionsAsync(string directory)
     {
@@ -140,16 +244,23 @@ public partial class MainWindow
         var entities=Enumerable.Range(0,2).Select(i=>SceneSpriteRegion.Write(
             ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Atlas "+i},
                 new ForgeTransform2D((i*2-1)*60,0,0,1,1)),asset),new TileSourceRect(i,0,1,1))).ToArray();
-        using var world=EngineRuntimeService.StartScene(directory,entities,null,100,"WASD");
+        var animated=new SceneSpriteAnimation([asset,asset],60,true,Regions:[new TileSourceRect(0,0,1,1),new TileSourceRect(1,0,1,1)])
+            .Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Animated atlas"},new ForgeTransform2D(0,-90,0,1,1)));
+        using var world=EngineRuntimeService.StartScene(directory,entities.Append(animated).ToArray(),null,100,"WASD");
         var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
         try
         {
             preview.Show();await Task.Delay(150);
             preview.ToggleNativePreview();await Task.Delay(800);preview.Render(world.CaptureSnapshot());
-            if(!preview.IsNativeRendererVisible||!world.RendererActive||preview.SubmittedSprites!=2||preview.UploadedImageCount!=1||
-                world.TileMap.Cells.Count!=0) throw new Exception("GPU static sprite atlas batch or shared source upload");
+            if(!preview.IsNativeRendererVisible||!world.RendererActive||preview.SubmittedSprites!=3||preview.UploadedImageCount!=1||
+                world.TileMap.Cells.Count!=0) throw new Exception("GPU sprite atlas batch or shared source upload");
+            var first=world.CaptureSnapshot().Single(e=>e.Id==animated.Id).Region;
+            world.Update(1.0/60);var next=world.CaptureSnapshot();
+            preview.Render(next);
+            if(next.Single(e=>e.Id==animated.Id).Region==first||preview.SubmittedSprites!=3||preview.UploadedImageCount!=1)
+                throw new Exception("GPU same-atlas animation did not advance or re-uploaded source");
             preview.ToggleNativePreview();await Task.Delay(100);
-            if(preview.IsNativeRendererVisible||preview.GetVisualDescendants().OfType<Image>().Count(i=>i.Source is CroppedBitmap)!=2)
+            if(preview.IsNativeRendererVisible||preview.GetVisualDescendants().OfType<Image>().Count(i=>i.Source is CroppedBitmap)!=3)
                 throw new Exception("GPU static atlas fallback to Avalonia");
         }
         finally{preview.Close();File.Delete(path);}

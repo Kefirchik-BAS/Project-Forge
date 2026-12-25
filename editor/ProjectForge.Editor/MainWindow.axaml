@@ -639,6 +639,7 @@
             </StackPanel>
           </Grid>
           <Button x:Name="ImportSheetFrames" Content="{DynamicResource ImportSheetFrames}" IsEnabled="False" Click="OnSpriteSheetClick" />
+          <Button x:Name="AddAtlasFrames" Content="{DynamicResource AddAtlasFrames}" IsEnabled="False" Click="OnSpriteSheetClick" />
           <ListBox x:Name="AnimationFrameList" Height="88" Background="Transparent" BorderThickness="0" />
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
             <Button x:Name="MoveAnimationFrameUp" Content="{DynamicResource MoveAnimationFrameUp}" IsEnabled="False" Click="OnAnimationClick" HorizontalAlignment="Stretch" />

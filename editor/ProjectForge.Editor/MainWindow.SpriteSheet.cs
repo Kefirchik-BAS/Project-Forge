@@ -25,18 +25,24 @@ public partial class MainWindow
         }
         try
         {
-            var frames = SpriteSheetImporter.Extract(Path.GetDirectoryName(project.ProjectFilePath)!,
-                sheet.AssetPath, columns, rows, AnimationCapacity(entity));
+            bool direct=sender==AddAtlasFrames;
+            if(!SceneSpriteAnimation.IsFramePath(sheet.AssetPath)) throw new InvalidDataException("Invalid atlas source.");
+            var frames=direct?Enumerable.Repeat(sheet.AssetPath,columns*rows).ToArray():
+                SpriteSheetImporter.Extract(Path.GetDirectoryName(project.ProjectFilePath)!,
+                    sheet.AssetPath, columns, rows, AnimationCapacity(entity));
+            var newRegions=direct?Enumerable.Range(0,frames.Length).Select(i=>(TileSourceRect?)TileSourceRect.FromGrid(
+                bitmap.PixelSize,columns,rows,i%columns,i/columns)).ToArray():new TileSourceRect?[frames.Length];
+            var regions=(current?.Regions??new TileSourceRect?[count]).Concat(newRegions).ToArray();
             var clip = new SceneSpriteAnimation((current?.Frames ?? []).Concat(frames).ToArray(),
                 current?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate, current?.Loop ?? true, current?.MotionOnly ?? false,
-                current?.PingPong ?? false, current?.Reverse ?? false);
+                current?.PingPong ?? false, current?.Reverse ?? false,regions.Any(r=>r.HasValue)?regions:null);
             var updated = WriteSelectedAnimation(entity, clip);
             RememberScene();
             _currentScene = scene with { Entities = scene.Entities.Select(e => e.Id == updated.Id ? updated : e).ToArray() };
             RefreshSpriteAssets(frames[0]);
             RefreshHierarchy(updated.Id);
             RefreshAnimationInspector(updated, count);
-            SetStatus(EditorLocalization.Format("SheetImported", frames.Length));
+            SetStatus(EditorLocalization.Format(direct?"AtlasFramesAdded":"SheetImported", frames.Length));
         }
         catch (Exception error)
         {
