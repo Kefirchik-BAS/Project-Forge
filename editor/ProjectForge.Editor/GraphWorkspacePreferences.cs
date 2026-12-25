@@ -74,7 +74,7 @@ internal sealed record GraphWorkspacePreferences
         int index = Array.FindIndex(group, parts => parts[0] == id);
         double fraction = (index + 1.0) / (group.Length + 1);
         // Keep the familiar vertical positions for the default two-branch layout.
-        double y = group.Length == 1 ? 93 : 75 + 49 * fraction;
+        double y = group.Length switch { 1 => 93, 2 => 93 + 31 * index, _ => 80 + 22 * index };
         return item[1] switch
         {
             "left" => new(0, y), "right" => new(width, y),
