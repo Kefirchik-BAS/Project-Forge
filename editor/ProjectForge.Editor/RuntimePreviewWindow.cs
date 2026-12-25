@@ -45,6 +45,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     };
     private readonly WrapPanel _meters = new() { IsVisible = false };
     private readonly Button _retry = new() { IsVisible = false };
+    private readonly ComboBox _saveSlots = new() { IsVisible = false, Margin = new Thickness(3), MinWidth = 112 };
+    private readonly TextBlock _saveSlotStatus = new() { IsVisible = false, Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap };
     private readonly Button _saveCheckpoint = new() { IsVisible = false };
     private readonly Button _loadCheckpoint = new() { IsVisible = false };
     private readonly TextBlock _saveStatus = new() { Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -169,11 +171,13 @@ internal sealed partial class RuntimePreviewWindow : Window
             button.Margin = new Thickness(3);
             button.Padding = new Thickness(10, 5);
             controls.Children.Add(button);
+            if (button == _retry) controls.Children.Add(_saveSlots);
         }
         var footer = new StackPanel();
         BuildLogicDebugger(controls, footer);
         footer.Children.Add(_logicText);
         footer.Children.Add(_gameStatus);
+        footer.Children.Add(_saveSlotStatus);
         footer.Children.Add(_saveStatus);
         _meters.Children.Add(_healthMeter);
         _meters.Children.Add(_goalMeter);
@@ -235,6 +239,9 @@ internal sealed partial class RuntimePreviewWindow : Window
     private void OnMovementKey(object? sender, KeyEventArgs e)
     {
         bool down = e.RoutedEvent == KeyDownEvent;
+        // Pause/end menus own keyboard navigation; paused movement input must not consume their keys.
+        // SetPreviewFocus(false) already clears all held game keys when entering pause.
+        if (_gameMode && (_paused || _runtimeService.GameEnded)) return;
         // Space and Enter activate focused HUD controls instead of firing gameplay keyboard edges.
         if (e.Source is Button button && (button.Tag is Guid || button == _saveCheckpoint || button == _loadCheckpoint) && (e.Key is Key.Space or Key.Enter))
         {

@@ -61,8 +61,20 @@ internal static class CheckpointSaveSmoke
             store.Save(next);
             Reject(() => store.Save(save with { ZoneId = Guid.Empty }));
             if (store.Load().X != 55) throw new Exception("Failed save modified existing slot");
+            var second = new CheckpointSaveStore(root, project, 2);
+            var third = new CheckpointSaveStore(root, project, 3);
+            if (second.Exists() || third.Exists()) throw new Exception("Unwritten slot visible");
+            second.Save(save with { X = 66 });
+            third.Save(save with { X = 77 });
+            if (store.Load().X != 55 || second.Load().X != 66 || third.Load().X != 77)
+                throw new Exception("Save slots are not isolated");
+            foreach (int bad in new[] { 0, 4, int.MaxValue })
+            {
+                try { _ = new CheckpointSaveStore(root, project, bad); throw new Exception("Out of range slot accepted"); }
+                catch (ArgumentException) { }
+            }
             var folder = Path.Combine(root, "ProjectForge", "Saves", project.ToString("N"));
-            if (Directory.GetFiles(folder).Length != 1) throw new Exception("Save left temporary files");
+            if (Directory.GetFiles(folder).Length != 3) throw new Exception("Save left temporary files");
             var slot = Path.Combine(folder, "checkpoint.json");
             File.WriteAllText(slot, "{bad");
             Reject(() => store.Load());
