@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
+using ProjectForge.Audio;
 
 namespace ProjectForge.Editor;
 
@@ -15,6 +16,12 @@ internal sealed class AudioAssetWindow : Window
     private readonly Button _refresh = new() { Content = EditorLocalization.Get("RefreshSpriteAssets") };
     private ProjectAudioAsset[] _entries = [];
     private bool _busy;
+    private AudioPlayback? _playback;
+    private ulong _voice;
+    private string? _playingPath;
+    private readonly Button _play = new() { Content = EditorLocalization.Get("AudioPlay"), IsEnabled = false };
+    private readonly Button _pause = new() { Content = EditorLocalization.Get("AudioPause"), IsEnabled = false };
+    private readonly Button _stop = new() { Content = EditorLocalization.Get("AudioStop"), IsEnabled = false };
 
     internal AudioAssetWindow(string root)
     {
@@ -26,8 +33,16 @@ internal sealed class AudioAssetWindow : Window
         close.Click += (_, _) => { if (!_busy) Close(); };
         _refresh.Click += async (_, _) => await RefreshAsync();
         _import.Click += async (_, _) => await ImportAsync();
-        _list.SelectionChanged += (_, _) => ShowDetails();
-        var buttons = new WrapPanel { Orientation = Orientation.Horizontal, Children = { _import, _refresh, close } };
+        _list.SelectionChanged += (_, _) =>
+        {
+            ReleasePlayback();
+            ShowDetails();
+            UpdatePlaybackButtons();
+        };
+        _play.Click += async (_, _) => await PlayAsync();
+        _pause.Click += (_, _) => ChangePlayback(true);
+        _stop.Click += (_, _) => ChangePlayback(false);
+        var buttons = new WrapPanel { Orientation = Orientation.Horizontal, Children = { _import, _refresh, _play, _pause, _stop, close } };
         var layout = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10 };
         layout.Children.Add(buttons);
         Grid.SetRow(_list, 1); layout.Children.Add(_list);
@@ -35,6 +50,7 @@ internal sealed class AudioAssetWindow : Window
         Content = layout;
         Closing += (_, args) => { if (_busy) args.Cancel = true; };
         Opened += async (_, _) => await RefreshAsync();
+        Closed += (_, _) => ReleasePlayback();
     }
 
     /// <summary>Reads headers off the UI thread, preserving selection by relative path.</summary>
@@ -83,6 +99,66 @@ internal sealed class AudioAssetWindow : Window
     {
         _busy = busy;
         _import.IsEnabled = _refresh.IsEnabled = !busy;
+        _list.IsEnabled = !busy;
+        UpdatePlaybackButtons();
+    }
+
+    /// <summary>Enables explicit playback only for a valid selected local file.</summary>
+    private void UpdatePlaybackButtons()
+    {
+        _play.IsEnabled = !_busy && _list.SelectedIndex >= 0 && _list.SelectedIndex < _entries.Length &&
+            _entries[_list.SelectedIndex].Clip is not null;
+        _pause.IsEnabled = _stop.IsEnabled = !_busy && _voice != 0;
+    }
+
+    /// <summary>Opens the optional backend only on Play and reads PCM off the UI thread.</summary>
+    private async Task PlayAsync()
+    {
+        if (_busy || _list.SelectedIndex < 0 || _list.SelectedIndex >= _entries.Length) return;
+        var entry = _entries[_list.SelectedIndex];
+        if (entry.Clip is null) return;
+        SetBusy(true);
+        try
+        {
+            if (_playingPath != entry.RelativePath || _voice == 0)
+            {
+                ReleasePlayback();
+                if (!AudioPlayback.TryOpen(false, out _playback) || _playback is null || _playback.IsSilent)
+                {
+                    ReleasePlayback();
+                    _details.Text = EditorLocalization.Get("AudioUnavailable");
+                    return;
+                }
+                var clip = await Task.Run(() => ProjectAudioAssets.ReadForPlayback(_root, entry.RelativePath));
+                _voice = _playback.Add(clip);
+                _playingPath = entry.RelativePath;
+            }
+            _playback!.Play(_voice);
+        }
+        catch (Exception error) { ReleasePlayback(); _details.Text = error.Message; }
+        finally { SetBusy(false); }
+    }
+
+    /// <summary>Pauses or stops the currently loaded voice.</summary>
+    private void ChangePlayback(bool paused)
+    {
+        if (_busy || _playback is null || _voice == 0) return;
+        try
+        {
+            if (paused) _playback.Pause(_voice);
+            else _playback.Stop(_voice);
+        }
+        catch (Exception error) { ReleasePlayback(); _details.Text = error.Message; }
+        finally { UpdatePlaybackButtons(); }
+    }
+
+    /// <summary>Disposes the context when selection or window changes.</summary>
+    private void ReleasePlayback()
+    {
+        _playback?.Dispose();
+        _playback = null;
+        _voice = 0;
+        _playingPath = null;
     }
 
     /// <summary>Displays metadata rather than attempting audio playback.</summary>

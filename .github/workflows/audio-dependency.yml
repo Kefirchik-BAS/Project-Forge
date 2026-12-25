@@ -4,12 +4,22 @@ on:
     branches: [main]
     paths:
       - "engine/native/audio/**"
+      - "engine/managed/ProjectForge.Audio/**"
+      - "editor/ProjectForge.Editor/AudioAssetWindow.cs"
+      - "editor/ProjectForge.Editor/ProjectAudioAssets.cs"
+      - "tests/EditorHistory/AudioPlaybackSmoke.cs"
+      - "scripts/package-audio-demo.ps1"
       - "third_party/manifest.json"
       - "third_party/licenses/miniaudio.txt"
       - ".github/workflows/audio-dependency.yml"
   pull_request:
     paths:
       - "engine/native/audio/**"
+      - "engine/managed/ProjectForge.Audio/**"
+      - "editor/ProjectForge.Editor/AudioAssetWindow.cs"
+      - "editor/ProjectForge.Editor/ProjectAudioAssets.cs"
+      - "tests/EditorHistory/AudioPlaybackSmoke.cs"
+      - "scripts/package-audio-demo.ps1"
       - "third_party/manifest.json"
       - "third_party/licenses/miniaudio.txt"
       - ".github/workflows/audio-dependency.yml"
@@ -37,3 +47,33 @@ jobs:
         run: cmake --build out/audio --config Release --parallel 4
       - name: Контракт без аудиоустройства
         run: ctest --test-dir out/audio -C Release --output-on-failure --no-tests=error
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Сборка управляющего адаптера
+        run: dotnet build tests/EditorHistory/EditorHistory.csproj -c Release
+      - name: Проверка C# / Windows без устройства
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item out/audio/Release/forge_audio.dll tests/EditorHistory/bin/Release/net10.0/
+          $env:FORGE_TEST_AUDIO = '1'
+          dotnet run --project tests/EditorHistory/EditorHistory.csproj -c Release --no-build
+      - name: Проверка C# / Linux без устройства
+        if: runner.os == 'Linux'
+        env:
+          FORGE_TEST_AUDIO: '1'
+        run: |
+          cp out/audio/libforge_audio.so tests/EditorHistory/bin/Release/net10.0/
+          dotnet run --project tests/EditorHistory/EditorHistory.csproj -c Release --no-build
+      - name: Экспериментальный пакет Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/package-audio-demo.ps1
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: project-forge-audio-windows-x64-${{ github.run_number }}
+          path: out/editor/audio-windows-x64/
+          if-no-files-found: error

@@ -134,6 +134,23 @@ internal static class ProjectAudioAssets
         }
     }
 
+    /// <summary>Loads only the selected validated local WAV payload, not arbitrary paths.</summary>
+    internal static PcmClip ReadForPlayback(string projectDirectory, string relative)
+    {
+        const string prefix = "Assets/Audio/";
+        if (!relative.StartsWith(prefix, StringComparison.Ordinal) || relative[prefix.Length..] is not { Length: > 0 } name ||
+            name is "." or ".." || name.Any(c => c is '/' or '\\' or ':') || Path.GetFileName(name) != name || !IsWave(name))
+            throw new InvalidDataException("Invalid audio asset path.");
+        var directory = AudioDirectory(projectDirectory, false) ?? throw new InvalidDataException("Audio folder missing.");
+        using var stream = OpenRegular(Path.Combine(directory, name));
+        var clip = WaveClip.Read(stream);
+        if (!BitConverter.IsLittleEndian) throw new PlatformNotSupportedException("PCM16 playback requires little endian.");
+        var samples = new short[clip.DataBytes / 2];
+        stream.Position = clip.DataOffset;
+        stream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(samples.AsSpan()));
+        return new(samples, clip.Channels, clip.SampleRate);
+    }
+
     /// <summary>Only WAV extension is recognized; header validation is independent.</summary>
     private static bool IsWave(string path) => string.Equals(Path.GetExtension(path), ".wav", StringComparison.OrdinalIgnoreCase);
 
