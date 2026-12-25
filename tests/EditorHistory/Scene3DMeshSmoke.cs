@@ -77,6 +77,36 @@ public partial class MainWindow
         if(Find<ListBox>("Scene3DObjects").SelectedIndex!=0||preview.Selected!=preview.Items[0].Id)
             throw new Exception("OBJ surface picking");
         Find<TextBox>("Scene3DColor").Text="AABBCC";Find<TextBox>("Scene3DNumber6").Text="2";
+        Find<ComboBox>("Scene3DBodyMode").SelectedIndex=2;await Task.Delay(60);
+        var beforeReplace=preview.Items.Single();
+        if(beforeReplace.Body is null||!Find<Button>("Scene3DReplaceMesh").IsVisible||
+            !(Find<TextBlock>("Scene3DMeshPath").Text??"").Contains(first.Path))throw new Exception("OBJ replacement inspector");
+        Find<Button>("Scene3DReplaceMesh").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+        var replacement=dialog.OwnedWindows.OfType<SceneMeshLibraryWindow>().Single();
+        T ReplaceControl<T>(string name) where T:Control=>replacement.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        if(ReplaceControl<Button>("MeshLibraryInsert").IsEnabled||
+            ReplaceControl<Scene3DCanvas>("MeshLibraryPreview").Items.Single().AssetPath!=first.Path)
+            throw new Exception("OBJ replacement current model selection");
+        ReplaceControl<TextBox>("MeshLibrarySearch").Text="broken";await Task.Delay(30);
+        if(ReplaceControl<Button>("MeshLibraryInsert").IsEnabled)throw new Exception("Damaged replacement selectable");
+        ReplaceControl<TextBox>("MeshLibrarySearch").Text=Path.GetFileName(second.Path);await Task.Delay(50);
+        if(!ReplaceControl<Button>("MeshLibraryInsert").IsEnabled)throw new Exception("Valid replacement not selectable");
+        ReplaceControl<Button>("MeshLibraryInsert").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(90);
+        var afterReplace=preview.Items.Single();
+        if(afterReplace!=(beforeReplace with{AssetPath=second.Path})||preview.Assets?[second.Path].Length!=1||
+            !(Find<TextBlock>("Scene3DMeshPath").Text??"").Contains(second.Path))
+            throw new Exception("OBJ replacement changed identity, transform, physics or resource preview");
+        foreach(string invalid in new[]{ProjectMeshAssets.Prefix+"broken.obj",ProjectMeshAssets.Prefix+"missing.obj","../other.obj"})
+        {try{dialog.ReplaceSelectedMesh(invalid);throw new Exception("Invalid replacement accepted");}catch(InvalidDataException){}}
+        if(!dialog.ReplaceSelectedMesh(second.Path)||preview.Items.Single()!=afterReplace)throw new Exception("OBJ failed/no-op replacement mutated draft");
+        Find<Button>("Scene3DUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(35);
+        if(preview.Items.Single()!=beforeReplace||preview.Assets?[first.Path].Length!=2)throw new Exception("OBJ replacement local undo");
+        Find<Button>("Scene3DRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(35);
+        if(preview.Items.Single()!=afterReplace)throw new Exception("OBJ replacement local redo");
+        Find<Button>("Scene3DUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(35);
+        if(File.ReadAllText(Path.Combine(directory,first.Path))!=quad||File.ReadAllText(Path.Combine(directory,second.Path))!=triangle)
+            throw new Exception("OBJ replacement modified resource bytes");
+        Find<ComboBox>("Scene3DBodyMode").SelectedIndex=0;
         await Task.Delay(70);CaptureTestWindow(dialog,"3d-obj-authoring");
         Find<Button>("Scene3DApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
         var authored=_currentScene!;

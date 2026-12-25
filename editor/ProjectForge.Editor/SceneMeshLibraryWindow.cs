@@ -18,17 +18,18 @@ internal sealed class SceneMeshLibraryWindow : Window
     private readonly Scene3DCanvas _preview=new(){Name="MeshLibraryPreview",MinHeight=200,ClipToBounds=true};
     private string? _selected;
     private bool _filtering;
+    private readonly string? _replacementPath;
 
     /// <summary>List bounded project-local paths and render only the explicitly selected mesh.</summary>
-    internal SceneMeshLibraryWindow(string root)
+    internal SceneMeshLibraryWindow(string root,string? replacementPath=null)
     {
-        _root=root;_paths=ProjectMeshAssets.ListCatalog(root);
-        Title=T("Scene3DMeshLibrary");Width=690;Height=450;MinWidth=480;MinHeight=340;
+        _root=root;_replacementPath=replacementPath;_paths=ProjectMeshAssets.ListCatalog(root);
+        Title=T(replacementPath is null?"Scene3DMeshLibrary":"Scene3DReplaceMesh");Width=690;Height=450;MinWidth=480;MinHeight=340;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         _search.PlaceholderText=T("MeshLibrarySearch");
-        _insert.Content=T("MeshLibraryInsert");_insert.Click+=(_,_)=>{if(_selected is not null)Close(_selected);};
+        _insert.Content=T(replacementPath is null?"MeshLibraryInsert":"MeshLibraryReplace");_insert.Click+=(_,_)=>{if(_selected is not null)Close(_selected);};
         var cancel=new Button{Content=T("Cancel"),Name="MeshLibraryCancel"};cancel.Click+=(_,_)=>Close(null);
-        var help=new TextBlock{Text=T("MeshLibraryHelp"),TextWrapping=TextWrapping.Wrap};
+        var help=new TextBlock{Text=T(replacementPath is null?"MeshLibraryHelp":"MeshLibraryReplaceHelp"),TextWrapping=TextWrapping.Wrap};
         var layout=new Grid{RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(12),RowSpacing=10};layout.Children.Add(help);
         var contents=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
         var listPanel=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6};listPanel.Children.Add(_search);
@@ -43,7 +44,7 @@ internal sealed class SceneMeshLibraryWindow : Window
     /// <summary>Filter by portable filename while retaining the current selection when visible.</summary>
     private void Filter()
     {
-        string? previous=(_list.SelectedItem as ListBoxItem)?.Tag as string;
+        string? previous=(_list.SelectedItem as ListBoxItem)?.Tag as string??_replacementPath;
         string search=(_search.Text??"").Trim();
         var rows=_paths.Where(path=>Path.GetFileName(path).Contains(search,StringComparison.OrdinalIgnoreCase))
             .Select(path=>new ListBoxItem{Content=Path.GetFileName(path),Tag=path}).ToArray();
@@ -63,7 +64,7 @@ internal sealed class SceneMeshLibraryWindow : Window
             var triangles=ProjectMeshAssets.Read(_root,path);
             _preview.Assets=new Dictionary<string,ObjTriangle[]>{{path,triangles}};
             _preview.Items=[new(Guid.NewGuid(),"OBJ",true,"obj",Vector3.Zero,Vector3.Zero,Vector3.One,0xC0C9D9,path)];
-            _status.Text=EditorLocalization.Format("MeshLibraryTriangles",triangles.Length);_selected=path;_insert.IsEnabled=true;
+            _status.Text=EditorLocalization.Format("MeshLibraryTriangles",triangles.Length);_selected=path;_insert.IsEnabled=path!=_replacementPath;
         }
         catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {_status.Text=T("Scene3DMeshMissing")+": "+e.Message;}
