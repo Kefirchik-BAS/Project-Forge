@@ -38,6 +38,8 @@ internal sealed class Scene3DWindow : Window
     private readonly string _projectDirectory;
     private readonly Dictionary<string,ObjTriangle[]> _meshAssets=new(StringComparer.Ordinal);
     private readonly TextBlock _assetStatus=new() { TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Orange };
+    private readonly TextBlock _meshPath=new(){Name="Scene3DMeshPath",TextWrapping=TextWrapping.Wrap};
+    private readonly Button _replaceMesh=new(){Name="Scene3DReplaceMesh"};
     private bool _importing;
     private readonly CheckBox _moveXZ=new() {Name="Scene3DMoveXZ"};
     private readonly ComboBox _snapXZ=new() {Name="Scene3DMoveSnap",MinWidth=90};
@@ -106,6 +108,22 @@ internal sealed class Scene3DWindow : Window
         var buttons=new WrapPanel { Children={cube,plane,import,library,copy,remove,_undoDraft,_redoDraft} };
         _enabled.Content=T("CheckEnabled");
         _fields.Children.Add(Label(T("LabelName")));_fields.Children.Add(_name);_fields.Children.Add(_enabled);
+        _replaceMesh.Content=T("Scene3DReplaceMesh");
+        _replaceMesh.Click+=async(_,_)=>
+        {
+            int index=SelectedDraftIndex();
+            if(_importing||index<0||_draft[index].AssetPath is not string path||!CommitFields())return;
+            Guid id=_draft[index].Id;_importing=true;_replaceMesh.IsEnabled=false;
+            try
+            {
+                string? selected=await new SceneMeshLibraryWindow(_projectDirectory,path).ShowDialog<string?>(this);
+                if(selected is not null&&IsVisible&&_selectedId==id)ReplaceSelectedMesh(selected);
+            }
+            catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {_assetStatus.Text=T("Scene3DMeshImportError")+": "+e.Message;}
+            finally{_importing=false;_replaceMesh.IsEnabled=true;}
+        };
+        _fields.Children.Add(_meshPath);_fields.Children.Add(_replaceMesh);
         for (int i=0;i<4;i++)
         {
             _fields.Children.Add(Label(T(i switch { 0=>"Scene3DPosition",1=>"Scene3DRotation",2=>"Scene3DScale",_=>"Scene3DAngularVelocity" })));
@@ -474,6 +492,25 @@ internal sealed class Scene3DWindow : Window
         AddMeshInstance(assetPath,ProjectMeshAssets.Read(_projectDirectory,assetPath));
     }
 
+    /// <summary>Replace only the selected OBJ resource, retaining identity, pose, physics and all graph links.</summary>
+    internal bool ReplaceSelectedMesh(string assetPath)
+    {
+        int i=SelectedDraftIndex();
+        if(i<0||_draft[i].Kind!="obj"||!CommitFields())return false;
+        var current=_draft[i];
+        if(current.AssetPath==assetPath)return true;
+        if(!ProjectMeshAssets.ListCatalog(_projectDirectory).Contains(assetPath,StringComparer.Ordinal))
+            throw new InvalidDataException(T("Scene3DMeshMissing"));
+        var triangles=ProjectMeshAssets.Read(_projectDirectory,assetPath);
+        var candidate=current with {AssetPath=assetPath};
+        var assets=new Dictionary<string,ObjTriangle[]>(_meshAssets,StringComparer.Ordinal){[assetPath]=triangles};
+        if(!ProjectMeshAssets.WithinBudget(_draft.Select((item,index)=>index==i?candidate:item),assets))
+        {_assetStatus.Text=T("Scene3DMeshBudget");return false;}
+        var before=CaptureDraft();
+        _meshAssets[assetPath]=triangles;_draft[i]=candidate;
+        RecordDraft(before);RefreshList(i);return true;
+    }
+
     /// <summary>Create one undoable instance without altering the reusable mesh file.</summary>
     private void AddMeshInstance(string assetPath,ObjTriangle[] triangles)
     {
@@ -575,6 +612,9 @@ internal sealed class Scene3DWindow : Window
     {
         if(_refreshing)return;_refreshing=true;int i=SelectedDraftIndex();
         _fields.IsEnabled=i>=0;
+        string? path=i>=0?_draft[i].AssetPath:null;
+        _meshPath.IsVisible=_replaceMesh.IsVisible=path is not null;
+        _meshPath.Text=path is null?"":T("Scene3DMeshAsset")+": "+path;
         if(i>=0)
         {
             var p=_draft[i];_name.Text=p.Name;_enabled.IsChecked=p.Enabled;
