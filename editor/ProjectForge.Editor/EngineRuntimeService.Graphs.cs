@@ -99,6 +99,9 @@ internal sealed partial class EngineRuntimeService
                 case GraphGameCommandKind.Win: GameWon = true; _lockedFinish = false; break;
                 case GraphGameCommandKind.Lose: PlayerHealth = 0; GameLost = true; break;
                 case GraphGameCommandKind.ChangeScene: PendingScene = command.SceneId; break;
+                case GraphGameCommandKind.SetHudVisible when command.HudElementId is Guid hudId:
+                    SetHudVisible(hudId, command.Visible);
+                    break;
                 case GraphGameCommandKind.SetVisible when command.EntityId is Guid entityId:
                     // Rendering only: ECS identity, camera target, physics and trigger state are unchanged.
                     if (command.Visible) _hiddenVisuals.Remove(entityId);

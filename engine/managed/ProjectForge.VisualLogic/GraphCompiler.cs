@@ -42,6 +42,7 @@ public static class GraphNodeTypes
     public const string Lose = "forge.game.lose";
     public const string ChangeScene = "forge.game.change_scene";
     public const string SetVisible = "forge.game.set_visible";
+    public const string SetHudVisible = "forge.ui.set_visible";
 
     /// <summary>Identifies comparisons whose two flow ports must both be wired.</summary>
     public static bool IsBranch(string type) => type is BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe;
@@ -60,7 +61,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -68,7 +69,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -118,7 +119,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -229,6 +230,7 @@ public static class GraphCompiler
                 GraphNodeTypes.Lose => Op.Lose,
                 GraphNodeTypes.ChangeScene => Op.ChangeScene,
                 GraphNodeTypes.SetVisible => Op.SetVisible,
+                GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
             bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId);
@@ -254,6 +256,17 @@ public static class GraphCompiler
                     if (GraphNodeTypes.RequiresNonZero(node.NodeTypeId) && value == 0)
                         throw Error("GRAPH_DIVIDE_ZERO", node.Id, "Divisor must not be zero.");
                 }
+            }
+            else if (op == Op.SetHudVisible)
+            {
+                Exact(node, "element_id", "visible");
+                target = Identity(node, "element_id");
+                if (hudElements is not null && !hudElements.Contains(target))
+                    throw Error("GRAPH_REFERENCE", node.Id, "HUD visibility target is missing from this scene.");
+                var flag = node.Properties["visible"];
+                if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw Error("GRAPH_TYPE", node.Id, "HUD visibility must be Boolean.");
+                value = flag.GetBoolean() ? 1 : 0;
             }
             else if (op == Op.SetVisible)
             {

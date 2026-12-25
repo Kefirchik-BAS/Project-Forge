@@ -54,6 +54,10 @@ public sealed partial class ProjectService
     internal static HashSet<Guid> GraphButtons(ForgeSceneManifest scene) =>
         SceneHud.Read(scene).Buttons.Select(button => button.Id).ToHashSet();
 
+    /// <summary>UI visibility targets any authored HUD element in the same scene.</summary>
+    internal static HashSet<Guid> GraphHudElements(ForgeSceneManifest scene) =>
+        SceneHud.Elements(scene).Select(element => element.Id).ToHashSet();
+
     /// <summary>Only other scenes in the validated catalog are legal graph transition targets.</summary>
     internal static HashSet<Guid> GraphSceneTargets(ForgeSceneManifest scene, IEnumerable<ForgeSceneManifest> catalog) =>
         catalog.Where(level => level.SceneId != scene.SceneId).Select(level => level.SceneId).ToHashSet();
@@ -88,7 +92,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, source?.Document);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
-        return new(source.Document, source.Bytes, GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene)));
+        return new(source.Document, source.Bytes, GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene)));
     }
 
     /// <summary>Validates graph snapshots for every level before preview/export; the whole catalog is bounded.</summary>
@@ -116,7 +120,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, document);
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene));
+        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene));
         var path = GraphFilePath(project, scene.SceneId, true);
         var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
         if (current?.Digest != expectedDigest) throw new IOException("The graph has changed on disk; reopen it before saving.");

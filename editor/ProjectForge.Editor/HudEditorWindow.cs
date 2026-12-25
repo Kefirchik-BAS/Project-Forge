@@ -266,9 +266,11 @@ public partial class MainWindow
                 var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
                 if (!ReferenceEquals(_currentScene, scene)) return;
                 SceneHud.ValidateBindings(next, source?.Document);
-                if (source?.Document.Nodes?.Any(n => n is not null && n.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.UiClick &&
-                    SceneGraphDraft.ReadId(n, "button_id") is Guid id && !result.Buttons.Any(b => b.Id == id)) == true)
-                { SetStatus(EditorLocalization.Get("HudButtonInUse")); return; }
+                var elements = SceneHud.Elements(next).Select(element => element.Id).ToHashSet();
+                if (source?.Document.Nodes?.Any(n => n is not null &&
+                    ((n.NodeTypeId == GraphNodeTypes.UiClick && SceneGraphDraft.ReadId(n, "button_id") is Guid button && !result.Buttons.Any(b => b.Id == button)) ||
+                     (n.NodeTypeId == GraphNodeTypes.SetHudVisible && SceneGraphDraft.ReadId(n, "element_id") is Guid element && !elements.Contains(element)))) == true)
+                { SetStatus(EditorLocalization.Get("HudElementInUse")); return; }
             }
             else SceneHud.ValidateBindings(next, null);
             RememberScene();
