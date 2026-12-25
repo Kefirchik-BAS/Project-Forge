@@ -9,6 +9,16 @@ internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, Grap
 internal sealed partial class EngineRuntimeService
 {
     private GraphInstance? _logic;
+    private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
+
+    /// <summary>Consume only the latest camera changes since the last paint, scoped to this world.</summary>
+    internal (bool Reset, Guid? Target, int? Percent) TakeCameraChanges()
+    {
+        var pending = _pendingCamera;
+        _pendingCamera = default;
+        return pending;
+    }
+
     private SceneAudioPlayback? _sceneAudio;
     private readonly HashSet<Guid> _hiddenVisuals = new();
     private int _logicBudget = GraphCompiler.MaxNodes;
@@ -98,6 +108,15 @@ internal sealed partial class EngineRuntimeService
                 case GraphGameCommandKind.StopAudio:
                 case GraphGameCommandKind.SetAudioVolume:
                     _sceneAudio?.Apply(command);
+                    break;
+                case GraphGameCommandKind.ResetCamera:
+                    _pendingCamera = (true, null, null);
+                    break;
+                case GraphGameCommandKind.FollowCamera:
+                    _pendingCamera.Target = command.EntityId;
+                    break;
+                case GraphGameCommandKind.ZoomCamera:
+                    _pendingCamera.Percent = command.Value;
                     break;
                 case GraphGameCommandKind.ChangeHealth:
                     PlayerHealth = Math.Clamp(PlayerHealth + command.Value, 0, 100);

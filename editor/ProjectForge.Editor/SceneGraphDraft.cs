@@ -12,7 +12,8 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
@@ -181,12 +182,12 @@ internal sealed class SceneGraphDraft
             properties["element_id"] = JsonSerializer.SerializeToElement(element);
             properties["visible"] = JsonSerializer.SerializeToElement(false);
         }
-        else if (type == GraphNodeTypes.SetVisible)
+        else if (type is GraphNodeTypes.SetVisible or GraphNodeTypes.FollowCamera)
         {
             var entity = _sceneEntities.OrderBy(id => id).FirstOrDefault();
             if (entity == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphVisualTargetInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
-            properties["visible"] = JsonSerializer.SerializeToElement(false);
+            if (type == GraphNodeTypes.SetVisible) properties["visible"] = JsonSerializer.SerializeToElement(false);
         }
         else if (type == GraphNodeTypes.ChangeScene)
         {
@@ -199,6 +200,8 @@ internal sealed class SceneGraphDraft
             properties["interval_ticks"] = JsonSerializer.SerializeToElement(60);
             properties["repeat"] = JsonSerializer.SerializeToElement(true);
         }
+        else if (type == GraphNodeTypes.ZoomCamera)
+            properties["percent"] = JsonSerializer.SerializeToElement(150);
         else if (type == GraphNodeTypes.ChangeHealth)
             properties["value"] = JsonSerializer.SerializeToElement(-10);
         else if (IsInteger(type))
@@ -275,12 +278,12 @@ internal sealed class SceneGraphDraft
             properties["element_id"] = JsonSerializer.SerializeToElement(element);
             properties["visible"] = JsonSerializer.SerializeToElement(visible);
         }
-        else if (node.NodeTypeId == GraphNodeTypes.SetVisible)
+        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.FollowCamera)
         {
             if (reference is not Guid entity || !_sceneEntities.Contains(entity))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVisualTargetInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
-            properties["visible"] = JsonSerializer.SerializeToElement(visible);
+            if (node.NodeTypeId == GraphNodeTypes.SetVisible) properties["visible"] = JsonSerializer.SerializeToElement(visible);
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
         {
@@ -293,6 +296,11 @@ internal sealed class SceneGraphDraft
             if (value is < 1 or > GraphCompiler.MaxTimerTicks) throw new InvalidOperationException(EditorLocalization.Get("GraphTimerInvalid"));
             properties["interval_ticks"] = JsonSerializer.SerializeToElement(value);
             properties["repeat"] = JsonSerializer.SerializeToElement(repeat);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.ZoomCamera)
+        {
+            if (value is < 15 or > 400) throw new InvalidOperationException(EditorLocalization.Get("GraphZoomInvalid"));
+            properties["percent"] = JsonSerializer.SerializeToElement(value);
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeHealth)
         {
@@ -318,6 +326,38 @@ internal sealed class SceneGraphDraft
             }
         }
         Change(Document with { Nodes = Document.Nodes.Select(n => n.Id == id ? n with { Properties = properties, Ports = GraphNodeTypes.Ports(n.NodeTypeId) } : n).ToArray() });
+    }
+
+    /// <summary>Only unused trigger pairs are offered so a template cannot replace authored logic.</summary>
+    internal bool CanAddCameraZone(Guid id) => _triggers.Contains(id) &&
+        !Document.Nodes.Any(n => IsTrigger(n.NodeTypeId) && ReadId(n, "entity_id") == id);
+
+    /// <summary>Build both branches on a scratch draft and record only the complete edit in undo history.</summary>
+    internal Guid AddCameraZone(Guid trigger)
+    {
+        if (!CanAddCameraZone(trigger)) throw new InvalidOperationException(EditorLocalization.Get("GraphZoneUnavailable"));
+        if (Document.Connections.Length + 4 > GraphCompiler.MaxNodes * 2)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        var next = new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements);
+        double y = 50;
+        while (Document.Nodes.Any(n => n.Position.X is > -185 and < 785 && n.Position.Y > y - 160 && n.Position.Y < y + 340))
+            y += 180;
+        var zoom = AddPath(GraphNodeTypes.TriggerEnter, GraphNodeTypes.ZoomCamera, y);
+        AddPath(GraphNodeTypes.TriggerExit, GraphNodeTypes.ResetCamera, y + 180);
+        Change(next.Document);
+        return zoom;
+
+        // Both event rows use the same explicit trigger even if other zones are available.
+        Guid AddPath(string eventType, string commandType, double row)
+        {
+            var entry = next.AddNode(eventType, 40, row);
+            next.SetProperties(entry, "", trigger, 0);
+            var command = next.AddNode(commandType, 300, row);
+            var end = next.AddNode(GraphNodeTypes.End, 560, row);
+            next.Connect(entry, "out", command);
+            next.Connect(command, "out", end);
+            return command;
+        }
     }
 
     /// <summary>Moves a node without changing runtime data.</summary>

@@ -21,6 +21,8 @@ internal sealed class GraphEditorWindow : Window
     private readonly Canvas _canvas = new() { Background = new SolidColorBrush(Color.Parse("#191D27")) };
     private readonly ScrollViewer _scroll;
     private readonly StackPanel _inspector = new() { Spacing = 8 };
+    private readonly ComboBox _cameraZone = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _insertCameraZone;
     private readonly ComboBox _variablePicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox _variableName = new() { MaxLength = 80 };
     private readonly TextBox _variableInitial = new() { Text = "0" };
@@ -93,6 +95,20 @@ internal sealed class GraphEditorWindow : Window
         var side = new StackPanel { Spacing = 10 };
         side.Children.Add(Label(T("GraphProperties"), true));
         side.Children.Add(_inspector);
+        side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
+        _insertCameraZone = MakeButton("GraphInsertCameraZone", () => TryEdit(() =>
+        {
+            if (_cameraZone.SelectedItem is not Choice zone) return;
+            var zoom = _draft.AddCameraZone(zone.Id);
+            _armed = null;
+            Refresh();
+            FocusNode(zoom);
+        }));
+        side.Children.Add(Label(T("GraphCameraZone"), true));
+        _cameraZone.PlaceholderText = T("GraphZoneUnavailable");
+        ToolTip.SetTip(_cameraZone, T("GraphZoneHint"));
+        side.Children.Add(_cameraZone);
+        side.Children.Add(_insertCameraZone);
         side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
         side.Children.Add(Label(T("GraphVariables"), true));
         side.Children.Add(_variablePicker);
@@ -174,6 +190,8 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
         GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
+        GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
+        GraphNodeTypes.ResetCamera => "GraphCameraReset",
         GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
@@ -202,6 +220,12 @@ internal sealed class GraphEditorWindow : Window
         foreach (var node in _draft.Document.Nodes) AddCard(node);
         DrawEdges();
         RefreshInspector();
+        var selectedZone = (_cameraZone.SelectedItem as Choice)?.Id;
+        var zones = _scene.Entities.Where(e => _draft.CanAddCameraZone(e.Id))
+            .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+        _cameraZone.ItemsSource = zones;
+        _cameraZone.SelectedIndex = zones.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(zones, z => z.Id == selectedZone));
+        _insertCameraZone.IsEnabled = zones.Length != 0;
         var selectedVariable = (_variablePicker.SelectedItem as Choice)?.Id;
         var variables = _draft.Document.Variables.Select(v => new Choice(v.Id, v.Name + " = " + (v.DefaultValue?.ToString() ?? "0"))).ToArray();
         _variablePicker.ItemsSource = variables;
@@ -305,7 +329,8 @@ internal sealed class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.MessageInt)
             return SceneGraphDraft.ReadValue(node, "text") + "[" +
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
-        if (SceneGraphDraft.IsTrigger(node.NodeTypeId))
+        if (node.NodeTypeId == GraphNodeTypes.ZoomCamera) return SceneGraphDraft.ReadValue(node, "percent") + "%";
+        if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || node.NodeTypeId == GraphNodeTypes.FollowCamera)
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
         if (node.NodeTypeId == GraphNodeTypes.UiClick) return SceneHud.Read(_scene).Buttons.FirstOrDefault(b => b.Id == SceneGraphDraft.ReadId(node, "button_id"))?.Text ?? T("GraphMissing");
         if (SceneGraphDraft.IsKeyEvent(node.NodeTypeId)) return KeyLabel(SceneGraphDraft.ReadValue(node, "key"));
@@ -496,18 +521,21 @@ internal sealed class GraphEditorWindow : Window
                 IsChecked = node.Properties.TryGetValue("visible", out var hudFlag) && hudFlag.ValueKind == System.Text.Json.JsonValueKind.True };
             _inspector.Children.Add(visualFlag);
         }
-        else if (node.NodeTypeId == GraphNodeTypes.SetVisible)
+        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.FollowCamera)
         {
             var choices = _scene.Entities.Where(e => e.Enabled).Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
             var active = SceneGraphDraft.ReadId(node, "entity_id");
             reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
-            _inspector.Children.Add(Label(T("GraphVisualTarget")));
+            _inspector.Children.Add(Label(T(node.NodeTypeId == GraphNodeTypes.FollowCamera ? "GraphCameraTarget" : "GraphVisualTarget")));
             _inspector.Children.Add(reference);
-            visualFlag = new CheckBox { Content = T("GraphVisible"),
-                IsChecked = node.Properties.TryGetValue("visible", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True };
-            _inspector.Children.Add(visualFlag);
-            _inspector.Children.Add(Label(T("GraphVisualOnly")));
+            if (node.NodeTypeId == GraphNodeTypes.SetVisible)
+            {
+                visualFlag = new CheckBox { Content = T("GraphVisible"),
+                    IsChecked = node.Properties.TryGetValue("visible", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True };
+                _inspector.Children.Add(visualFlag);
+                _inspector.Children.Add(Label(T("GraphVisualOnly")));
+            }
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
         {
@@ -526,6 +554,12 @@ internal sealed class GraphEditorWindow : Window
             repeatTimer = new CheckBox { Content = T("GraphTimerRepeat"),
                 IsChecked = node.Properties.TryGetValue("repeat", out var repeat) && repeat.ValueKind == System.Text.Json.JsonValueKind.True };
             _inspector.Children.Add(repeatTimer);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.ZoomCamera)
+        {
+            _inspector.Children.Add(Label(T("GraphZoomRange")));
+            number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "percent") };
+            _inspector.Children.Add(number);
         }
         else if (node.NodeTypeId == GraphNodeTypes.ChangeHealth)
         {

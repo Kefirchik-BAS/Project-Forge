@@ -41,6 +41,9 @@ public static class GraphNodeTypes
     public const string Win = "forge.game.win";
     public const string Lose = "forge.game.lose";
     public const string ChangeScene = "forge.game.change_scene";
+    public const string FollowCamera = "forge.camera.follow_entity";
+    public const string ZoomCamera = "forge.camera.zoom_percent";
+    public const string ResetCamera = "forge.camera.reset";
     public const string SetVisible = "forge.game.set_visible";
     public const string SetHudVisible = "forge.ui.set_visible";
     public const string PlayAudio = "forge.audio.play";
@@ -69,7 +72,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible or StoreSessionInt or LoadSessionInt or PlayAudio or StopAudio or SetAudioVolume => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible or StoreSessionInt or LoadSessionInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -77,7 +80,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -259,6 +262,9 @@ public static class GraphCompiler
                 GraphNodeTypes.Win => Op.Win,
                 GraphNodeTypes.Lose => Op.Lose,
                 GraphNodeTypes.ChangeScene => Op.ChangeScene,
+                GraphNodeTypes.FollowCamera => Op.FollowCamera,
+                GraphNodeTypes.ZoomCamera => Op.ZoomCamera,
+                GraphNodeTypes.ResetCamera => Op.ResetCamera,
                 GraphNodeTypes.SetVisible => Op.SetVisible,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
                 GraphNodeTypes.PlayAudio => Op.PlayAudio,
@@ -335,6 +341,20 @@ public static class GraphCompiler
                 if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "HUD visibility must be Boolean.");
                 value = flag.GetBoolean() ? 1 : 0;
+            }
+            else if (op == Op.FollowCamera)
+            {
+                Exact(node, "entity_id");
+                target = Identity(node, "entity_id");
+                if (sceneEntities is not null && !sceneEntities.Contains(target))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Camera target is not an enabled scene entity.");
+            }
+            else if (op == Op.ZoomCamera)
+            {
+                Exact(node, "percent");
+                value = IntValue(node, "percent");
+                if (value is < 15 or > 400)
+                    throw Error("GRAPH_TYPE", node.Id, "Camera zoom must be between 15 and 400 percent.");
             }
             else if (op == Op.SetVisible)
             {

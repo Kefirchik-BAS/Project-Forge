@@ -6,6 +6,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class RuntimePreviewWindow
 {
     private SceneCamera _authoredCamera;
+    private Guid? _graphCameraTarget;
     private readonly Button _followCameraButton = new();
     private bool _followRequested;
     private bool _cameraTargetAvailable;
@@ -16,6 +17,7 @@ internal sealed partial class RuntimePreviewWindow
     private void ResetSceneCamera(SceneCamera camera)
     {
         _authoredCamera = camera;
+        _graphCameraTarget = null;
         _cameraZoom = camera.Zoom;
         _cameraOffset = new Point(0, 0);
         _followRequested = camera.Target.HasValue;
@@ -30,7 +32,9 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Centers on the live native transform; missing or disabled targets fall back to free view.</summary>
     private void UpdateFollowCamera(double elapsed)
     {
-        var target = _lastSnapshot.FirstOrDefault(entity => entity.Id == _authoredCamera.Target);
+        ApplyCameraChanges();
+        var targetId = _graphCameraTarget ?? _authoredCamera.Target;
+        var target = _lastSnapshot.FirstOrDefault(entity => entity.Id == targetId);
         _cameraTargetAvailable = target is not null;
         _followCameraButton.IsEnabled = _cameraTargetAvailable;
         if (FollowingCamera && target is not null)
@@ -44,6 +48,26 @@ internal sealed partial class RuntimePreviewWindow
         }
         else _trackedCenter = null;
         _followCameraButton.Content = EditorLocalization.Get(FollowingCamera ? "CameraFollowOn" : "CameraFollowOff");
+    }
+
+    /// <summary>Apply a graph event once. Free zoom keeps the same world point at the center.</summary>
+    private void ApplyCameraChanges()
+    {
+        var changes = _runtimeService.TakeCameraChanges();
+        if (changes.Reset) ResetSceneCamera(_authoredCamera);
+        if (changes.Target is Guid id)
+        {
+            if (!_followRequested || (_graphCameraTarget ?? _authoredCamera.Target) != id)
+                _trackedCenter = null;
+            _graphCameraTarget = id;
+            _followRequested = true;
+        }
+        if (changes.Percent is int percent)
+        {
+            var center = CameraCenter;
+            _cameraZoom = percent / 100.0;
+            _cameraOffset = new Point(-center.X * _cameraZoom, -center.Y * _cameraZoom);
+        }
     }
 
     /// <summary>Switches preview-only follow mode without editing the saved scene settings.</summary>
