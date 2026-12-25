@@ -7,6 +7,11 @@
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 
@@ -265,6 +270,62 @@ bool World::apply_angular_impulse(BodyId id, Vec3 impulse) {
     if (!impl_->healthy || entry==impl_->bodies.end() || entry->second.motion!=MotionType::Dynamic ||
         !bounded(impulse,10000.0f)) return false;
     impl_->system.GetBodyInterface().AddAngularImpulse(entry->second.backend,vector(impulse));
+    return true;
+}
+// Inspect exact live Jolt geometry, not render bounds or pre-step ECS transforms.
+bool World::query_segment(const SegmentQuery& query, SegmentHit& out) const {
+    if (!impl_->healthy || !bounded(query.start,1000.0f) || !bounded(query.end,1000.0f) ||
+        query.mask==0 || (query.mask&~3U)!=0) return false;
+    const auto direction=vector(query.end)-vector(query.start);
+    if (direction.LengthSq()<1e-8f) return false;
+    JPH::BodyID ignore;
+    if (query.ignore) {
+        const auto entry=impl_->bodies.find(query.ignore);
+        if (entry==impl_->bodies.end()) return false;
+        ignore=entry->second.backend;
+    }
+    class LayerFilter final : public JPH::ObjectLayerFilter {
+    public:
+        explicit LayerFilter(std::uint32_t bits):mask(bits) {}
+        bool ShouldCollide(JPH::ObjectLayer layer) const override {
+            return layer<=dynamic_layer && (mask&(layer==static_layer?1U:2U))!=0;
+        }
+    private:
+        std::uint32_t mask;
+    } layers(query.mask);
+    const JPH::IgnoreSingleBodyFilter ignored(ignore);
+    const JPH::RRayCast ray(position(query.start),direction);
+    JPH::RayCastSettings settings;
+    settings.mTreatConvexAsSolid=true;
+    JPH::AllHitCollisionCollector<JPH::CastRayCollector> collector;
+    collector.mHits.reserve(max_bodies);
+    impl_->system.GetNarrowPhaseQuery().CastRay(ray,settings,collector,{},layers,ignored);
+    SegmentHit result{0,1.0f,query.end,{}};
+    const JPH::RayCastResult* best=nullptr;
+    for (const auto& hit:collector.mHits) {
+        if (!std::isfinite(hit.mFraction) || hit.mFraction<0 || hit.mFraction>1) continue;
+        const auto entry=std::find_if(impl_->bodies.begin(),impl_->bodies.end(),
+            [&hit](const auto& item) { return item.second.backend==hit.mBodyID; });
+        if (entry==impl_->bodies.end()) return false;
+        if (!best || hit.mFraction<result.fraction ||
+            (hit.mFraction==result.fraction && entry->first<result.body)) {
+            best=&hit;
+            result.body=entry->first;
+            result.fraction=hit.mFraction;
+        }
+    }
+    if (best) {
+        const auto point=ray.GetPointOnRay(result.fraction);
+        result.point=from_position(point);
+        // A start-inside hit has no unique surface normal; explicitly publish zero.
+        if (result.fraction>0) {
+            JPH::BodyLockRead lock(impl_->system.GetBodyLockInterface(),best->mBodyID);
+            if (!lock.Succeeded()) return false;
+            result.normal=from_vector(lock.GetBody().GetWorldSpaceSurfaceNormal(best->mSubShapeID2,point));
+            if (!finite(result.normal)) return false;
+        }
+    }
+    out=result;
     return true;
 }
 bool World::step() {

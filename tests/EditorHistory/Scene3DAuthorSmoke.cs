@@ -235,9 +235,25 @@ public partial class MainWindow
             if(!expected)throw new Exception("Jolt presence differs from test configuration");
             if(runtime.NativeScene3DCount!=2 || runtime.TrySetScene3DPose(cube.Id,Vector3.Zero,Vector3.Zero,Vector3.One))
                 throw new Exception("Physics3D handles or pose ownership");
+            // New ABI queries exact Jolt geometry and resolves the attached scene-local UUID.
+            bool segmentSupported=EngineRuntimeService.QueryNativeAbiMinor()>=19;
+            if(System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiPhysics3DSegmentQuery>()!=40 ||
+                System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiPhysics3DSegmentHit>()!=48)
+                throw new Exception("Physics3D segment ABI managed layout");
+            var from=new Vector3(0,8,0);var to=new Vector3(0,-2,0);
+            if(runtime.TryQueryScene3DSegment(from,to,3,null,out var segment)!=segmentSupported)
+                throw new Exception("Physics3D segment capability");
+            if(segmentSupported && (segment.Entity!=cube.Id || Math.Abs(segment.Point.Y-4.6f)>.005f ||
+                !runtime.TryQueryScene3DSegment(from,to,3,cube.Id,out var groundSegment) || groundSegment.Entity!=floor.Id ||
+                runtime.TryQueryScene3DSegment(from,to,3,disabled.Id,out _) ||
+                !runtime.TryQueryScene3DSegment(new(20,8,0),new(20,-2,0),3,null,out var miss) || miss.Entity.HasValue))
+                throw new Exception("Physics3D segment hit, filter, ignored body or miss");
             runtime.SetPaused(true); runtime.Step();
             var step=runtime.CaptureScene3D().Single(p=>p.Id==cube.Id);
             if(!(step.Position.Y<4 && step.Position.Y>3.9f))throw new Exception("Physics3D paused step");
+            if(segmentSupported && (!runtime.TryQueryScene3DSegment(from,to,3,null,out var movedSegment) ||
+                movedSegment.Entity!=cube.Id || Math.Abs(movedSegment.Point.Y-(step.Position.Y+.6f))>.005f))
+                throw new Exception("Physics3D segment query used stale geometry after fixed step");
             runtime.SetPaused(false);
             for(int i=0;i<180;i++)runtime.Update(1.0/60);
             var landed=runtime.CaptureScene3D().Single(p=>p.Id==cube.Id);

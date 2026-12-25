@@ -141,6 +141,40 @@ internal sealed partial class EngineRuntimeService
         return result.ToArray();
     }
 
+    /// <summary>Read the nearest actual 3D collider contact without advancing or writing the current world.</summary>
+    internal bool TryQueryScene3DSegment(Vector3 start,Vector3 end,uint mask,Guid? ignore,out Scene3DSegmentHit hit)
+    {
+        ThrowIfDisposed();
+        hit=default;
+        if(_world3D==0 || NativeAbiMinor()<19 || !FiniteDiagnostic(start) || !FiniteDiagnostic(end) ||
+            mask is 0 or >3 || Vector3.DistanceSquared(start,end)<1e-8f)return false;
+        ulong ignored=0;
+        if(ignore is Guid id && (!_scene3DHandles.TryGetValue(id,out ignored) ||
+           !_scene3DSnapshot.Any(p=>p.Id==id && p.Enabled && p.Body.HasValue)))return false;
+        var query=new ForgeAbiPhysics3DSegmentQuery
+        {
+            StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DSegmentQuery>(),Mask=mask,IgnoreEntity=ignored,
+            StartX=start.X,StartY=start.Y,StartZ=start.Z,EndX=end.X,EndY=end.Y,EndZ=end.Z
+        };
+        var result=new ForgeAbiPhysics3DSegmentHit {StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DSegmentHit>()};
+        if(ForgeNative.QueryPhysics3DSegment(_engine,_world3D,ref query,ref result)!=0 ||
+            result.StructSize!=Marshal.SizeOf<ForgeAbiPhysics3DSegmentHit>() || result.Hit>1 || result.Reserved!=0 ||
+            result.Fraction is <0 or >1 || !float.IsFinite(result.Fraction))return false;
+        var point=new Vector3(result.PointX,result.PointY,result.PointZ);
+        var normal=new Vector3(result.NormalX,result.NormalY,result.NormalZ);
+        if(!FiniteDiagnostic(point)||!FiniteDiagnostic(normal))return false;
+        Guid? entity=null;
+        if(result.Hit!=0)
+        {
+            Guid bound=_scene3DHandles.FirstOrDefault(pair=>pair.Value==result.Entity).Key;
+            if(bound==Guid.Empty || !_scene3DSnapshot.Any(p=>p.Id==bound && p.Enabled && p.Body.HasValue))return false;
+            entity=bound;
+        }
+        else if(result.Entity!=0 || result.Fraction!=1 || normal!=Vector3.Zero)return false;
+        hit=new(entity,result.Fraction,point,normal);
+        return true;
+    }
+
     private static bool FiniteDiagnostic(Vector3 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z);
 
     /// <summary>Change only a live enabled instance's native pose; the imported mesh, tint and authored data stay unchanged.</summary>
@@ -331,4 +365,30 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi",EntryPoint="Forge_AttachPhysicsBody3D")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint AttachPhysicsBody3D(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc);
+}
+
+
+/// <summary>Read-only segment result in world metres and a scene-local UUID, never a renderer object handle.</summary>
+internal readonly record struct Scene3DSegmentHit(Guid? Entity,float Fraction,Vector3 Point,Vector3 Normal);
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DSegmentQuery
+{
+    internal uint StructSize,Mask;
+    internal ulong IgnoreEntity;
+    internal float StartX,StartY,StartZ,EndX,EndY,EndZ;
+}
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DSegmentHit
+{
+    internal uint StructSize,Hit;
+    internal ulong Entity;
+    internal float Fraction,PointX,PointY,PointZ,NormalX,NormalY,NormalZ;
+    internal uint Reserved;
+}
+internal static partial class ForgeNative
+{
+    [LibraryImport("forge_abi",EntryPoint="Forge_QueryPhysics3DSegment")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint QueryPhysics3DSegment(ulong engine,ulong world,ref ForgeAbiPhysics3DSegmentQuery query,ref ForgeAbiPhysics3DSegmentHit hit);
 }

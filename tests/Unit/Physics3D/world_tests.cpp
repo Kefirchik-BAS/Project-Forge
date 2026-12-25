@@ -91,6 +91,34 @@ int main() {
     invalid_spin=ground();invalid_spin.angular_velocity={1,0,0};
     require(!spin.create(invalid_spin),"static angular speed rejected");
 
+    // Exact read-only segment geometry, layer filtering, ownership and tie ordering.
+    World queries({0,0,0});
+    auto wall_box=ground();wall_box.position={0,0,0};wall_box.half_extent={1,1,1};
+    const auto static_box=queries.create(wall_box);
+    auto round=box({0,4,0});round.shape=ShapeType::Sphere;round.radius=1;
+    const auto dynamic_sphere=queries.create(round);
+    SegmentHit hit{};
+    SegmentQuery vertical{{0,8,0},{0,-4,0},3,0};
+    require(queries.query_segment(vertical,hit)&&hit.body==dynamic_sphere&&near(hit.point.y,5,.005f)&&
+        near(hit.normal.y,1,.005f),"nearest exact sphere hit");
+    vertical.mask=1;
+    require(queries.query_segment(vertical,hit)&&hit.body==static_box&&near(hit.point.y,1,.005f),"static filter");
+    vertical.mask=3;vertical.ignore=dynamic_sphere;
+    require(queries.query_segment(vertical,hit)&&hit.body==static_box,"single body exclusion");
+    require(queries.query_segment({{0,4,0},{0,8,0},2,0},hit)&&hit.body==dynamic_sphere&&hit.fraction==0&&
+        hit.normal==Vec3{},"start inside solid");
+    require(queries.query_segment({{4,8,0},{4,-4,0},3,0},hit)&&!hit.body&&hit.fraction==1&&
+        hit.point==Vec3{4,-4,0}&&hit.normal==Vec3{},"successful miss");
+    const auto previous=hit;
+    require(!queries.query_segment({{0,0,0},{0,0,0},3,0},hit)&&hit.body==previous.body&&hit.point==previous.point&&
+        !queries.query_segment({{0,8,0},{0,-4,0},8,0},hit)&&
+        !queries.query_segment({{0,8,0},{0,-4,0},3,falling},hit),"invalid queries leave output unchanged");
+    const auto tied=queries.create(wall_box);
+    require(tied&&queries.query_segment({{0,8,0},{0,-4,0},1,0},hit)&&hit.body==static_box&&queries.tick()==0,
+        "stable tie and read-only clock");
+    require(queries.destroy(static_box)&&queries.query_segment({{0,8,0},{0,-4,0},1,0},hit)&&hit.body==tied,
+        "destroyed geometry cannot be queried");
+
     // Initial quaternion and collision of a moving sphere against a solid wall.
     World wall_world({0,0,0});
     BodyDescription wall=ground();

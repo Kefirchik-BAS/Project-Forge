@@ -48,6 +48,19 @@ struct BodyState {
     Vec3 angular_velocity{};
 };
 
+// Finite segment in world metres. Filter bits: 1 static, 2 dynamic; optional owned body to ignore.
+struct SegmentQuery {
+    Vec3 start{}, end{};
+    std::uint32_t mask{3};
+    BodyId ignore{};
+};
+struct SegmentHit {
+    BodyId body{};
+    float fraction{1};
+    Vec3 point{};
+    Vec3 normal{}; // zero when starting inside a solid or when no hit
+};
+
 // Independent owner-thread world. No Jolt types cross this boundary.
 // IDs are process-unique, nonzero and never reused. Invalid, foreign and stale IDs are rejected.
 class World final {
@@ -67,6 +80,9 @@ public:
     bool apply_impulse(BodyId id, Vec3 impulse);
     bool set_angular_velocity(BodyId id, Vec3 radians_per_second);
     bool apply_angular_impulse(BodyId id, Vec3 impulse);
+    // Read-only nearest segment contact; tie breaks by process-unique body ID. No hit is a successful query.
+    // On invalid input or backend failure the caller-owned output is unchanged.
+    bool query_segment(const SegmentQuery& query, SegmentHit& out) const;
     // Exactly one 1/60 s solve. A backend failure is sticky: no further states or mutations are published.
     bool step();
 
