@@ -1,7 +1,7 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
@@ -268,6 +268,7 @@ public sealed class GraphInstance
                     case Op.SetRotation2D: commands.Add(new(GraphGameCommandKind.SetRotation2D, instruction.Value, EntityId: instruction.Target)); break;
                     case Op.Translate2D: commands.Add(new(GraphGameCommandKind.Translate2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
                     case Op.Rotate2D: commands.Add(new(GraphGameCommandKind.Rotate2D, instruction.Value, EntityId: instruction.Target)); break;
+                    case Op.SetScale2D: commands.Add(new(GraphGameCommandKind.SetScale2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
                     case Op.SetOpacity: commands.Add(new(GraphGameCommandKind.SetOpacity, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
                     case Op.SetVelocity2D: commands.Add(new(GraphGameCommandKind.SetVelocity2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
                     case Op.SetAngularVelocity2D: commands.Add(new(GraphGameCommandKind.SetAngularVelocity2D,instruction.Value, EntityId:instruction.Target)); break;

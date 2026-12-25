@@ -87,12 +87,18 @@ public static class GraphNodeTypes
     public const string SetRotation2D = "forge.transform2d.set_rotation";
     public const string Translate2D = "forge.transform2d.translate";
     public const string Rotate2D = "forge.transform2d.rotate";
+    public const string SetScale2D = "forge.transform2d.set_scale";
 
     /// <summary>Both relative translation axes and rotation use tenths for small fixed-tick movements.</summary>
     public static bool ValidTranslation2D(int x, int y) => x is >= -10000 and <= 10000 && y is >= -10000 and <= 10000 && (x != 0 || y != 0);
     public static bool ValidRotationDelta2D(int degrees) => degrees is >= -3600 and <= 3600 && degrees != 0;
     public static bool IsPositionCommand(string type) => type is SetPosition2D or Translate2D;
-    public static bool IsTransformCommand(string type) => IsPositionCommand(type) || type is SetRotation2D or Rotate2D;
+    /// <summary>Position and size commands use two independently authored integer axes.</summary>
+    public static bool IsPairTransformCommand(string type) => IsPositionCommand(type) || type == SetScale2D;
+    public static bool IsTransformCommand(string type) => IsPairTransformCommand(type) || type is SetRotation2D or Rotate2D;
+
+    /// <summary>Native scale is positive and at most 10; authored percent supports 0.01 to 10.</summary>
+    public static bool ValidScale2D(int x, int y) => x is >= 1 and <= 1000 && y is >= 1 and <= 1000;
 
     /// <summary>Absolute world positions follow the Native Core authoring range.</summary>
     public static bool ValidPosition2D(int x, int y) => x is >= -10000 and <= 10000 && y is >= -10000 and <= 10000;
@@ -152,7 +158,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -160,7 +166,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -383,6 +389,7 @@ public static class GraphCompiler
                 GraphNodeTypes.SetRotation2D => Op.SetRotation2D,
                 GraphNodeTypes.Translate2D => Op.Translate2D,
                 GraphNodeTypes.Rotate2D => Op.Rotate2D,
+                GraphNodeTypes.SetScale2D => Op.SetScale2D,
                 GraphNodeTypes.ControlAnimation => Op.ControlAnimation,
                 GraphNodeTypes.SelectAnimation => Op.SelectAnimation,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
@@ -620,20 +627,28 @@ public static class GraphCompiler
                     throw Error("GRAPH_TYPE", node.Id, "Animation action must be pause, resume or restart.");
                 value = (int)parsed;
             }
-            else if (op is Op.SetPosition2D or Op.SetRotation2D or Op.Translate2D or Op.Rotate2D)
+            else if (op is Op.SetPosition2D or Op.SetRotation2D or Op.Translate2D or Op.Rotate2D or Op.SetScale2D)
             {
-                if (GraphNodeTypes.IsPositionCommand(node.NodeTypeId)) Exact(node, "entity_id", "x", "y");
+                if (GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId)) Exact(node, "entity_id", "x", "y");
                 else Exact(node, "entity_id", "degrees");
                 target = Identity(node, "entity_id");
                 if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
                     (transformTargets is not null && !transformTargets.Contains(target)))
                     throw Error("GRAPH_REFERENCE", node.Id, "Transform target must be an enabled object without a collider, player control or decoration behaviour.");
-                if (GraphNodeTypes.IsPositionCommand(node.NodeTypeId))
+                if (GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId))
                 {
                     value = IntValue(node, "x");
                     secondaryValue = IntValue(node, "y");
-                    if (!(op == Op.Translate2D ? GraphNodeTypes.ValidTranslation2D(value, secondaryValue) : GraphNodeTypes.ValidPosition2D(value, secondaryValue)))
-                        throw Error("GRAPH_TYPE", node.Id, "Position axes must be between -10000 and 10000; relative axes cannot both be zero.");
+                    bool valid = op switch
+                    {
+                        Op.Translate2D => GraphNodeTypes.ValidTranslation2D(value, secondaryValue),
+                        Op.SetScale2D => GraphNodeTypes.ValidScale2D(value, secondaryValue),
+                        _ => GraphNodeTypes.ValidPosition2D(value, secondaryValue)
+                    };
+                    if (!valid)
+                        throw Error("GRAPH_TYPE", node.Id, op == Op.SetScale2D
+                            ? "Scale axes must be between 1 and 1000 percent."
+                            : "Position axes must be between -10000 and 10000; relative axes cannot both be zero.");
                 }
                 else
                 {

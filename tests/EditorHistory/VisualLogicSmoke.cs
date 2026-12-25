@@ -847,6 +847,18 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(relativeGraph with { Nodes=[start,relativePosition,zeroRotate,end] }),"GRAPH_TYPE");
         if(GraphNodeTypes.ValidTranslation2D(0,0)||GraphNodeTypes.ValidRotationDelta2D(3601)) throw new Exception("Invalid relative range");
 
+        var scale = Node(GraphNodeTypes.SetScale2D, ("entity_id",bodyId), ("x",125), ("y",175));
+        var scaleGraph=transformGraph with { Nodes=[start,scale,end],Connections=[Connect(start,"out",scale),Connect(scale,"out",end)] };
+        if(GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(scaleGraph)),transformTargets:bodySet).Instantiate().Start().Commands.Single() is not
+            { Kind:GraphGameCommandKind.SetScale2D, Value:125, SecondaryValue:175, EntityId:var scaleTarget } || scaleTarget!=bodyId)
+            throw new Exception("Typed absolute scale command");
+        foreach(var (x,y) in new[]{(0,100),(100,-1),(1001,100),(100,int.MaxValue)})
+        {
+            var invalid=scale with { Properties=new(scale.Properties) { ["x"]=JsonSerializer.SerializeToElement(x), ["y"]=JsonSerializer.SerializeToElement(y) } };
+            Reject(()=>GraphCompiler.Compile(scaleGraph with { Nodes=[start,invalid,end] }),"GRAPH_TYPE");
+        }
+        Reject(()=>GraphCompiler.Compile(scaleGraph,transformTargets:new HashSet<Guid>()),"GRAPH_REFERENCE");
+
         // A variable can drive alpha after previous nodes in the current transaction; constants are strict.
         var opacity = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("percent", 35));
         var opacityGraph = impulseGraph with { Nodes = [start, opacity, end],

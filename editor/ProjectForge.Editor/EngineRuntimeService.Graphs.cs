@@ -293,6 +293,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                 case GraphGameCommandKind.SetRotation2D:
                 case GraphGameCommandKind.Translate2D:
                 case GraphGameCommandKind.Rotate2D:
+                case GraphGameCommandKind.SetScale2D:
                     ApplyGraphTransform(command);
                     break;
                 case GraphGameCommandKind.SetOpacity when command.EntityId is Guid opacityTarget:
@@ -311,7 +312,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
 
     private readonly HashSet<Guid> _graphTransformTargets = new();
 
-    /// <summary>Replace only the selected pose fields of an eligible live object, preserving scale and solver ownership.</summary>
+    /// <summary>Replace only the selected pose fields of an eligible live object, preserving untouched fields and solver ownership.</summary>
     private void ApplyGraphTransform(GraphGameCommand command)
     {
         bool position = command.Kind is GraphGameCommandKind.SetPosition2D or GraphGameCommandKind.Translate2D;
@@ -322,6 +323,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
             GraphGameCommandKind.SetRotation2D => GraphNodeTypes.ValidRotation2D(command.Value),
             GraphGameCommandKind.Translate2D => GraphNodeTypes.ValidTranslation2D(command.Value, command.SecondaryValue),
             GraphGameCommandKind.Rotate2D => GraphNodeTypes.ValidRotationDelta2D(command.Value),
+            GraphGameCommandKind.SetScale2D => GraphNodeTypes.ValidScale2D(command.Value, command.SecondaryValue),
             _ => false
         };
         if (command.EntityId is Guid id && _graphTransformTargets.Contains(id) && id != _controlledId &&
@@ -335,6 +337,11 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                 {
                     native.PositionX = relative ? Math.Clamp(native.PositionX + command.Value / 10.0, -10000, 10000) : command.Value;
                     native.PositionY = relative ? Math.Clamp(native.PositionY + command.SecondaryValue / 10.0, -10000, 10000) : command.SecondaryValue;
+                }
+                else if (command.Kind == GraphGameCommandKind.SetScale2D)
+                {
+                    native.ScaleX = command.Value / 100.0;
+                    native.ScaleY = command.SecondaryValue / 100.0;
                 }
                 else native.RotationDegrees = relative ? (native.RotationDegrees % 360 + command.Value / 10.0) % 360 : command.Value;
                 if (ForgeNative.SetEntityTransform2D(_engine, _world, handle, ref native) == 0) return;
