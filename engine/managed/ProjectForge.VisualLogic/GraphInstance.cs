@@ -18,6 +18,17 @@ public readonly record struct GraphVariableValue(Guid Id, string Name, int Value
 /// <summary>Maps a traced node UUID to its source node type without exposing compiled instructions.</summary>
 public readonly record struct GraphTraceNode(Guid Id, string Type);
 
+/// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
+public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal)
+{
+    /// <summary>Reads an allowlisted valid counter without granting write access to gameplay state.</summary>
+    internal bool TryRead(string? source, out int value)
+    {
+        value = source switch { "health" => Health, "collected" => Collected, "goal" => Goal, _ => -1 };
+        return value >= 0 && (source != "health" || value <= 100);
+    }
+}
+
 /// <summary>One world's state. No file, network, process, reflection or external execution capability.</summary>
 public sealed class GraphInstance
 {
@@ -44,28 +55,28 @@ public sealed class GraphInstance
     }
 
     /// <summary>Dispatches the world start event at most once.</summary>
-    public GraphDispatchResult Start()
+    public GraphDispatchResult Start(GraphGameSnapshot? game = null)
     {
         if (_started) return new(null, []);
-        var result = Dispatch(_graph.Start, _maxSteps);
+        var result = Dispatch(_graph.Start, _maxSteps, game);
         _started = true;
         return result;
     }
 
     /// <summary>Dispatches an authored trigger entry; absent event bindings perform no work.</summary>
-    public GraphDispatchResult Enter(Guid triggerId, int? remainingBudget = null)
+    public GraphDispatchResult Enter(Guid triggerId, int? remainingBudget = null, GraphGameSnapshot? game = null)
     {
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.TriggerEntries.TryGetValue(triggerId, out int index)
-            ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps)) : new(null, []);
+            ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps), game) : new(null, []);
     }
 
     /// <summary>Dispatches a recorded trigger exit, with the same shared tick budget as entry.</summary>
-    public GraphDispatchResult Exit(Guid triggerId, int? remainingBudget = null)
+    public GraphDispatchResult Exit(Guid triggerId, int? remainingBudget = null, GraphGameSnapshot? game = null)
     {
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.TriggerExits.TryGetValue(triggerId, out int index)
-            ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps)) : new(null, []);
+            ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps), game) : new(null, []);
     }
 
     /// <summary>Checks whether the world has an event for the given physical key edge.</summary>
@@ -73,21 +84,21 @@ public sealed class GraphInstance
         (pressed ? _graph.KeyDownEntries : _graph.KeyUpEntries).ContainsKey(key);
 
     /// <summary>Dispatches a host-coalesced physical key transition at the simulation boundary.</summary>
-    public GraphDispatchResult KeyChanged(string key, bool pressed, int remainingBudget)
+    public GraphDispatchResult KeyChanged(string key, bool pressed, int remainingBudget, GraphGameSnapshot? game = null)
     {
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         var entries = pressed ? _graph.KeyDownEntries : _graph.KeyUpEntries;
-        return entries.TryGetValue(key, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget)) : new(null, []);
+        return entries.TryGetValue(key, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
     }
 
     /// <summary>Checks whether the authored HUD button has a graph listener.</summary>
     public bool HasUiEvent(Guid id) => _graph.UiClickEntries.ContainsKey(id);
 
     /// <summary>Dispatches a single user activation, with the shared execution budget.</summary>
-    public GraphDispatchResult ClickUi(Guid id, int remainingBudget)
+    public GraphDispatchResult ClickUi(Guid id, int remainingBudget, GraphGameSnapshot? game = null)
     {
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
-        return _graph.UiClickEntries.TryGetValue(id, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget)) : new(null, []);
+        return _graph.UiClickEntries.TryGetValue(id, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
     }
 
     /// <summary>Advances exactly one executed simulation tick. Returns newly due timer entries in authored event order.</summary>
@@ -108,12 +119,12 @@ public sealed class GraphInstance
     }
 
     /// <summary>Runs a due timer at most once in its current tick, using the same execution budget as other events.</summary>
-    public GraphDispatchResult FireTimer(Guid timerNode, int remainingBudget)
+    public GraphDispatchResult FireTimer(Guid timerNode, int remainingBudget, GraphGameSnapshot? game = null)
     {
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         if (!_dueTimers.Remove(timerNode)) return new(null, []);
         var timer = _graph.Timers.First(item => item.Node == timerNode);
-        return Dispatch(timer.Instruction, Math.Min(_maxSteps, remainingBudget));
+        return Dispatch(timer.Instruction, Math.Min(_maxSteps, remainingBudget), game);
     }
 
     /// <summary>Gets a graph-local Int32 value for inspection, not mutation.</summary>
@@ -137,7 +148,7 @@ public sealed class GraphInstance
         .Where(id => _graph.NodeTypes.ContainsKey(id)).Select(id => new GraphTraceNode(id, _graph.NodeTypes[id])).ToArray();
 
     /// <summary>Executes a bounded acyclic chain; state commits only after a successful event.</summary>
-    private GraphDispatchResult Dispatch(int index, int budget)
+    private GraphDispatchResult Dispatch(int index, int budget, GraphGameSnapshot? game)
     {
         if (index < 0) return new(null, []);
         var values = (int[])_values.Clone();
@@ -183,6 +194,11 @@ public sealed class GraphInstance
                         break;
                     }
                     case Op.LoadSessionInt: values[instruction.Slot] = session!.GetValueOrDefault(instruction.Message!); break;
+                    case Op.ReadGameInt:
+                        if (game is not { } snapshot || !snapshot.TryRead(instruction.Message, out int counter))
+                            throw new GraphDiagnosticException("GRAPH_CONTEXT", _graph.GraphId, instruction.Node, "Game counter snapshot is unavailable or invalid.");
+                        values[instruction.Slot] = counter;
+                        break;
                     case Op.SetInt: values[instruction.Slot] = operand; break;
                     case Op.AddInt: values[instruction.Slot] = checked(values[instruction.Slot] + operand); break;
                     case Op.SubtractInt: values[instruction.Slot] = checked(values[instruction.Slot] - operand); break;

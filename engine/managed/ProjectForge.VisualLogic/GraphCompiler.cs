@@ -51,6 +51,10 @@ public static class GraphNodeTypes
     public const string SetAudioVolume = "forge.audio.set_volume";
     public const string StoreSessionInt = "forge.session.store_int";
     public const string LoadSessionInt = "forge.session.load_int";
+    public const string ReadGameInt = "forge.game.read_int";
+
+    /// <summary>Allowlisted host counter names; arbitrary properties and paths are not supported.</summary>
+    public static bool IsGameReadSource(string? source) => source is "health" or "collected" or "goal";
 
     /// <summary>Identifies comparisons whose two flow ports must both be wired.</summary>
     public static bool IsBranch(string type) => type is BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe;
@@ -72,7 +76,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible or StoreSessionInt or LoadSessionInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -80,7 +84,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -272,6 +276,7 @@ public static class GraphCompiler
                 GraphNodeTypes.SetAudioVolume => Op.SetAudioVolume,
                 GraphNodeTypes.StoreSessionInt => Op.StoreSessionInt,
                 GraphNodeTypes.LoadSessionInt => Op.LoadSessionInt,
+                GraphNodeTypes.ReadGameInt => Op.ReadGameInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
             bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId);
@@ -298,6 +303,16 @@ public static class GraphCompiler
                     if (GraphNodeTypes.RequiresNonZero(node.NodeTypeId) && value == 0)
                         throw Error("GRAPH_DIVIDE_ZERO", node.Id, "Divisor must not be zero.");
                 }
+            }
+            else if (op == Op.ReadGameInt)
+            {
+                Exact(node, "variable_id", "source");
+                if (!slots.TryGetValue(Identity(node, "variable_id"), out slot))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Game counter variable does not exist.");
+                var source = node.Properties["source"];
+                if (source.ValueKind != JsonValueKind.String || !GraphNodeTypes.IsGameReadSource(source.GetString()))
+                    throw Error("GRAPH_TYPE", node.Id, "Unknown game counter source.");
+                message = source.GetString();
             }
             else if (GraphNodeTypes.IsSession(node.NodeTypeId))
             {

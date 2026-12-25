@@ -1192,7 +1192,11 @@ public partial class MainWindow
         var startHealth = actionDraft.AddNode(GraphNodeTypes.ChangeHealth, 200, 200);
         actionDraft.SetProperties(startHealth, "", null, -30);
         actionDraft.Connect(startNode, "out", startHealth);
-        actionDraft.Connect(startHealth, "out", messageNode);
+        var initialHealth = actionDraft.AddVariable("InitialHealth", 0);
+        var readInitial = actionDraft.AddNode(GraphNodeTypes.ReadGameInt, 400, 200);
+        actionDraft.SetProperties(readInitial, "health", initialHealth, 0);
+        actionDraft.Connect(startHealth, "out", readInitial);
+        actionDraft.Connect(readInitial, "out", messageNode);
         var portalId = start.Entities.Single(e => SceneBox2D.Read(e) is { TriggerAction: 7 }).Id;
         var portalEvent = actionDraft.AddNode(GraphNodeTypes.TriggerEnter, 0, 400);
         actionDraft.SetProperties(portalEvent, "", portalId, 0);
@@ -1200,7 +1204,19 @@ public partial class MainWindow
         actionDraft.SetProperties(healNode, "", null, 20);
         var winNode = actionDraft.AddNode(GraphNodeTypes.Win, 400, 400);
         actionDraft.Connect(portalEvent, "out", healNode);
-        actionDraft.Connect(healNode, "out", winNode);
+        var portalHealth = actionDraft.AddVariable("PortalHealth", 0);
+        var portalCollected = actionDraft.AddVariable("PortalCollected", 0);
+        var portalGoal = actionDraft.AddVariable("PortalGoal", 0);
+        var readHealth = actionDraft.AddNode(GraphNodeTypes.ReadGameInt, 400, 400);
+        actionDraft.SetProperties(readHealth, "health", portalHealth, 0);
+        var readCollected = actionDraft.AddNode(GraphNodeTypes.ReadGameInt, 600, 400);
+        actionDraft.SetProperties(readCollected, "collected", portalCollected, 0);
+        var readGoal = actionDraft.AddNode(GraphNodeTypes.ReadGameInt, 800, 400);
+        actionDraft.SetProperties(readGoal, "goal", portalGoal, 0);
+        actionDraft.Connect(healNode, "out", readHealth);
+        actionDraft.Connect(readHealth, "out", readCollected);
+        actionDraft.Connect(readCollected, "out", readGoal);
+        actionDraft.Connect(readGoal, "out", winNode);
         actionDraft.Connect(winNode, "out", endNode);
         var damageId = start.Entities.Single(e => SceneBox2D.Read(e) is { TriggerAction: 4 }).Id;
         var exitNode = actionDraft.AddNode(GraphNodeTypes.TriggerExit, 0, 600);
@@ -1214,14 +1230,19 @@ public partial class MainWindow
             start.Entities.Single(e => e.Id == playerSettings.Id), playerSettings.Speed,
             SceneMovementKeys.Read(start), graph: actionDraft.Compile()))
         {
-            if (!scripted.HasHealthZones || scripted.PlayerHealth != 70) throw new Exception("Graph start health");
+            if (!scripted.HasHealthZones || scripted.PlayerHealth != 70 ||
+                scripted.InspectLogic()?.Variables.Single(v => v.Id == initialHealth).Value != 100)
+                throw new Exception("Graph start health or pre-command snapshot");
             scripted.SetPaused(true); scripted.SetPreviewFocus(true); scripted.SetMovementKey(3, true);
             for (int tick = 0; tick < 240 && !scripted.GameEnded && scripted.PendingScene is null; tick++) scripted.Step();
             if (!scripted.GameWon || scripted.GameLost || scripted.PendingScene is not null || scripted.PlayerHealth != 75 || scripted.LogicStatus != "Выход из зоны")
                 throw new Exception("Graph exit, win overrides portal and applies health");
             var inspection = scripted.InspectLogic();
             if (inspection is null || inspection.EventType != "GraphTrigger" || inspection.EntityId != portalId ||
-                !inspection.Trace.Any(n => n.Type == GraphNodeTypes.Win) || scripted.LogicRevision < 3)
+                !inspection.Trace.Any(n => n.Type == GraphNodeTypes.Win) || scripted.LogicRevision < 3 ||
+                inspection.Variables.Single(v => v.Id == portalHealth).Value != 55 ||
+                inspection.Variables.Single(v => v.Id == portalCollected).Value != scripted.CollectedCount ||
+                inspection.Variables.Single(v => v.Id == portalGoal).Value != scripted.GoalCount)
                 throw new Exception("Graph preview inspection");
         }
 
@@ -1542,6 +1563,19 @@ public partial class MainWindow
         if (!before.SequenceEqual(GraphJson.Serialize(draft.Document))) throw new Exception("Graph move undo");
         draft.Undo(true);
         if (draft.Find(message)!.Position.X != -50) throw new Exception("Graph move redo");
+        var beforeDuplicate = draft.Document;
+        Guid duplicate = draft.Duplicate(message, 600, 100);
+        if (draft.Find(duplicate) is not { } clonedNode || duplicate == message ||
+            clonedNode.NodeTypeId != draft.Find(message)!.NodeTypeId ||
+            !clonedNode.Properties.SequenceEqual(draft.Find(message)!.Properties) ||
+            draft.Document.Connections.Any(edge => edge.FromNodeId == duplicate || edge.ToNodeId == duplicate) ||
+            draft.CanDuplicate(start))
+            throw new Exception("Graph duplicate identity, data or edges");
+        draft.Undo(false);
+        if (draft.Document != beforeDuplicate) throw new Exception("Graph duplicate not atomic");
+        draft.Undo(true);
+        if (draft.Find(duplicate) is null) throw new Exception("Graph duplicate redo");
+        draft.Undo(false);
         var beforeZone = draft.Document;
         var zoomId = draft.AddCameraZone(trigger);
         if (draft.CanAddCameraZone(trigger)) throw new Exception("Duplicate camera zone offered");
@@ -1802,6 +1836,19 @@ public partial class MainWindow
                 FindButton("GraphInsertCameraZone").IsEnabled)
                 throw new Exception("Camera zone template not visible or trigger not reserved");
             CaptureTestWindow(dialog, "camera-zone");
+            var findNode = dialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "FindGraphNodeText");
+            findNode.Text = EditorLocalization.Get("GraphCameraZoom");
+            await Task.Delay(60);
+            FindButton("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!FindButton("GraphDuplicateNode").IsEnabled) throw new Exception("Graph search did not focus the command");
+            FindButton("GraphDuplicateNode").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(80);
+            if (dialog.GetVisualDescendants().OfType<TextBlock>().Count(text => text.Text == EditorLocalization.Get("GraphCameraZoom")) < 2)
+                throw new Exception("Graph command copy not visible");
+            FindButton("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            findNode.Text = "";
+            FindButton("GraphHome").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
             FindButton("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             FindButton("GraphAddNode").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             FindButton("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

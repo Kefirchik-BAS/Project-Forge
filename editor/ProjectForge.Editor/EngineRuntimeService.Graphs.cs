@@ -49,11 +49,14 @@ internal sealed partial class EngineRuntimeService
         _logicHasHealth = graph?.HasHealthCommands == true;
     }
 
+    /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
+    private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount);
+
     /// <summary>Executes Start after gameplay initialization but before the first trigger observation.</summary>
     private void StartLogic()
     {
         if (_logic is null) return;
-        try { ApplyLogicResult(_logic.Start(), "GraphStart", null); }
+        try { ApplyLogicResult(_logic.Start(CaptureGraphGameSnapshot()), "GraphStart", null); }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
     }
 
@@ -64,7 +67,7 @@ internal sealed partial class EngineRuntimeService
     private void ObserveLogicTrigger(Guid other, bool entered)
     {
         if (_logic is null) return;
-        try { ApplyLogicResult(entered ? _logic.Enter(other, _logicBudget) : _logic.Exit(other, _logicBudget),
+        try { ApplyLogicResult(entered ? _logic.Enter(other, _logicBudget, CaptureGraphGameSnapshot()) : _logic.Exit(other, _logicBudget, CaptureGraphGameSnapshot()),
             entered ? "GraphTrigger" : "GraphTriggerExit", other); }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
     }
@@ -79,7 +82,7 @@ internal sealed partial class EngineRuntimeService
                 foreach (var timer in graph.AdvanceTimerTick())
                 {
                     if (GameEnded || PendingScene is not null) break;
-                    ApplyLogicResult(graph.FireTimer(timer, _logicBudget), "GraphTimer", null);
+                    ApplyLogicResult(graph.FireTimer(timer, _logicBudget, CaptureGraphGameSnapshot()), "GraphTimer", null);
                 }
         }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
