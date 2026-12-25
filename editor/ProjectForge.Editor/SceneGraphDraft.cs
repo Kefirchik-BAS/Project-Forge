@@ -11,7 +11,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
-        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.End,
+        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
@@ -201,6 +201,20 @@ internal sealed class SceneGraphDraft
             properties["mask"] = JsonSerializer.SerializeToElement(255);
             properties["include_sensors"] = JsonSerializer.SerializeToElement(false);
         }
+        else if (type == GraphNodeTypes.CreateJoint2D)
+        {
+            var bodies = _solidBodies.Where(_sceneEntities.Contains).OrderBy(id=>id).ToArray();
+            var owner = bodies.FirstOrDefault(_dynamicBodies.Contains);
+            var target = bodies.FirstOrDefault(id=>id!=owner);
+            if (owner == Guid.Empty || target == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphCreateJointInvalid"));
+            properties["entity_id"] = JsonSerializer.SerializeToElement(owner);
+            properties["other_entity_id"] = JsonSerializer.SerializeToElement(target);
+            properties["length"] = JsonSerializer.SerializeToElement(100);
+            properties["spring"] = JsonSerializer.SerializeToElement(false);
+            properties["hertz_tenths"] = JsonSerializer.SerializeToElement(40);
+            properties["damping_percent"] = JsonSerializer.SerializeToElement(70);
+            properties["collide_connected"] = JsonSerializer.SerializeToElement(false);
+        }
         else if (type is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
         {
             var owner = _solidBodies.Where(_sceneEntities.Contains).OrderBy(id => id).FirstOrDefault();
@@ -313,7 +327,7 @@ internal sealed class SceneGraphDraft
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
-    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0)
+    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         var properties = new Dictionary<string, JsonElement>();
@@ -373,6 +387,21 @@ internal sealed class SceneGraphDraft
             properties["layer"] = JsonSerializer.SerializeToElement(value);
             properties["mask"] = JsonSerializer.SerializeToElement(secondaryValue);
             properties["include_sensors"] = JsonSerializer.SerializeToElement(visible);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.CreateJoint2D)
+        {
+            if (reference is not Guid owner || otherEntity is not Guid target || !_sceneEntities.Contains(owner) ||
+                !_sceneEntities.Contains(target) || !_solidBodies.Contains(owner) || !_solidBodies.Contains(target) ||
+                !(_dynamicBodies.Contains(owner) || _dynamicBodies.Contains(target)) ||
+                !new GraphJointCreation(owner,target,value,visible,jointHertzTenths,jointDampingPercent,jointCollideConnected).IsValid)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphCreateJointInvalid"));
+            properties["entity_id"] = JsonSerializer.SerializeToElement(owner);
+            properties["other_entity_id"] = JsonSerializer.SerializeToElement(target);
+            properties["length"] = JsonSerializer.SerializeToElement(value);
+            properties["spring"] = JsonSerializer.SerializeToElement(visible);
+            properties["hertz_tenths"] = JsonSerializer.SerializeToElement(jointHertzTenths);
+            properties["damping_percent"] = JsonSerializer.SerializeToElement(jointDampingPercent);
+            properties["collide_connected"] = JsonSerializer.SerializeToElement(jointCollideConnected);
         }
         else if (node.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
         {

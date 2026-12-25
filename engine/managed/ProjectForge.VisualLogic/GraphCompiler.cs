@@ -52,6 +52,7 @@ public static class GraphNodeTypes
     public const string BranchArea2D = "forge.physics2d.branch_area";
     public const string BranchJointLength2D = "forge.physics2d.branch_joint_length";
     public const string BreakJoint2D = "forge.physics2d.break_joint";
+    public const string CreateJoint2D = "forge.physics2d.create_joint";
     /// <summary>Length threshold in world units.</summary>
     public static bool ValidJointThreshold(int value) => value is >= 1 and <= 50000;
     /// <summary>World-unit half extents for an authored area; native SI limits apply at runtime.</summary>
@@ -122,7 +123,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or BreakJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -130,8 +131,8 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0);
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint }
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
 /// <summary>Canonical unordered solid contact, or directed sensor/visitor pair.</summary>
@@ -332,6 +333,7 @@ public static class GraphCompiler
                 GraphNodeTypes.BranchArea2D => Op.BranchArea,
                 GraphNodeTypes.BranchJointLength2D => Op.BranchJointLength,
                 GraphNodeTypes.BreakJoint2D => Op.BreakJoint,
+                GraphNodeTypes.CreateJoint2D => Op.CreateJoint,
                 GraphNodeTypes.End => Op.End,
                 GraphNodeTypes.ChangeHealth => Op.ChangeHealth,
                 GraphNodeTypes.PlayerSpeed => Op.PlayerSpeed,
@@ -362,6 +364,7 @@ public static class GraphCompiler
             string? message = null;
             Guid target = Guid.Empty, secondaryTarget = Guid.Empty;
             bool loopAudio = false, raySensors = false;
+            GraphJointCreation? jointCreation = null;
             if (GraphNodeTypes.IsInteger(node.NodeTypeId))
             {
                 bool variableOperand = node.Properties.ContainsKey("operand_variable_id");
@@ -412,6 +415,25 @@ public static class GraphCompiler
                     sensors.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "Invalid 2D area geometry or filter.");
                 raySensors = sensors.GetBoolean();
+            }
+            else if (op == Op.CreateJoint)
+            {
+                Exact(node, "entity_id", "other_entity_id", "length", "spring", "hertz_tenths", "damping_percent", "collide_connected");
+                target = Identity(node, "entity_id");
+                secondaryTarget = Identity(node, "other_entity_id");
+                if (target == secondaryTarget || (sceneEntities is not null && (!sceneEntities.Contains(target) || !sceneEntities.Contains(secondaryTarget))) ||
+                    (solidBodies is not null && (!solidBodies.Contains(target) || !solidBodies.Contains(secondaryTarget))) ||
+                    (dynamicBodies is not null && !dynamicBodies.Contains(target) && !dynamicBodies.Contains(secondaryTarget)))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Joint requires two different enabled solid bodies, at least one dynamic.");
+                var spring = node.Properties["spring"];
+                var collide = node.Properties["collide_connected"];
+                if (spring.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                    collide.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw Error("GRAPH_TYPE", node.Id, "Invalid joint mode or collision flag.");
+                var creation = new GraphJointCreation(target, secondaryTarget, IntValue(node,"length"), spring.GetBoolean(),
+                    IntValue(node,"hertz_tenths"), IntValue(node,"damping_percent"), collide.GetBoolean());
+                if (!creation.IsValid) throw Error("GRAPH_TYPE", node.Id, "Invalid joint geometry or spring settings.");
+                jointCreation = creation;
             }
             else if (op is Op.BranchJointLength or Op.BreakJoint)
             {
@@ -643,7 +665,7 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight, jointCreation);
         }
 
         var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)

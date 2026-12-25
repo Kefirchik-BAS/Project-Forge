@@ -205,6 +205,29 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(jointGraph with { Nodes = jointGraph.Nodes.Select(n => n.Id == joint.Id ?
             n with { Properties = new(n.Properties) { ["length"] = JsonSerializer.SerializeToElement(0) } } : n).ToArray() }), "GRAPH_TYPE");
 
+        var createTarget = Guid.NewGuid();
+        var createJoint = Node(GraphNodeTypes.CreateJoint2D, ("entity_id", from), ("other_entity_id", createTarget),
+            ("length", 70), ("spring", true), ("hertz_tenths", 20), ("damping_percent", 15), ("collide_connected", false));
+        var recreateGraph = graph with { GraphId=Guid.NewGuid(),Events=[Entry(start)],
+            Nodes=[start,breaker,createJoint,end],Connections=[Connect(start,"out",breaker),
+                Connect(breaker,"out",createJoint),Connect(createJoint,"out",end)] };
+        var recreateCompiled = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(recreateGraph)),
+            sceneEntities:new HashSet<Guid>{from,createTarget}, solidBodies:new HashSet<Guid>{from,createTarget},dynamicBodies:new HashSet<Guid>{from});
+        var commands = recreateCompiled.Instantiate().Start(new GraphGameSnapshot(100,0,0){JointReader=stretched}).Commands;
+        if(commands.Length!=2 || commands[0].Kind!=GraphGameCommandKind.BreakJoint2D ||
+            commands[1]!=new GraphGameCommand(GraphGameCommandKind.CreateJoint2D,
+                Joint:new GraphJointCreation(from,createTarget,70,true,20,15,false)))
+            throw new Exception("Joint recreate deferred command order");
+        Reject(()=>recreateCompiled.Instantiate().Start(),"GRAPH_PHYSICS");
+        Reject(()=>GraphCompiler.Compile(recreateGraph,dynamicBodies:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        GraphDocument MutateCreate(string key,object value)=>recreateGraph with { Nodes=recreateGraph.Nodes.Select(n=>n.Id==createJoint.Id?
+            n with { Properties=new(n.Properties){[key]=JsonSerializer.SerializeToElement(value)}}:n).ToArray() };
+        Reject(()=>GraphCompiler.Compile(MutateCreate("other_entity_id",from)),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(MutateCreate("length",50001)),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(MutateCreate("hertz_tenths",0)),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(MutateCreate("damping_percent",101)),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(MutateCreate("spring",1)),"GRAPH_TYPE");
+
         Reject(() => GraphCompiler.Compile(graph, new HashSet<Guid>()), "GRAPH_REFERENCE");
         var badVersion = graph with { Nodes = graph.Nodes.Select(n => n.Id == start.Id ? n with { NodeVersion = 2 } : n).ToArray() };
         Reject(() => GraphCompiler.Compile(badVersion), "GRAPH_NODE");

@@ -39,9 +39,27 @@ public sealed partial class ProjectService
             new HudText { Id = Guid.NewGuid(), Text = EditorLocalization.Get("JointLabHint"), Anchor = HudAnchor.BottomLeft,
                 OffsetX = 16, OffsetY = 12, Width = 720, Height = 46, FontSize = 18, Color = "#F2F6FB" }
         ] });
-        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: GraphEntities(scene));
+        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: GraphEntities(scene),
+            dynamicBodies: GraphDynamicBodies(scene), solidBodies: GraphSolidBodies(scene));
         var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
         draft.SetProperties(message, EditorLocalization.Get("JointLabName"), null, 0);
+        var end = draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        // The lab exposes both authored and temporary runtime constraints without touching saved assets.
+        var breakKey = draft.AddNode(GraphNodeTypes.KeyDown,40,230);
+        draft.SetProperties(breakKey,"B",null,0);
+        var breakNode = draft.AddNode(GraphNodeTypes.BreakJoint2D,276,230);
+        draft.SetProperties(breakNode,"",spring.Id,0);
+        var brokenMessage = draft.AddNode(GraphNodeTypes.Message,512,230);
+        draft.SetProperties(brokenMessage,EditorLocalization.Get("JointLabBroken"),null,0);
+        draft.Connect(breakKey,"out",breakNode); draft.Connect(breakNode,"out",brokenMessage); draft.Connect(brokenMessage,"out",end);
+        var restoreKey = draft.AddNode(GraphNodeTypes.KeyDown,40,410);
+        draft.SetProperties(restoreKey,"R",null,0);
+        var restoreNode = draft.AddNode(GraphNodeTypes.CreateJoint2D,276,410);
+        draft.SetProperties(restoreNode,"",spring.Id,100,visible:true,otherEntity:right.Id,jointHertzTenths:20,jointDampingPercent:15);
+        var restoredMessage = draft.AddNode(GraphNodeTypes.Message,512,410);
+        draft.SetProperties(restoredMessage,EditorLocalization.Get("JointLabRestored"),null,0);
+        draft.Connect(restoreKey,"out",restoreNode); draft.Connect(restoreNode,"out",restoredMessage); draft.Connect(restoredMessage,"out",end);
+        draft.Move(end,760,50);
         await SaveSceneAsync(project, scene);
         await SaveSceneGraphAsync(project, scene, draft.Document, null);
         await File.WriteAllTextAsync(Path.Combine(directory, "README.md"), "# " + scene.Name + "\n\n" + EditorLocalization.Get("JointLabInstructions") + "\n");
