@@ -266,6 +266,7 @@
                           <ComboBoxItem x:Name="TemplateParticleOption" Content="{DynamicResource TemplateParticles}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateGardenOption" Content="{DynamicResource TemplateGarden}" IsEnabled="False"/>
                           <ComboBoxItem x:Name="TemplateNightGardenOption" Content="{DynamicResource TemplateNightGarden}" IsEnabled="False"/>
+                          <ComboBoxItem x:Name="Template3DLabOption" Content="{DynamicResource Template3DLab}"/>
                         </ComboBox>
                         <Button Classes="primary" Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnNewProjectClick"/>
                         <Button Content="{DynamicResource ButtonOpenProject}" HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick"/>

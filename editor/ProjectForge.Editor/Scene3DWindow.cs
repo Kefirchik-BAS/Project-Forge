@@ -79,20 +79,38 @@ internal sealed class Scene3DWindow : Window
         var left=new StackPanel { Spacing=8,Children={buttons,_assetStatus,_list,_fields} };
         var orbit=new Slider { Name="Scene3DOrbit",Minimum=-180,Maximum=180,Value=30 };
         orbit.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty){_canvas.Angle=(float)orbit.Value;_canvas.InvalidateVisual();}};
-        orbit.IsEnabled=_camera is null;
+        var gameView=new CheckBox { Name="Scene3DGameView",Content=T("Scene3DGameView"),
+            IsEnabled=_camera.HasValue,IsChecked=_camera.HasValue };
+        void UpdateView()
+        {
+            _canvas.Camera=gameView.IsChecked==true?_camera:null;
+            orbit.IsEnabled=_canvas.Camera is null;
+            _canvas.InvalidateVisual();
+        }
+        gameView.IsCheckedChanged+=(_,_)=>UpdateView();
+        UpdateView();
+        _canvas.PointerPressed+=(_,e)=>
+        {
+            if(!e.GetCurrentPoint(_canvas).Properties.IsLeftButtonPressed)return;
+            SelectAt(e.GetPosition(_canvas));e.Handled=true;
+        };
         var cameraButton=Button("Scene3DCamera","Scene3DOpenCamera");
         cameraButton.Click+=async(_,_)=>
         {
             if(!CommitFields()||!ProjectMeshAssets.WithinBudget(_draft,_meshAssets))return;
             var result=await new SceneCamera3DWindow(_draft.ToArray(),_camera,_canvas.Angle,_meshAssets).ShowDialog<SceneCamera3DWindow.Result?>(this);
             if(result is null)return;
-            _camera=result.Camera;_canvas.Camera=_camera;orbit.IsEnabled=_camera is null;_canvas.InvalidateVisual();
+            bool hadCamera=_camera.HasValue;
+            _camera=result.Camera;gameView.IsEnabled=_camera.HasValue;
+            if(!_camera.HasValue||!hadCamera)gameView.IsChecked=_camera.HasValue;
+            UpdateView();
         };
-        var preview=new Grid { RowDefinitions=new("*,Auto,Auto,Auto"),RowSpacing=6 };
+        var preview=new Grid { RowDefinitions=new("*,Auto,Auto,Auto,Auto"),RowSpacing=6 };
         preview.Children.Add(_canvas);
         var orbitLabel=Label(T("Scene3DOrbit"));Grid.SetRow(orbitLabel,1);preview.Children.Add(orbitLabel);
         Grid.SetRow(orbit,2);preview.Children.Add(orbit);
-        Grid.SetRow(cameraButton,3);preview.Children.Add(cameraButton);
+        Grid.SetRow(gameView,3);preview.Children.Add(gameView);
+        Grid.SetRow(cameraButton,4);preview.Children.Add(cameraButton);
         var scroll=new ScrollViewer { Content=left,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         var editor=new Grid { ColumnDefinitions=new("330,*"),ColumnSpacing=12 };
         editor.Children.Add(scroll);Grid.SetColumn(preview,1);editor.Children.Add(preview);
@@ -108,6 +126,14 @@ internal sealed class Scene3DWindow : Window
         foreach(var field in _numbers.Append(_name).Append(_rgb))field.TextChanged+=(_,_)=>CommitFields();
         _enabled.IsCheckedChanged+=(_,_)=>CommitFields();
         RefreshList(_draft.Count>0?0:-1);
+    }
+
+    /// <summary>Select the top visible face in the exact authoring projection, preserving invalid fields for correction.</summary>
+    internal void SelectAt(Point point)
+    {
+        if(!CommitFields())return;
+        Guid? id=_canvas.Pick(point);
+        _list.SelectedIndex=id is { } hit?_draft.FindIndex(p=>p.Id==hit):-1;
     }
 
     /// <summary>Add a bounded primitive with predictable default placement and visible colours.</summary>
@@ -229,10 +255,7 @@ internal sealed class Scene3DCanvas : Control
     {
         base.Render(context);context.FillRectangle(new SolidColorBrush(Color.Parse("#18202D")),new Rect(Bounds.Size));
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty)return;
-        var projection=new SceneProjection3D(_mesh.Camera(Bounds.Width,Bounds.Height,Angle,Camera),Bounds.Width,Bounds.Height);
-        var projected=_triangles.Select(t=>(t.Rgb,t.Id,Polygon:projection.Triangle(t.A,t.B,t.C)))
-            .Where(t=>t.Polygon.HasValue).OrderByDescending(t=>t.Polygon!.Value.Depth);
-        foreach(var t in projected)
+        foreach(var t in ProjectFaces())
         {
             var points=t.Polygon!.Value.Points;
             var shape=new StreamGeometry();
@@ -241,5 +264,38 @@ internal sealed class Scene3DCanvas : Control
             var pen=t.Id==Selected?new Pen(Brushes.Gold,1):null;
             context.DrawGeometry(brush,pen,shape);
         }
+    }
+
+    /// <summary>Reuse the painter's stable draw order and clipping for selection and rendering.</summary>
+    private IEnumerable<(int Rgb,Guid Id,(Point[] Points,float Depth)? Polygon)> ProjectFaces()
+    {
+        if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty)return [];
+        var projection=new SceneProjection3D(_mesh.Camera(Bounds.Width,Bounds.Height,Angle,Camera),Bounds.Width,Bounds.Height);
+        return _triangles.Select(t=>(t.Rgb,t.Id,Polygon:projection.Triangle(t.A,t.B,t.C)))
+            .Where(t=>t.Polygon.HasValue).OrderByDescending(t=>t.Polygon!.Value.Depth);
+    }
+
+    /// <summary>Test the frontmost painted polygon, including clipped OBJ faces, in screen coordinates.</summary>
+    internal Guid? Pick(Point point)
+    {
+        if(!double.IsFinite(point.X)||!double.IsFinite(point.Y)||!new Rect(Bounds.Size).Contains(point))return null;
+        foreach(var face in ProjectFaces().Reverse())
+            if(Contains(face.Polygon!.Value.Points,point))return face.Id;
+        return null;
+    }
+
+    /// <summary>All projected faces are convex; reject edge-on degeneracy before inclusive edge testing.</summary>
+    private static bool Contains(Point[] polygon,Point point)
+    {
+        double area=0;bool positive=false,negative=false;
+        for(int i=0;i<polygon.Length;i++)
+        {
+            var a=polygon[i];var b=polygon[(i+1)%polygon.Length];
+            area+=a.X*b.Y-b.X*a.Y;
+            double cross=(b.X-a.X)*(point.Y-a.Y)-(b.Y-a.Y)*(point.X-a.X);
+            positive|=cross>1e-6;negative|=cross< -1e-6;
+            if(positive&&negative)return false;
+        }
+        return Math.Abs(area)>1e-5;
     }
 }

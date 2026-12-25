@@ -4249,6 +4249,7 @@ public partial class MainWindow
         await VerifyScene3DAuthorAsync(root);
         await VerifyScene3DCameraAsync(root);
         await VerifyObjMeshAsync(root);
+        await VerifyLab3DAsync(root);
         await VerifyHudEditorAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyAdventureAsync();

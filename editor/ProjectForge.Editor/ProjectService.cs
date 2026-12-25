@@ -22,7 +22,15 @@ public sealed partial class ProjectService
     /// <summary>
     /// Creates a new project in a staging directory and publishes it only after both documents are written.
     /// </summary>
-    public async Task<ForgeProjectManifest> CreateAsync(string parentDirectory, string projectName)
+    public Task<ForgeProjectManifest> CreateAsync(string parentDirectory, string projectName) =>
+        CreateCoreAsync(parentDirectory, projectName, false);
+
+    /// <summary>Create an independent built-in 3D laboratory, with no external assets or sample installation.</summary>
+    internal Task<ForgeProjectManifest> Create3DLabAsync(string parentDirectory, string projectName) =>
+        CreateCoreAsync(parentDirectory, projectName, true);
+
+    /// <summary>Stage a blank or 3D laboratory project before publishing its directory.</summary>
+    private async Task<ForgeProjectManifest> CreateCoreAsync(string parentDirectory, string projectName, bool lab3D)
     {
         ValidateProjectName(projectName);
 
@@ -66,6 +74,7 @@ public sealed partial class ProjectService
                 Name = "Main"
             };
 
+            if (lab3D) scene = await Build3DLabAsync(stagingDirectory, scene);
             await WriteJsonAtomicallyAsync(Path.Combine(stagingDirectory, "Project.forgeproj"), project);
             await WriteJsonAtomicallyAsync(
                 Path.Combine(stagingDirectory, "Scenes", "Main.forgeScene"),

@@ -156,6 +156,7 @@ public partial class MainWindow : Window
             bool tileMapExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 11;
             bool particleExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 12;
             bool gardenExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 13;
+            bool lab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 15;
             bool nightGardenExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 14;
             if ((contactExample || rayExample || areaExample || jointExample || motionExample) && BundledTemplate("Box2D") is null)
                 throw new NotSupportedException(EditorLocalization.Get("PhysicsBuildRequired"));
@@ -165,9 +166,11 @@ public partial class MainWindow : Window
                 2 => BundledTemplate("Adventure"),
                 _ => null
             } : null;
-            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && template is null)
+            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && template is null)
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
-            var project = await SwitchAsync(() => template is null
+            var project = await SwitchAsync(() => lab3D
+                ? _projectService.Create3DLabAsync(parent.Path.LocalPath, projectName)
+                : template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)
                 : _projectService.CreateFromTemplateAsync(parent.Path.LocalPath, projectName, template, cameraExample, decorExample, contactExample, rayExample, areaExample, jointExample, motionExample, graphDecorExample, tileMapExample, particleExample, gardenExample, nightGardenExample));
             if (project is null) return;
