@@ -2229,13 +2229,39 @@ public partial class MainWindow
                 !first.SelectedItem!.ToString()!.Contains("From") || !second.SelectedItem!.ToString()!.Contains("To"))
                 throw new Exception("Ray inspector endpoint choices");
             TextBox Mask() => dialog.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "RayMaskInput");
-            Mask().Text = "4";
+            CheckBox Bit(int layer) => dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "QueryMaskBit" + layer);
+            Canvas Preview() => dialog.GetVisualDescendants().OfType<Canvas>().Single(c => c.Name == "RayGeometryPreview");
+            Avalonia.Controls.Shapes.Line Segment() => Preview().Children.OfType<Avalonia.Controls.Shapes.Line>().Single();
+            var initial = Segment();
+            if (initial.StartPoint.Y != initial.EndPoint.Y || initial.StartPoint.X >= initial.EndPoint.X)
+                throw new Exception("Ray geometry preview");
+            second.SelectedIndex = -1; await Task.Delay(60);
+            if (Preview().Children.Count != 0) throw new Exception("Invalid endpoint preview");
+            second.SelectedIndex = Enumerable.Range(0, second.Items.Count).Single(i => second.Items[i]?.ToString()?.Contains("Mover") == true);
+            await Task.Delay(60);
+            if (Segment().StartPoint.Y == Segment().EndPoint.Y) throw new Exception("Ray preview not updated");
+            second.SelectedIndex = Enumerable.Range(0, second.Items.Count).Single(i => second.Items[i]?.ToString()?.Contains("To") == true);
+            await Task.Delay(60);
+            if (Bit(2).IsChecked != true || Bit(1).IsChecked == true) throw new Exception("Mask toggle initial state");
+            Bit(3).IsChecked = true; await Task.Delay(60);
+            if (Mask().Text != "6") throw new Exception("Mask toggle composition");
+            Mask().Text = "999"; await Task.Delay(60);
+            if (Bit(3).IsEnabled) throw new Exception("Invalid mask toggles enabled");
+            dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueryMaskAll").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (Mask().Text != "255" || Bit(8).IsChecked != true) throw new Exception("Select all mask");
+            dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueryMaskNone").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (Mask().Text != "0" || Bit(8).IsChecked == true) throw new Exception("Select no layers");
+            Bit(3).IsChecked = true; await Task.Delay(60);
+            if (Mask().Text != "4") throw new Exception("Toggle mask from zero");
             dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "RaySensorsInput").IsChecked = true;
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
             if (Mask().Text != "4") throw new Exception("Ray inspector apply");
             Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
             if (Mask().Text != "2" || dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "RaySensorsInput").IsChecked == true)
                 throw new Exception("Ray inspector undo");
+            if (Bit(2).IsChecked != true || Bit(3).IsChecked == true) throw new Exception("Undo mask picker");
             dialog.Close(false); await opened;
         }
         finally { if (dialog.IsVisible) dialog.Close(false); }
@@ -2332,6 +2358,12 @@ public partial class MainWindow
             Canvas Preview() => dialog.GetVisualDescendants().OfType<Canvas>().Single(c => c.Name == "AreaGeometryPreview");
             Avalonia.Controls.Shapes.Polygon Footprint() => Preview().Children.OfType<Avalonia.Controls.Shapes.Polygon>().Single();
             var initial = Footprint().Points.ToArray();
+            var layer8 = dialog.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == "QueryMaskBit8");
+            var areaMask = dialog.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "AreaMaskInput");
+            layer8.IsChecked = true; await Task.Delay(60);
+            if (areaMask.Text != "130") throw new Exception("Area mask layer eight");
+            layer8.IsChecked = false; await Task.Delay(60);
+            if (areaMask.Text != "2") throw new Exception("Area mask reset");
             if (initial.Length != 4 || initial[0].Y != initial[1].Y || initial[0].X >= initial[1].X)
                 throw new Exception("Area preview geometry");
             Width().Text = "0"; await Task.Delay(60);

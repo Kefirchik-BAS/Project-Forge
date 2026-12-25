@@ -623,8 +623,18 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphRayTo"))); _inspector.Children.Add(other);
             _inspector.Children.Add(Label(T("GraphRayLayer"))); _inspector.Children.Add(number);
             _inspector.Children.Add(Label(T("GraphRayMask"))); _inspector.Children.Add(secondaryNumber);
+            _inspector.Children.Add(CreateLayerMaskPicker(secondaryNumber));
             _inspector.Children.Add(visualFlag);
             _inspector.Children.Add(Label(T("GraphRayHelp")));
+            var preview = new Canvas { Name = "RayGeometryPreview", Width = 225, Height = 150,
+                ClipToBounds = true, IsHitTestVisible = false, Background = new SolidColorBrush(Color.Parse("#191D27")) };
+            var fromInput = reference;
+            void UpdatePreview() => RenderSegmentGeometry(preview, (fromInput.SelectedItem as Choice)?.Id, (other.SelectedItem as Choice)?.Id);
+            fromInput.SelectionChanged += (_, _) => UpdatePreview();
+            other.SelectionChanged += (_, _) => UpdatePreview();
+            _inspector.Children.Add(Label(T("GraphSegmentGeometry")));
+            _inspector.Children.Add(preview);
+            UpdatePreview();
         }
         else if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
         {
@@ -645,6 +655,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphAreaHalfHeight"))); _inspector.Children.Add(areaHeightInput);
             _inspector.Children.Add(Label(T("GraphRayLayer"))); _inspector.Children.Add(number);
             _inspector.Children.Add(Label(T("GraphRayMask"))); _inspector.Children.Add(secondaryNumber);
+            _inspector.Children.Add(CreateLayerMaskPicker(secondaryNumber));
             _inspector.Children.Add(visualFlag);
             _inspector.Children.Add(Label(T("GraphAreaHelp")));
             var preview = new Canvas { Name = "AreaGeometryPreview", Width = 225, Height = 150,
