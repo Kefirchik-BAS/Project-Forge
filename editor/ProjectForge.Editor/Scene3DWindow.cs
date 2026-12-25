@@ -22,11 +22,12 @@ internal sealed class Scene3DWindow : Window
     private readonly Scene3DCanvas _canvas = new() { Name="Scene3DPreview", ClipToBounds=true, MinHeight=250 };
     private readonly StackPanel _fields = new() { Spacing=6 };
     private bool _refreshing;
+    private SceneCamera3D? _camera;
 
     /// <summary>Populate draft, primitive toolbar, orbitable preview and live transform inspector.</summary>
     internal Scene3DWindow(ForgeSceneManifest scene)
     {
-        _source=scene;_draft=ScenePrimitives3D.Read(scene).ToList();
+        _source=scene;_draft=ScenePrimitives3D.Read(scene).ToList();_camera=SceneCamera3D.Read(scene);_canvas.Camera=_camera;
         Title=T("Scene3D")+" · "+scene.Name;Width=1020;Height=690;MinWidth=720;MinHeight=530;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var cube=Button("Scene3DCube","Scene3DAddCube");cube.Click+=(_,_)=>Add("cube");
@@ -51,15 +52,25 @@ internal sealed class Scene3DWindow : Window
         var left=new StackPanel { Spacing=8,Children={buttons,_list,_fields} };
         var orbit=new Slider { Name="Scene3DOrbit",Minimum=-180,Maximum=180,Value=30 };
         orbit.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty){_canvas.Angle=(float)orbit.Value;_canvas.InvalidateVisual();}};
-        var preview=new Grid { RowDefinitions=new("*,Auto,Auto"),RowSpacing=6 };
+        orbit.IsEnabled=_camera is null;
+        var cameraButton=Button("Scene3DCamera","Scene3DOpenCamera");
+        cameraButton.Click+=async(_,_)=>
+        {
+            if(!CommitFields())return;
+            var result=await new SceneCamera3DWindow(_draft.ToArray(),_camera,_canvas.Angle).ShowDialog<SceneCamera3DWindow.Result?>(this);
+            if(result is null)return;
+            _camera=result.Camera;_canvas.Camera=_camera;orbit.IsEnabled=_camera is null;_canvas.InvalidateVisual();
+        };
+        var preview=new Grid { RowDefinitions=new("*,Auto,Auto,Auto"),RowSpacing=6 };
         preview.Children.Add(_canvas);
         var orbitLabel=Label(T("Scene3DOrbit"));Grid.SetRow(orbitLabel,1);preview.Children.Add(orbitLabel);
         Grid.SetRow(orbit,2);preview.Children.Add(orbit);
+        Grid.SetRow(cameraButton,3);preview.Children.Add(cameraButton);
         var scroll=new ScrollViewer { Content=left,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         var editor=new Grid { ColumnDefinitions=new("330,*"),ColumnSpacing=12 };
         editor.Children.Add(scroll);Grid.SetColumn(preview,1);editor.Children.Add(preview);
         _apply.Content=T("GraphApply");
-        _apply.Click+=(_,_)=>{if(CommitFields())Close(ScenePrimitives3D.Write(_source,_draft));};
+        _apply.Click+=(_,_)=>{if(CommitFields())Close(SceneCamera3D.Write(ScenePrimitives3D.Write(_source,_draft),_camera));};
         var cancel=Button("Cancel","Scene3DCancel");cancel.Click+=(_,_)=>Close(null);
         var footer=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={_apply,cancel} };
         var title=Label(T("Scene3DHelp"));title.TextWrapping=TextWrapping.Wrap;
@@ -155,36 +166,31 @@ internal sealed class Scene3DWindow : Window
 /// <summary>Bounded perspective painter preview for authoring only; native depth rendering is a separate stage.</summary>
 internal sealed class Scene3DCanvas : Control
 {
-    internal ScenePrimitive3D[] Items { get; set; }=[];
+    private ScenePrimitive3D[] _items=[];
+    private (Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)[] _triangles=[];
+    private SceneMeshBatch? _mesh;
+    internal ScenePrimitive3D[] Items
+    {
+        get=>_items;
+        set { _items=value;_triangles=ScenePrimitives3D.Triangles(value).ToArray();_mesh=new SceneMeshBatch(value);InvalidateVisual(); }
+    }
+    internal SceneCamera3D? Camera { get; set; }
     internal Guid? Selected { get; set; }
     internal float Angle { get; set; }=30;
 
-    /// <summary>Fit all enabled vertices, orbit the camera and draw far-to-near triangles.</summary>
+    /// <summary>Use the shared camera, clip against the full frustum, then draw far-to-near faces.</summary>
     public override void Render(DrawingContext context)
     {
         base.Render(context);context.FillRectangle(new SolidColorBrush(Color.Parse("#18202D")),new Rect(Bounds.Size));
-        if(Bounds.Width<1||Bounds.Height<1)return;
-        var triangles=ScenePrimitives3D.Triangles(Items).ToArray();
-        if(triangles.Length==0)return;
-        var verts=triangles.SelectMany(t=>new[]{t.A,t.B,t.C}).ToArray();
-        var min=verts.Aggregate(Vector3.Min);var max=verts.Aggregate(Vector3.Max);
-        var center=(min+max)/2;float radius=Math.Max(1,Vector3.Distance(min,max)/2);
-        float angle=Angle*MathF.PI/180;
-        float aspect=(float)(Bounds.Width/Bounds.Height);
-        float distance=radius*3/Math.Min(1,aspect);
-        var eye=center+Vector3.Normalize(new Vector3(MathF.Sin(angle),.65f,MathF.Cos(angle)))*distance;
-        var forward=Vector3.Normalize(center-eye);var right=Vector3.Normalize(Vector3.Cross(forward,Vector3.UnitY));
-        var up=Vector3.Cross(right,forward);
-        double focal=Bounds.Height*.8;
-        Point Project(Vector3 p)
+        if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty)return;
+        var projection=new SceneProjection3D(_mesh.Camera(Bounds.Width,Bounds.Height,Angle,Camera),Bounds.Width,Bounds.Height);
+        var projected=_triangles.Select(t=>(t.Rgb,t.Id,Polygon:projection.Triangle(t.A,t.B,t.C)))
+            .Where(t=>t.Polygon.HasValue).OrderByDescending(t=>t.Polygon!.Value.Depth);
+        foreach(var t in projected)
         {
-            var v=p-eye;float z=Vector3.Dot(v,forward);
-            return new(Bounds.Width/2+Vector3.Dot(v,right)*focal/z,Bounds.Height/2-Vector3.Dot(v,up)*focal/z);
-        }
-        foreach(var t in triangles.OrderByDescending(t=>Vector3.Dot((t.A+t.B+t.C)/3-eye,forward)))
-        {
+            var points=t.Polygon!.Value.Points;
             var shape=new StreamGeometry();
-            using(var g=shape.Open()){g.BeginFigure(Project(t.A),true);g.LineTo(Project(t.B));g.LineTo(Project(t.C));g.EndFigure(true);}
+            using(var g=shape.Open()){g.BeginFigure(points[0],true);foreach(var point in points.Skip(1))g.LineTo(point);g.EndFigure(true);}
             var brush=new SolidColorBrush(Color.FromRgb((byte)(t.Rgb>>16),(byte)(t.Rgb>>8),(byte)t.Rgb));
             var pen=t.Id==Selected?new Pen(Brushes.Gold,1):null;
             context.DrawGeometry(brush,pen,shape);

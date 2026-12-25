@@ -4247,6 +4247,7 @@ public partial class MainWindow
         VerifyUpdateArchive(root.FullName);
         VerifyGpuMeshDemo();
         await VerifyScene3DAuthorAsync(root);
+        await VerifyScene3DCameraAsync(root);
         await VerifyHudEditorAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyAdventureAsync();

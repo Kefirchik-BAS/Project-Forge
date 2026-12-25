@@ -85,6 +85,8 @@ public partial class MainWindow
         if(mesh.Indices.Length!=78||mesh.Vertices.Length!=78||camera.EyeZ==camera.TargetZ||camera.FarPlane<=camera.NearPlane)
             throw new Exception("Runtime mesh batch or camera");
         var mixed=unsaved with { Entities=unsaved.Entities.Append(CreateSceneEntity("2D overlay")).ToArray() };
+        var exportCamera=new SceneCamera3D(new(4,4,8),Vector3.Zero,60,.1f,100);
+        mixed=SceneCamera3D.Write(mixed,exportCamera);
         StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,mixed.Entities,false,runtimeScene:mixed);
         try
         {
@@ -125,6 +127,7 @@ public partial class MainWindow
         var exported=await _projectService.OpenAsync(data);
         var exportedLevels=await _projectService.LoadSceneCatalogAsync(exported);
         if(!ScenePrimitives3D.Read(exportedLevels.Single(level=>level.SceneId==loaded.SceneId)).SequenceEqual(ScenePrimitives3D.Read(mixed))||
+            SceneCamera3D.Read(exportedLevels.Single(level=>level.SceneId==loaded.SceneId))!=exportCamera||
             !ScenePrimitives3D.Read(exportedLevels.Single(level=>level.SceneId==clone.SceneId)).SequenceEqual(copied)||
             !ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual([cube,floor,disabled]))
             throw new Exception("3D export draft or source isolation");
@@ -133,7 +136,7 @@ public partial class MainWindow
         {
             exportedGame.Show();
             for(int i=0;i<80&&!exportedGame.GetVisualDescendants().OfType<Scene3DCanvas>().Any();i++)await Task.Delay(50);
-            if(exportedGame.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.Length!=4)
+            if(exportedGame.GetVisualDescendants().OfType<Scene3DCanvas>().Single() is not { Items.Length:4 } exportView || exportView.Camera!=exportCamera)
                 throw new Exception("Exported game did not show draft");
             exportedGame.SetScene3D(baseline);
             await Task.Delay(120);

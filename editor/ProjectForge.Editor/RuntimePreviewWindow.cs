@@ -62,6 +62,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly Button _nativeRendererButton;
     private readonly Grid _viewportGrid;
     private SceneMeshBatch? _sceneMesh;
+    private SceneCamera3D? _sceneCamera;
     private Scene3DCanvas? _scene3DPreview;
 
     /// <summary>Replace all scene 3D geometry on startup or a scene transition, with no simulation state.</summary>
@@ -69,7 +70,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         var items=scene is null?Array.Empty<ScenePrimitive3D>():ScenePrimitives3D.Read(scene);
         _sceneMesh=new SceneMeshBatch(items);
-        _scene3DPreview=_sceneMesh.IsEmpty?null:new Scene3DCanvas { Items=items,IsHitTestVisible=false,ClipToBounds=true };
+        _sceneCamera=scene is null?null:SceneCamera3D.Read(scene);
+        _scene3DPreview=_sceneMesh.IsEmpty?null:new Scene3DCanvas { Items=items,Camera=_sceneCamera,IsHitTestVisible=false,ClipToBounds=true };
         if(_sceneMesh.IsEmpty)_sceneMesh=null;
         SubmittedMeshIndices=0;
         if(!IsNativeRendererVisible)_headerText.Text=EditorLocalization.Get(_sceneMesh is null?"RuntimePreviewHeader":"RuntimePreviewHybrid");
