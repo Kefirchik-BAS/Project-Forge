@@ -18,6 +18,9 @@ internal sealed class Scene3DWindow : Window
     private readonly CheckBox _enabled = new() { Name="Scene3DEnabled" };
     private readonly TextBox[] _numbers = Enumerable.Range(0,12).Select(i=>new TextBox { Name="Scene3DNumber"+i }).ToArray();
     private readonly TextBox _controlSpeed = new() { Name="Scene3DControlSpeed" };
+    private readonly ComboBox _bodyMode = new() {Name="Scene3DBodyMode"};
+    private readonly StackPanel _bodyFields = new() {Spacing=4};
+    private readonly TextBox[] _bodyNumbers = Enumerable.Range(0,11).Select(i=>new TextBox {Name="Scene3DBodyNumber"+i}).ToArray();
     private readonly TextBox _rgb = new() { Name="Scene3DColor", MaxLength=7 };
     private readonly Button _apply = new() { Name="Scene3DApply" };
     private readonly TextBlock _status = new() { TextWrapping=TextWrapping.Wrap, Foreground=Brushes.Orange };
@@ -77,6 +80,18 @@ internal sealed class Scene3DWindow : Window
             _fields.Children.Add(grid);
         }
         _fields.Children.Add(Label(T("Scene3DControlSpeed")));_fields.Children.Add(_controlSpeed);
+        _bodyMode.ItemsSource=new[]{"Scene3DBodyNone","Scene3DBodyStaticBox","Scene3DBodyDynamicBox","Scene3DBodyStaticSphere","Scene3DBodyDynamicSphere"}.Select(T).ToArray();
+        _fields.Children.Add(Label(T("Scene3DBody")));_fields.Children.Add(_bodyMode);
+        _bodyFields.Children.Add(Label(T("Scene3DBodyHelp")));
+        string[] labels=["Scene3DBodyHalfX","Scene3DBodyHalfY","Scene3DBodyHalfZ","Scene3DBodyRadius",
+            "Scene3DBodyVX","Scene3DBodyVY","Scene3DBodyVZ","Scene3DBodyDensity","Scene3DBodyFriction","Scene3DBodyRestitution","Scene3DBodyGravity"];
+        for(int i=0;i<labels.Length;i++)
+        {
+            var row=new Grid {ColumnDefinitions=new("*,100")};
+            row.Children.Add(Label(T(labels[i])));Grid.SetColumn(_bodyNumbers[i],1);row.Children.Add(_bodyNumbers[i]);
+            _bodyFields.Children.Add(row);
+        }
+        _fields.Children.Add(_bodyFields);
         _fields.Children.Add(Label(T("Scene3DRgb")));_fields.Children.Add(_rgb);_fields.Children.Add(_status);
         var left=new StackPanel { Spacing=8,Children={buttons,_assetStatus,_list,_fields} };
         var orbit=new Slider { Name="Scene3DOrbit",Minimum=-180,Maximum=180,Value=30 };
@@ -125,8 +140,9 @@ internal sealed class Scene3DWindow : Window
         layout.Children.Add(title);Grid.SetRow(editor,1);layout.Children.Add(editor);Grid.SetRow(footer,2);layout.Children.Add(footer);
         Content=layout;
         _list.SelectionChanged+=(_,_)=>LoadFields();
-        foreach(var field in _numbers.Append(_name).Append(_rgb).Append(_controlSpeed))field.TextChanged+=(_,_)=>CommitFields();
+        foreach(var field in _numbers.Concat(_bodyNumbers).Append(_name).Append(_rgb).Append(_controlSpeed))field.TextChanged+=(_,_)=>CommitFields();
         _enabled.IsCheckedChanged+=(_,_)=>CommitFields();
+        _bodyMode.SelectionChanged+=(_,_)=>{_bodyFields.IsVisible=_bodyMode.SelectedIndex>0;CommitFields();};
         RefreshList(_draft.Count>0?0:-1);
     }
 
@@ -203,6 +219,12 @@ internal sealed class Scene3DWindow : Window
             for(int j=0;j<n.Length;j++)_numbers[j].Text=n[j].ToString("G9",CultureInfo.InvariantCulture);
             _rgb.Text=p.Rgb.ToString("X6");
             _controlSpeed.Text=p.ControlSpeed.ToString("G9",CultureInfo.InvariantCulture);
+            var b=p.Body??SceneBody3D.DefaultFor(p);
+            _bodyMode.SelectedIndex=p.Body is null?0:b.Shape=="box"?(b.Motion=="static"?1:2):(b.Motion=="static"?3:4);
+            _bodyFields.IsVisible=_bodyMode.SelectedIndex>0;
+            float[] body=[b.HalfExtent.X,b.HalfExtent.Y,b.HalfExtent.Z,b.Radius,b.Velocity.X,b.Velocity.Y,b.Velocity.Z,
+                b.Density,b.Friction,b.Restitution,b.GravityFactor];
+            for(int j=0;j<body.Length;j++)_bodyNumbers[j].Text=body[j].ToString("G9",CultureInfo.InvariantCulture);
         }
         _status.Text="";_apply.IsEnabled=true;_refreshing=false;RefreshPreview();
     }
@@ -216,11 +238,19 @@ internal sealed class Scene3DWindow : Window
         for(int j=0;j<12;j++)valid &= float.TryParse((_numbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out values[j]);
         valid &= SceneSpritePresentation.TryParseTint(_rgb.Text,out int rgb);
         valid &= float.TryParse((_controlSpeed.Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out float speed);
+        SceneBody3D? body=null;
+        if(_bodyMode.SelectedIndex>0)
+        {
+            var b=new float[11];
+            for(int j=0;j<b.Length;j++)valid &= float.TryParse((_bodyNumbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out b[j]);
+            body=new(_bodyMode.SelectedIndex is 1 or 3?"static":"dynamic",_bodyMode.SelectedIndex<=2?"box":"sphere",
+                new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10]);
+        }
         var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,
             Position=new(values[0],values[1],values[2]),Rotation=new(values[3],values[4],values[5]),
-            Scale=new(values[6],values[7],values[8]),AngularVelocity=new(values[9],values[10],values[11]),ControlSpeed=speed,Rgb=rgb };
+            Scale=new(values[6],values[7],values[8]),AngularVelocity=new(values[9],values[10],values[11]),ControlSpeed=speed,Rgb=rgb,Body=body };
         valid &= candidate.IsValid;
-        _apply.IsEnabled=valid;_status.Text=valid?"":T("Scene3DInvalid");
+        _apply.IsEnabled=valid;_status.Text=valid?"":T(body.HasValue?"Scene3DBodyInvalid":"Scene3DInvalid");
         if(!valid)return false;
         _draft[i]=candidate;
         if(_list.SelectedItem is ListBoxItem row)row.Content=Display(candidate);
@@ -238,7 +268,7 @@ internal sealed class Scene3DWindow : Window
         _canvas.InvalidateVisual();
     }
 
-    private static string Display(ScenePrimitive3D p)=>(p.Enabled?"":"○ ")+p.Name+" · "+T(p.Kind switch {"cube"=>"Scene3DCube","plane"=>"Scene3DPlane",_=>"Scene3DMesh"});
+    private static string Display(ScenePrimitive3D p)=>(p.Enabled?"":"○ ")+p.Name+" · "+T(p.Kind switch {"cube"=>"Scene3DCube","plane"=>"Scene3DPlane",_=>"Scene3DMesh"})+(p.Body is { } b?" · "+T(b.Motion=="dynamic"?"Scene3DBodyDynamic":"Scene3DBodyStatic"):"");
     private static string T(string key)=>EditorLocalization.Get(key);
     private static TextBlock Label(string text)=>new() { Text=text,Foreground=new SolidColorBrush(Color.Parse("#B3BAC9")),TextWrapping=TextWrapping.Wrap };
     private static Button Button(string key,string name)=>new() { Content=T(key),Name=name,Margin=new Thickness(0,0,4,4) };

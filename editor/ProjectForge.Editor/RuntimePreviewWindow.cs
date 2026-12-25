@@ -75,8 +75,9 @@ internal sealed partial class RuntimePreviewWindow : Window
     internal void SetScene3D(ForgeSceneManifest? scene)
     {
         var items = scene is null ? Array.Empty<ScenePrimitive3D>() : ScenePrimitives3D.Read(scene);
-        _scene3DAssets = ProjectMeshAssets.Load(_projectDirectory,items);
+        var stagedAssets = ProjectMeshAssets.Load(_projectDirectory,items);
         _runtimeService.ConfigureScene3D(items,SceneMovementKeys.Read(scene));
+        _scene3DAssets = stagedAssets;
         _sceneCamera = _authoredSceneCamera = scene is null ? null : SceneCamera3D.Read(scene);
         _cameraFollowOrigin = _authoredSceneCamera?.FollowId is Guid follow
             ? items.Single(p=>p.Id==follow).Position : default;

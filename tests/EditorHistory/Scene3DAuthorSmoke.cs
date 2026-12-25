@@ -40,7 +40,7 @@ public partial class MainWindow
         var copied=ScenePrimitives3D.Read(clone);
         if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
             throw new Exception("3D copy identities");
-        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=5,items=Array.Empty<object>() }),
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=6,items=Array.Empty<object>() }),
             JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
         {
             try
@@ -161,4 +161,111 @@ public partial class MainWindow
         finally{exportedGame.Close();}
         _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
     }
+    /// <summary>Test v5 authoring in the real modal, old builds, and actual Jolt ECS preview.</summary>
+    private async Task VerifyScene3DPhysicsAsync(DirectoryInfo root)
+    {
+        var project=await new ProjectService().CreateAsync(root.FullName,"3D physics");
+        var baseline=await _projectService.LoadSceneAsync(project,"Main.forgeScene");
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Пол",true,"cube",new(0,-.5f,0),Vector3.Zero,new(8,1,8),0x445566);
+        floor=floor with {Body=SceneBody3D.DefaultFor(floor)};
+        var cube=new ScenePrimitive3D(Guid.NewGuid(),"Падающий куб",true,"cube",new(0,4,0),Vector3.Zero,Vector3.One,0xCC8844);
+        cube=cube with {Body=SceneBody3D.DefaultFor(cube) with {Motion="dynamic"}};
+        var disabled=cube with {Id=Guid.NewGuid(),Enabled=false};
+        var scene=ScenePrimitives3D.Write(baseline,[floor,cube,disabled]);
+        if(((JsonElement)scene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=5 ||
+            !ScenePrimitives3D.Read(scene).SequenceEqual(new[]{floor,cube,disabled}))
+            throw new Exception("Physics3D v5 roundtrip");
+        foreach(var invalid in new[]{cube with {ControlSpeed=1},
+            cube with {AngularVelocity=Vector3.One}, cube with {Body=cube.Body!.Value with {Radius=-1}},
+            floor with {Body=floor.Body!.Value with {Velocity=Vector3.One}}})
+        {
+            try {ScenePrimitives3D.Write(baseline,[invalid]);throw new Exception("Physics3D invalid body accepted");}
+            catch(InvalidDataException){}
+        }
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        _currentProject=project;_currentScene=scene;
+        try
+        {
+            OnScene3DClick(this,new RoutedEventArgs());
+            await Task.Delay(150);
+            var modal=OwnedWindows.OfType<Scene3DWindow>().Single();
+            T Control<T>(string name) where T:Control=>modal.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            Control<ListBox>("Scene3DObjects").SelectedIndex=1;
+            var mode=Control<ComboBox>("Scene3DBodyMode");
+            if(mode.SelectedIndex!=2)throw new Exception("Physics3D dynamic body not loaded");
+            mode.SelectedIndex=4;
+            await Task.Delay(70);
+            Control<TextBox>("Scene3DBodyNumber3").Text="-1";
+            await Task.Delay(70);
+            if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Physics3D bad radius accepted");
+            Control<TextBox>("Scene3DBodyNumber3").Text="0,6";
+            await Task.Delay(70);
+            if(!Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Physics3D decimal edit rejected");
+            Control<Button>("Scene3DApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if(ScenePrimitives3D.Read(_currentScene!).Single(p=>p.Id==cube.Id).Body is not {Shape:"sphere",Radius:.6f})
+                throw new Exception("Physics3D modal did not apply");
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            string fixture=Path.Combine(root.FullName,"Jolt runtime fixture"),output=Path.Combine(root.FullName,"Jolt export");
+            Directory.CreateDirectory(Path.Combine(fixture,"Engine"));Directory.CreateDirectory(Path.Combine(fixture,"Editor"));
+            Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(fixture,"Project Forge.exe"),"fixture");
+            File.WriteAllText(Path.Combine(fixture,"Engine","forge_abi.dll"),"fixture");
+            File.WriteAllText(Path.Combine(fixture,"Engine","runtime-files.txt"),"");
+            try
+            {
+                await ProjectService.ExportGameAsync(fixture,output,project,_currentScene!);
+                throw new Exception("Physics3D export allowed without Jolt marker");
+            }
+            catch(InvalidOperationException ex) when(ex.Message==EditorLocalization.Get("Scene3DPhysicsUnavailable")) {}
+            if(Directory.GetFileSystemEntries(output).Length!=0)throw new Exception("Rejected physics export published files");
+            File.WriteAllText(Path.Combine(fixture,"jolt.txt"),"MIT test fixture");
+            string gameExe=await ProjectService.ExportGameAsync(fixture,output,project,_currentScene!);
+            string exportRoot=Path.GetDirectoryName(gameExe)!;
+            if(File.ReadAllText(Path.Combine(exportRoot,"jolt.txt"))!="MIT test fixture")
+                throw new Exception("Physics3D export omitted Jolt license");
+            using var runtime=new EngineRuntimeService(directory,[]);
+            bool expected=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+            try {runtime.ConfigureScene3D(ScenePrimitives3D.Read(_currentScene!));}
+            catch(NotSupportedException) when(!expected)
+            {
+                if(runtime.NativeScene3DCount!=0)throw new Exception("Unsupported 3D physics leaked staged world");
+                return;
+            }
+            if(!expected)throw new Exception("Jolt presence differs from test configuration");
+            if(runtime.NativeScene3DCount!=2 || runtime.TrySetScene3DPose(cube.Id,Vector3.Zero,Vector3.Zero,Vector3.One))
+                throw new Exception("Physics3D handles or pose ownership");
+            runtime.SetPaused(true); runtime.Step();
+            var step=runtime.CaptureScene3D().Single(p=>p.Id==cube.Id);
+            if(!(step.Position.Y<4 && step.Position.Y>3.9f))throw new Exception("Physics3D paused step");
+            runtime.SetPaused(false);
+            for(int i=0;i<180;i++)runtime.Update(1.0/60);
+            var landed=runtime.CaptureScene3D().Single(p=>p.Id==cube.Id);
+            if(Math.Abs(landed.Position.Y-.6f)>.05f || landed.Scale!=Vector3.One)
+                throw new Exception("Physics3D sphere did not land on the cube floor");
+            runtime.ConfigureScene3D([]);
+            if(runtime.NativeScene3DCount!=0)throw new Exception("Physics3D world did not clear");
+            runtime.Dispose();
+            var game=RuntimePreviewWindow.OpenGame(Path.Combine(exportRoot,"Data","Project.forgeproj"),Path.Combine(root.FullName,"Jolt saves"));
+            try
+            {
+                game.Show();
+                for(int i=0;i<80;i++)
+                {
+                    if(game.GetVisualDescendants().OfType<Scene3DCanvas>().SingleOrDefault() is { } view &&
+                       view.Items.Any(p=>p.Id==cube.Id && p.Position.Y<3.95f))break;
+                    await Task.Delay(50);
+                }
+                var live=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.Single(p=>p.Id==cube.Id);
+                if(live.Position.Y>=3.95f || live.Body is not {Shape:"sphere"})throw new Exception("Exported game did not simulate 3D physics");
+            }
+            finally{game.Close();}
+
+        }
+        finally
+        {
+            _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
+        }
+    }
+
 }

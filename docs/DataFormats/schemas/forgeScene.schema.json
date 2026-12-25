@@ -75,6 +75,9 @@
         },
         {
           "$ref": "#/$defs/primitives3dV4"
+        },
+        {
+          "$ref": "#/$defs/primitives3dV5"
         }
       ]
     },
@@ -758,6 +761,281 @@
           }
         }
       }
+    },
+    "primitives3dV5": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "items"
+      ],
+      "properties": {
+        "version": {
+          "const": 5
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/primitive3dV5"
+          }
+        }
+      }
+    },
+    "primitive3dV5": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "enabled",
+        "kind",
+        "position",
+        "rotation",
+        "scale",
+        "rgb",
+        "asset",
+        "angular_velocity",
+        "control_speed",
+        "body"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "[^ ]"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "cube",
+            "plane",
+            "obj"
+          ]
+        },
+        "position": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          }
+        },
+        "rotation": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          }
+        },
+        "scale": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 20
+          }
+        },
+        "rgb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16777215
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "angular_velocity": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          }
+        },
+        "control_speed": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "body": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/body3d"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "obj"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "asset": {
+                "type": "string",
+                "maxLength": 114,
+                "pattern": "^Assets/Meshes/[^/\\\\:*?\"<>|]+\\.[oO][bB][jJ]$"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "asset": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "body": {
+                "type": "object"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "angular_velocity": {
+                "const": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "control_speed": {
+                "const": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "body3d": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "motion",
+        "shape",
+        "half_extent",
+        "radius",
+        "velocity",
+        "density",
+        "friction",
+        "restitution",
+        "gravity_factor"
+      ],
+      "properties": {
+        "motion": {
+          "enum": [
+            "static",
+            "dynamic"
+          ]
+        },
+        "shape": {
+          "enum": [
+            "box",
+            "sphere"
+          ]
+        },
+        "half_extent": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": 0.025,
+            "maximum": 10
+          }
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 0.025,
+          "maximum": 10
+        },
+        "velocity": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          }
+        },
+        "density": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 10000
+        },
+        "friction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "restitution": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "gravity_factor": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "motion": {
+                "const": "static"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "velocity": {
+                "const": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

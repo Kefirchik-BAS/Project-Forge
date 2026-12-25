@@ -8,6 +8,10 @@ on:
       - "engine/native/physics3d/**"
       - "engine/native/abi/**"
       - "tests/Unit/Core/**"
+      - "editor/ProjectForge.Editor/ScenePrimitives3D.cs"
+      - "editor/ProjectForge.Editor/EngineRuntimeService.Scene3D.cs"
+      - "editor/ProjectForge.Editor/Scene3DWindow.cs"
+      - "tests/EditorHistory/Scene3DAuthorSmoke.cs"
       - "tests/Unit/Physics3D/**"
       - "third_party/manifest.json"
       - "third_party/licenses/jolt.txt"
@@ -19,6 +23,10 @@ on:
       - "engine/native/physics3d/**"
       - "engine/native/abi/**"
       - "tests/Unit/Core/**"
+      - "editor/ProjectForge.Editor/ScenePrimitives3D.cs"
+      - "editor/ProjectForge.Editor/EngineRuntimeService.Scene3D.cs"
+      - "editor/ProjectForge.Editor/Scene3DWindow.cs"
+      - "tests/EditorHistory/Scene3DAuthorSmoke.cs"
       - "tests/Unit/Physics3D/**"
       - "third_party/manifest.json"
       - "third_party/licenses/jolt.txt"
@@ -47,3 +55,21 @@ jobs:
         run: cmake --build out/physics3d --config Release --target forge_physics3d_tests forge_abi_version_tests forge_abi_header_c_test forge_abi_layout_tests forge_abi_shared --parallel 4
       - name: Столкновения, гравитация и изоляция миров
         run: ctest --test-dir out/physics3d -C Release -R "forge_physics3d_world|core.abi.version_query|core.abi.layout|core.abi.c_header" --output-on-failure --no-tests=error
+
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: "10.0.x"
+      - name: Проверка авторинга и физики 3D в редакторе
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/build/windows-msvc/bin
+          Copy-Item out/physics3d/bin/forge_abi.dll out/build/windows-msvc/bin/
+          dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:FORGE_TEST_JOLT = '1'
+          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
+          if (!$p.WaitForExit(60000)) { $p.Kill(); $p.WaitForExit(); Get-Content "$env:RUNNER_TEMP/window.err"; throw 'Превышено время проверки' }
+          Get-Content "$env:RUNNER_TEMP/window.err"
+          if ($p.ExitCode -ne 0) { throw "Ошибка проверки 3D-физики $($p.ExitCode)" }

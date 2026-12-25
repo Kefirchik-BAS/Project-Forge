@@ -96,6 +96,9 @@ public sealed partial class ProjectService
             catalog.SelectMany(level => level.Entities).Any(e => e.Enabled &&
                 SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true }))
             throw new InvalidOperationException(EditorLocalization.Get("PhysicsBuildRequired"));
+        if (!File.Exists(Path.Combine(root,"jolt.txt")) &&
+            catalog.SelectMany(ScenePrimitives3D.Read).Any(p=>p.Enabled && p.Body.HasValue))
+            throw new InvalidOperationException(EditorLocalization.Get("Scene3DPhysicsUnavailable"));
         string projectFolder = Path.GetDirectoryName(project.ProjectFilePath)!;
         string staging = Path.Combine(parent, ".forge-export-" + Guid.NewGuid().ToString("N"));
         string output = Path.Combine(parent, "Game");
@@ -108,6 +111,8 @@ public sealed partial class ProjectService
             CopyGameFile(root, "Engine/forge_abi.dll", Path.Combine(staging, "Engine", "forge_abi.dll"));
             if (File.Exists(Path.Combine(root, "box2d.txt")))
                 CopyGameFile(root, "box2d.txt", Path.Combine(staging, "box2d.txt"));
+            if (File.Exists(Path.Combine(root,"jolt.txt")))
+                CopyGameFile(root,"jolt.txt",Path.Combine(staging,"jolt.txt"));
             foreach (var entry in File.ReadLines(Path.Combine(root, "Engine", "runtime-files.txt")))
                 CopyGameFile(Path.Combine(root, "Editor"), entry, Path.Combine(staging, "Editor", entry));
             var data = Path.Combine(staging, "Data");
