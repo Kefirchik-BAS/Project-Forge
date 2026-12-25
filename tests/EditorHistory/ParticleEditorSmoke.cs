@@ -14,7 +14,7 @@ public partial class MainWindow
     {
         var scene = _currentScene!;
         var source = ForgeSceneTransform2D.Write(CreateSceneEntity("Фонтан частиц"), new ForgeTransform2D(0, -50, 0, 1, 1));
-        var settings = new ParticleEmitterSettings(60, 90, 60, -90, 0, 0, 8, 0xFFAA00);
+        var settings = new ParticleEmitterSettings(60, 90, 60, -90, 0, 0, 8, 0xFFAA00, 2, 0x0011FF);
         RememberScene();
         _currentScene = scene with { Entities = scene.Entities.Append(source).ToArray() };
         RefreshHierarchy(source.Id);
@@ -39,6 +39,15 @@ public partial class MainWindow
             Field("ParticleGravity").Text = "0";
             Field("ParticleSize").Text = "8";
             Field("ParticleColor").Text = "#FFAA00";
+            Field("ParticleEndSize").Text = "65";
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!dialog.IsVisible || SceneParticleEmitter.Read(Current()).HasValue)
+                throw new Exception("Invalid end size applied");
+            Field("ParticleEndSize").Text = "2";
+            Field("ParticleEndColor").Text = "#0011FF";
+            await Task.Delay(60); // Let textbox change notifications clear the previous validation message.
+            if (dialog.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text == EditorLocalization.Get("ParticleInvalid")))
+                throw new Exception("Corrected particle form retained stale validation message");
             CaptureTestWindow(dialog, "particle-emitter-authoring");
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
@@ -59,7 +68,8 @@ public partial class MainWindow
         MoveHistory(false);
         if (SceneParticleEmitter.Read(Current()) != settings) throw new Exception("Emitter removal undo");
         var reloaded = JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(Current()))!;
-        if (SceneParticleEmitter.Read(reloaded) != settings) throw new Exception("Particle component round trip");
+        if (SceneParticleEmitter.Read(reloaded) != settings ||
+            reloaded.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 3) throw new Exception("Particle component round trip");
         var prefab = await _projectService.CreatePrefabAsync(project, "ParticlePrefab", Current());
         var instance = await _projectService.InstantiatePrefabAsync(project, prefab);
         if (SceneParticleEmitter.Read(instance) != settings || instance.Id == source.Id)
@@ -67,9 +77,17 @@ public partial class MainWindow
         try { SceneParticleEmitter.Write(Current(), settings with { Spread = 361 }); throw new Exception("Invalid spread accepted"); }
         catch (InvalidDataException) { }
         var invalid = Current() with { Components = Current().Components.Select(c => c.TypeId == SceneParticleEmitter.TypeId
-            ? c with { SchemaVersion = 3 } : c).ToArray() };
+            ? c with { SchemaVersion = 4 } : c).ToArray() };
         try { SceneParticleEmitter.Read(invalid); throw new Exception("Invalid particle schema accepted"); } catch (InvalidDataException) { }
-        var burstOnly = SceneParticleEmitter.Write(Current(), settings with { Rate = 0 });
+        var originalShape = settings with { EndSize = 0, EndRgb = -1 };
+        var old = SceneParticleEmitter.Write(Current(), originalShape);
+        if (old.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 1 ||
+            SceneParticleEmitter.Read(old) != originalShape)
+            throw new Exception("Legacy constant appearance v1");
+        var damaged = Current() with { Components = Current().Components.Select(c => c.TypeId == SceneParticleEmitter.TypeId
+            ? c with { Data = c.Data.Where(pair => pair.Key != "end_size").ToDictionary(pair => pair.Key, pair => pair.Value) } : c).ToArray() };
+        try { SceneParticleEmitter.Read(damaged); throw new Exception("Missing v3 endpoint accepted"); } catch (InvalidDataException) { }
+        var burstOnly = SceneParticleEmitter.Write(Current(), originalShape with { Rate = 0 });
         if (burstOnly.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 2 ||
             SceneParticleEmitter.Read(burstOnly)?.Rate != 0)
             throw new Exception("Burst-only v2 emitter round trip");
@@ -91,7 +109,7 @@ public partial class MainWindow
                 throw new Exception("Emitter should not spawn before tick or show placeholder");
             world.Update(1.0 / 60);
             var first = world.CaptureParticles().Single();
-            if (first.Emitter != source.Id || first.X != 0 || first.Y != -50) throw new Exception("Native source pose");
+            if (first.Emitter != source.Id || first.X != 0 || first.Y != -50 || first.Size != 8 || first.Rgba != 0xFFAA00FF) throw new Exception("Native source pose");
             world.SetPaused(true);
             // The native ABI rejects ordinary frame updates while paused; the preview uses explicit Step.
             try { world.Update(1.0 / 30); throw new Exception("Paused native frame update accepted"); }
@@ -103,6 +121,9 @@ public partial class MainWindow
             world.SetPaused(false);
             world.Update(5.0 / 60);
             if (world.ParticleCount != 7) throw new Exception("Catch-up particle fixed steps");
+            var aged = world.CaptureParticles()[0];
+            if (aged.Rgba == first.Rgba || aged.Rgba >> 8 == first.Rgba >> 8)
+                throw new Exception("Live appearance did not evolve");
             var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Default);
             try
             {
@@ -114,6 +135,7 @@ public partial class MainWindow
                 var unchanged = world.CaptureParticles();
                 preview.Render(world.CaptureSnapshot());
                 if (!world.CaptureParticles().SequenceEqual(unchanged)) throw new Exception("Rendering advanced effects");
+                await Task.Delay(120); // Allow the newly created visual layer to complete layout before capture.
                 CaptureTestWindow(preview, "particle-fountain-preview");
             }
             finally { preview.Close(); }

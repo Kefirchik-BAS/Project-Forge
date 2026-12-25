@@ -10,7 +10,7 @@ public partial class MainWindow
     {
         var settings = entity is null ? null : SceneParticleEmitter.Read(entity);
         ParticleEmitterText.Text = settings is { } value
-            ? EditorLocalization.Format("ParticleSummary", value.Rate, value.LifetimeTicks, value.Size)
+            ? EditorLocalization.Format("ParticleSummary", value.Rate, value.LifetimeTicks, value.Size, value.FinalSize)
             : EditorLocalization.Get("ParticleNone");
         EditParticleEmitter.IsEnabled = entity is not null;
         RemoveParticleEmitter.IsEnabled = settings.HasValue;
