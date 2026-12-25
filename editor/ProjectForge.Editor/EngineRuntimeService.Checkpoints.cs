@@ -11,7 +11,7 @@ internal sealed partial class EngineRuntimeService
 {
     /// <summary>Builds a fresh world and optionally restores a valid checkpoint from the same scene.</summary>
     internal static EngineRuntimeService StartScene(string directory, ForgeSceneEntity[] entities,
-        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null)
+        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null, SceneTileMap? tileMap = null)
     {
         if (checkpoint is { } saved && player is { Enabled: true } actor && actor.Id == saved.Player &&
             entities.Any(e => e.Id == saved.Zone && e.Enabled && SceneBox2D.Read(e) is { TriggerAction: 6 }))
@@ -27,7 +27,7 @@ internal sealed partial class EngineRuntimeService
         }
         else checkpoint = null;
 
-        var world = new EngineRuntimeService(directory, entities);
+        var world = new EngineRuntimeService(directory, entities) { TileMap = tileMap ?? SceneTileMap.Empty };
         world.SessionState = checkpoint?.SharedState?.Clone() ?? session ?? new GraphSessionState();
         try
         {

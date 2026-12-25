@@ -76,6 +76,7 @@ public sealed partial class ProjectService
             throw new InvalidDataException("The scene is invalid.");
         ValidateSceneEntities(scene.Entities);
         _ = SceneHud.Read(scene);
+        _ = SceneTileMap.Read(scene);
         return scene with { SceneFilePath = path };
     }
 
@@ -102,6 +103,7 @@ public sealed partial class ProjectService
                     throw new InvalidDataException("Active scene no longer matches the saved scene.");
                 ValidateSceneEntities(active.Entities);
                 _ = SceneHud.Read(active);
+                _ = SceneTileMap.Read(active);
                 scene = active;
                 replaced = true;
             }
@@ -224,6 +226,7 @@ public sealed partial class ProjectService
         var scene = contents with { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
         ValidateSceneEntities(scene.Entities);
         _ = SceneHud.Read(scene);
+        _ = SceneTileMap.Read(scene);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         bool graphCreated = false;
         try
@@ -264,6 +267,7 @@ public sealed partial class ProjectService
             throw new InvalidDataException("The scene identity changed on disk; saving would overwrite another scene.");
         ValidateSceneEntities(scene.Entities);
         _ = SceneHud.Read(scene);
+        _ = SceneTileMap.Read(scene);
         await WriteJsonAtomicallyAsync(path, scene);
     }
 

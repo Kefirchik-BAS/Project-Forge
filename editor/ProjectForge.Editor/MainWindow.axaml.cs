@@ -975,7 +975,7 @@ public partial class MainWindow : Window
         var center = new Point(SceneCanvas.Bounds.Width / 2, SceneCanvas.Bounds.Height / 2);
         var worldX = (pointer.X - center.X - _cameraOffset.X) / _cameraZoom;
         var worldY = (pointer.Y - center.Y - _cameraOffset.Y) / _cameraZoom;
-        var nextZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), 0.15, 4.0);
+        var nextZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), SceneTileMap.Read(_currentScene).Cells.Count>0 ? 0.01 : 0.15, 4.0);
         _cameraZoom = nextZoom;
         _cameraOffset = new Point(
             pointer.X - center.X - worldX * nextZoom,
@@ -991,7 +991,8 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnFitViewClick(object? sender, RoutedEventArgs e)
     {
-        if (_currentScene is null || _currentScene.Entities.Length == 0)
+        var tileBounds = SceneTileMap.Read(_currentScene).WorldBounds;
+        if (_currentScene is null || (_currentScene.Entities.Length == 0 && tileBounds is null))
         {
             _cameraZoom = 1.0;
             _cameraOffset = new Point(0, 0);
@@ -999,17 +1000,20 @@ public partial class MainWindow : Window
             return;
         }
 
-        FitObjects(_currentScene.Entities);
+        FitObjects(_currentScene.Entities, tileBounds);
     }
 
     /// <summary>Frames the specified object origins without changing their world coordinates.</summary>
-    private void FitObjects(ForgeSceneEntity[] objects)
+    private void FitObjects(ForgeSceneEntity[] objects, Rect? tileBounds = null)
     {
         var bounds = objects.Select(entity =>
         {
             var transform = ForgeSceneTransform2D.Read(entity);
             return (X: transform.PositionX, Y: transform.PositionY);
         }).ToArray();
+        if (tileBounds is Rect tiles)
+            bounds = bounds.Concat([(tiles.X, tiles.Y), (tiles.Right, tiles.Bottom)]).ToArray();
+        if (bounds.Length == 0) return;
         var minX = bounds.Min(point => point.X);
         var maxX = bounds.Max(point => point.X);
         var minY = bounds.Min(point => point.Y);
@@ -1018,7 +1022,7 @@ public partial class MainWindow : Window
         var spanY = Math.Max(128, maxY - minY + 128);
         _cameraZoom = Math.Clamp(
             Math.Min((SceneCanvas.Bounds.Width - 64) / spanX, (SceneCanvas.Bounds.Height - 64) / spanY),
-            0.15, 4.0);
+            tileBounds is not null ? 0.01 : 0.15, 4.0);
         _cameraOffset = new Point(
             -(minX + maxX) * 0.5 * _cameraZoom,
             -(minY + maxY) * 0.5 * _cameraZoom);
@@ -1318,11 +1322,16 @@ public partial class MainWindow : Window
         RenderSceneGrid();
         DrawCameraGuide();
         var entities = _currentScene?.Entities ?? [];
-        SceneEmptyText.IsVisible = entities.Length == 0;
+        var tiles=SceneTileMap.Read(_currentScene);
+        SceneEmptyText.IsVisible = entities.Length == 0 && tiles.Cells.Count == 0;
         if (_currentScene is null || SceneCanvas.Bounds.Width <= 0 || SceneCanvas.Bounds.Height <= 0)
         {
             return;
         }
+
+        if (tiles.Cells.Count > 0)
+            SceneCanvas.Children.Add(new TileMapCanvas(tiles, new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom), _cameraZoom, GetSpriteBitmap)
+                { Width=SceneCanvas.Bounds.Width, Height=SceneCanvas.Bounds.Height, IsHitTestVisible=false });
 
         foreach (var entity in SceneSpritePresentation.DrawOrder(entities))
         {

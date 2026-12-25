@@ -1,0 +1,137 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Avalonia;
+
+namespace ProjectForge.Editor;
+
+/// <summary>One occupied cell in the scene's independent background tile layer.</summary>
+internal sealed record TileCell([property: JsonRequired] int X, [property: JsonRequired] int Y, [property: JsonRequired] string AssetPath);
+
+/// <summary>Immutable sparse tile layer, with bounded 16×16 chunk lookup independent of ECS entities.</summary>
+internal sealed class SceneTileMap
+{
+    internal const string Key = "forge.tilemap2d";
+    internal const int MaxAssetChars = 1_048_576;
+    internal const int MaxCells = 16384, ChunkSize = 16, MinCellSize = 8, MaxCellSize = 256;
+    internal static SceneTileMap Empty { get; } = new(32, []);
+    private static readonly ConditionalWeakTable<ForgeSceneManifest, Cached> Cache = new();
+    private sealed record Cached(JsonElement Raw, SceneTileMap Map);
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        MaxDepth = 8
+    };
+    private sealed record Source([property: JsonRequired] int Version, [property: JsonRequired] int CellSize, [property: JsonRequired] TileCell[] Cells);
+    private readonly Dictionary<(int X, int Y), TileCell[]> _chunks;
+    internal int CellSize { get; }
+    internal IReadOnlyList<TileCell> Cells { get; }
+    internal Rect? WorldBounds { get; }
+
+    /// <summary>Validate bounded cells and exact unique coordinates; keep a deterministic serialized order.</summary>
+    internal SceneTileMap(int cellSize, IEnumerable<TileCell> cells)
+    {
+        if (cellSize is < MinCellSize or > MaxCellSize) throw new InvalidDataException("Tile map cell size must be 8–256.");
+        var copy = cells.Take(MaxCells + 1).ToArray();
+        if (copy.Length > MaxCells || copy.Any(cell => cell is null || !ValidCell(cellSize, cell.X, cell.Y) ||
+            cell.AssetPath is null || cell.AssetPath.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(cell.AssetPath)) ||
+            copy.Select(cell => (cell.X, cell.Y)).Distinct().Count() != copy.Length ||
+            copy.Sum(cell => (long)cell.AssetPath.Length) > MaxAssetChars)
+            throw new InvalidDataException("Invalid, duplicate or oversized tile map cells.");
+        CellSize = cellSize;
+        var sorted = copy.Select(cell => cell with { AssetPath = cell.AssetPath.Replace('\\', '/') })
+            .OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray();
+        Cells = Array.AsReadOnly(sorted);
+        _chunks = sorted.GroupBy(cell => (ChunkOf(cell.X), ChunkOf(cell.Y))).ToDictionary(group => group.Key, group => group.ToArray());
+        if (sorted.Length > 0)
+        {
+            double left = (sorted.Min(cell => cell.X) - 0.5) * cellSize, top = (sorted.Min(cell => cell.Y) - 0.5) * cellSize;
+            double right = (sorted.Max(cell => cell.X) + 0.5) * cellSize, bottom = (sorted.Max(cell => cell.Y) + 0.5) * cellSize;
+            WorldBounds = new Rect(left, top, right - left, bottom - top);
+        }
+    }
+
+    /// <summary>Cell centers and edges remain within the authored world's ±10000 range.</summary>
+    internal static bool ValidCell(int size, int x, int y) => size is >= MinCellSize and <= MaxCellSize &&
+        (Math.Abs((long)x) + 0.5) * size <= 10000 && (Math.Abs((long)y) + 0.5) * size <= 10000;
+
+    /// <summary>Floor division, including negative cells on the opposite side of the origin.</summary>
+    internal static int ChunkOf(int cell) => cell >= 0 ? cell / ChunkSize : (int)(((long)cell - ChunkSize + 1) / ChunkSize);
+
+    /// <summary>Read a valid sparse layer; older scenes without this setting remain empty.</summary>
+    internal static SceneTileMap Read(ForgeSceneManifest? scene)
+    {
+        if (scene?.Settings is null || !scene.Settings.TryGetValue(Key, out var raw)) return Empty;
+        if (raw is not JsonElement { ValueKind: JsonValueKind.Object } element) throw new InvalidDataException("Invalid tile map.");
+        lock(Cache)
+        {
+            if (Cache.TryGetValue(scene,out var cached) && cached.Raw.Equals(element)) return cached.Map;
+            var map=Decode(element);
+            Cache.Remove(scene);
+            Cache.Add(scene,new(element,map));
+            return map;
+        }
+    }
+
+    /// <summary>Decode only a versioned scene-local value; invalid data is never silently discarded.</summary>
+    private static SceneTileMap Decode(JsonElement element)
+    {
+        if (!element.TryGetProperty("Cells",out var array) || array.ValueKind!=JsonValueKind.Array || array.GetArrayLength()>MaxCells)
+            throw new InvalidDataException("Tile map cell limit exceeded or cells missing.");
+        try
+        {
+            var source = element.Deserialize<Source>(Options);
+            if (source is null || source.Version != 1 || source.Cells is null) throw new InvalidDataException("Unknown tile map version.");
+            return new SceneTileMap(source.CellSize, source.Cells);
+        }
+        catch (JsonException error) { throw new InvalidDataException("Invalid tile map.", error); }
+    }
+
+    /// <summary>Preserve other scene settings, and emit the immutable versioned layer as a single authored edit.</summary>
+    internal ForgeSceneManifest Write(ForgeSceneManifest scene)
+    {
+        var settings = scene.Settings is null ? new Dictionary<string, object?>() : new(scene.Settings);
+        if (Cells.Count == 0 && CellSize == Empty.CellSize) settings.Remove(Key);
+        else settings[Key] = JsonSerializer.SerializeToElement(new Source(1, CellSize, Cells.ToArray()), Options);
+        var result = scene with { Settings = settings };
+        if (settings.TryGetValue(Key,out var value) && value is JsonElement raw)
+            lock(Cache) Cache.Add(result,new(raw,this));
+        return result;
+    }
+
+    /// <summary>One stable reference per asset, including references in negative chunks.</summary>
+    internal IEnumerable<string> Assets => Cells.Select(cell => cell.AssetPath).Distinct(StringComparer.Ordinal);
+
+    /// <summary>Reject missing or redirected tiles before launch/export, while retaining editor diagnostics.</summary>
+    internal static void ValidateAssets(string directory, ForgeSceneManifest scene)
+    {
+        foreach (var asset in Read(scene).Assets)
+            if (ProjectSpritePath.Resolve(directory, asset) is null)
+                throw new InvalidDataException(EditorLocalization.Get("SpriteUnavailable") + ": " + asset);
+    }
+
+    /// <summary>Render only chunks intersecting the camera rectangle, then filter their actual cells.</summary>
+    internal IEnumerable<TileCell> Visible(Rect world)
+    {
+        if (Cells.Count == 0 || !double.IsFinite(world.X) || !double.IsFinite(world.Y) ||
+            !double.IsFinite(world.Width) || !double.IsFinite(world.Height) || world.Width <= 0 || world.Height <= 0 ||
+            WorldBounds is not Rect extent || !world.Intersects(extent)) yield break;
+        // The intersection is bounded by the validated map, even with an arbitrarily distant camera.
+        var left = Math.Max(world.X, extent.X);
+        var top = Math.Max(world.Y, extent.Y);
+        var right = Math.Min(world.Right, extent.Right);
+        var bottom = Math.Min(world.Bottom, extent.Bottom);
+        int x0 = (int)Math.Ceiling(left / CellSize - 0.5), x1 = (int)Math.Floor(right / CellSize + 0.5);
+        int y0 = (int)Math.Ceiling(top / CellSize - 0.5), y1 = (int)Math.Floor(bottom / CellSize + 0.5);
+        for (int cy = ChunkOf(y0); cy <= ChunkOf(y1); cy++)
+        for (int cx = ChunkOf(x0); cx <= ChunkOf(x1); cx++)
+        {
+            if (!_chunks.TryGetValue((cx, cy), out var chunk)) continue;
+            foreach (var cell in chunk)
+                if (cell.X >= x0 && cell.X <= x1 && cell.Y >= y0 && cell.Y <= y1) yield return cell;
+        }
+    }
+
+    /// <summary>Convert a known cell to world-centered geometry shared by both preview backends.</summary>
+    internal Rect BoundsOf(TileCell cell) => new((cell.X-0.5)*CellSize,(cell.Y-0.5)*CellSize,CellSize,CellSize);
+}

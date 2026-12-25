@@ -98,6 +98,7 @@ public sealed partial class ProjectService
                     throw new InvalidDataException("Invalid scene identity.");
                 ValidateSceneEntities(scene.Entities);
                 _ = SceneHud.Read(scene);
+                _ = SceneTileMap.Read(scene);
                 scene = scene with { SceneFilePath = path };
                 bool isActive = active is not null && active.SceneId == scene.SceneId;
                 if (isActive)
@@ -107,6 +108,7 @@ public sealed partial class ProjectService
                         throw new InvalidDataException("Active scene does not match the saved scene.");
                     ValidateSceneEntities(active.Entities);
                     _ = SceneHud.Read(active);
+                    _ = SceneTileMap.Read(active);
                     scene = active;
                 }
                 if (!ids.Add(scene.SceneId)) throw new InvalidDataException("Duplicate scene identity.");
@@ -156,6 +158,9 @@ public sealed partial class ProjectService
                     if (ReferenceMissing(asset))
                         Issue("PI_SPRITE_MISSING", location + " · " + entity.Id + " · " + asset, "InspectSpriteMissing");
             }
+            foreach (var asset in SceneTileMap.Read(scene).Assets)
+                if (ReferenceMissing(asset))
+                    Issue("PI_SPRITE_MISSING", location + " · TileMap2D · " + asset, "InspectSpriteMissing");
             var hud = SceneHud.Read(scene);
             foreach (var image in hud.Images)
                 if (ReferenceMissing(image.AssetPath))
