@@ -6,7 +6,7 @@ namespace ProjectForge.GameUI;
 public enum HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
 /// <summary>Version-one static text element. All sizes are logical units at 960×540.</summary>
-public sealed record HudText
+public record HudText
 {
     [JsonPropertyName("id")] public required Guid Id { get; init; }
     [JsonPropertyName("text")] public required string Text { get; init; }
@@ -19,11 +19,18 @@ public sealed record HudText
     [JsonPropertyName("color")] public required string Color { get; init; }
 }
 
+/// <summary>Authored screen button; input routing is provided by the presentation adapter.</summary>
+public sealed record HudButton : HudText
+{
+    [JsonPropertyName("background")] public required string Background { get; init; }
+}
+
 /// <summary>Authored screen HUD. Independent of editor, renderer backend and file system.</summary>
 public sealed record HudDocument
 {
     [JsonPropertyName("version")] public required int Version { get; init; }
     [JsonPropertyName("texts")] public required HudText[] Texts { get; init; }
+    [JsonPropertyName("buttons")] public HudButton[] Buttons { get; init; } = [];
     public static HudDocument Empty => new() { Version = 1, Texts = [] };
 }
 
@@ -33,16 +40,16 @@ public readonly record struct HudPlacement(HudText Element, double X, double Y, 
 /// <summary>Bounded, resolution-independent layout for static authored text.</summary>
 public static class HudLayout
 {
-    public const int MaxTexts = 32;
+    public const int MaxTexts = 32, MaxButtons = 16;
     public const double ReferenceWidth = 960, ReferenceHeight = 540;
 
     /// <summary>Rejects malformed documents before layout, saving, or runtime activation.</summary>
     public static void Validate(HudDocument document)
     {
-        if (document.Version != 1 || document.Texts is null || document.Texts.Length > MaxTexts)
+        if (document.Version != 1 || document.Texts is null || document.Texts.Length > MaxTexts || document.Buttons is null || document.Buttons.Length > MaxButtons || document.Texts.Any(x => x is HudButton))
             throw new InvalidDataException("HUD document version or element limit is invalid.");
         var ids = new HashSet<Guid>();
-        foreach (var item in document.Texts)
+        foreach (var item in document.Texts.Concat(document.Buttons))
         {
             if (item is null || item.Id == Guid.Empty || !ids.Add(item.Id) ||
                 string.IsNullOrWhiteSpace(item.Text) || item.Text.Length > 300 ||
@@ -50,8 +57,8 @@ public static class HudLayout
                 !InRange(item.Height, 16, ReferenceHeight) || !InRange(item.FontSize, 10, 64) ||
                 !InRange(item.OffsetX, item.Anchor == HudAnchor.Center ? -ReferenceWidth : 0, ReferenceWidth) ||
                 !InRange(item.OffsetY, item.Anchor == HudAnchor.Center ? -ReferenceHeight : 0, ReferenceHeight) ||
-                item.Color is not { Length: 7 } color || color[0] != '#' || color[1..].Any(c => !Uri.IsHexDigit(c)))
-                throw new InvalidDataException("Invalid HUD text element.");
+                (!IsColor(item.Color) || (item is HudButton button && !IsColor(button.Background))))
+                throw new InvalidDataException("Invalid HUD element.");
         }
     }
 
@@ -61,7 +68,7 @@ public static class HudLayout
         Validate(document);
         if (!InRange(viewportWidth, 1, 100000) || !InRange(viewportHeight, 1, 100000)) return [];
         double scale = Math.Min(viewportWidth / ReferenceWidth, viewportHeight / ReferenceHeight);
-        return document.Texts.Select(item =>
+        return document.Texts.Concat(document.Buttons).Select(item =>
         {
             double width = item.Width * scale, height = item.Height * scale;
             double offsetX = item.OffsetX * scale, offsetY = item.OffsetY * scale;
@@ -82,6 +89,9 @@ public static class HudLayout
                 Math.Clamp(y, 0, Math.Max(0, viewportHeight - height)), width, height, item.FontSize * scale);
         }).ToArray();
     }
+
+    /// <summary>Validates an opaque RGB color for both text and button backgrounds.</summary>
+    private static bool IsColor(string color) => color is { Length: 7 } && color[0] == '#' && color[1..].All(Uri.IsHexDigit);
 
     /// <summary>Finite numerical constraints for consistent serialization and layout.</summary>
     private static bool InRange(double value, double minimum, double maximum) =>

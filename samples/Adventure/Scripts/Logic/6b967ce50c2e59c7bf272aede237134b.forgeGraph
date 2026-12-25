@@ -40,6 +40,13 @@
       "event_type_id": "forge.event.trigger_enter",
       "payload_parameters": [],
       "entry_node_id": "17c1454f-431a-5a03-ab6c-150b5013501b"
+    },
+    {
+      "id": "319e8f18-24e3-5667-a5ef-cc527f13001e",
+      "name": "Подсказка",
+      "event_type_id": "forge.event.ui_click",
+      "payload_parameters": [],
+      "entry_node_id": "222df6d8-93c0-59aa-ab47-f6a3db63e1a3"
     }
   ],
   "nodes": [
@@ -288,6 +295,26 @@
           "cardinality": "multiple"
         }
       ]
+    },
+    {
+      "id": "222df6d8-93c0-59aa-ab47-f6a3db63e1a3",
+      "node_type_id": "forge.event.ui_click",
+      "node_version": 1,
+      "position": {
+        "x": 40,
+        "y": -130
+      },
+      "properties": {
+        "button_id": "ed8f76d4-4496-5cb9-aaa0-be97e6c838db"
+      },
+      "ports": [
+        {
+          "id": "out",
+          "direction": "output",
+          "data_type": "Flow",
+          "cardinality": "single"
+        }
+      ]
     }
   ],
   "connections": [
@@ -359,6 +386,13 @@
       "from_node_id": "cd1699d5-ff8e-50b6-b5de-4c1e6d89dd52",
       "from_port_id": "out",
       "to_node_id": "e7fca127-9a6e-5e01-ae53-90cf5d9a30ad",
+      "to_port_id": "in"
+    },
+    {
+      "id": "b8b28360-33af-5adc-ba67-7813ca0a00cd",
+      "from_node_id": "222df6d8-93c0-59aa-ab47-f6a3db63e1a3",
+      "from_port_id": "out",
+      "to_node_id": "1bee0a5d-1bbd-575d-8cb3-216932725a31",
       "to_port_id": "in"
     }
   ],

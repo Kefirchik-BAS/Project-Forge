@@ -29,6 +29,7 @@ public sealed class GraphInstance
     public Guid GraphId => _graph.GraphId;
     public bool HasTimers => _graph.HasTimers;
     public bool HasKeyBindings => _graph.HasKeyBindings;
+    public bool HasUiBindings => _graph.HasUiBindings;
     private bool _started;
 
     internal GraphInstance(CompiledGraph graph, int maxSteps)
@@ -75,6 +76,16 @@ public sealed class GraphInstance
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         var entries = pressed ? _graph.KeyDownEntries : _graph.KeyUpEntries;
         return entries.TryGetValue(key, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget)) : new(null, []);
+    }
+
+    /// <summary>Checks whether the authored HUD button has a graph listener.</summary>
+    public bool HasUiEvent(Guid id) => _graph.UiClickEntries.ContainsKey(id);
+
+    /// <summary>Dispatches a single user activation, with the shared execution budget.</summary>
+    public GraphDispatchResult ClickUi(Guid id, int remainingBudget)
+    {
+        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        return _graph.UiClickEntries.TryGetValue(id, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget)) : new(null, []);
     }
 
     /// <summary>Advances exactly one executed simulation tick. Returns newly due timer entries in authored event order.</summary>

@@ -42,7 +42,8 @@ internal sealed class GraphEditorWindow : Window
         _targets = (catalog ?? []).Where(level => level.SceneId != scene.SceneId).ToArray();
         var targetIds = ProjectService.GraphSceneTargets(scene, _targets);
         var entities = ProjectService.GraphEntities(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities) : new(source.Document, triggers, targetIds, entities);
+        var buttons = ProjectService.GraphButtons(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, buttons) : new(source.Document, triggers, targetIds, entities, buttons);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -158,7 +159,7 @@ internal sealed class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
@@ -287,6 +288,7 @@ internal sealed class GraphEditorWindow : Window
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing")) + "]";
         if (SceneGraphDraft.IsTrigger(node.NodeTypeId))
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
+        if (node.NodeTypeId == GraphNodeTypes.UiClick) return SceneHud.Read(_scene).Buttons.FirstOrDefault(b => b.Id == SceneGraphDraft.ReadId(node, "button_id"))?.Text ?? T("GraphMissing");
         if (SceneGraphDraft.IsKeyEvent(node.NodeTypeId)) return KeyLabel(SceneGraphDraft.ReadValue(node, "key"));
         if (node.NodeTypeId == GraphNodeTypes.SetVisible)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
@@ -392,6 +394,15 @@ internal sealed class GraphEditorWindow : Window
                 number = valueInput;
                 _inspector.Children.Add(number);
             }
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.UiClick)
+        {
+            var choices = SceneHud.Read(_scene).Buttons.Select(b => new Choice(b.Id, b.Text + " (" + b.Id.ToString("N")[..8] + ")")).ToArray();
+            var active = SceneGraphDraft.ReadId(node, "button_id");
+            reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphUiButton")));
+            _inspector.Children.Add(reference);
         }
         else if (SceneGraphDraft.IsKeyEvent(node.NodeTypeId))
         {

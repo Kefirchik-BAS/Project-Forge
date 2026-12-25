@@ -12,18 +12,19 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
     private readonly HashSet<Guid> _sceneEntities;
+    private readonly HashSet<Guid> _sceneButtons;
     private readonly EditHistory<GraphDocument> _history = new();
     internal GraphDocument Document { get; private set; }
     internal bool CanUndo => _history.CanUndo;
     internal bool CanRedo => _history.CanRedo;
 
     /// <summary>Rejects unsupported source versions without changing their files. Known incomplete graphs can be repaired.</summary>
-    internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null)
+    internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null)
     {
         if (document.Format != "forge-graph" || document.SchemaVersion != 1 || document.GraphId == Guid.Empty ||
             document.Nodes is null || document.Nodes.Length > GraphCompiler.MaxNodes ||
@@ -43,17 +44,18 @@ internal sealed class SceneGraphDraft
         _triggers = triggers;
         _sceneTargets = sceneTargets ?? [];
         _sceneEntities = sceneEntities ?? [];
+        _sceneButtons = sceneButtons ?? [];
     }
 
     /// <summary>Creates a complete, runnable first draft with a start event and a visible message.</summary>
-    internal static SceneGraphDraft Create(string name, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null)
+    internal static SceneGraphDraft Create(string name, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null)
     {
         var label = string.IsNullOrWhiteSpace(name) ? "Logic" : name[..Math.Min(name.Length, 120)];
         var draft = new SceneGraphDraft(new GraphDocument
         {
             Format = "forge-graph", SchemaVersion = 1, GraphId = Guid.NewGuid(), Name = label,
             Variables = [], Functions = [], Events = [], Nodes = [], Connections = [], ExposedParameters = []
-        }, triggers, sceneTargets, sceneEntities);
+        }, triggers, sceneTargets, sceneEntities, sceneButtons);
         var start = draft.AddNode(GraphNodeTypes.Start, 40, 50);
         var message = draft.AddNode(GraphNodeTypes.Message, 300, 50);
         var end = draft.AddNode(GraphNodeTypes.End, 560, 50);
@@ -72,7 +74,7 @@ internal sealed class SceneGraphDraft
 
     internal void Undo(bool redo) => Document = _history.Move(Document, redo);
     internal GraphNode? Find(Guid id) => Document.Nodes.FirstOrDefault(n => n.Id == id);
-    internal CompiledGraph Compile() => GraphCompiler.Compile(Document, _triggers, _sceneTargets, _sceneEntities);
+    internal CompiledGraph Compile() => GraphCompiler.Compile(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons);
 
     /// <summary>Creates a bounded local Int32 declaration with a stable identity.</summary>
     internal Guid AddVariable(string name, int value)
@@ -112,7 +114,7 @@ internal sealed class SceneGraphDraft
     internal static bool IsInteger(string type) => GraphNodeTypes.IsInteger(type);
     internal static bool IsTrigger(string type) => type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit;
     internal static bool IsKeyEvent(string type) => type is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
-    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer || IsTrigger(type) || IsKeyEvent(type);
+    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick || IsTrigger(type) || IsKeyEvent(type);
     internal static Guid? ReadId(GraphNode node, string key) =>
         node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
     internal static string ReadValue(GraphNode node, string key) =>
@@ -142,6 +144,13 @@ internal sealed class SceneGraphDraft
             var trigger = _triggers.OrderBy(id => id).FirstOrDefault(id => !used.Contains(id));
             if (trigger == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphNoTrigger"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(trigger);
+        }
+        else if (type == GraphNodeTypes.UiClick)
+        {
+            var used = Document.Nodes.Where(n => n.NodeTypeId == type).Select(n => ReadId(n, "button_id")).ToHashSet();
+            var button = _sceneButtons.OrderBy(id => id).FirstOrDefault(id => !used.Contains(id));
+            if (button == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphUiInvalid"));
+            properties["button_id"] = JsonSerializer.SerializeToElement(button);
         }
         else if (IsKeyEvent(type))
         {
@@ -208,6 +217,13 @@ internal sealed class SceneGraphDraft
                 Document.Nodes.Any(n => n.Id != id && n.NodeTypeId == node.NodeTypeId && ReadId(n, "entity_id") == trigger))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNoTrigger"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(trigger);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.UiClick)
+        {
+            if (reference is not Guid button || !_sceneButtons.Contains(button) ||
+                Document.Nodes.Any(n => n.Id != id && n.NodeTypeId == node.NodeTypeId && ReadId(n, "button_id") == button))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphUiInvalid"));
+            properties["button_id"] = JsonSerializer.SerializeToElement(button);
         }
         else if (IsKeyEvent(node.NodeTypeId))
         {

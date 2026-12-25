@@ -21,9 +21,21 @@ internal static class HudLayoutSmoke
         if (portrait.Any(p => p.X < 0 || p.Y < 0 || p.X + p.Width > 540 || p.Y + p.Height > 960) ||
             portrait[0].FontSize != 11.25 || HudLayout.Arrange(document, double.NaN, 500).Length != 0)
             throw new Exception("HUD portrait layout");
+        var button = new HudButton { Id = Guid.NewGuid(), Text = "Играть", Anchor = HudAnchor.Center,
+            OffsetX = 0, OffsetY = 0, Width = 160, Height = 40, FontSize = 20, Color = "#FFFFFF", Background = "#345678" };
+        var interactive = document with { Buttons = [button] };
+        var buttonPlacement = HudLayout.Arrange(interactive, 960, 540).Last();
+        if (buttonPlacement.Element != button || buttonPlacement.X != 400 || buttonPlacement.Y != 250)
+            throw new Exception("HUD button layout and order");
+        var roundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(interactive));
+        if (roundTrip is null || !roundTrip.Buttons.SequenceEqual(interactive.Buttons))
+            throw new Exception("HUD button serialization");
         foreach (var invalid in new[]
         {
             document with { Version = 2 },
+            interactive with { Buttons = [button with { Id = item.Id }] },
+            interactive with { Buttons = [button with { Background = "#bad" }] },
+            interactive with { Buttons = [button, button] },
             document with { Texts = [item, item] },
             document with { Texts = [item with { FontSize = double.PositiveInfinity }] },
             document with { Texts = [item with { Color = "#bad" }] },
