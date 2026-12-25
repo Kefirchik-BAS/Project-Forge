@@ -1,17 +1,20 @@
 namespace ProjectForge.Gameplay;
 
-/// <summary>One explicit local save slot per immutable project ID; no automatic game or project writes.</summary>
+/// <summary>Independent explicit local slots per immutable project ID; no automatic game or project writes.</summary>
 public sealed class CheckpointSaveStore
 {
+    public const int SlotCount = 3;
     private readonly string _appData;
+    private readonly int _slot;
     private readonly Guid _project;
 
-    public CheckpointSaveStore(string appData, Guid project)
+    public CheckpointSaveStore(string appData, Guid project, int slot = 1)
     {
-        if (project == Guid.Empty || !Path.IsPathFullyQualified(appData))
-            throw new ArgumentException("Expected an absolute app-data root and a project identity.");
+        if (project == Guid.Empty || !Path.IsPathFullyQualified(appData) || slot is < 1 or > SlotCount)
+            throw new ArgumentException("Expected an absolute app-data root, project identity and valid slot.");
         _appData = Path.GetFullPath(appData);
         _project = project;
+        _slot = slot;
     }
 
     /// <summary>Rejects redirected or non-directory path segments beneath the application-data root.</summary>
@@ -37,7 +40,9 @@ public sealed class CheckpointSaveStore
             directory = Path.Combine(directory, name);
             if (!DirectoryReady(directory, create)) return null;
         }
-        string slot = Path.Combine(directory, "checkpoint.json");
+        // Preserve the original SAVE-01 filename for slot 1.
+        string fileName = _slot == 1 ? "checkpoint.json" : "checkpoint-" + _slot.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".json";
+        string slot = Path.Combine(directory, fileName);
         // GetAttributes also rejects an existing dangling symlink on platforms that expose it.
         try
         {
