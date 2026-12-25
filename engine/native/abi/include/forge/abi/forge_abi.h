@@ -254,6 +254,53 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetEntityTransform3D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     ForgeTransform3D* out_transform);
 
+/// @brief ABI 1.17 optional native 3D physics, metre/kg/second, Y up. Box extents are pre-scaled.
+/// The solver owns the attached entity's position and rotation; the render scale remains unchanged.
+/// Only static and dynamic bodies are supported. Calls return FORGE_UNSUPPORTED without Jolt.
+#define FORGE_PHYSICS3D_BOX    ((uint32_t)1)
+#define FORGE_PHYSICS3D_SPHERE ((uint32_t)2)
+
+typedef struct ForgePhysics3DConfig {
+    uint32_t struct_size;
+    float gravity_x, gravity_y, gravity_z;
+} ForgePhysics3DConfig;
+
+typedef struct ForgePhysics3DBodyDesc {
+    uint32_t struct_size, motion, shape, reserved;
+    float half_x, half_y, half_z, radius;
+    float velocity_x, velocity_y, velocity_z;
+    float density, friction, restitution, gravity_factor;
+} ForgePhysics3DBodyDesc;
+
+typedef struct ForgePhysics3DBodyState {
+    uint32_t struct_size, motion;
+    float position_x, position_y, position_z;
+    float rotation_x, rotation_y, rotation_z, rotation_w; /* normalized XYZW */
+    float velocity_x, velocity_y, velocity_z;
+    float angular_velocity_x, angular_velocity_y, angular_velocity_z; /* radians/s */
+} ForgePhysics3DBodyState;
+
+/// @brief Enables a 60 Hz solver in a 3D World; no implicit bodies are created.
+FORGE_API ForgeResult FORGE_CALL Forge_EnablePhysics3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics3DConfig* config);
+/// @brief Attaches one explicit box/sphere to a Transform3D entity in the enabled World.
+FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description);
+/// @brief Removes a body, preserving the entity and its last ECS pose.
+FORGE_API ForgeResult FORGE_CALL Forge_DetachPhysicsBody3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity);
+/// @brief Reads the authoritative body state. Output remains unchanged on failure.
+FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBody3DState(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgePhysics3DBodyState* out_state);
+/// @brief Replaces a dynamic body's world-space linear velocity.
+FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsBody3DVelocity(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y, float z);
+/// @brief Adds a world-space linear impulse at a dynamic body's center of mass.
+FORGE_API ForgeResult FORGE_CALL Forge_ApplyPhysicsBody3DImpulse(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y, float z);
+
 /// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
 FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,

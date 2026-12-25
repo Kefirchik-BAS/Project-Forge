@@ -13,7 +13,10 @@
 #if defined(FORGE_PHYSICS_HAS_BOX2D)
 #include <forge/physics2d/world.hpp>
 #include <map>
+#endif
 #include <numbers>
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+#include <forge/physics3d/world.hpp>
 #endif
 #include <forge/platform/host/sandboxed_file_system.hpp>
 #include <forge/platform/project_path.hpp>
@@ -58,11 +61,18 @@ struct WorldSession {
     std::mutex mutex;
     forge::input::DigitalInput input;
     std::uint32_t world_kind{FORGE_WORLD_KIND_2D};
-#if defined(FORGE_PHYSICS_HAS_BOX2D)
+#if defined(FORGE_PHYSICS_HAS_BOX2D) || defined(FORGE_PHYSICS_HAS_JOLT)
     double fixed_delta{};
+#endif
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
     double units_per_metre{1};
     std::unique_ptr<forge::physics2d::World> physics;
     std::map<ForgeEntityHandle, forge::physics2d::BodyId> physics_bodies;
+#endif
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    std::unique_ptr<forge::physics3d::World> physics3d;
+    bool physics3d_sync_failed{false};
+    std::unordered_map<ForgeEntityHandle, forge::physics3d::BodyId> physics3d_bodies;
 #endif
 };
 
@@ -215,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        16,
+        17,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -451,6 +461,10 @@ extern "C" ForgeResult FORGE_CALL Forge_Shutdown(const ForgeEngineHandle engine)
             world_session->physics_bodies.clear();
             world_session->physics.reset();
 #endif
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+            world_session->physics3d_bodies.clear();
+            world_session->physics3d.reset();
+#endif
             world_session->runner.reset();
             world_session->world.reset();
         }
@@ -550,7 +564,7 @@ extern "C" ForgeResult FORGE_CALL Forge_CreateWorld(
     try {
         auto world_session = std::make_shared<WorldSession>();
         world_session->world_kind = config->world_kind;
-#if defined(FORGE_PHYSICS_HAS_BOX2D)
+#if defined(FORGE_PHYSICS_HAS_BOX2D) || defined(FORGE_PHYSICS_HAS_JOLT)
         world_session->fixed_delta = config->fixed_delta_seconds;
 #endif
         world_session->world = std::make_unique<forge::ecs::World>();
@@ -640,6 +654,10 @@ extern "C" ForgeResult FORGE_CALL Forge_DestroyWorld(
 #if defined(FORGE_PHYSICS_HAS_BOX2D)
     world_session->physics_bodies.clear();
     world_session->physics.reset();
+#endif
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    world_session->physics3d_bodies.clear();
+    world_session->physics3d.reset();
 #endif
     world_session->runner.reset();
     world_session->world.reset();
@@ -985,6 +1003,13 @@ extern "C" ForgeResult FORGE_CALL Forge_DestroyEntity(
         world_session->physics_bodies.erase(body);
     }
 #endif
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    const auto body3d = world_session->physics3d_bodies.find(entity);
+    if (body3d != world_session->physics3d_bodies.end()) {
+        world_session->physics3d->destroy(body3d->second);
+        world_session->physics3d_bodies.erase(body3d);
+    }
+#endif
     world_session->entities.erase(found);
     return FORGE_OK;
 }
@@ -1137,7 +1162,7 @@ ForgeResult decode_transform3d(const ForgeTransform3D* input, Transform3DCompone
 /// Resolve one entity under its owning World lock, containing native exceptions.
 template<class Operation>
 ForgeResult with_transform3d_entity(ForgeEngineHandle engine, ForgeWorldHandle world,
-    ForgeEntityHandle entity, Operation operation) noexcept {
+    ForgeEntityHandle entity, Operation operation, bool writing = false) noexcept {
     try {
         const auto session = find_session(engine);
         if (!session || session->state.load() != FORGE_ENGINE_STATE_READY) {
@@ -1155,6 +1180,14 @@ ForgeResult with_transform3d_entity(ForgeEngineHandle engine, ForgeWorldHandle w
             set_thread_error("Transform3D: invalid entity in this World.");
             return FORGE_INVALID_HANDLE;
         }
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+        if (writing && target->physics3d_bodies.contains(entity)) {
+            set_thread_error("Transform3D: attached physics body owns the pose.");
+            return FORGE_INVALID_STATE;
+        }
+#else
+        (void)writing;
+#endif
         return operation(*target->world, found->second);
     } catch (const std::bad_alloc&) {
         set_thread_error("Transform3D: allocation failed.");
@@ -1246,7 +1279,7 @@ extern "C" ForgeResult FORGE_CALL Forge_SetEntityTransform3D(
     return with_transform3d_entity(engine, world, entity, [&](forge::ecs::World& target, forge::ecs::Entity id) {
         const auto result = target.set_component(id, value);
         return result ? FORGE_OK : return_ecs_error(result.error());
-    });
+    }, true);
 }
 
 /// Copy a valid 3D pose without touching the result on any error.
@@ -1268,6 +1301,245 @@ extern "C" ForgeResult FORGE_CALL Forge_GetEntityTransform3D(
             t.rotation_x_degrees,t.rotation_y_degrees,t.rotation_z_degrees,t.scale_x,t.scale_y,t.scale_z};
         return FORGE_OK;
     });
+}
+
+namespace {
+ForgeResult physics3d_error(ForgeResult code, const char* message) noexcept {
+    set_thread_error(message);
+    return code;
+}
+
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+/// Serializes all solver access with the owning World and contains C++ exceptions.
+template<class Operation>
+ForgeResult with_physics3d_world(ForgeEngineHandle engine, ForgeWorldHandle world, Operation operation) noexcept {
+    try {
+        const auto session = find_session(engine);
+        if (!session || session->state.load() != FORGE_ENGINE_STATE_READY)
+            return physics3d_error(FORGE_INVALID_HANDLE, "Physics3D: invalid Engine.");
+        const auto target = find_world(session, world);
+        if (!target) return physics3d_error(FORGE_INVALID_HANDLE, "Physics3D: invalid World.");
+        std::lock_guard lock(target->mutex);
+        if (!target->world || !target->runner)
+            return physics3d_error(FORGE_INVALID_HANDLE, "Physics3D: World disposed.");
+        if (target->world_kind != FORGE_WORLD_KIND_3D)
+            return physics3d_error(FORGE_INVALID_STATE, "Physics3D: requires a 3D World.");
+        return operation(*target);
+    } catch (const std::bad_alloc&) {
+        return physics3d_error(FORGE_OUT_OF_MEMORY, "Physics3D: allocation failed.");
+    } catch (...) {
+        return physics3d_error(FORGE_INTERNAL_ERROR, "Physics3D: unexpected backend exception.");
+    }
+}
+
+/// Validates both public entity ownership and its attached body.
+template<class Operation>
+ForgeResult with_physics3d_body(ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+                                Operation operation, bool allow_failed = false) noexcept {
+    return with_physics3d_world(engine, world, [&](WorldSession& target) {
+        if (!target.entities.contains(entity) || !target.world->is_alive(target.entities.at(entity)))
+            return physics3d_error(FORGE_INVALID_HANDLE, "Physics3D: invalid Entity.");
+        if (!target.physics3d)
+            return physics3d_error(FORGE_INVALID_STATE, "Physics3D: solver not enabled.");
+        if (target.physics3d_sync_failed && !allow_failed)
+            return physics3d_error(FORGE_INVALID_STATE, "Physics3D: solver synchronization stopped.");
+        const auto found = target.physics3d_bodies.find(entity);
+        if (found == target.physics3d_bodies.end())
+            return physics3d_error(FORGE_NOT_FOUND, "Physics3D: entity has no body.");
+        return operation(target, found->second);
+    });
+}
+
+/// Converts the editor's X then Y then Z Euler angles into an XYZW quaternion.
+forge::physics3d::Quaternion physics3d_rotation(const Transform3DComponent& pose) noexcept {
+    const auto unit = std::numbers::pi / 360.0;
+    const auto x=pose.rotation_x_degrees*unit, y=pose.rotation_y_degrees*unit, z=pose.rotation_z_degrees*unit;
+    const auto sx=std::sin(x), cx=std::cos(x), sy=std::sin(y), cy=std::cos(y), sz=std::sin(z), cz=std::cos(z);
+    return {static_cast<float>(sx*cy*cz-cx*sy*sz), static_cast<float>(cx*sy*cz+sx*cy*sz),
+            static_cast<float>(cx*cy*sz-sx*sy*cz), static_cast<float>(cx*cy*cz+sx*sy*sz)};
+}
+
+/// Extracts equivalent Euler angles, choosing X=0 at the gimbal singularity.
+void physics3d_pose(Transform3DComponent& pose, const forge::physics3d::BodyState& state) noexcept {
+    pose.position_x=state.position.x; pose.position_y=state.position.y; pose.position_z=state.position.z;
+    const auto q = state.rotation;
+    double x=q.x, y=q.y, z=q.z, w=q.w;
+    const auto magnitude=std::sqrt(x*x+y*y+z*z+w*w);
+    x/=magnitude; y/=magnitude; z/=magnitude; w/=magnitude;
+    const auto sine=std::clamp(2*(w*y-z*x),-1.0,1.0);
+    const auto degrees=180.0/std::numbers::pi;
+    pose.rotation_y_degrees=std::asin(sine)*degrees;
+    if (std::abs(sine)>1.0-1e-10) {
+        pose.rotation_x_degrees=0.0;
+        pose.rotation_z_degrees=std::atan2(2*(w*z-x*y),1-2*(x*x+z*z))*degrees;
+    } else {
+        pose.rotation_x_degrees=std::atan2(2*(w*x+y*z),1-2*(x*x+y*y))*degrees;
+        pose.rotation_z_degrees=std::atan2(2*(w*z+x*y),1-2*(y*y+z*z))*degrees;
+    }
+}
+
+/// Advances the native solver once, then publishes validated ECS poses in the PhysicsSync safe point.
+forge::core::Result<void> step_physics3d(WorldSession& target, forge::ecs::World& world) {
+    using forge::core::Result;
+    using forge::core::ErrorCode;
+    if (target.physics3d_sync_failed)
+        return Result<void>::failure({ErrorCode::InvalidState,"physics3d.sync","3D solver synchronization previously stopped."});
+    target.physics3d_sync_failed=true;
+    try {
+        if (!target.physics3d->step())
+            return Result<void>::failure({ErrorCode::InvalidState,"physics3d.sync","3D solver stopped."});
+        std::array<std::pair<forge::ecs::Entity,Transform3DComponent>,forge::physics3d::max_bodies> poses{};
+        std::size_t count=0;
+        for (const auto& [handle,id] : target.physics3d_bodies) {
+            const auto entity=target.entities.find(handle);
+            if (entity==target.entities.end())
+                return Result<void>::failure({ErrorCode::NotFound,"physics3d.sync","Missing ECS entity."});
+            const auto old=world.get_component<Transform3DComponent>(entity->second);
+            if (!old) return Result<void>::failure(old.error());
+            const auto state=target.physics3d->state(id);
+            if (!state)
+                return Result<void>::failure({ErrorCode::InvalidState,"physics3d.sync","Invalid native body state."});
+            auto pose=*old.value();
+            physics3d_pose(pose,*state);
+            if (!forge::abi::runtime::is_valid_transform3d(pose))
+                return Result<void>::failure({ErrorCode::InvalidState,"physics3d.sync","Invalid resulting ECS pose."});
+            poses[count++]={entity->second,pose};
+        }
+        for (std::size_t i=0;i<count;++i) {
+            const auto result=world.set_component(poses[i].first,poses[i].second);
+            if (!result) return result;
+        }
+        target.physics3d_sync_failed=false;
+        return Result<void>::success();
+    } catch (const std::bad_alloc&) {
+        return Result<void>::failure({ErrorCode::OutOfMemory,"physics3d.sync","Allocation failed."});
+    } catch (...) {
+        return Result<void>::failure({ErrorCode::InternalError,"physics3d.sync","Unexpected backend error."});
+    }
+}
+#else
+/// Exports remain stable in default builds.
+template<class... Args>
+ForgeResult unsupported_physics3d(Args&&...) noexcept {
+    return physics3d_error(FORGE_UNSUPPORTED,"Physics3D: optional Jolt backend is not built.");
+}
+#endif
+} // namespace
+
+extern "C" ForgeResult FORGE_CALL Forge_EnablePhysics3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics3DConfig* config) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if (!config) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: config is null.");
+    if (config->struct_size<sizeof(*config)) return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: config is undersized.");
+    auto gravity_component=[](float v) { return std::isfinite(v) && std::abs(v)<=100.0f; };
+    if (!gravity_component(config->gravity_x) || !gravity_component(config->gravity_y) || !gravity_component(config->gravity_z))
+        return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid gravity.");
+    return with_physics3d_world(engine,world,[&](WorldSession& target) {
+        if (target.physics3d || std::abs(target.fixed_delta-1.0/60.0)>1e-9)
+            return physics3d_error(FORGE_INVALID_STATE,"Physics3D: requires 60 Hz and no existing solver.");
+        auto solver=std::make_unique<forge::physics3d::World>(forge::physics3d::Vec3{config->gravity_x,config->gravity_y,config->gravity_z});
+        auto result=target.runner->set_physics_step([owned=&target](forge::ecs::World& ecs,double) {return step_physics3d(*owned,ecs);});
+        if (!result) return return_ecs_error(result.error());
+        target.physics3d=std::move(solver);
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,config);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, const ForgePhysics3DBodyDesc* description) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    using namespace forge::physics3d;
+    if (!description) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: body description is null.");
+    if (description->struct_size<sizeof(*description)) return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: description is undersized.");
+    if (description->reserved || (description->motion!=FORGE_PHYSICS_STATIC && description->motion!=FORGE_PHYSICS_DYNAMIC)
+        || (description->shape!=FORGE_PHYSICS3D_BOX && description->shape!=FORGE_PHYSICS3D_SPHERE))
+        return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid motion, shape or reserved field.");
+    return with_physics3d_world(engine,world,[&](WorldSession& target) {
+        const auto found=target.entities.find(entity);
+        if (found==target.entities.end()) return physics3d_error(FORGE_INVALID_HANDLE,"Physics3D: invalid Entity.");
+        if (!target.physics3d) return physics3d_error(FORGE_INVALID_STATE,"Physics3D: solver not enabled.");
+        if (target.physics3d_sync_failed) return physics3d_error(FORGE_INVALID_STATE,"Physics3D: solver synchronization stopped.");
+        if (target.physics3d_bodies.contains(entity)) return physics3d_error(FORGE_CONFLICT,"Physics3D: body already attached.");
+        if (target.physics3d->body_count()>=max_bodies) return physics3d_error(FORGE_RESOURCE_EXHAUSTED,"Physics3D: body limit reached.");
+        const auto pose=target.world->get_component<Transform3DComponent>(found->second);
+        if (!pose) return return_ecs_error(pose.error());
+        const auto& t=*pose.value();
+        BodyDescription body;
+        body.motion=description->motion==FORGE_PHYSICS_DYNAMIC ? MotionType::Dynamic : MotionType::Static;
+        body.shape=description->shape==FORGE_PHYSICS3D_BOX ? ShapeType::Box : ShapeType::Sphere;
+        body.half_extent={description->half_x,description->half_y,description->half_z};
+        body.radius=description->radius;
+        body.position={static_cast<float>(t.position_x),static_cast<float>(t.position_y),static_cast<float>(t.position_z)};
+        body.rotation=physics3d_rotation(t);
+        body.velocity={description->velocity_x,description->velocity_y,description->velocity_z};
+        body.density=description->density; body.friction=description->friction;
+        body.restitution=description->restitution; body.gravity_factor=description->gravity_factor;
+        const auto id=target.physics3d->create(body);
+        if (!id) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: body rejected by solver.");
+        try {target.physics3d_bodies.emplace(entity,id);}
+        catch (...) {target.physics3d->destroy(id); throw;}
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,entity,description);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_DetachPhysicsBody3D(ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    return with_physics3d_body(engine,world,entity,[&](WorldSession& target,forge::physics3d::BodyId id) {
+        if (!target.physics3d->destroy(id)) return physics3d_error(FORGE_INVALID_STATE,"Physics3D: body removal failed.");
+        target.physics3d_bodies.erase(entity);
+        return FORGE_OK;
+    },true);
+#else
+    return unsupported_physics3d(engine,world,entity);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsBody3DState(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, ForgePhysics3DBodyState* out_state) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if (!out_state) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: output is null.");
+    if (out_state->struct_size<sizeof(*out_state)) return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: output is undersized.");
+    return with_physics3d_body(engine,world,entity,[&](WorldSession& target,forge::physics3d::BodyId id) {
+        const auto state=target.physics3d->state(id);
+        if (!state) return physics3d_error(FORGE_INVALID_STATE,"Physics3D: body state unavailable.");
+        *out_state={sizeof(*out_state),state->motion==forge::physics3d::MotionType::Dynamic?FORGE_PHYSICS_DYNAMIC:FORGE_PHYSICS_STATIC,
+            state->position.x,state->position.y,state->position.z,state->rotation.x,state->rotation.y,state->rotation.z,state->rotation.w,
+            state->velocity.x,state->velocity.y,state->velocity.z,state->angular_velocity.x,state->angular_velocity.y,state->angular_velocity.z};
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,entity,out_state);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_SetPhysicsBody3DVelocity(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x,float y,float z) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    return with_physics3d_body(engine,world,entity,[&](WorldSession& target,forge::physics3d::BodyId id) {
+        if (!target.physics3d->set_velocity(id,{x,y,z})) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: velocity rejected.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,entity,x,y,z);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_ApplyPhysicsBody3DImpulse(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x,float y,float z) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    return with_physics3d_body(engine,world,entity,[&](WorldSession& target,forge::physics3d::BodyId id) {
+        if (!target.physics3d->apply_impulse(id,{x,y,z})) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: impulse rejected.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,entity,x,y,z);
+#endif
 }
 
 namespace {

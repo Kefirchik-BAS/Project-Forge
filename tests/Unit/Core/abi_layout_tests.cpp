@@ -10,6 +10,12 @@ int main()
 {
     static_assert(sizeof(void*) == 8);
     static_assert(sizeof(ForgeResult) == 4);
+    static_assert(sizeof(ForgePhysics3DConfig)==16 && alignof(ForgePhysics3DConfig)==4);
+    static_assert(sizeof(ForgePhysics3DBodyDesc)==60 && alignof(ForgePhysics3DBodyDesc)==4);
+    static_assert(offsetof(ForgePhysics3DBodyDesc, velocity_x)==32);
+    static_assert(sizeof(ForgePhysics3DBodyState)==60 && alignof(ForgePhysics3DBodyState)==4);
+    static_assert(offsetof(ForgePhysics3DBodyState, rotation_w)==32);
+    static_assert(offsetof(ForgePhysics3DBodyState, angular_velocity_x)==48);
     static_assert(sizeof(ForgeUuid) == 16 && alignof(ForgeUuid) == 1);
     static_assert(offsetof(ForgeUuid, bytes) == 0);
     static_assert(sizeof(ForgeApiVersion) == 24 && alignof(ForgeApiVersion) == 4);

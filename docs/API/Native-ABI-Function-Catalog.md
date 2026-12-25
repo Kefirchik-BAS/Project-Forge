@@ -469,3 +469,16 @@ The window adapter owns delivery of focus events and must not feed editor shortc
 - `Forge_RemovePhysicsBody2D` detaches the body while preserving the current ECS pose. Destroying the entity or World also releases bodies. While attached, direct Transform2D writes are rejected (detach first). Body shapes and scale are immutable in this increment.
 - Solver follows every actual fixed tick, including paused F6; poses are published before PhysicsSync. Native failures and out-of-bounds poses stop the update with a diagnostic; no rollback of the solver tick is promised.
 - ABI structs: config 16 bytes, body description 36, fixed-stride box 44, state 20. Config/description/state use struct_size; output writes only known prefix. Existing ABI layouts unchanged. When built without FORGE_ENABLE_BOX2D the functions return FORGE_UNSUPPORTED.
+
+### Physics3D (ABI 1.17)
+
+| Function | Contract |
+|---|---|
+| Forge_EnablePhysics3D | 16-byte config; enable 60 Hz 3D World (Jolt ON). |
+| Forge_AttachPhysicsBody3D | 60-byte description; existing Transform3D entity, box/sphere, static/dynamic, SI. |
+| Forge_DetachPhysicsBody3D | Remove body; retain ECS entity and pose. |
+| Forge_GetPhysicsBody3DState | 60-byte state: position, normalized XYZW, linear/angular velocity. No output write on failure. |
+| Forge_SetPhysicsBody3DVelocity | Dynamic body only, world-space m/s. |
+| Forge_ApplyPhysicsBody3DImpulse | Dynamic body only, world-space kg·m/s at center of mass. |
+
+Reserved fields must be zero; undersized structures fail with BUFFER_TOO_SMALL. Duplicate binding is CONFLICT; stale/foreign entity is INVALID_HANDLE. The default OFF build retains all exports as UNSUPPORTED.
