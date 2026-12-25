@@ -16,7 +16,7 @@ internal sealed class Scene3DWindow : Window
     private readonly ListBox _list = new() { Name="Scene3DObjects", MinHeight=120,MaxHeight=180 };
     private readonly TextBox _name = new() { Name="Scene3DName", MaxLength=80 };
     private readonly CheckBox _enabled = new() { Name="Scene3DEnabled" };
-    private readonly TextBox[] _numbers = Enumerable.Range(0,9).Select(i=>new TextBox { Name="Scene3DNumber"+i }).ToArray();
+    private readonly TextBox[] _numbers = Enumerable.Range(0,12).Select(i=>new TextBox { Name="Scene3DNumber"+i }).ToArray();
     private readonly TextBox _rgb = new() { Name="Scene3DColor", MaxLength=7 };
     private readonly Button _apply = new() { Name="Scene3DApply" };
     private readonly TextBlock _status = new() { TextWrapping=TextWrapping.Wrap, Foreground=Brushes.Orange };
@@ -64,9 +64,9 @@ internal sealed class Scene3DWindow : Window
         var buttons=new WrapPanel { Children={cube,plane,import,copy,remove} };
         _enabled.Content=T("CheckEnabled");
         _fields.Children.Add(Label(T("LabelName")));_fields.Children.Add(_name);_fields.Children.Add(_enabled);
-        for (int i=0;i<3;i++)
+        for (int i=0;i<4;i++)
         {
-            _fields.Children.Add(Label(T(i switch { 0=>"Scene3DPosition",1=>"Scene3DRotation",_=>"Scene3DScale" })));
+            _fields.Children.Add(Label(T(i switch { 0=>"Scene3DPosition",1=>"Scene3DRotation",2=>"Scene3DScale",_=>"Scene3DAngularVelocity" })));
             var grid=new Grid { ColumnDefinitions=new("*,*,*"),ColumnSpacing=5 };
             for(int j=0;j<3;j++)
             {
@@ -191,7 +191,7 @@ internal sealed class Scene3DWindow : Window
         if(i>=0)
         {
             var p=_draft[i];_name.Text=p.Name;_enabled.IsChecked=p.Enabled;
-            var n=new[]{p.Position.X,p.Position.Y,p.Position.Z,p.Rotation.X,p.Rotation.Y,p.Rotation.Z,p.Scale.X,p.Scale.Y,p.Scale.Z};
+            var n=new[]{p.Position.X,p.Position.Y,p.Position.Z,p.Rotation.X,p.Rotation.Y,p.Rotation.Z,p.Scale.X,p.Scale.Y,p.Scale.Z,p.AngularVelocity.X,p.AngularVelocity.Y,p.AngularVelocity.Z};
             for(int j=0;j<n.Length;j++)_numbers[j].Text=n[j].ToString("G9",CultureInfo.InvariantCulture);
             _rgb.Text=p.Rgb.ToString("X6");
         }
@@ -202,13 +202,13 @@ internal sealed class Scene3DWindow : Window
     private bool CommitFields()
     {
         if(_refreshing)return true;int i=_list.SelectedIndex;if(i<0)return true;
-        var values=new float[9];
+        var values=new float[12];
         bool valid=true;
-        for(int j=0;j<9;j++)valid &= float.TryParse((_numbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out values[j]);
+        for(int j=0;j<12;j++)valid &= float.TryParse((_numbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out values[j]);
         valid &= SceneSpritePresentation.TryParseTint(_rgb.Text,out int rgb);
         var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,
             Position=new(values[0],values[1],values[2]),Rotation=new(values[3],values[4],values[5]),
-            Scale=new(values[6],values[7],values[8]),Rgb=rgb };
+            Scale=new(values[6],values[7],values[8]),AngularVelocity=new(values[9],values[10],values[11]),Rgb=rgb };
         valid &= candidate.IsValid;
         _apply.IsEnabled=valid;_status.Text=valid?"":T("Scene3DInvalid");
         if(!valid)return false;

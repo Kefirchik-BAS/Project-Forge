@@ -22,7 +22,7 @@ public partial class MainWindow
         var items = ScenePrimitives3D.Read(scene);
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         const string asset = ProjectMeshAssets.Prefix + "Crystal.obj";
-        if (items.Length != 7 || items.Count(p => p.AssetPath == asset) != 3 ||
+        if (items.Length != 7 || items.Count(p => p.AssetPath == asset && p.AngularVelocity != Vector3.Zero) != 3 ||
             items.Select(p => p.Id).Intersect(ScenePrimitives3D.Read(other).Select(p => p.Id)).Any() ||
             project.ProjectId == independent.ProjectId || scene.SceneId == other.SceneId ||
             SceneCamera3D.Read(scene) is null || SceneHud.Read(scene).Texts.Length != 2 ||
@@ -71,6 +71,10 @@ public partial class MainWindow
                 var original = runtime.CaptureScene3D();
                 if (!ReferenceEquals(original,runtime.CaptureScene3D())) throw new Exception("Unchanged pose snapshot was rebuilt");
                 var moved = crystal.Position + new Vector3(.75f,0,0);
+                if (native && original.Single(p=>p.Id==crystal.Id).Rotation==crystal.Rotation)
+                    throw new Exception("F5 author rotation did not advance");
+                if (!native && !original.SequenceEqual(items))
+                    throw new Exception("Older ABI must not simulate rotation");
                 if (native)
                 {
                     runtime.SetPaused(true);
@@ -78,11 +82,23 @@ public partial class MainWindow
                         runtime.TrySetScene3DPose(Guid.NewGuid(),moved,crystal.Rotation,crystal.Scale) ||
                         !runtime.TrySetScene3DPose(crystal.Id,moved,crystal.Rotation,crystal.Scale))
                         throw new Exception("Runtime Transform3D validation");
+                    var wrapped = new Vector3(0,359.75f,0);
+                    if (!runtime.TrySetScene3DPose(crystal.Id,moved,wrapped,crystal.Scale))
+                        throw new Exception("Set near angular wrap");
+                    var paused=runtime.CaptureScene3D();
+                    try
+                    {
+                        runtime.Update(1.0/60);
+                        throw new Exception("Paused World accepted frame update");
+                    }
+                    catch(InvalidOperationException ex) when(ex.Message.Contains("Forge_UpdateWorld")) { }
+                    if(!ReferenceEquals(paused,runtime.CaptureScene3D()))
+                        throw new Exception("Paused runtime changed rotation");
                     runtime.Step();
                     view.Render(runtime.CaptureSnapshot());
                     var pose=runtime.CaptureScene3D().Single(p=>p.Id==crystal.Id);
                     var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
-                    if (pose.Position!=moved || canvas.Items.Single(p=>p.Id==crystal.Id).Position!=moved ||
+                    if (pose.Position!=moved || Math.Abs(pose.Rotation.Y-.5f)>.001f || canvas.Items.Single(p=>p.Id==crystal.Id).Rotation!=pose.Rotation || canvas.Items.Single(p=>p.Id==crystal.Id).Position!=moved ||
                         original.Single(p=>p.Id==crystal.Id).Position!=crystal.Position ||
                         runtime.CaptureSnapshot().Single().Transform.PositionX!=0)
                         throw new Exception("Native 3D pose was not reflected in the software scene or affected 2D");
@@ -126,6 +142,9 @@ public partial class MainWindow
                 Verify(game);
                 if (game.NativeScene3DCount != (nativeSupportForExport ? 7 : 0))
                     throw new Exception("Exported game did not initialize native 3D objects");
+                var gameCrystal=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.First(p=>p.AssetPath==asset);
+                if ((gameCrystal.Rotation!=items.First(p=>p.Id==gameCrystal.Id).Rotation)!=nativeSupportForExport)
+                    throw new Exception("Standalone authored rotation or static fallback");
                 CaptureTestWindow(game, "3d-laboratory-game");
             }
             finally { game.Close(); }
@@ -134,6 +153,6 @@ public partial class MainWindow
         if (!sourceScene.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
             !sourceMesh.SequenceEqual(File.ReadAllBytes(Path.Combine(directory, asset))))
             throw new Exception("3D lab testing changed original project");
-        Console.WriteLine("3D laboratory: independent projects, native poses or static fallback, F5 HUD, exact export and player PASS");
+        Console.WriteLine("3D laboratory: independent projects, native poses and fixed-step rotation or static fallback, F5 HUD, exact export and player PASS");
     }
 }

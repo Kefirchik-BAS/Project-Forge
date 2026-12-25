@@ -5,11 +5,11 @@ namespace ProjectForge.Editor;
 
 /// <summary>A scene-local, authorable primitive; angles are degrees, applied X then Y then Z.</summary>
 internal readonly record struct ScenePrimitive3D(Guid Id, string Name, bool Enabled, string Kind,
-    Vector3 Position, Vector3 Rotation, Vector3 Scale, int Rgb, string? AssetPath=null)
+    Vector3 Position, Vector3 Rotation, Vector3 Scale, int Rgb, string? AssetPath=null, Vector3 AngularVelocity=default)
 {
     internal bool IsValid => Id != Guid.Empty && !string.IsNullOrWhiteSpace(Name) && Name.Length <= 80 &&
         !Name.Any(char.IsControl) && ((Kind is "cube" or "plane" && AssetPath is null)||(Kind=="obj"&&ProjectMeshAssets.IsPath(AssetPath))) && InRange(Position,-100,100) &&
-        InRange(Rotation,-360,360) && InRange(Scale,.05f,20) && Rgb is >= 0 and <= 0xFFFFFF;
+        InRange(Rotation,-360,360) && InRange(AngularVelocity,-360,360) && InRange(Scale,.05f,20) && Rgb is >= 0 and <= 0xFFFFFF;
 
     /// <summary>Finite inclusive component bounds for serialized and live edits.</summary>
     private static bool InRange(Vector3 v,float min,float max) =>
@@ -28,26 +28,28 @@ internal static class ScenePrimitives3D
     internal const string Key = "forge.primitives3d";
     internal const int Limit = 128;
 
-    /// <summary>Read strict v1/v2 JSON, whether just authored or loaded from the project file.</summary>
+    /// <summary>Read strict v1/v2/v3 JSON, whether just authored or loaded from the project file.</summary>
     internal static ScenePrimitive3D[] Read(ForgeSceneManifest scene)
     {
         if (scene.Settings is null || !scene.Settings.TryGetValue(Key,out var raw)) return [];
         try
         {
             if (raw is not JsonElement root || root.ValueKind != JsonValueKind.Object ||
-                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2))
+                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2 or 3))
                 throw Invalid();
-            bool assets=root.GetProperty("version").GetInt32()==2;
+            int version=root.GetProperty("version").GetInt32();
+            bool assets=version>=2;
             var items = root.GetProperty("items");
             if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > Limit) throw Invalid();
             var result = new List<ScenePrimitive3D>();
             foreach (var item in items.EnumerateArray())
             {
-                if (item.ValueKind != JsonValueKind.Object || item.EnumerateObject().Count() != (assets?9:8)) throw Invalid();
+                if (item.ValueKind != JsonValueKind.Object || item.EnumerateObject().Count() != (version==3?10:assets?9:8)) throw Invalid();
                 result.Add(new(item.GetProperty("id").GetGuid(),item.GetProperty("name").GetString() ?? "",
                     item.GetProperty("enabled").GetBoolean(),item.GetProperty("kind").GetString() ?? "",
                     Vector(item.GetProperty("position")),Vector(item.GetProperty("rotation")),
-                    Vector(item.GetProperty("scale")),item.GetProperty("rgb").GetInt32(),assets?item.GetProperty("asset").GetString():null));
+                    Vector(item.GetProperty("scale")),item.GetProperty("rgb").GetInt32(),assets?item.GetProperty("asset").GetString():null,
+                    version==3?Vector(item.GetProperty("angular_velocity")):Vector3.Zero));
             }
             Validate(result);
             return result.ToArray();
@@ -62,6 +64,13 @@ internal static class ScenePrimitives3D
         Validate(items);
         var settings = new Dictionary<string,object?>(scene.Settings ?? new());
         if (items.Count == 0) settings.Remove(Key);
+        else if(items.Any(p=>p.AngularVelocity!=Vector3.Zero))
+            settings[Key] = JsonSerializer.SerializeToElement(new { version=3,items=items.Select(p=>new
+            {
+                id=p.Id,name=p.Name,enabled=p.Enabled,kind=p.Kind,position=Values(p.Position),
+                rotation=Values(p.Rotation),scale=Values(p.Scale),rgb=p.Rgb,asset=p.AssetPath,
+                angular_velocity=Values(p.AngularVelocity)
+            }).ToArray() });
         else if(items.Any(p=>p.AssetPath is not null))
             settings[Key] = JsonSerializer.SerializeToElement(new { version=2,items=items.Select(p=>new
             {

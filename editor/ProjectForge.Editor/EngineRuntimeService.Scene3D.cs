@@ -113,6 +113,7 @@ internal sealed partial class EngineRuntimeService
         ThrowIfFailed(ForgeNative.UpdateWorld(_engine, _world3D, delta, ref result), "Forge_UpdateWorld(3D)");
         if (result.StepsExecuted != expectedSteps)
             throw new InvalidOperationException("2D and 3D World fixed steps are out of sync.");
+        AdvanceScene3DRotation(result.StepsExecuted);
     }
 
     /// <summary>Pause/resume the 3D World with its runtime peer.</summary>
@@ -125,7 +126,24 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Advance exactly one fixed 3D step when the preview is stepped.</summary>
     private void StepWorld3D()
     {
-        if (_world3D != 0) ThrowIfFailed(ForgeNative.StepWorld(_engine, _world3D), "Forge_StepWorld(3D)");
+        if (_world3D == 0) return;
+        ThrowIfFailed(ForgeNative.StepWorld(_engine, _world3D), "Forge_StepWorld(3D)");
+        AdvanceScene3DRotation(1);
+    }
+
+    /// <summary>Integrate authored Euler rates only on executed simulation ticks, in live native poses.</summary>
+    private void AdvanceScene3DRotation(uint steps)
+    {
+        if (steps == 0 || GameEnded || PendingScene is not null ||
+            !_scene3DSnapshot.Any(p => p.Enabled && p.AngularVelocity != Vector3.Zero)) return;
+        foreach (var item in CaptureScene3D())
+        {
+            if (!item.Enabled || item.AngularVelocity == Vector3.Zero) continue;
+            var rotation = item.Rotation + item.AngularVelocity * (steps / 60f);
+            // Keep each angle in the supported finite range; signed remainder represents the same pose.
+            rotation = new(rotation.X % 360, rotation.Y % 360, rotation.Z % 360);
+            _ = TrySetScene3DPose(item.Id, item.Position, rotation, item.Scale);
+        }
     }
 
     /// <summary>Release the runtime-owned 3D World and every native entity, independent of the 2D World.</summary>
