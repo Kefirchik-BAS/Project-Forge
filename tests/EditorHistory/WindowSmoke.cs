@@ -3289,6 +3289,7 @@ public partial class MainWindow
                 throw new Exception("Single import failed to assign selected asset");
             MoveHistory(false);
             if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Single import assignment undo");
+            await VerifySpritePickerAndGroupAsync(results[0].AssetPath!, baseline);
             try
             {
                 _ = SpriteLibraryImporter.Import(directory, Enumerable.Repeat(sourceA, SpriteLibraryImporter.MaxFiles + 1).ToArray());
@@ -3319,6 +3320,56 @@ public partial class MainWindow
             RenderScene();
             root.Delete(true);
         }
+    }
+
+    /// <summary>Verifies base sprite group edits, protected selection and a camera-aware eyedropper.</summary>
+    private async Task VerifySpritePickerAndGroupAsync(string asset, ForgeSceneManifest baseline)
+    {
+        var first = ForgeSceneTransform2D.Write(CreateSceneEntity("Picker A"), new ForgeTransform2D(640, 320, 15, 1, 1));
+        var second = ForgeSceneTransform2D.Write(CreateSceneEntity("Picker B"), new ForgeTransform2D(800, 320, 0, 0.5, 0.5));
+        RememberScene();
+        _currentScene = baseline with { Entities = baseline.Entities.Append(first).Append(second).ToArray() };
+        var blankGroup = _currentScene;
+        RefreshHierarchy(selectionIds: [first.Id, second.Id]);
+        RefreshSpriteAssets(asset);
+        if (!AssignSpriteButton.IsEnabled || SelectedIds().Length != 2) throw new Exception("Group sprite action");
+        _fixedObjects.Add(second.Id);
+        OnAssignSpriteClick(this, new RoutedEventArgs());
+        _fixedObjects.Remove(second.Id);
+        if (!ReferenceEquals(blankGroup, _currentScene)) throw new Exception("Group sprite edited protected selection");
+        OnAssignSpriteClick(this, new RoutedEventArgs());
+        var assignedGroup = _currentScene!;
+        var assigned = assignedGroup.Entities.Where(entity => entity.Id == first.Id || entity.Id == second.Id).ToArray();
+        if (assigned.Length != 2 || assigned.Any(entity => ForgeSceneSprite2D.ReadAssetPath(entity) != asset) ||
+            ForgeSceneTransform2D.Read(assigned[0]) != ForgeSceneTransform2D.Read(first) ||
+            ForgeSceneTransform2D.Read(assigned[1]) != ForgeSceneTransform2D.Read(second) ||
+            SelectedIds().Length != 2) throw new Exception("Group sprite assignment changed other state");
+        OnAssignSpriteClick(this, new RoutedEventArgs());
+        if (!ReferenceEquals(assignedGroup, _currentScene)) throw new Exception("Group sprite no-op history");
+        MoveHistory(false);
+        if (!ReferenceEquals(blankGroup, _currentScene) || SelectedIds().Length != 2)
+            throw new Exception("Group sprite atomic undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(assignedGroup, _currentScene)) throw new Exception("Group sprite redo");
+
+        SpriteAssetSearch.Text = "not-a-matching-sprite";
+        await Task.Delay(100);
+        if (!PickSpriteButton.IsEnabled || SpriteAssetsList.Items.Count != 0) throw new Exception("Picker disabled by filter");
+        OnPickSpriteClick(this, new RoutedEventArgs());
+        var point = ScreenCenter(ForgeSceneTransform2D.Read(first));
+        _hiddenObjects.Add(first.Id);
+        PickSceneSprite(point);
+        _hiddenObjects.Remove(first.Id);
+        if (!_spritePickerMode || !ReferenceEquals(assignedGroup, _currentScene)) throw new Exception("Picker hit hidden sprite");
+        PickSceneSprite(point);
+        if (_spritePickerMode || !_brushMode || _placementAsset != asset ||
+            !string.IsNullOrEmpty(SpriteAssetSearch.Text) || SpriteAssetsList.SelectedItem is not SpriteAssetEntry selected ||
+            selected.AssetPath != asset || !ReferenceEquals(assignedGroup, _currentScene) || SelectedIds().Length != 2)
+            throw new Exception("Picker did not reveal asset and arm brush");
+        CancelSpritePlacement();
+        MoveHistory(false);
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Picker changed scene or history");
     }
 
     /// <summary>Verifies invalid grids leave assets untouched and valid grids append row-major pixel-exact frames.</summary>

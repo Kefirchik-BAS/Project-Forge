@@ -27,7 +27,7 @@ public partial class MainWindow
                 SelectedObjectIdText.Text = EditorLocalization.Format("SelectionGroup", _groupSelection.Length);
         }
         UpdateLayerButtons();
-        AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _groupSelection.Length == 0;
+        UpdateSpriteAssignButton();
     }
 
     /// <summary>Toggles one viewport hit by UUID, retaining previous visible group members.</summary>

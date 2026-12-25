@@ -96,7 +96,7 @@ public partial class MainWindow
     /// <summary>Moves the selection by one unit or one full interval without changing relative offsets.</summary>
     private bool NudgeSelection(Key key, bool grid)
     {
-        if (_currentScene is null || _placementAsset is not null || _isPanning || _dragEntityId.HasValue ||
+        if (_currentScene is null || _placementAsset is not null || _spritePickerMode || _isPanning || _dragEntityId.HasValue ||
             key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return false;
         var step = grid || _snapAlways ? _gridStep : 1;
         return MoveSelectedBy(key == Key.Left ? -step : key == Key.Right ? step : 0,
