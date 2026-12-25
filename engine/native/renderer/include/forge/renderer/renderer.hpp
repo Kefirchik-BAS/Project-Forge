@@ -1,5 +1,7 @@
 #pragma once
 
+#include <forge/renderer/mesh3d.hpp>
+
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -39,6 +41,10 @@ class Renderer {
 public:
     /// Releases the active graphics device and its resources.
     virtual ~Renderer() = default;
+
+    /// Submits at most one opaque, depth-tested 3D mesh batch per frame, below all 2D sprites.
+    [[nodiscard]] virtual bool draw_meshes(const Camera3D& camera, std::span<const Mesh3D> meshes,
+        std::string& error_message) = 0;
 
     /// Submits one ordered batch of up to 4096 sprites within the active frame.
     [[nodiscard]] virtual bool draw_sprites(const Camera2D& camera, std::span<const Sprite2D> sprites,

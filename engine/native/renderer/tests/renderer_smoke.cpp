@@ -2,6 +2,7 @@
 
 #if defined(FORGE_SPRITES)
 #include <forge/renderer/renderer.hpp>
+#include <forge/renderer/camera3d.hpp>
 #endif
 #include <chrono>
 #include <cstdint>
@@ -19,6 +20,58 @@
 #endif
 
 namespace {
+
+#if defined(FORGE_SPRITES)
+/// Verifies both graphics clip-depth conventions and atomic handling of invalid camera input.
+void verify_camera3d() {
+    using namespace forge::renderer;
+    CameraMatrices3D m;
+    const auto close = [](float a, float b) { return std::abs(a-b) < 0.00001F; };
+    const auto depth = [&](float distance) {
+        return (-m.projection[10]*distance + m.projection[14])/distance;
+    };
+    if (!make_camera_matrices({}, 2, true, m) || !close(m.view[14], -5) ||
+        !close(m.projection[0]*2,m.projection[5]) || !close(depth(.1F),-1) || !close(depth(1000),1) ||
+        !make_camera_matrices({}, 1, false,m) || !close(depth(.1F),0) || !close(depth(1000),1))
+        throw std::runtime_error("3D camera projection or clip-depth convention");
+    const auto previous=m;
+    Camera3D bad; bad.target=bad.eye;
+    if (make_camera_matrices(bad,1,false,m) || m.view!=previous.view || m.projection!=previous.projection)
+        throw std::runtime_error("Degenerate 3D camera modified output");
+    bad=Camera3D{}; bad.up={0,0,1};
+    if (make_camera_matrices(bad,1,true,m) || make_camera_matrices({},0,true,m))
+        throw std::runtime_error("Invalid 3D camera accepted");
+}
+
+/// Exercises bounded opaque geometry, relative-index rebasing and complete validation before any GPU submission.
+void verify_mesh_batch3d() {
+    using namespace forge::renderer;
+    const MeshVertex3D vertices[] = {
+        {{-1,-1,0},0x123456FFU}, {{1,-1,0},0x0000FFFFU}, {{0,1,0},0xFFFFFFFFU}
+    };
+    constexpr std::uint16_t indices[] = {0,1,2};
+    const Mesh3D meshes[] = {{vertices,indices},{vertices,indices}};
+    MeshBatch3D batch;
+    if (!assemble_mesh_batch(meshes,batch) || batch.vertices.size()!=6 ||
+        batch.indices!=std::vector<std::uint16_t>{0,1,2,3,4,5} ||
+        batch.vertices[0].r!=0x12 || batch.vertices[0].g!=0x34 || batch.vertices[0].b!=0x56 ||
+        batch.vertices[0].a!=255)
+        throw std::runtime_error("3D batch indices or RGBA layout");
+    constexpr std::uint16_t invalid_indices[] = {0,1,3};
+    auto invalid=meshes[0]; invalid.indices=invalid_indices;
+    const Mesh3D invalid_batch[] = {meshes[0], invalid};
+    if (assemble_mesh_batch(invalid_batch,batch) || batch.vertices.size()!=6 || batch.indices[5]!=5)
+        throw std::runtime_error("3D invalid index accepted or output changed");
+    const MeshVertex3D transparent[] = {{{0,0,0},0xFFFFFF80U}};
+    const Mesh3D invalid_alpha[] = {{transparent, indices}};
+    if (assemble_mesh_batch(invalid_alpha,batch)) throw std::runtime_error("Transparent opaque mesh accepted");
+    const MeshVertex3D nonfinite[] = {{{std::numeric_limits<float>::infinity(),0,0},0xFFFFFFFFU}};
+    const Mesh3D invalid_position[] = {{nonfinite,indices}};
+    if (assemble_mesh_batch(invalid_position,batch)) throw std::runtime_error("Nonfinite mesh accepted");
+    const std::vector<Mesh3D> too_many(MeshBatch3D::MaxMeshes+1,meshes[0]);
+    if (assemble_mesh_batch(too_many,batch)) throw std::runtime_error("Oversize mesh batch accepted");
+}
+#endif
 
 /// Reads the native thread-local diagnostic message after an ABI operation fails.
 std::string read_last_error() {
@@ -320,6 +373,8 @@ int main() {
         engine = 0;
 
 #if defined(FORGE_SPRITES)
+        verify_camera3d();
+        verify_mesh_batch3d();
         // Exercise the C++ facade independently after the C ABI has released the device.
         std::string diagnostic;
         auto device = forge::renderer::create_renderer(
@@ -394,6 +449,58 @@ int main() {
         std::cout << "Blend pixels: " << std::hex << plus << ' ' << normal << ' ' << base << std::dec << '\n';
         if (!near_rgb(plus, 0x8C501EUL) || !near_rgb(normal, 0x5A3719UL) || base != 0x64320AUL)
             throw std::runtime_error("Additive, source-over or blend run ordering mismatch.");
+#endif
+
+        // A perspective cube and two overlapping world-space triangles; the near triangle must win
+        // even though the far triangle is submitted later. Sprites are an independent screen overlay.
+        using forge::renderer::Mesh3D;
+        using forge::renderer::MeshVertex3D;
+        using forge::renderer::Camera3D;
+        const MeshVertex3D near_triangle[] = {
+            {{-.6F,-.6F,1},0xFF0000FFU}, {{.6F,-.6F,1},0xFF0000FFU}, {{0,.7F,1},0xFF0000FFU}
+        };
+        const MeshVertex3D far_triangle[] = {
+            {{-1.6F,-1.2F,-1},0x00FF00FFU}, {{1.6F,-1.2F,-1},0x00FF00FFU}, {{0,1.4F,-1},0x00FF00FFU}
+        };
+        const MeshVertex3D cube[] = {
+            {{-2.9F,-.5F,-.5F},0x00FFFFFFU}, {{-1.9F,-.5F,-.5F},0x00FFFFFFU},
+            {{-1.9F,.5F,-.5F},0x00FFFFFFU}, {{-2.9F,.5F,-.5F},0x00FFFFFFU},
+            {{-2.9F,-.5F,.5F},0x00FFFFFFU}, {{-1.9F,-.5F,.5F},0x00FFFFFFU},
+            {{-1.9F,.5F,.5F},0x00FFFFFFU}, {{-2.9F,.5F,.5F},0x00FFFFFFU}
+        };
+        constexpr std::uint16_t tri_indices[] = {0,1,2};
+        constexpr std::uint16_t cube_indices[] = {
+            0,1,2, 0,2,3, 4,5,6, 4,6,7, 0,4,7, 0,7,3,
+            1,5,6, 1,6,2, 0,1,5, 0,5,4, 3,2,6, 3,6,7
+        };
+        const Mesh3D meshes[] = {{near_triangle,tri_indices},{far_triangle,tri_indices},{cube,cube_indices}};
+        const forge::renderer::Sprite2D overlay[] = {{atlas,0,0,8,8,0,0,0x0000FFFFU}};
+        Camera3D invalid_camera; invalid_camera.target=invalid_camera.eye;
+        if (device->draw_meshes({},meshes,diagnostic)) throw std::runtime_error("3D draw outside frame");
+        for (int frame=0; frame<6; ++frame) {
+            if (!device->begin_frame(diagnostic) ||
+                device->draw_meshes(invalid_camera,meshes,diagnostic) ||
+                !device->draw_sprites({},overlay,diagnostic) ||
+                !device->draw_meshes({},meshes,diagnostic) ||
+                device->draw_meshes({},meshes,diagnostic) ||
+                !device->end_frame(diagnostic))
+                throw std::runtime_error("3D frame or atomic camera failure: "+diagnostic);
+        }
+#if defined(__linux__)
+        XSync(display,False);
+        XImage* mesh_image=XGetImage(display,native_window,0,0,320,240,AllPlanes,ZPixmap);
+        if (!mesh_image) throw std::runtime_error("Unable to sample 3D mesh frame.");
+        const auto cube_pixel=XGetPixel(mesh_image,52,120)&0xFFFFFFUL;
+        const auto near_pixel=XGetPixel(mesh_image,170,120)&0xFFFFFFUL;
+        const auto far_pixel=XGetPixel(mesh_image,190,130)&0xFFFFFFUL;
+        const auto overlay_pixel=XGetPixel(mesh_image,160,120)&0xFFFFFFUL;
+        const auto clear_pixel=XGetPixel(mesh_image,300,120)&0xFFFFFFUL;
+        XDestroyImage(mesh_image);
+        std::cout << "3D pixels: " << std::hex << cube_pixel << ' ' << near_pixel << ' ' << far_pixel
+            << ' ' << overlay_pixel << ' ' << clear_pixel << std::dec << '\n';
+        if (cube_pixel!=0x00FFFFUL || near_pixel!=0xFF0000UL || far_pixel!=0x00FF00UL ||
+            overlay_pixel!=0x0000FFUL || clear_pixel!=0x151E28UL)
+            throw std::runtime_error("3D projection/depth or independent 2D overlay mismatch.");
 #endif
 
         // Two different regions of the same texture must stay independently sampled.
