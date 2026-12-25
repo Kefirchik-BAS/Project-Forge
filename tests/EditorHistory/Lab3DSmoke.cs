@@ -26,7 +26,7 @@ public partial class MainWindow
         if (items.Length != 7 || items.Count(p => p.AssetPath == asset && p.AngularVelocity != Vector3.Zero) != 3 || items.Count(p=>p.ControlSpeed==2)!=1 ||
             items.Select(p => p.Id).Intersect(ScenePrimitives3D.Read(other).Select(p => p.Id)).Any() ||
             project.ProjectId == independent.ProjectId || scene.SceneId == other.SceneId ||
-            SceneCamera3D.Read(scene) is null || SceneHud.Read(scene).Texts.Length != 2 ||
+            SceneCamera3D.Read(scene)?.FollowId!=items.First(p=>p.ControlSpeed==2).Id || SceneHud.Read(scene).Texts.Length != 2 ||
             scene.Entities.Length != 0 || !File.Exists(Path.Combine(directory, "README.md")) ||
             ProjectMeshAssets.Read(directory, asset).Length != 8)
             throw new Exception("3D lab template content or independent identities");
@@ -103,7 +103,7 @@ public partial class MainWindow
                     view.Render(runtime.CaptureSnapshot());
                     var pose=runtime.CaptureScene3D().Single(p=>p.Id==crystal.Id);
                     var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
-                    if (pose.Position!=moved || Math.Abs(pose.Rotation.Y-.5f)>.001f || canvas.Items.Single(p=>p.Id==crystal.Id).Rotation!=pose.Rotation || canvas.Items.Single(p=>p.Id==crystal.Id).Position!=moved ||
+                    if (canvas.Camera!=SceneCamera3D.Read(scene)!.Value.FollowDisplacement(moved-crystal.Position) || pose.Position!=moved || Math.Abs(pose.Rotation.Y-.5f)>.001f || canvas.Items.Single(p=>p.Id==crystal.Id).Rotation!=pose.Rotation || canvas.Items.Single(p=>p.Id==crystal.Id).Position!=moved ||
                         original.Single(p=>p.Id==crystal.Id).Position!=crystal.Position ||
                         runtime.CaptureSnapshot().Single().Transform.PositionX!=0)
                         throw new Exception("Native 3D pose was not reflected in the software scene or affected 2D");
@@ -168,6 +168,12 @@ public partial class MainWindow
                 if (game.NativeScene3DCount != (nativeSupportForExport ? 7 : 0))
                     throw new Exception("Exported game did not initialize native 3D objects");
                 var gameCrystal=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.First(p=>p.AssetPath==asset);
+                // Renderer/timer startup can be delayed on loaded CI hosts. Wait for a real standalone frame.
+                for(int i=0;nativeSupportForExport && gameCrystal.Rotation==items.First(p=>p.Id==gameCrystal.Id).Rotation && i<40;i++)
+                {
+                    await Task.Delay(50);
+                    gameCrystal=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.First(p=>p.AssetPath==asset);
+                }
                 if ((gameCrystal.Rotation!=items.First(p=>p.Id==gameCrystal.Id).Rotation)!=nativeSupportForExport)
                     throw new Exception("Standalone authored rotation or static fallback");
                 game.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.D});
@@ -178,7 +184,8 @@ public partial class MainWindow
                 }
                 game.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.D});
                 var afterMove=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.First(p=>p.Id==gameCrystal.Id);
-                if (nativeSupportForExport ? afterMove.Position.X<=gameCrystal.Position.X || afterMove.Position.Z!=gameCrystal.Position.Z : afterMove.Position!=gameCrystal.Position)
+                if (game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Camera!=SceneCamera3D.Read(scene)!.Value.FollowDisplacement(afterMove.Position-items.First(p=>p.Id==gameCrystal.Id).Position) ||
+                    (nativeSupportForExport ? afterMove.Position.X<=gameCrystal.Position.X || afterMove.Position.Z!=gameCrystal.Position.Z : afterMove.Position!=gameCrystal.Position))
                     throw new Exception("Exported game movement or static fallback");
                 CaptureTestWindow(game, "3d-laboratory-game");
             }
