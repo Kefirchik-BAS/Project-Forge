@@ -67,7 +67,7 @@ internal sealed partial class RuntimePreviewWindow
                     Texture = TextureFor(image is null ? "" : item.SpriteAssetPath!, image),
                     X = (float)position.X, Y = (float)position.Y,
                     Width = (float)(size.Width * t.ScaleX), Height = (float)(size.Height * t.ScaleY),
-                    Degrees = (float)t.RotationDegrees, Layer = 0, Flags = 0,
+                    Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = 0,
                     Rgba = (image is not null ? 0xFFFFFF00u : item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 };
             }

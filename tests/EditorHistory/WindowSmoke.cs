@@ -1481,8 +1481,8 @@ public partial class MainWindow
         var folder = Path.GetDirectoryName(project.ProjectFilePath)!;
         var ridge = scene.Entities.Single(e => ForgeSceneSprite2D.ReadAssetPath(e) == "Assets/Sprites/Tour-Ridge.png");
         var mist = scene.Entities.Single(e => ForgeSceneSprite2D.ReadAssetPath(e) == "Assets/Sprites/Tour-Mist.png");
-        if (SceneSpritePresentation.Read(ridge) != new SceneSpritePresentation(70, 25, 45) ||
-            SceneSpritePresentation.Read(mist) != new SceneSpritePresentation(0, 55, 75) ||
+        if (SceneSpritePresentation.Read(ridge) != new SceneSpritePresentation(70, 25, 45, -20) ||
+            SceneSpritePresentation.Read(mist) != new SceneSpritePresentation(0, 55, 75, -10) ||
             SceneBox2D.Read(ridge) is not null || SceneBox2D.Read(mist) is not null ||
             scene.Entities.Take(2).Select(e => e.Id).SequenceEqual([ridge.Id, mist.Id]) == false ||
             File.Exists(Path.Combine(source, "Assets/Sprites/Tour-Ridge.png")) || File.Exists(Path.Combine(source, "Assets/Sprites/Tour-Mist.png")))
@@ -1518,8 +1518,8 @@ public partial class MainWindow
             if (world.CaptureSnapshot().Single(e => e.Id == mist.Id).Presentation?.OpacityPercent != 0)
                 throw new Exception("Mist should start transparent");
             Walk(3, 70, 1.5, actor.Name);
-            if (world.CaptureSnapshot().Single(e => e.Id == mist.Id).Presentation?.OpacityPercent != 100 ||
-                world.CaptureSnapshot().Single(e => e.Id == ridge.Id).Presentation != new SceneSpritePresentation(70, 25, 45))
+            if (world.CaptureSnapshot().Single(e => e.Id == mist.Id).Presentation is not { OpacityPercent: 100, RenderLayer: -10 } ||
+                world.CaptureSnapshot().Single(e => e.Id == ridge.Id).Presentation != new SceneSpritePresentation(70, 25, 45, -20))
                 throw new Exception("Mist fade or background appearance");
             await Task.Delay(80);
             CaptureTestWindow(preview, "camera-tutorial");
@@ -3776,24 +3776,25 @@ public partial class MainWindow
     private async Task VerifySpritePresentationAuthoringAsync(string asset, ForgeSceneManifest baseline)
     {
         var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
-        var appearance = new SceneSpritePresentation(50, 50, 0);
+        var appearance = new SceneSpritePresentation(50, 50, 0, 20);
         if (appearance.Opacity != 0.5 || appearance.AlphaByte != 128 ||
             appearance.Position(pose, new Point(100, -40)) != new Point(60, -20) ||
             SceneSpritePresentation.Default.Position(pose, new Point(100, -40)) != new Point(10, 20) ||
             new SceneSpritePresentation(100, 200, 200).Position(pose, new Point(100, -40)) != new Point(-90, 60))
             throw new Exception("Sprite appearance coordinates / alpha");
         var first = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(CreateSceneEntity("Appearance"), pose), asset);
-        var second = CreateSceneEntity("Other");
+        var second = ForgeSceneTransform2D.Write(CreateSceneEntity("Other"), pose);
         RememberScene();
         _currentScene = baseline with { Entities = baseline.Entities.Append(first).Append(second).ToArray() };
         var original = _currentScene;
         RefreshHierarchy(first.Id);
         if (!ApplySpritePresentation.IsEnabled || ResetSpritePresentation.IsEnabled ||
-            SpriteOpacityInput.Text != "100" || SpriteParallaxXInput.Text != "100" || SpriteParallaxYInput.Text != "100")
+            SpriteOpacityInput.Text != "100" || SpriteParallaxXInput.Text != "100" || SpriteParallaxYInput.Text != "100" || SpriteRenderLayerInput.Text != "0")
             throw new Exception("Sprite appearance defaults");
         SpriteOpacityInput.Text = "50";
         SpriteParallaxXInput.Text = "50";
         SpriteParallaxYInput.Text = "0";
+        SpriteRenderLayerInput.Text = "20";
         OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
         var changed = _currentScene!;
         var authored = changed.Entities.Single(entity => entity.Id == first.Id);
@@ -3803,6 +3804,19 @@ public partial class MainWindow
             _selectedEntityId != first.Id || !ResetSpritePresentation.IsEnabled ||
             SceneCanvas.Children.OfType<Border>().Single(marker => Equals(marker.Tag, first.Id)).Child is not Image { Opacity: 0.5 })
             throw new Exception("Sprite appearance edit mutated unrelated state or did not render alpha");
+        var markers = SceneCanvas.Children.OfType<Border>().Where(marker => Equals(marker.Tag, first.Id) || Equals(marker.Tag, second.Id));
+        if (!markers.Select(marker => (Guid)marker.Tag!).SequenceEqual([second.Id, first.Id]) ||
+            SceneSpritePresentation.DrawOrder([first, second]).Last().Id != second.Id ||
+            SceneSpritePresentation.Read(new SceneSpritePresentation(30, 40, 50).Write(first))?.RenderLayer != 0 ||
+            authored.Components.Single(c => c.TypeId == SceneSpritePresentation.TypeId).SchemaVersion != 2)
+            throw new Exception("Layer order, stable ties or old schema");
+        RefreshHierarchy(second.Id);
+        _ = ShowLayerMenu(ScreenCenter(pose));
+        if (_selectedEntityId != first.Id) throw new Exception("Context picker ignored foreground layer");
+        OnPickSpriteClick(this, new RoutedEventArgs());
+        PickSceneSprite(ScreenCenter(pose));
+        if (_spritePickerMode || !_brushMode || _placementAsset != asset) throw new Exception("Eyedropper ignored foreground layer");
+        CancelSpritePlacement();
         OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
         if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Sprite appearance no-op");
         SpriteOpacityInput.Text = "101";
@@ -3812,6 +3826,10 @@ public partial class MainWindow
         SpriteParallaxXInput.Text = "-1";
         OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
         if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Invalid parallax accepted");
+        RefreshHierarchy(first.Id);
+        SpriteRenderLayerInput.Text = "1001";
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Invalid render layer accepted");
         RefreshHierarchy(first.Id);
         _fixedObjects.Add(first.Id);
         OnSpritePresentationClick(ResetSpritePresentation, new RoutedEventArgs());
@@ -3866,6 +3884,17 @@ public partial class MainWindow
                 {
                     await _projectService.SaveSceneAsync(project, scene with { Entities = [invalidEntity] });
                     throw new Exception("Appearance invalid stored field accepted");
+                }
+                catch (InvalidDataException) { }
+            }
+            foreach (var invalidLayer in new object[] { "-2", 1001, -1001, JsonSerializer.SerializeToElement(1.5), false })
+            {
+                var invalidEntity = authored with { Components = authored.Components.Select(component => component.TypeId == SceneSpritePresentation.TypeId
+                    ? component with { Data = new(component.Data) { ["render_layer"] = invalidLayer } } : component).ToArray() };
+                try
+                {
+                    await _projectService.SaveSceneAsync(project, scene with { Entities = [invalidEntity] });
+                    throw new Exception("Invalid stored layer accepted");
                 }
                 catch (InvalidDataException) { }
             }
@@ -3977,7 +4006,7 @@ public partial class MainWindow
     {
         const string asset = "Assets/Sprites/test.png";
         var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
-        var appearance = new SceneSpritePresentation(50, 50, 0);
+        var appearance = new SceneSpritePresentation(50, 50, 0, 50);
         var sprite = appearance.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
             new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Appearance" }, pose), asset));
         var target = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Camera target" },
@@ -3996,6 +4025,9 @@ public partial class MainWindow
             await Task.Delay(100);
             var marker = preview.GetVisualDescendants().OfType<Border>().Single(item => Equals(item.Tag, sprite.Id));
             var canvas = (Canvas)marker.Parent!;
+            if (!canvas.Children.OfType<Border>().Where(item => item.Tag is Guid).Select(item => (Guid)item.Tag!)
+                .SequenceEqual([target.Id, sprite.Id]))
+                throw new Exception("F5 ignored render layers");
             if (preview.CameraCenter != new Point(100, -40) || marker.Opacity != 0.5 || marker.BorderThickness != new Thickness(0) ||
                 marker.Background != Avalonia.Media.Brushes.Transparent || marker.Child is not Image { Margin: var margin } || margin != new Thickness(0) ||
                 Math.Abs(Canvas.GetLeft(marker) + marker.Width / 2 - (canvas.Bounds.Width / 2 - 40)) > 1e-6 ||

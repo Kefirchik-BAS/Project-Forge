@@ -820,7 +820,7 @@ public partial class MainWindow : Window
             return;
         }
         var selected = _currentScene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId && CanPick(item.Id));
-        var hit = _currentScene.Entities.Reverse().FirstOrDefault(item => CanPick(item.Id) && IsPointInsideEntityMarker(item, point));
+        var hit = SceneSpritePresentation.DrawOrder(_currentScene.Entities).Reverse().FirstOrDefault(item => CanPick(item.Id) && IsPointInsideEntityMarker(item, point));
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             if (hit is not null) ToggleSelection(hit.Id);
@@ -1307,7 +1307,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        foreach (var entity in entities)
+        foreach (var entity in SceneSpritePresentation.DrawOrder(entities))
         {
             if (_hiddenObjects.Contains(entity.Id)) continue;
             var transform = ForgeSceneTransform2D.Read(entity);

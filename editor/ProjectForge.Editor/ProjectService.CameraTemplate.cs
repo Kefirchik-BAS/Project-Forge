@@ -25,8 +25,8 @@ public sealed partial class ProjectService
         var projectDirectory = Path.GetDirectoryName(project.ProjectFilePath)!;
         WriteTourLandscape(projectDirectory, ridgePath, distant: true);
         WriteTourLandscape(projectDirectory, mistPath, distant: false);
-        var ridge = CameraLandscape(ridgePath, "TourRidge", -160, -100, 4, new(70, 25, 45));
-        var mist = CameraLandscape(mistPath, "TourMist", -290, 40, 4, new(0, 55, 75));
+        var ridge = CameraLandscape(ridgePath, "TourRidge", -160, -100, 4, new(70, 25, 45, -20));
+        var mist = CameraLandscape(mistPath, "TourMist", -290, 40, 4, new(0, 55, 75, -10));
         var camera = new SceneCamera(player.Id, 1, new CameraProfile(36, 0, 64, 36, 0.12, true, -850, -340, 850, 340));
         scene = camera.Write(scene with
         {
