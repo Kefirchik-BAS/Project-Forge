@@ -337,3 +337,17 @@ public sealed class LifetimeCounter : GameBehaviour
 
 This class does not yet run from authored game scenes. A native adapter and explicit
 script activation workflow are needed before games can attach it in the editor.
+
+
+## Implementation slice SDK-02
+
+The common preview/game `EngineRuntimeService` now supports host-only attachment of already
+created trusted behaviours, validating the existing native opaque entity handle/UUID through
+`Forge_GetEntityUuid`. It reads `Transform2D` snapshots through `Forge_GetEntityTransform2D`
+via `Entity.TryGet<T>/Get<T>`, without a duplicate ECS. Other component types are unsupported;
+mutation APIs remain next steps. In this fixed scene mirror generation 1 is scoped to a unique
+world; runtime entity recycling will require a new generation mapping. Fixed callbacks
+follow executed native steps (world updates are sliced when behaviours are active), variable
+callbacks run once per unpaused frame, and explicit paused Step runs only fixed callbacks.
+Lifecycle teardown precedes native World destruction. No user assembly loading or editor
+attachment is enabled; test code uses a host-only binding.

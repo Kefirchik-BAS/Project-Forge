@@ -8,6 +8,7 @@ internal interface IEntityLease
 {
     Guid WorldId { get; }
     bool IsAlive(EntityId id, uint generation);
+    bool TryRead<T>(EntityId id, uint generation, out T value) where T : struct, IComponent;
 }
 
 /// <summary>Generation-checked runtime identity; does not own entity storage or native memory.</summary>
@@ -31,4 +32,15 @@ public readonly struct Entity
 
     /// <summary>False for unbound, stale, disposed, or wrong-thread handles.</summary>
     public bool IsValid => _lease?.IsAlive(Id, _generation) == true;
+
+    /// <summary>Reads a copy of a supported component, or returns false for invalid/missing components.</summary>
+    public bool TryGet<T>(out T component) where T : struct, IComponent
+    {
+        component = default;
+        return _lease is not null && _lease.TryRead(Id, _generation, out component);
+    }
+
+    /// <summary>Reads a required component; throws if missing, unsupported or the entity is stale.</summary>
+    public T Get<T>() where T : struct, IComponent => TryGet<T>(out var value) ? value :
+        throw new InvalidOperationException("Entity or component is unavailable.");
 }

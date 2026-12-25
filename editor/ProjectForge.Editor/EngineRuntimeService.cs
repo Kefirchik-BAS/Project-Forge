@@ -144,10 +144,20 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// </summary>
     public ForgeUpdateResult Update(double frameDeltaSeconds)
     {
+        bool dispatch = !_behaviourPaused && !GameEnded && PendingScene is null;
+        var result = UpdateCore(frameDeltaSeconds);
+        if (dispatch && _behaviourRuntime is not null && double.IsFinite(frameDeltaSeconds))
+            _behaviourRuntime.Update((float)Math.Clamp(frameDeltaSeconds, 0, 5.0 / 60));
+        return result;
+    }
+
+    /// <summary>Advances the native simulation, preserving its original slicing and catch-up contract.</summary>
+    private ForgeUpdateResult UpdateCore(double frameDeltaSeconds)
+    {
         ThrowIfDisposed();
         // Split platform and timer worlds to preserve event ordering within the native five-step catch-up budget.
         ResetLogicBudget();
-        if ((_platforms.Count == 0 && !PlatformControls && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true) ||
+        if ((_behaviourRuntime is null && _platforms.Count == 0 && !PlatformControls && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true) ||
             frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);
@@ -169,6 +179,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     /// <summary>Advance one input and motion sample, counting only executed simulation ticks.</summary>
     private ForgeUpdateResult UpdateSlice(double frameDeltaSeconds)
     {
+        bool dispatch = !_behaviourPaused && !GameEnded && PendingScene is null;
         var result = new ForgeUpdateResult
         {
             StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
@@ -184,6 +195,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(result.StepsExecuted);
         AdvanceSpriteAnimations(result.StepsExecuted, moving);
         AdvanceLogicTimers(result.StepsExecuted);
+        if (dispatch) DispatchBehaviourSteps(result.StepsExecuted);
         return result;
     }
 
@@ -416,6 +428,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfFailed(
             ForgeNative.SetWorldPaused(_engine, _world, paused ? (byte)1 : (byte)0),
             "Forge_SetWorldPaused");
+        _behaviourPaused = paused;
         _sceneAudio?.SetPaused(paused);
     }
 
@@ -425,6 +438,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public void Step()
     {
         ThrowIfDisposed();
+        bool dispatch = !GameEnded && PendingScene is null;
         ResetLogicBudget();
         FlushMovementKeys();
         DriveBody();
@@ -435,6 +449,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         var moving = !GameEnded && PendingScene is null && MovePreviewObject(1);
         AdvanceSpriteAnimations(1, moving);
         AdvanceLogicTimers(1);
+        if (dispatch) DispatchBehaviourSteps(1);
     }
 
     /// <summary>
@@ -447,6 +462,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
             return;
         }
 
+        // Script cleanup must precede World destruction so OnDisable/OnDestroy can still read live identities.
+        _behaviourRuntime?.Dispose();
         if (_rendererActive && _engine != 0)
         {
             // Engine shutdown also owns renderer teardown if the native child host is closing concurrently.
