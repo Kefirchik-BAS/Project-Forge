@@ -1,0 +1,48 @@
+using System.Globalization;
+using Avalonia.Interactivity;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Shows the authored appearance independently of the object's true world pose.</summary>
+    private void RefreshSpritePresentation(ForgeSceneEntity? entity)
+    {
+        var authored = entity is null ? null : SceneSpritePresentation.Read(entity);
+        var settings = authored ?? SceneSpritePresentation.Default;
+        SpriteOpacityInput.Text = settings.OpacityPercent.ToString(CultureInfo.InvariantCulture);
+        SpriteParallaxXInput.Text = settings.ParallaxXPercent.ToString(CultureInfo.InvariantCulture);
+        SpriteParallaxYInput.Text = settings.ParallaxYPercent.ToString(CultureInfo.InvariantCulture);
+        SpriteOpacityInput.IsEnabled = SpriteParallaxXInput.IsEnabled = SpriteParallaxYInput.IsEnabled =
+            ApplySpritePresentation.IsEnabled = entity is not null;
+        ResetSpritePresentation.IsEnabled = authored.HasValue;
+    }
+
+    /// <summary>Applies an appearance change as one undoable edit; reset removes only its component.</summary>
+    private void OnSpritePresentationClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentScene is not { } scene || _dragEntityId.HasValue || _switching || _confirming || _saving || ProtectedSelection())
+            return;
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
+        if (entity is null || _groupSelection.Length > 1) return;
+        var before = SceneSpritePresentation.Read(entity);
+        var next = SceneSpritePresentation.Default;
+        if (sender != ResetSpritePresentation)
+        {
+            if (!int.TryParse(SpriteOpacityInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int opacity) ||
+                !int.TryParse(SpriteParallaxXInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
+                !int.TryParse(SpriteParallaxYInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ||
+                !(next = new(opacity, x, y)).IsValid)
+            {
+                SetStatus(EditorLocalization.Get("SpritePresentationInvalid"));
+                return;
+            }
+        }
+        if (next == SceneSpritePresentation.Default ? !before.HasValue : before == next) return;
+        var updated = next.Write(entity);
+        RememberScene();
+        _currentScene = scene with { Entities = scene.Entities.Select(item => item.Id == entity.Id ? updated : item).ToArray() };
+        RefreshHierarchy(entity.Id);
+        SetStatus(EditorLocalization.Get("SpritePresentationUpdated"));
+    }
+}

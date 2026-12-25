@@ -29,6 +29,9 @@ internal sealed partial class EngineRuntimeService : IDisposable
     private readonly List<(Guid Key, ulong Value, string Name)> _entityHandles = new();
     public int ActiveObjectCount => _entityHandles.Count;
 
+    // Immutable authored presentation settings for this runtime session.
+    private readonly Dictionary<Guid, SceneSpritePresentation> _presentations = new();
+
     /// <summary>
     /// Installs the native library resolver before the first ABI call.
     /// </summary>
@@ -130,6 +133,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 if (_physicsEnabled && _boxes.TryGetValue(sceneEntity.Id, out var collider) && !collider.Shape.IsTrigger)
                     AttachPhysics(sceneEntity, entityHandle, collider.Shape, sceneTransform);
                 InitializeSprite(sceneEntity, entityHandle);
+                if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);
             }
         }
         catch
@@ -379,7 +383,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
                     transform.RotationDegrees,
                     transform.ScaleX,
                     transform.ScaleY),
-                ReadSpriteAssetPath(pair.Value), pair.Name, !_hiddenVisuals.Contains(pair.Key)));
+                ReadSpriteAssetPath(pair.Value), pair.Name, !_hiddenVisuals.Contains(pair.Key),
+                _presentations.TryGetValue(pair.Key, out var presentation) ? presentation : null));
         }
 
         return snapshots;
@@ -837,7 +842,7 @@ internal static partial class ForgeNative
 /// <summary>
 /// Immutable scene object state read back from the native ECS World for runtime presentation.
 /// </summary>
-internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true);
+internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true, SceneSpritePresentation? Presentation = null);
 
 
 /// <summary>Native ABI 1.3 sprite command with a 40-byte stride.</summary>

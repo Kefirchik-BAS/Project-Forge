@@ -3444,6 +3444,7 @@ public partial class MainWindow
             MoveHistory(false);
             if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Single import assignment undo");
             await VerifySpritePickerAndGroupAsync(results[0].AssetPath!, baseline);
+            await VerifySpritePresentationAuthoringAsync(results[0].AssetPath!, baseline);
             try
             {
                 _ = SpriteLibraryImporter.Import(directory, Enumerable.Repeat(sourceA, SpriteLibraryImporter.MaxFiles + 1).ToArray());
@@ -3524,6 +3525,141 @@ public partial class MainWindow
         MoveHistory(false);
         MoveHistory(false);
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Picker changed scene or history");
+    }
+
+    /// <summary>Checks bounded appearance settings, editor rendering, history, persistence and prefab copying.</summary>
+    private async Task VerifySpritePresentationAuthoringAsync(string asset, ForgeSceneManifest baseline)
+    {
+        var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
+        var appearance = new SceneSpritePresentation(50, 50, 0);
+        if (appearance.Opacity != 0.5 || appearance.AlphaByte != 128 ||
+            appearance.Position(pose, new Point(100, -40)) != new Point(60, -20) ||
+            SceneSpritePresentation.Default.Position(pose, new Point(100, -40)) != new Point(10, 20) ||
+            new SceneSpritePresentation(100, 200, 200).Position(pose, new Point(100, -40)) != new Point(-90, 60))
+            throw new Exception("Sprite appearance coordinates / alpha");
+        var first = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(CreateSceneEntity("Appearance"), pose), asset);
+        var second = CreateSceneEntity("Other");
+        RememberScene();
+        _currentScene = baseline with { Entities = baseline.Entities.Append(first).Append(second).ToArray() };
+        var original = _currentScene;
+        RefreshHierarchy(first.Id);
+        if (!ApplySpritePresentation.IsEnabled || ResetSpritePresentation.IsEnabled ||
+            SpriteOpacityInput.Text != "100" || SpriteParallaxXInput.Text != "100" || SpriteParallaxYInput.Text != "100")
+            throw new Exception("Sprite appearance defaults");
+        SpriteOpacityInput.Text = "50";
+        SpriteParallaxXInput.Text = "50";
+        SpriteParallaxYInput.Text = "0";
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        var changed = _currentScene!;
+        var authored = changed.Entities.Single(entity => entity.Id == first.Id);
+        if (SceneSpritePresentation.Read(authored) != appearance ||
+            ForgeSceneTransform2D.Read(authored) != pose || ForgeSceneSprite2D.ReadAssetPath(authored) != asset ||
+            !ReferenceEquals(changed.Entities.Last(), second) ||
+            _selectedEntityId != first.Id || !ResetSpritePresentation.IsEnabled ||
+            SceneCanvas.Children.OfType<Border>().Single(marker => Equals(marker.Tag, first.Id)).Child is not Image { Opacity: 0.5 })
+            throw new Exception("Sprite appearance edit mutated unrelated state or did not render alpha");
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Sprite appearance no-op");
+        SpriteOpacityInput.Text = "101";
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Invalid opacity accepted");
+        SpriteOpacityInput.Text = "50";
+        SpriteParallaxXInput.Text = "-1";
+        OnSpritePresentationClick(ApplySpritePresentation, new RoutedEventArgs());
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Invalid parallax accepted");
+        RefreshHierarchy(first.Id);
+        _fixedObjects.Add(first.Id);
+        OnSpritePresentationClick(ResetSpritePresentation, new RoutedEventArgs());
+        _fixedObjects.Remove(first.Id);
+        RefreshHierarchy(selectionIds: [first.Id, second.Id]);
+        OnSpritePresentationClick(ResetSpritePresentation, new RoutedEventArgs());
+        if (!ReferenceEquals(changed, _currentScene) || ApplySpritePresentation.IsEnabled)
+            throw new Exception("Appearance edited group or protected object");
+        RefreshHierarchy(first.Id);
+        OnSpritePresentationClick(ResetSpritePresentation, new RoutedEventArgs());
+        var reset = _currentScene!;
+        if (SceneSpritePresentation.Read(reset.Entities.Single(entity => entity.Id == first.Id)).HasValue || ResetSpritePresentation.IsEnabled)
+            throw new Exception("Appearance reset did not remove only its component");
+        MoveHistory(false);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Appearance reset undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(reset, _currentScene)) throw new Exception("Appearance reset redo");
+        MoveHistory(false);
+        MoveHistory(false);
+        if (!ReferenceEquals(original, _currentScene)) throw new Exception("Appearance edit undo");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Appearance fixture history");
+
+        // Use an independent temporary project for disk roundtrips; do not save the editor's active scene.
+        var root = Directory.CreateTempSubdirectory("forge-appearance-");
+        try
+        {
+            var project = await _projectService.CreateAsync(root.FullName, "Appearance");
+            var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+            var path = Path.Combine(directory, asset);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using (var input = Avalonia.Platform.AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")))
+            using (var output = File.Create(path)) input.CopyTo(output);
+            var scene = await _projectService.LoadMainSceneAsync(project);
+            scene = scene with { Entities = [authored] };
+            await _projectService.SaveSceneAsync(project, scene);
+            var loaded = await _projectService.LoadMainSceneAsync(project);
+            if (SceneSpritePresentation.Read(loaded.Entities.Single()) != appearance)
+                throw new Exception("Appearance scene reload");
+            var duplicate = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Appearance copy");
+            if (SceneSpritePresentation.Read(duplicate.Entities.Single()) != appearance || duplicate.Entities.Single().Id == first.Id)
+                throw new Exception("Appearance duplicated scene");
+            var prefab = await _projectService.CreatePrefabAsync(project, "Appearance prefab", authored);
+            var instance = await _projectService.InstantiatePrefabAsync(project, prefab);
+            if (SceneSpritePresentation.Read(instance) != appearance || instance.Id == first.Id || ForgeSceneSprite2D.ReadAssetPath(instance) != asset)
+                throw new Exception("Appearance prefab");
+            foreach (var invalid in new object[] { "50", 101, JsonSerializer.SerializeToElement(50.1), true })
+            {
+                var invalidEntity = authored with { Components = authored.Components.Select(component => component.TypeId == SceneSpritePresentation.TypeId
+                    ? component with { Data = new(component.Data) { ["opacity_percent"] = invalid } } : component).ToArray() };
+                try
+                {
+                    await _projectService.SaveSceneAsync(project, scene with { Entities = [invalidEntity] });
+                    throw new Exception("Appearance invalid stored field accepted");
+                }
+                catch (InvalidDataException) { }
+            }
+            if (SceneSpritePresentation.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single()) != appearance)
+                throw new Exception("Appearance invalid edit corrupted saved data");
+        }
+        finally { root.Delete(true); }
+    }
+
+    /// <summary>F5 reads the effective appearance while retaining the real native entity transform and camera center.</summary>
+    private static async Task VerifySpritePresentationRuntimeAsync(string directory)
+    {
+        const string asset = "Assets/Sprites/test.png";
+        var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
+        var appearance = new SceneSpritePresentation(50, 50, 0);
+        var sprite = appearance.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Appearance" }, pose), asset));
+        var target = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Camera target" },
+            new ForgeTransform2D(100, -40, 0, 1, 1));
+        using var session = new EngineRuntimeService(directory, [sprite, target]);
+        var preview = new RuntimePreviewWindow(directory, session, new SceneCamera(target.Id, 1));
+        try
+        {
+            preview.Show();
+            await Task.Delay(150);
+            var snapshot = session.CaptureSnapshot();
+            if (snapshot.Single(item => item.Id == sprite.Id) is not { Presentation: var settings, Transform: var actual } ||
+                settings != appearance || actual != pose)
+                throw new Exception("Native snapshot appearance changed actual world pose");
+            preview.Render(snapshot);
+            await Task.Delay(100);
+            var marker = preview.GetVisualDescendants().OfType<Border>().Single(item => Equals(item.Tag, sprite.Id));
+            var canvas = (Canvas)marker.Parent!;
+            if (preview.CameraCenter != new Point(100, -40) || marker.Opacity != 0.5 || marker.Child is not Image ||
+                Math.Abs(Canvas.GetLeft(marker) + marker.Width / 2 - (canvas.Bounds.Width / 2 - 40)) > 1e-6 ||
+                Math.Abs(Canvas.GetTop(marker) + marker.Height / 2 - (canvas.Bounds.Height / 2 + 20)) > 1e-6)
+                throw new Exception("F5 parallax or opacity not rendered");
+        }
+        finally { preview.Close(); }
     }
 
     /// <summary>Verifies invalid grids leave assets untouched and valid grids append row-major pixel-exact frames.</summary>
@@ -3729,6 +3865,7 @@ public partial class MainWindow
             if (!AssignSpriteButton.IsEnabled || SpriteAssetsList.Items.Count != 1)
                 throw new Exception("Sprite resource listing");
             await VerifySpriteBrowserAsync(asset, target);
+            await VerifySpritePresentationRuntimeAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
             OnAssignSpriteClick(this, new RoutedEventArgs());
             if (ForgeSceneSprite2D.ReadAssetPath(_currentScene.Entities[^1]) != asset || !RemoveSpriteButton.IsEnabled)
                 throw new Exception("Existing sprite assignment");

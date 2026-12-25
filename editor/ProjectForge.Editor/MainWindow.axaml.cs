@@ -738,6 +738,7 @@ public partial class MainWindow : Window
         UpdateSpriteInspector(entity);
         RefreshAnimationInspector(entity);
         RefreshDecorBehaviour(entity);
+        RefreshSpritePresentation(entity);
         UpdatePrefabInspector(entity);
         RefreshPlayer();
         RefreshCamera();
@@ -758,6 +759,7 @@ public partial class MainWindow : Window
         UpdateSpriteInspector(null);
         RefreshAnimationInspector(null);
         RefreshDecorBehaviour(null);
+        RefreshSpritePresentation(null);
         UpdatePrefabInspector(null);
         RefreshPlayer();
         RefreshCamera();
@@ -1264,6 +1266,7 @@ public partial class MainWindow : Window
             {
                 Source = bitmap,
                 Stretch = Stretch.Uniform,
+                Opacity = (SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default).Opacity,
                 Margin = new Thickness(2),
                 IsHitTestVisible = false
             };
