@@ -16,14 +16,16 @@ internal sealed class ParticleEmitterWindow : Window
     internal ParticleEmitterWindow(ParticleEmitterSettings settings)
     {
         Title = EditorLocalization.Get("ParticleEdit");
-        Width = 480; Height = 530; MinWidth = 390; MinHeight = 430;
+        Width = 500; Height = 620; MinWidth = 390; MinHeight = 430;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         string[] labels = ["ParticleRate", "ParticleLife", "ParticleSpeed", "ParticleDirection",
-            "ParticleSpread", "ParticleGravity", "ParticleSize", "ParticleColor"];
+            "ParticleSpread", "ParticleGravity", "ParticleSize", "ParticleColor", "ParticleEndSize", "ParticleEndColor"];
         string[] values = [settings.Rate.ToString(CultureInfo.InvariantCulture), settings.LifetimeTicks.ToString(CultureInfo.InvariantCulture),
             settings.Speed.ToString(CultureInfo.InvariantCulture), settings.Direction.ToString(CultureInfo.InvariantCulture),
             settings.Spread.ToString(CultureInfo.InvariantCulture), settings.Gravity.ToString(CultureInfo.InvariantCulture),
-            settings.Size.ToString(CultureInfo.InvariantCulture), "#" + settings.Rgb.ToString("X6", CultureInfo.InvariantCulture)];
+            settings.Size.ToString(CultureInfo.InvariantCulture), "#" + settings.Rgb.ToString("X6", CultureInfo.InvariantCulture),
+            settings.EndSize == 0 ? "" : settings.EndSize.ToString(CultureInfo.InvariantCulture),
+            settings.EndRgb == -1 ? "" : "#" + settings.EndRgb.ToString("X6", CultureInfo.InvariantCulture)];
         _fields = new TextBox[labels.Length];
         var form = new Grid { ColumnDefinitions = new ColumnDefinitions("*,120"), ColumnSpacing = 10, RowSpacing = 7 };
         for (int i = 0; i < labels.Length; i++)
@@ -31,7 +33,9 @@ internal sealed class ParticleEmitterWindow : Window
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             var label = new TextBlock { Text = EditorLocalization.Get(labels[i]), TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center };
-            var box = _fields[i] = new TextBox { Name = labels[i], Text = values[i], MaxLength = 8 };
+            var box = _fields[i] = new TextBox { Name = labels[i], Text = values[i], MaxLength = 8,
+                PlaceholderText = i >= 8 ? EditorLocalization.Get("ParticleKeepStart") : null };
+            box.TextChanged += (_, _) => _error.Text = "";
             Avalonia.Automation.AutomationProperties.SetName(box, label.Text);
             Grid.SetRow(label, i); form.Children.Add(label);
             Grid.SetRow(box, i); Grid.SetColumn(box, 1); form.Children.Add(box);
@@ -57,11 +61,22 @@ internal sealed class ParticleEmitterWindow : Window
         var numbers = new int[7];
         for (int i = 0; i < numbers.Length; i++)
             if (!int.TryParse(_fields[i].Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out numbers[i])) return false;
-        string rgb = (_fields[7].Text ?? "").Trim();
-        if (rgb.StartsWith('#')) rgb = rgb[1..];
-        if (rgb.Length != 6 || !int.TryParse(rgb, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var color))
+        if (!TryColor(_fields[7].Text, out int color)) return false;
+        int endSize = 0, endColor = -1;
+        if (!string.IsNullOrWhiteSpace(_fields[8].Text) &&
+            (!int.TryParse(_fields[8].Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out endSize) || endSize == 0))
             return false;
-        result = new ParticleEmitterSettings(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5], numbers[6], color);
+        if (!string.IsNullOrWhiteSpace(_fields[9].Text) && !TryColor(_fields[9].Text, out endColor)) return false;
+        result = new ParticleEmitterSettings(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5], numbers[6], color, endSize, endColor);
         return result.IsValid;
+    }
+
+    /// <summary>Reads exactly six hexadecimal RGB digits, with optional # prefix.</summary>
+    private static bool TryColor(string? text, out int color)
+    {
+        color = 0;
+        string rgb = (text ?? "").Trim();
+        if (rgb.StartsWith('#')) rgb = rgb[1..];
+        return rgb.Length == 6 && int.TryParse(rgb, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out color);
     }
 }

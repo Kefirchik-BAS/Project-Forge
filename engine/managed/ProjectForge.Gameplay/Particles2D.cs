@@ -2,14 +2,19 @@ namespace ProjectForge.Gameplay;
 
 /// <summary>Bounded authored settings for a continuous or burst-only world-space 2D visual effect; angles are clockwise from +X.</summary>
 public readonly record struct ParticleEmitterSettings(int Rate, int LifetimeTicks, int Speed, int Direction,
-    int Spread, int Gravity, int Size, int Rgb)
+    int Spread, int Gravity, int Size, int Rgb, int EndSize = 0, int EndRgb = -1)
 {
     public static ParticleEmitterSettings Default => new(45, 90, 90, -90, 60, 120, 6, 0xFFD36A);
+
+    /// <summary>Zero size and −1 color keep the start value throughout the lifetime.</summary>
+    public int FinalSize => EndSize == 0 ? Size : EndSize;
+    public int FinalRgb => EndRgb == -1 ? Rgb : EndRgb;
 
     /// <summary>Rejects values that could overflow the fixed-size simulation or produce invalid render commands.</summary>
     public bool IsValid => Rate is >= 0 and <= 120 && LifetimeTicks is >= 1 and <= 300 &&
         Speed is >= 0 and <= 1000 && Direction is >= -360 and <= 360 && Spread is >= 0 and <= 360 &&
-        Gravity is >= -1000 and <= 1000 && Size is >= 1 and <= 64 && Rgb is >= 0 and <= 0xFFFFFF;
+        Gravity is >= -1000 and <= 1000 && Size is >= 1 and <= 64 && Rgb is >= 0 and <= 0xFFFFFF &&
+        EndSize is >= 0 and <= 64 && EndRgb is >= -1 and <= 0xFFFFFF;
 }
 
 /// <summary>Live source pose sampled once at the end of one executed world tick.</summary>
@@ -111,10 +116,24 @@ public sealed class ParticleSimulation
         {
             var settings = emitter.Settings;
             uint alpha = (uint)((settings.LifetimeTicks - p.Age) * 255 / settings.LifetimeTicks);
-            result[index++] = new ParticleSnapshot(emitter.Id, p.X, p.Y, settings.Size, ((uint)settings.Rgb << 8) | alpha);
+            // The final visible tick reaches the authored end; a one-tick effect starts at its original values.
+            int duration = Math.Max(1, settings.LifetimeTicks - 1);
+            int size = Interpolate(settings.Size, settings.FinalSize, p.Age, duration);
+            int rgb = InterpolateRgb(settings.Rgb, settings.FinalRgb, p.Age, duration);
+            result[index++] = new ParticleSnapshot(emitter.Id, p.X, p.Y, size, ((uint)rgb << 8) | alpha);
         }
         return result;
     }
+
+    /// <summary>Deterministic integer-channel interpolation, rounded to the nearest value (half upward).</summary>
+    private static int Interpolate(int from, int to, int age, int duration) =>
+        (from * (duration - age) + to * age + duration / 2) / duration;
+
+    /// <summary>Interpolates channels independently, without cross-channel bit carries.</summary>
+    private static int InterpolateRgb(int from, int to, int age, int duration) =>
+        Interpolate((from >> 16) & 255, (to >> 16) & 255, age, duration) << 16 |
+        Interpolate((from >> 8) & 255, (to >> 8) & 255, age, duration) << 8 |
+        Interpolate(from & 255, to & 255, age, duration);
 
     private struct Particle(double x, double y, double vx, double vy, int age)
     {

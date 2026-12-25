@@ -86,6 +86,25 @@ internal static class ParticleSmoke
         if (burstCap.Count != ParticleSimulation.ParticleLimit) throw new Exception("Global burst budget");
         for (int i = 0; i < 3; i++) burstCap.Advance(_ => new ParticleOrigin(0, 0, 0));
         if (burstCap.Count != 0) throw new Exception("Global skipped burst backlog");
-        Console.WriteLine("2D particle model: deterministic 60 Hz, source rotation/motion, gravity, fade, fractional rate, bounds, independent lifetime and one-shot bursts PASS");
+        var evolving = new ParticleSimulation();
+        var evolution = settings with { Rate = 0, Size = 2, Rgb = 0xFF0000, EndSize = 10, EndRgb = 0x0000FF };
+        evolving.Add(id, evolution);
+        evolving.QueueBurst(id, 1);
+        evolving.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (evolving.Capture().Single() is not { Size: 2, Rgba: 0xFF0000FF }) throw new Exception("Start appearance");
+        evolving.Advance(_ => null);
+        if (evolving.Capture().Single() is not { Size: 6, Rgba: 0x800080AA }) throw new Exception("Midlife color/size interpolation");
+        evolving.Advance(_ => null);
+        if (evolving.Capture().Single() is not { Size: 10, Rgba: 0x0000FF55 }) throw new Exception("Final visible appearance");
+        evolving.Advance(_ => null);
+        if (evolving.Count != 0) throw new Exception("Evolution altered lifetime");
+        var single = new ParticleSimulation();
+        single.Add(id, evolution with { LifetimeTicks = 1 });
+        single.QueueBurst(id, 1); single.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (single.Capture().Single() is not { Size: 2, Rgba: 0xFF0000FF }) throw new Exception("Single-tick evolution");
+        if ((settings with { EndSize = 65 }).IsValid || (settings with { EndRgb = 0x1000000 }).IsValid ||
+            (settings with { EndRgb = -2 }).IsValid || (settings with { EndSize = -1 }).IsValid)
+            throw new Exception("Invalid end appearance accepted");
+        Console.WriteLine("2D particle model: deterministic 60 Hz, source rotation/motion, gravity, fade, fractional rate, bounds, independent lifetime, bursts and appearance evolution PASS");
     }
 }

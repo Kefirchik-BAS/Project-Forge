@@ -23,7 +23,7 @@ public partial class MainWindow
         var hud = SceneHud.Read(scene);
         var active = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("ParticleDemoActive")).Id;
         if (scene.Entities.Count(e => SceneParticleEmitter.Read(e).HasValue) != 4 ||
-            SceneParticleEmitter.Read(water) is not { Rgb: 0x47DDEB } || SceneParticleEmitter.Read(sparks) is not { Rgb: 0xFFB05A } ||
+            SceneParticleEmitter.Read(water) is not { Rgb: 0x47DDEB, EndSize: 2, EndRgb: 0x266FA9 } || SceneParticleEmitter.Read(sparks) is not { Rgb: 0xFFB05A, EndSize: 1, EndRgb: 0xFF5733 } ||
             SceneParticleEmitter.Read(burst) is not { Rate: 0 } || hud.Buttons.Length != 3 || _projectService.ListPrefabFiles(project).Length < 3)
             throw new Exception("Particle template authored content");
         var graphSource = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
@@ -94,8 +94,12 @@ public partial class MainWindow
             world.SetGraphKey("B", false);
             if (Active(burst.Id) != 24 || world.CaptureParticles().Where(p => p.Emitter == burst.Id).Any(p => p.Rgba != 0xDD99FFFF))
                 throw new Exception("Burst did not spawn at full alpha on the next tick");
+            Step(24);
+            if (world.CaptureParticles().Where(p => p.Emitter == burst.Id).Any(p => p.Size != 4 || p.Rgba != 0xEEB3B17F) || Active(burst.Id) != 24)
+                throw new Exception("Burst appearance did not evolve on real fixed steps");
+            await Task.Delay(120); // The fixed world stays paused while Avalonia lays out the new particle layer.
             CaptureTestWindow(preview, "particle-fountain-courtyard");
-            Step(48);
+            Step(24);
             if (Active(burst.Id) != 0) throw new Exception("Burst did not expire");
             var burstButton = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == hud.Buttons[2].Id);
             burstButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
