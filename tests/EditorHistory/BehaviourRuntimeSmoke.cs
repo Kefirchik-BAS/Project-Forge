@@ -15,8 +15,10 @@ internal static class BehaviourRuntimeSmoke
         internal MovementInput Input;
         internal bool HasInput;
         internal EntityId[]? Contacts;
+        internal int ContactReads;
         public bool TryReadSolidContacts(EntityId entity, uint generation, out EntityId[] contacts)
         {
+            ContactReads++;
             contacts = Contacts ?? [];
             return Contacts is not null && IsAlive(entity, generation);
         }
@@ -68,6 +70,84 @@ internal static class BehaviourRuntimeSmoke
         protected override void OnDestroy() => Call("destroy");
     }
 
+    private class ContactProbe(bool fail = false) : GameBehaviour
+    {
+        internal readonly List<(string Phase, Entity Other, bool Valid)> Edges = [];
+        protected override void OnSolidContactBegin(Entity other)
+        {
+            Edges.Add(("begin", other, other.IsValid));
+            if (fail) throw new InvalidOperationException("contact failure");
+        }
+        protected override void OnSolidContactEnd(Entity other) => Edges.Add(("end", other, other.IsValid));
+    }
+
+    private sealed class InheritedContactProbe : ContactProbe { }
+
+    /// <summary>Contact dispatch is fixed-only, generation-aware, shared per owner and isolated per binding.</summary>
+    private static void VerifyContactCallbacks()
+    {
+        var world = new TestLifetime();
+        EntityId actor = new(Guid.NewGuid()), partner = new(Guid.NewGuid());
+        world.Generations[actor] = world.Generations[partner] = 1;
+        using var runtime = new BehaviourRuntime(world);
+        var first = new InheritedContactProbe();
+        var second = new ContactProbe();
+        var broken = new ContactProbe(true);
+        var ordinary = new Probe([]);
+        var firstId = runtime.Attach(actor, 1, first);
+        runtime.Attach(actor, 1, second);
+        var brokenId = runtime.Attach(actor, 1, broken);
+        runtime.Attach(actor, 1, ordinary);
+        world.Contacts = [partner];
+        runtime.Update(.1f);
+        if (world.ContactReads != 0 || first.Edges.Count != 0) throw new Exception("Variable update contacted solver");
+        runtime.FixedUpdate(.02f);
+        if (world.ContactReads != 1 || first.Edges.Count != 1 || second.Edges.Count != 1 ||
+            first.Edges[0] is not ("begin", var entered, true) || entered.Id != partner ||
+            !runtime.InspectBindings().Single(x => x.BindingId == brokenId).Faulted ||
+            runtime.DrainDiagnostics().Single().Callback != "OnSolidContactBegin")
+            throw new Exception("Contact begin, snapshot sharing or callback isolation");
+        runtime.FixedUpdate(.02f);
+        world.Contacts = null;
+        runtime.FixedUpdate(.02f);
+        world.Contacts = [partner, partner];
+        runtime.FixedUpdate(.02f);
+        if (first.Edges.Count != 1 || second.Edges.Count != 1) throw new Exception("Duplicate or unavailable snapshot created edges");
+        world.Contacts = [partner];
+        world.Generations[partner] = 2;
+        runtime.FixedUpdate(.02f);
+        if (first.Edges.Count != 3 || first.Edges[1] is not ("end", var old, false) || old.Id != partner ||
+            first.Edges[2] is not ("begin", var replacement, true) || replacement.Id != partner)
+            throw new Exception("Contact generation replacement ordering");
+        runtime.SetEnabled(firstId, false);
+        world.Contacts = [];
+        runtime.FixedUpdate(.02f);
+        if (first.Edges.Count != 3 || second.Edges.Count != 4 || second.Edges[3].Phase != "end")
+            throw new Exception("Disabled behaviour received contact exit");
+        world.Contacts = [partner];
+        runtime.SetEnabled(firstId, true);
+        runtime.FixedUpdate(.02f);
+        if (first.Edges.Count != 4 || first.Edges[3].Phase != "begin" || second.Edges.Count != 5)
+            throw new Exception("Re-enabled behaviour failed fresh observation");
+        if (broken.Edges.Count != 1 || runtime.DrainDiagnostics().Length != 0)
+            throw new Exception("Faulted contact callback repeated");
+        // An unsorted host list and simultaneous exit/entry must still emit stable ordered edges.
+        EntityId low = new(new Guid("00000000-0000-0000-0000-000000000001")),
+            high = new(new Guid("ffffffff-ffff-ffff-ffff-ffffffffffff"));
+        world.Generations[low] = world.Generations[high] = 1;
+        world.Contacts = [high, low, partner];
+        runtime.FixedUpdate(.02f);
+        if (!first.Edges.Skip(4).Select(edge => (edge.Phase, edge.Other.Id))
+            .SequenceEqual([("begin", low), ("begin", high)]))
+            throw new Exception("Contact ordering differs from stable UUID order");
+        world.Contacts = [low];
+        runtime.FixedUpdate(.02f);
+        if (!first.Edges.Skip(6).Select(edge => (edge.Phase, edge.Other.Id))
+            .SequenceEqual([("end", partner), ("end", high)]))
+            throw new Exception("Multiple contact exits not ordered");
+
+    }
+
     private static void Equal(List<string> actual, params string[] expected)
     {
         if (!actual.SequenceEqual(expected)) throw new Exception("Wrong callback sequence " + string.Join(",", actual));
@@ -116,6 +196,7 @@ internal static class BehaviourRuntimeSmoke
 
     internal static void Run()
     {
+        VerifyContactCallbacks();
         var world = new TestLifetime();
         var id = new EntityId(Guid.NewGuid());
         var other = new EntityId(Guid.NewGuid());

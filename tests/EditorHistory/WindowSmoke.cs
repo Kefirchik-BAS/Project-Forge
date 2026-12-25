@@ -495,6 +495,13 @@ public partial class MainWindow
         RefreshHierarchy();
     }
 
+    private sealed class NativeContactProbe : ProjectForge.GameSdk.GameBehaviour
+    {
+        internal readonly List<(bool Begin, Guid Other)> Edges = [];
+        protected override void OnSolidContactBegin(ProjectForge.GameSdk.Entity other) => Edges.Add((true, other.Id.Value));
+        protected override void OnSolidContactEnd(ProjectForge.GameSdk.Entity other) => Edges.Add((false, other.Id.Value));
+    }
+
     /// <summary>Exercises the SDK contact buffer against actual native solver contacts, including a sensor.</summary>
     private static void VerifyContactSdk(string directory)
     {
@@ -508,6 +515,10 @@ public partial class MainWindow
         physics.ConfigureMovement(falling, 100, "WASD");
         var probe = new NativeBehaviourProbe();
         physics.AttachTrustedBehaviour(falling.Id, probe);
+        var riderContacts = new NativeContactProbe();
+        var floorContacts = new NativeContactProbe();
+        physics.AttachTrustedBehaviour(falling.Id, riderContacts);
+        physics.AttachTrustedBehaviour(floor.Id, floorContacts);
         if (!probe.WorldAccess.TryGetEntity(new(floor.Id), out var floorHandle) ||
             !probe.WorldAccess.TryGetEntity(new(sensor.Id), out var sensorHandle))
             throw new Exception("SDK solver fixture");
@@ -523,6 +534,20 @@ public partial class MainWindow
             !floorHandle.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 1 ||
             solidContacts[0].Id.Value != falling.Id)
             throw new Exception("SDK solid contacts not sourced from the live solver");
+        if (!riderContacts.Edges.SequenceEqual([(true, floor.Id)]) ||
+            !floorContacts.Edges.SequenceEqual([(true, falling.Id)]))
+            throw new Exception("SDK solid contact begin or sensor filtering");
+        physics.SetPreviewFocus(true);
+        physics.SetJumpKey(true); physics.Step(); physics.SetJumpKey(false);
+        for (int tick = 0; tick < 12; tick++) physics.Step();
+        if (!riderContacts.Edges.SequenceEqual([(true, floor.Id), (false, floor.Id)]) ||
+            !floorContacts.Edges.SequenceEqual([(true, falling.Id), (false, falling.Id)]))
+            throw new Exception("SDK solid contact end");
+        physics.SetPaused(false);
+        for (int frame = 0; frame < 60; frame++) physics.Update(3.0 / 60);
+        if (!riderContacts.Edges.SequenceEqual([(true, floor.Id), (false, floor.Id), (true, floor.Id)]) ||
+            !floorContacts.Edges.SequenceEqual([(true, falling.Id), (false, falling.Id), (true, falling.Id)]))
+            throw new Exception("SDK solid contact catch-up");
         physics.Dispose();
         if (probe.Entity.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 0)
             throw new Exception("Disposed solver snapshot");

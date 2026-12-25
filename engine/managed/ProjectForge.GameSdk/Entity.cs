@@ -30,6 +30,9 @@ public readonly struct Entity
     /// <summary>Persistent identity for serialization, even if the runtime handle becomes stale.</summary>
     public EntityId Id { get; }
 
+    /// <summary>Runtime-only generation used to distinguish replaced contact partners.</summary>
+    internal uint Generation => _generation;
+
     /// <summary>Identity of the world that created this runtime handle.</summary>
     public Guid WorldId => _lease?.WorldId ?? Guid.Empty;
 
