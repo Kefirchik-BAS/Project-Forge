@@ -1021,13 +1021,13 @@ public partial class MainWindow : Window
     /// <summary>
     /// Ends the active viewport drag and releases pointer capture.
     /// </summary>
-    private void OnSceneCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
+    private async void OnSceneCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (_brushStroke is not null)
         {
-            if (e.Pointer == _brushPointer && !e.GetCurrentPoint(SceneCanvas).Properties.IsLeftButtonPressed)
-                FinishBrushStroke(e.GetPosition(SceneCanvas));
             e.Handled = true;
+            if (e.Pointer == _brushPointer && !e.GetCurrentPoint(SceneCanvas).Properties.IsLeftButtonPressed)
+                await FinishBrushStrokeAsync(e.GetPosition(SceneCanvas));
             return;
         }
         if (_marquee is not null)

@@ -139,7 +139,7 @@ public partial class MainWindow
         AssignSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _groupSelection.Length == 0;
         PlaceSpriteButton.IsEnabled = _assetPreviewBitmap is not null && _currentScene is not null;
         StampSpriteButton.IsEnabled = PlaceSpriteButton.IsEnabled;
-        PaintSpriteButton.IsEnabled = PlaceSpriteButton.IsEnabled;
+        PaintSpriteButton.IsEnabled = EraseSpriteButton.IsEnabled = PlaceSpriteButton.IsEnabled;
         StampColliderInput.IsEnabled = StampSpriteButton.IsEnabled && !_stampMode && !_brushMode;
         UpdateAnimationButtons();
     }
@@ -239,7 +239,9 @@ public partial class MainWindow
     {
         HidePlacementGhost();
         CancelBrushStroke();
-        _brushMode = false;
+        _brushMode = _eraseMode = false;
+        _eraseOperation = null;
+        EraseSpriteButton.Content = EditorLocalization.Get("EraseSprite");
         PaintSpriteButton.Content = EditorLocalization.Get("PaintSprite");
         _ghostEntity = null;
         _placementAsset = null;

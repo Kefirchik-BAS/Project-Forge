@@ -117,9 +117,8 @@ public partial class MainWindow
             return false;
         }
         // Match the existing sprite geometry; uniform scale fits the largest dimension inside the grid cell.
-        var ratio = image.PixelSize.Width / (double)image.PixelSize.Height;
-        var size = Math.Min(128, 64 * Math.Max(ratio, 1 / ratio));
-        var scale = _gridStep / size;
+        var geometry = GridSpriteGeometry.Fit(image.PixelSize.Width, image.PixelSize.Height, _gridStep);
+        var scale = geometry.Scale;
         var occupied = _currentScene.Entities
             .Where(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == path)
             .Select(ForgeSceneTransform2D.Read)
@@ -134,9 +133,7 @@ public partial class MainWindow
             if (collider)
             {
                 // Local dimensions use the image aspect ratio, before applying the uniform cell scale.
-                var width = ratio >= 1 ? size : size * ratio;
-                var height = ratio >= 1 ? size / ratio : size;
-                entity = SceneBox2D.Write(entity, new SceneBox2D(Math.Max(0.1, width), Math.Max(0.1, height)));
+                entity = SceneBox2D.Write(entity, new SceneBox2D(geometry.Width, geometry.Height));
             }
             created.Add(entity);
         }

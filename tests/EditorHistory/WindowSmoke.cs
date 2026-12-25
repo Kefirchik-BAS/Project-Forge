@@ -3123,7 +3123,7 @@ public partial class MainWindow
         if (!ReferenceEquals(before, _currentScene) || _brushStroke?.Cells.Count != 7 ||
             _brushOverlay?.Children.Count != 7 || _brushOverlay.IsHitTestVisible)
             throw new Exception("Brush draft and interpolation");
-        FinishBrushStroke(brushC);
+        await FinishBrushStrokeAsync(brushC);
         var painted = _currentScene!.Entities.Skip(before.Entities.Length).ToArray();
         if (painted.Length != 7 || SelectedIds().Length != 7 || !_brushMode ||
             _brushStroke is not null || _brushOverlay is not null ||
@@ -3134,13 +3134,13 @@ public partial class MainWindow
         var paintedScene = _currentScene;
         if (!BeginBrushStroke(brushA)) throw new Exception("Brush repeat start");
         ExtendBrushStroke(brushB);
-        FinishBrushStroke(brushB);
+        await FinishBrushStrokeAsync(brushB);
         if (!ReferenceEquals(paintedScene, _currentScene)) throw new Exception("Brush duplicate cells");
         if (!BeginBrushStroke(brushA)) throw new Exception("Brush overflow start");
         ExtendBrushStroke(ScreenCenter(new ForgeTransform2D(-10000, 640, 0, 1, 1)));
         ExtendBrushStroke(ScreenCenter(new ForgeTransform2D(10000, 640, 0, 1, 1)));
         if (_brushStroke?.Exceeded != true) throw new Exception("Brush overflow");
-        FinishBrushStroke(brushC);
+        await FinishBrushStrokeAsync(brushC);
         if (!ReferenceEquals(paintedScene, _currentScene)) throw new Exception("Brush partial overflow commit");
         if (!BeginBrushStroke(brushA)) throw new Exception("Brush cancel start");
         ExtendBrushStroke(brushC);
@@ -3151,7 +3151,75 @@ public partial class MainWindow
         if (!ReferenceEquals(before, _currentScene)) throw new Exception("Brush undo");
         MoveHistory(true);
         if (!ReferenceEquals(paintedScene, _currentScene)) throw new Exception("Brush redo");
+
+        // A fitted-sprite eraser respects editor guards, graph targets, hierarchy and special scene roles.
+        var geometry = GridSpriteGeometry.Fit(_assetPreviewBitmap!.PixelSize.Width, _assetPreviewBitmap.PixelSize.Height, _gridStep);
+        var allCells = painted.Select(ForgeSceneTransform2D.Read)
+            .Select(t => ((int)(t.PositionX / _gridStep), (int)(t.PositionY / _gridStep))).ToArray();
+        var withRoles = new SceneCamera(painted[5].Id, 1).Write(new ScenePlayer(painted[6].Id, 180).Write(paintedScene));
+        var guarded = GridErasePolicy.Select(withRoles, asset, _gridStep, geometry, allCells,
+            new HashSet<Guid> { painted[0].Id, painted[1].Id, painted[2].Id });
+        if (!guarded.SetEquals(new[] { painted[3].Id, painted[4].Id })) throw new Exception("Eraser roles policy");
+        var child = CreateSceneEntity("Child") with { ParentId = painted[3].Id };
+        var hierarchy = paintedScene with { Entities = paintedScene.Entities.Append(child).ToArray() };
+        if (GridErasePolicy.Select(hierarchy, asset, _gridStep, geometry, allCells, new HashSet<Guid>()).Contains(painted[3].Id))
+            throw new Exception("Eraser parent protection");
+        var modified = SceneBox2D.Write(painted[4], SceneBox2D.Read(painted[4])!.Value with { OffsetX = 4 });
+        var custom = paintedScene with { Entities = paintedScene.Entities.Select(item => item.Id == modified.Id ? modified : item).ToArray() };
+        if (GridErasePolicy.Select(custom, asset, _gridStep, geometry, allCells, new HashSet<Guid>()).Contains(modified.Id))
+            throw new Exception("Eraser modified collider protection");
+
+        var project = _currentProject!;
+        var graphPath = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, ProjectService.SceneGraphRelative(paintedScene.SceneId));
+        if (File.Exists(graphPath)) throw new Exception("Eraser test requires disposable unused graph path");
+        var logic = SceneGraphDraft.Create("Eraser reference", ProjectService.GraphTriggers(paintedScene),
+            sceneEntities: ProjectService.GraphEntities(paintedScene));
+        var message = logic.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var end = logic.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var hide = logic.AddNode(GraphNodeTypes.SetVisible, 150, 100);
+        logic.SetProperties(hide, "", painted[2].Id, 0, visible: false);
+        logic.Disconnect(message, "out");
+        logic.Connect(message, "out", hide);
+        logic.Connect(hide, "out", end);
+        await ProjectService.SaveSceneGraphAsync(project, paintedScene, logic.Document, null);
+        var graphBytes = File.ReadAllBytes(graphPath);
+        var spriteBytes = File.ReadAllBytes(target);
+        try
+        {
+            _hiddenObjects.Add(painted[0].Id);
+            _fixedObjects.Add(painted[1].Id);
+            if (!EraseSpriteButton.IsEnabled) throw new Exception("Eraser unavailable");
+            OnEraseSpriteClick(this, new RoutedEventArgs());
+            if (!_eraseMode || !BeginBrushStroke(brushA)) throw new Exception("Eraser start");
+            ExtendBrushStroke(brushB);
+            if (!ReferenceEquals(paintedScene, _currentScene)) throw new Exception("Eraser draft mutated scene");
+            await FinishBrushStrokeAsync(brushB);
+            var erasedScene = _currentScene!;
+            if (erasedScene.Entities.Length != paintedScene.Entities.Length - 2 || !_eraseMode ||
+                erasedScene.Entities.Any(e => e.Id == painted[3].Id || e.Id == painted[4].Id) ||
+                !painted.Take(3).All(e => erasedScene.Entities.Any(item => item.Id == e.Id)) ||
+                !File.ReadAllBytes(target).SequenceEqual(spriteBytes) || !File.ReadAllBytes(graphPath).SequenceEqual(graphBytes))
+                throw new Exception("Eraser protected or removed wrong objects");
+            // Corrupt graph source makes further erasure fail closed without modifying the scene.
+            File.WriteAllText(graphPath, "invalid graph");
+            if (!BeginBrushStroke(brushB)) throw new Exception("Eraser repeat");
+            await FinishBrushStrokeAsync(brushC);
+            if (!ReferenceEquals(erasedScene, _currentScene)) throw new Exception("Eraser ignored unreadable graph");
+            CancelSpritePlacement();
+            MoveHistory(false);
+            if (!ReferenceEquals(paintedScene, _currentScene)) throw new Exception("Eraser undo");
+            MoveHistory(true);
+            if (!ReferenceEquals(erasedScene, _currentScene)) throw new Exception("Eraser redo");
+            MoveHistory(false);
+        }
+        finally
+        {
+            _hiddenObjects.Remove(painted[0].Id);
+            _fixedObjects.Remove(painted[1].Id);
+            File.Delete(graphPath);
+        }
         MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene)) throw new Exception("Undo paint after eraser");
         StampColliderInput.IsChecked = false;
         _gridStep = stampGrid;
         _cameraZoom = zoom;
