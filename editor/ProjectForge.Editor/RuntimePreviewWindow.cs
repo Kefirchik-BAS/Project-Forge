@@ -45,7 +45,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     };
     private readonly WrapPanel _meters = new() { IsVisible = false };
     private readonly Button _retry = new() { IsVisible = false };
-    private readonly ComboBox _saveSlots = new() { IsVisible = false, Margin = new Thickness(3), MinWidth = 112 };
+    private readonly ComboBox _saveSlots = new() { Name = "GameSaveSlotChoice", IsVisible = false, Margin = new Thickness(3), MinWidth = 112 };
     private readonly TextBlock _saveSlotStatus = new() { IsVisible = false, Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap };
     private readonly Button _saveCheckpoint = new() { IsVisible = false };
     private readonly Button _loadCheckpoint = new() { IsVisible = false };
@@ -77,6 +77,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         var items = scene is null ? Array.Empty<ScenePrimitive3D>() : ScenePrimitives3D.Read(scene);
         var stagedAssets = ProjectMeshAssets.Load(_projectDirectory,items);
         _runtimeService.ConfigureScene3D(items,SceneMovementKeys.Read(scene));
+        ResetSegmentInspector();
         _scene3DAssets = stagedAssets;
         _sceneCamera = _authoredSceneCamera = scene is null ? null : SceneCamera3D.Read(scene);
         _cameraFollowOrigin = _authoredSceneCamera?.FollowId is Guid follow
@@ -257,6 +258,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         footer.Children.Add(controls);
         footer.Children.Add(_movementHint);
         footer.Children.Add(_physicsStats);
+        BuildSegmentInspector(footer);
         Activated += (_, _) => _runtimeService.SetPreviewFocus(true);
         Deactivated += (_, _) => _runtimeService.SetPreviewFocus(false);
         AddHandler(KeyDownEvent, OnMovementKey, RoutingStrategies.Tunnel);
@@ -274,6 +276,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     public void ApplyLanguage()
     {
         RefreshPhysicsButton();
+        LocalizeSegmentInspector();
         RefreshCameraInspection();
         RefreshLogicDebugger(force: true);
         RefreshScriptDebugger(force: true);
@@ -313,6 +316,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Normalizes keys only inside this window. Physical codes keep WASD working in Russian layout.</summary>
     private void OnMovementKey(object? sender, KeyEventArgs e)
     {
+        if(IsSegmentInput(e))return;
         bool down = e.RoutedEvent == KeyDownEvent;
         // Pause/end menus own keyboard navigation; paused movement input must not consume their keys.
         // SetPreviewFocus(false) already clears all held game keys when entering pause.

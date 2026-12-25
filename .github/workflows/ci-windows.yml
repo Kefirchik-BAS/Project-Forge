@@ -71,7 +71,14 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:FORGE_CAPTURE_WINDOWS = '1'
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
-          if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Превышено время проверки окна' }
+          # The growing real-window suite includes fixed UI waits and complete game export flows.
+          # Allow slow hosted runners to finish; retain a hard timeout and collect diagnostics.
+          if (!$p.WaitForExit(90000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/window.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки окна'
+          }
           Get-Content "$env:RUNNER_TEMP/window.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка проверки сцены $($p.ExitCode)" }
 

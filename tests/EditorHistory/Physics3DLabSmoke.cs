@@ -15,6 +15,10 @@ public partial class MainWindow
     {
         if(ProjectTemplateChoice.Items.OfType<ComboBoxItem>().LastOrDefault()?.Name!="Template3DPhysicsLabOption")
             throw new Exception("Physics3D template missing from start screen");
+        if(!RuntimePreviewWindow.TryReadSegmentPoint(" -1000 2,5 +1000 ",out var probePoint) ||
+            probePoint!=new Vector3(-1000,2.5f,1000) ||
+            new[]{"1 2","1 2 3 4","NaN 0 0","1000.1 0 0","0 1,2.3 0","Infinity 0 0"}.Any(v=>RuntimePreviewWindow.TryReadSegmentPoint(v,out _)))
+            throw new Exception("Physics3D segment point validation");
         var project=await _projectService.Create3DPhysicsLabAsync(root.FullName,"Jolt laboratory");
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         var scene=await _projectService.LoadMainSceneAsync(project);
@@ -131,9 +135,43 @@ public partial class MainWindow
                     liveCanvas.VisibleBodySegments<50 || liveCanvas.VisibleVelocitySegments==0 ||
                     !view.PhysicsDiagnosticText.Contains(EditorLocalization.Get("Physics3DSpeedUnit")))
                     throw new Exception("Physics3D F8 live wire, speed or body count");
+                // Probe uses current real solver geometry, not authored mesh. It can be edited while F7-paused.
+                var probeToggle=view.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Physics3DSegmentToggle");
+                var startBox=view.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="Physics3DSegmentStart");
+                var endBox=view.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="Physics3DSegmentEnd");
+                var filter=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DSegmentFilter");
+                var result=view.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="Physics3DSegmentResult");
+                probeToggle.IsChecked=true;
+                await Task.Delay(70);Paint(liveCanvas);
+                bool queryAvailable=EngineRuntimeService.QueryNativeAbiMinor()>=19;
+                if(queryAvailable)
+                {
+                    var floor=items.Single(p=>p.Name==EditorLocalization.Get("Physics3DLabFloor"));
+                    if(liveCanvas.SegmentProbe is not { } probe || probe.Hit.Entity!=floor.Id ||
+                        Math.Abs(probe.Hit.Point.Y)>.001f || liveCanvas.VisibleProbeSegments<2 ||
+                        !(result.Text??"").Contains(floor.Name))
+                        throw new Exception("Physics3D real probe floor intersection or viewport drawing");
+                    filter.SelectedIndex=2;await Task.Delay(70);Paint(liveCanvas);
+                    if(liveCanvas.SegmentProbe is not {Hit.Entity:null} || liveCanvas.VisibleProbeSegments!=1 ||
+                        result.Text!=EditorLocalization.Get("Physics3DSegmentMiss"))
+                        throw new Exception("Physics3D dynamic-only probe did not miss");
+                    startBox.Text="0 5,0 0";endBox.Text="0 -1 0";filter.SelectedIndex=1;
+                    await Task.Delay(70);Paint(liveCanvas);
+                    if(liveCanvas.SegmentProbe is not {Hit.Entity:var hit} || hit!=floor.Id)
+                        throw new Exception("Physics3D comma decimal or static filter");
+                    startBox.Text="NaN 0 0";await Task.Delay(70);Paint(liveCanvas);
+                    if(liveCanvas.SegmentProbe is not null || liveCanvas.VisibleProbeSegments!=0 ||
+                        result.Text!=EditorLocalization.Get("Physics3DSegmentInvalid"))
+                        throw new Exception("Physics3D invalid coordinate retained stale result");
+                    startBox.Text="0 5 0";endBox.Text="0 -1 0";
+                    await Task.Delay(70);
+                }
+                else if(liveCanvas.SegmentProbe is not null || result.Text!=EditorLocalization.Get("Physics3DSegmentUnavailable"))
+                    throw new Exception("Physics3D probe called unavailable ABI");
                 view.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.F8});
                 await Task.Delay(70);Paint(liveCanvas);
-                if(view.PhysicsVisible || view.VisibleBodies3D!=0 || liveCanvas.VisibleBodySegments!=0 || liveCanvas.VisibleVelocitySegments!=0)
+                if(view.PhysicsVisible || view.VisibleBodies3D!=0 || liveCanvas.VisibleBodySegments!=0 || liveCanvas.VisibleVelocitySegments!=0 ||
+                    liveCanvas.SegmentProbe is not null || liveCanvas.VisibleProbeSegments!=0)
                     throw new Exception("Physics3D F8 disable");
                 view.RaiseEvent(new KeyEventArgs {RoutedEvent=KeyDownEvent,Key=Key.F7});
             }
@@ -153,6 +191,8 @@ public partial class MainWindow
             try
             {
                 game.Show();
+                if(game.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="Physics3DSegmentToggle"))
+                    throw new Exception("Editor-only geometry query attached to standalone game");
                 var target=dynamic.First(p=>p.Body is {Shape:"sphere"});
                 for(int i=0;i<80;i++)
                 {
