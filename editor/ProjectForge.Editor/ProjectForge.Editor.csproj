@@ -46,6 +46,7 @@
     <Compile Include="../../tests/EditorHistory/TileMapSmoke.cs" Link="TileMapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SpriteRegionSmoke.cs" Link="SpriteRegionSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ParticleEditorSmoke.cs" Link="ParticleEditorSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/ParticleTemplateSmoke.cs" Link="ParticleTemplateSmoke.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(ForgeGpuDiagnostics)' == 'true'">
     <DefineConstants>$(DefineConstants);FORGE_GPU_DIAGNOSTICS</DefineConstants>

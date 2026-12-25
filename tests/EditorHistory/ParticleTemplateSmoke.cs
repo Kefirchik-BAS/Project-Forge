@@ -1,0 +1,79 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using ProjectForge.Gameplay;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Uses the bundled project template and real game preview, tests two live effects and a moving player trail.</summary>
+    private async Task VerifyParticleExampleAsync(DirectoryInfo root)
+    {
+        string template = Path.GetFullPath("samples/2D-Demo");
+        var originals = Directory.GetFiles(template, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Лаборатория частиц", template, particleExample: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Particle example graph missing");
+        var player = scene.Entities.Single(e => e.Id == ScenePlayer.Read(scene).Id);
+        var water = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ParticleDemoWater"));
+        var sparks = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ParticleDemoSparks"));
+        var hud = SceneHud.Read(scene);
+        var active = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("ParticleDemoActive")).Id;
+        if (scene.Entities.Count(e => SceneParticleEmitter.Read(e).HasValue) != 3 ||
+            SceneParticleEmitter.Read(water) is not { Rgb: 0x47DDEB } || SceneParticleEmitter.Read(sparks) is not { Rgb: 0xFFB05A } ||
+            hud.Buttons.Length != 2 || _projectService.ListPrefabFiles(project).Length < 2)
+            throw new Exception("Particle template authored content");
+        byte[] source = File.ReadAllBytes(scene.SceneFilePath);
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, player, ScenePlayer.Read(scene).Speed,
+            SceneMovementKeys.Read(scene), graph: graph.Compiled, hud: hud);
+        world.SetPaused(true);
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(130);
+            preview.SetPlaybackState(true);
+            world.SetPreviewFocus(true);
+            void Step(int count)
+            {
+                for (int tick = 0; tick < count; tick++) world.Step();
+                preview.Render(world.CaptureSnapshot());
+            }
+            int Value() => world.InspectLogic()!.Variables.Single(v => v.Id == active).Value;
+            int Active(Guid id) => world.CaptureParticles().Count(p => p.Emitter == id);
+            Step(60);
+            if (Value() != 1 || Active(water.Id) < 30 || Active(sparks.Id) < 25 || Active(player.Id) < 10 ||
+                preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count < 60)
+                throw new Exception("Particle demo did not show all live effects");
+            CaptureTestWindow(preview, "particle-fountain-courtyard");
+            var before = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform;
+            world.SetMovementKey(3, true);
+            Step(15);
+            world.SetMovementKey(3, false);
+            var after = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform;
+            var trail = world.CaptureParticles().Where(p => p.Emitter == player.Id).ToArray();
+            if (after.PositionX <= before.PositionX || !trail.Any(p => p.X < after.PositionX - 10) ||
+                !trail.Any(p => p.X > before.PositionX + 10)) throw new Exception("Moving player trail did not remain in world space");
+            var stop = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == hud.Buttons[1].Id);
+            stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Step(1);
+            if (Value() != 0 || Active(water.Id) == 0 || Active(sparks.Id) == 0) throw new Exception("Stopped emitters did not retain existing particles");
+            Step(110);
+            if (Active(water.Id) != 0 || Active(sparks.Id) != 0 || Active(player.Id) == 0)
+                throw new Exception("Stopped fountains did not drain independently of trail");
+            if (!world.SetGraphKey("F", true)) throw new Exception("Particle restart key not bound");
+            Step(60);
+            if (Value() != 1 || Active(water.Id) == 0 || Active(sparks.Id) == 0 || world.InspectLogic()?.Error is not null)
+                throw new Exception("Particle graph restart");
+            if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible &&
+                t.Text == EditorLocalization.Get("ParticleDemoActive") + ": 1")) throw new Exception("Particle HUD status");
+        }
+        finally { preview.Close(); }
+        if (!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
+            originals.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+            throw new Exception("Particle demo modified template or authored source");
+        Console.WriteLine("Particle courtyard: editable templates/prefabs, two fountains, moving trail, HUD stop/drain/key restart, source isolation PASS");
+    }
+}
