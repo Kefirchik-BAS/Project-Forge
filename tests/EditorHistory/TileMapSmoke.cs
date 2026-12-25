@@ -50,6 +50,45 @@ public partial class MainWindow
         Reject(()=>new SceneTileMap(32,[new(0,0,"Assets/Sprites/../bad.png")]));
         Reject(()=>SceneTileMap.Read(scene with { Settings = new() {
             [SceneTileMap.Key]=JsonSerializer.SerializeToElement(new { Version=99, CellSize=32, Cells=Array.Empty<TileCell>() }) } }));
+        var crop=new TileSourceRect(4,0,4,2);
+        var otherCrop=new TileSourceRect(0,0,4,2);
+        var atlasMap=new SceneTileMap(32,[new(0,0,atlasPath,Region:crop),new(1,0,atlasPath,Region:otherCrop)]);
+        var regionRaw=(JsonElement)atlasMap.Write(scene).Settings![SceneTileMap.Key]!;
+        if(!atlasMap.HasRegions||atlasMap.Assets.Single()!=atlasPath||regionRaw.GetProperty("Version").GetInt32()!=5||
+            !SceneTileMap.Read(scene with {Settings=new(){[SceneTileMap.Key]=regionRaw.Clone()}}).Cells.SequenceEqual(atlasMap.Cells))
+            throw new Exception("Atlas region v5 identity and round trip");
+        Reject(()=>SceneTileMap.Read(scene with {Settings=new(){[SceneTileMap.Key]=JsonSerializer.SerializeToElement(
+            new {Version=4,CellSize=32,Cells=atlasMap.Cells,CollisionLayer=1,CollisionMask=255})}}));
+        Reject(()=>new SceneTileMap(32,[new(0,0,atlasPath,Region:new TileSourceRect(int.MaxValue,0,10,1))]));
+        Reject(()=>SceneTileMap.ValidateAssets(directory,new SceneTileMap(32,[new(0,0,atlasPath,Region:new TileSourceRect(7,0,2,2))]).Write(scene)));
+        SceneTileMap.ValidateAssets(directory,atlasMap.Write(scene));
+        var uv=ForgeSpriteRegionDraw.Create(default,crop,new PixelSize(8,4));
+        var single=ForgeSpriteRegionDraw.Create(default,new TileSourceRect(2,1,1,1),new PixelSize(8,4));
+        if(System.Runtime.InteropServices.Marshal.SizeOf<ForgeSpriteRegionDraw>()!=56||
+            System.Runtime.InteropServices.Marshal.OffsetOf<ForgeSpriteRegionDraw>("U0").ToInt32()!=40||
+            uv.U0!=4.5f/8||uv.U1!=7.5f/8||uv.V0!=.5f/4||uv.V1!=1.5f/4||
+            single.U0!=single.U1||single.V0!=single.V1)
+            throw new Exception("Atlas UV ABI layout or texel centres");
+        // Verify actual Avalonia raster output, not merely the region arithmetic.
+        using(var image=new Avalonia.Media.Imaging.Bitmap(Path.Combine(directory,atlasPath)))
+        {
+            var canvas=new TileMapCanvas(atlasMap,new Point(16,0),1,_=>image);
+            canvas.Measure(new Size(64,32));canvas.Arrange(new Rect(0,0,64,32));
+            using var raster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(64,32));
+            raster.Render(canvas);
+            using var png=new MemoryStream();raster.Save(png,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            using var pixels=SKBitmap.Decode(png.ToArray());
+            if(pixels.GetPixel(16,16)!=SKColors.Lime||pixels.GetPixel(48,16)!=SKColors.Red)
+                throw new Exception("Atlas Avalonia source-region raster pixels");
+        }
+        var regionDraft=new TileMapDraft(atlasMap);
+        var regionFlood=new TileMapPaintStroke(TileMapPaintMode.Flood,(-12,-9),regionDraft,0);
+        regionFlood.Extend((0,0));
+        if(!regionFlood.Cells.SequenceEqual([(0,0)])) throw new Exception("Atlas flood crossed different crop");
+        regionDraft.Apply([(0,0)],atlasPath,32,region:otherCrop);regionDraft.Undo(false);
+        if(regionDraft.ValueAt((0,0))?.Region!=crop) throw new Exception("Atlas region history");
+        regionDraft.Undo(true);
+        if(regionDraft.ValueAt((0,0))?.Region!=otherCrop) throw new Exception("Atlas region redo");
         var draft = new TileMapDraft(sparse);
         Reject(()=>draft.Apply([(0,0),(400,0)],alternate,32));
         if(draft.At((0,0))!=tile||draft.Count!=4||draft.CanUndo) throw new Exception("Rejected stroke changed draft");
@@ -164,6 +203,31 @@ public partial class MainWindow
             await Task.Delay(80);
             if(!create.IsEnabled) throw new Exception("Valid atlas grid disabled");
             CaptureTestWindow(atlasDialog,"tile-map-atlas");
+            // Select a real source region without creating any derived image.
+            async Task PickRegion(TileAtlasWindow window)
+            {
+                var preview=window.GetVisualDescendants().OfType<Control>().Single(c=>c.Name=="TileAtlasPreview");
+                double w=Math.Min(preview.Bounds.Width,preview.Bounds.Height*2),h=w/2;
+                var point=preview.TranslatePoint(new Point((preview.Bounds.Width-w)/2+w*.75,(preview.Bounds.Height-h)/2+h*.25),window)
+                    ?? throw new Exception("Atlas preview geometry");
+                preview.RaiseEvent(new PointerPressedEventArgs(preview,pointer,window,point,3,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+                CaptureTestWindow(window,"tile-map-atlas-region");
+                window.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="TileAtlasSelectRegion")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(100);
+                if(!ButtonNamed("TileMapWholeSprite").IsEnabled||assetChoice.SelectedItem?.ToString()!="tile-atlas.png")
+                    throw new Exception("Direct atlas region not selected");
+            }
+            await PickRegion(atlasDialog);
+            if(Directory.EnumerateFiles(Path.Combine(directory,"Assets/Sprites"),"tile-atlas-*.png").Any()||dialog.LastImportedAsset is not null)
+                throw new Exception("Direct atlas region created derived resources");
+            ButtonNamed("TileMapWholeSprite").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(ButtonNamed("TileMapWholeSprite").IsEnabled) throw new Exception("Whole atlas brush reset");
+            ButtonNamed("TileMapAtlas").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            atlasDialog=dialog.OwnedWindows.OfType<TileAtlasWindow>().Single();
+            create=atlasDialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="TileAtlasCreate");
             create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(150);
             var pieces=Directory.EnumerateFiles(Path.Combine(directory,"Assets/Sprites"),"tile-atlas-*.png").Order().ToArray();
@@ -220,13 +284,24 @@ public partial class MainWindow
             ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(3);
             ButtonNamed("TileMapRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(435);
             ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(3);
-            layerControl.SelectedIndex=2;mode.SelectedIndex=(int)TileMapPaintMode.Brush;
+            layerControl.SelectedIndex=3;mode.SelectedIndex=(int)TileMapPaintMode.Brush;
+            asset.SelectedItem=asset.Items.Cast<object>().Single(i=>i.ToString()=="tile-atlas.png");
+            ButtonNamed("TileMapAtlas").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            await PickRegion(dialog.OwnedWindows.OfType<TileAtlasWindow>().Single());
+            Stroke(12,5,12,5,false);Count(4);
+            ButtonNamed("TileMapWholeSprite").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,Position(12,5),4,
+                new PointerPointProperties(RawInputModifiers.MiddleMouseButton,PointerUpdateKind.MiddleButtonPressed),KeyModifiers.None,1));
+            if(!ButtonNamed("TileMapWholeSprite").IsEnabled) throw new Exception("Region eyedropper");
+            Stroke(13,5,13,5,false);Count(5);
+            ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Count(4);
             await Task.Delay(80);
             CaptureTestWindow(dialog,"tile-map-editor");
             ButtonNamed("TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} result)
                 throw new Exception("Tile dialog did not save");
-            if(result.Cells.Count!=3||result.Cells.Where(c=>c.Layer==0).Any(c=>c.AssetPath!=tile||c.Y!=-5||!c.Solid)||
+            if(result.Cells.Count!=4||result.Cells.Single(c=>c.Layer==3)!=new TileCell(0,-4,atlasPath,false,3,crop)||result.Cells.Where(c=>c.Layer==0).Any(c=>c.AssetPath!=tile||c.Y!=-5||!c.Solid)||
                 !result.Cells.Where(c=>c.Layer==0).Select(c=>c.X).SequenceEqual([-2,0])||
                 result.Cells.Single(c=>c.Layer==2)!=new TileCell(-2,-5,foreground,false,2)||result.CollisionRects.Count!=2||
                 result.CollisionLayer!=2||result.CollisionMask!=1)
@@ -253,13 +328,49 @@ public partial class MainWindow
         var saved=await _projectService.LoadSceneAsync(project,Path.GetFileName(scene.SceneFilePath));
         if(SceneTileMap.Read(saved).Cells.Count!=0) throw new Exception("Tile draft modified the file");
         var rows=await _projectService.InspectSpriteAssetsAsync(project,_currentScene);
-        if(!new[]{tile,foreground}.All(path=>rows.Any(r=>r.AssetPath==path&&r.Status==AssetAuditStatus.Used&&r.References.Any(x=>x.Contains("TileMap2D")))))
+        if(!new[]{tile,foreground,atlasPath}.All(path=>rows.Any(r=>r.AssetPath==path&&r.Status==AssetAuditStatus.Used&&r.References.Any(x=>x.Contains("TileMap2D")))))
             throw new Exception("Tile-only resource missing in asset audit");
         var missing= new SceneTileMap(32,[new(0,0,"Assets/Sprites/nonexistent-tile.png")]).Write(_currentScene!);
         Reject(()=>SceneTileMap.ValidateAssets(directory,missing));
         if(!(await _projectService.InspectProjectAsync(project,missing)).Issues.Any(i=>i.Code=="PI_SPRITE_MISSING"&&i.Location.Contains("TileMap2D")))
             throw new Exception("Missing tile not diagnosed");
-        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shapes, palette, atlas and resource audit PASS");
+        var invalidRegion=new SceneTileMap(32,[new(0,0,atlasPath,Region:new TileSourceRect(7,0,2,2))]).Write(_currentScene!);
+        if(!(await _projectService.InspectProjectAsync(project,invalidRegion)).Issues.Any(i=>i.Code=="PI_TILE_REGION"&&i.Location.Contains(atlasPath)))
+            throw new Exception("Invalid atlas region not diagnosed");
+        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers, shapes, palette, atlas regions, ABI layout and resource audit PASS");
+    }
+
+    /// <summary>Exercise the actual managed-to-bgfx region batch, one texture with two independent regions.</summary>
+    private async Task VerifyGpuTileRegionsAsync(string directory)
+    {
+        const string asset="Assets/Sprites/gpu-tile-regions.png";
+        string path=Path.Combine(directory,asset);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using(var pixels=new SKBitmap(2,1))
+        {
+            pixels.SetPixel(0,0,SKColors.Red);pixels.SetPixel(1,0,SKColors.Lime);
+            using var png=pixels.Encode(SKEncodedImageFormat.Png,100);
+            using var file=File.Create(path);png.SaveTo(file);
+        }
+        var map=new SceneTileMap(32,[new(-1,0,asset,Region:new TileSourceRect(0,0,1,1)),
+            new(1,0,asset,Region:new TileSourceRect(1,0,1,1))]);
+        using var world=EngineRuntimeService.StartScene(directory,[],null,100,"WASD",tileMap:map);
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Default);
+        try
+        {
+            preview.Show();
+            await Task.Delay(150);
+            preview.ToggleNativePreview();
+            await Task.Delay(800);
+            preview.Render(world.CaptureSnapshot());
+            if(!preview.IsNativeRendererVisible||!world.RendererActive||preview.SubmittedSprites!=2||preview.UploadedImageCount!=1)
+                throw new Exception("GPU region batch or shared atlas upload");
+            preview.ToggleNativePreview();
+            await Task.Delay(100);
+            if(preview.IsNativeRendererVisible||!preview.GetVisualDescendants().OfType<TileMapCanvas>().Any())
+                throw new Exception("GPU region fallback to Avalonia");
+        }
+        finally {preview.Close();File.Delete(path);}
     }
 
     /// <summary>Exercise solid-cell merging, legacy format, native/fallback movement and collision filtering.</summary>

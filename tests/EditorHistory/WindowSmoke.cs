@@ -5947,6 +5947,7 @@ public partial class MainWindow
                 await Task.Delay(200);
                 if (Directory.Exists(checkPath) || _runtimeService is not null || _currentProject is not null)
                     throw new Exception("GPU sample cleanup failed");
+                await VerifyGpuTileRegionsAsync(Path.Combine(root.FullName,"GpuTileRegions"));
             }
             await VerifyExampleAsync(root);
             result = 0;

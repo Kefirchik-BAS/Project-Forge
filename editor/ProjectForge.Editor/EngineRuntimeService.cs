@@ -1,3 +1,4 @@
+using Avalonia;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -301,6 +302,35 @@ internal sealed partial class EngineRuntimeService : IDisposable
         {
             ThrowIfFailed(ForgeNative.EndFrame(_engine), "Forge_EndFrame");
         }
+    }
+
+    private bool? _spriteRegionAbiSupported;
+
+    /// <summary>Submit region commands only against native ABI 1.12 or newer.</summary>
+    internal unsafe void RenderNativeRegionFrame(float x,float y,float zoom,ForgeSpriteRegionDraw[] batch,int count)
+    {
+        ThrowIfDisposed();
+        if(!_rendererActive) return;
+        if(count<0||count>batch.Length) throw new ArgumentOutOfRangeException(nameof(count));
+        if(!_spriteRegionAbiSupported.HasValue)
+        {
+            var version=new JointAbiVersion{Size=(uint)Marshal.SizeOf<JointAbiVersion>()};
+            try
+            {
+                _spriteRegionAbiSupported=ForgeNative.GetJointApiVersion(ref version)==0&&
+                    version.Size==Marshal.SizeOf<JointAbiVersion>()&&version.Major==1&&version.Minor>=12;
+            }
+            catch(EntryPointNotFoundException){_spriteRegionAbiSupported=false;}
+        }
+        if(_spriteRegionAbiSupported!=true) throw new NotSupportedException(EditorLocalization.Get("TileRegionAbi"));
+        ThrowIfFailed(ForgeNative.BeginFrame(_engine),"Forge_BeginFrame");
+        try
+        {
+            fixed(ForgeSpriteRegionDraw* data=batch)
+                ThrowIfFailed(ForgeNative.DrawSpriteRegions(_engine,x,y,zoom,(IntPtr)data,(uint)count),"Forge_DrawSpriteRegions");
+            ThrowIfFailed(ForgeNative.RenderFrame(_engine,_world),"Forge_RenderFrame");
+        }
+        finally {ThrowIfFailed(ForgeNative.EndFrame(_engine),"Forge_EndFrame");}
     }
 
     /// <summary>
@@ -770,6 +800,11 @@ internal static partial class ForgeNative
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint DrawSprites(ulong engine, float x, float y, float zoom, IntPtr sprites, uint count);
 
+    /// <summary>Submits a borrowed array of ABI 1.12 sprite region commands.</summary>
+    [LibraryImport("forge_abi",EntryPoint="Forge_DrawSpriteRegions")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint DrawSpriteRegions(ulong engine,float x,float y,float zoom,IntPtr sprites,uint count);
+
     /// <summary>Submits the selected World's native diagnostic frame.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_RenderFrame")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -860,6 +895,21 @@ internal struct ForgeSpriteDraw
     internal float X, Y, Width, Height, Degrees;
     internal int Layer;
     internal uint Rgba, Flags;
+}
+
+/// <summary>Native ABI 1.12 region extension; legacy sprite layout remains unchanged.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeSpriteRegionDraw
+{
+    internal ForgeSpriteDraw Sprite;
+    internal float U0,V0,U1,V1;
+
+    /// <summary>Use the exact source region, or unchanged full-image UVs.</summary>
+    internal static ForgeSpriteRegionDraw Create(ForgeSpriteDraw sprite,TileSourceRect? source,PixelSize pixels)
+    {
+        var uv=source?.ToUv(pixels)??(0f,0f,1f,1f);
+        return new(){Sprite=sprite,U0=uv.Item1,V0=uv.Item2,U1=uv.Item3,V1=uv.Item4};
+    }
 }
 
 /// <summary>Native RGBA8 upload descriptor.</summary>

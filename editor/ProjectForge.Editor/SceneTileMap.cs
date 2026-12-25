@@ -8,7 +8,8 @@ namespace ProjectForge.Editor;
 /// <summary>One occupied cell on an independent ordered visual layer of the scene.</summary>
 internal sealed record TileCell([property: JsonRequired] int X, [property: JsonRequired] int Y, [property: JsonRequired] string AssetPath,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Solid = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Layer = 0);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Layer = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] TileSourceRect? Region = null);
 
 /// <summary>Immutable sparse tile layer, with bounded 16×16 chunk lookup independent of ECS entities.</summary>
 internal sealed class SceneTileMap
@@ -35,6 +36,7 @@ internal sealed class SceneTileMap
     internal IReadOnlyList<TileCell> Cells { get; }
     internal bool HasBackground { get; }
     internal bool HasForeground { get; }
+    internal bool HasRegions { get; }
     internal Rect? WorldBounds { get; }
     internal IReadOnlyList<Rect> CollisionRects { get; }
 
@@ -47,7 +49,7 @@ internal sealed class SceneTileMap
         CollisionLayer=collisionLayer;CollisionMask=collisionMask;
         var copy = cells.Take(MaxCells + 1).ToArray();
         if (copy.Length > MaxCells || copy.Any(cell => cell is null || cell.Layer is <0 or >=LayerCount || !ValidCell(cellSize, cell.X, cell.Y) ||
-            cell.AssetPath is null || cell.AssetPath.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(cell.AssetPath)) ||
+            cell.Region is { IsValid: false } || cell.AssetPath is null || cell.AssetPath.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(cell.AssetPath)) ||
             copy.Select(cell => (cell.Layer,cell.X, cell.Y)).Distinct().Count() != copy.Length ||
             copy.Sum(cell => (long)cell.AssetPath.Length) > MaxAssetChars)
             throw new InvalidDataException("Invalid, duplicate or oversized tile map cells.");
@@ -57,6 +59,7 @@ internal sealed class SceneTileMap
         Cells = Array.AsReadOnly(sorted);
         HasBackground=sorted.Any(cell=>cell.Layer<ForegroundStart);
         HasForeground=sorted.Any(cell=>cell.Layer>=ForegroundStart);
+        HasRegions=sorted.Any(cell=>cell.Region.HasValue);
         CollisionRects = Array.AsReadOnly(BuildCollisionRects(cellSize, sorted));
         _chunks = sorted.GroupBy(cell => (ChunkOf(cell.X), ChunkOf(cell.Y))).ToDictionary(group => group.Key, group => group.ToArray());
         if (sorted.Length > 0)
@@ -97,8 +100,9 @@ internal sealed class SceneTileMap
         try
         {
             var source = element.Deserialize<Source>(Options);
-            if (source is null || source.Version is not (1 or 2 or 3 or 4) || source.Cells is null ||
+            if (source is null || source.Version is not (1 or 2 or 3 or 4 or 5) || source.Cells is null ||
                 (source.Version == 1 && source.Cells.Any(cell => cell is { Solid: true })) ||
+                (source.Version<5 && source.Cells.Any(cell=>cell?.Region is not null)) ||
                 (source.Version <4 && source.Cells.Any(cell => cell is { Layer: not 0 })) ||
                 (source.Version<3 && (source.CollisionLayer.HasValue||source.CollisionMask.HasValue)) ||
                 (source.Version>=3 && (!source.CollisionLayer.HasValue||!source.CollisionMask.HasValue))) throw new InvalidDataException("Unknown tile map version.");
@@ -116,8 +120,8 @@ internal sealed class SceneTileMap
         else
         {
             bool layered=Cells.Any(cell=>cell.Layer!=0);
-            settings[Key] = JsonSerializer.SerializeToElement(new Source(layered ? 4 : customFilter ? 3 : CollisionRects.Count == 0 ? 1 : 2,
-                CellSize, Cells.ToArray(), customFilter||layered?CollisionLayer:null,customFilter||layered?CollisionMask:null), Options);
+            settings[Key] = JsonSerializer.SerializeToElement(new Source(HasRegions ? 5 : layered ? 4 : customFilter ? 3 : CollisionRects.Count == 0 ? 1 : 2,
+                CellSize, Cells.ToArray(), customFilter||layered||HasRegions?CollisionLayer:null,customFilter||layered||HasRegions?CollisionMask:null), Options);
         }
         var result = scene with { Settings = settings };
         if (settings.TryGetValue(Key,out var value) && value is JsonElement raw)
@@ -153,9 +157,30 @@ internal sealed class SceneTileMap
     /// <summary>Reject missing or redirected tiles before launch/export, while retaining editor diagnostics.</summary>
     internal static void ValidateAssets(string directory, ForgeSceneManifest scene)
     {
-        foreach (var asset in Read(scene).Assets)
+        var map=Read(scene);
+        foreach (var asset in map.Assets)
             if (ProjectSpritePath.Resolve(directory, asset) is null)
                 throw new InvalidDataException(EditorLocalization.Get("SpriteUnavailable") + ": " + asset);
+        foreach(var asset in map.InvalidRegionAssets(directory))
+            throw new InvalidDataException(EditorLocalization.Get("TileRegionInvalid")+": "+asset);
+    }
+
+    /// <summary>Validate atlas bounds once per referenced source, without decoding full images.</summary>
+    internal IEnumerable<string> InvalidRegionAssets(string directory)
+    {
+        foreach(var group in Cells.Where(cell=>cell.Region.HasValue).GroupBy(cell=>cell.AssetPath,StringComparer.Ordinal))
+        {
+            var path=ProjectSpritePath.Resolve(directory,group.Key);
+            if(path is null) continue;
+            bool valid=false;
+            try
+            {
+                using var codec=SkiaSharp.SKCodec.Create(path);
+                valid=codec is not null&&group.All(cell=>cell.Region!.Value.Fits(new PixelSize(codec.Info.Width,codec.Info.Height)));
+            }
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException) {}
+            if(!valid) yield return group.Key;
+        }
     }
 
     /// <summary>Render only chunks intersecting the camera rectangle, then filter their actual cells.</summary>

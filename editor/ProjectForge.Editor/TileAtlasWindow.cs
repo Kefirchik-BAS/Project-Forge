@@ -1,10 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
 namespace ProjectForge.Editor;
+
+internal sealed record TileAtlasResult(string[]? Files,TileSourceRect? Region);
 
 /// <summary>Cut a chosen uniform atlas into project-local PNG resources; the source is never changed.</summary>
 internal sealed class TileAtlasWindow : Window
@@ -16,6 +19,8 @@ internal sealed class TileAtlasWindow : Window
     private readonly TextBlock _status=new(){Name="TileAtlasStatus",TextWrapping=TextWrapping.Wrap};
     private readonly Button _create=new(){Name="TileAtlasCreate",Content=T("TileAtlasCreate")};
     private readonly AtlasPreview _preview;
+    private readonly Button _select=new(){Name="TileAtlasSelectRegion",Content=T("TileAtlasSelectRegion")};
+    private (int X,int Y) _selected;
 
     internal TileAtlasWindow(string directory,string source,Bitmap bitmap)
     {
@@ -25,12 +30,12 @@ internal sealed class TileAtlasWindow : Window
         var toolbar=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={
             new TextBlock{Text=T("SheetColumns"),VerticalAlignment=VerticalAlignment.Center},_columns,
             new TextBlock{Text=T("SheetRows"),VerticalAlignment=VerticalAlignment.Center},_rows}};
-        _preview=new AtlasPreview(bitmap,()=>TryGrid(bitmap,out int columns,out int rows)?(columns,rows):(0,0))
+        _preview=new AtlasPreview(bitmap,()=>TryGrid(bitmap,out int columns,out int rows)?(columns,rows):(0,0),()=>_selected,cell=>{_selected=cell;Refresh(bitmap);})
             {Name="TileAtlasPreview",MinHeight=160};
         RenderOptions.SetBitmapInterpolationMode(_preview,BitmapInterpolationMode.None);
         var cancel=new Button{Content=T("Cancel")};
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,
-            Children={_create,cancel}};
+            Children={_select,_create,cancel}};
         var header=new StackPanel{Spacing=8,Children={dimension,toolbar}};
         var footer=new StackPanel{Spacing=8,Children={_status,new TextBlock{Text=T("TileAtlasPersist"),TextWrapping=TextWrapping.Wrap},buttons}};
         var layout=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto")};
@@ -42,8 +47,13 @@ internal sealed class TileAtlasWindow : Window
         _create.Click+=(_,_)=>
         {
             if(!TryGrid(bitmap,out int columns,out int rows)) return;
-            try { Close(SpriteSheetImporter.Extract(directory,source,columns,rows,Limit)); }
+            try { Close(new TileAtlasResult(SpriteSheetImporter.Extract(directory,source,columns,rows,Limit),null)); }
             catch(Exception error){_status.Text=T("SheetImportError")+": "+error.Message;}
+        };
+        _select.Click+=(_,_)=>
+        {
+            if(TryGrid(bitmap,out int columns,out int rows))
+                Close(new TileAtlasResult(null,TileSourceRect.FromGrid(bitmap.PixelSize,columns,rows,_selected.X,_selected.Y)));
         };
         Refresh(bitmap);
     }
@@ -60,28 +70,51 @@ internal sealed class TileAtlasWindow : Window
     {
         bool valid=TryGrid(bitmap,out int columns,out int rows);
         _create.IsEnabled=valid;
-        _status.Text=valid?EditorLocalization.Format("TileAtlasDimensions",columns*rows,bitmap.PixelSize.Width/columns,bitmap.PixelSize.Height/rows):T("TileAtlasGridError");
+        _select.IsEnabled=valid;
+        if(valid) _selected=(Math.Clamp(_selected.X,0,columns-1),Math.Clamp(_selected.Y,0,rows-1));
+        _status.Text=valid?EditorLocalization.Format("TileAtlasDimensions",columns*rows,bitmap.PixelSize.Width/columns,bitmap.PixelSize.Height/rows)+" · "+EditorLocalization.Format("TileAtlasSelected",_selected.X+1,_selected.Y+1):T("TileAtlasGridError");
         _preview.InvalidateVisual();
     }
 
     /// <summary>Scale to fit and overlay the exact atlas partition without distorting its aspect.</summary>
-    private sealed class AtlasPreview(Bitmap bitmap,Func<(int Columns,int Rows)> grid):Control
+    private sealed class AtlasPreview(Bitmap bitmap,Func<(int Columns,int Rows)> grid,Func<(int X,int Y)> selected,Action<(int X,int Y)> select):Control
     {
         public override void Render(DrawingContext context)
         {
             base.Render(context);
             if(Bounds.Width<=0||Bounds.Height<=0) return;
-            double scale=Math.Min(Bounds.Width/bitmap.PixelSize.Width,Bounds.Height/bitmap.PixelSize.Height);
-            double width=bitmap.PixelSize.Width*scale,height=bitmap.PixelSize.Height*scale;
-            var dest=new Rect((Bounds.Width-width)/2,(Bounds.Height-height)/2,width,height);
+            var dest=ImageBounds();
+            double width=dest.Width,height=dest.Height;
             context.DrawRectangle(Brushes.Black,null,dest);
             context.DrawImage(bitmap,dest);
             var (columns,rows)=grid();
             if(columns<=0||rows<=0) return;
+            var cell=selected();
+            var highlight=new Rect(dest.X+cell.X*width/columns,dest.Y+cell.Y*height/rows,width/columns,height/rows);
+            context.DrawRectangle(new SolidColorBrush(Color.Parse("#407DE4FF")),new Pen(Brushes.Cyan,3),highlight);
             var shadow=new Pen(Brushes.Black,3);var line=new Pen(Brushes.White,1);
             void GridLine(Point a,Point b){context.DrawLine(shadow,a,b);context.DrawLine(line,a,b);}
             for(int x=1;x<columns;x++) GridLine(new Point(dest.X+x*width/columns,dest.Y),new Point(dest.X+x*width/columns,dest.Bottom));
             for(int y=1;y<rows;y++) GridLine(new Point(dest.X,dest.Y+y*height/rows),new Point(dest.Right,dest.Y+y*height/rows));
+        }
+
+        /// <summary>Map the undistorted grid to the preview's local coordinates.</summary>
+        private Rect ImageBounds()
+        {
+            double scale=Math.Min(Bounds.Width/bitmap.PixelSize.Width,Bounds.Height/bitmap.PixelSize.Height);
+            double width=bitmap.PixelSize.Width*scale,height=bitmap.PixelSize.Height*scale;
+            return new Rect((Bounds.Width-width)/2,(Bounds.Height-height)/2,width,height);
+        }
+
+        /// <summary>Pick exactly one visible source cell, excluding the letterbox.</summary>
+        protected override void OnPointerPressed(PointerPressedEventArgs e)
+        {
+            base.OnPointerPressed(e);
+            var (columns,rows)=grid();var dest=ImageBounds();var p=e.GetPosition(this);
+            if(!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed||columns<=0||rows<=0||
+                dest.Width<=0||dest.Height<=0||!dest.Contains(p)||p.X>=dest.Right||p.Y>=dest.Bottom) return;
+            select(((int)((p.X-dest.X)*columns/dest.Width),(int)((p.Y-dest.Y)*rows/dest.Height)));
+            e.Handled=true;
         }
     }
 }
