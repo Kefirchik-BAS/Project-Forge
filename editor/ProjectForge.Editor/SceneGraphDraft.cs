@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
     private readonly HashSet<Guid> _triggers;
@@ -304,7 +304,7 @@ internal sealed class SceneGraphDraft
             properties["action"] = JsonSerializer.SerializeToElement("restart");
         }
         else if (type == GraphNodeTypes.SetAmbientLight) properties["percent"] = JsonSerializer.SerializeToElement(100);
-        else if (type is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.FollowCamera)
+        else if (type is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.FollowCamera)
         {
             var entity = (type == GraphNodeTypes.SetLightIntensity ? _sceneLights : type == GraphNodeTypes.ParticleBurst ? _sceneEmitters : _sceneEntities).OrderBy(id => id).FirstOrDefault();
             if (entity == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphVisualTargetInvalid"));
@@ -312,6 +312,7 @@ internal sealed class SceneGraphDraft
             if (type == GraphNodeTypes.SetVisible) properties["visible"] = JsonSerializer.SerializeToElement(false);
             if (type is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetLightIntensity) properties["percent"] = JsonSerializer.SerializeToElement(100);
             if (type == GraphNodeTypes.SetMirror) properties["mode"] = JsonSerializer.SerializeToElement(0);
+            if (type == GraphNodeTypes.SetTint) properties["rgb"] = JsonSerializer.SerializeToElement(GraphNodeTypes.MaxSpriteTint);
             if (type == GraphNodeTypes.ParticleBurst) properties["count"] = JsonSerializer.SerializeToElement(24);
         }
         else if (type == GraphNodeTypes.ChangeScene)
@@ -527,7 +528,7 @@ internal sealed class SceneGraphDraft
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             properties["action"] = JsonSerializer.SerializeToElement(text);
         }
-        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight or GraphNodeTypes.FollowCamera)
+        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight or GraphNodeTypes.FollowCamera)
         {
             if (node.NodeTypeId != GraphNodeTypes.SetAmbientLight)
             {
@@ -538,7 +539,7 @@ internal sealed class SceneGraphDraft
                 properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             }
             if (node.NodeTypeId == GraphNodeTypes.SetVisible) properties["visible"] = JsonSerializer.SerializeToElement(visible);
-            if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight)
+            if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight)
             {
                 if (operandVariable is Guid variable)
                 {
@@ -549,11 +550,12 @@ internal sealed class SceneGraphDraft
                 else
                 {
                     bool mirror = node.NodeTypeId == GraphNodeTypes.SetMirror;
+                    bool tint = node.NodeTypeId == GraphNodeTypes.SetTint;
                     bool burst = node.NodeTypeId == GraphNodeTypes.ParticleBurst;
-                    if (value < 0 || value > (mirror ? 3 : burst ? GraphNodeTypes.MaxParticleBurst : 100))
-                        throw new InvalidOperationException(EditorLocalization.Get(mirror ? "GraphMirrorInvalid" : burst ? "GraphParticleBurstInvalid" :
+                    if (value < 0 || value > (mirror ? 3 : tint ? GraphNodeTypes.MaxSpriteTint : burst ? GraphNodeTypes.MaxParticleBurst : 100))
+                        throw new InvalidOperationException(EditorLocalization.Get(mirror ? "GraphMirrorInvalid" : tint ? "GraphTintInvalid" : burst ? "GraphParticleBurstInvalid" :
                             node.NodeTypeId == GraphNodeTypes.SetOpacity ? "GraphOpacityInvalid" : "GraphLightPercentInvalid"));
-                    properties[mirror ? "mode" : burst ? "count" : "percent"] = JsonSerializer.SerializeToElement(value);
+                    properties[mirror ? "mode" : tint ? "rgb" : burst ? "count" : "percent"] = JsonSerializer.SerializeToElement(value);
                 }
             }
         }

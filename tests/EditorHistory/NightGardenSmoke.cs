@@ -59,8 +59,9 @@ public partial class MainWindow
             }
             int Value() => world.InspectLogic()!.Variables.Single(v => v.Id == status).Value;
             LightSource2D[] Lights() => world.CaptureLights(world.CaptureSnapshot());
+            int[] Tints() => posts.Select(post => world.CaptureSnapshot().Single(e => e.Id == post.Id).Presentation!.Value.TintRgb).ToArray();
             Step(1);
-            if (Value() != 1 || Lights().Length != 4 || world.CaptureShadowCasters(world.CaptureSnapshot()).Length != 2 ||
+            if (Value() != 1 || Lights().Length != 4 || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.CaptureShadowCasters(world.CaptureSnapshot()).Length != 2 ||
                 !preview.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay")))
                 throw new Exception("Night garden lights did not start");
             await Task.Delay(100);
@@ -68,7 +69,7 @@ public partial class MainWindow
             var stop = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == hud.Buttons[1].Id);
             stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Step(1);
-            if (Value() != 0 || Lights().Length != 2 || world.CaptureSnapshot().Where(e => e.Id == left.Id || e.Id == right.Id).Any(e => e.Visible))
+            if (Value() != 0 || Lights().Length != 2 || !Tints().SequenceEqual(new[] { 0x505050, 0x505050 }) || world.CaptureSnapshot().Where(e => e.Id == left.Id || e.Id == right.Id).Any(e => e.Visible))
                 throw new Exception("Night garden lamp masking");
             await Task.Delay(100);
             CaptureTestWindow(preview, "night-garden-lamps-off");
@@ -79,7 +80,7 @@ public partial class MainWindow
                 throw new Exception("Player lantern did not follow live pose");
             if (!world.SetGraphKey("F", true)) throw new Exception("Night light key not bound");
             Step(1);
-            if (Value() != 1 || Lights().Length != 4 || world.InspectLogic()?.Error is not null ||
+            if (Value() != 1 || Lights().Length != 4 || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.InspectLogic()?.Error is not null ||
                 !preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == EditorLocalization.Get("NightLightsStatus") + ": 1"))
                 throw new Exception("Night garden restart key or HUD");
         }

@@ -52,7 +52,7 @@ public sealed partial class ProjectService
         var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
         draft.SetProperties(message, EditorLocalization.Get("NightGardenHint"), null, 0);
         var status = draft.AddVariable(EditorLocalization.Get("NightLightsStatus"), 1);
-        // F/G and both HUD buttons control only the two independent lamp sources, never the player or goal.
+        // F/G and HUD control the two lamps and the independent post colors, never the player or goal.
         void Chain(bool enable, string key, HudButton button, int y)
         {
             var keyNode = draft.AddNode(GraphNodeTypes.KeyDown, 0, y);
@@ -63,11 +63,16 @@ public sealed partial class ProjectService
             draft.SetProperties(a, "", left.Id, 0, visible: enable);
             var b = draft.AddNode(GraphNodeTypes.SetVisible, 550, y + 65);
             draft.SetProperties(b, "", right.Id, 0, visible: enable);
-            var state = draft.AddNode(GraphNodeTypes.SetInt, 830, y + 65);
+            var tintA = draft.AddNode(GraphNodeTypes.SetTint, 830, y + 65);
+            var tintB = draft.AddNode(GraphNodeTypes.SetTint, 1100, y + 65);
+            draft.SetProperties(tintA, "", posts[0].Id, enable ? 0xFFD49A : 0x505050);
+            draft.SetProperties(tintB, "", posts[1].Id, enable ? 0x9ACBFF : 0x505050);
+            var state = draft.AddNode(GraphNodeTypes.SetInt, 1370, y + 65);
             draft.SetProperties(state, "", status, enable ? 1 : 0);
-            var end = draft.AddNode(GraphNodeTypes.End, 1100, y + 65);
+            var end = draft.AddNode(GraphNodeTypes.End, 1640, y + 65);
             draft.Connect(keyNode, "out", a); draft.Connect(click, "out", a); draft.Connect(a, "out", b);
-            draft.Connect(b, "out", state); draft.Connect(state, "out", end);
+            draft.Connect(b, "out", tintA); draft.Connect(tintA, "out", tintB);
+            draft.Connect(tintB, "out", state); draft.Connect(state, "out", end);
         }
         Chain(true, "F", start, 240);
         Chain(false, "G", stop, 530);

@@ -379,6 +379,7 @@ public partial class MainWindow
         await VerifyNightGardenAsync(root);
         await VerifyLightGraphAsync(root);
         await VerifySpriteMirrorGraphAsync(root);
+        await VerifySpriteTintGraphAsync(root);
         Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
     }
 }
