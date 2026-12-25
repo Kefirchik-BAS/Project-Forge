@@ -276,12 +276,35 @@ public partial class MainWindow
             await Task.Delay(150);
             var view=_runtimePreview??throw new Exception("Sphere lab F5 window");
             var world=_runtimeService??throw new Exception("Sphere lab F5 world");
-            world.SetPaused(true);world.SetPreviewFocus(true);
+            view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F7});
+            if(!_runtimePaused)throw new Exception("Sphere lab F7 did not pause");
+            world.SetPreviewFocus(true);
             int Count(string key)=>world.InspectLogic()!.Variables.Single(v=>v.Name==EditorLocalization.Get(key)).Value;
             void SphereKey(PhysicalKey key,bool down)=>view.RaiseEvent(new KeyEventArgs{PhysicalKey=key,Key=Key.None,RoutedEvent=down?KeyDownEvent:KeyUpEvent});
             if(world.LogicStatus!=EditorLocalization.Get("Sphere3DLabOutside")||Count("Sphere3DLabAll")!=1||
                 Count("Sphere3DLabDynamic")!=0||world.CaptureScene3D().Single(p=>p.Id==center.Id).Rgb!=0x6CE1E6)
                 throw new Exception("Sphere lab initial counts");
+            view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F8});
+            var sphereToggle=view.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Physics3DSphereToggle");
+            var sphereCenter=view.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="Physics3DSphereCenter");
+            var sphereRadius=view.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="Physics3DSphereRadius");
+            var sphereFilter=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DSphereFilter");
+            var sphereResult=view.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="Physics3DSphereResult");
+            var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+            sphereToggle.IsChecked=true;await Task.Delay(70);Paint(canvas);
+            if(canvas.SphereProbe is not { } initial || !initial.Hits.SequenceEqual([block.Id]) ||
+                canvas.VisibleSphereSegments<30 || !(sphereResult.Text??"").Contains(block.Name))
+                throw new Exception("Sphere F8 actual body and visible wire");
+            sphereFilter.SelectedIndex=2;await Task.Delay(70);Paint(canvas);
+            if(canvas.SphereProbe is not {Hits.Length:0} || canvas.VisibleSphereSegments<30 ||
+                sphereResult.Text!=EditorLocalization.Get("Physics3DSphereEmpty"))
+                throw new Exception("Sphere F8 dynamic-only miss");
+            sphereRadius.Text="0";await Task.Delay(70);Paint(canvas);
+            if(canvas.SphereProbe is not null||canvas.VisibleSphereSegments!=0||
+                sphereResult.Text!=EditorLocalization.Get("Physics3DSphereInvalid"))
+                throw new Exception("Sphere F8 invalid radius left stale data");
+            sphereRadius.Text="1.8";sphereFilter.SelectedIndex=0;
+            sphereCenter.Text="0 0,8 0";world.SetPreviewFocus(true);
             SphereKey(PhysicalKey.D,true);for(int i=0;i<45;i++)world.Step();SphereKey(PhysicalKey.D,false);
             for(int i=0;i<5;i++)world.Step();view.Render(world.CaptureSnapshot());
             if(world.LogicStatus!=EditorLocalization.Get("Sphere3DLabEntered")||Count("Sphere3DLabAll")!=2||
@@ -289,7 +312,19 @@ public partial class MainWindow
                 !world.TryReadScene3DBody(new ProjectForge.GameSdk.Scene3DObjectId(mover.Id),out var stopped)||stopped.Velocity!=Vector3.Zero||
                 world.CaptureScene3D().Single(p=>p.Id==block.Id)!=block)
                 throw new Exception("Sphere lab real motion/count, release stop or static object");
+            await Task.Delay(70);Paint(canvas);
+            if(canvas.SphereProbe is not { } entered || !entered.Hits.ToHashSet().SetEquals([block.Id,mover.Id])||
+                !(sphereResult.Text??"").Contains(mover.Name))throw new Exception("Sphere F8 stale live query");
+            sphereFilter.SelectedIndex=1;await Task.Delay(70);
+            if(canvas.SphereProbe is not { } staticOnly||!staticOnly.Hits.SequenceEqual([block.Id]))
+                throw new Exception("Sphere F8 static-only filter");
+            sphereFilter.SelectedIndex=0;
             CaptureTestWindow(view,"3d-sphere-lab-f5");
+            view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F8});
+            await Task.Delay(70);Paint(canvas);
+            if(canvas.SphereProbe is not null||canvas.VisibleSphereSegments!=0||view.PhysicsVisible)
+                throw new Exception("Sphere F8 disable");
+            world.SetPreviewFocus(true);
             SphereKey(PhysicalKey.A,true);for(int i=0;i<60;i++)world.Step();SphereKey(PhysicalKey.A,false);for(int i=0;i<4;i++)world.Step();
             if(world.LogicStatus!=EditorLocalization.Get("Sphere3DLabOutside")||Count("Sphere3DLabAll")!=1||
                 Count("Sphere3DLabDynamic")!=0||world.CaptureScene3D().Single(p=>p.Id==center.Id).Rgb!=0x6CE1E6)
@@ -314,6 +349,8 @@ public partial class MainWindow
         try
         {
             game.Show();
+            if(game.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="Physics3DSphereToggle"))
+                throw new Exception("Sphere F8 controls leaked into standalone game");
             for(int i=0;i<80&&!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==EditorLocalization.Get("Sphere3DLabOutside"));i++)
                 await Task.Delay(50);
             if(!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==EditorLocalization.Get("Sphere3DLabOutside")))
@@ -381,7 +418,20 @@ public partial class MainWindow
             if(Choice("Sphere3DCenterInput").Items.Count!=3||Choice("Sphere3DMaskInput").SelectedIndex!=1||
                 Choice("Sphere3DVariableInput").SelectedItem?.ToString()!="Динамические"||Radius().Text!="10")
                 throw new Exception("Sphere graph inspector");
-            Radius().Text="17";Choice("Sphere3DMaskInput").SelectedIndex=0;
+            Canvas Preview()=>dialog.GetVisualDescendants().OfType<Canvas>().Single(c=>c.Name=="SphereGeometryPreview");
+            var sketch=Preview();
+            var markers=sketch.Children.OfType<Avalonia.Controls.Shapes.Ellipse>().Where(c=>c.Name=="SphereBodyOrigin").ToArray();
+            if(sketch.Children.OfType<Avalonia.Controls.Shapes.Ellipse>().Count(c=>c.Name?.StartsWith("SphereFootprint")==true)!=2||
+                markers.Length!=2||markers.Any(c=>c.Tag is not Guid id||id!=moving.Id))
+                throw new Exception("Sphere graph orthographic sketch dynamic filter");
+            var originalWidth=sketch.Children.OfType<Avalonia.Controls.Shapes.Ellipse>().Single(c=>c.Name=="SphereFootprintXZ").Width;
+            Radius().Text="0";await Task.Delay(20);
+            if(sketch.Children.Count!=0)throw new Exception("Sphere invalid sketch retained marks");
+            Radius().Text="17";Choice("Sphere3DMaskInput").SelectedIndex=0;await Task.Delay(30);
+            if(sketch.Children.OfType<Avalonia.Controls.Shapes.Ellipse>().Single(c=>c.Name=="SphereFootprintXZ").Width<=originalWidth||
+                sketch.Children.OfType<Avalonia.Controls.Shapes.Ellipse>().Count(c=>c.Name=="SphereBodyOrigin"&&c.Tag is Guid id&&id==fixedBody.Id)!=2||
+                sketch.Children.OfType<Avalonia.Controls.Shapes.Ellipse>().Any(c=>c.Name=="SphereBodyOrigin"&&c.Tag is Guid id&&id!=fixedBody.Id))
+                throw new Exception("Sphere radius and static sketch preview");
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
             if(Radius().Text!="17"||Choice("Sphere3DMaskInput").SelectedIndex!=0)throw new Exception("Sphere radius/mask edit");
             Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);

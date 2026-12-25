@@ -36,6 +36,7 @@ internal sealed partial class RuntimePreviewWindow
         _physicsButton.Content = EditorLocalization.Get(PhysicsVisible ? "HidePhysics" : "ShowPhysics") + "  F8";
         _physicsStats.IsVisible = PhysicsVisible && _physicsButton.IsEnabled;
         RefreshSegmentInspector();
+        RefreshSphereInspector();
     }
 
     /// <summary>Batch all compound collider outlines into one non-interactive visual.</summary>
@@ -57,6 +58,7 @@ internal sealed partial class RuntimePreviewWindow
             VisibleMotionVectors3D=bodies3D.Count(b=>b.Dynamic&&b.Velocity.Length()>.02f);
         }
         RefreshSegmentInspector();
+        RefreshSphereInspector();
         if (!PhysicsVisible) return;
         var layer = new PhysicsLayer
         {

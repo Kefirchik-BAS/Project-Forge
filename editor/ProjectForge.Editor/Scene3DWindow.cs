@@ -592,6 +592,8 @@ internal sealed class Scene3DCanvas : Control
     internal bool ShowBodies { get; set; }
     internal SceneBody3DDiagnostic[] BodyDiagnostics { get; set; }=[];
     internal Scene3DSegmentProbe? SegmentProbe {get;set;}
+    internal Scene3DSphereProbe? SphereProbe {get;set;}
+    internal int VisibleSphereSegments {get;private set;}
     internal int VisibleProbeSegments {get;private set;}
     internal int VisibleBodySegments {get;private set;}
     internal int VisibleVelocitySegments {get;private set;}
@@ -601,7 +603,7 @@ internal sealed class Scene3DCanvas : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);context.FillRectangle(new SolidColorBrush(Color.Parse("#18202D")),new Rect(Bounds.Size));
-        VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleGridSegments=0;
+        VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleSphereSegments=0;VisibleGridSegments=0;
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||!_mesh.HasGeometry)return;
         foreach(var t in ProjectFaces())
         {
@@ -615,6 +617,7 @@ internal sealed class Scene3DCanvas : Control
         if(ShowGrid && Camera is null)DrawPlacementGrid(context);
         if(ShowBodies)DrawBodyWire(context);
         if(SegmentProbe is { } probe)DrawSegmentProbe(context,probe);
+        if(SphereProbe is { } sphere)DrawSphereProbe(context,sphere);
     }
 
     /// <summary>Draw a bounded world-plane reference grid centered at the selected origin, frozen while a drag is active.</summary>
@@ -668,6 +671,41 @@ internal sealed class Scene3DCanvas : Control
             Draw(probe.Hit.Point,probe.Hit.Point+probe.Hit.Normal*.65f,Brushes.White);
         }
         else Draw(probe.Start,probe.End,Brushes.Goldenrod);
+    }
+
+    /// <summary>Draw three clipped great circles, then emphasize exactly the live returned collider outlines.</summary>
+    private void DrawSphereProbe(DrawingContext context,Scene3DSphereProbe probe)
+    {
+        var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
+        void Draw(IEnumerable<(Vector3 A,Vector3 B)> segments,IBrush brush,double width)
+        {
+            var geometry=new StreamGeometry();int count=0;
+            using(var g=geometry.Open())
+                foreach(var (a,b) in segments)
+                    if(projection.Segment(a,b) is { } line)
+                    {
+                        g.BeginFigure(line.A,false);g.LineTo(line.B);g.EndFigure(false);count++;
+                    }
+            if(count>0)context.DrawGeometry(null,new Pen(brush,width),geometry);
+            VisibleSphereSegments+=count;
+        }
+        IEnumerable<(Vector3 A,Vector3 B)> Circles()
+        {
+            const int segments=SceneColliderWire3D.CircleSegments;
+            for(int axis=0;axis<3;axis++)
+            {
+                Vector3 Point(int i)
+                {
+                    float angle=MathF.Tau*(i%segments)/segments;
+                    float a=probe.Radius*MathF.Cos(angle),b=probe.Radius*MathF.Sin(angle);
+                    return probe.Center+(axis switch{0=>new Vector3(0,a,b),1=>new(a,0,b),_=>new(a,b,0)});
+                }
+                for(int i=0;i<segments;i++)yield return(Point(i),Point(i+1));
+            }
+        }
+        Draw(Circles(),probe.Hits.Length>0?Brushes.Lime:Brushes.Goldenrod,2);
+        var ids=probe.Hits.ToHashSet();
+        Draw(_items.Where(p=>ids.Contains(p.Id)).SelectMany(SceneColliderWire3D.Segments),Brushes.Lime,2.4);
     }
 
     /// <summary>Batch clipped static/dynamic outlines and live velocity arrows into three non-interactive paths.</summary>
