@@ -1,0 +1,69 @@
+using ProjectForge.GameSdk;
+using ProjectForge.ManagedRuntime;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class EngineRuntimeService
+{
+    private BehaviourRuntime? _behaviourRuntime;
+    private bool _behaviourPaused;
+    private const float ScriptFixedSeconds = 1f / 60;
+
+    /// <summary>
+    /// Adapter to the existing native World and immutable scene mirror, not a component store.
+    /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
+    /// Future structural operations must introduce generation changes before reusing UUIDs.
+    /// </summary>
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityComponentReader
+    {
+        public Guid WorldId { get; } = Guid.NewGuid();
+
+        private ulong Find(EntityId id, uint generation) => generation == 1 && !owner._disposed && owner._world != 0
+            ? owner._entityHandles.Find(x => x.Key == id.Value).Value : 0;
+
+        /// <summary>Validate the actual opaque native handle and its UUID; no pointer escapes this adapter.</summary>
+        public unsafe bool IsAlive(EntityId entity, uint generation)
+        {
+            ulong handle = Find(entity, generation);
+            if (handle == 0) return false;
+            Span<byte> bytes = stackalloc byte[16];
+            fixed (byte* pointer = bytes)
+                return ForgeNative.GetEntityUuid(owner._engine, owner._world, handle, (IntPtr)pointer) == 0 &&
+                    new Guid(bytes, bigEndian: true) == entity.Value;
+        }
+
+        /// <summary>Read a typed copy directly from Native Core. Unsupported component types return false.</summary>
+        public bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent
+        {
+            value = default;
+            ulong handle = Find(entity, generation);
+            if (typeof(T) != typeof(Transform2D) || handle == 0) return false;
+            var native = new ForgeAbiTransform2D
+            {
+                StructSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform2D>()
+            };
+            if (ForgeNative.GetEntityTransform2D(owner._engine, owner._world, handle, ref native) != 0)
+                return false;
+            value = (T)(object)new Transform2D(native.PositionX, native.PositionY, native.RotationDegrees, native.ScaleX, native.ScaleY);
+            return true;
+        }
+    }
+
+    /// <summary>Host-only attachment for a trusted, already-created behaviour. No assembly discovery or loading.</summary>
+    internal Guid AttachTrustedBehaviour(Guid entity, GameBehaviour behaviour, bool enabled = true)
+    {
+        ThrowIfDisposed();
+        _behaviourRuntime ??= new(new SceneEntityLifetime(this));
+        return _behaviourRuntime.Attach(new EntityId(entity), 1, behaviour, enabled);
+    }
+
+    /// <summary>Returns callback diagnostics without exposing native handles.</summary>
+    internal BehaviourDiagnostic[] DrainBehaviourDiagnostics() => _behaviourRuntime?.DrainDiagnostics() ?? [];
+
+    /// <summary>Dispatch fixed callbacks for only the native steps actually executed.</summary>
+    private void DispatchBehaviourSteps(uint steps)
+    {
+        if (_behaviourRuntime is null) return;
+        for (uint step = 0; step < steps; step++) _behaviourRuntime.FixedUpdate(ScriptFixedSeconds);
+    }
+}
