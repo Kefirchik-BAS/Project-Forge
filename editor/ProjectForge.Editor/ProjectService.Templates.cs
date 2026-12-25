@@ -82,7 +82,7 @@ public sealed partial class ProjectService
             _ = await LoadSceneGraphsAsync(copied, copiedScenes);
             foreach (var entity in copiedScenes.SelectMany(scene => scene.Entities).Concat(prefabEntities))
             {
-                var references = (SceneSpriteAnimation.Read(entity)?.Frames ?? []).Append(ForgeSceneSprite2D.ReadAssetPath(entity));
+                var references = SceneAnimationLibrary.AllFrames(entity).Append(ForgeSceneSprite2D.ReadAssetPath(entity));
                 foreach (var asset in references.Where(path => path is not null))
                     if (ProjectSpritePath.Resolve(stage, asset!) is null) throw new InvalidDataException("A template sprite is missing.");
             }

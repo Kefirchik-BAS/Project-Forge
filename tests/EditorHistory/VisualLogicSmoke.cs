@@ -245,6 +245,22 @@ internal static class VisualLogicSmoke
             if (animationBounded.ReadInt(variable) != 10) throw new Exception("Animation event committed on budget fault");
         }
 
+        Guid clipId = Guid.NewGuid(), otherEntity = Guid.NewGuid();
+        var selectClip = hideVisual with
+        {
+            NodeTypeId = GraphNodeTypes.SelectAnimation, Ports = GraphNodeTypes.Ports(GraphNodeTypes.SelectAnimation),
+            Properties = new() { ["entity_id"] = JsonSerializer.SerializeToElement(visualId), ["clip_id"] = JsonSerializer.SerializeToElement(clipId) }
+        };
+        var selectionGraph = visualGraph with { Nodes = visualGraph.Nodes.Select(n => n.Id == selectClip.Id ? selectClip : n).ToArray() };
+        var clipMap = new Dictionary<Guid, IReadOnlySet<Guid>> { [visualId] = new HashSet<Guid> { clipId }, [otherEntity] = new HashSet<Guid> { Guid.NewGuid() } };
+        var selectionProgram = GraphCompiler.Compile(selectionGraph, animationClips: clipMap);
+        if (!selectionProgram.Instantiate().Start().Commands.SequenceEqual(new[]
+            { new GraphGameCommand(GraphGameCommandKind.SelectAnimation, EntityId: visualId, AnimationClipId: clipId) }))
+            throw new Exception("Typed animation selection");
+        Reject(() => GraphCompiler.Compile(selectionGraph with { Nodes = selectionGraph.Nodes.Select(n => n.Id == selectClip.Id
+            ? selectClip with { Properties = new(selectClip.Properties) { ["entity_id"] = JsonSerializer.SerializeToElement(otherEntity) } } : n).ToArray() },
+            animationClips: clipMap), "GRAPH_REFERENCE");
+
         // A variable message reads the live numeric value and can be explicitly cleared.
         GraphNode IntegerMessage(GraphNode node, string prefix) => node with
         { NodeTypeId = GraphNodeTypes.MessageInt, Ports = GraphNodeTypes.Ports(GraphNodeTypes.MessageInt),

@@ -5,22 +5,134 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Shows authored frame order and playback settings for the selected entity.</summary>
+    private Guid? _animationOwner, _animationClipId;
+    private bool _refreshingAnimation;
+    private sealed record AnimationChoice(Guid Id, string Label) { public override string ToString() => Label; }
+
+    /// <summary>Resolve the selected clip for the current entity only, otherwise use its authored default.</summary>
+    private NamedSpriteClip? SelectedAnimation(ForgeSceneEntity entity)
+    {
+        var library = SceneAnimationLibrary.Read(entity);
+        return library is null ? null : (entity.Id == _animationOwner ? library.Find(_animationClipId) : null) ?? library.Default;
+    }
+
+    /// <summary>Respect both per-clip and total library frame budgets before importing any image files.</summary>
+    private int AnimationCapacity(ForgeSceneEntity entity)
+    {
+        var library = SceneAnimationLibrary.Read(entity);
+        return Math.Min(SceneSpriteAnimation.MaxFrames - (SelectedAnimation(entity)?.Clip.Frames.Length ?? 0),
+            SceneAnimationLibrary.MaxTotalFrames - (library?.Clips.Sum(item => item.Clip.Frames.Length) ?? 0));
+    }
+
+    /// <summary>Shows selected clip identity, authored frame order and playback settings.</summary>
     private void RefreshAnimationInspector(ForgeSceneEntity? entity, int selectedIndex = -1)
     {
-        var animation = entity is null ? null : SceneSpriteAnimation.Read(entity);
-        AnimationFrameList.ItemsSource = animation?.Frames.Select(Path.GetFileName).ToArray() ?? [];
-        AnimationFrameList.SelectedIndex = selectedIndex >= 0 && selectedIndex < AnimationFrameList.Items.Count
-            ? selectedIndex : -1;
-        AnimationFps.Text = (animation?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate).ToString();
-        AnimationLoop.IsChecked = animation?.Loop ?? true;
-        AnimationMotionOnly.IsChecked = animation?.MotionOnly ?? false;
-        AnimationPingPong.IsChecked = animation?.PingPong ?? false;
-        AnimationReverse.IsChecked = animation?.Reverse ?? false;
-        AnimationFps.IsEnabled = AnimationLoop.IsEnabled = AnimationMotionOnly.IsEnabled =
-            AnimationPingPong.IsEnabled = AnimationReverse.IsEnabled = ApplyAnimation.IsEnabled =
-            ClearAnimation.IsEnabled = PreviewAnimation.IsEnabled = animation is not null;
+        _refreshingAnimation = true;
+        try
+        {
+            var library = entity is null ? null : SceneAnimationLibrary.Read(entity);
+            var selection = entity is null ? null : SelectedAnimation(entity);
+            _animationOwner = entity?.Id;
+            _animationClipId = selection?.Id;
+            var choices = library?.Clips.Select(clip => new AnimationChoice(clip.Id,
+                (clip.Id == SceneAnimationLibrary.LegacyId && clip.Name == "Default" ? EditorLocalization.Get("AnimationDefaultName") : clip.Name)
+                + (clip.Id == library.DefaultId ? " ★" : ""))).ToArray() ?? [];
+            AnimationClipList.ItemsSource = choices;
+            AnimationClipList.SelectedIndex = Array.FindIndex(choices, item => item.Id == _animationClipId);
+            AnimationClipName.Text = selection?.Name ?? "";
+            AnimationClipList.IsEnabled = AnimationClipName.IsEnabled = RenameAnimationClip.IsEnabled = selection is not null;
+            DuplicateAnimationClip.IsEnabled = library is not null && selection is not null &&
+                library.Clips.Length < SceneAnimationLibrary.MaxClips &&
+                library.Clips.Sum(item => item.Clip.Frames.Length) + selection.Clip.Frames.Length <= SceneAnimationLibrary.MaxTotalFrames;
+            DefaultAnimationClip.IsEnabled = selection is not null && library!.DefaultId != selection.Id;
+
+            var animation = selection?.Clip;
+            AnimationFrameList.ItemsSource = animation?.Frames.Select(Path.GetFileName).ToArray() ?? [];
+            AnimationFrameList.SelectedIndex = selectedIndex >= 0 && selectedIndex < AnimationFrameList.Items.Count ? selectedIndex : -1;
+            AnimationFps.Text = (animation?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate).ToString();
+            AnimationLoop.IsChecked = animation?.Loop ?? true;
+            AnimationMotionOnly.IsChecked = animation?.MotionOnly ?? false;
+            AnimationPingPong.IsChecked = animation?.PingPong ?? false;
+            AnimationReverse.IsChecked = animation?.Reverse ?? false;
+            AnimationFps.IsEnabled = AnimationLoop.IsEnabled = AnimationMotionOnly.IsEnabled =
+                AnimationPingPong.IsEnabled = AnimationReverse.IsEnabled = ApplyAnimation.IsEnabled =
+                ClearAnimation.IsEnabled = PreviewAnimation.IsEnabled = animation is not null;
+        }
+        finally { _refreshingAnimation = false; }
         UpdateAnimationButtons();
+    }
+
+    /// <summary>Changing the inspected clip is a view operation, not a scene edit.</summary>
+    private void OnAnimationClipSelectionChanged(object? sender, SelectionChangedEventArgs args)
+    {
+        if (_refreshingAnimation || AnimationClipList.SelectedItem is not AnimationChoice choice ||
+            _currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId) is not { } entity) return;
+        _animationOwner = entity.Id; _animationClipId = choice.Id;
+        RefreshAnimationInspector(entity);
+    }
+
+    /// <summary>Rename, duplicate or select the authored default as one undoable edit.</summary>
+    private void OnAnimationLibraryClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentScene is not { } scene || _dragEntityId.HasValue || _switching || _confirming || _saving ||
+            scene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId) is not { } entity ||
+            SceneAnimationLibrary.Read(entity) is not { } library || SelectedAnimation(entity) is not { } selected) return;
+        if (sender == RenameAnimationClip)
+        {
+            string name = (AnimationClipName.Text ?? "").Trim();
+            if (!SceneAnimationLibrary.ValidName(name) || library.Clips.Any(clip => clip.Id != selected.Id && clip.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            { SetStatus(EditorLocalization.Get("AnimationClipNameInvalid")); return; }
+            if (name == selected.Name) return;
+            library = library with { Clips = library.Clips.Select(clip => clip.Id == selected.Id ? clip with { Name = name } : clip).ToArray() };
+        }
+        else if (sender == DuplicateAnimationClip)
+        {
+            if (library.Clips.Length >= SceneAnimationLibrary.MaxClips ||
+                library.Clips.Sum(item => item.Clip.Frames.Length) + selected.Clip.Frames.Length > SceneAnimationLibrary.MaxTotalFrames)
+            { SetStatus(EditorLocalization.Get("AnimationLibraryLimit")); return; }
+            string stem = selected.Name[..Math.Min(selected.Name.Length, SceneAnimationLibrary.MaxName - 4)].TrimEnd();
+            int suffix = 2;
+            string name;
+            do { name = stem + " " + suffix++; } while (library.Clips.Any(clip => clip.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
+            var copied = new NamedSpriteClip(Guid.NewGuid(), name, selected.Clip with { Frames = selected.Clip.Frames.ToArray() });
+            library = library with { Clips = library.Clips.Append(copied).ToArray() };
+            _animationClipId = copied.Id;
+        }
+        else if (sender == DefaultAnimationClip)
+        {
+            if (library.DefaultId == selected.Id) return;
+            library = library with { DefaultId = selected.Id };
+        }
+        else return;
+        CommitAnimationEntity(scene, library.Write(entity), -1);
+    }
+
+    /// <summary>Change only the selected clip; removing the final clip removes the component.</summary>
+    private ForgeSceneEntity WriteSelectedAnimation(ForgeSceneEntity entity, SceneSpriteAnimation? clip)
+    {
+        if (entity.Components.Any(component => component.TypeId == SceneSpriteAnimation.TypeId && component.SchemaVersion == 4) &&
+            SceneAnimationLibrary.Read(entity) is { } library && SelectedAnimation(entity) is { } selected)
+        {
+            if (clip is not null) return library.Replace(selected.Id, clip).Write(entity);
+            var remaining = library.Clips.Where(item => item.Id != selected.Id).ToArray();
+            if (remaining.Length != 0)
+            {
+                var defaultId = library.DefaultId == selected.Id ? remaining[0].Id : library.DefaultId;
+                _animationClipId = defaultId;
+                return new SceneAnimationLibrary(defaultId, remaining).Write(entity);
+            }
+        }
+        return clip is null ? SceneSpriteAnimation.Remove(entity) : clip.Write(entity);
+    }
+
+    /// <summary>Apply a single authored snapshot and refresh the selected clip without affecting other entities.</summary>
+    private void CommitAnimationEntity(ForgeSceneManifest scene, ForgeSceneEntity updated, int selectedIndex)
+    {
+        RememberScene();
+        _currentScene = scene with { Entities = scene.Entities.Select(item => item.Id == updated.Id ? updated : item).ToArray() };
+        RefreshHierarchy(updated.Id);
+        RefreshAnimationInspector(updated, selectedIndex);
+        SetStatus(EditorLocalization.Get("AnimationUpdated"));
     }
 
     /// <summary>Open a separate authored clip preview without starting F5 or modifying the scene.</summary>
@@ -28,7 +140,7 @@ public partial class MainWindow
     {
         if (_currentProject is not { } project || _switching || _saving || _confirming ||
             _currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId) is not { } entity ||
-            SceneSpriteAnimation.Read(entity) is not { } clip) return;
+            SelectedAnimation(entity)?.Clip is not { } clip) return;
         await new AnimationPreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, clip).ShowDialog(this);
     }
 
@@ -36,11 +148,13 @@ public partial class MainWindow
     private void UpdateAnimationButtons()
     {
         var entity = _currentScene?.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
-        var count = entity is null ? 0 : SceneSpriteAnimation.Read(entity)?.Frames.Length ?? 0;
-        AddAnimationFrame.IsEnabled = entity is not null && count < SceneSpriteAnimation.MaxFrames &&
+        if (_refreshingAnimation) return;
+        var count = entity is null ? 0 : SelectedAnimation(entity)?.Clip.Frames.Length ?? 0;
+        var capacity = entity is null ? 0 : AnimationCapacity(entity);
+        AddAnimationFrame.IsEnabled = entity is not null && capacity > 0 &&
             _assetPreviewBitmap is not null && SpriteAssetsList.SelectedItem is SpriteAssetEntry;
         ImportSheetFrames.IsEnabled = SheetColumns.IsEnabled = SheetRows.IsEnabled =
-            entity is not null && count <= SceneSpriteAnimation.MaxFrames - 2 &&
+            entity is not null && capacity >= 2 &&
             _assetPreviewBitmap is not null && SpriteAssetsList.SelectedItem is SpriteAssetEntry;
         var index = AnimationFrameList.SelectedIndex;
         RemoveAnimationFrame.IsEnabled = entity is not null && index >= 0 && index < count;
@@ -58,7 +172,7 @@ public partial class MainWindow
             return;
         var entity = scene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
         if (entity is null) return;
-        var current = SceneSpriteAnimation.Read(entity);
+        var current = SelectedAnimation(entity)?.Clip;
         var frames = current?.Frames ?? [];
         var rate = current?.FramesPerSecond ?? SceneSpriteAnimation.DefaultRate;
         var loop = current?.Loop ?? true;
@@ -68,7 +182,7 @@ public partial class MainWindow
         var selected = AnimationFrameList.SelectedIndex;
         if (sender == AddAnimationFrame)
         {
-            if (frames.Length >= SceneSpriteAnimation.MaxFrames ||
+            if (AnimationCapacity(entity) <= 0 ||
                 SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry ||
                 !SceneSpriteAnimation.IsFramePath(entry.AssetPath) ||
                 !IsUsableSpriteAsset(entry.AssetPath) || GetSpriteBitmap(entry.AssetPath) is null)
@@ -115,12 +229,8 @@ public partial class MainWindow
         }
         else return;
 
-        var updated = frames.Length == 0 ? SceneSpriteAnimation.Remove(entity) :
-            new SceneSpriteAnimation(frames, rate, loop, motion, pingPong, reverse).Write(entity);
-        RememberScene();
-        _currentScene = scene with { Entities = scene.Entities.Select(item => item.Id == updated.Id ? updated : item).ToArray() };
-        RefreshHierarchy(updated.Id);
-        RefreshAnimationInspector(updated, selected);
-        SetStatus(EditorLocalization.Get("AnimationUpdated"));
+        var updated = WriteSelectedAnimation(entity, frames.Length == 0 ? null :
+            new SceneSpriteAnimation(frames, rate, loop, motion, pingPong, reverse));
+        CommitAnimationEntity(scene, updated, selected);
     }
 }

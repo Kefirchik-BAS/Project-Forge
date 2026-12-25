@@ -55,6 +55,13 @@ public sealed partial class ProjectService
         scene.Entities.Where(entity => entity.Enabled && SceneSpriteAnimation.Read(entity) is not null)
             .Select(entity => entity.Id).ToHashSet();
 
+    /// <summary>Resolve stable clip IDs per enabled entity; a clip on another entity is not a valid reference.</summary>
+    internal static IReadOnlyDictionary<Guid, IReadOnlySet<Guid>> GraphAnimationClips(ForgeSceneManifest scene) =>
+        scene.Entities.Where(entity => entity.Enabled)
+            .Select(entity => (entity.Id, Library: SceneAnimationLibrary.Read(entity)))
+            .Where(item => item.Library is not null)
+            .ToDictionary(item => item.Id, item => (IReadOnlySet<Guid>)item.Library!.Clips.Select(clip => clip.Id).ToHashSet());
+
     /// <summary>Graph UI events reference buttons belonging to the same scene HUD.</summary>
     internal static HashSet<Guid> GraphButtons(ForgeSceneManifest scene) =>
         SceneHud.Read(scene).Buttons.Select(button => button.Id).ToHashSet();
@@ -97,7 +104,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, source?.Document);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene));
+        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled);
         return new(source.Document, source.Bytes, compiled);
     }
@@ -129,7 +136,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, document);
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene));
+        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled);
         var path = GraphFilePath(project, scene.SceneId, true);
         var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);

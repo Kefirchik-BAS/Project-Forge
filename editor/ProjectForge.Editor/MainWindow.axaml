@@ -552,6 +552,12 @@
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">
           <TextBlock Text="{DynamicResource HeadingAnimation}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
           <TextBlock Text="{DynamicResource AnimationHint}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9" />
+          <ComboBox x:Name="AnimationClipList" HorizontalAlignment="Stretch" IsEnabled="False"/>
+          <TextBox x:Name="AnimationClipName" MaxLength="48" PlaceholderText="{DynamicResource AnimationClipName}" IsEnabled="False"/>
+          <Button x:Name="RenameAnimationClip" Content="{DynamicResource AnimationRenameClip}" IsEnabled="False" Click="OnAnimationLibraryClick"/>
+          <Button x:Name="DuplicateAnimationClip" Content="{DynamicResource AnimationDuplicateClip}" IsEnabled="False" Click="OnAnimationLibraryClick"/>
+          <Button x:Name="DefaultAnimationClip" Content="{DynamicResource AnimationDefaultClip}" IsEnabled="False" Click="OnAnimationLibraryClick"/>
+          <TextBlock Text="{DynamicResource AnimationLibraryHint}" FontSize="11" TextWrapping="Wrap" Foreground="#B3BAC9"/>
           <Button x:Name="AddAnimationFrame" Content="{DynamicResource AddAnimationFrame}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnAnimationClick" />
           <TextBlock Text="{DynamicResource SheetGridHint}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9" />
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">

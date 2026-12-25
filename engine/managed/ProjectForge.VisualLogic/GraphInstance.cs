@@ -1,13 +1,13 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
 
 /// <summary>Typed command produced by a successful graph event, not an arbitrary engine procedure.</summary>
-public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null, string? AudioAsset = null, bool LoopAudio = false);
+public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null, string? AudioAsset = null, bool LoopAudio = false, Guid? AnimationClipId = null);
 
 /// <summary>Bounded dispatch result for the HUD, validated gameplay actions and a future debugger.</summary>
 public sealed record GraphDispatchResult(string? Message, Guid[] Trace)
@@ -183,6 +183,7 @@ public sealed class GraphInstance
                     case Op.FollowCamera: commands.Add(new(GraphGameCommandKind.FollowCamera, EntityId: instruction.Target)); break;
                     case Op.ZoomCamera: commands.Add(new(GraphGameCommandKind.ZoomCamera, instruction.Value)); break;
                     case Op.ResetCamera: commands.Add(new(GraphGameCommandKind.ResetCamera)); break;
+                    case Op.SelectAnimation: commands.Add(new(GraphGameCommandKind.SelectAnimation, EntityId: instruction.Target, AnimationClipId: instruction.SecondaryTarget)); break;
                     case Op.ControlAnimation: commands.Add(new(GraphGameCommandKind.ControlAnimation, instruction.Value, EntityId: instruction.Target)); break;
                     case Op.SetVisible: commands.Add(new(GraphGameCommandKind.SetVisible, EntityId: instruction.Target, Visible: instruction.Value != 0)); break;
                     case Op.PlayAudio: commands.Add(new(GraphGameCommandKind.PlayAudio, instruction.Value, AudioAsset: instruction.Message, LoopAudio: instruction.LoopAudio)); break;

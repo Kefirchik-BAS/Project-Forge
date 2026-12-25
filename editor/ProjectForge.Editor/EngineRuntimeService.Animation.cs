@@ -6,13 +6,15 @@ namespace ProjectForge.Editor;
 internal sealed partial class EngineRuntimeService
 {
     private readonly Dictionary<ulong, SpriteAnimationCursor> _spriteAnimations = new();
+    private readonly Dictionary<ulong, (SceneAnimationLibrary Library, Guid Active)> _animationLibraries = new();
 
     /// <summary>Registers a playback cursor and submits frame zero through the native Sprite2D ABI.</summary>
     private void InitializeSprite(ForgeSceneEntity sceneEntity, ulong handle)
     {
-        if (SceneSpriteAnimation.Read(sceneEntity) is { } clip)
+        if (SceneAnimationLibrary.Read(sceneEntity) is { } library)
         {
-            var cursor = new SpriteAnimationCursor(clip);
+            var cursor = new SpriteAnimationCursor(library.Default.Clip);
+            _animationLibraries.Add(handle, (library, library.DefaultId));
             _spriteAnimations.Add(handle, cursor);
             SetSpriteFrame(handle, cursor.Current);
         }
@@ -47,6 +49,18 @@ internal sealed partial class EngineRuntimeService
                 if (previous != cursor.Current) SetSpriteFrame(handle, cursor.Current);
                 break;
         }
+    }
+
+    /// <summary>Switch only to an authored clip on this entity; repeat selections are idempotent.</summary>
+    private void SelectSpriteAnimation(Guid target, Guid clipId)
+    {
+        var handle = _entityHandles.FirstOrDefault(item => item.Key == target).Value;
+        if (!_animationLibraries.TryGetValue(handle, out var state) || state.Active == clipId ||
+            state.Library.Find(clipId) is not { } clip || !_spriteAnimations.TryGetValue(handle, out var previous)) return;
+        var cursor = new SpriteAnimationCursor(clip.Clip);
+        _spriteAnimations[handle] = cursor;
+        _animationLibraries[handle] = (state.Library, clip.Id);
+        if (previous.Current != cursor.Current) SetSpriteFrame(handle, cursor.Current);
     }
 
     /// <summary>Copies the bounded UTF-8 asset reference through the ABI; both render paths consume ECS snapshots.</summary>

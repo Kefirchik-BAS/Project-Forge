@@ -149,7 +149,7 @@ public sealed partial class ProjectService
                 if (entity.Enabled && SceneBox2D.Read(entity) is { TriggerAction: 7, TargetScene: Guid target } &&
                     (target == scene.SceneId || !ids.Contains(target)))
                     Issue("PI_PORTAL_TARGET", location + " · " + entity.Id, "InspectPortalTarget");
-                var assets = (SceneSpriteAnimation.Read(entity)?.Frames ?? []).Append(ForgeSceneSprite2D.ReadAssetPath(entity))
+                var assets = SceneAnimationLibrary.AllFrames(entity).Append(ForgeSceneSprite2D.ReadAssetPath(entity))
                     .OfType<string>().Distinct(StringComparer.Ordinal);
                 foreach (string asset in assets)
                     if (ReferenceMissing(asset))
@@ -187,7 +187,7 @@ public sealed partial class ProjectService
                             try { SceneHud.ValidateBindings(scene, source.Document); }
                             catch (InvalidDataException) { Issue("PI_HUD_BINDING", location, "InspectHudBinding"); }
                             var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), GraphSceneTargets(scene, catalog),
-                                GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene));
+                                GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene));
                             long pcmBytes = 0;
                             foreach (var clip in compiled.AudioAssets)
                             {
@@ -287,7 +287,7 @@ public sealed partial class ProjectService
                         ValidatePrefab(prefab);
                         if (!prefabIds.Add(prefab.PrefabId)) Issue("PI_PREFAB_ID", location, "InspectPrefabDuplicate");
                         else prefabs++;
-                        foreach (var asset in (SceneSpriteAnimation.Read(prefab.Root)?.Frames ?? []).Append(ForgeSceneSprite2D.ReadAssetPath(prefab.Root))
+                        foreach (var asset in SceneAnimationLibrary.AllFrames(prefab.Root).Append(ForgeSceneSprite2D.ReadAssetPath(prefab.Root))
                             .OfType<string>().Distinct(StringComparer.Ordinal))
                             if (ReferenceMissing(asset)) Issue("PI_SPRITE_MISSING", location + " · " + asset, "InspectSpriteMissing");
                     }
