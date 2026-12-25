@@ -45,8 +45,8 @@ internal sealed class HudEditorWindow : Window
         {
             if (variable is null || variable.DataType != "Int32") continue;
             var id = new HudBinding { Source = HudValueSource.GraphInt, VariableId = variable.Id };
-            int sample = variable.DefaultValue is { ValueKind: System.Text.Json.JsonValueKind.Number } def && def.TryGetInt32(out int number) ? number : 0;
-            choices.Add(new(id, T("HudVariableBinding") + " · " + variable.Name + " (" + variable.Id.ToString("N")[..8] + ")", sample));
+            int sampleValue = variable.DefaultValue is { ValueKind: System.Text.Json.JsonValueKind.Number } def && def.TryGetInt32(out int number) ? number : 0;
+            choices.Add(new(id, T("HudVariableBinding") + " · " + variable.Name + " (" + variable.Id.ToString("N")[..8] + ")", sampleValue));
         }
         foreach (var binding in document.Texts.Select(t => t.Binding).Where(binding => binding is not null).Distinct())
             if (!choices.Any(choice => choice.Binding == binding)) choices.Add(new(binding, T("HudBindingMissing"), null));
