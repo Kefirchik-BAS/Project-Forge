@@ -7,6 +7,11 @@ internal sealed partial class EngineRuntimeService
 {
     private readonly Dictionary<ulong, SpriteAnimationCursor> _spriteAnimations = new();
     private readonly Dictionary<ulong, (SceneAnimationLibrary Library, Guid Active)> _animationLibraries = new();
+    private bool _lastAnimationMotion;
+
+    /// <summary>Motion edges need individual simulation slices to preserve transitions at collision boundaries.</summary>
+    private bool HasAutomaticMotionClip => _animationLibraries.TryGetValue(_controlledEntity, out var state) &&
+        state.Library.MovingId.HasValue;
 
     /// <summary>Registers a playback cursor and submits frame zero through the native Sprite2D ABI.</summary>
     private void InitializeSprite(ForgeSceneEntity sceneEntity, ulong handle)
@@ -26,8 +31,16 @@ internal sealed partial class EngineRuntimeService
     private void AdvanceSpriteAnimations(uint executedSteps, bool moving)
     {
         if (executedSteps == 0) return;
+        // An edge displays the new clip's initial pose for this tick. Explicit graph selection
+        // is preserved until the next edge, rather than overwritten on every held input tick.
+        bool switched = false;
+        if (_animationLibraries.TryGetValue(_controlledEntity, out var state) && state.Library.MovingId is Guid moveId &&
+            moving != _lastAnimationMotion)
+            switched = SelectSpriteAnimation(_controlledEntity, moving ? moveId : state.Library.DefaultId);
+        _lastAnimationMotion = moving;
         foreach (var (handle, cursor) in _spriteAnimations)
         {
+            if (switched && handle == _controlledEntity) continue;
             var previous = cursor.Current;
             cursor.Advance(executedSteps, moving && handle == _controlledEntity);
             if (previous != cursor.Current) SetSpriteFrame(handle, cursor.Current);
@@ -55,12 +68,19 @@ internal sealed partial class EngineRuntimeService
     private void SelectSpriteAnimation(Guid target, Guid clipId)
     {
         var handle = _entityHandles.FirstOrDefault(item => item.Key == target).Value;
+        _ = SelectSpriteAnimation(handle, clipId);
+    }
+
+    /// <summary>Returns true only when a new live cursor was installed.</summary>
+    private bool SelectSpriteAnimation(ulong handle, Guid clipId)
+    {
         if (!_animationLibraries.TryGetValue(handle, out var state) || state.Active == clipId ||
-            state.Library.Find(clipId) is not { } clip || !_spriteAnimations.TryGetValue(handle, out var previous)) return;
+            state.Library.Find(clipId) is not { } clip || !_spriteAnimations.TryGetValue(handle, out var previous)) return false;
         var cursor = new SpriteAnimationCursor(clip.Clip);
         _spriteAnimations[handle] = cursor;
         _animationLibraries[handle] = (state.Library, clip.Id);
         if (previous.Current != cursor.Current) SetSpriteFrame(handle, cursor.Current);
+        return true;
     }
 
     /// <summary>Copies the bounded UTF-8 asset reference through the ABI; both render paths consume ECS snapshots.</summary>

@@ -8,7 +8,7 @@ internal sealed class SceneGraphDraft
 {
     internal static readonly string[] Types =
     [
-        GraphNodeTypes.Start, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
+        GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
@@ -121,7 +121,8 @@ internal sealed class SceneGraphDraft
     internal static bool IsInteger(string type) => GraphNodeTypes.IsInteger(type);
     internal static bool IsTrigger(string type) => type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit;
     internal static bool IsKeyEvent(string type) => type is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
-    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick || IsTrigger(type) || IsKeyEvent(type);
+    internal static bool IsMovementEvent(string type) => type is GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop;
+    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick || IsMovementEvent(type) || IsTrigger(type) || IsKeyEvent(type);
     internal static Guid? ReadId(GraphNode node, string key) =>
         node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
     internal static string ReadValue(GraphNode node, string key) =>
@@ -132,7 +133,7 @@ internal sealed class SceneGraphDraft
     {
         if (!Types.Contains(type) || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
             (IsEvent(type) && Document.Events.Length >= 64) ||
-            (type == GraphNodeTypes.Start && Document.Nodes.Any(n => n.NodeTypeId == type)))
+            ((type == GraphNodeTypes.Start || IsMovementEvent(type)) && Document.Nodes.Any(n => n.NodeTypeId == type)))
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var properties = new Dictionary<string, JsonElement>();
         var variables = Document.Variables;

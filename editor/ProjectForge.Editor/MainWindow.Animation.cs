@@ -36,7 +36,7 @@ public partial class MainWindow
             _animationClipId = selection?.Id;
             var choices = library?.Clips.Select(clip => new AnimationChoice(clip.Id,
                 (clip.Id == SceneAnimationLibrary.LegacyId && clip.Name == "Default" ? EditorLocalization.Get("AnimationDefaultName") : clip.Name)
-                + (clip.Id == library.DefaultId ? " ★" : ""))).ToArray() ?? [];
+                + (clip.Id == library.DefaultId ? " ★" : "") + (clip.Id == library.MovingId ? " ▶" : ""))).ToArray() ?? [];
             AnimationClipList.ItemsSource = choices;
             AnimationClipList.SelectedIndex = Array.FindIndex(choices, item => item.Id == _animationClipId);
             AnimationClipName.Text = selection?.Name ?? "";
@@ -45,6 +45,9 @@ public partial class MainWindow
                 library.Clips.Length < SceneAnimationLibrary.MaxClips &&
                 library.Clips.Sum(item => item.Clip.Frames.Length) + selection.Clip.Frames.Length <= SceneAnimationLibrary.MaxTotalFrames;
             DefaultAnimationClip.IsEnabled = selection is not null && library!.DefaultId != selection.Id;
+            MovingAnimationClip.IsEnabled = selection is not null && library!.DefaultId != selection.Id;
+            MovingAnimationClip.Content = EditorLocalization.Get(selection is not null && selection.Id == library?.MovingId
+                ? "AnimationClearMoving" : "AnimationSetMoving");
 
             var animation = selection?.Clip;
             AnimationFrameList.ItemsSource = animation?.Frames.Select(Path.GetFileName).ToArray() ?? [];
@@ -101,7 +104,12 @@ public partial class MainWindow
         else if (sender == DefaultAnimationClip)
         {
             if (library.DefaultId == selected.Id) return;
-            library = library with { DefaultId = selected.Id };
+            library = library with { DefaultId = selected.Id, MovingId = library.MovingId == selected.Id ? null : library.MovingId };
+        }
+        else if (sender == MovingAnimationClip)
+        {
+            if (library.DefaultId == selected.Id) return;
+            library = library with { MovingId = library.MovingId == selected.Id ? null : selected.Id };
         }
         else return;
         CommitAnimationEntity(scene, library.Write(entity), -1);
@@ -110,7 +118,7 @@ public partial class MainWindow
     /// <summary>Change only the selected clip; removing the final clip removes the component.</summary>
     private ForgeSceneEntity WriteSelectedAnimation(ForgeSceneEntity entity, SceneSpriteAnimation? clip)
     {
-        if (entity.Components.Any(component => component.TypeId == SceneSpriteAnimation.TypeId && component.SchemaVersion == 4) &&
+        if (entity.Components.Any(component => component.TypeId == SceneSpriteAnimation.TypeId && component.SchemaVersion is 4 or 5) &&
             SceneAnimationLibrary.Read(entity) is { } library && SelectedAnimation(entity) is { } selected)
         {
             if (clip is not null) return library.Replace(selected.Id, clip).Write(entity);
@@ -119,7 +127,8 @@ public partial class MainWindow
             {
                 var defaultId = library.DefaultId == selected.Id ? remaining[0].Id : library.DefaultId;
                 _animationClipId = defaultId;
-                return new SceneAnimationLibrary(defaultId, remaining).Write(entity);
+                return new SceneAnimationLibrary(defaultId, remaining,
+                    library.MovingId == selected.Id || library.MovingId == defaultId ? null : library.MovingId).Write(entity);
             }
         }
         return clip is null ? SceneSpriteAnimation.Remove(entity) : clip.Write(entity);

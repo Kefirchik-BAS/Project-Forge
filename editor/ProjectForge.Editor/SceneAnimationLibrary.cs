@@ -5,8 +5,8 @@ namespace ProjectForge.Editor;
 /// <summary>One stable, entity-scoped clip identity and editable display name.</summary>
 internal sealed record NamedSpriteClip(Guid Id, string Name, SceneSpriteAnimation Clip);
 
-/// <summary>Version-four animation library. Legacy clips retain a deterministic default identity per entity.</summary>
-internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] Clips)
+/// <summary>Versioned animation library. Legacy clips retain a deterministic default identity per entity.</summary>
+internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] Clips, Guid? MovingId = null)
 {
     internal static readonly Guid LegacyId = new("00000000-0000-4000-8000-000000000001");
     internal const int MaxClips = 16, MaxTotalFrames = 1024, MaxName = 48;
@@ -18,9 +18,9 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
     {
         var component = entity.Components.FirstOrDefault(item => item.TypeId == SceneSpriteAnimation.TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion != 4)
+        if (component.SchemaVersion is not (4 or 5))
             return new(LegacyId, [new(LegacyId, "Default", SceneSpriteAnimation.ReadLegacy(component))]);
-        if (component.Data.Count != 2 || !component.Data.TryGetValue("default_clip_id", out var rawId) ||
+        if (component.Data.Count != (component.SchemaVersion == 5 ? 3 : 2) || !component.Data.TryGetValue("default_clip_id", out var rawId) ||
             !component.Data.TryGetValue("clips", out var rawClips) ||
             rawClips is not JsonElement { ValueKind: JsonValueKind.Array } array || array.GetArrayLength() is < 1 or > MaxClips)
             throw new InvalidDataException("Invalid animation clip library.");
@@ -30,7 +30,19 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
             JsonElement { ValueKind: JsonValueKind.String } element when element.TryGetGuid(out var value) => value,
             _ => Guid.Empty
         };
-        var library = new SceneAnimationLibrary(defaultId, array.EnumerateArray().Select(ReadClip).ToArray());
+        Guid? movingId = null;
+        if (component.SchemaVersion == 5)
+        {
+            if (!component.Data.TryGetValue("moving_clip_id", out var rawMoving))
+                throw new InvalidDataException("Missing movement animation clip.");
+            movingId = rawMoving switch
+            {
+                Guid value => value,
+                JsonElement { ValueKind: JsonValueKind.String } element when element.TryGetGuid(out var value) => value,
+                _ => Guid.Empty
+            };
+        }
+        var library = new SceneAnimationLibrary(defaultId, array.EnumerateArray().Select(ReadClip).ToArray(), movingId);
         library.Validate();
         return library;
     }
@@ -64,6 +76,7 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
     {
         if (Clips.Length is < 1 or > MaxClips || Clips.Sum(clip => clip.Clip.Frames.Length) > MaxTotalFrames ||
             DefaultId == Guid.Empty || !Clips.Any(clip => clip.Id == DefaultId) ||
+            (MovingId is Guid moving && (moving == DefaultId || !Clips.Any(clip => clip.Id == moving))) ||
             Clips.Any(clip => clip.Id == Guid.Empty || !ValidName(clip.Name)) ||
             Clips.Select(clip => clip.Id).Distinct().Count() != Clips.Length ||
             Clips.Select(clip => clip.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Clips.Length)
@@ -78,14 +91,14 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
     internal SceneAnimationLibrary Replace(Guid id, SceneSpriteAnimation clip) =>
         this with { Clips = Clips.Select(item => item.Id == id ? item with { Clip = clip } : item).ToArray() };
 
-    /// <summary>Serialize the version-four library with explicit flags and project-local resource paths.</summary>
+    /// <summary>Serialize the version-four or version-five library with explicit flags and project-local resource paths.</summary>
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         Validate();
         var component = new ForgeSceneComponent
         {
             TypeId = SceneSpriteAnimation.TypeId,
-            SchemaVersion = 4,
+            SchemaVersion = MovingId.HasValue ? 5 : 4,
             Data = new()
             {
                 ["default_clip_id"] = DefaultId,
@@ -96,6 +109,7 @@ internal sealed record SceneAnimationLibrary(Guid DefaultId, NamedSpriteClip[] C
                 }).ToArray())
             }
         };
+        if (MovingId is Guid moving) component.Data["moving_clip_id"] = moving;
         return entity with { Components = entity.Components.Where(item => item.TypeId != SceneSpriteAnimation.TypeId).Append(component).ToArray() };
     }
 
