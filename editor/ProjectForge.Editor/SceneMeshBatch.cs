@@ -30,8 +30,9 @@ internal sealed class SceneMeshBatch
     }
 
     /// <summary>Initial camera fits all enabled geometry; perspective is shared with the authoring view.</summary>
-    internal ForgeCamera3D Camera(double width,double height,float angle=30)
+    internal ForgeCamera3D Camera(double width,double height,float angle=30,SceneCamera3D? authored=null)
     {
+        if(authored is { } c)return c.Native();
         float aspect=(float)Math.Clamp(width/Math.Max(1,height),.01,100);
         float distance=_radius*3/Math.Min(1,aspect);
         float radians=angle*MathF.PI/180;

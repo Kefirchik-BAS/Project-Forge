@@ -1,0 +1,57 @@
+using System.Numerics;
+using Avalonia;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Software authoring/preview projection using the same view and perspective as the native camera.
+/// Clips polygons against all six frustum planes before division; painter sorting remains approximate.</summary>
+internal sealed class SceneProjection3D
+{
+    private readonly Vector3 _eye,_forward,_right,_up;
+    private readonly float _tanX,_tanY,_near,_far;
+    private readonly double _width,_height;
+
+    /// <summary>Create a stable orthonormal view basis and camera-space frustum.</summary>
+    internal SceneProjection3D(ForgeCamera3D camera,double width,double height)
+    {
+        _eye=new(camera.EyeX,camera.EyeY,camera.EyeZ);
+        _forward=Vector3.Normalize(new Vector3(camera.TargetX,camera.TargetY,camera.TargetZ)-_eye);
+        _right=Vector3.Normalize(Vector3.Cross(_forward,Vector3.UnitY));_up=Vector3.Cross(_right,_forward);
+        _tanY=MathF.Tan(camera.VerticalFovDegrees*MathF.PI/360);
+        _tanX=_tanY*(float)(width/height);_near=camera.NearPlane;_far=camera.FarPlane;
+        _width=width;_height=height;
+    }
+
+    /// <summary>Clip and project one triangle; returns null when fully outside the view.</summary>
+    internal (Point[] Points,float Depth)? Triangle(Vector3 a,Vector3 b,Vector3 c)
+    {
+        var polygon=new List<Vector3>{View(a),View(b),View(c)};
+        polygon=Clip(polygon,v=>v.Z-_near);polygon=Clip(polygon,v=>_far-v.Z);
+        polygon=Clip(polygon,v=>v.X+v.Z*_tanX);polygon=Clip(polygon,v=>v.Z*_tanX-v.X);
+        polygon=Clip(polygon,v=>v.Y+v.Z*_tanY);polygon=Clip(polygon,v=>v.Z*_tanY-v.Y);
+        if(polygon.Count<3)return null;
+        return (polygon.Select(v=>new Point(_width*.5*(1+Math.Clamp(v.X/(v.Z*_tanX),-1,1)),
+            _height*.5*(1-Math.Clamp(v.Y/(v.Z*_tanY),-1,1)))).ToArray(),polygon.Average(v=>v.Z));
+    }
+
+    /// <summary>Right-handed world to camera coordinates with positive forward distance.</summary>
+    private Vector3 View(Vector3 world)
+    {
+        var v=world-_eye;return new(Vector3.Dot(v,_right),Vector3.Dot(v,_up),Vector3.Dot(v,_forward));
+    }
+
+    /// <summary>Sutherland-Hodgman clipping for one signed plane; no perspective divide on the near side.</summary>
+    private static List<Vector3> Clip(List<Vector3> input,Func<Vector3,float> distance)
+    {
+        if(input.Count==0)return input;
+        var output=new List<Vector3>(input.Count+1);var last=input[^1];float old=distance(last);
+        foreach(var next in input)
+        {
+            float d=distance(next);bool inside=d>=0,previous=old>=0;
+            if(inside!=previous)output.Add(Vector3.Lerp(last,next,Math.Clamp(old/(old-d),0,1)));
+            if(inside)output.Add(next);
+            last=next;old=d;
+        }
+        return output;
+    }
+}
