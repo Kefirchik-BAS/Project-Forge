@@ -112,9 +112,37 @@ public sealed partial class ProjectService
         return projectWithPath;
     }
 
-    /// <summary>Loads the default Main scene and verifies identity against the project manifest.</summary>
-    public Task<ForgeSceneManifest> LoadMainSceneAsync(ForgeProjectManifest project) =>
-        LoadSceneAsync(project, "Main.forgeScene");
+    /// <summary>Loads the manifest's startup UUID without making the editor depend on the names of secondary scene files.</summary>
+    public async Task<ForgeSceneManifest> LoadMainSceneAsync(ForgeProjectManifest project)
+    {
+        if (project.DefaultScene is not Guid entry || entry == Guid.Empty)
+            throw new InvalidDataException("The project startup scene is missing.");
+        var files = ListSceneFiles(project);
+        if (files.Length is < 1 or > 256 || !files.Any(IsMain) ||
+            files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length)
+            throw new InvalidDataException("A scene catalog requires Main and at most 256 uniquely named scenes.");
+        // A legacy/default Main project opens as quickly as before. Full catalog validation
+        // still checks duplicate IDs and all references before runtime, export, or editing the startup setting.
+        var mainFile = files.First(IsMain);
+        try
+        {
+            var main = await LoadSceneAsync(project, mainFile);
+            if (main.SceneId == entry) return main;
+        }
+        catch (Exception error) when (IsInspectionInputError(error)) { }
+        ForgeSceneManifest? result = null;
+        foreach (var file in files.Where(file => !IsMain(file)))
+        {
+            ForgeSceneManifest scene;
+            try { scene = await LoadSceneAsync(project, file); }
+            // An unrelated damaged scene must not prevent opening a healthy startup scene for inspection.
+            catch (Exception error) when (IsInspectionInputError(error)) { continue; }
+            if (scene.SceneId != entry) continue;
+            if (result is not null) throw new InvalidDataException("Duplicate startup scene identity.");
+            result = scene;
+        }
+        return result ?? throw new InvalidDataException("The project startup scene is missing or invalid.");
+    }
 
     /// <summary>
     /// Saves the current project manifest using a temporary file and atomic replacement.
@@ -130,15 +158,14 @@ public sealed partial class ProjectService
         return WriteJsonAtomicallyAsync(project.ProjectFilePath, project);
     }
 
-    /// <summary>Saves the default scene, refusing a different scene identity or file.</summary>
-    public Task SaveMainSceneAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
+    /// <summary>Saves the startup scene to its validated original file, rejecting any other scene identity or path.</summary>
+    public async Task SaveMainSceneAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
     {
-        if (scene.SceneId != project.DefaultScene ||
-            (!string.IsNullOrEmpty(scene.SceneFilePath) &&
-             !string.Equals(Path.GetFileName(scene.SceneFilePath), "Main.forgeScene", StringComparison.OrdinalIgnoreCase)))
+        if (scene.SceneId != project.DefaultScene)
             throw new InvalidDataException("The scene is not the project's default scene.");
-        return SaveSceneAsync(project, string.IsNullOrEmpty(scene.SceneFilePath)
-            ? scene with { SceneFilePath = ScenePath(project, "Main.forgeScene") } : scene);
+        var existing = await LoadMainSceneAsync(project);
+        await SaveSceneAsync(project, string.IsNullOrEmpty(scene.SceneFilePath)
+            ? scene with { SceneFilePath = existing.SceneFilePath } : scene);
     }
 
     /// <summary>

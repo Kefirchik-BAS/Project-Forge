@@ -51,6 +51,7 @@ public partial class MainWindow
         _runtimeTimer.Start();
 
         RunPreviewButton.IsEnabled = false;
+        SetProjectStartSceneButton.IsEnabled = false;
         PauseRuntimeButton.IsEnabled = true;
         PauseRuntimeButton.Content = EditorLocalization.Get("ButtonPause");
         StepRuntimeButton.IsEnabled = false;
