@@ -1,0 +1,91 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using ProjectForge.ManagedRuntime;
+using System.Text;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class RuntimePreviewWindow
+{
+    private readonly Button _scriptDebugButton = new() { IsVisible = false, Margin = new Thickness(3), Padding = new Thickness(10, 5) };
+    private readonly TextBlock _scriptDebugText = new()
+    {
+        TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, Margin = new Thickness(10, 5)
+    };
+    private readonly ScrollViewer _scriptDebugPanel = new()
+    {
+        IsVisible = false, MaxHeight = 165, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+    };
+    private readonly Queue<BehaviourDiagnostic> _scriptErrors = new();
+    private const int ScriptHistoryLimit = 12, ScriptDisplayLimit = 32;
+    private long _scriptRevision = -1, _drainedScriptRevision = -1;
+
+    /// <summary>Read-only developer console for F5; standalone game never exposes the controls.</summary>
+    private void BuildScriptDebugger(WrapPanel controls, StackPanel footer)
+    {
+        controls.Children.Add(_scriptDebugButton);
+        _scriptDebugPanel.Content = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#303B4D")), Child = _scriptDebugText
+        };
+        footer.Children.Add(_scriptDebugPanel);
+        _scriptDebugButton.Click += (_, _) => ToggleScriptDebugger();
+    }
+
+    /// <summary>Toggle the C# inspector without advancing or changing the world.</summary>
+    private void ToggleScriptDebugger()
+    {
+        if (_gameMode || !_scriptDebugButton.IsVisible) return;
+        _scriptDebugPanel.IsVisible = !_scriptDebugPanel.IsVisible;
+        RefreshScriptDebugger(force: true);
+    }
+
+    /// <summary>Drain errors even when the panel is closed; build text only when binding state or language changes.</summary>
+    private void RefreshScriptDebugger(bool force = false)
+    {
+        if (_gameMode) { _scriptDebugButton.IsVisible = _scriptDebugPanel.IsVisible = false; return; }
+        long revision = _runtimeService.BehaviourRevision;
+        if (_drainedScriptRevision != revision || force)
+        {
+            foreach (var diagnostic in _runtimeService.DrainBehaviourDiagnostics())
+            {
+                if (_scriptErrors.Count == ScriptHistoryLimit) _scriptErrors.Dequeue();
+                _scriptErrors.Enqueue(diagnostic);
+            }
+            _drainedScriptRevision = revision;
+        }
+        _scriptDebugButton.IsVisible = _runtimeService.BehaviourCount != 0 || _scriptErrors.Count != 0;
+        if (!_scriptDebugButton.IsVisible) { _scriptDebugPanel.IsVisible = false; return; }
+        _scriptDebugButton.Content = EditorLocalization.Get(_scriptDebugPanel.IsVisible ? "ScriptDebugHide" : "ScriptDebugShow");
+        if (!_scriptDebugPanel.IsVisible || (!force && _scriptRevision == revision)) return;
+        _scriptRevision = revision;
+        var bindings = _runtimeService.InspectBehaviours();
+        var text = new StringBuilder().AppendLine(EditorLocalization.Format("ScriptDebugCount", bindings.Length,
+            bindings.Count(binding => binding.Faulted)));
+        // Prioritize quarantined scripts if a large scene exceeds the visible list.
+        foreach (var binding in bindings.OrderByDescending(item => item.Faulted).Take(ScriptDisplayLimit))
+        {
+            string key = binding.Faulted ? "ScriptDebugFaulted" : !binding.Enabled ? "ScriptDebugDisabled" :
+                binding.Started ? "ScriptDebugRunning" : "ScriptDebugWaiting";
+            text.Append(binding.Type).Append(" · ").Append(binding.Entity.Value.ToString("D")).Append(" · ")
+                .AppendLine(EditorLocalization.Get(key));
+        }
+        if (bindings.Length > ScriptDisplayLimit)
+            text.AppendLine(EditorLocalization.Format("ScriptDebugMore", bindings.Length - ScriptDisplayLimit));
+
+        if (_scriptErrors.Count == 0) text.AppendLine(EditorLocalization.Get("ScriptDebugNoErrors"));
+        else
+        {
+            text.AppendLine(EditorLocalization.Format("ScriptDebugRecent", _scriptErrors.Count));
+            foreach (var error in _scriptErrors.Reverse())
+                text.Append(error.Type).Append('.').Append(error.Callback).Append(" · ").AppendLine(error.Entity.Value.ToString("D"))
+                    .AppendLine(error.Message).AppendLine(error.CorrelationId.ToString("D")).AppendLine(error.StackTrace);
+        }
+        _scriptDebugText.Text = text.ToString();
+    }
+
+    // Testable view state, without traversing an unrealized ScrollViewer or exposing the runtime.
+    internal string? ScriptInspection => _scriptDebugPanel.IsVisible ? _scriptDebugText.Text : null;
+}

@@ -38,6 +38,10 @@ public interface IEntityComponentWriter
 public sealed record BehaviourDiagnostic(Guid CorrelationId, Guid BindingId, EntityId Entity,
     string Assembly, string Type, string Callback, string Message, string StackTrace);
 
+/// <summary>Read-only copy of one binding for editor diagnostics; no entity handle escapes the dispatcher.</summary>
+public sealed record BehaviourBindingSnapshot(Guid BindingId, EntityId Entity, string Type,
+    bool Enabled, bool Started, bool Faulted);
+
 /// <summary>
 /// Simulation-thread lifecycle dispatcher. Accepts already-created trusted behaviours only;
 /// assembly discovery, compilation, loading, security policy and native adapter are separate stages.
@@ -56,6 +60,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     private readonly List<Entry> _entries = [];
     private readonly Queue<BehaviourDiagnostic> _diagnostics = new();
     private bool _dispatching, _disposed;
+    private long _revision;
 
     /// <summary>Upper bound on a world's active script instances.</summary>
     public const int MaxBindings = 4096;
@@ -73,6 +78,20 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
 
     /// <summary>Owning world identity, retained after teardown for diagnostics.</summary>
     public Guid WorldId { get; }
+
+    /// <summary>Number of registered bindings, including disabled or quarantined instances.</summary>
+    public int BindingCount { get { VerifyAccess(); return _entries.Count; } }
+
+    /// <summary>Changes on binding creation, removal, enable, start or exception; not on every callback.</summary>
+    public long Revision { get { VerifyAccess(); return _revision; } }
+
+    /// <summary>Returns a fresh immutable-state snapshot for the editor on the simulation thread.</summary>
+    public BehaviourBindingSnapshot[] InspectBindings()
+    {
+        VerifyAccess();
+        return _entries.Select(entry => new BehaviourBindingSnapshot(entry.Id, entry.Behaviour.Entity.Id,
+            entry.Behaviour.GetType().Name, entry.Enabled, entry.Started, entry.Faulted)).ToArray();
+    }
 
     bool IEntityLease.IsAlive(EntityId id, uint generation) => !_disposed &&
         Environment.CurrentManagedThreadId == _ownerThread && id.Value != Guid.Empty && generation != 0 &&
@@ -98,6 +117,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         behaviour.Bind(new Entity(this, entity, generation));
         var entry = new Entry(Guid.NewGuid(), behaviour);
         _entries.Add(entry);
+        _revision++;
         if (Invoke(entry, "OnCreate", behaviour.Create) && enabled) EnableEntry(entry);
         return entry.Id;
     }
@@ -170,6 +190,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     private void EnableEntry(Entry entry)
     {
         entry.Enabled = true;
+        _revision++;
         if (!Invoke(entry, "OnEnable", entry.Behaviour.Enable)) DisableEntry(entry);
     }
 
@@ -178,6 +199,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     {
         if (!entry.Enabled) return;
         entry.Enabled = false;
+        _revision++;
         Invoke(entry, "OnDisable", entry.Behaviour.Disable);
     }
 
@@ -187,6 +209,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         DisableEntry(entry);
         Invoke(entry, "OnDestroy", entry.Behaviour.Destroy);
         _entries.Remove(entry);
+        _revision++;
     }
 
     /// <summary>Visits the registry in attachment order, pruning stale entities before dispatch.</summary>
@@ -206,6 +229,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             if (!entry.Started)
             {
                 entry.Started = true;
+                _revision++;
                 if (!Invoke(entry, "OnStart", entry.Behaviour.Start))
                 {
                     DisableEntry(entry);
@@ -229,6 +253,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         catch (Exception error)
         {
             entry.Faulted = true;
+            _revision++;
             if (_diagnostics.Count == MaxDiagnostics) _diagnostics.Dequeue();
             var type = entry.Behaviour.GetType();
             // Exception implementations can override Message/StackTrace; reporting must not propagate a second fault.

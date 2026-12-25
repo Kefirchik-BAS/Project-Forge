@@ -87,6 +87,13 @@ internal sealed partial class EngineRuntimeService
         }
     }
 
+    /// <summary>Host-only revision and binding count, read without allocating a frame snapshot.</summary>
+    internal long BehaviourRevision => _behaviourRuntime?.Revision ?? 0;
+    internal int BehaviourCount => _behaviourRuntime?.BindingCount ?? 0;
+
+    /// <summary>Returns read-only binding state, preserving dispatcher ownership and native handles.</summary>
+    internal BehaviourBindingSnapshot[] InspectBehaviours() => _behaviourRuntime?.InspectBindings() ?? [];
+
     /// <summary>Returns callback diagnostics without exposing native handles.</summary>
     internal BehaviourDiagnostic[] DrainBehaviourDiagnostics() => _behaviourRuntime?.DrainDiagnostics() ?? [];
 

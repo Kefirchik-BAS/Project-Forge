@@ -1953,6 +1953,46 @@ public partial class MainWindow
             throw new Exception("Native behaviour disposal order or stale component read");
     }
 
+    /// <summary>Trusted test-only fault; real project files cannot provide executable code.</summary>
+    private sealed class DebugFaultProbe : ProjectForge.GameSdk.GameBehaviour
+    {
+        protected override void OnFixedUpdate(float seconds) => throw new InvalidOperationException("test-only callback fault");
+    }
+
+    /// <summary>F10 displays retained errors and healthy bindings while paused, without modifying the world.</summary>
+    private static void VerifyScriptDebugger(string directory, ForgeSceneEntity actor)
+    {
+        using var world = new EngineRuntimeService(directory, [actor]);
+        var healthy = new NativeBehaviourProbe();
+        world.AttachTrustedBehaviour(actor.Id, healthy);
+        world.AttachTrustedBehaviour(actor.Id, new DebugFaultProbe());
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Default);
+        try
+        {
+            world.SetPaused(true);
+            preview.SetPlaybackState(true);
+            preview.Render(world.CaptureSnapshot());
+            if (preview.ScriptInspection is not null) throw new Exception("Script panel opened by default");
+            world.Step();
+            preview.Render(world.CaptureSnapshot()); // Error retained while hidden.
+            world.Step();
+            preview.Render(world.CaptureSnapshot());
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F10 });
+            string report = preview.ScriptInspection ?? throw new Exception("Script F10 did not open");
+            if (!report.Contains(nameof(DebugFaultProbe)) || !report.Contains(nameof(NativeBehaviourProbe)) ||
+                !report.Contains(actor.Id.ToString("D")) || !report.Contains("test-only callback fault") ||
+                !report.Contains("OnFixedUpdate") || !report.Contains(EditorLocalization.Get("ScriptDebugRunning")) ||
+                !report.Contains(EditorLocalization.Get("ScriptDebugFaulted")) || healthy.Fixed != 2)
+                throw new Exception("Script diagnostic view lost error or healthy lifecycle");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F10 });
+            if (preview.ScriptInspection is not null || healthy.Fixed != 2)
+                throw new Exception("Script panel close or unintended tick");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F10 });
+            if (preview.ScriptInspection != report) throw new Exception("Hidden script history lost");
+        }
+        finally { preview.Close(); }
+    }
+
     /// <summary>Exercises authored decoration settings, undo/redo, persistence, prefab and shared runtime.</summary>
     private async Task VerifyDecorBehavioursAsync(DirectoryInfo root)
     {
@@ -2077,6 +2117,7 @@ public partial class MainWindow
             throw new Exception("Example settings");
         var robot = scene.Entities.Single(entity => entity.Id == playerId);
         VerifyNativeBehaviours(target, robot);
+        VerifyScriptDebugger(target, robot);
         await VerifySceneLabelsAsync(target, camera);
         VerifyCollisionPreview(target, robot);
         await VerifyMaskEditorAsync(project, robot);

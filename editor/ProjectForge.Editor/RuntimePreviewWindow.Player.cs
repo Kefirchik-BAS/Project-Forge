@@ -97,7 +97,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         var layout = (Grid)Content!;
         layout.Children[0].IsVisible = false;
-        foreach (var control in new Control[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _movementHint, _logicDebugButton, _logicDebugPanel })
+        foreach (var control in new Control[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _movementHint, _logicDebugButton, _logicDebugPanel, _scriptDebugButton, _scriptDebugPanel })
             control.IsVisible = false;
         _canvas.PointerPressed -= OnCanvasPointerPressed;
         _canvas.PointerWheelChanged -= OnCanvasPointerWheelChanged;
