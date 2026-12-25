@@ -1542,7 +1542,9 @@ public partial class MainWindow
                     throw new Exception("HUD graph and session variable bindings not refreshed");
                 var debugButton = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"));
                 debugButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains(EditorLocalization.Get("GraphSessionVariables")) == true &&
+                // ScrollViewer materializes its newly visible content during the next layout pass.
+                await Task.Delay(150);
+                if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text?.Contains(EditorLocalization.Get("GraphSessionVariables")) == true &&
                     t.Text?.Contains("Клики = 1") == true)) throw new Exception("Session debugger not updated");
                 debugButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
