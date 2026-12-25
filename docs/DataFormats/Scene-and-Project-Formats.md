@@ -44,6 +44,7 @@ Machine-specific absolute paths запрещены в portable project manifest.
 - schema_version;
 - scene_id;
 - name;
+- settings (scene-local settings);
 - entities.
 
 Entity:
@@ -62,6 +63,10 @@ Resource reference:
 - asset_id (UUID);
 - optional subresource_id;
 - optional fallback metadata.
+
+### Авторинг примитивов 3D (Scene3D-01)
+
+Необязательная настройка `settings["forge.primitives3d"]`: объект `{"version":1,"items":[...]}`. Поля элемента: UUID `id`, `name`, `enabled`, `kind` (cube/plane), тройки чисел `position`, `rotation` (градусы), `scale` и целый `rgb`. Максимум 128 элементов. UUID уникальны внутри этого набора и получают новые значения при дублировании сцены. Семантический валидатор дополнительно отвергает пустые/пробельные имена, управляющие символы, нечисловые/неограниченные значения и дубли UUID. Отсутствие настройки эквивалентно пустому списку. Не является компонентом 2D сущности и пока не участвует в игровом рантайме.
 
 ## 4. Prefab (.forgePrefab)
 

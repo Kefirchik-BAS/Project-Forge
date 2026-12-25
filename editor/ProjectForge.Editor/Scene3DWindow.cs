@@ -1,0 +1,193 @@
+using System.Globalization;
+using System.Numerics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Edits a private 3D draft; only Apply returns a new scene snapshot.</summary>
+internal sealed class Scene3DWindow : Window
+{
+    private readonly ForgeSceneManifest _source;
+    private readonly List<ScenePrimitive3D> _draft;
+    private readonly ListBox _list = new() { Name="Scene3DObjects", MinHeight=120 };
+    private readonly TextBox _name = new() { Name="Scene3DName", MaxLength=80 };
+    private readonly CheckBox _enabled = new() { Name="Scene3DEnabled" };
+    private readonly TextBox[] _numbers = Enumerable.Range(0,9).Select(i=>new TextBox { Name="Scene3DNumber"+i }).ToArray();
+    private readonly TextBox _rgb = new() { Name="Scene3DColor", MaxLength=7 };
+    private readonly Button _apply = new() { Name="Scene3DApply" };
+    private readonly TextBlock _status = new() { TextWrapping=TextWrapping.Wrap, Foreground=Brushes.Orange };
+    private readonly Scene3DCanvas _canvas = new() { Name="Scene3DPreview", ClipToBounds=true, MinHeight=250 };
+    private readonly StackPanel _fields = new() { Spacing=6 };
+    private bool _refreshing;
+
+    /// <summary>Populate draft, primitive toolbar, orbitable preview and live transform inspector.</summary>
+    internal Scene3DWindow(ForgeSceneManifest scene)
+    {
+        _source=scene;_draft=ScenePrimitives3D.Read(scene).ToList();
+        Title=T("Scene3D")+" · "+scene.Name;Width=1020;Height=690;MinWidth=720;MinHeight=530;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var cube=Button("Scene3DCube","Scene3DAddCube");cube.Click+=(_,_)=>Add("cube");
+        var plane=Button("Scene3DPlane","Scene3DAddPlane");plane.Click+=(_,_)=>Add("plane");
+        var remove=Button("ButtonDelete","Scene3DDelete");remove.Click+=(_,_)=>RemoveSelected();
+        var copy=Button("Scene3DCopy","Scene3DCopy");copy.Click+=(_,_)=>Duplicate();
+        var buttons=new WrapPanel { Children={cube,plane,copy,remove} };
+        _enabled.Content=T("CheckEnabled");
+        _fields.Children.Add(Label(T("LabelName")));_fields.Children.Add(_name);_fields.Children.Add(_enabled);
+        for (int i=0;i<3;i++)
+        {
+            _fields.Children.Add(Label(T(i switch { 0=>"Scene3DPosition",1=>"Scene3DRotation",_=>"Scene3DScale" })));
+            var grid=new Grid { ColumnDefinitions=new("*,*,*"),ColumnSpacing=5 };
+            for(int j=0;j<3;j++)
+            {
+                var cell=new StackPanel { Children={Label("XYZ"[j].ToString()),_numbers[i*3+j]} };
+                Grid.SetColumn(cell,j);grid.Children.Add(cell);
+            }
+            _fields.Children.Add(grid);
+        }
+        _fields.Children.Add(Label(T("Scene3DRgb")));_fields.Children.Add(_rgb);_fields.Children.Add(_status);
+        var left=new StackPanel { Spacing=8,Children={buttons,_list,_fields} };
+        var orbit=new Slider { Name="Scene3DOrbit",Minimum=-180,Maximum=180,Value=30 };
+        orbit.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty){_canvas.Angle=(float)orbit.Value;_canvas.InvalidateVisual();}};
+        var preview=new Grid { RowDefinitions=new("*,Auto,Auto"),RowSpacing=6 };
+        preview.Children.Add(_canvas);
+        var orbitLabel=Label(T("Scene3DOrbit"));Grid.SetRow(orbitLabel,1);preview.Children.Add(orbitLabel);
+        Grid.SetRow(orbit,2);preview.Children.Add(orbit);
+        var scroll=new ScrollViewer { Content=left,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+        var editor=new Grid { ColumnDefinitions=new("330,*"),ColumnSpacing=12 };
+        editor.Children.Add(scroll);Grid.SetColumn(preview,1);editor.Children.Add(preview);
+        _apply.Content=T("GraphApply");
+        _apply.Click+=(_,_)=>{if(CommitFields())Close(ScenePrimitives3D.Write(_source,_draft));};
+        var cancel=Button("Cancel","Scene3DCancel");cancel.Click+=(_,_)=>Close(null);
+        var footer=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={_apply,cancel} };
+        var title=Label(T("Scene3DHelp"));title.TextWrapping=TextWrapping.Wrap;
+        var layout=new Grid { RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(14),RowSpacing=9 };
+        layout.Children.Add(title);Grid.SetRow(editor,1);layout.Children.Add(editor);Grid.SetRow(footer,2);layout.Children.Add(footer);
+        Content=layout;
+        _list.SelectionChanged+=(_,_)=>LoadFields();
+        foreach(var field in _numbers.Append(_name).Append(_rgb))field.TextChanged+=(_,_)=>CommitFields();
+        _enabled.IsCheckedChanged+=(_,_)=>CommitFields();
+        RefreshList(_draft.Count>0?0:-1);
+    }
+
+    /// <summary>Add a bounded primitive with predictable default placement and visible colours.</summary>
+    private void Add(string kind)
+    {
+        if(_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+        int n=_draft.Count;bool plane=kind=="plane";
+        _draft.Add(new(Guid.NewGuid(),T(plane?"Scene3DPlane":"Scene3DCube")+" "+(n+1),true,kind,
+            plane?new(0,-.52f,0):new(n%5,0,n/5%5),Vector3.Zero,
+            plane?new(8,1,8):Vector3.One,plane?0x4C647B:0xE89652));
+        RefreshList(n);
+    }
+
+    /// <summary>Duplicate the selected draft with a fresh scene-local ID.</summary>
+    private void Duplicate()
+    {
+        int i=_list.SelectedIndex;if(i<0||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+        var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Position=p.Position with { X=Math.Clamp(p.Position.X+1,-100,100) } });
+        RefreshList(_draft.Count-1);
+    }
+
+    /// <summary>Remove only a local 3D draft item; no 2D entity or asset is affected.</summary>
+    private void RemoveSelected()
+    {
+        int i=_list.SelectedIndex;if(i<0)return;_draft.RemoveAt(i);RefreshList(Math.Min(i,_draft.Count-1));
+    }
+
+    /// <summary>Rebuild selection without applying intermediate input values.</summary>
+    private void RefreshList(int index)
+    {
+        _refreshing=true;
+        _list.ItemsSource=_draft.Select(p=>new ListBoxItem { Content=Display(p) }).ToArray();
+        _list.SelectedIndex=index;_refreshing=false;LoadFields();
+    }
+
+    /// <summary>Load the selected valid snapshot and update the canvas selection.</summary>
+    private void LoadFields()
+    {
+        if(_refreshing)return;_refreshing=true;int i=_list.SelectedIndex;
+        _fields.IsEnabled=i>=0;
+        if(i>=0)
+        {
+            var p=_draft[i];_name.Text=p.Name;_enabled.IsChecked=p.Enabled;
+            var n=new[]{p.Position.X,p.Position.Y,p.Position.Z,p.Rotation.X,p.Rotation.Y,p.Rotation.Z,p.Scale.X,p.Scale.Y,p.Scale.Z};
+            for(int j=0;j<n.Length;j++)_numbers[j].Text=n[j].ToString("G9",CultureInfo.InvariantCulture);
+            _rgb.Text=p.Rgb.ToString("X6");
+        }
+        _status.Text="";_apply.IsEnabled=true;_refreshing=false;RefreshPreview();
+    }
+
+    /// <summary>Update live only for a complete valid edit; invalid drafts cannot be applied.</summary>
+    private bool CommitFields()
+    {
+        if(_refreshing)return true;int i=_list.SelectedIndex;if(i<0)return true;
+        var values=new float[9];
+        bool valid=true;
+        for(int j=0;j<9;j++)valid &= float.TryParse((_numbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out values[j]);
+        valid &= SceneSpritePresentation.TryParseTint(_rgb.Text,out int rgb);
+        var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,
+            Position=new(values[0],values[1],values[2]),Rotation=new(values[3],values[4],values[5]),
+            Scale=new(values[6],values[7],values[8]),Rgb=rgb };
+        valid &= candidate.IsValid;
+        _apply.IsEnabled=valid;_status.Text=valid?"":T("Scene3DInvalid");
+        if(!valid)return false;
+        _draft[i]=candidate;
+        if(_list.SelectedItem is ListBoxItem row)row.Content=Display(candidate);
+        RefreshPreview();return true;
+    }
+
+    /// <summary>Send an independent snapshot to the software authoring preview.</summary>
+    private void RefreshPreview()
+    {
+        _canvas.Items=_draft.ToArray();_canvas.Selected=_list.SelectedIndex>=0?_draft[_list.SelectedIndex].Id:null;
+        _canvas.InvalidateVisual();
+    }
+
+    private static string Display(ScenePrimitive3D p)=>(p.Enabled?"":"○ ")+p.Name+" · "+T(p.Kind=="cube"?"Scene3DCube":"Scene3DPlane");
+    private static string T(string key)=>EditorLocalization.Get(key);
+    private static TextBlock Label(string text)=>new() { Text=text,Foreground=new SolidColorBrush(Color.Parse("#B3BAC9")),TextWrapping=TextWrapping.Wrap };
+    private static Button Button(string key,string name)=>new() { Content=T(key),Name=name,Margin=new Thickness(0,0,4,4) };
+}
+
+/// <summary>Bounded perspective painter preview for authoring only; native depth rendering is a separate stage.</summary>
+internal sealed class Scene3DCanvas : Control
+{
+    internal ScenePrimitive3D[] Items { get; set; }=[];
+    internal Guid? Selected { get; set; }
+    internal float Angle { get; set; }=30;
+
+    /// <summary>Fit all enabled vertices, orbit the camera and draw far-to-near triangles.</summary>
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);context.FillRectangle(new SolidColorBrush(Color.Parse("#18202D")),new Rect(Bounds.Size));
+        if(Bounds.Width<1||Bounds.Height<1)return;
+        var triangles=ScenePrimitives3D.Triangles(Items).ToArray();
+        if(triangles.Length==0)return;
+        var verts=triangles.SelectMany(t=>new[]{t.A,t.B,t.C}).ToArray();
+        var min=verts.Aggregate(Vector3.Min);var max=verts.Aggregate(Vector3.Max);
+        var center=(min+max)/2;float radius=Math.Max(1,Vector3.Distance(min,max)/2);
+        float angle=Angle*MathF.PI/180;
+        float aspect=(float)(Bounds.Width/Bounds.Height);
+        float distance=radius*3/Math.Min(1,aspect);
+        var eye=center+Vector3.Normalize(new Vector3(MathF.Sin(angle),.65f,MathF.Cos(angle)))*distance;
+        var forward=Vector3.Normalize(center-eye);var right=Vector3.Normalize(Vector3.Cross(forward,Vector3.UnitY));
+        var up=Vector3.Cross(right,forward);
+        double focal=Bounds.Height*.8;
+        Point Project(Vector3 p)
+        {
+            var v=p-eye;float z=Vector3.Dot(v,forward);
+            return new(Bounds.Width/2+Vector3.Dot(v,right)*focal/z,Bounds.Height/2-Vector3.Dot(v,up)*focal/z);
+        }
+        foreach(var t in triangles.OrderByDescending(t=>Vector3.Dot((t.A+t.B+t.C)/3-eye,forward)))
+        {
+            var shape=new StreamGeometry();
+            using(var g=shape.Open()){g.BeginFigure(Project(t.A),true);g.LineTo(Project(t.B));g.LineTo(Project(t.C));g.EndFigure(true);}
+            var brush=new SolidColorBrush(Color.FromRgb((byte)(t.Rgb>>16),(byte)(t.Rgb>>8),(byte)t.Rgb));
+            var pen=t.Id==Selected?new Pen(Brushes.Gold,1):null;
+            context.DrawGeometry(brush,pen,shape);
+        }
+    }
+}

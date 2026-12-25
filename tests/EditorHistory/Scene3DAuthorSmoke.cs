@@ -1,0 +1,83 @@
+using System.Numerics;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Exercise strict scene roundtrip, copy identities, geometry, modal editing and undo/redo.</summary>
+    private async Task VerifyScene3DAuthorAsync(DirectoryInfo root)
+    {
+        var project=await new ProjectService().CreateAsync(root.FullName,"3D authoring");
+        var baseline=await _projectService.LoadSceneAsync(project,"Main.forgeScene");
+        if(ScenePrimitives3D.Read(baseline).Length!=0)throw new Exception("Legacy scene acquired 3D settings");
+        var cube=new ScenePrimitive3D(Guid.NewGuid(),"Куб",true,"cube",new(2,3,4),new(0,90,0),new(2,3,4),0xAF8022);
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Пол",true,"plane",new(0,-.5f,0),Vector3.Zero,new(8,1,8),0x1234AB);
+        var disabled=cube with { Id=Guid.NewGuid(),Enabled=false };
+        var authored=ScenePrimitives3D.Write(baseline,[cube,floor,disabled]);
+        if(!ScenePrimitives3D.Read(authored).SequenceEqual([cube,floor,disabled])||baseline.Settings.ContainsKey(ScenePrimitives3D.Key))
+            throw new Exception("3D draft mutation or roundtrip");
+        var triangles=ScenePrimitives3D.Triangles([cube,floor,disabled]).ToArray();
+        if(triangles.Length!=14||triangles.Any(t=>t.Id==disabled.Id)||Vector3.Distance(Vector3.Transform(Vector3.UnitX,cube.Matrix),new(2,3,2))>.0001f)
+            throw new Exception("3D transform, geometry or disabled filtering");
+        await _projectService.SaveSceneAsync(project,authored);
+        var loaded=await _projectService.LoadSceneAsync(project,"Main.forgeScene");
+        if(!ScenePrimitives3D.Read(loaded).SequenceEqual([cube,floor,disabled])||!loaded.Entities.Select(e=>e.Id).SequenceEqual(baseline.Entities.Select(e=>e.Id)))
+            throw new Exception("3D project save/load changed data");
+        var clone=await _projectService.DuplicateSceneAsync(project,"Main.forgeScene","3D copy");
+        var copied=ScenePrimitives3D.Read(clone);
+        if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
+            throw new Exception("3D copy identities");
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=2,items=Array.Empty<object>() }),
+            JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
+        {
+            try
+            {
+                await _projectService.SaveSceneAsync(project,loaded with { Settings=new(loaded.Settings) { [ScenePrimitives3D.Key]=bad } });
+                throw new Exception("Malformed 3D setting accepted");
+            }
+            catch(InvalidDataException){}
+        }
+        foreach(var invalid in new[]{cube with { Scale=new(0,1,1) },cube with { Position=new(float.NaN,0,0) },cube with { Rgb=-1 }})
+        {
+            try{ScenePrimitives3D.Write(baseline,[invalid]);throw new Exception("Invalid primitive accepted");}
+            catch(InvalidDataException){}
+        }
+        try{ScenePrimitives3D.Write(baseline,[cube,cube]);throw new Exception("Duplicate 3D identity accepted");}
+        catch(InvalidDataException){}
+
+        // Open the actual modal from the editor, exercise live choices and one history entry.
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        _currentProject=project;_currentScene=loaded;
+        OnScene3DClick(this,new RoutedEventArgs());
+        await Task.Delay(150);
+        Scene3DWindow Dialog()=>OwnedWindows.OfType<Scene3DWindow>().Single();
+        T Control<T>(string name) where T:Control=>Dialog().GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        void Click(string name)=>Control<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click("Scene3DAddCube");
+        Control<TextBox>("Scene3DName").Text="Новый объект";
+        Control<TextBox>("Scene3DNumber6").Text="0";
+        await Task.Delay(70);
+        if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid scale allowed Apply");
+        Control<TextBox>("Scene3DNumber6").Text="1,5";
+        await Task.Delay(70);
+        if(!Control<Button>("Scene3DApply").IsEnabled||Control<Scene3DCanvas>("Scene3DPreview").Items.Length!=4)
+            throw new Exception("3D live editor preview");
+        Click("Scene3DApply");await Task.Delay(100);
+        if(_currentScene is null||ScenePrimitives3D.Read(_currentScene).Last() is not { Name:"Новый объект",Scale.X:1.5f })
+            throw new Exception("3D apply");
+        MoveHistory(false);
+        if(!ReferenceEquals(_currentScene,loaded))throw new Exception("3D undo");
+        MoveHistory(true);
+        if(ScenePrimitives3D.Read(_currentScene!).Length!=4)throw new Exception("3D redo");
+        var beforeCancel=_currentScene;
+        OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(100);
+        Click("Scene3DAddPlane");Click("Scene3DCancel");await Task.Delay(100);
+        if(!ReferenceEquals(beforeCancel,_currentScene))throw new Exception("3D cancel changed scene");
+        _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
+    }
+}
