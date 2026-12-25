@@ -932,4 +932,42 @@ internal sealed class SceneGraphDraft
         edges.Add(new GraphConnection { Id = Guid.NewGuid(), FromNodeId = from, FromPortId = port, ToNodeId = to, ToPortId = "in" });
         Change(Document with { Connections = edges.ToArray() });
     }
+    /// <summary>Insert an editable recipe as one undoable change, leaving the original untouched on failure.</summary>
+    internal Guid InsertRecipe(int recipe, string text, string variableName, int threshold)
+    {
+        if (recipe is < 0 or > 2 || text.Length is < 1 or > 280 || threshold is < 1 or > 1000000)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphRecipeInvalid"));
+        var next = new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D);
+        double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 190;
+        if (y > 99800 || Document.Connections.Length + 5 > GraphCompiler.MaxNodes * 2)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        var entry = next.AddNode(recipe == 1 ? GraphNodeTypes.Timer : GraphNodeTypes.KeyDown, 40, y);
+        if (recipe != 2)
+        {
+            var message = next.AddNode(GraphNodeTypes.Message, 276, y);
+            next.SetProperties(message, text, null, 0);
+            var end = next.AddNode(GraphNodeTypes.End, 512, y);
+            next.Connect(entry, "out", message);
+            next.Connect(message, "out", end);
+            Change(next.Document);
+            return message;
+        }
+        var variable = next.AddVariable(variableName, 0);
+        var increment = next.AddNode(GraphNodeTypes.AddInt, 276, y);
+        next.SetProperties(increment, "", variable, 1);
+        var branch = next.AddNode(GraphNodeTypes.BranchIntGe, 512, y);
+        next.SetProperties(branch, "", variable, threshold);
+        var success = next.AddNode(GraphNodeTypes.Message, 748, y);
+        next.SetProperties(success, text, null, 0);
+        var done = next.AddNode(GraphNodeTypes.End, 984, y);
+        var waiting = next.AddNode(GraphNodeTypes.End, 748, y + 180);
+        next.Connect(entry, "out", increment);
+        next.Connect(increment, "out", branch);
+        next.Connect(branch, "true", success);
+        next.Connect(branch, "false", waiting);
+        next.Connect(success, "out", done);
+        Change(next.Document);
+        return branch;
+    }
+
 }
