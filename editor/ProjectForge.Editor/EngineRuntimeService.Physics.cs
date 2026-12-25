@@ -405,6 +405,16 @@ internal static partial class ForgeNative
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint SetPhysicsVelocity2D(ulong engine, ulong world, ulong entity, float x, float y);
 
+    /// <summary>ABI 1.11: set angular rate of a live unlocked dynamic body.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_SetPhysicsAngularVelocity2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint SetPhysicsAngularVelocity2D(ulong engine, ulong world, ulong entity, float value);
+
+    /// <summary>ABI 1.11: apply an angular impulse at a safe simulation point.</summary>
+    [LibraryImport("forge_abi", EntryPoint = "Forge_ApplyPhysicsAngularImpulse2D")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial uint ApplyPhysicsAngularImpulse2D(ulong engine, ulong world, ulong entity, float value);
+
     /// <summary>Read velocity and mass without changing the body.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_GetPhysicsBodyState2D")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

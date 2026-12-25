@@ -54,6 +54,12 @@ public interface IWorld
     /// <summary>Applies a center-of-mass impulse to a live uncontrolled dynamic body, in newton-seconds (Y down).</summary>
     bool TryApplyPhysicsImpulse2D(Entity entity, float x, float y) => false;
 
+    /// <summary>Sets angular velocity (rad/s, positive clockwise in scene coordinates) on a free-rotating dynamic body.</summary>
+    bool TrySetPhysicsAngularVelocity2D(Entity entity, float radiansPerSecond) => false;
+
+    /// <summary>Applies an angular impulse (kg·m²/s) without changing the linear velocity of a free-rotating dynamic body.</summary>
+    bool TryApplyPhysicsAngularImpulse2D(Entity entity, float impulse) => false;
+
 }
 
 /// <summary>Read-only snapshot of the current native Sprite2D asset reference (including the current animation frame).</summary>
