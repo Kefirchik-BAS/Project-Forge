@@ -129,6 +129,17 @@ public sealed partial class ProjectService
                 if (!ForgeSceneSprite2D.IsValidAssetPath(asset)) throw new InvalidDataException(asset);
                 CopyGameFile(projectFolder, asset, Path.Combine(data, asset));
             }
+            // Export only scene-referenced OBJ position resources, including disabled instances.
+            var meshPaths=catalog.SelectMany(level=>ScenePrimitives3D.Read(level)).Select(p=>p.AssetPath).OfType<string>()
+                .Distinct(StringComparer.Ordinal).ToArray();
+            if(meshPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=meshPaths.Length)
+                throw new InvalidDataException("Ambiguous mesh asset paths.");
+            foreach(var asset in meshPaths)
+            {
+                _=ProjectMeshAssets.Read(projectFolder,asset);
+                CopyGameFile(projectFolder,asset,Path.Combine(data,asset));
+                _=ProjectMeshAssets.Read(data,asset);
+            }
             // Export exactly the graph-referenced local audio, not the entire authoring library.
             var audioPaths = graphs.Values.SelectMany(g => g.Compiled.AudioAssets).Distinct(StringComparer.Ordinal).ToArray();
             if (audioPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != audioPaths.Length ||

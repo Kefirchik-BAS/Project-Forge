@@ -105,24 +105,14 @@
       }
     },
     "primitives3d": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "version",
-        "items"
-      ],
-      "properties": {
-        "version": {
-          "const": 1
+      "oneOf": [
+        {
+          "$ref": "#/$defs/primitives3dV1"
         },
-        "items": {
-          "type": "array",
-          "maxItems": 128,
-          "items": {
-            "$ref": "#/$defs/primitive3d"
-          }
+        {
+          "$ref": "#/$defs/primitives3dV2"
         }
-      }
+      ]
     },
     "primitive3d": {
       "type": "object",
@@ -260,6 +250,154 @@
           "additionalProperties": true
         }
       }
+    },
+    "primitives3dV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "items"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/primitive3d"
+          }
+        }
+      }
+    },
+    "primitives3dV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "items"
+      ],
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/primitive3dV2"
+          }
+        }
+      }
+    },
+    "primitive3dV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "enabled",
+        "kind",
+        "position",
+        "rotation",
+        "scale",
+        "rgb",
+        "asset"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "[^ ]"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "cube",
+            "plane",
+            "obj"
+          ]
+        },
+        "position": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          }
+        },
+        "rotation": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          }
+        },
+        "scale": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 20
+          }
+        },
+        "rgb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16777215
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "obj"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "asset": {
+                "type": "string",
+                "maxLength": 114,
+                "pattern": "^Assets/Meshes/[^/\\\\:*?\"<>|]+\\.[oO][bB][jJ]$"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "asset": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

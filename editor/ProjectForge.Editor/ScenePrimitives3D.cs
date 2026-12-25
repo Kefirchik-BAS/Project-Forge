@@ -5,10 +5,10 @@ namespace ProjectForge.Editor;
 
 /// <summary>A scene-local, authorable primitive; angles are degrees, applied X then Y then Z.</summary>
 internal readonly record struct ScenePrimitive3D(Guid Id, string Name, bool Enabled, string Kind,
-    Vector3 Position, Vector3 Rotation, Vector3 Scale, int Rgb)
+    Vector3 Position, Vector3 Rotation, Vector3 Scale, int Rgb, string? AssetPath=null)
 {
     internal bool IsValid => Id != Guid.Empty && !string.IsNullOrWhiteSpace(Name) && Name.Length <= 80 &&
-        !Name.Any(char.IsControl) && Kind is "cube" or "plane" && InRange(Position,-100,100) &&
+        !Name.Any(char.IsControl) && ((Kind is "cube" or "plane" && AssetPath is null)||(Kind=="obj"&&ProjectMeshAssets.IsPath(AssetPath))) && InRange(Position,-100,100) &&
         InRange(Rotation,-360,360) && InRange(Scale,.05f,20) && Rgb is >= 0 and <= 0xFFFFFF;
 
     /// <summary>Finite inclusive component bounds for serialized and live edits.</summary>
@@ -28,25 +28,26 @@ internal static class ScenePrimitives3D
     internal const string Key = "forge.primitives3d";
     internal const int Limit = 128;
 
-    /// <summary>Read strict v1 JSON, whether just authored or loaded from the project file.</summary>
+    /// <summary>Read strict v1/v2 JSON, whether just authored or loaded from the project file.</summary>
     internal static ScenePrimitive3D[] Read(ForgeSceneManifest scene)
     {
         if (scene.Settings is null || !scene.Settings.TryGetValue(Key,out var raw)) return [];
         try
         {
             if (raw is not JsonElement root || root.ValueKind != JsonValueKind.Object ||
-                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() != 1)
+                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2))
                 throw Invalid();
+            bool assets=root.GetProperty("version").GetInt32()==2;
             var items = root.GetProperty("items");
             if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > Limit) throw Invalid();
             var result = new List<ScenePrimitive3D>();
             foreach (var item in items.EnumerateArray())
             {
-                if (item.ValueKind != JsonValueKind.Object || item.EnumerateObject().Count() != 8) throw Invalid();
+                if (item.ValueKind != JsonValueKind.Object || item.EnumerateObject().Count() != (assets?9:8)) throw Invalid();
                 result.Add(new(item.GetProperty("id").GetGuid(),item.GetProperty("name").GetString() ?? "",
                     item.GetProperty("enabled").GetBoolean(),item.GetProperty("kind").GetString() ?? "",
                     Vector(item.GetProperty("position")),Vector(item.GetProperty("rotation")),
-                    Vector(item.GetProperty("scale")),item.GetProperty("rgb").GetInt32()));
+                    Vector(item.GetProperty("scale")),item.GetProperty("rgb").GetInt32(),assets?item.GetProperty("asset").GetString():null));
             }
             Validate(result);
             return result.ToArray();
@@ -61,6 +62,12 @@ internal static class ScenePrimitives3D
         Validate(items);
         var settings = new Dictionary<string,object?>(scene.Settings ?? new());
         if (items.Count == 0) settings.Remove(Key);
+        else if(items.Any(p=>p.AssetPath is not null))
+            settings[Key] = JsonSerializer.SerializeToElement(new { version=2,items=items.Select(p=>new
+            {
+                id=p.Id,name=p.Name,enabled=p.Enabled,kind=p.Kind,position=Values(p.Position),
+                rotation=Values(p.Rotation),scale=Values(p.Scale),rgb=p.Rgb,asset=p.AssetPath
+            }).ToArray() });
         else settings[Key] = JsonSerializer.SerializeToElement(new { version=1, items=items.Select(p => new
         {
             id=p.Id,name=p.Name,enabled=p.Enabled,kind=p.Kind,position=Values(p.Position),
@@ -87,7 +94,7 @@ internal static class ScenePrimitives3D
     private static InvalidDataException Invalid() => new("Invalid scene 3D primitive data.");
 
     /// <summary>Generate bounded world-space triangles; a plane is horizontal in local XZ.</summary>
-    internal static IEnumerable<(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)> Triangles(IEnumerable<ScenePrimitive3D> items)
+    internal static IEnumerable<(Vector3 A,Vector3 B,Vector3 C,int Rgb,Guid Id)> Triangles(IEnumerable<ScenePrimitive3D> items,IReadOnlyDictionary<string,ObjTriangle[]>? assets=null)
     {
         Vector3[] corners = [new(-.5f,-.5f,-.5f),new(.5f,-.5f,-.5f),new(.5f,.5f,-.5f),new(-.5f,.5f,-.5f),
             new(-.5f,-.5f,.5f),new(.5f,-.5f,.5f),new(.5f,.5f,.5f),new(-.5f,.5f,.5f)];
@@ -95,6 +102,20 @@ internal static class ScenePrimitives3D
         foreach (var primitive in items.Where(p => p.Enabled))
         {
             var matrix = primitive.Matrix;
+            if(primitive.Kind=="obj")
+            {
+                if(primitive.AssetPath is { } path&&assets?.TryGetValue(path,out var mesh)==true)
+                    foreach(var triangle in mesh)
+                    {
+                        var a=Vector3.Transform(triangle.A,matrix);var b=Vector3.Transform(triangle.B,matrix);var c=Vector3.Transform(triangle.C,matrix);
+                        var cross=Vector3.Cross(b-a,c-a);
+                        // Very small faces may collapse at large world positions due to float precision.
+                        if(cross.LengthSquared()<=1e-20f)continue;
+                        float light=.48f+.52f*MathF.Abs(Vector3.Dot(Vector3.Normalize(cross),Vector3.Normalize(new(.5f,1,.65f))));
+                        yield return (a,b,c,Shade(primitive.Rgb,light),primitive.Id);
+                    }
+                continue;
+            }
             if (primitive.Kind == "plane")
             {
                 var a=Vector3.Transform(new(-.5f,0,-.5f),matrix);var b=Vector3.Transform(new(.5f,0,-.5f),matrix);

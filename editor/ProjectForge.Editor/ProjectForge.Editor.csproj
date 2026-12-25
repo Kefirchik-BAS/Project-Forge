@@ -54,6 +54,7 @@
     <Compile Include="../../tests/EditorHistory/ShadowSmoke.cs" Link="ShadowSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/Scene3DAuthorSmoke.cs" Link="Scene3DAuthorSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/Scene3DCameraSmoke.cs" Link="Scene3DCameraSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/Scene3DMeshSmoke.cs" Link="Scene3DMeshSmoke.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(ForgeGpuDiagnostics)' == 'true'">
     <DefineConstants>$(DefineConstants);FORGE_GPU_DIAGNOSTICS</DefineConstants>

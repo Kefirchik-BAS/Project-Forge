@@ -1,0 +1,110 @@
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Exercise bounded OBJ decoding, non-overwriting asset imports, editor history and game/export linkage.</summary>
+    private async Task VerifyObjMeshAsync(DirectoryInfo root)
+    {
+        const string quad="mtllib ../../not-read.mtl\nv -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nf -4/1 -3/2 -2/3 -1/4\n";
+        const string triangle="v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        if(ProjectMeshAssets.Parse(Encoding.UTF8.GetBytes(quad)).Length!=2 ||
+            ProjectMeshAssets.Parse(Encoding.UTF8.GetBytes(triangle)).Length!=1)
+            throw new Exception("OBJ polygon triangulation and relative vertex indices");
+        foreach(var bad in new[]{"v NaN 0 0\nf 1 1 1", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 99", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 1 2",
+            "v 0 0 0\nv 2 0 0\nv 1 .1 0\nv 0 2 0\nf 1 2 3 4","v 0 0 0\nf 1 1 1 1 1"})
+        {
+            try{ProjectMeshAssets.Parse(Encoding.UTF8.GetBytes(bad));throw new Exception("Malformed OBJ accepted");}
+            catch(InvalidDataException){}
+        }
+        foreach(var bad in new[]{"Assets/Meshes/../evil.obj","Assets/Meshes/sub/a.obj","Assets/Meshes/CON.obj","Assets/Meshes/a.png","Assets/Meshes/../a.obj"})
+            if(ProjectMeshAssets.IsPath(bad))throw new Exception("Unsafe OBJ path accepted");
+        var project=await _projectService.CreateAsync(root.FullName,"OBJ mesh smoke");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        string source=Path.Combine(root.FullName,"Модель.obj"),otherDirectory=Path.Combine(root.FullName,"MeshOther");
+        Directory.CreateDirectory(otherDirectory);
+        string other=Path.Combine(otherDirectory,"Модель.obj");File.WriteAllText(source,quad);File.WriteAllText(other,triangle);
+        var first=ProjectMeshAssets.Import(directory,source);
+        var second=ProjectMeshAssets.Import(directory,other);
+        if(first.Path==second.Path||first.Triangles.Length!=2||second.Triangles.Length!=1||
+            File.ReadAllText(Path.Combine(directory,first.Path))!=quad||File.ReadAllText(source)!=quad)
+            throw new Exception("OBJ import collision or overwrote original");
+        var reused=ProjectMeshAssets.Import(directory,Path.Combine(directory,first.Path));
+        if(reused.Path!=first.Path)throw new Exception("Existing local mesh must be reused");
+        var baseline=await _projectService.LoadMainSceneAsync(project);
+        var oldProject=_currentProject;var oldScene=_currentScene;
+        _currentProject=project;_currentScene=baseline;
+        OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+        var dialog=OwnedWindows.OfType<Scene3DWindow>().Single();
+        dialog.AddImportedObj(Path.Combine(directory,first.Path));await Task.Delay(70);
+        T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        var preview=Find<Scene3DCanvas>("Scene3DPreview");
+        if(preview.Items is not [{Kind:"obj"}]||preview.Assets?[first.Path].Length!=2)
+            throw new Exception("Imported OBJ unavailable in authoring viewport");
+        Find<TextBox>("Scene3DColor").Text="AABBCC";Find<TextBox>("Scene3DNumber6").Text="2";
+        await Task.Delay(70);CaptureTestWindow(dialog,"3d-obj-authoring");
+        Find<Button>("Scene3DApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+        var authored=_currentScene!;
+        var mesh=ScenePrimitives3D.Read(authored).Single();
+        if(mesh.AssetPath!=first.Path||mesh.Rgb!=0xAABBCC||mesh.Scale.X!=2||
+            ((JsonElement)authored.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=2)
+            throw new Exception("OBJ authoring values not persisted");
+        var baked=new SceneMeshBatch([mesh],ProjectMeshAssets.Load(directory,[mesh]));
+        if(baked.Indices.Length!=6||baked.Vertices.Max(v=>v.X)<1.9f)
+            throw new Exception("OBJ world-space triangle transform");
+        if(ProjectMeshAssets.WithinBudget([mesh,mesh,mesh],new Dictionary<string,ObjTriangle[]> { [first.Path]=new ObjTriangle[4096] }))
+            throw new Exception("Scene mesh triangle limit ignored");
+        MoveHistory(false);if(ScenePrimitives3D.Read(_currentScene!).Length!=0)throw new Exception("OBJ undo");
+        MoveHistory(true);if(ScenePrimitives3D.Read(_currentScene!).Single()!=mesh)throw new Exception("OBJ redo");
+        await _projectService.SaveSceneAsync(project,authored);
+        var saved=await _projectService.LoadMainSceneAsync(project);
+        if(ScenePrimitives3D.Read(saved).Single()!=mesh)throw new Exception("OBJ v2 load");
+        string meshPath=Path.Combine(directory,first.Path),held=meshPath+".held";
+        File.Move(meshPath,held);
+        try
+        {
+            try{ProjectMeshAssets.ValidateCatalog(directory,[saved]);throw new Exception("Missing mesh accepted");}
+            catch(InvalidDataException){}
+        }
+        finally{File.Move(held,meshPath);}
+        StartPreview(directory,saved.Entities,false,runtimeScene:saved);
+        try
+        {
+            await Task.Delay(130);
+            var view=_runtimePreview!;
+            if(view.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Assets?[first.Path].Length!=2)
+                throw new Exception("F5 did not load OBJ asset");
+            if(Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW")=="1")
+            {
+                view.ToggleNativePreview();await Task.Delay(1300);
+                if(!view.IsNativeRendererVisible||view.SubmittedMeshIndices!=6)throw new Exception("Native OBJ mesh submission");
+            }
+        }
+        finally{StopRuntime();}
+        string fixture=Path.Combine(root.FullName,"OBJ runtime fixture"),output=Path.Combine(root.FullName,"OBJ export");
+        Directory.CreateDirectory(Path.Combine(fixture,"Engine"));Directory.CreateDirectory(Path.Combine(fixture,"Editor"));Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(fixture,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(fixture,"Engine","forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(fixture,"Engine","runtime-files.txt"),"");
+        string exe=await ProjectService.ExportGameAsync(fixture,output,project,saved);
+        string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data");
+        if(File.ReadAllText(Path.Combine(data,first.Path))!=quad||File.Exists(Path.Combine(data,second.Path)))
+            throw new Exception("OBJ export did not select exactly referenced asset");
+        var game=RuntimePreviewWindow.OpenGame(Path.Combine(data,"Project.forgeproj"),Path.Combine(root.FullName,"OBJ saves"));
+        try
+        {
+            game.Show();
+            for(int i=0;i<80&&!game.GetVisualDescendants().OfType<Scene3DCanvas>().Any();i++)await Task.Delay(50);
+            if(game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Assets?[first.Path].Length!=2)
+                throw new Exception("Exported game OBJ resource unavailable");
+        }
+        finally{game.Close();}
+        _currentProject=oldProject;_currentScene=oldScene;ResetHistory();RefreshHierarchy();
+    }
+}
