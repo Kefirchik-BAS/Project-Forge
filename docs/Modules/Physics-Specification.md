@@ -183,3 +183,7 @@ preview event delivery, not a fully general physics or gameplay scripting API.
 ### Static collision masks across sprite animation clips
 
 The mask editor can sample the union of occupied normalized cells across every distinct authored frame, or the intersection of cells occupied in every frame. This gives a conservative full silhouette or a stable common core; it does not change shapes during animation. It uses the chosen 16–128-cell resolution and alpha threshold, loads each validated project-local image independently, disposes it and caps total scanning at 64 Mi pixels. Missing/invalid assets or an oversized batch leave the prior mask unchanged. Both operations are one undoable draft edit before committing the static collider.
+
+### Начальные параметры движения динамического тела
+
+Инспектор динамического коллайдера сохраняет начальные скорости X/Y в мировых единицах в секунду (Y вниз), начальное вращение в градусах/с и два коэффициента демпфирования 0–100. Допустимые скорости ±10000; при блокировке вращения начальная угловая скорость равна нулю. Компонент схемы 15 хранит все пять полей при ненулевых настройках, прежняя схема 8 по-прежнему означает нулевые начальные скорости и демпфирование. При создании тела F5/Game.exe преобразуют скорости в SI (50 ед/м, градусы в радианы); движение контролируемого игрока может заменить начальную скорость при обработке управления. Пресеты материалов не изменяют движение.

@@ -51,6 +51,11 @@ public partial class MainWindow
         BodyFrictionInput.Text = (shape?.Friction ?? 0.4).ToString("G", CultureInfo.CurrentCulture);
         BodyBounceInput.Text = (shape?.Bounce ?? 0).ToString("G", CultureInfo.CurrentCulture);
         BodyGravityInput.Text = (shape?.Gravity ?? 1).ToString("G", CultureInfo.CurrentCulture);
+        BodyLinearDampingInput.Text = (shape?.LinearDamping ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        BodyAngularDampingInput.Text = (shape?.AngularDamping ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        BodyInitialVelocityXInput.Text = (shape?.InitialVelocityX ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        BodyInitialVelocityYInput.Text = (shape?.InitialVelocityY ?? 0).ToString("G", CultureInfo.CurrentCulture);
+        BodyInitialAngularVelocityInput.Text = (shape?.InitialAngularVelocity ?? 0).ToString("G", CultureInfo.CurrentCulture);
         TriggerActionChoice.SelectedIndex = shape?.TriggerAction ?? 0;
         TriggerAmountInput.Text = (shape?.TriggerAmount ?? 25).ToString(CultureInfo.InvariantCulture);
         _portalTarget = shape?.TargetScene;
@@ -180,6 +185,19 @@ public partial class MainWindow
                 SetStatus(EditorLocalization.Get("BodyRange"));
                 return;
             }
+            double linearDamping = ReadBody(BodyLinearDampingInput, 0);
+            double angularDamping = ReadBody(BodyAngularDampingInput, 0);
+            double velocityX = ReadBody(BodyInitialVelocityXInput, 0);
+            double velocityY = ReadBody(BodyInitialVelocityYInput, 0);
+            double angularVelocity = ReadBody(BodyInitialAngularVelocityInput, 0);
+            if (!(linearDamping is >= 0 and <= 100 && angularDamping is >= 0 and <= 100 &&
+                velocityX is >= -10000 and <= 10000 && velocityY is >= -10000 and <= 10000 &&
+                angularVelocity is >= -10000 and <= 10000) ||
+                (dynamicBody && BodyLockInput.IsChecked == true && angularVelocity != 0))
+            {
+                SetStatus(EditorLocalization.Get("BodyMotionRange"));
+                return;
+            }
             var mask = SceneBox2D.Read(entity)?.Mask;
             bool oneWay = OneWayInput.IsChecked == true;
             if (oneWay && (trigger || dynamicBody || MovingPlatform.IsChecked == true ||
@@ -201,7 +219,7 @@ public partial class MainWindow
             }
             if (sender == ColliderRect) mask = null;
             next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true,
-                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, action, amount, target);
+                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, action, amount, target, linearDamping, angularDamping, velocityX, velocityY, angularVelocity);
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();
