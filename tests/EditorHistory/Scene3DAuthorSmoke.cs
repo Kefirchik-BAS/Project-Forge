@@ -461,18 +461,25 @@ public partial class MainWindow
                 throw new Exception("Physics3D export omitted Jolt license");
             var sdkAnchor=ForgeSceneTransform2D.Write(new ForgeSceneEntity {Id=Guid.NewGuid(),Name="SDK anchor",Enabled=true},
                 new ForgeTransform2D(0,0,0,1,1));
-            using var runtime=new EngineRuntimeService(directory,[sdkAnchor]);
+            var alias2D=ForgeSceneTransform2D.Write(new ForgeSceneEntity {Id=cube.Id,Name="2D alias",Enabled=true},
+                new ForgeTransform2D(9,7,0,1,1));
+            using var runtime=new EngineRuntimeService(directory,[sdkAnchor,alias2D]);
             var sdk=new NativeBehaviourProbe();
             runtime.AttachTrustedBehaviour(sdkAnchor.Id,sdk);
             var sdkWorld=sdk.WorldAccess;
             var sdkQuery=new Raycast3DQuery(new(0,8,0),new(0,-2,0));
             if(sdkWorld.TryRaycast3D(sdkQuery,out var absent3D)||absent3D!=default)
                 throw new Exception("SDK 3D query without scene world");
+            var body3D=new Scene3DObjectId(cube.Id);
+            if(sdkWorld.TryGetPhysicsBody3D(body3D,out var missingBody)||missingBody!=default||
+                sdkWorld.TrySetPhysicsVelocity3D(body3D,Vector3.One))throw new Exception("SDK body without scene world");
             bool expected=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
             try {runtime.ConfigureScene3D(ScenePrimitives3D.Read(_currentScene!));}
             catch(NotSupportedException) when(!expected)
             {
-                if(runtime.NativeScene3DCount!=0||sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default)
+                if(runtime.NativeScene3DCount!=0||sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
+                    sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||
+                    sdkWorld.TryApplyPhysicsImpulse3D(body3D,Vector3.One))
                     throw new Exception("Unsupported 3D physics leaked staged world");
                 return;
             }
@@ -503,9 +510,40 @@ public partial class MainWindow
                 !sdkWorld.TryRaycast3D(new(new(0,4,0),new(0,-2,0)),out var inside) || !inside.HasHit ||
                 inside.Object.Value!=cube.Id || inside.Fraction!=0 || inside.Normal!=Vector3.Zero))
                 throw new Exception("SDK 3D hit/miss, filters, scene identity or start-inside");
+            // The SDK exposes actual solver state and native commands, not the authoring mirror.
+            runtime.SetPaused(true);
+            var floor3D=new Scene3DObjectId(floor.Id);
+            if(!sdkWorld.TryGetPhysicsBody3D(body3D,out var liveBody)||liveBody.Motion!=PhysicsBody3DMotion.Dynamic||
+                liveBody.Position!=cube.Position||liveBody.Velocity!=Vector3.Zero||liveBody.Orientation!=Quaternion.Identity||
+                !sdkWorld.TryGetPhysicsBody3D(floor3D,out var liveFloor)||liveFloor.Motion!=PhysicsBody3DMotion.Static||
+                sdkWorld.TrySetPhysicsVelocity3D(floor3D,Vector3.One)||sdkWorld.TryApplyPhysicsImpulse3D(new(disabled.Id),Vector3.One)||
+                sdkWorld.TryGetPhysicsBody3D(new(sdkAnchor.Id),out missingBody)||missingBody!=default||
+                sdkWorld.TrySetPhysicsVelocity3D(body3D,new(float.NaN,0,0))||
+                !sdkWorld.TrySetPhysicsVelocity3D(body3D,new(2,0,0))||
+                !sdkWorld.TryGetPhysicsBody3D(body3D,out liveBody)||liveBody.Velocity!=new Vector3(2,0,0)||
+                !sdkWorld.TryApplyPhysicsImpulse3D(body3D,new(10,0,0))||
+                !sdkWorld.TryGetPhysicsBody3D(body3D,out liveBody)||liveBody.Velocity.X<=2||
+                !sdkWorld.TrySetPhysicsVelocity3D(body3D,Vector3.Zero))
+                throw new Exception("Live SDK 3D linear commands/readback or target rejection");
+            bool angularSupported=EngineRuntimeService.QueryNativeAbiMinor()>=18;
+            if(sdkWorld.TrySetPhysicsAngularVelocity3D(body3D,new(0,0,2))!=angularSupported)
+                throw new Exception("SDK 3D angular capability");
+            if(angularSupported && (!sdkWorld.TryGetPhysicsBody3D(body3D,out liveBody)||liveBody.AngularVelocity.Z!=2||
+                !sdkWorld.TryApplyPhysicsAngularImpulse3D(body3D,new(0,0,10))||
+                !sdkWorld.TryGetPhysicsBody3D(body3D,out liveBody)||liveBody.AngularVelocity.Z<=2||
+                !sdkWorld.TrySetPhysicsAngularVelocity3D(body3D,Vector3.Zero)))
+                throw new Exception("Live SDK 3D angular commands/readback");
+            if(!sdkWorld.TryGetPhysicsBody3D(body3D,out liveBody)||liveBody.Position!=cube.Position||
+                liveBody.Velocity!=Vector3.Zero||liveBody.AngularVelocity!=Vector3.Zero||
+                ScenePrimitives3D.Read(_currentScene!).Single(p=>p.Id==cube.Id).Body!.Value.Velocity!=Vector3.Zero||
+                !sdkWorld.TryGetEntity(new EntityId(cube.Id),out var sameId2D)||
+                !sameId2D.TryGet<Transform2D>(out var unchanged2D)||unchanged2D.X!=9||unchanged2D.Y!=7)
+                throw new Exception("SDK 3D command changed source or advanced simulation");
             runtime.SetPaused(true); runtime.Step();
             var step=runtime.CaptureScene3D().Single(p=>p.Id==cube.Id);
             if(!(step.Position.Y<4 && step.Position.Y>3.9f))throw new Exception("Physics3D paused step");
+            if(!sdkWorld.TryGetPhysicsBody3D(body3D,out liveBody)||Vector3.Distance(liveBody.Position,step.Position)>.001f||
+                liveBody.Velocity.Y>=0)throw new Exception("SDK body snapshot after fixed step");
             if(segmentSupported && (!runtime.TryQueryScene3DSegment(from,to,3,null,out var movedSegment) ||
                 movedSegment.Entity!=cube.Id || Math.Abs(movedSegment.Point.Y-(step.Position.Y+.6f))>.005f))
                 throw new Exception("Physics3D segment query used stale geometry after fixed step");
@@ -518,10 +556,12 @@ public partial class MainWindow
             if(Math.Abs(landed.Position.Y-.6f)>.05f || landed.Scale!=Vector3.One)
                 throw new Exception("Physics3D sphere did not land on the cube floor");
             runtime.ConfigureScene3D([]);
-            if(runtime.NativeScene3DCount!=0||sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default)
+            if(runtime.NativeScene3DCount!=0||sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
+                sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TrySetPhysicsVelocity3D(body3D,Vector3.One))
                 throw new Exception("Physics3D world did not clear");
             runtime.Dispose();
-            if(sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default)
+            if(sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
+                sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TryApplyPhysicsAngularImpulse3D(body3D,Vector3.One))
                 throw new Exception("Disposed SDK 3D world");
             var game=RuntimePreviewWindow.OpenGame(Path.Combine(exportRoot,"Data","Project.forgeproj"),Path.Combine(root.FullName,"Jolt saves"));
             try

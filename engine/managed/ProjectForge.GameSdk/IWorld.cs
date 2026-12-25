@@ -32,6 +32,19 @@ public interface IWorld
     /// </summary>
     bool TryRaycast3D(in Raycast3DQuery query, out Raycast3DHit hit) { hit = default; return false; }
 
+    /// <summary>Read the current solver body's real pose and velocities, including while paused.
+    /// Returns false/default for a disabled, unknown, nonphysical or unavailable object.</summary>
+    bool TryGetPhysicsBody3D(Scene3DObjectId objectId, out PhysicsBody3DState state) { state=default; return false; }
+
+    /// <summary>Replace a live dynamic 3D body's world linear velocity (m/s, Y up), each axis ±100.</summary>
+    bool TrySetPhysicsVelocity3D(Scene3DObjectId objectId, System.Numerics.Vector3 velocity)=>false;
+    /// <summary>Apply a world center-of-mass linear impulse (N·s), each axis ±10000.</summary>
+    bool TryApplyPhysicsImpulse3D(Scene3DObjectId objectId, System.Numerics.Vector3 impulse)=>false;
+    /// <summary>Replace world angular velocity (rad/s), each axis ±25. No source scene change.</summary>
+    bool TrySetPhysicsAngularVelocity3D(Scene3DObjectId objectId, System.Numerics.Vector3 velocity)=>false;
+    /// <summary>Apply a world angular impulse (kg·m²/s), each axis ±10000.</summary>
+    bool TryApplyPhysicsAngularImpulse3D(Scene3DObjectId objectId, System.Numerics.Vector3 impulse)=>false;
+
     /// <summary>
     /// Reads unique entities intersecting the oriented rectangle in the current native solver.
     /// True means a complete snapshot was copied (possibly empty). False with requiredCount greater
