@@ -1,18 +1,26 @@
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Media;
 
 namespace ProjectForge.Editor;
 
 /// <summary>Versioned, visual-only sprite presentation. Does not change ECS transforms or collisions.</summary>
-internal readonly record struct SceneSpritePresentation(int OpacityPercent, int ParallaxXPercent, int ParallaxYPercent, int RenderLayer = 0, int SortOffsetY = 0)
+internal readonly record struct SceneSpritePresentation(int OpacityPercent, int ParallaxXPercent, int ParallaxYPercent, int RenderLayer = 0, int SortOffsetY = 0, int MirrorFlags = 0)
 {
     internal const string TypeId = "forge.sprite_presentation2d";
     internal static SceneSpritePresentation Default => new(100, 100, 100);
     internal bool IsValid => OpacityPercent is >= 0 and <= 100 &&
         ParallaxXPercent is >= 0 and <= 200 && ParallaxYPercent is >= 0 and <= 200 &&
-        RenderLayer is >= -1000 and <= 1000 && SortOffsetY is >= -10000 and <= 10000;
+        RenderLayer is >= -1000 and <= 1000 && SortOffsetY is >= -10000 and <= 10000 && MirrorFlags is >= 0 and <= 3;
     internal double Opacity => OpacityPercent / 100.0;
     internal uint AlphaByte => (uint)((OpacityPercent * 255 + 50) / 100);
+
+    internal bool MirrorX => (MirrorFlags & 1) != 0;
+    internal bool MirrorY => (MirrorFlags & 2) != 0;
+    internal bool IsMirrored => MirrorFlags != 0;
+
+    /// <summary>Local reflection of just the sprite image, before the owning marker's rotation.</summary>
+    internal ScaleTransform? ImageMirror() => IsMirrored ? new(MirrorX ? -1 : 1, MirrorY ? -1 : 1) : null;
 
     /// <summary>Returns the effective world position for rendering only, shared by both preview backends.</summary>
     internal Point Position(ForgeTransform2D transform, Point cameraCenter) => new(
@@ -24,16 +32,18 @@ internal readonly record struct SceneSpritePresentation(int OpacityPercent, int 
     {
         var c = entity.Components.FirstOrDefault(item => item.TypeId == TypeId);
         if (c is null) return null;
-        bool layered = c.SchemaVersion is 2 or 3;
-        bool depth = c.SchemaVersion == 3;
-        if (c.SchemaVersion is not (1 or 2 or 3) || c.Data.Count != (depth ? 5 : layered ? 4 : 3) ||
+        bool layered = c.SchemaVersion is 2 or 3 or 4;
+        bool depth = c.SchemaVersion is 3 or 4;
+        bool mirrored = c.SchemaVersion == 4;
+        if (c.SchemaVersion is not (1 or 2 or 3 or 4) || c.Data.Count != (mirrored ? 6 : depth ? 5 : layered ? 4 : 3) ||
             !c.Data.TryGetValue("opacity_percent", out var opacity) ||
             !c.Data.TryGetValue("parallax_x_percent", out var x) ||
             !c.Data.TryGetValue("parallax_y_percent", out var y))
             throw new InvalidDataException("Invalid 2D sprite presentation fields.");
         int layer = layered ? c.Data.TryGetValue("render_layer", out var value) ? Integer(value) : int.MinValue : 0;
         int offset = depth ? c.Data.TryGetValue("sort_offset_y", out var raw) ? Integer(raw) : int.MinValue : 0;
-        var result = new SceneSpritePresentation(Integer(opacity), Integer(x), Integer(y), layer, offset);
+        int mirror = mirrored ? c.Data.TryGetValue("mirror_flags", out var flags) ? Integer(flags) : int.MinValue : 0;
+        var result = new SceneSpritePresentation(Integer(opacity), Integer(x), Integer(y), layer, offset, mirror);
         if (!result.IsValid) throw new InvalidDataException("Invalid 2D sprite presentation range.");
         return result;
     }
@@ -61,15 +71,16 @@ internal readonly record struct SceneSpritePresentation(int OpacityPercent, int 
         if (!IsValid) throw new ArgumentOutOfRangeException(nameof(entity), "Invalid sprite presentation.");
         var components = entity.Components.Where(item => item.TypeId != TypeId);
         if (this == Default) return entity with { Components = components.ToArray() };
-        // Preserve v1/v2 encodings when no depth offset is authored.
-        var component = new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = SortOffsetY != 0 ? 3 : RenderLayer == 0 ? 1 : 2, Data = new()
+        // Preserve v1–v3 encodings when no reflection is authored.
+        var component = new ForgeSceneComponent { TypeId = TypeId, SchemaVersion = IsMirrored ? 4 : SortOffsetY != 0 ? 3 : RenderLayer == 0 ? 1 : 2, Data = new()
         {
             ["opacity_percent"] = OpacityPercent,
             ["parallax_x_percent"] = ParallaxXPercent,
             ["parallax_y_percent"] = ParallaxYPercent
         } };
-        if (RenderLayer != 0 || SortOffsetY != 0) component.Data["render_layer"] = RenderLayer;
-        if (SortOffsetY != 0) component.Data["sort_offset_y"] = SortOffsetY;
+        if (RenderLayer != 0 || SortOffsetY != 0 || IsMirrored) component.Data["render_layer"] = RenderLayer;
+        if (SortOffsetY != 0 || IsMirrored) component.Data["sort_offset_y"] = SortOffsetY;
+        if (IsMirrored) component.Data["mirror_flags"] = MirrorFlags;
         return entity with { Components = components.Append(component).ToArray() };
     }
 }

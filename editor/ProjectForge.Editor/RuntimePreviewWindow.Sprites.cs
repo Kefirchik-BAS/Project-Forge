@@ -57,7 +57,8 @@ internal sealed partial class RuntimePreviewWindow
             int count = 0;
             var center = CameraCenter;
             var map=_runtimeService.TileMap;
-            bool regions=map.HasRegions||map.HasMirrored||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Region.HasValue);
+            bool mirrored=map.HasMirrored||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Presentation?.IsMirrored==true);
+            bool regions=map.HasRegions||mirrored||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Region.HasValue);
             var view=_viewportGrid.Bounds;
             var visible=new Rect(center.X-view.Width/(2*CameraZoom),center.Y-view.Height/(2*CameraZoom),view.Width/CameraZoom,view.Height/CameraZoom);
             if (visible.Width <= 0 || visible.Height <= 0) return;
@@ -100,7 +101,7 @@ internal sealed partial class RuntimePreviewWindow
                     Texture = TextureFor(image is null ? "" : item.SpriteAssetPath!, image),
                     X = (float)position.X, Y = (float)position.Y,
                     Width = (float)(size.Width * t.ScaleX), Height = (float)(size.Height * t.ScaleY),
-                    Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = 0,
+                    Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = image is null ? 0u : (uint)appearance.MirrorFlags,
                     Rgba = (image is not null ? 0xFFFFFF00u : item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 },image is null?null:item.Region,image?.PixelSize??default);
             }
@@ -123,7 +124,7 @@ internal sealed partial class RuntimePreviewWindow
                     Layer = 1000, Flags = 0, Rgba = 0xFFFFFFFFu
                 });
             }
-            if(regions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,map.HasMirrored);
+            if(regions) _runtimeService.RenderNativeRegionFrame((float)center.X,(float)center.Y,(float)CameraZoom,_regionCommands,count,mirrored);
             else _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
             SubmittedSprites = count;
         }

@@ -961,6 +961,30 @@ internal static class VisualLogicSmoke
             Reject(() => program.Instantiate(maxSteps: 3).Start(), "GRAPH_BUDGET");
         }
 
+        // A reflection is a typed visual command with a strict authored mode and bounded variables.
+        foreach (var (value, expected) in new[] { (-1, 0), (0, 0), (1, 1), (2, 2), (3, 3), (int.MaxValue, 3) })
+        {
+            var setMirror = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", value));
+            var mirror = Node(GraphNodeTypes.SetMirror, ("entity_id", bodyId), ("operand_variable_id", variable));
+            var variableGraph = graph with { Nodes = [start, setMirror, mirror, end], Events = [Entry(start)],
+                Connections = [Connect(start, "out", setMirror), Connect(setMirror, "out", mirror), Connect(mirror, "out", end)] };
+            var program = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(variableGraph)), sceneEntities: bodySet);
+            if (program.Instantiate().Start().Commands.Single() is not
+                { Kind: GraphGameCommandKind.SetMirror, EntityId: var target, Value: var mode } || target != bodyId || mode != expected)
+                throw new Exception("Reflection graph clamp or transaction");
+            Reject(() => program.Instantiate(maxSteps: 3).Start(), "GRAPH_BUDGET");
+        }
+        var mirrorConstant = Node(GraphNodeTypes.SetMirror, ("entity_id", bodyId), ("mode", 3));
+        var mirrorGraph = graph with { Nodes = [start, mirrorConstant, end], Events = [Entry(start)],
+            Connections = [Connect(start, "out", mirrorConstant), Connect(mirrorConstant, "out", end)] };
+        if (GraphCompiler.Compile(mirrorGraph, sceneEntities: bodySet).Instantiate().Start().Commands.Single().Value != 3)
+            throw new Exception("Reflection constant");
+        Reject(() => GraphCompiler.Compile(mirrorGraph, sceneEntities: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        var badMirror = Node(GraphNodeTypes.SetMirror, ("entity_id", bodyId), ("mode", 4)) with { Id = mirrorConstant.Id };
+        Reject(() => GraphCompiler.Compile(mirrorGraph with { Nodes = [start, badMirror, end] }), "GRAPH_TYPE");
+        var extraMirror = Node(GraphNodeTypes.SetMirror, ("entity_id", bodyId), ("mode", 1), ("operand_variable_id", variable)) with { Id = mirrorConstant.Id };
+        Reject(() => GraphCompiler.Compile(mirrorGraph with { Nodes = [start, extraMirror, end] }), "GRAPH_PROPERTY");
+
         // Scene lighting targets are independently allowlisted; ambient has no entity reference.
         var intensity = Node(GraphNodeTypes.SetLightIntensity, ("entity_id", bodyId), ("percent", 27));
         var ambient = Node(GraphNodeTypes.SetAmbientLight, ("percent", 40));

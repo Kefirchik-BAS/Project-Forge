@@ -604,6 +604,8 @@ internal sealed partial class RuntimePreviewWindow : Window
             : new Image
             {
                 Source = SceneSpriteRegion.Image(bitmap,entity.Region),
+                RenderTransform = appearance.ImageMirror(),
+                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
                 // The base dimensions already preserve the asset ratio; authored X/Y scale may differ.
                 Stretch = Stretch.Fill,
                 Margin = new Thickness(0),

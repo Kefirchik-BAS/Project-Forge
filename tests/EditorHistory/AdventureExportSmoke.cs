@@ -99,6 +99,7 @@ public partial class MainWindow
         var shadowEntity = await VerifyShadowAuthoringAsync(project);
         var appearanceAsset = _currentScene!.Entities.Select(ForgeSceneSprite2D.ReadAssetPath).First(path => path is not null)!;
         await VerifySpritePresentationAuthoringAsync(appearanceAsset, _currentScene!);
+        await VerifySpriteMirrorAuthoringAsync(project);
         Console.WriteLine("2D depth sort: opt-in inspector, stable baseline, context picking, undo/redo, persistence and live movement PASS");
         if(!await SaveCurrentAsync()) throw new Exception("Save edited HUD");
         if(!await SwitchSceneAsync(()=>_projectService.LoadMainSceneAsync(project))) throw new Exception("Return to first scene");
@@ -376,6 +377,7 @@ public partial class MainWindow
         await VerifyGardenExampleAsync(root);
         await VerifyNightGardenAsync(root);
         await VerifyLightGraphAsync(root);
+        await VerifySpriteMirrorGraphAsync(root);
         Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
     }
 }
