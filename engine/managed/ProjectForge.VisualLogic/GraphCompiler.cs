@@ -21,6 +21,8 @@ public static class GraphNodeTypes
     public const string KeyDown = "forge.event.key_down";
     public const string KeyUp = "forge.event.key_up";
     public const string UiClick = "forge.event.ui_click";
+    public const string MovementStart = "forge.event.movement_start";
+    public const string MovementStop = "forge.event.movement_stop";
     public const string Message = "forge.flow.message";
     public const string MessageInt = "forge.flow.message_int";
     public const string ClearMessage = "forge.flow.clear_message";
@@ -90,7 +92,7 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick => [Output("out")],
+            Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
@@ -112,6 +114,7 @@ public sealed class CompiledGraph
     public bool HasTimers => Timers.Length != 0;
     public bool HasKeyBindings => KeyDownEntries.Count != 0 || KeyUpEntries.Count != 0;
     public bool HasUiBindings => UiClickEntries.Count != 0;
+    public bool HasMovementBindings => MovementStart >= 0 || MovementStop >= 0;
     /// <summary>Returns a copy of the explicitly referenced project-local clips.</summary>
     public string[] AudioAssets => Instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
         .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
@@ -122,6 +125,8 @@ public sealed class CompiledGraph
     internal Dictionary<Guid, string> NodeTypes { get; }
     internal int[] InitialValues { get; }
     internal int Start { get; }
+    internal int MovementStart { get; }
+    internal int MovementStop { get; }
     internal Dictionary<Guid, int> TriggerEntries { get; }
     internal Dictionary<Guid, int> TriggerExits { get; }
     internal TimerEntry[] Timers { get; }
@@ -132,12 +137,13 @@ public sealed class CompiledGraph
     internal CompiledGraph(Guid graphId, Instruction[] instructions, Dictionary<Guid, int> slots, int[] values,
         int start, Dictionary<Guid, int> triggers, Dictionary<Guid, int> exits,
         Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
-        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks)
+        Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks, int movementStart, int movementStop)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
         VariableNames = variableNames; NodeTypes = nodeTypes; Timers = timers;
         KeyDownEntries = keyDowns; KeyUpEntries = keyUps; UiClickEntries = uiClicks;
+        MovementStart = movementStart; MovementStop = movementStop;
         HasSessionCommands = instructions.Any(i => i.Code is Op.StoreSessionInt or Op.LoadSessionInt);
     }
 
@@ -260,7 +266,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.MessageInt => Op.MessageInt,
                 GraphNodeTypes.ClearMessage => Op.ClearMessage,
@@ -491,7 +497,7 @@ public static class GraphCompiler
             .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
         if (audio.Length > MaxAudioClips || audio.Distinct(StringComparer.OrdinalIgnoreCase).Count() != audio.Length)
             throw Error("GRAPH_REFERENCE", null, "Audio clip limit or ambiguous filename.");
-        int start = -1;
+        int start = -1, movementStart = -1, movementStop = -1;
         var triggers = new Dictionary<Guid, int>();
         var exits = new Dictionary<Guid, int>();
         var timers = new List<TimerEntry>();
@@ -506,6 +512,8 @@ public static class GraphCompiler
                 !entries.Add(index) || graph.Nodes[index].NodeTypeId != entry.EventTypeId)
                 throw Error("GRAPH_EVENT", entry?.EntryNodeId, "Invalid or duplicate event entry.");
             if (entry.EventTypeId == GraphNodeTypes.Start && start == -1) start = index;
+            else if (entry.EventTypeId == GraphNodeTypes.MovementStart && movementStart == -1) movementStart = index;
+            else if (entry.EventTypeId == GraphNodeTypes.MovementStop && movementStop == -1) movementStop = index;
             else if (entry.EventTypeId == GraphNodeTypes.TriggerEnter &&
                 triggers.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.TriggerExit &&
@@ -533,6 +541,6 @@ public static class GraphCompiler
         for (int i = 0; i < colour.Length; i++)
             if (colour[i] == 0) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event.");
         return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits,
-            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks);
+            graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks, movementStart, movementStop);
     }
 }

@@ -1594,6 +1594,60 @@ public partial class MainWindow
                 world.Step();
             }
         }
+        // A bound movement clip is driven by actual position changes, not a held key or render clock.
+        var motionLibrary = library with { MovingId = alternate };
+        var walker = ForgeSceneTransform2D.Write(motionLibrary.Write(entity), ForgeTransform2D.Default with { PositionX = 9998 });
+        var motionScene = await _projectService.CreateSceneAsync(project, "Movement binding");
+        await _projectService.SaveSceneAsync(project, motionScene with { Entities = [walker] });
+        walker = (await _projectService.LoadSceneAsync(project, Path.GetFileName(motionScene.SceneFilePath))).Entities.Single();
+        var restoredMotion = SceneAnimationLibrary.Read(walker)!;
+        if (restoredMotion.MovingId != alternate || restoredMotion.DefaultId != library.DefaultId ||
+            walker.Components.Single(c => c.TypeId == SceneSpriteAnimation.TypeId).SchemaVersion != 5 ||
+            (restoredMotion with { MovingId = null }).Write(walker).Components.Single(c => c.TypeId == SceneSpriteAnimation.TypeId).SchemaVersion != 4)
+            throw new Exception("Movement clip schema version");
+        try { (motionLibrary with { MovingId = library.DefaultId }).Write(walker); throw new Exception("Same clip bound twice"); }
+        catch (InvalidDataException) { }
+        var events = SceneGraphDraft.Create("Movement events", []);
+        Guid eventEnd = events.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        foreach (var (eventType, message) in new[] { (GraphNodeTypes.MovementStart, "Движение"), (GraphNodeTypes.MovementStop, "Покой") })
+        {
+            Guid entry = events.AddNode(eventType, 0, 100);
+            Guid text = events.AddNode(GraphNodeTypes.Message, 200, 100);
+            events.SetProperties(text, message, null, 0);
+            events.Connect(entry, "out", text); events.Connect(text, "out", eventEnd);
+        }
+        var motionGraph = events.Compile();
+        using (var world = EngineRuntimeService.StartScene(directory, [walker], walker, 60, SceneMovementKeys.Default, graph: motionGraph))
+        {
+            world.SetPaused(true); world.SetPreviewFocus(true);
+            long startRevision = world.LogicRevision;
+            string Frame() => world.CaptureSnapshot().Single().SpriteAssetPath!;
+            if (Frame() != first) throw new Exception("Idle initial");
+            world.SetMovementKey(3, true); world.Step();
+            if (Frame() != third || world.LogicStatus != "Движение" || world.LogicRevision != startRevision + 1)
+                throw new Exception("Move starts on first pose with one event");
+            world.Step();
+            if (Frame() != last || world.LogicRevision != startRevision + 1)
+                throw new Exception("Move advances without repeat event");
+            world.Step(); // Held key, but the actor is blocked by the world boundary.
+            if (Frame() != first || world.LogicStatus != "Покой" || world.LogicRevision != startRevision + 2)
+                throw new Exception("Boundary returns idle and fires stop");
+            world.SetMovementKey(3, false); world.Step();
+            if (Frame() != second || world.LogicRevision != startRevision + 2)
+                throw new Exception("Idle advances without repeat event");
+            world.SetMovementKey(2, true); world.Step();
+            if (Frame() != third) throw new Exception("Movement resumes");
+            world.SetPreviewFocus(false); world.Step();
+            if (Frame() != first || world.LogicStatus != "Покой" || world.LogicRevision != startRevision + 4)
+                throw new Exception("Focus loss returns idle and fires stop");
+        }
+        using (var world = EngineRuntimeService.StartScene(directory, [walker], walker, 60, SceneMovementKeys.Default))
+        {
+            world.SetPreviewFocus(true); world.SetMovementKey(3, true);
+            // Three ticks reach and then hit the bound; a batched update must see the same idle edge.
+            if (world.Update(3.0 / 60).StepsExecuted != 3 || world.CaptureSnapshot().Single().SpriteAssetPath != first)
+                throw new Exception("Movement catch-up tick ordering");
+        }
         var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Clip selection copy");
         var copiedGraph = await ProjectService.LoadSceneGraphAsync(project, copy);
         if (copiedGraph is null || copiedGraph.Document.Nodes.Where(n => n.NodeTypeId == GraphNodeTypes.SelectAnimation)
@@ -3592,8 +3646,17 @@ public partial class MainWindow
             Guid duplicatedId = _animationClipId.Value;
             AnimationClipName.Text = "Второй";
             OnAnimationLibraryClick(RenameAnimationClip, new RoutedEventArgs());
+            OnAnimationLibraryClick(MovingAnimationClip, new RoutedEventArgs());
+            if (SceneAnimationLibrary.Read(_currentScene.Entities.Single())?.MovingId != duplicatedId)
+                throw new Exception("Movement binding UI");
+            MoveHistory(false);
+            if (SceneAnimationLibrary.Read(_currentScene.Entities.Single())?.MovingId is not null)
+                throw new Exception("Movement binding undo");
+            MoveHistory(true);
+            if (SceneAnimationLibrary.Read(_currentScene.Entities.Single())?.MovingId != duplicatedId)
+                throw new Exception("Movement binding redo");
             OnAnimationLibraryClick(DefaultAnimationClip, new RoutedEventArgs());
-            if (SceneAnimationLibrary.Read(_currentScene.Entities.Single())?.DefaultId != duplicatedId)
+            if (SceneAnimationLibrary.Read(_currentScene.Entities.Single()) is not { MovingId: null } selectedLibrary || selectedLibrary.DefaultId != duplicatedId)
                 throw new Exception("Clip default UI");
             MoveHistory(false);
             if (SceneAnimationLibrary.Read(_currentScene.Entities.Single())?.DefaultId != SceneAnimationLibrary.LegacyId)

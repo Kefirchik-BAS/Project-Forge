@@ -45,6 +45,7 @@ public sealed class GraphInstance
     public bool HasTimers => _graph.HasTimers;
     public bool HasKeyBindings => _graph.HasKeyBindings;
     public bool HasUiBindings => _graph.HasUiBindings;
+    public bool HasMovementBindings => _graph.HasMovementBindings;
     private bool _started;
 
     internal GraphInstance(CompiledGraph graph, int maxSteps, GraphSessionState? session)
@@ -92,6 +93,14 @@ public sealed class GraphInstance
         if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         var entries = pressed ? _graph.KeyDownEntries : _graph.KeyUpEntries;
         return entries.TryGetValue(key, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
+    }
+
+    /// <summary>Dispatches a genuine host-observed movement edge, sharing the current simulation budget.</summary>
+    public GraphDispatchResult MovementChanged(bool moving, int remainingBudget, GraphGameSnapshot? game = null)
+    {
+        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        int index = moving ? _graph.MovementStart : _graph.MovementStop;
+        return index >= 0 ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
     }
 
     /// <summary>Checks whether the authored HUD button has a graph listener.</summary>

@@ -72,6 +72,19 @@ internal sealed partial class EngineRuntimeService
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
     }
 
+    private bool _graphPlayerMoving;
+
+    /// <summary>Emit one real controlled-player movement edge after animation changes and before timers.</summary>
+    private void ObserveLogicMovement(uint executedSteps, bool moving)
+    {
+        if (executedSteps == 0 || _controlledEntity == 0 || GameEnded || PendingScene is not null ||
+            _logic is not { HasMovementBindings: true } graph || moving == _graphPlayerMoving) return;
+        _graphPlayerMoving = moving;
+        try { ApplyLogicResult(graph.MovementChanged(moving, _logicBudget, CaptureGraphGameSnapshot()),
+            moving ? "GraphMovementStart" : "GraphMovementStop", null); }
+        catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
+    }
+
     /// <summary>Advances graph timers by actual fixed ticks, not wall time. All events consume the shared update budget.</summary>
     private void AdvanceLogicTimers(uint steps)
     {

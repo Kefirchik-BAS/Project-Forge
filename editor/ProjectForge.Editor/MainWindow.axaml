@@ -557,6 +557,7 @@
           <Button x:Name="RenameAnimationClip" Content="{DynamicResource AnimationRenameClip}" IsEnabled="False" Click="OnAnimationLibraryClick"/>
           <Button x:Name="DuplicateAnimationClip" Content="{DynamicResource AnimationDuplicateClip}" IsEnabled="False" Click="OnAnimationLibraryClick"/>
           <Button x:Name="DefaultAnimationClip" Content="{DynamicResource AnimationDefaultClip}" IsEnabled="False" Click="OnAnimationLibraryClick"/>
+          <Button x:Name="MovingAnimationClip" Content="{DynamicResource AnimationSetMoving}" ToolTip.Tip="{DynamicResource AnimationMovingHelp}" IsEnabled="False" Click="OnAnimationLibraryClick"/>
           <TextBlock Text="{DynamicResource AnimationLibraryHint}" FontSize="11" TextWrapping="Wrap" Foreground="#B3BAC9"/>
           <Button x:Name="AddAnimationFrame" Content="{DynamicResource AddAnimationFrame}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnAnimationClick" />
           <TextBlock Text="{DynamicResource SheetGridHint}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9" />

@@ -79,7 +79,7 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
     internal ForgeSceneEntity Write(ForgeSceneEntity entity)
     {
         Validate();
-        if (entity.Components.Any(item => item.TypeId == TypeId && item.SchemaVersion == 4))
+        if (entity.Components.Any(item => item.TypeId == TypeId && item.SchemaVersion is 4 or 5))
         {
             var library = SceneAnimationLibrary.Read(entity)!;
             return library.Replace(library.DefaultId, this).Write(entity);

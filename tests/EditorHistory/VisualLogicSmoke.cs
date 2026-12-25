@@ -473,6 +473,25 @@ internal static class VisualLogicSmoke
             ? n with { Properties = new() { ["variable_id"] = JsonSerializer.SerializeToElement(variable), ["source"] = JsonSerializer.SerializeToElement("arbitrary") } }
             : n).ToArray() }, new HashSet<Guid> { trigger }), "GRAPH_TYPE");
 
+        var moveStart = Node(GraphNodeTypes.MovementStart);
+        var moveStop = Node(GraphNodeTypes.MovementStop);
+        var movingMessage = Node(GraphNodeTypes.Message, ("text", "Движение"));
+        var idleMessage = Node(GraphNodeTypes.Message, ("text", "Покой"));
+        var motion = graph with { Nodes = [start, moveStart, moveStop, movingMessage, idleMessage, end],
+            Events = [Entry(start), Entry(moveStart), Entry(moveStop)],
+            Connections = [Connect(start, "out", end), Connect(moveStart, "out", movingMessage), Connect(movingMessage, "out", end),
+                Connect(moveStop, "out", idleMessage), Connect(idleMessage, "out", end)] };
+        var movement = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(motion))).Instantiate();
+        movement.Start();
+        if (!movement.HasMovementBindings || movement.MovementChanged(true, 256).Message != "Движение" ||
+            movement.MovementChanged(false, 256).Message != "Покой")
+            throw new Exception("Movement event entries");
+        Reject(() => movement.MovementChanged(true, 1), "GRAPH_BUDGET");
+        var duplicateStart = Node(GraphNodeTypes.MovementStart);
+        Reject(() => GraphCompiler.Compile(motion with { Nodes = motion.Nodes.Append(duplicateStart).ToArray(),
+            Events = motion.Events.Append(Entry(duplicateStart)).ToArray(),
+            Connections = motion.Connections.Append(Connect(duplicateStart, "out", end)).ToArray() }), "GRAPH_EVENT");
+
         var session = new GraphSessionState();
         GraphDocument SessionWriter(string key, int value)
         {
