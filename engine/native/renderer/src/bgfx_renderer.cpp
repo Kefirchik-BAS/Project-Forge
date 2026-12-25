@@ -220,8 +220,8 @@ bool BgfxRenderer::draw_meshes(const Camera3D& camera, std::span<const Mesh3D> m
     std::string& error_message) {
     error_message.clear();
     if (!check_owner_thread(error_message)) return false;
-    if (!frame_active_ || mesh_submitted_) {
-        error_message = "3D meshes require an active frame with no previous mesh batch.";
+    if (!frame_active_) {
+        error_message = "3D meshes require an active frame.";
         return false;
     }
 #if !defined(FORGE_SPRITES)
@@ -242,6 +242,10 @@ bool BgfxRenderer::draw_meshes(const Camera3D& camera, std::span<const Mesh3D> m
         return false;
     }
     if (batch.indices.empty()) return true;
+    if (mesh_submitted_) {
+        error_message = "Only one nonempty mesh batch per frame is supported.";
+        return false;
+    }
     if (mesh_program_ == 0xFFFFU) {
         const auto vs = bgfx::createShader(bgfx::makeRef(forge_mesh_vertex, sizeof(forge_mesh_vertex)));
         const auto fs = bgfx::createShader(bgfx::makeRef(forge_mesh_fragment, sizeof(forge_mesh_fragment)));

@@ -320,7 +320,23 @@ internal sealed partial class EngineRuntimeService : IDisposable
         }
     }
 
-    private int? _spriteRegionAbiMinor;
+    private int? _rendererAbiMinor;
+
+    /// <summary>Resolve the optional renderer ABI once without loading unavailable entry points.</summary>
+    private int RendererAbiMinor()
+    {
+        if (!_rendererAbiMinor.HasValue)
+        {
+            var version = new JointAbiVersion { Size=(uint)Marshal.SizeOf<JointAbiVersion>() };
+            try
+            {
+                _rendererAbiMinor = ForgeNative.GetJointApiVersion(ref version)==0 &&
+                    version.Size==Marshal.SizeOf<JointAbiVersion>() && version.Major==1 ? checked((int)version.Minor) : 0;
+            }
+            catch (EntryPointNotFoundException) { _rendererAbiMinor=0; }
+        }
+        return _rendererAbiMinor.Value;
+    }
 
     /// <summary>Submit region commands only against native ABI 1.12 or newer.</summary>
     internal unsafe void RenderNativeRegionFrame(float x,float y,float zoom,ForgeSpriteRegionDraw[] batch,int count,bool requiresMirroring=false,bool requiresAdditive=false)
@@ -328,19 +344,10 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         if(!_rendererActive) return;
         if(count<0||count>batch.Length) throw new ArgumentOutOfRangeException(nameof(count));
-        if(!_spriteRegionAbiMinor.HasValue)
-        {
-            var version=new JointAbiVersion{Size=(uint)Marshal.SizeOf<JointAbiVersion>()};
-            try
-            {
-                _spriteRegionAbiMinor=ForgeNative.GetJointApiVersion(ref version)==0&&
-                    version.Size==Marshal.SizeOf<JointAbiVersion>()&&version.Major==1?checked((int)version.Minor):0;
-            }
-            catch(EntryPointNotFoundException){_spriteRegionAbiMinor=0;}
-        }
-        if(_spriteRegionAbiMinor<12) throw new NotSupportedException(EditorLocalization.Get("TileRegionAbi"));
-        if(requiresMirroring&&_spriteRegionAbiMinor<13) throw new NotSupportedException(EditorLocalization.Get("TileMirrorAbi"));
-        if(requiresAdditive&&_spriteRegionAbiMinor<14) throw new NotSupportedException(EditorLocalization.Get("SpriteBlendAbi"));
+        int abi=RendererAbiMinor();
+        if(abi<12) throw new NotSupportedException(EditorLocalization.Get("TileRegionAbi"));
+        if(requiresMirroring&&abi<13) throw new NotSupportedException(EditorLocalization.Get("TileMirrorAbi"));
+        if(requiresAdditive&&abi<14) throw new NotSupportedException(EditorLocalization.Get("SpriteBlendAbi"));
         ThrowIfFailed(ForgeNative.BeginFrame(_engine),"Forge_BeginFrame");
         try
         {
@@ -349,6 +356,24 @@ internal sealed partial class EngineRuntimeService : IDisposable
             ThrowIfFailed(ForgeNative.RenderFrame(_engine,_world),"Forge_RenderFrame");
         }
         finally {ThrowIfFailed(ForgeNative.EndFrame(_engine),"Forge_EndFrame");}
+    }
+
+    /// <summary>Render the diagnostic mesh into the real optional native backend, with a complete frame lifetime.</summary>
+    internal unsafe void RenderNativeMeshFrame(ForgeCamera3D camera, ForgeMeshVertex3D[] vertices, ushort[] indices)
+    {
+        ThrowIfDisposed();
+        if (!_rendererActive) return;
+        if (RendererAbiMinor()<15) throw new NotSupportedException(EditorLocalization.Get("Mesh3DAbi"));
+        ThrowIfFailed(ForgeNative.BeginFrame(_engine),"Forge_BeginFrame");
+        try
+        {
+            fixed (ForgeMeshVertex3D* v=vertices)
+            fixed (ushort* i=indices)
+                ThrowIfFailed(ForgeNative.DrawMeshes3D(_engine,ref camera,(IntPtr)v,checked((uint)vertices.Length),
+                    (IntPtr)i,checked((uint)indices.Length)),"Forge_DrawMeshes3D");
+            ThrowIfFailed(ForgeNative.RenderFrame(_engine,_world),"Forge_RenderFrame");
+        }
+        finally { ThrowIfFailed(ForgeNative.EndFrame(_engine),"Forge_EndFrame"); }
     }
 
     /// <summary>
@@ -840,6 +865,12 @@ internal static partial class ForgeNative
     [LibraryImport("forge_abi",EntryPoint="Forge_DrawSpriteRegions")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint DrawSpriteRegions(ulong engine,float x,float y,float zoom,IntPtr sprites,uint count);
+
+    /// <summary>Submits ABI 1.15 borrowed opaque triangles and a perspective camera.</summary>
+    [LibraryImport("forge_abi",EntryPoint="Forge_DrawMeshes3D")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint DrawMeshes3D(ulong engine, ref ForgeCamera3D camera, IntPtr vertices, uint vertexCount,
+        IntPtr indices, uint indexCount);
 
     /// <summary>Submits the selected World's native diagnostic frame.</summary>
     [LibraryImport("forge_abi", EntryPoint = "Forge_RenderFrame")]

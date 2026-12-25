@@ -34,6 +34,9 @@ int main()
     static_assert(offsetof(ForgeDigitalBinding, device) == 4 && offsetof(ForgeDigitalBinding, control) == 6);
     static_assert(sizeof(ForgeSpriteDraw) == 40 && offsetof(ForgeSpriteDraw, rgba) == 32);
     static_assert(sizeof(ForgeSpriteRegionDraw) == 56 && offsetof(ForgeSpriteRegionDraw, u0) == 40);
+    static_assert(sizeof(ForgeCamera3D) == 56 && alignof(ForgeCamera3D) == 4 &&
+        offsetof(ForgeCamera3D, eye_x) == 8 && offsetof(ForgeCamera3D, far_plane) == 52);
+    static_assert(sizeof(ForgeMeshVertex3D) == 16 && offsetof(ForgeMeshVertex3D, rgba) == 12);
     static_assert(sizeof(ForgeTexture2DDesc) == 20 && alignof(ForgeTexture2DDesc) == 4);
     static_assert(offsetof(ForgeTexture2DDesc, struct_size) == 0);
     static_assert(offsetof(ForgeTexture2DDesc, width) == 4);

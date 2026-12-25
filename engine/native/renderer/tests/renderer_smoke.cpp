@@ -289,6 +289,17 @@ int main() {
                 return false;
             }
 #if defined(FORGE_SPRITES)
+            const ForgeCamera3D camera{sizeof(ForgeCamera3D),0, 0,0,5, 0,0,0, 0,1,0, 60,.1F,100};
+            const ForgeMeshVertex3D vertices[] = {{-1,-1,0,0xFF0000FFU},{1,-1,0,0x00FF00FFU},{0,1,0,0x0000FFFFU}};
+            const std::uint16_t indices[] = {0,1,2};
+            const std::uint16_t invalid_indices[] = {0,1,3};
+            auto bad_camera = camera; bad_camera.eye_z = 0;
+            if (Forge_DrawMeshes3D(engine,&bad_camera,vertices,3,indices,3)!=FORGE_INVALID_ARGUMENT ||
+                Forge_DrawMeshes3D(engine,&camera,vertices,3,invalid_indices,3)!=FORGE_INVALID_ARGUMENT ||
+                !expect_ok(Forge_DrawMeshes3D(engine,&camera,nullptr,0,nullptr,0),"Forge_DrawMeshes3D(empty)") ||
+                !expect_ok(Forge_DrawMeshes3D(engine,&camera,vertices,3,indices,3),"Forge_DrawMeshes3D") ||
+                !expect_ok(Forge_DrawMeshes3D(engine,&camera,nullptr,0,nullptr,0),"Forge_DrawMeshes3D(empty after draw)") ||
+                Forge_DrawMeshes3D(engine,&camera,vertices,3,indices,3)!=FORGE_BACKEND_ERROR) return false;
             const ForgeSpriteDraw sprite{texture, 0, 0, 64, 32, 30, 0, 0xFFFFFFFFU, 0};
             if (Forge_DrawSprites(engine, 0, 0, 1, nullptr, 1) != FORGE_INVALID_ARGUMENT ||
                 Forge_DrawSprites(engine, 0, 0, 1, &sprite, 4097) != FORGE_INVALID_ARGUMENT ||

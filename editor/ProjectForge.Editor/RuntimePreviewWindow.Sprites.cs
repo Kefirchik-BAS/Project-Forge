@@ -56,11 +56,32 @@ internal sealed partial class RuntimePreviewWindow
         return texture;
     }
 
+    private GpuMeshDemo? _gpuMeshDemo;
+    private float _meshAngle;
+    internal int SubmittedMeshIndices { get; private set; }
+    internal int NativeMeshFrames { get; private set; }
+
+    /// <summary>Enables the temporary 3D diagnostic scene before the native surface is created.</summary>
+    internal void Enable3DDiagnostic() => _gpuMeshDemo = new GpuMeshDemo();
+
+    /// <summary>Submits only authored demo geometry, with no dependency on sprite resources.</summary>
+    private void RenderMeshDiagnostic(double seconds)
+    {
+        if (_gpuMeshDemo is not { } mesh) return;
+        if (double.IsFinite(seconds)) _meshAngle = (_meshAngle+(float)(Math.Clamp(seconds,0,.1)*.9))%MathF.Tau;
+        mesh.Update(_meshAngle);
+        _runtimeService.RenderNativeMeshFrame(mesh.Camera,mesh.Vertices,mesh.Indices);
+        SubmittedMeshIndices = mesh.Indices.Length;
+        SubmittedSprites = 0;
+        NativeMeshFrames++;
+    }
+
     /// <summary>Uploads missing assets before opening the frame, preserving ECS snapshot order.</summary>
-    private void RenderSprites()
+    private void RenderSprites(double seconds)
     {
         try
         {
+            if (_gpuMeshDemo is not null) { RenderMeshDiagnostic(seconds); return; }
             if (_lastSnapshot.Count(_runtimeService.ShouldDrawRuntimeSprite) > _commands.Length)
                 throw new InvalidOperationException("GPU preview limit exceeded (4096 sprites).");
             int count = 0;
@@ -141,6 +162,7 @@ internal sealed partial class RuntimePreviewWindow
         catch (Exception error)
         {
             SubmittedSprites = 0;
+            SubmittedMeshIndices = 0;
             ShowNativeRendererUnavailable(error.Message);
         }
     }

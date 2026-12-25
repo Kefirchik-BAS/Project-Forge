@@ -220,10 +220,11 @@ internal sealed partial class RuntimePreviewWindow : Window
             string keys = _runtimeService.MovementKeys;
             _movementHint.Text = $"{keys[1]} / {keys[3]}  ·  ← →  ·  {_runtimeService.ControlledName}";
         }
+        if (_gpuMeshDemo is not null && IsNativeRendererVisible) _movementHint.Text = EditorLocalization.Get("CheckGpu3DHint");
         if (_runtimeService.CanJump) _movementHint.Text += "   ·   " + EditorLocalization.Get("JumpHint");
         Title = EditorLocalization.Get("RuntimePreviewWindowTitle");
         _headerText.Text = IsNativeRendererVisible
-            ? EditorLocalization.Format("RuntimePreviewNativeRenderer", _runtimeService.RendererBackendName ?? "bgfx")
+            ? EditorLocalization.Format(_gpuMeshDemo is null ? "RuntimePreviewNativeRenderer" : "RuntimePreviewNative3DRenderer", _runtimeService.RendererBackendName ?? "bgfx")
             : EditorLocalization.Get("RuntimePreviewHeader");
         _fitButton.Content = EditorLocalization.Get("ButtonFitView");
         _followCameraButton.Content = EditorLocalization.Get(FollowingCamera ? "CameraFollowOn" : "CameraFollowOff");
@@ -343,7 +344,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         UpdateFollowCamera(cameraSeconds);
         if (IsNativeRendererVisible)
         {
-            RenderSprites();
+            RenderSprites(cameraSeconds);
             return;
         }
         if (!IsVisible || _canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0)
@@ -412,12 +413,14 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (showNative && _nativeRendererActive)
         {
             _headerText.Text = EditorLocalization.Format(
-                "RuntimePreviewNativeRenderer",
+                _gpuMeshDemo is null ? "RuntimePreviewNativeRenderer" : "RuntimePreviewNative3DRenderer",
                 _runtimeService.RendererBackendName ?? "bgfx");
+            if (_gpuMeshDemo is not null) _movementHint.Text = EditorLocalization.Get("CheckGpu3DHint");
         }
         else if (!showNative)
         {
             _headerText.Text = EditorLocalization.Get("RuntimePreviewHeader");
+            if (_gpuMeshDemo is not null) { SubmittedMeshIndices=0; ApplyLanguage(); }
             Render(_lastSnapshot);
         }
     }
@@ -449,9 +452,11 @@ internal sealed partial class RuntimePreviewWindow : Window
             if (IsNativeRendererVisible)
             {
                 _headerText.Text = EditorLocalization.Format(
-                    "RuntimePreviewNativeRenderer",
+                    _gpuMeshDemo is null ? "RuntimePreviewNativeRenderer" : "RuntimePreviewNative3DRenderer",
                     _runtimeService.RendererBackendName ?? "bgfx");
             }
+            if (_gpuMeshDemo is not null && IsNativeRendererVisible)
+                _movementHint.Text = EditorLocalization.Get("CheckGpu3DHint");
             _nativeRendererButton.IsEnabled = true;
         });
         return true;
