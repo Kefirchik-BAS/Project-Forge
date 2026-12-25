@@ -37,7 +37,7 @@ internal static class SceneAudioSmoke
         var instance = compiled.Instantiate();
         var command = instance.Start().Commands.Single();
         if (command.Kind != GraphGameCommandKind.PlayAudio || command.AudioAsset != asset ||
-            command.Value != 65 || !compiled.AudioAssets.SequenceEqual(new[] { asset }))
+            command.Value != 65 || command.LoopAudio || !compiled.AudioAssets.SequenceEqual(new[] { asset }))
             throw new Exception("Graph audio play command");
         var stopCommand = instance.KeyChanged("Space", true, GraphCompiler.MaxNodes).Commands.Single();
         if (stopCommand.Kind != GraphGameCommandKind.StopAudio || stopCommand.AudioAsset != asset)
@@ -58,6 +58,30 @@ internal static class SceneAudioSmoke
         {
             _ = GraphCompiler.Compile(graph with { Nodes = [start, loud, key, stop, end] });
             throw new Exception("Unsafe audio volume accepted");
+        }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_TYPE") { }
+
+        // Old graph properties omit loop and remain valid; new graphs publish an explicit flag.
+        var looping = play with { Properties = new(play.Properties) { ["loop"] = JsonSerializer.SerializeToElement(true) } };
+        var volume = Node(GraphNodeTypes.SetAudioVolume, ("asset_path", asset), ("volume", 20));
+        var loopGraph = graph with { Nodes = [start, looping, key, stop, end, volume],
+            Connections = [Wire(start, looping), Wire(looping, volume), Wire(volume, end), Wire(key, stop), Wire(stop, end)] };
+        var loopCommands = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(loopGraph))).Instantiate().Start().Commands;
+        if (loopCommands.Length != 2 || !loopCommands[0].LoopAudio || loopCommands[1].Kind != GraphGameCommandKind.SetAudioVolume ||
+            loopCommands[1].Value != 20 || loopCommands[1].AudioAsset != asset)
+            throw new Exception("Graph loop or volume command");
+        var badLoop = looping with { Properties = new(looping.Properties) { ["loop"] = JsonSerializer.SerializeToElement("yes") } };
+        try
+        {
+            _ = GraphCompiler.Compile(loopGraph with { Nodes = [start, badLoop, key, stop, end, volume] });
+            throw new Exception("Non-Boolean loop accepted");
+        }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_TYPE") { }
+        var badVolume = volume with { Properties = new(volume.Properties) { ["volume"] = JsonSerializer.SerializeToElement(-1) } };
+        try
+        {
+            _ = GraphCompiler.Compile(loopGraph with { Nodes = [start, looping, key, stop, end, badVolume] });
+            throw new Exception("Negative audio gain accepted");
         }
         catch (GraphDiagnosticException error) when (error.Code == "GRAPH_TYPE") { }
 
@@ -106,6 +130,20 @@ internal static class SceneAudioSmoke
             audio.AdvanceSilent(1024);
             audio.Apply(command);
             if (audio.Inspect(asset) is not { Playing: true, Frame: 0 }) throw new Exception("Repeated play did not rewind");
+            audio.Apply(loopCommands[0]);
+            audio.AdvanceSilent(10240);
+            if (audio.Inspect(asset) is not { Playing: true, Ended: false } loopState)
+                throw new Exception("Loop did not survive clip length");
+            audio.Apply(loopCommands[1]);
+            if (audio.Inspect(asset) is not { Playing: true } gainState || gainState.Frame != loopState.Frame)
+                throw new Exception("Volume change restarted voice");
+            audio.Apply(command); // Legacy one-shot must explicitly reset the previous loop flag.
+            audio.AdvanceSilent(10240);
+            if (audio.Inspect(asset) is not { Playing: false, Ended: true })
+                throw new Exception("One-shot reused the previous loop flag");
+            audio.Apply(loopCommands[1]);
+            if (audio.Inspect(asset) is not { Playing: false })
+                throw new Exception("Volume unexpectedly started an ended voice");
         }
         finally { Directory.Delete(directory, true); }
     }

@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
@@ -133,10 +133,11 @@ internal sealed class SceneGraphDraft
         var variables = Document.Variables;
         if (type == GraphNodeTypes.Message)
             properties["text"] = JsonSerializer.SerializeToElement(EditorLocalization.Get("GraphDefaultMessage"));
-        else if (type is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio)
+        else if (type is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio or GraphNodeTypes.SetAudioVolume)
         {
             properties["asset_path"] = JsonSerializer.SerializeToElement("");
-            if (type == GraphNodeTypes.PlayAudio) properties["volume"] = JsonSerializer.SerializeToElement(100);
+            if (type is GraphNodeTypes.PlayAudio or GraphNodeTypes.SetAudioVolume) properties["volume"] = JsonSerializer.SerializeToElement(100);
+            if (type == GraphNodeTypes.PlayAudio) properties["loop"] = JsonSerializer.SerializeToElement(false);
         }
         else if (GraphNodeTypes.IsSession(type))
         {
@@ -216,7 +217,7 @@ internal sealed class SceneGraphDraft
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
-    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true)
+    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         var properties = new Dictionary<string, JsonElement>();
@@ -225,12 +226,13 @@ internal sealed class SceneGraphDraft
             if (text.Length is < 1 or > 300) throw new InvalidOperationException(EditorLocalization.Get("GraphMessageInvalid"));
             properties["text"] = JsonSerializer.SerializeToElement(text);
         }
-        else if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio)
+        else if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio or GraphNodeTypes.SetAudioVolume)
         {
             if (!GraphCompiler.IsAudioAssetPath(text) || value is < 0 or > 100)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphAudioInvalid"));
             properties["asset_path"] = JsonSerializer.SerializeToElement(text);
-            if (node.NodeTypeId == GraphNodeTypes.PlayAudio) properties["volume"] = JsonSerializer.SerializeToElement(value);
+            if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.SetAudioVolume) properties["volume"] = JsonSerializer.SerializeToElement(value);
+            if (node.NodeTypeId == GraphNodeTypes.PlayAudio) properties["loop"] = JsonSerializer.SerializeToElement(loopAudio);
         }
         else if (GraphNodeTypes.IsSession(node.NodeTypeId))
         {

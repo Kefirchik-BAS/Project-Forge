@@ -247,3 +247,5 @@ Managed-библиотека `engine/managed/ProjectForge.VisualLogic` не за
 
 
 - AUD-04: forge.audio.play (asset_path, volume Int32 0–100) и forge.audio.stop (asset_path) принимают только канонические плоские WAV пути Assets/Audio. Компилятор запрещает обход каталога, неоднозначные имена и более 16 уникальных ресурсов. Код графа не открывает файлы и устройства; успешные события возвращают типизированные PlayAudio/StopAudio, которые обрабатывает владелец сцены.
+
+- AUD-05: forge.audio.play принимает необязательный Boolean loop (старые графы работают как one-shot); forge.audio.set_volume (asset_path, volume Int32 0–100) публикует отдельную команду и не запускает клип. Узлы используют тот же лимит 16 уникальных WAV.
