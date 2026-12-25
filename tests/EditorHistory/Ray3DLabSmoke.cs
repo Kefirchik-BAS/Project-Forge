@@ -13,7 +13,7 @@ public partial class MainWindow
     /// <summary>Verify independent template creation, actual F5 input, live graph state and exact export.</summary>
     private async Task VerifyRay3DLabAsync(DirectoryInfo root)
     {
-        if(ProjectTemplateChoice.Items.OfType<ComboBoxItem>().LastOrDefault()?.Name!="Template3DRayLabOption")
+        if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DRayLabOption"))
             throw new Exception("3D segment laboratory is missing from the start screen");
         var project=await _projectService.Create3DRayLabAsync(root.FullName,"Лаборатория отрезка");
         var other=await _projectService.Create3DRayLabAsync(root.FullName,"Лаборатория отрезка копия");
@@ -245,6 +245,82 @@ public partial class MainWindow
                 throw new Exception("Authored 3D motion changed during play");
         }
         Console.WriteLine("3D graph motion: XYZ UI, copy, dynamic solver commands, source isolation PASS");
+    }
+
+    /// <summary>Test independent sphere template, real F5 controls, HUD and exported preview.</summary>
+    private async Task VerifySphere3DLabAsync(DirectoryInfo root)
+    {
+        if(ProjectTemplateChoice.Items.OfType<ComboBoxItem>().LastOrDefault()?.Name!="Template3DSphereLabOption")
+            throw new Exception("Sphere lab missing from start screen");
+        var project=await _projectService.Create3DSphereLabAsync(root.FullName,"Лаборатория сферической области");
+        var other=await _projectService.Create3DSphereLabAsync(root.FullName,"Копия сферической области");
+        var scene=await _projectService.LoadMainSceneAsync(project);var otherScene=await _projectService.LoadMainSceneAsync(other);
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Sphere lab graph");
+        var otherGraph=await ProjectService.LoadSceneGraphAsync(other,otherScene)??throw new Exception("Sphere lab copy graph");
+        var items=ScenePrimitives3D.Read(scene);
+        var center=items.Single(p=>p.Name==EditorLocalization.Get("Sphere3DLabCenter"));
+        var mover=items.Single(p=>p.Body is {Motion:"dynamic"});
+        var block=items.Single(p=>p.Body is {Motion:"static"});
+        if(items.Length!=20||items.Count(p=>p.Body.HasValue)!=2||graph.Document.GraphId==otherGraph.Document.GraphId||
+            items.Select(p=>p.Id).Intersect(ScenePrimitives3D.Read(otherScene).Select(p=>p.Id)).Any()||
+            !ProjectService.GraphReferences3D(graph.Document).SetEquals([center.Id,mover.Id])||
+            graph.Document.Nodes.Count(n=>GraphNodeTypes.IsSphere3D(n.NodeTypeId))!=3||
+            !File.ReadAllText(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,"README.md")).Contains("ABI 1.20"))
+            throw new Exception("Sphere lab independent objects and graph");
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")!="1"||EngineRuntimeService.QueryNativeAbiMinor()<20)return;
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        try
+        {
+            _currentProject=project;_currentScene=scene;
+            StartRuntimeLevel(scene,[scene],null,new Dictionary<Guid,SceneGraphAsset>{{scene.SceneId,graph}});
+            await Task.Delay(150);
+            var view=_runtimePreview??throw new Exception("Sphere lab F5 window");
+            var world=_runtimeService??throw new Exception("Sphere lab F5 world");
+            world.SetPaused(true);world.SetPreviewFocus(true);
+            int Count(string key)=>world.InspectLogic()!.Variables.Single(v=>v.Name==EditorLocalization.Get(key)).Value;
+            void SphereKey(PhysicalKey key,bool down)=>view.RaiseEvent(new KeyEventArgs{PhysicalKey=key,Key=Key.None,RoutedEvent=down?KeyDownEvent:KeyUpEvent});
+            if(world.LogicStatus!=EditorLocalization.Get("Sphere3DLabOutside")||Count("Sphere3DLabAll")!=1||
+                Count("Sphere3DLabDynamic")!=0||world.CaptureScene3D().Single(p=>p.Id==center.Id).Rgb!=0x6CE1E6)
+                throw new Exception("Sphere lab initial counts");
+            SphereKey(PhysicalKey.D,true);for(int i=0;i<45;i++)world.Step();SphereKey(PhysicalKey.D,false);
+            for(int i=0;i<5;i++)world.Step();view.Render(world.CaptureSnapshot());
+            if(world.LogicStatus!=EditorLocalization.Get("Sphere3DLabEntered")||Count("Sphere3DLabAll")!=2||
+                Count("Sphere3DLabDynamic")!=1||world.CaptureScene3D().Single(p=>p.Id==center.Id).Rgb!=0x68C69B||
+                !world.TryReadScene3DBody(new ProjectForge.GameSdk.Scene3DObjectId(mover.Id),out var stopped)||stopped.Velocity!=Vector3.Zero||
+                world.CaptureScene3D().Single(p=>p.Id==block.Id)!=block)
+                throw new Exception("Sphere lab real motion/count, release stop or static object");
+            CaptureTestWindow(view,"3d-sphere-lab-f5");
+            SphereKey(PhysicalKey.A,true);for(int i=0;i<60;i++)world.Step();SphereKey(PhysicalKey.A,false);for(int i=0;i<4;i++)world.Step();
+            if(world.LogicStatus!=EditorLocalization.Get("Sphere3DLabOutside")||Count("Sphere3DLabAll")!=1||
+                Count("Sphere3DLabDynamic")!=0||world.CaptureScene3D().Single(p=>p.Id==center.Id).Rgb!=0x6CE1E6)
+                throw new Exception("Sphere lab exit counts");
+        }
+        finally{StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();}
+        string package=Path.Combine(root.FullName,"3D sphere lab fixture"),output=Path.Combine(root.FullName,"3D sphere lab export");
+        Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
+        File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+        string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
+        string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data");
+        var exported=await _projectService.OpenAsync(Path.Combine(data,"Project.forgeproj"));
+        var exportedScene=await _projectService.LoadMainSceneAsync(exported);
+        var exportedGraph=await ProjectService.ReadSceneGraphSourceAsync(exported,exportedScene);
+        if(exportedGraph?.Digest!=graph.Digest||!ScenePrimitives3D.Read(exportedScene).SequenceEqual(items)||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=graph.Digest)
+            throw new Exception("Sphere lab export changed authored scene or graph");
+        var game=RuntimePreviewWindow.OpenGame(exported.ProjectFilePath,Path.Combine(root.FullName,"3D sphere lab saves"));
+        try
+        {
+            game.Show();
+            for(int i=0;i<80&&!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==EditorLocalization.Get("Sphere3DLabOutside"));i++)
+                await Task.Delay(50);
+            if(!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==EditorLocalization.Get("Sphere3DLabOutside")))
+                throw new Exception("Exported sphere lab graph unavailable");
+        }
+        finally{game.Close();}
+        Console.WriteLine("3D sphere lab: real F5 movement, filter counts, release stop, independent projects and export PASS");
     }
 
     /// <summary>Exercise live sphere branch/count, inspector, filters, source exclusion, copy and old ABI handling.</summary>

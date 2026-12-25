@@ -37,7 +37,11 @@ public sealed partial class ProjectService
     internal Task<ForgeProjectManifest> Create3DRayLabAsync(string parentDirectory,string projectName) =>
         CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.Ray3D);
 
-    private enum BuiltInProjectKind { Empty, Geometry3D, Physics3D, Ray3D }
+    /// <summary>Stage a self-contained sphere overlap demonstration with editable graphs.</summary>
+    internal Task<ForgeProjectManifest> Create3DSphereLabAsync(string parentDirectory,string projectName)=>
+        CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.Sphere3D);
+
+    private enum BuiltInProjectKind { Empty, Geometry3D, Physics3D, Ray3D, Sphere3D }
 
     /// <summary>Stage an independent built-in project before publishing its directory.</summary>
     private async Task<ForgeProjectManifest> CreateCoreAsync(string parentDirectory, string projectName, BuiltInProjectKind kind)
@@ -89,6 +93,7 @@ public sealed partial class ProjectService
                 BuiltInProjectKind.Geometry3D => await Build3DLabAsync(stagingDirectory,scene),
                 BuiltInProjectKind.Physics3D => await Build3DPhysicsLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Ray3D => await Build3DRayLabAsync(stagingDirectory,project,scene),
+                BuiltInProjectKind.Sphere3D => await Build3DSphereLabAsync(stagingDirectory,project,scene),
                 _ => scene
             };
             await WriteJsonAtomicallyAsync(Path.Combine(stagingDirectory, "Project.forgeproj"), project);
