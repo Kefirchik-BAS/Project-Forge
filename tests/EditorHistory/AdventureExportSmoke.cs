@@ -372,6 +372,7 @@ public partial class MainWindow
         await VerifyTileMazeExampleAsync(root);
         await VerifyParticleExampleAsync(root);
         await VerifyGardenExampleAsync(root);
+        await VerifyNightGardenAsync(root);
         Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
     }
 }

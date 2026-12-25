@@ -1,0 +1,86 @@
+using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+public sealed partial class ProjectService
+{
+    /// <summary>Builds a dusk variant of the editable crystal garden, with player lantern and switchable scene lights.</summary>
+    private async Task BuildNightGardenExampleAsync(ForgeProjectManifest project)
+    {
+        await BuildGardenExampleAsync(project);
+        var scene = await LoadMainSceneAsync(project);
+        var playerId = ScenePlayer.Read(scene).Id;
+        var player = scene.Entities.Single(e => e.Id == playerId);
+        var goal = scene.Entities.Single(e => SceneBox2D.Read(e) is { TriggerAction: 3 });
+        player = SceneLighting2D.Write(player, new PointLight2D(155, 100, 0xFFE2A4, 12));
+        goal = SceneLighting2D.Write(goal, new PointLight2D(145, 90, 0x86F1CC, 28));
+
+        ForgeSceneEntity Lamp(string key, int x, PointLight2D settings) => SceneLighting2D.Write(
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            {
+                Id = Guid.NewGuid(), Name = EditorLocalization.Get(key), Enabled = true
+            }, new ForgeTransform2D(x, 12, 0, 1, 1)), settings);
+        ForgeSceneEntity Post(int x) => (SceneSpritePresentation.Default with { SortOffsetY = 9 }).Write(
+            ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            {
+                Id = Guid.NewGuid(), Name = EditorLocalization.Get("NightPost"), Enabled = true
+            }, new ForgeTransform2D(x, 12, 0, .48, .48)), "Assets/Sprites/beacon.png"));
+
+        var left = Lamp("NightWarmLamp", -80, new PointLight2D(195, 86, 0xFFC17A, 25));
+        var right = Lamp("NightCoolLamp", 80, new PointLight2D(195, 86, 0x7FCBFF, 30));
+        var posts = new[] { Post(-80), Post(80) };
+        scene = SceneLighting2D.WriteAmbient(scene with
+        {
+            Name = EditorLocalization.Get("NightGardenName"),
+            Entities = scene.Entities.Select(e => e.Id == player.Id ? player : e.Id == goal.Id ? goal : e)
+                .Concat(posts).Append(left).Append(right).ToArray()
+        }, 22);
+
+        var start = new HudButton { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightLightsOn"),
+            Anchor = HudAnchor.TopRight, OffsetX = 16, OffsetY = 16, Width = 190, Height = 42, FontSize = 17,
+            Background = "#466443", Color = "#FFFFFF" };
+        var stop = start with { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightLightsOff"),
+            OffsetY = 68, Background = "#514B5B" };
+        var hud = SceneHud.Read(scene);
+        scene = SceneHud.Write(scene, hud with { Buttons = [start, stop],
+            Texts = hud.Texts.Select((t, i) => i == 0 ? t with { Text = scene.Name } :
+                i == 2 ? t with { Text = EditorLocalization.Get("NightGardenHint") } : t).ToArray() });
+
+        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: GraphEntities(scene), sceneButtons: GraphButtons(scene));
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        draft.SetProperties(message, EditorLocalization.Get("NightGardenHint"), null, 0);
+        var status = draft.AddVariable(EditorLocalization.Get("NightLightsStatus"), 1);
+        // F/G and both HUD buttons control only the two independent lamp sources, never the player or goal.
+        void Chain(bool enable, string key, HudButton button, int y)
+        {
+            var keyNode = draft.AddNode(GraphNodeTypes.KeyDown, 0, y);
+            draft.SetProperties(keyNode, key, null, 0);
+            var click = draft.AddNode(GraphNodeTypes.UiClick, 0, y + 130);
+            draft.SetProperties(click, "", button.Id, 0);
+            var a = draft.AddNode(GraphNodeTypes.SetVisible, 270, y + 65);
+            draft.SetProperties(a, "", left.Id, 0, visible: enable);
+            var b = draft.AddNode(GraphNodeTypes.SetVisible, 550, y + 65);
+            draft.SetProperties(b, "", right.Id, 0, visible: enable);
+            var state = draft.AddNode(GraphNodeTypes.SetInt, 830, y + 65);
+            draft.SetProperties(state, "", status, enable ? 1 : 0);
+            var end = draft.AddNode(GraphNodeTypes.End, 1100, y + 65);
+            draft.Connect(keyNode, "out", a); draft.Connect(click, "out", a); draft.Connect(a, "out", b);
+            draft.Connect(b, "out", state); draft.Connect(state, "out", end);
+        }
+        Chain(true, "F", start, 240);
+        Chain(false, "G", stop, 530);
+        hud = SceneHud.Read(scene);
+        scene = SceneHud.Write(scene, hud with
+        {
+            Texts = hud.Texts.Append(new HudText { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightLightsStatus") + ": ",
+                Anchor = HudAnchor.TopLeft, OffsetX = 16, OffsetY = 100, Width = 300, Height = 36,
+                FontSize = 18, Color = "#E8F0DE", Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = status } }).ToArray()
+        });
+        await SaveSceneAsync(project, scene);
+        await SaveSceneGraphAsync(project, scene, draft.Document, null);
+        await CreatePrefabAsync(project, "NightLamp", left);
+        await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "README.md"),
+            "# " + scene.Name + "\n\n" + EditorLocalization.Get("NightGardenInstructions") + "\n");
+    }
+}
