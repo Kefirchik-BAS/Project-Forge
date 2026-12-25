@@ -78,6 +78,13 @@ public interface IGraphBodySpeedReader
     bool TryReadBodySpeed(Guid entity,out double speed);
 }
 
+/// <summary>Separately identifies 3D dynamic bodies and chooses linear m/s or angular rad/s magnitude.</summary>
+public interface IGraphBodySpeed3DReader
+{
+    /// <summary>True for finite available native speed (including zero); false cannot substitute for a low speed.</summary>
+    bool TryReadBodySpeed3D(Guid objectId,bool angular,out double speed);
+}
+
 /// <summary>Read-only native world pose. Positions and angle use world units and degrees; scales are factors.</summary>
 public readonly record struct GraphTransformSample(double X,double Y,double Degrees,double ScaleX,double ScaleY)
 {
@@ -121,6 +128,9 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 
     /// <summary>Optional exact solver speed reader, before the event commits deferred game commands.</summary>
     public IGraphBodySpeedReader? BodySpeedReader { get; init; }
+
+    /// <summary>Optional 3D solver provider, isolated from the 2D entity namespace.</summary>
+    public IGraphBodySpeed3DReader? BodySpeed3DReader { get; init; }
 
     /// <summary>Optional committed live pose reader, independent of the physics backend.</summary>
     public IGraphTransformReader? TransformReader { get; init; }
@@ -414,6 +424,16 @@ public sealed class GraphInstance
                         // The host applies commands in order: a preceding break can free the owner.
                         commands.Add(new(GraphGameCommandKind.CreateJoint2D, Joint: creation));
                         break;
+                    }
+                    case Op.BranchLinearSpeed3D:
+                    case Op.BranchAngularSpeed3D:
+                    {
+                        if(game?.BodySpeed3DReader is not { } spatial ||
+                            !spatial.TryReadBodySpeed3D(instruction.Target,instruction.Code==Op.BranchAngularSpeed3D,out double magnitude) ||
+                            !double.IsFinite(magnitude) || magnitude<0)
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D body speed unavailable.");
+                        index=magnitude>=instruction.Value/10.0?instruction.Next:instruction.FalseNext;
+                        continue;
                     }
                     case Op.BranchBodySpeed:
                     {

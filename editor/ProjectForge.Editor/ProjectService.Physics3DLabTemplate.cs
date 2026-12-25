@@ -56,7 +56,24 @@ public sealed partial class ProjectService
         Motion("G",GraphNodeTypes.SetAngularVelocity3D,0,0,0,690);
         Motion("I",GraphNodeTypes.ApplyImpulse3D,3000,0,0,850);
         Motion("H",GraphNodeTypes.ApplyAngularImpulse3D,0,500,0,1010);
-        draft.Move(end,570,500);
+        // A separate periodic event reads the native magnitudes before any deferred commands.
+        var linear=draft.AddVariable(EditorLocalization.Get("Physics3DLabLinearState"),0);
+        var angular=draft.AddVariable(EditorLocalization.Get("Physics3DLabAngularState"),0);
+        var timer=draft.AddNode(GraphNodeTypes.Timer,40,1200);draft.SetProperties(timer,"",null,6);
+        Guid Condition(string type,Guid variable,Guid next,double x,double row)
+        {
+            var condition=draft.AddNode(type,x,row);draft.SetProperties(condition,"",controlled.Id,10);
+            foreach(var (port,value,y) in new[]{("true",1,row-60),("false",0,row+60)})
+            {
+                var set=draft.AddNode(GraphNodeTypes.SetInt,x+250,y);draft.SetProperties(set,"",variable,value);
+                draft.Connect(condition,port,set);draft.Connect(set,"out",next);
+            }
+            return condition;
+        }
+        var angularCondition=Condition(GraphNodeTypes.BranchAngularSpeed3D,angular,end,800,1200);
+        var linearCondition=Condition(GraphNodeTypes.BranchLinearSpeed3D,linear,angularCondition,300,1200);
+        draft.Connect(timer,"out",linearCondition);
+        draft.Move(end,1300,1050);
         await SaveSceneGraphAsync(project with {ProjectFilePath=Path.Combine(stage,"Project.forgeproj")},scene,draft.Document,null);
         scene=SceneHud.Write(scene,new HudDocument
         {
@@ -67,6 +84,12 @@ public sealed partial class ProjectService
                     OffsetX=20,OffsetY=16,Width=480,Height=42,FontSize=25,Color="#DEFAF6"},
                 new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("Physics3DLabMotionHint"),Anchor=HudAnchor.TopLeft,
                     OffsetX=20,OffsetY=58,Width=650,Height=34,FontSize=17,Color="#C4D7EB"},
+                new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("Physics3DLabLinearState")+": ",Anchor=HudAnchor.TopRight,
+                    OffsetX=18,OffsetY=96,Width=270,Height=32,FontSize=17,Color="#C4D7EB",
+                    Binding=new HudBinding {Source=HudValueSource.GraphInt,VariableId=linear}},
+                new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("Physics3DLabAngularState")+": ",Anchor=HudAnchor.TopRight,
+                    OffsetX=18,OffsetY=130,Width=270,Height=32,FontSize=17,Color="#C4D7EB",
+                    Binding=new HudBinding {Source=HudValueSource.GraphInt,VariableId=angular}},
                 new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("Physics3DLabHint"),Anchor=HudAnchor.BottomLeft,
                     OffsetX=20,OffsetY=16,Width=620,Height=34,FontSize=17,Color="#C4D7EB"}
             ]

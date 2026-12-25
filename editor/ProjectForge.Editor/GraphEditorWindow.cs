@@ -285,7 +285,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchRay3D => "GraphRay3DCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity", GraphNodeTypes.SetAngularVelocity2D => "GraphAngularVelocity", GraphNodeTypes.ApplyAngularImpulse2D => "GraphAngularImpulse",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchRay3D => "GraphRay3DCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BranchLinearSpeed3D => "GraphLinearSpeed3DCondition", GraphNodeTypes.BranchAngularSpeed3D => "GraphAngularSpeed3DCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity", GraphNodeTypes.SetAngularVelocity2D => "GraphAngularVelocity", GraphNodeTypes.ApplyAngularImpulse2D => "GraphAngularImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -532,6 +532,10 @@ internal sealed partial class GraphEditorWindow : Window
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing"))
                 + " → " + (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"other_entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + SceneGraphDraft.ReadValue(node,"length");
+        if (GraphNodeTypes.IsSpeed3D(node.NodeTypeId))
+            return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name ?? T("GraphMissing"))
+                + " ≥ " + SceneGraphDraft.ReadValue(node,"speed_tenths") + " × 0.1 " +
+                T(node.NodeTypeId==GraphNodeTypes.BranchAngularSpeed3D?"GraphAngularSpeed3DUnit":"GraphLinearSpeed3DUnit");
         if (node.NodeTypeId == GraphNodeTypes.BranchBodySpeed2D)
             return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing"))
                 + " ≥ " + SceneGraphDraft.ReadValue(node,"speed_tenths") + " × 0.1 m/s";
@@ -1096,6 +1100,19 @@ internal sealed partial class GraphEditorWindow : Window
             { _inspector.Children.Add(Label(T(pair.Label))); _inspector.Children.Add(pair.Input); }
             _inspector.Children.Add(visualFlag); _inspector.Children.Add(jointCollideFlag);
             _inspector.Children.Add(Label(T("GraphCreateJointHelp")));
+        }
+        else if (GraphNodeTypes.IsSpeed3D(node.NodeTypeId))
+        {
+            var ids=ProjectService.GraphDynamicBodies3D(_scene);
+            var choices=ScenePrimitives3D.Read(_scene).Where(p=>ids.Contains(p.Id))
+                .Select(p=>new Choice(p.Id,p.Name+" ("+p.Id.ToString("N")[..8]+")")).ToArray();
+            reference=new ComboBox {Name="Speed3DTargetInput",ItemsSource=choices,
+                SelectedIndex=Array.FindIndex(choices,c=>c.Id==SceneGraphDraft.ReadId(node,"object_3d_id")),
+                HorizontalAlignment=HorizontalAlignment.Stretch};
+            _inspector.Children.Add(Label(T("GraphMotion3DTargetInvalid")));_inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T(node.NodeTypeId==GraphNodeTypes.BranchAngularSpeed3D?"GraphAngularSpeed3DHelp":"GraphLinearSpeed3DHelp")));
+            number=new TextBox {Name="Speed3DThresholdInput",Text=SceneGraphDraft.ReadValue(node,"speed_tenths"),MaxLength=4};
+            _inspector.Children.Add(number);
         }
         else if (node.NodeTypeId == GraphNodeTypes.BranchBodySpeed2D)
         {

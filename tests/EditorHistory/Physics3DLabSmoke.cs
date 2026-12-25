@@ -27,7 +27,8 @@ public partial class MainWindow
         var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Physics3D lab motion graph");
         var motionTarget=items.Single(p=>p.Name==EditorLocalization.Get("Physics3DLabBall"));
         if(!ProjectService.GraphMotionReferences3D(graph.Document).SetEquals([motionTarget.Id]) ||
-            graph.Document.Nodes.Count(n=>ProjectForge.VisualLogic.GraphNodeTypes.IsMotion3D(n.NodeTypeId))!=6)
+            graph.Document.Nodes.Count(n=>ProjectForge.VisualLogic.GraphNodeTypes.IsMotion3D(n.NodeTypeId))!=6 ||
+            graph.Document.Nodes.Count(n=>ProjectForge.VisualLogic.GraphNodeTypes.IsSpeed3D(n.NodeTypeId))!=2)
             throw new Exception("Physics3D lab graph bindings");
         if(items.Length!=12 || dynamic.Length!=6 || items.Any(p=>p.Body is not {IsValid:true}) ||
             SceneCamera3D.Read(scene) is null || !File.ReadAllText(Path.Combine(directory,"README.md")).Contains("F8"))
@@ -142,6 +143,10 @@ public partial class MainWindow
                 world.Step();view.RaiseEvent(new KeyEventArgs {PhysicalKey=PhysicalKey.R,Key=Key.None,RoutedEvent=KeyUpEvent});
                 if(!world.TryReadScene3DBody(new(motionTarget.Id),out var velocity)||velocity.Velocity.X<2.8f||
                     world.InspectLogic()?.Error is not null)throw new Exception("Physics3D lab actual F5 graph key");
+                // The periodic condition samples real motion on a later tick.
+                for(int i=0;i<6;i++)world.Step();
+                if(world.InspectLogic()?.Variables.Single(v=>v.Name==EditorLocalization.Get("Physics3DLabLinearState")).Value!=1)
+                    throw new Exception("Physics3D lab live threshold indicator");
                 view.Render(world.CaptureSnapshot());
                 if(!view.PhysicsVisible || view.VisibleBodies3D!=12 || view.VisibleMotionVectors3D==0 ||
                     liveCanvas.VisibleBodySegments<50 || liveCanvas.VisibleVelocitySegments==0 ||
