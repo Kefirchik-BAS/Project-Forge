@@ -147,6 +147,28 @@ internal sealed partial class EngineRuntimeService
         return moving;
     }
 
+    /// <summary>Queries the bounded native snapshot without exposing native pointers to managed code.</summary>
+    private unsafe bool TryReadPhysicsContactHandles(ulong handle, out ulong[] contacts)
+    {
+        contacts = [];
+        if (!_physicsEnabled || handle == 0) return false;
+        try
+        {
+            const uint BufferTooSmall = 6;
+            uint status = ForgeNative.GetPhysicsContacts2D(_engine, _world, handle, IntPtr.Zero, 0, out uint count);
+            if (status == 0) return count == 0;
+            if (status != BufferTooSmall || count is 0 or > 4096) return false;
+            var native = new ulong[count];
+            fixed (ulong* ptr = native)
+                if (ForgeNative.GetPhysicsContacts2D(_engine, _world, handle, (IntPtr)ptr, count, out uint actual) != 0 ||
+                    actual != count) return false;
+            contacts = native;
+            return true;
+        }
+        // Older compatible native libraries do not necessarily provide this additive export.
+        catch (EntryPointNotFoundException) { return false; }
+    }
+
     /// <summary>Enable gravity only for worlds that explicitly request dynamic simulation.</summary>
     private unsafe void EnablePhysics()
     {

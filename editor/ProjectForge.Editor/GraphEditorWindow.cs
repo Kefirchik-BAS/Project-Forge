@@ -53,7 +53,8 @@ internal sealed class GraphEditorWindow : Window
         var animations = ProjectService.GraphAnimations(scene);
         var animationClips = ProjectService.GraphAnimationClips(scene);
         var dynamicBodies = ProjectService.GraphDynamicBodies(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies);
+        var solidBodies = ProjectService.GraphSolidBodies(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -204,7 +205,7 @@ internal sealed class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
@@ -415,6 +416,9 @@ internal sealed class GraphEditorWindow : Window
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) +
                 $" · ({SceneGraphDraft.ReadValue(node, "x_tenths")}, {SceneGraphDraft.ReadValue(node, "y_tenths")})";
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
+        if (SceneGraphDraft.IsContactEvent(node.NodeTypeId))
+            return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
+                + " ↔ " + (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "other_entity_id"))?.Name ?? T("GraphMissing"));
         if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || node.NodeTypeId == GraphNodeTypes.FollowCamera)
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
         if (node.NodeTypeId == GraphNodeTypes.UiClick) return SceneHud.Read(_scene).Buttons.FirstOrDefault(b => b.Id == SceneGraphDraft.ReadId(node, "button_id"))?.Text ?? T("GraphMissing");
@@ -499,7 +503,7 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null, secondaryNumber = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
+        TextBox? text = null, number = null, secondaryNumber = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null, otherChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -583,6 +587,36 @@ internal sealed class GraphEditorWindow : Window
             text = new TextBox { Text = SceneGraphDraft.ReadValue(node, "text"), MaxLength = 280,
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
+        }
+        else if (SceneGraphDraft.IsContactEvent(node.NodeTypeId))
+        {
+            var dynamicBodies = ProjectService.GraphDynamicBodies(_scene);
+            var solids = ProjectService.GraphSolidBodies(_scene);
+            Choice[] SelectChoices(HashSet<Guid> ids) => _scene.Entities.Where(e => ids.Contains(e.Id))
+                .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+            var first = SelectChoices(dynamicBodies);
+            var second = SelectChoices(solids);
+            var targetChoices = second.Where(c => c.Id != SceneGraphDraft.ReadId(node, "entity_id")).ToArray();
+            reference = new ComboBox { Name = "ContactBodyInput", ItemsSource = first,
+                SelectedIndex = Array.FindIndex(first, c => c.Id == SceneGraphDraft.ReadId(node, "entity_id")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            var otherBox = new ComboBox { Name = "ContactOtherInput", ItemsSource = targetChoices,
+                SelectedIndex = Array.FindIndex(targetChoices, c => c.Id == SceneGraphDraft.ReadId(node, "other_entity_id")),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            otherChoice = otherBox;
+            reference.SelectionChanged += (sender, _) =>
+            {
+                var old = (otherBox.SelectedItem as Choice)?.Id;
+                var selected = ((sender as ComboBox)?.SelectedItem as Choice)?.Id;
+                var valid = second.Where(c => c.Id != selected).ToArray();
+                otherBox.ItemsSource = valid;
+                otherBox.SelectedIndex = Array.FindIndex(valid, c => c.Id == old);
+            };
+            _inspector.Children.Add(Label(T("GraphContactBody")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphContactOther")));
+            _inspector.Children.Add(otherChoice);
+            _inspector.Children.Add(Label(T("GraphContactHelp")));
         }
         else if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || SceneGraphDraft.IsInteger(node.NodeTypeId))
         {
@@ -787,7 +821,7 @@ internal sealed class GraphEditorWindow : Window
                 throw new InvalidOperationException(T("GraphIntInvalid"));
             if (secondaryNumber is not null && !int.TryParse(secondaryNumber.Text, out secondaryValue))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue);
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id);
             Refresh();
         })));
     }

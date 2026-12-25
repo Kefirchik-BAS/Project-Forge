@@ -17,6 +17,8 @@ public static class GraphNodeTypes
     public const string Start = "forge.event.start";
     public const string TriggerEnter = "forge.event.trigger_enter";
     public const string TriggerExit = "forge.event.trigger_exit";
+    public const string ContactEnter = "forge.event.contact_enter";
+    public const string ContactExit = "forge.event.contact_exit";
     public const string Timer = "forge.event.timer";
     public const string KeyDown = "forge.event.key_down";
     public const string KeyUp = "forge.event.key_up";
@@ -100,7 +102,7 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
+            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
@@ -113,6 +115,14 @@ internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, 
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
+/// <summary>Canonical unordered pair of distinct scene solid body identities.</summary>
+public readonly record struct GraphContactPair(Guid First, Guid Second)
+{
+    /// <summary>Canonicalizes direction so reversed authoring does not duplicate an event.</summary>
+    public static GraphContactPair Create(Guid first, Guid second) =>
+        first.CompareTo(second) < 0 ? new(first, second) : new(second, first);
+}
+
 /// <summary>Immutable compiled IR owned by the compiler; each world creates its own mutable instance.</summary>
 public sealed class CompiledGraph
 {
@@ -123,6 +133,9 @@ public sealed class CompiledGraph
     public bool HasKeyBindings => KeyDownEntries.Count != 0 || KeyUpEntries.Count != 0;
     public bool HasUiBindings => UiClickEntries.Count != 0;
     public bool HasMovementBindings => MovementStart >= 0 || MovementStop >= 0;
+    /// <summary>Unique authored contact pairs in deterministic order, copied for the host.</summary>
+    public GraphContactPair[] ContactPairs => ContactEntries.Keys.Concat(ContactExits.Keys).Distinct()
+        .OrderBy(pair => pair.First).ThenBy(pair => pair.Second).ToArray();
     /// <summary>Returns a copy of the explicitly referenced project-local clips.</summary>
     public string[] AudioAssets => Instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
         .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
@@ -137,6 +150,8 @@ public sealed class CompiledGraph
     internal int MovementStop { get; }
     internal Dictionary<Guid, int> TriggerEntries { get; }
     internal Dictionary<Guid, int> TriggerExits { get; }
+    internal Dictionary<GraphContactPair, int> ContactEntries { get; }
+    internal Dictionary<GraphContactPair, int> ContactExits { get; }
     internal TimerEntry[] Timers { get; }
     internal Dictionary<string, int> KeyDownEntries { get; }
     internal Dictionary<string, int> KeyUpEntries { get; }
@@ -144,11 +159,13 @@ public sealed class CompiledGraph
 
     internal CompiledGraph(Guid graphId, Instruction[] instructions, Dictionary<Guid, int> slots, int[] values,
         int start, Dictionary<Guid, int> triggers, Dictionary<Guid, int> exits,
+        Dictionary<GraphContactPair, int> contactEntries, Dictionary<GraphContactPair, int> contactExits,
         Dictionary<Guid, string> variableNames, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
         Dictionary<string, int> keyDowns, Dictionary<string, int> keyUps, Dictionary<Guid, int> uiClicks, int movementStart, int movementStop)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
+        ContactEntries = contactEntries; ContactExits = contactExits;
         VariableNames = variableNames; NodeTypes = nodeTypes; Timers = timers;
         KeyDownEntries = keyDowns; KeyUpEntries = keyUps; UiClickEntries = uiClicks;
         MovementStart = movementStart; MovementStop = movementStop;
@@ -185,7 +202,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -274,7 +291,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.MessageInt => Op.MessageInt,
                 GraphNodeTypes.ClearMessage => Op.ClearMessage,
@@ -531,6 +548,16 @@ public static class GraphCompiler
                     node.Properties["repeat"].ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "Timer interval must be 1–36000 ticks and repeat must be Boolean.");
             }
+            else if (node.NodeTypeId is GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit)
+            {
+                Exact(node, "entity_id", "other_entity_id");
+                var first = Identity(node, "entity_id");
+                var second = Identity(node, "other_entity_id");
+                if (first == second || (sceneEntities is not null && (!sceneEntities.Contains(first) || !sceneEntities.Contains(second))) ||
+                    (dynamicBodies is not null && !dynamicBodies.Contains(first)) ||
+                    (solidBodies is not null && (!solidBodies.Contains(first) || !solidBodies.Contains(second))))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Contact event needs a dynamic body and a different enabled solid body.");
+            }
             else if (node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit)
             {
                 Exact(node, "entity_id");
@@ -549,6 +576,8 @@ public static class GraphCompiler
         int start = -1, movementStart = -1, movementStop = -1;
         var triggers = new Dictionary<Guid, int>();
         var exits = new Dictionary<Guid, int>();
+        var contactEntries = new Dictionary<GraphContactPair, int>();
+        var contactExits = new Dictionary<GraphContactPair, int>();
         var timers = new List<TimerEntry>();
         var keyDowns = new Dictionary<string, int>(StringComparer.Ordinal);
         var keyUps = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -567,6 +596,10 @@ public static class GraphCompiler
                 triggers.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.TriggerExit &&
                 exits.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
+            else if (entry.EventTypeId is GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit &&
+                (entry.EventTypeId == GraphNodeTypes.ContactEnter ? contactEntries : contactExits)
+                    .TryAdd(GraphContactPair.Create(Identity(graph.Nodes[index], "entity_id"),
+                        Identity(graph.Nodes[index], "other_entity_id")), index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.Timer)
                 timers.Add(new(graph.Nodes[index].Id, index, instructions[index].Value,
                     graph.Nodes[index].Properties["repeat"].GetBoolean()));
@@ -589,7 +622,7 @@ public static class GraphCompiler
         foreach (int entry in entries) Visit(entry);
         for (int i = 0; i < colour.Length; i++)
             if (colour[i] == 0) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event.");
-        return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits,
+        return new(graph.GraphId, instructions, slots, values.ToArray(), start, triggers, exits, contactEntries, contactExits,
             graph.Variables.ToDictionary(v => v.Id, v => v.Name), graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), keyDowns, keyUps, uiClicks, movementStart, movementStop);
     }
 }

@@ -92,6 +92,15 @@ public sealed class GraphInstance
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps), game) : new(null, []);
     }
 
+    /// <summary>Dispatches a host-observed solid-contact transition with the same shared tick budget.</summary>
+    public GraphDispatchResult ContactChanged(GraphContactPair pair, bool entered, int remainingBudget, GraphGameSnapshot? game = null)
+    {
+        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        var entries = entered ? _graph.ContactEntries : _graph.ContactExits;
+        return entries.TryGetValue(GraphContactPair.Create(pair.First, pair.Second), out int index)
+            ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
+    }
+
     /// <summary>Checks whether the world has an event for the given physical key edge.</summary>
     public bool HasKeyEvent(string key, bool pressed) =>
         (pressed ? _graph.KeyDownEntries : _graph.KeyUpEntries).ContainsKey(key);
