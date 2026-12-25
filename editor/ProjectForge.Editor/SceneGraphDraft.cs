@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
     private readonly HashSet<Guid> _triggers;
@@ -327,17 +327,17 @@ internal sealed class SceneGraphDraft
             properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
             properties["angular_units"]=JsonSerializer.SerializeToElement(10);
         }
-        else if (type is GraphNodeTypes.SetPosition2D or GraphNodeTypes.SetRotation2D)
+        else if (GraphNodeTypes.IsTransformCommand(type))
         {
             var entity = _transformTargets.OrderBy(id => id).FirstOrDefault();
             if (entity == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphTransformTargetInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
-            if (type == GraphNodeTypes.SetPosition2D)
+            if (GraphNodeTypes.IsPositionCommand(type))
             {
-                properties["x"] = JsonSerializer.SerializeToElement(0);
+                properties["x"] = JsonSerializer.SerializeToElement(type == GraphNodeTypes.Translate2D ? 10 : 0);
                 properties["y"] = JsonSerializer.SerializeToElement(0);
             }
-            else properties["degrees"] = JsonSerializer.SerializeToElement(0);
+            else properties["degrees"] = JsonSerializer.SerializeToElement(type == GraphNodeTypes.Rotate2D ? 10 : 0);
         }
         else if (type == GraphNodeTypes.PlayerSpeed)
             properties["percent"] = JsonSerializer.SerializeToElement(100);
@@ -559,22 +559,24 @@ internal sealed class SceneGraphDraft
             properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
             properties["angular_units"]=JsonSerializer.SerializeToElement(value);
         }
-        else if (node.NodeTypeId is GraphNodeTypes.SetPosition2D or GraphNodeTypes.SetRotation2D)
+        else if (GraphNodeTypes.IsTransformCommand(node.NodeTypeId))
         {
             if (reference is not Guid entity || !_transformTargets.Contains(entity))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphTransformTargetInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
-            if (node.NodeTypeId == GraphNodeTypes.SetPosition2D)
+            if (GraphNodeTypes.IsPositionCommand(node.NodeTypeId))
             {
-                if (!GraphNodeTypes.ValidPosition2D(value, secondaryValue))
-                    throw new InvalidOperationException(EditorLocalization.Get("GraphPositionHelp"));
+                bool relative = node.NodeTypeId == GraphNodeTypes.Translate2D;
+                if (!(relative ? GraphNodeTypes.ValidTranslation2D(value, secondaryValue) : GraphNodeTypes.ValidPosition2D(value, secondaryValue)))
+                    throw new InvalidOperationException(EditorLocalization.Get(relative ? "GraphTranslateHelp" : "GraphPositionHelp"));
                 properties["x"] = JsonSerializer.SerializeToElement(value);
                 properties["y"] = JsonSerializer.SerializeToElement(secondaryValue);
             }
             else
             {
-                if (!GraphNodeTypes.ValidRotation2D(value))
-                    throw new InvalidOperationException(EditorLocalization.Get("GraphRotationHelp"));
+                bool relative = node.NodeTypeId == GraphNodeTypes.Rotate2D;
+                if (!(relative ? GraphNodeTypes.ValidRotationDelta2D(value) : GraphNodeTypes.ValidRotation2D(value)))
+                    throw new InvalidOperationException(EditorLocalization.Get(relative ? "GraphRotateHelp" : "GraphRotationHelp"));
                 properties["degrees"] = JsonSerializer.SerializeToElement(value);
             }
         }
