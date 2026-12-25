@@ -37,6 +37,11 @@ int main()
     static_assert(sizeof(ForgeCamera3D) == 56 && alignof(ForgeCamera3D) == 4 &&
         offsetof(ForgeCamera3D, eye_x) == 8 && offsetof(ForgeCamera3D, far_plane) == 52);
     static_assert(sizeof(ForgeMeshVertex3D) == 16 && offsetof(ForgeMeshVertex3D, rgba) == 12);
+    static_assert(sizeof(ForgeTransform3D) == 80 && alignof(ForgeTransform3D) == 8);
+    static_assert(offsetof(ForgeTransform3D, struct_size) == 0 && offsetof(ForgeTransform3D, reserved) == 4 &&
+        offsetof(ForgeTransform3D, position_x) == 8 && offsetof(ForgeTransform3D, rotation_x_degrees) == 32 &&
+        offsetof(ForgeTransform3D, scale_x) == 56 && offsetof(ForgeTransform3D, scale_z) == 72);
+    static_assert(FORGE_COMPONENT_TYPE_TRANSFORM3D == 0x4652470000000003ULL);
     static_assert(sizeof(ForgeTexture2DDesc) == 20 && alignof(ForgeTexture2DDesc) == 4);
     static_assert(offsetof(ForgeTexture2DDesc, struct_size) == 0);
     static_assert(offsetof(ForgeTexture2DDesc, width) == 4);

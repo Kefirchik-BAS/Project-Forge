@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.8.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.16.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -231,6 +231,10 @@ World, scene, entity, component, operation and Forge-owned diagnostic-buffer fun
 ### Forge_DrawSpriteRegions (ABI 1.12)
 
 Отдельная команда 56 байт: прежняя ForgeSpriteDraw 40 байт и четыре float UV (u0, v0, u1, v1), конечные и неубывающие в [0,1]; совпадающие границы позволяют растянуть один texel. Координаты геометрии, цвет, alpha, порядок слоёв и камера не меняются; в одном batch могут быть разные регионы одной текстуры. Старая функция сохраняет UV 0,0–1,1 и прежний ABI. Лимит 4096, активный кадр и поток владельца; без renderer — UNSUPPORTED. ABI 1.13 добавляет к команде региона sprite.flags: bit 0 (FLIP_X), bit 1 (FLIP_Y), отражение по осям текстуры до поворота геометрии. ABI 1.14 добавляет bit 2 (ADDITIVE): RGB источника × alpha плюс RGB назначения; отдельное смешивание alpha, порядок слоёв сохраняется. Остальные биты и любые ненулевые flags старого Forge_DrawSprites запрещены; размер и UV неизменны.
+
+### Transform3D и создание 3D-сущностей (ABI 1.16)
+
+Новый 80-байтовый `ForgeTransform3D`: uint32 size/reserved (reserved=0), девять double XYZ позиции, Эйлер X/Y/Z в градусах и XYZ масштаба. Y-up; локальный масштаб, вращения X затем Y затем Z, затем перенос. Конечные координаты ±100, углы ±360, масштаб [0.05,20], совпадают с настройками авторинга. `Forge_CreateEntity3D` создаёт сущность с единственным Transform3D (нулевой указатель позы = identity; UUID опционален). Можно смешивать 2D и 3D сущности в одном World; прежняя `Forge_CreateEntity` сохраняет Transform2D в обоих видах World. `Forge_SetEntityTransform3D` заменяет только существующий компонент; `Forge_GetEntityTransform3D` читает его в caller-owned struct. Мьютекс World; для создания/удаления нужен Running, изменение позы возможно на safe point Running/Paused; проверка handle/UUID/layout, отсутствующий тип = NOT_FOUND. При ошибке создания output handle 0; чтение не изменяет буфер при отказе. 3D-only entity не принимает Sprite2D/Transform2D/физику 2D. Встроенный ECS type ID 0x4652470000000003 schema v1; снимок содержит 72 байта явных little-endian double, не POD-память. Старые ABI поля/экспорты не меняются. Пока без 3D-солвера, hierarchy или автоматической загрузки авторских сцен в ECS.
 
 ### Forge_DrawMeshes3D (ABI 1.15)
 

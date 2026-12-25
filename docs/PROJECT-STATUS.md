@@ -74,6 +74,7 @@
 | Material-02 | Цвет спрайта из графа | Узел SetTint, HEX-константа или Int32-переменная, строгие свойства, история и перенос UUID; F5/Game.exe изменяют только RGB. Фонари Ночного сада меняют свет и оттенок постов вместе. |
 | Material-03 | Режим смешивания спрайта | Normal/Additive в инспекторе, v6 и старые форматы, Avalonia Plus и native ABI 1.14; стабильный порядок, RGB/alpha/UV независимы. Ночной сад. |
 | Renderer3D-01 | Первый цветной 3D-проход | C++ Renderer: перспектива, ограниченный индексированный mesh batch, depth-test, 3D под 2D экранным слоем; нативная smoke-сцена. ABI и редактор 3D остаются следующим этапом. |
+| ECS-3D-01 | Transform3D / ABI 1.16 | Явное создание 3D-only ECS-сущности в 2D/3D World, стабильный ID и v1 snapshot 72 байта, native Get/Set и безопасные bounds/UUID/handles; 2D ABI сохраняется. Следующий шаг — связать авторинг и runtime. |
 | Scene3D-04 | Выбор 3D-объекта в сцене | Щелчок по видимой грани, подсветка, пустая область сбрасывает выделение. Независимый обзор редактора и камеры игры. |
 | DEMO-3D | 3D-лаборатория | Стартовый шаблон без внешних ресурсов, оригинальный OBJ, 7 объектов, камера, HUD, F5 и экспорт. Копирование шаблонов с ссылочными OBJ без лишних файлов. |
 | Mesh3D-01 | Импорт OBJ | Локальные Assets/Meshes, импортер без перезаписи, проверка UTF-8/индексов/координат/лимитов, 2 MiB / 4096 треугольников на файл / 8192 на сцену, до 128 файлов; RGB и трансформация, авторинг v2, камера, F5 и экспорт ссылочных моделей. Без MTL/текстур/скелетов. |
@@ -89,7 +90,7 @@
 | Диагностика GPU | Подтверждено пользователем 24 декабря 2026 | Диагностический запуск на RTX 3080 прошёл успешно. Проверка других устройств остаётся открытой. |
 | Native Core / Platform / EngineHost | Реализованная основа | Core runtime, транзакции и recovery, Windows/Linux sandbox filesystem, durable journal, EngineHost и static ModuleManager |
 | ECS | Реализованная основа | UUID-backed entities, archetypes/chunks, component registry, queries, command buffer, sequential scheduler, fixed-step runner, lifecycle и snapshots/serialization |
-| Native ABI | Рабочий поднабор 1.10 | Shared DLL/.so; Digital input ABI added alongside Forge_DrawSprites, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
+| Native ABI | Рабочий поднабор 1.16 | Shared DLL/.so; Digital input ABI added alongside Forge_DrawSprites, including Engine/World/Entity lifecycle, fixed-step update, pause/step, Transform2D/Sprite2D read/write, managed interop, renderer lifecycle/frame diagnostics and RGBA8 texture upload/release |
 | Поиск в иерархии | Реализовано, CI PR №19 пройден | Фильтрация по имени, счётчик совпадений, сброс скрытого выделения; данные сцены не меняются. |
 | Несколько сцен | Реализовано, CI PR №21 пройден | Создание, открытие, независимое сохранение и F5 активной сцены; Main остаётся начальной. |
 | Правка сцены | Реализовано | 100 шагов отмены и повтора, дублирование выделенного объекта, восстановление выделения. История не сохраняется между сеансами. |

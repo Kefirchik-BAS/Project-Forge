@@ -421,6 +421,16 @@ Windows 2022 and Ubuntu 24.04 CI run #703 passed the native C/C++ ABI layout tes
 Same borrowed batch, camera, active renderer thread, 4096 limit and stable layering as Forge_DrawSprites. The 56-byte ForgeSpriteRegionDraw contains the unchanged 40-byte ForgeSpriteDraw plus normalized finite UV bounds u0, v0, u1, v1, with 0 ≤ u0 ≤ u1 ≤ 1 and 0 ≤ v0 ≤ v1 ≤ 1; equal endpoints sample a constant coordinate for a single texel. Full rectangle (0,0,1,1) preserves old behavior. Since ABI 1.13, region commands accept sprite.flags bit 0 (FLIP_X) and bit 1 (FLIP_Y), applied to texture axes before the existing clockwise geometry rotation. Since ABI 1.14 bit 2 (ADDITIVE) enables source-alpha plus destination RGB with separate alpha blending; draw order remains stable. Other bits and all nonzero legacy Forge_DrawSprites flags remain invalid; strides and UV validation are unchanged. Invalid UV is rejected before submit in renderer-enabled builds; disabled backend is UNSUPPORTED.
 
 
+### Transform3D (ABI 1.16)
+
+| Export | Signature / result |
+|---|---|
+| Forge_CreateEntity3D | (engine, world, UUID or null, pose or null, out_entity); identity default, output 0 on failure |
+| Forge_SetEntityTransform3D | (engine, world, entity, const pose); existing component only |
+| Forge_GetEntityTransform3D | (engine, world, entity, out_pose); known 80-byte prefix only, output unchanged on failure |
+
+`ForgeTransform3D` x64 alignment 8, size 80: size offset 0, reserved offset 4 (zero on input), position XYZ 8/16/24, Euler degrees XYZ 32/40/48, scale XYZ 56/64/72. Pos ±100, rotation ±360, scale [0.05,20], finite. World lock; creation/destruction requires Running, pose replacement allowed at a Running/Paused safe point; INVALID_HANDLE for stale/foreign entity, NOT_FOUND for valid entity without the requested component, BUFFER_TOO_SMALL for short struct, INVALID_ARGUMENT for invalid pose. New 3D-only entities may coexist with legacy entities in either World kind, no implicit conversion through the sprite API. Stable component ID 0x4652470000000003, 72-byte little-endian ECS payload. No renderer/physics objects are owned by the component.
+
 ### Forge_DrawMeshes3D (ABI 1.15)
 
 `Forge_DrawMeshes3D(engine, const ForgeCamera3D* camera, const ForgeMeshVertex3D* vertices, uint32_t vertex_count, const uint16_t* indices, uint32_t index_count)`. `ForgeCamera3D` is 56 bytes, align 4; uint32 struct_size (at least 56), flags = 0, then eye/target/up XYZ as float, vertical FOV, near and far. `ForgeMeshVertex3D` is 16 bytes, align 4: float XYZ and uint32 RGBA (offset 12; alpha 255). Right-handed Y-up, camera local −Z; finite position bounds ±10⁶, FOV 1–179°, near ≥ 0.001, far > near ≤ 10⁷; nondegenerate camera. Borrowed flattened indexed triangle batch, max 65535 vertices and 196608 UInt16 indices, all indices in range; both counts zero is a no-op, otherwise index count a positive multiple of three. No retained pointers, no partial submission on validation error. Requires active frame on renderer owner thread; wrong state INVALID_STATE, bad structure/count and renderer-enabled invalid geometry INVALID_ARGUMENT, optional absent renderer UNSUPPORTED, failed backend or second nonempty submission BACKEND_ERROR. Opaque depth-tested mesh pass precedes existing 2D screen layer. No model handles, scene/ECS 3D attachment or 3D materials in this contract.

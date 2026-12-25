@@ -55,6 +55,49 @@ bool is_valid_transform2d(const Transform2DComponent& value) noexcept {
            value.scale_x <= 10.0 && value.scale_y <= 10.0;
 }
 
+/// Rejects invalid 3D values before the component is stored or restored.
+bool is_valid_transform3d(const Transform3DComponent& value) noexcept {
+    const auto position = [](double x) { return std::isfinite(x) && std::abs(x) <= 100.0; };
+    const auto rotation = [](double x) { return std::isfinite(x) && std::abs(x) <= 360.0; };
+    const auto scale = [](double x) { return std::isfinite(x) && x >= 0.05 && x <= 20.0; };
+    return position(value.position_x) && position(value.position_y) && position(value.position_z) &&
+        rotation(value.rotation_x_degrees) && rotation(value.rotation_y_degrees) && rotation(value.rotation_z_degrees) &&
+        scale(value.scale_x) && scale(value.scale_y) && scale(value.scale_z);
+}
+
+/// Serializes the explicit 3D fields as nine little-endian doubles.
+forge::core::Result<std::vector<std::byte>> serialize_transform3d(const void* value) {
+    using Result = forge::core::Result<std::vector<std::byte>>;
+    if (value == nullptr || !is_valid_transform3d(*static_cast<const Transform3DComponent*>(value)))
+        return Result::failure(component_error(forge::core::ErrorCode::InvalidArgument, "Transform3D values are invalid."));
+    const auto& t = *static_cast<const Transform3DComponent*>(value);
+    const std::array<double, 9> fields{t.position_x,t.position_y,t.position_z,
+        t.rotation_x_degrees,t.rotation_y_degrees,t.rotation_z_degrees,t.scale_x,t.scale_y,t.scale_z};
+    try {
+        std::vector<std::byte> payload(fields.size() * sizeof(std::uint64_t));
+        for (std::size_t i = 0; i < fields.size(); ++i)
+            write_u64(payload.data() + i * sizeof(std::uint64_t), std::bit_cast<std::uint64_t>(fields[i]));
+        return Result::success(std::move(payload));
+    } catch (const std::bad_alloc&) {
+        return Result::failure(component_error(forge::core::ErrorCode::OutOfMemory, "Transform3D serialization exhausted memory."));
+    }
+}
+
+/// Restores only an exact, validated 72-byte payload and leaves the destination untouched on failure.
+forge::core::Result<void> deserialize_transform3d(void* destination, const std::byte* bytes, const std::size_t size) {
+    using Result = forge::core::Result<void>;
+    if (destination == nullptr || bytes == nullptr || size != 9U * sizeof(std::uint64_t))
+        return Result::failure(component_error(forge::core::ErrorCode::InvalidArgument, "Transform3D payload must contain exactly 72 bytes."));
+    std::array<double, 9> fields{};
+    for (std::size_t i = 0; i < fields.size(); ++i)
+        fields[i] = std::bit_cast<double>(read_u64(bytes + i * sizeof(std::uint64_t)));
+    const Transform3DComponent value{fields[0],fields[1],fields[2],fields[3],fields[4],fields[5],fields[6],fields[7],fields[8]};
+    if (!is_valid_transform3d(value))
+        return Result::failure(component_error(forge::core::ErrorCode::InvalidArgument, "Transform3D payload values are invalid."));
+    ::new (destination) Transform3DComponent(value);
+    return Result::success();
+}
+
 /// Validates a relative PNG/JPEG reference confined to Assets/Sprites.
 bool is_valid_sprite_asset_path(const std::string_view path) noexcept {
     if (path.empty() || path.size() > kMaximumSpritePathBytes ||
@@ -170,17 +213,22 @@ forge::core::Result<void> deserialize_sprite2d(
     }
 }
 
-/// Registers the built-in Transform2D and Sprite2D component types before the World starts.
+/// Registers built-in 2D and 3D types before the World starts.
 forge::core::Result<void> register_runtime_components(
     forge::ecs::World& world,
     const forge::ecs::ComponentDescriptor*& transform_descriptor,
-    const forge::ecs::ComponentDescriptor*& sprite_descriptor) {
+    const forge::ecs::ComponentDescriptor*& sprite_descriptor,
+    const forge::ecs::ComponentDescriptor*& transform3d_descriptor) {
     const auto transform = world.register_component<Transform2DComponent>(
         kTransform2DTypeId, 1, serialize_transform2d, deserialize_transform2d);
     if (!transform) return forge::core::Result<void>::failure(transform.error());
     const auto sprite = world.register_component<Sprite2DComponent>(
         kSprite2DTypeId, 1, serialize_sprite2d, deserialize_sprite2d);
     if (!sprite) return forge::core::Result<void>::failure(sprite.error());
+    const auto transform3d = world.register_component<Transform3DComponent>(
+        kTransform3DTypeId, 1, serialize_transform3d, deserialize_transform3d);
+    if (!transform3d) return forge::core::Result<void>::failure(transform3d.error());
+    transform3d_descriptor = transform3d.value();
     transform_descriptor = transform.value();
     sprite_descriptor = sprite.value();
     return forge::core::Result<void>::success();

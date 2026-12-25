@@ -61,6 +61,7 @@ typedef uint64_t ForgeTextureHandle;
 
 #define FORGE_COMPONENT_TYPE_TRANSFORM2D ((uint64_t)0x4652470000000001ULL)
 #define FORGE_COMPONENT_TYPE_SPRITE2D    ((uint64_t)0x4652470000000002ULL)
+#define FORGE_COMPONENT_TYPE_TRANSFORM3D ((uint64_t)0x4652470000000003ULL)
 
 #define FORGE_OPERATION_QUEUED          ((uint32_t)1)
 #define FORGE_OPERATION_RUNNING         ((uint32_t)2)
@@ -141,6 +142,17 @@ typedef struct ForgeTransform2D
     double scale_x;
     double scale_y;
 } ForgeTransform2D;
+
+/// @brief ABI 1.16 scene-local 3D pose, Y-up, scale then X/Y/Z Euler degrees then translation.
+/// Coordinates ±100, angles ±360, scale [0.05,20]. Reserved must be zero on input.
+typedef struct ForgeTransform3D
+{
+    uint32_t struct_size;
+    uint32_t reserved;
+    double position_x, position_y, position_z;
+    double rotation_x_degrees, rotation_y_degrees, rotation_z_degrees;
+    double scale_x, scale_y, scale_z;
+} ForgeTransform3D;
 
 /// @brief Fixed-step result returned by a world update.
 typedef struct ForgeUpdateResult
@@ -225,6 +237,22 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetEntityTransform2D(
 FORGE_API ForgeResult FORGE_CALL Forge_GetEntityTransform2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     ForgeTransform2D* out_transform);
+
+/// @brief Creates a 3D-only entity in either World kind, without adding Transform2D.
+/// Running World only. Null UUID generates one; null transform uses identity. Both are borrowed for this call.
+FORGE_API ForgeResult FORGE_CALL Forge_CreateEntity3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgeUuid* entity_uuid_or_null,
+    const ForgeTransform3D* transform_or_null, ForgeEntityHandle* out_entity);
+
+/// @brief Replaces an existing forge.transform3d component at a World safe point.
+FORGE_API ForgeResult FORGE_CALL Forge_SetEntityTransform3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgeTransform3D* transform);
+
+/// @brief Copies the existing 3D pose; output remains unchanged on failure.
+FORGE_API ForgeResult FORGE_CALL Forge_GetEntityTransform3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgeTransform3D* out_transform);
 
 /// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
 FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(

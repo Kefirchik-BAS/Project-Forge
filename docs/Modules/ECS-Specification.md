@@ -30,6 +30,8 @@ Entity ID не является указателем. Destroy увеличива
 - Компоненты не должны напрямую владеть backend objects.
 - Ресурсы представлены handles/references через Resource Manager.
 
+Реализован ABI 1.16 Transform3D: самостоятельный компонент с ID `0x4652470000000003`, schema v1. XYZ позиции, Эйлер X/Y/Z (градусы), масштаб XYZ; значения как у авторской 3D-сцены. Независим от Transform2D и backend-объектов. Снимок записывает ровно девять little-endian double, а restore отклоняет невалидный/неполный payload атомарно. UUID и generation checked handles сохраняют прежние контракты. Дальше: загружать авторские 3D-объекты в этот компонент, затем SDK и игровой runtime.
+
 Начальные компоненты: Transform, Camera, SpriteRenderer, MeshRenderer, Rigidbody2D, Collider2D, Rigidbody3D, Collider3D, Animator, AudioSource, AudioListener, Light, Script, UIElement, NavigationAgent.
 
 ## 5. Storage

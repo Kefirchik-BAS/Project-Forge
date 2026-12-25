@@ -41,6 +41,10 @@ int main(void)
                    offsetof(ForgeCamera3D, far_plane) == 52, "3D camera layout");
     _Static_assert(sizeof(ForgeMeshVertex3D) == 16 && offsetof(ForgeMeshVertex3D, rgba) == 12,
                    "3D mesh vertex layout");
+    _Static_assert(sizeof(ForgeTransform3D) == 80 && _Alignof(ForgeTransform3D) == 8 &&
+                   offsetof(ForgeTransform3D, position_x) == 8 && offsetof(ForgeTransform3D, scale_z) == 72,
+                   "Transform3D layout");
+    _Static_assert(FORGE_COMPONENT_TYPE_TRANSFORM3D == 0x4652470000000003ULL, "Transform3D stable id");
     _Static_assert(sizeof(ForgeTexture2DDesc) == 20 && _Alignof(ForgeTexture2DDesc) == 4,
                    "ForgeTexture2DDesc layout changed");
     _Static_assert(offsetof(ForgeTexture2DDesc, width) == 4, "Texture width offset changed");
@@ -91,6 +95,14 @@ int main(void)
     if (mesh_without_renderer != FORGE_UNSUPPORTED && mesh_without_renderer != FORGE_INVALID_HANDLE)
         return 6;
 
+    ForgeTransform3D pose = {0};
+    pose.struct_size = (uint32_t)sizeof(pose);
+    pose.scale_x = pose.scale_y = pose.scale_z = 1.0;
+    ForgeEntityHandle transform_entity = 99;
+    if (Forge_CreateEntity3D(0, 0, NULL, &pose, &transform_entity) != FORGE_INVALID_HANDLE ||
+        transform_entity != 0 || Forge_SetEntityTransform3D(0, 0, 0, &pose) != FORGE_INVALID_HANDLE ||
+        Forge_GetEntityTransform3D(0, 0, 0, &pose) != FORGE_INVALID_HANDLE || pose.scale_z != 1.0)
+        return 7;
     ForgeApiVersion version = {0};
     version.struct_size = (uint32_t)sizeof(version);
     if (Forge_GetApiVersion(&version) != FORGE_OK)
@@ -98,7 +110,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 15 ||
+    if (version.abi_major != 1 || version.abi_minor != 16 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;
