@@ -19,6 +19,13 @@ public interface IEntityResolver
     bool TryResolve(EntityId id, out uint generation);
 }
 
+/// <summary>Optional host-owned stable catalogue of current entities, never an ECS storage view.</summary>
+public interface IEntityCatalog
+{
+    /// <summary>Returns a bounded, scene-ordered snapshot of entity identities.</summary>
+    IReadOnlyList<EntityId> SnapshotIds();
+}
+
 /// <summary>Optional host interface for a read-only world-local movement snapshot.</summary>
 public interface IWorldMovementReader
 {
@@ -86,6 +93,31 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             return true;
         }
 
+        /// <summary>Finds live entities with the requested component in stable host order.</summary>
+        public EntityQuery<T> Query<T>() where T : struct, IComponent =>
+            new(SnapshotWhere(entity => entity.TryGet<T>(out _)));
+
+        /// <summary>Requires both types without creating or changing any components.</summary>
+        public EntityQuery<T1, T2> Query<T1, T2>() where T1 : struct, IComponent where T2 : struct, IComponent =>
+            new(SnapshotWhere(entity => entity.TryGet<T1>(out _) && entity.TryGet<T2>(out _)));
+
+        /// <summary>Creates a bounded array of verified handles; duplicate catalogue identities are ignored.</summary>
+        private Entity[] SnapshotWhere(Func<Entity, bool> matches)
+        {
+            if (owner._disposed || Environment.CurrentManagedThreadId != owner._ownerThread ||
+                owner._world.WorldId != Id || owner._world is not IEntityCatalog catalog) return [];
+            var ids = catalog.SnapshotIds();
+            if (ids.Count > MaxQueryEntities) throw new InvalidOperationException("Entity query limit.");
+            var entities = new List<Entity>();
+            var seen = new HashSet<EntityId>();
+            for (int i = 0; i < ids.Count; i++)
+            {
+                var id = ids[i];
+                if (seen.Add(id) && TryGetEntity(id, out var entity) && matches(entity)) entities.Add(entity);
+            }
+            return entities.ToArray();
+        }
+
         /// <summary>Returns the current owning-world sample only on its simulation thread.</summary>
         public bool TryGetMovementInput(out MovementInput input)
         {
@@ -106,6 +138,9 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
 
     /// <summary>Upper bound on a world's active script instances.</summary>
     public const int MaxBindings = 4096;
+
+    /// <summary>Maximum identities examined by a single snapshot query; matches the current scene limit.</summary>
+    public const int MaxQueryEntities = 4096;
 
     /// <summary>Most recent diagnostics retained per world until drained.</summary>
     public const int MaxDiagnostics = 256;

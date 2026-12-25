@@ -4,10 +4,13 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
+        internal readonly HashSet<EntityId> SpriteIds = [];
+        internal EntityId[]? CatalogOverride;
+        public IReadOnlyList<EntityId> SnapshotIds() => CatalogOverride ?? Generations.Keys.ToArray();
         private readonly Dictionary<EntityId, Transform2D> _poses = new();
         internal MovementInput Input;
         internal bool HasInput;
@@ -21,7 +24,13 @@ internal static class BehaviourRuntimeSmoke
         public bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent
         {
             value = default;
-            if (typeof(T) != typeof(Transform2D) || !IsAlive(entity, generation)) return false;
+            if (!IsAlive(entity, generation)) return false;
+            if (typeof(T) == typeof(Sprite2D) && SpriteIds.Contains(entity))
+            {
+                value = (T)(object)new Sprite2D("Assets/Sprites/test.png");
+                return true;
+            }
+            if (typeof(T) != typeof(Transform2D)) return false;
             value = (T)(object)_poses.GetValueOrDefault(entity, new Transform2D(12, -3, 0, 1, 1));
             return true;
         }
@@ -58,6 +67,47 @@ internal static class BehaviourRuntimeSmoke
         if (!actual.SequenceEqual(expected)) throw new Exception("Wrong callback sequence " + string.Join(",", actual));
     }
 
+    /// <summary>Exercises bounded, duplicate-free snapshots and lifetime invalidation without a native test store.</summary>
+    private static void VerifyQueries(IWorld view, TestLifetime world, EntityId id, EntityId other)
+    {
+        world.SpriteIds.Add(other);
+        world.CatalogOverride = [id, other, other, new(Guid.NewGuid()), default];
+        using (var both = view.Query<Transform2D, Sprite2D>())
+        {
+            var list = new List<EntityId>();
+            foreach (var entity in both) list.Add(entity.Id);
+            if (!list.SequenceEqual([other])) throw new Exception("Two-component query");
+        }
+        using (var absent = view.Query<Unsupported>())
+            if (absent.GetEnumerator().MoveNext()) throw new Exception("Unsupported component query");
+        var query = view.Query<Transform2D>();
+        var copy = query;
+        var cursor = query.GetEnumerator();
+        try { _ = cursor.Current; throw new Exception("Unpositioned cursor accepted"); }
+        catch (InvalidOperationException) { }
+        if (!cursor.MoveNext() || cursor.Current.Id != id) throw new Exception("Stable query order");
+        // New catalogue entries are excluded and reused generations never replace the snapshot's handles.
+        var added = new EntityId(Guid.NewGuid());
+        world.Generations[added] = 1;
+        world.Generations[other] = 2;
+        world.CatalogOverride = [id, other, added];
+        if (cursor.MoveNext()) throw new Exception("Query enumerated stale or newly added entity");
+        world.Generations[other] = 1;
+        world.Generations.Remove(added);
+        var another = copy.GetEnumerator();
+        if (!another.MoveNext()) throw new Exception("Copied query lost snapshot");
+        query.Dispose();
+        if (another.MoveNext() || copy.GetEnumerator().MoveNext()) throw new Exception("Disposed query cursor remained valid");
+        try { _ = another.Current; throw new Exception("Disposed cursor accepted"); }
+        catch (InvalidOperationException) { }
+        copy.Dispose();
+        world.CatalogOverride = Enumerable.Repeat(id, BehaviourRuntime.MaxQueryEntities + 1).ToArray();
+        try { using var tooMany = view.Query<Transform2D>(); throw new Exception("Oversized catalogue accepted"); }
+        catch (InvalidOperationException) { }
+        world.CatalogOverride = null;
+        world.SpriteIds.Clear();
+    }
+
     internal static void Run()
     {
         var world = new TestLifetime();
@@ -79,6 +129,7 @@ internal static class BehaviourRuntimeSmoke
             otherHandle.Id != other || !otherHandle.IsValid || otherHandle.WorldId != view.Id ||
             view.TryGetMovementInput(out _) || view.TryGetEntity(default, out _) || view.TryGetEntity(new EntityId(Guid.NewGuid()), out _))
             throw new Exception("World identity or lookup");
+        VerifyQueries(view, world, id, other);
         var waiting = runtime.InspectBindings().Single();
         if (runtime.BindingCount != 1 || waiting.BindingId != token || waiting.Enabled || waiting.Started || waiting.Faulted)
             throw new Exception("Initial binding inspection");
@@ -112,6 +163,8 @@ internal static class BehaviourRuntimeSmoke
         var worker = new Thread(() =>
         {
             crossThreadValid = probe.Entity.IsValid || probe.Entity.TrySet(next) || view.TryGetEntity(other, out _) || view.TryGetMovementInput(out _);
+            using var wrongThreadQuery = view.Query<Transform2D>();
+            crossThreadValid |= wrongThreadQuery.GetEnumerator().MoveNext();
             try { runtime.Update(.1f); }
             catch (InvalidOperationException) { crossThreadRejected = true; }
         });
@@ -198,6 +251,8 @@ internal static class BehaviourRuntimeSmoke
         Equal(reentrant, "create", "enable", "start", "update", "disable", "destroy");
         Equal(healthy, "create", "enable", "start", "update", "fixed", "fixed", "update", "fixed", "disable", "destroy");
         if (nested.Entity.IsValid) throw new Exception("Disposed world handle valid");
+        using (var closedQuery = view.Query<Transform2D>())
+            if (closedQuery.GetEnumerator().MoveNext()) throw new Exception("Disposed world query returned an entity");
         try { runtime.Update(.1f); throw new Exception("Disposed runtime updated"); }
         catch (ObjectDisposedException) { }
 
