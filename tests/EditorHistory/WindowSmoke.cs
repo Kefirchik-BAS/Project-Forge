@@ -2302,6 +2302,85 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Exercises the real joint dialog, persistent references, copy/delete policy and native F5 world.</summary>
+    private async Task VerifyDistanceJointSceneAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Соединения");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name,double x,double y,bool dynamic = false) => SceneBox2D.Write(
+            ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, Enabled = true },
+                new ForgeTransform2D(x,y,0,1,1)), new SceneBox2D(20,20,Dynamic:dynamic));
+        var anchor = Entity("Anchor",0,0); var mover = Entity("Mover",0,140,true); var other = Entity("Static",100,0);
+        var dialog = new DistanceJointWindow(anchor,[anchor,mover,other]);
+        var opened = dialog.ShowDialog<DistanceJointWindow.Result?>(this);
+        DistanceJointWindow.Result? authored;
+        try
+        {
+            await Task.Delay(150);
+            var target = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "JointTarget");
+            if (target.Items.Count != 1 || !target.SelectedItem!.ToString()!.Contains("Mover"))
+                throw new Exception("Joint compatible target list");
+            TextBox Input(string name) => dialog.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == name);
+            Button FindJointButton(string name) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+            Input("JointLength").Text = "0";
+            FindJointButton("JointApply").RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            await Task.Delay(60);
+            if (!dialog.IsVisible) throw new Exception("Invalid length accepted");
+            Input("JointAnchorY").Text = "10"; Input("JointTargetY").Text = "-10";
+            FindJointButton("JointUseDistance").RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            if (Input("JointLength").Text != "120") throw new Exception("Anchor distance calculator");
+            Input("JointLength").Text = "100";
+            FindJointButton("JointApply").RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            authored = await opened;
+        }
+        finally { if (dialog.IsVisible) dialog.Close(null); }
+        var joint = authored?.Value ?? throw new Exception("Joint dialog did not apply");
+        if (joint.Target != mover.Id || joint.AnchorY != 10 || joint.TargetAnchorY != -10 || joint.Length != 100)
+            throw new Exception("Joint dialog values");
+        anchor = SceneDistanceJoint2D.Write(anchor,joint);
+        scene = scene with { Entities = [anchor,mover,other] };
+        await _projectService.SaveSceneAsync(project,scene);
+        scene = await _projectService.LoadMainSceneAsync(project);
+        if (SceneDistanceJoint2D.Read(scene.Entities.Single(e => e.Id == anchor.Id)) != joint)
+            throw new Exception("Joint persistence");
+        var copyScene = await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Joint copy");
+        var copiedAnchor = copyScene.Entities.Single(e => e.Name == "Anchor");
+        var copiedMover = copyScene.Entities.Single(e => e.Name == "Mover");
+        if (SceneDistanceJoint2D.Read(copiedAnchor)?.Target != copiedMover.Id || copiedMover.Id == mover.Id)
+            throw new Exception("Joint scene copy target");
+        var group = CopyObjects([anchor,mover]);
+        if (SceneDistanceJoint2D.Read(group[0])?.Target != group[1].Id ||
+            SceneDistanceJoint2D.Read(CopyObjects([anchor])[0]) is not null)
+            throw new Exception("Joint object copy isolation");
+        if (SceneDistanceJoint2D.Read(SceneDistanceJoint2D.Prune([anchor,other])[0]) is not null ||
+            SceneDistanceJoint2D.Read(SceneDistanceJoint2D.Prune([anchor,SceneBox2D.Write(mover,null)])[0]) is not null)
+            throw new Exception("Joint deletion/collider cleanup");
+        try { SceneDistanceJoint2D.ValidateScene([anchor,other]); throw new Exception("Dangling joint accepted"); }
+        catch (InvalidDataException) { }
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using (var disabled = EngineRuntimeService.StartScene(directory,[anchor,mover with { Enabled = false },other],null,100,"WASD"))
+            if (disabled.TryReadDistanceJoint(anchor.Id,out _,out _)) throw new Exception("Disabled joint not suspended");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1")
+        {
+            try { using var unavailable = EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD");
+                throw new Exception("No solver accepted a physical joint"); }
+            catch (NotSupportedException) { }
+            return;
+        }
+        using var world = EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD");
+        if (!world.TryReadDistanceJoint(anchor.Id,out var rest,out var length) || Math.Abs(rest-100) > .01 || Math.Abs(length-120) > .01)
+            throw new Exception("Native joint initial anchors");
+        world.SetPaused(true);
+        for (int tick=0;tick<120;tick++) world.Step();
+        if (!world.TryReadDistanceJoint(anchor.Id,out rest,out length) || Math.Abs(length-100) > 3)
+            throw new Exception("Native distance joint not constraining body");
+        world.Dispose();
+        if (world.TryReadDistanceJoint(anchor.Id,out _,out _)) throw new Exception("Joint world disposal");
+        using var separate = EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD");
+        if (!separate.TryReadDistanceJoint(anchor.Id,out _,out var fresh) || Math.Abs(fresh-120) > .01)
+            throw new Exception("Joint world restart");
+    }
+
     /// <summary>Check area authoring, inspector undo, copy and actual current-pose geometric queries.</summary>
     private async Task VerifyAreaGraphAsync(DirectoryInfo root)
     {
@@ -3602,6 +3681,7 @@ public partial class MainWindow
         await VerifySensorGraphAsync(root);
         await VerifyRayGraphAsync(root);
         await VerifyAreaGraphAsync(root);
+        await VerifyDistanceJointSceneAsync(root);
         await VerifyContactExampleAsync(root);
         await VerifyRayExampleAsync(root);
         await VerifyAreaExampleAsync(root);

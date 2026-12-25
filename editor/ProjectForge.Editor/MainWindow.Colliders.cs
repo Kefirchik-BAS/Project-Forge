@@ -205,9 +205,12 @@ public partial class MainWindow
         }
         if (SceneBox2D.Read(entity) == next) return;
         RememberScene();
-        _currentScene = scene with { Entities = scene.Entities.Select(e => e.Id == id ? SceneBox2D.Write(e, next) : e).ToArray() };
+        var updated = SceneDistanceJoint2D.Prune(scene.Entities.Select(e => e.Id == id ? SceneBox2D.Write(e, next) : e).ToArray());
+        var retired = scene.Entities.Count(e => SceneDistanceJoint2D.Read(e).HasValue) -
+            updated.Count(e => SceneDistanceJoint2D.Read(e).HasValue);
+        _currentScene = scene with { Entities = updated };
         RefreshHierarchy(id);
-        SetStatus(EditorLocalization.Get("ShapeSaved"));
+        SetStatus(retired > 0 ? EditorLocalization.Format("JointColliderRetired",retired) : EditorLocalization.Get("ShapeSaved"));
     }
 
     /// <summary>Draws the same oriented pieces used by the movement solver.</summary>

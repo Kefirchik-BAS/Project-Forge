@@ -623,10 +623,10 @@ public partial class MainWindow : Window
             _currentScene = SceneCamera.Default.Write(_currentScene);
         _currentScene = _currentScene with
         {
-            Entities = _currentScene.Entities
+            Entities = SceneDistanceJoint2D.Prune(_currentScene.Entities
                 .Where(entity => !removedIds.Contains(entity.Id))
                 .Select(entity => entity.ParentId is Guid parent && removedIds.Contains(parent) ? entity with { ParentId = null } : entity)
-                .ToArray()
+                .ToArray())
         };
         RefreshHierarchy();
         SetStatus(EditorLocalization.Format("GroupDeleted", removedIds.Count));
@@ -1339,6 +1339,7 @@ public partial class MainWindow : Window
             SceneCanvas.Children.Add(marker);
             DrawCollider(entity, transform);
         }
+        DrawDistanceJoints(entities);
         var active = entities.FirstOrDefault(item => item.Id == _selectedEntityId);
         if (active is not null && CanPick(active.Id)) DrawHandles(active);
     }

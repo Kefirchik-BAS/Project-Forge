@@ -93,7 +93,9 @@ internal sealed partial class EngineRuntimeService : IDisposable
             };
             ThrowIfFailed(ForgeNative.CreateWorld(_engine, ref worldConfig, out _world), "Forge_CreateWorld");
 
-            var enabledEntities = sceneEntities.Where(e => e.Enabled).ToArray();
+            var allEntities = sceneEntities.ToArray();
+            SceneDistanceJoint2D.ValidateScene(allEntities);
+            var enabledEntities = allEntities.Where(e => e.Enabled).ToArray();
             if (enabledEntities.Any(e => SceneBox2D.Read(e) is { Dynamic: true } or { Moving: true } or { OneWay: true })) EnablePhysics();
             foreach (var sceneEntity in enabledEntities)
             {
@@ -135,6 +137,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 InitializeSprite(sceneEntity, entityHandle);
                 if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);
             }
+            AttachDistanceJoints(allEntities);
         }
         catch
         {

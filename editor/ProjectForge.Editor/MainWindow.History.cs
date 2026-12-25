@@ -75,13 +75,13 @@ public partial class MainWindow
         var dx = CopyOffset(transforms.Min(t => t.PositionX), transforms.Max(t => t.PositionX));
         var dy = CopyOffset(transforms.Min(t => t.PositionY), transforms.Max(t => t.PositionY));
         if (translation.HasValue) (dx, dy) = translation.Value;
-        return sources.Select((source, i) => ForgeSceneTransform2D.Write(source with
+        return sources.Select((source, i) => SceneDistanceJoint2D.RemapCopy(ForgeSceneTransform2D.Write(source with
         {
             Id = ids[source.Id],
             ParentId = source.ParentId is Guid parent && ids.TryGetValue(parent, out var mapped)
                 ? mapped : source.ParentId,
             Name = translation.HasValue ? source.Name : source.Name + EditorLocalization.Get("CopySuffix")
-        }, GroupTranslation(transforms[i], dx, dy))).ToArray();
+        }, GroupTranslation(transforms[i], dx, dy)), ids)).ToArray();
     }
 
     /// <summary>Records the whole duplicate operation as one undoable edit.</summary>
