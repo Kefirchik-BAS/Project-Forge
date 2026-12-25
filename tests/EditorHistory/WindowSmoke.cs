@@ -2729,6 +2729,7 @@ public partial class MainWindow
         await VerifyProjectInspectionAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);
+        await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
@@ -3628,6 +3629,103 @@ public partial class MainWindow
                 throw new Exception("Appearance invalid edit corrupted saved data");
         }
         finally { root.Delete(true); }
+    }
+
+    /// <summary>Authors a timer-driven fade over the real runtime, preserving the visual parallax and original scene.</summary>
+    private async Task VerifyOpacityGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф непрозрачности");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var pose = new ForgeTransform2D(10, 20, 0, 1, 1);
+        var appearance = new SceneSpritePresentation(80, 50, 0);
+        var entity = appearance.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Fade" }, pose));
+        scene = scene with { Entities = [entity] };
+        await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Fade", [], sceneEntities: ProjectService.GraphEntities(scene));
+        var variable = draft.AddVariable("Alpha", 0);
+        var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        var initial = draft.AddNode(GraphNodeTypes.SetOpacity, 240, 40);
+        draft.SetProperties(initial, "", entity.Id, 0);
+        draft.Connect(start, "out", initial); draft.Connect(initial, "out", message);
+        var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 240);
+        draft.SetProperties(timer, "", null, 1, repeat: true);
+        var add = draft.AddNode(GraphNodeTypes.AddInt, 200, 240);
+        draft.SetProperties(add, "", variable, 30);
+        var fade = draft.AddNode(GraphNodeTypes.SetOpacity, 400, 240);
+        draft.SetProperties(fade, "", entity.Id, 0, operandVariable: variable);
+        draft.Connect(timer, "out", add); draft.Connect(add, "out", fade); draft.Connect(fade, "out", end);
+        var expected = draft.Document;
+        try { draft.SetProperties(initial, "", entity.Id, 101); throw new Exception("Invalid opacity accepted"); }
+        catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphOpacityInvalid")) { }
+        try { draft.SetProperties(fade, "", entity.Id, 0, operandVariable: Guid.NewGuid()); throw new Exception("Unknown alpha variable accepted"); }
+        catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphVariableInvalid")) { }
+        if (!ReferenceEquals(draft.Document, expected)) throw new Exception("Invalid graph alpha mutated draft");
+        draft.SetProperties(fade, "", entity.Id, 60);
+        draft.Undo(false);
+        if (!ReferenceEquals(draft.Document, expected)) throw new Exception("Graph opacity undo");
+        var asset = await ProjectService.SaveSceneGraphAsync(project, scene, expected, null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var sceneBytes = File.ReadAllBytes(scene.SceneFilePath);
+        var dialog = new GraphEditorWindow(project, scene, source);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "FindGraphNodeText");
+            search.Text = fade.ToString("D");
+            await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            ComboBox Operand() => dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "OpacityOperandInput");
+            TextBox Percent() => dialog.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "OpacityPercentInput");
+            if (Operand().Items.Count != 2 || Operand().SelectedIndex != 1 || Percent().IsEnabled)
+                throw new Exception("Graph opacity variable inspector");
+            Operand().SelectedIndex = 0;
+            if (!Percent().IsEnabled) throw new Exception("Constant input disabled");
+            Percent().Text = "55";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (Operand().SelectedIndex != 0 || Percent().Text != "55")
+                throw new Exception("Graph opacity constant applied");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (Operand().SelectedIndex != 1 || Percent().IsEnabled)
+                throw new Exception("Graph opacity inspector undo");
+            dialog.Close(false);
+            await opened;
+        }
+        finally { if (dialog.IsVisible) dialog.Close(false); }
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Opacity copy");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        if (copied is null || copy.Entities.Single().Id == entity.Id || copied.Document.Nodes.Where(n => n.NodeTypeId == GraphNodeTypes.SetOpacity)
+            .Any(n => SceneGraphDraft.ReadId(n, "entity_id") != copy.Entities.Single().Id))
+            throw new Exception("Opacity reference not remapped");
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default, graph: asset.Compiled))
+        {
+            world.SetPaused(true);
+            void Check(int opacity)
+            {
+                var snapshot = world.CaptureSnapshot().Single();
+                if (snapshot.Presentation != (appearance with { OpacityPercent = opacity }) || snapshot.Transform != pose ||
+                    !snapshot.Visible || world.InspectLogic()?.Error is not null)
+                    throw new Exception($"Opacity graph changed nonvisual state or wrong alpha: {opacity}");
+            }
+            Check(0);
+            foreach (int opacity in new[] { 30, 60, 90, 100, 100 })
+            {
+                world.Step();
+                Check(opacity);
+            }
+        }
+        using (var fresh = new EngineRuntimeService(directory, scene.Entities))
+            if (fresh.CaptureSnapshot().Single().Presentation != appearance) throw new Exception("Graph opacity leaked after restart");
+        if (!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes) ||
+            (await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != source?.Digest)
+            throw new Exception("Graph opacity mutated source");
     }
 
     /// <summary>F5 reads the effective appearance while retaining the real native entity transform and camera center.</summary>

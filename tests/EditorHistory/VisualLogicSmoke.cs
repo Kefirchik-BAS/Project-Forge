@@ -532,6 +532,28 @@ internal static class VisualLogicSmoke
         }
         Reject(() => impulseProgram.Instantiate(maxSteps: 2).Start(), "GRAPH_BUDGET");
 
+        // A variable can drive alpha after previous nodes in the current transaction; constants are strict.
+        var opacity = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("percent", 35));
+        var opacityGraph = impulseGraph with { Nodes = [start, opacity, end],
+            Connections = [Connect(start, "out", opacity), Connect(opacity, "out", end)] };
+        if (GraphCompiler.Compile(opacityGraph, sceneEntities: bodySet).Instantiate().Start().Commands.Single() is not
+            { Kind: GraphGameCommandKind.SetOpacity, EntityId: var opacityTarget, Value: 35 } || opacityTarget != bodyId)
+            throw new Exception("Typed opacity command");
+        Reject(() => GraphCompiler.Compile(opacityGraph, sceneEntities: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        var badAlpha = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("percent", 101)) with { Id = opacity.Id };
+        Reject(() => GraphCompiler.Compile(opacityGraph with { Nodes = [start, badAlpha, end] }), "GRAPH_TYPE");
+        foreach (var (value, expected) in new[] { (-10, 0), (42, 42), (int.MaxValue, 100) })
+        {
+            var setAlpha = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", value));
+            var variableAlpha = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("operand_variable_id", variable));
+            var variableGraph = graph with { Nodes = [start, setAlpha, variableAlpha, end], Events = [Entry(start)],
+                Connections = [Connect(start, "out", setAlpha), Connect(setAlpha, "out", variableAlpha), Connect(variableAlpha, "out", end)] };
+            var program = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(variableGraph)), sceneEntities: bodySet);
+            if (program.Instantiate().Start().Commands.Single() is not { Kind: GraphGameCommandKind.SetOpacity, Value: var alpha } || alpha != expected)
+                throw new Exception("Opacity variable clamp or current transaction");
+            Reject(() => program.Instantiate(maxSteps: 3).Start(), "GRAPH_BUDGET");
+        }
+
         var session = new GraphSessionState();
         GraphDocument SessionWriter(string key, int value)
         {

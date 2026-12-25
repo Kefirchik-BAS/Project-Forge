@@ -50,6 +50,7 @@ public static class GraphNodeTypes
     public const string ZoomCamera = "forge.camera.zoom_percent";
     public const string ResetCamera = "forge.camera.reset";
     public const string SetVisible = "forge.game.set_visible";
+    public const string SetOpacity = "forge.sprite.set_opacity";
     public const string ControlAnimation = "forge.animation.control";
     public const string SelectAnimation = "forge.animation.select_clip";
 
@@ -100,7 +101,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or Win or Lose or ChangeScene or SetVisible or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -108,7 +109,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -300,6 +301,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ZoomCamera => Op.ZoomCamera,
                 GraphNodeTypes.ResetCamera => Op.ResetCamera,
                 GraphNodeTypes.SetVisible => Op.SetVisible,
+                GraphNodeTypes.SetOpacity => Op.SetOpacity,
                 GraphNodeTypes.ControlAnimation => Op.ControlAnimation,
                 GraphNodeTypes.SelectAnimation => Op.SelectAnimation,
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
@@ -443,6 +445,25 @@ public static class GraphCompiler
                 if (action.ValueKind != JsonValueKind.String || !GraphNodeTypes.TryAnimationAction(action.GetString(), out var parsed))
                     throw Error("GRAPH_TYPE", node.Id, "Animation action must be pause, resume or restart.");
                 value = (int)parsed;
+            }
+            else if (op == Op.SetOpacity)
+            {
+                bool variable = node.Properties.ContainsKey("operand_variable_id");
+                Exact(node, "entity_id", variable ? "operand_variable_id" : "percent");
+                target = Identity(node, "entity_id");
+                if (sceneEntities is not null && !sceneEntities.Contains(target))
+                    throw Error("GRAPH_REFERENCE", node.Id, "Opacity target is not an enabled scene entity.");
+                if (variable)
+                {
+                    if (!slots.TryGetValue(Identity(node, "operand_variable_id"), out operandSlot))
+                        throw Error("GRAPH_REFERENCE", node.Id, "Opacity variable does not exist.");
+                }
+                else
+                {
+                    value = IntValue(node, "percent");
+                    if (value is < 0 or > 100)
+                        throw Error("GRAPH_TYPE", node.Id, "Opacity must be between 0 and 100 percent.");
+                }
             }
             else if (op == Op.SetVisible)
             {
