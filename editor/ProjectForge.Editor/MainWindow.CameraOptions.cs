@@ -88,7 +88,7 @@ public partial class MainWindow
     /// <summary>Toggle the framing overlay without adding to undo history.</summary>
     private void OnCameraGuide(object? sender, RoutedEventArgs args) => DrawCameraGuide();
 
-    /// <summary>Draw a 16:9 composition guide, movement zone and optional world edges behind scene objects.</summary>
+    /// <summary>Draw the selected composition guide, movement zone and optional world edges behind scene objects.</summary>
     private void DrawCameraGuide()
     {
         CameraGuideCanvas.Children.Clear();
@@ -101,7 +101,15 @@ public partial class MainWindow
         if (scene.Entities.FirstOrDefault(e => e.Id == camera.Target) is not { } entity) return;
         var t = ForgeSceneTransform2D.Read(entity);
         var p = camera.Profile;
-        var center = p.Track(new Point(t.PositionX, t.PositionY), null, new Size(960, 540), camera.Zoom, 0);
+        var viewport = CamAspect.SelectedIndex switch
+        {
+            1 => new Size(720, 540),
+            2 => new Size(540, 540),
+            3 => new Size(540, 960),
+            4 => new Size(1260, 540),
+            _ => new Size(960, 540)
+        };
+        var center = p.Track(new Point(t.PositionX, t.PositionY), null, viewport, camera.Zoom, 0);
         // All rectangles use editor world coordinates, independent of the runtime camera zoom.
         void Outline(double x, double y, double w, double h, IBrush color)
         {
@@ -116,7 +124,8 @@ public partial class MainWindow
             CameraGuideCanvas.Children.Add(border);
         }
         if (p.Limited) Outline(p.Left, p.Top, p.Right - p.Left, p.Bottom - p.Top, Brushes.Orange);
-        Outline(center.X - 480 / camera.Zoom, center.Y - 270 / camera.Zoom, 960 / camera.Zoom, 540 / camera.Zoom, Brushes.DeepSkyBlue);
+        var frame = new Size(viewport.Width / camera.Zoom, viewport.Height / camera.Zoom);
+        Outline(center.X - frame.Width / 2, center.Y - frame.Height / 2, frame.Width, frame.Height, Brushes.DeepSkyBlue);
         Outline(center.X - p.OffsetX - p.DeadWidth / 2, center.Y - p.OffsetY - p.DeadHeight / 2,
             p.DeadWidth, p.DeadHeight, Brushes.LimeGreen);
     }

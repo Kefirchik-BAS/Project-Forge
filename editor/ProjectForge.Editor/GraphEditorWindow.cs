@@ -103,6 +103,9 @@ internal sealed class GraphEditorWindow : Window
             _armed = null;
             Refresh();
             FocusNode(zoom);
+            // Keep the entry and exit nodes visible next to their commands on a desktop-sized canvas.
+            if (_cards.TryGetValue(zoom, out var card))
+                _scroll.Offset = new Vector(Math.Max(0, Canvas.GetLeft(card) - 290), Math.Max(0, Canvas.GetTop(card) - 32));
         }));
         side.Children.Add(Label(T("GraphCameraZone"), true));
         _cameraZone.PlaceholderText = T("GraphZoneUnavailable");
@@ -221,7 +224,7 @@ internal sealed class GraphEditorWindow : Window
         DrawEdges();
         RefreshInspector();
         var selectedZone = (_cameraZone.SelectedItem as Choice)?.Id;
-        var zones = _scene.Entities.Where(e => _draft.CanAddCameraZone(e.Id))
+        var zones = _scene.Entities.Where(e => e.Enabled && _draft.CanAddCameraZone(e.Id))
             .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
         _cameraZone.ItemsSource = zones;
         _cameraZone.SelectedIndex = zones.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(zones, z => z.Id == selectedZone));

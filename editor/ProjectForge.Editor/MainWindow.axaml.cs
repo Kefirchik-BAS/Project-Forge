@@ -73,6 +73,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         // Keep the composition overlay independent from scene input and history.
+        CamAspect.SelectionChanged += (_, _) => DrawCameraGuide();
         foreach (var field in new[] { CameraZoomInput, CamX, CamY, CamWidth, CamHeight, CamHalfLife,
             CamLeft, CamTop, CamRight, CamBottom })
             field.TextChanged += (_, _) => { if (CamGuide.IsChecked == true) DrawCameraGuide(); };
