@@ -102,6 +102,7 @@ public partial class MainWindow
         RememberScene();
         _currentScene = next.Write(_currentScene);
         RefreshPlayer();
+        RefreshDecorBehaviour(_currentScene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
         SetStatus(EditorLocalization.Get("PlayerUpdated"));
     }
 }

@@ -178,6 +178,23 @@ internal static class BehaviourRuntimeSmoke
                 throw new Exception("World identity not isolated");
         }
 
+        using (var builtins = new BehaviourRuntime(world))
+        {
+            var rotating = new RotateDecoration(-90);
+            builtins.Attach(id, 2, rotating);
+            var baseline = rotating.Entity.Get<Transform2D>();
+            builtins.FixedUpdate(.25f);
+            if (Math.Abs(rotating.Entity.Get<Transform2D>().RotationDegrees -
+                Math.IEEERemainder(baseline.RotationDegrees - 22.5, 360)) > .001)
+                throw new Exception("Trusted rotation");
+            var bobbing = new BobDecoration(1, 24);
+            builtins.Attach(other, 1, bobbing);
+            double origin = bobbing.Entity.Get<Transform2D>().Y;
+            builtins.FixedUpdate(.25f);
+            if (Math.Abs(bobbing.Entity.Get<Transform2D>().Y - (origin + 24)) > .001)
+                throw new Exception("Trusted bob");
+        }
+
         using var bounded = new BehaviourRuntime(world);
         for (int i = 0; i < BehaviourRuntime.MaxDiagnostics + 3; i++)
             bounded.Attach(id, 2, new Probe([], "create"));
