@@ -431,4 +431,4 @@ if (World.TryOverlapArea2D(query, entities, out int count))
 // false with count > entities.Length: allocate bounded capacity and retry
 ```
 
-API доступен в доверенных C# GameBehaviour в F5/Game.exe; визуальный граф области — отдельный этап.
+API доступен в доверенных C# GameBehaviour в F5/Game.exe; визуальный граф VL-27 использует тот же native запрос.

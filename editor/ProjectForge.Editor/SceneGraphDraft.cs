@@ -11,7 +11,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
-        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.End,
+        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
@@ -190,6 +190,17 @@ internal sealed class SceneGraphDraft
             properties["mask"] = JsonSerializer.SerializeToElement(255);
             properties["include_sensors"] = JsonSerializer.SerializeToElement(false);
         }
+        else if (type == GraphNodeTypes.BranchArea2D)
+        {
+            var center = _sceneEntities.OrderBy(id => id).FirstOrDefault();
+            if (center == Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphAreaInvalid"));
+            properties["entity_id"] = JsonSerializer.SerializeToElement(center);
+            properties["half_width"] = JsonSerializer.SerializeToElement(50);
+            properties["half_height"] = JsonSerializer.SerializeToElement(50);
+            properties["layer"] = JsonSerializer.SerializeToElement(1);
+            properties["mask"] = JsonSerializer.SerializeToElement(255);
+            properties["include_sensors"] = JsonSerializer.SerializeToElement(false);
+        }
         else if (IsContactEvent(type))
         {
             bool sensor = GraphNodeTypes.IsSensorEvent(type);
@@ -295,7 +306,7 @@ internal sealed class SceneGraphDraft
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
-    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null)
+    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         var properties = new Dictionary<string, JsonElement>();
@@ -340,6 +351,18 @@ internal sealed class SceneGraphDraft
                 throw new InvalidOperationException(EditorLocalization.Get("GraphRayInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(from);
             properties["other_entity_id"] = JsonSerializer.SerializeToElement(to);
+            properties["layer"] = JsonSerializer.SerializeToElement(value);
+            properties["mask"] = JsonSerializer.SerializeToElement(secondaryValue);
+            properties["include_sensors"] = JsonSerializer.SerializeToElement(visible);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
+        {
+            if (reference is not Guid center || !_sceneEntities.Contains(center) ||
+                !GraphNodeTypes.ValidRayFilter(value, secondaryValue) || !GraphNodeTypes.ValidAreaExtents(areaHalfWidth, areaHalfHeight))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphAreaInvalid"));
+            properties["entity_id"] = JsonSerializer.SerializeToElement(center);
+            properties["half_width"] = JsonSerializer.SerializeToElement(areaHalfWidth);
+            properties["half_height"] = JsonSerializer.SerializeToElement(areaHalfHeight);
             properties["layer"] = JsonSerializer.SerializeToElement(value);
             properties["mask"] = JsonSerializer.SerializeToElement(secondaryValue);
             properties["include_sensors"] = JsonSerializer.SerializeToElement(visible);

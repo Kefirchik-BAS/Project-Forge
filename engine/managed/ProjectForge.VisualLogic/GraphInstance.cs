@@ -31,11 +31,24 @@ public interface IGraphRayReader
     bool TryReadRay(in GraphRayQuery query, out bool hit);
 }
 
+/// <summary>Oriented rectangle centered on a live entity, with world-unit half extents.</summary>
+public readonly record struct GraphAreaQuery(Guid Center, int HalfWidth, int HalfHeight, int Layer, int Mask, bool IncludeSensors);
+
+/// <summary>Optional read-only host adapter for the native geometric area query.</summary>
+public interface IGraphAreaReader
+{
+    /// <summary>True means completed, overlap distinguishes a nonempty snapshot from an empty one.</summary>
+    bool TryReadArea(in GraphAreaQuery query, out bool overlap);
+}
+
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
 public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
     /// <summary>Optional world-local read-only physics provider for the duration of dispatch.</summary>
     public IGraphRayReader? RayReader { get; init; }
+
+    /// <summary>Optional world-local area provider; unavailable does not mean empty.</summary>
+    public IGraphAreaReader? AreaReader { get; init; }
 
     /// <summary>Retain the original three-counter constructor for callers of the earlier graph surface.</summary>
     public GraphGameSnapshot(int health, int collected, int goal) : this(health, collected, goal, 100, false) { }
@@ -260,6 +273,15 @@ public sealed class GraphInstance
                         if (game?.RayReader is not { } reader || !reader.TryReadRay(in query, out bool intersected))
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D segment query unavailable.");
                         index = intersected ? instruction.Next : instruction.FalseNext;
+                        continue;
+                    }
+                    case Op.BranchArea:
+                    {
+                        var query = new GraphAreaQuery(instruction.Target, instruction.AreaHalfWidth,
+                            instruction.AreaHalfHeight, instruction.Value, instruction.SecondaryValue, instruction.IncludeRaySensors);
+                        if (game?.AreaReader is not { } reader || !reader.TryReadArea(in query, out bool overlap))
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D area query unavailable.");
+                        index = overlap ? instruction.Next : instruction.FalseNext;
                         continue;
                     }
                     case Op.BranchGe:
