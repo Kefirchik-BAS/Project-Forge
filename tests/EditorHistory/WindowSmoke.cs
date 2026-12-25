@@ -502,6 +502,13 @@ public partial class MainWindow
         protected override void OnSolidContactEnd(ProjectForge.GameSdk.Entity other) => Edges.Add((false, other.Id.Value));
     }
 
+    private sealed class NativeSensorProbe : ProjectForge.GameSdk.GameBehaviour
+    {
+        internal readonly List<(bool Entered, Guid Visitor)> Edges = [];
+        protected override void OnSensorEnter(ProjectForge.GameSdk.Entity visitor) => Edges.Add((true, visitor.Id.Value));
+        protected override void OnSensorExit(ProjectForge.GameSdk.Entity visitor) => Edges.Add((false, visitor.Id.Value));
+    }
+
     /// <summary>Exercises the SDK contact buffer against actual native solver contacts, including a sensor.</summary>
     private static void VerifyContactSdk(string directory)
     {
@@ -520,6 +527,12 @@ public partial class MainWindow
         var floorContacts = new NativeContactProbe();
         physics.AttachTrustedBehaviour(falling.Id, riderContacts);
         physics.AttachTrustedBehaviour(floor.Id, floorContacts);
+        var sensorEvents = new NativeSensorProbe();
+        var solidSensorEvents = new NativeSensorProbe();
+        var thinSensorEvents = new NativeSensorProbe();
+        physics.AttachTrustedBehaviour(sensor.Id, sensorEvents);
+        physics.AttachTrustedBehaviour(falling.Id, solidSensorEvents);
+        physics.AttachTrustedBehaviour(thinSensor.Id, thinSensorEvents);
         if (!probe.WorldAccess.TryGetEntity(new(floor.Id), out var floorHandle) ||
             !probe.WorldAccess.TryGetEntity(new(sensor.Id), out var sensorHandle) ||
             !probe.WorldAccess.TryGetEntity(new(thinSensor.Id), out var thinHandle))
@@ -545,6 +558,9 @@ public partial class MainWindow
             !sensorHandle.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 1 ||
             visitors[0].Id.Value != falling.Id || !visitors[0].IsValid || visitors[1].Id.Value != sensor.Id)
             throw new Exception("SDK sensor overlap not sourced from live solver");
+        if (!sensorEvents.Edges.SequenceEqual([(true, falling.Id)]) ||
+            solidSensorEvents.Edges.Count != 0 || thinSensorEvents.Edges.Count != 0)
+            throw new Exception("SDK sensor enter / unsupported observer");
         if (!riderContacts.Edges.SequenceEqual([(true, floor.Id)]) ||
             !floorContacts.Edges.SequenceEqual([(true, falling.Id)]))
             throw new Exception("SDK solid contact begin or sensor filtering");
@@ -556,6 +572,8 @@ public partial class MainWindow
             throw new Exception("SDK solid contact end");
         if (!sensorHandle.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 0)
             throw new Exception("SDK sensor departure");
+        if (!sensorEvents.Edges.SequenceEqual([(true, falling.Id), (false, falling.Id)]))
+            throw new Exception("SDK sensor exit");
         physics.SetPaused(false);
         for (int frame = 0; frame < 60; frame++) physics.Update(3.0 / 60);
         if (!riderContacts.Edges.SequenceEqual([(true, floor.Id), (false, floor.Id), (true, floor.Id)]) ||
@@ -563,6 +581,8 @@ public partial class MainWindow
             throw new Exception("SDK solid contact catch-up");
         if (!sensorHandle.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 1 || visitors[0].Id.Value != falling.Id)
             throw new Exception("SDK sensor reentry");
+        if (!sensorEvents.Edges.SequenceEqual([(true, falling.Id), (false, falling.Id), (true, falling.Id)]))
+            throw new Exception("SDK sensor catch-up");
         physics.Dispose();
         if (probe.Entity.TryGetSolidContacts(solidContacts, out contactCount) || contactCount != 0 ||
             sensorHandle.TryGetSensorOverlaps(visitors, out overlapCount) || overlapCount != 0)
@@ -1904,6 +1924,108 @@ public partial class MainWindow
         if (Count(enters) != 2 || Count(exits) != 1) throw new Exception("Contact re-entry");
     }
 
+    /// <summary>Author, edit, duplicate and execute directed native sensor graph pairs; legacy triggers are independent.</summary>
+    private async Task VerifySensorGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф сенсоров");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Create(string name, double x, double y, SceneBox2D shape, bool enabled = true) =>
+            SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, Enabled = enabled },
+                new ForgeTransform2D(x, y, 0, 1, 1)), shape);
+        var actor = Create("Rider", 0, 0, new SceneBox2D(20, 20, Dynamic: true, FixedRotation: true, Platformer: true));
+        var floor = Create("Floor", 0, 100, new SceneBox2D(300, 20));
+        var sensor = Create("Sensor", 0, 80, new SceneBox2D(100, 4, IsTrigger: true));
+        var spare = Create("Spare sensor", 500, 80, new SceneBox2D(100, 4, IsTrigger: true));
+        var disabled = Create("Disabled sensor", 0, 80, new SceneBox2D(100, 4, IsTrigger: true), false);
+        scene = scene with { Entities = [actor, floor, sensor, spare, disabled] };
+        await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Sensor", ProjectService.GraphTriggers(scene),
+            sceneEntities: ProjectService.GraphEntities(scene), dynamicBodies: ProjectService.GraphDynamicBodies(scene),
+            solidBodies: ProjectService.GraphSolidBodies(scene));
+        Guid enters = draft.AddVariable("Sensor enters", 0), exits = draft.AddVariable("Sensor exits", 0);
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        Guid AddEdge(string type, Guid variable, double y)
+        {
+            var edge = draft.AddNode(type, 20, y);
+            draft.SetProperties(edge, "", sensor.Id, 0, otherEntity: actor.Id);
+            var add = draft.AddNode(GraphNodeTypes.AddInt, 260, y);
+            draft.SetProperties(add, "", variable, 1);
+            draft.Connect(edge, "out", add); draft.Connect(add, "out", end);
+            return edge;
+        }
+        var enter = AddEdge(GraphNodeTypes.SensorEnter, enters, 250);
+        AddEdge(GraphNodeTypes.SensorExit, exits, 440);
+        var prior = draft.Document;
+        foreach (var bad in new[] { (floor.Id, actor.Id), (disabled.Id, actor.Id), (sensor.Id, floor.Id), (actor.Id, sensor.Id) })
+        {
+            try { draft.SetProperties(enter, "", bad.Item1, 0, otherEntity: bad.Item2); throw new Exception("Invalid sensor pair accepted"); }
+            catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphSensorInvalid")) { }
+        }
+        if (!ReferenceEquals(draft.Document, prior)) throw new Exception("Rejected sensor changed draft");
+        draft.SetProperties(enter, "", spare.Id, 0, otherEntity: actor.Id);
+        draft.Undo(false);
+        if (!ReferenceEquals(draft.Document, prior)) throw new Exception("Sensor undo");
+        var asset = await ProjectService.SaveSceneGraphAsync(project, scene, prior, null);
+        var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var dialog = new GraphEditorWindow(project, scene, source);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "FindGraphNodeText");
+            search.Text = enter.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var first = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ContactBodyInput");
+            var second = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ContactOtherInput");
+            if (first.Items.Count != 2 || second.Items.Count != 1 || !first.SelectedItem!.ToString()!.Contains(sensor.Name) ||
+                !second.SelectedItem!.ToString()!.Contains(actor.Name))
+                throw new Exception("Sensor inspector did not filter disabled/solid bodies");
+            first.SelectedIndex = 1;
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (!dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ContactBodyInput").SelectedItem!.ToString()!.Contains(spare.Name))
+                throw new Exception("Sensor inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if (!dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ContactBodyInput").SelectedItem!.ToString()!.Contains(sensor.Name))
+                throw new Exception("Sensor inspector undo");
+            dialog.Close(false); await opened;
+        }
+        finally { if (dialog.IsVisible) dialog.Close(false); }
+        if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != source?.Digest)
+            throw new Exception("Sensor dialog mutated saved source");
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Sensor copy");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        var copiedActor = copy.Entities.Single(e => e.Name == actor.Name);
+        var copiedSensor = copy.Entities.Single(e => e.Name == sensor.Name);
+        if (copied is null || copiedActor.Id == actor.Id || copiedSensor.Id == sensor.Id ||
+            !copied.Compiled.ContactPairs.SequenceEqual([GraphContactPair.Create(copiedSensor.Id, copiedActor.Id, true)]))
+            throw new Exception("Sensor copy lost directed UUIDs");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using (var independent = EngineRuntimeService.StartScene(directory, scene.Entities, null, 100, "WASD", graph: asset.Compiled))
+        {
+            for (int batch = 0; batch < 36; batch++) independent.Update(5.0 / 60);
+            if (independent.InspectLogic()?.Variables.Single(v => v.Id == enters).Value != 1 ||
+                independent.InspectLogic()?.Variables.Single(v => v.Id == exits).Value != 0)
+                throw new Exception("Sensor graph requires player or repeats resting edge");
+        }
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, actor, 100, "WASD", graph: asset.Compiled);
+        int Count(Guid id) => world.InspectLogic()!.Variables.Single(v => v.Id == id).Value;
+        world.SetPaused(true);
+        for (int tick = 0; tick < 180; tick++) world.Step();
+        if (Count(enters) != 1 || Count(exits) != 0 || world.InspectLogic()?.EventType != "GraphSensorEnter" ||
+            world.InspectLogic()?.EntityId != sensor.Id || world.InspectLogic()?.OtherEntityId != actor.Id)
+            throw new Exception("Sensor graph enter or directed debugger identities");
+        await Task.Delay(30); // A paused preview does not call UpdateWorld.
+        if (Count(enters) != 1 || Count(exits) != 0) throw new Exception("Sensor event while paused");
+        world.SetPreviewFocus(true); world.SetJumpKey(true); world.Step(); world.SetJumpKey(false);
+        for (int tick = 0; tick < 12; tick++) world.Step();
+        if (Count(exits) != 1 || world.InspectLogic()?.EventType != "GraphSensorExit") throw new Exception("Sensor graph exit");
+        world.SetPaused(false);
+        for (int batch = 0; batch < 60; batch++) world.Update(3.0 / 60);
+        if (Count(enters) != 2 || Count(exits) != 1) throw new Exception("Sensor graph reentry");
+    }
+
     /// <summary>Round-trips graph impulse authoring, validation, scene copying and real Box2D event commands.</summary>
     private async Task VerifyImpulseGraphAsync(DirectoryInfo root)
     {
@@ -2988,6 +3110,7 @@ public partial class MainWindow
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);
         await VerifyContactGraphAsync(root);
+        await VerifySensorGraphAsync(root);
         await VerifyContactExampleAsync(root);
         await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);

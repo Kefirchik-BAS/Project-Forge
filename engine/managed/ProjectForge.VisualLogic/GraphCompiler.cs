@@ -19,6 +19,14 @@ public static class GraphNodeTypes
     public const string TriggerExit = "forge.event.trigger_exit";
     public const string ContactEnter = "forge.event.contact_enter";
     public const string ContactExit = "forge.event.contact_exit";
+    public const string SensorEnter = "forge.event.sensor_enter";
+    public const string SensorExit = "forge.event.sensor_exit";
+
+    /// <summary>Sensor events preserve the directed sensor/visitor identities, unlike solid pairs.</summary>
+    public static bool IsSensorEvent(string type) => type is SensorEnter or SensorExit;
+
+    /// <summary>All native solver pair events use the same flow port and dispatch budget.</summary>
+    public static bool IsPairEvent(string type) => type is ContactEnter or ContactExit or SensorEnter or SensorExit;
     public const string Timer = "forge.event.timer";
     public const string KeyDown = "forge.event.key_down";
     public const string KeyUp = "forge.event.key_up";
@@ -102,7 +110,7 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
+            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
@@ -115,12 +123,14 @@ internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, 
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
-/// <summary>Canonical unordered pair of distinct scene solid body identities.</summary>
+/// <summary>Canonical unordered solid contact, or directed sensor/visitor pair.</summary>
 public readonly record struct GraphContactPair(Guid First, Guid Second)
 {
+    /// <summary>True for an ordered sensor/visitor pair; false for the original solid-contact contract.</summary>
+    public bool Sensor { get; init; }
     /// <summary>Canonicalizes direction so reversed authoring does not duplicate an event.</summary>
-    public static GraphContactPair Create(Guid first, Guid second) =>
-        first.CompareTo(second) < 0 ? new(first, second) : new(second, first);
+    public static GraphContactPair Create(Guid first, Guid second, bool sensor = false) =>
+        sensor ? new GraphContactPair(first, second) { Sensor = true } : first.CompareTo(second) < 0 ? new(first, second) : new(second, first);
 }
 
 /// <summary>Immutable compiled IR owned by the compiler; each world creates its own mutable instance.</summary>
@@ -135,7 +145,7 @@ public sealed class CompiledGraph
     public bool HasMovementBindings => MovementStart >= 0 || MovementStop >= 0;
     /// <summary>Unique authored contact pairs in deterministic order, copied for the host.</summary>
     public GraphContactPair[] ContactPairs => ContactEntries.Keys.Concat(ContactExits.Keys).Distinct()
-        .OrderBy(pair => pair.First).ThenBy(pair => pair.Second).ToArray();
+        .OrderBy(pair => pair.Sensor).ThenBy(pair => pair.First).ThenBy(pair => pair.Second).ToArray();
     /// <summary>Returns a copy of the explicitly referenced project-local clips.</summary>
     public string[] AudioAssets => Instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
         .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
@@ -291,7 +301,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.MessageInt => Op.MessageInt,
                 GraphNodeTypes.ClearMessage => Op.ClearMessage,
@@ -548,15 +558,19 @@ public static class GraphCompiler
                     node.Properties["repeat"].ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "Timer interval must be 1–36000 ticks and repeat must be Boolean.");
             }
-            else if (node.NodeTypeId is GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit)
+            else if (GraphNodeTypes.IsPairEvent(node.NodeTypeId))
             {
                 Exact(node, "entity_id", "other_entity_id");
                 var first = Identity(node, "entity_id");
                 var second = Identity(node, "other_entity_id");
+                bool sensor = GraphNodeTypes.IsSensorEvent(node.NodeTypeId);
                 if (first == second || (sceneEntities is not null && (!sceneEntities.Contains(first) || !sceneEntities.Contains(second))) ||
-                    (dynamicBodies is not null && !dynamicBodies.Contains(first)) ||
-                    (solidBodies is not null && (!solidBodies.Contains(first) || !solidBodies.Contains(second))))
-                    throw Error("GRAPH_REFERENCE", node.Id, "Contact event needs a dynamic body and a different enabled solid body.");
+                    (dynamicBodies is not null && !dynamicBodies.Contains(sensor ? second : first)) ||
+                    (solidBodies is not null && (!solidBodies.Contains(second) || (!sensor && !solidBodies.Contains(first)))) ||
+                    (sensor && sceneTriggers is not null && !sceneTriggers.Contains(first)))
+                    throw Error("GRAPH_REFERENCE", node.Id, sensor
+                        ? "Sensor event needs an enabled sensor and a different dynamic visitor."
+                        : "Contact event needs a dynamic body and a different enabled solid body.");
             }
             else if (node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit)
             {
@@ -596,10 +610,10 @@ public static class GraphCompiler
                 triggers.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.TriggerExit &&
                 exits.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
-            else if (entry.EventTypeId is GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit &&
-                (entry.EventTypeId == GraphNodeTypes.ContactEnter ? contactEntries : contactExits)
+            else if (GraphNodeTypes.IsPairEvent(entry.EventTypeId) &&
+                (entry.EventTypeId is GraphNodeTypes.ContactEnter or GraphNodeTypes.SensorEnter ? contactEntries : contactExits)
                     .TryAdd(GraphContactPair.Create(Identity(graph.Nodes[index], "entity_id"),
-                        Identity(graph.Nodes[index], "other_entity_id")), index)) { }
+                        Identity(graph.Nodes[index], "other_entity_id"), GraphNodeTypes.IsSensorEvent(entry.EventTypeId)), index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.Timer)
                 timers.Add(new(graph.Nodes[index].Id, index, instructions[index].Value,
                     graph.Nodes[index].Properties["repeat"].GetBoolean()));

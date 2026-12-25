@@ -205,7 +205,7 @@ internal sealed class GraphEditorWindow : Window
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
@@ -594,8 +594,9 @@ internal sealed class GraphEditorWindow : Window
             var solids = ProjectService.GraphSolidBodies(_scene);
             Choice[] SelectChoices(HashSet<Guid> ids) => _scene.Entities.Where(e => ids.Contains(e.Id))
                 .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
-            var first = SelectChoices(dynamicBodies);
-            var second = SelectChoices(solids);
+            bool sensor = GraphNodeTypes.IsSensorEvent(node.NodeTypeId);
+            var first = SelectChoices(sensor ? ProjectService.GraphTriggers(_scene).Intersect(ProjectService.GraphEntities(_scene)).ToHashSet() : dynamicBodies);
+            var second = SelectChoices(sensor ? dynamicBodies : solids);
             var targetChoices = second.Where(c => c.Id != SceneGraphDraft.ReadId(node, "entity_id")).ToArray();
             reference = new ComboBox { Name = "ContactBodyInput", ItemsSource = first,
                 SelectedIndex = Array.FindIndex(first, c => c.Id == SceneGraphDraft.ReadId(node, "entity_id")),
@@ -612,11 +613,11 @@ internal sealed class GraphEditorWindow : Window
                 otherBox.ItemsSource = valid;
                 otherBox.SelectedIndex = Array.FindIndex(valid, c => c.Id == old);
             };
-            _inspector.Children.Add(Label(T("GraphContactBody")));
+            _inspector.Children.Add(Label(T(sensor ? "GraphSensorBody" : "GraphContactBody")));
             _inspector.Children.Add(reference);
-            _inspector.Children.Add(Label(T("GraphContactOther")));
+            _inspector.Children.Add(Label(T(sensor ? "GraphSensorVisitor" : "GraphContactOther")));
             _inspector.Children.Add(otherChoice);
-            _inspector.Children.Add(Label(T("GraphContactHelp")));
+            _inspector.Children.Add(Label(T(sensor ? "GraphSensorHelp" : "GraphContactHelp")));
         }
         else if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || SceneGraphDraft.IsInteger(node.NodeTypeId))
         {

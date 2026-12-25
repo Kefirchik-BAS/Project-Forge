@@ -32,6 +32,12 @@ public abstract class GameBehaviour
     /// <summary>Runs when a previously observed solid solver pair disappears. The old handle may now be stale.</summary>
     protected virtual void OnSolidContactEnd(Entity other) { }
 
+    /// <summary>Runs on a native sensor when a non-sensor visitor is first observed after a fixed tick.</summary>
+    protected virtual void OnSensorEnter(Entity visitor) { }
+
+    /// <summary>Runs when a previously observed visitor leaves or is destroyed; its old handle may be stale.</summary>
+    protected virtual void OnSensorExit(Entity visitor) { }
+
     /// <summary>Runs when the behaviour leaves the enabled state.</summary>
     protected virtual void OnDisable() { }
 
@@ -55,20 +61,22 @@ public abstract class GameBehaviour
     internal void SolidContactBegin(Entity other) => OnSolidContactBegin(other);
     internal void SolidContactEnd(Entity other) => OnSolidContactEnd(other);
 
+    internal void SensorEnter(Entity visitor) => OnSensorEnter(visitor);
+    internal void SensorExit(Entity visitor) => OnSensorExit(visitor);
+
     /// <summary>Detect actual overrides once when binding; ordinary behaviours never poll physics.</summary>
-    internal bool HasSolidContactCallbacks
+    internal bool HasSolidContactCallbacks => Overrides(nameof(OnSolidContactBegin)) || Overrides(nameof(OnSolidContactEnd));
+
+    /// <summary>Opt in independently to sensor callbacks, including inherited overrides.</summary>
+    internal bool HasSensorCallbacks => Overrides(nameof(OnSensorEnter)) || Overrides(nameof(OnSensorExit));
+
+    /// <summary>Rejects unrelated method hiding; only a genuine virtual override opts into snapshots.</summary>
+    private bool Overrides(string name)
     {
-        get
-        {
-            bool Overrides(string name)
-            {
-                var method = GetType().GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
-                    binder: null, types: [typeof(Entity)], modifiers: null);
-                return method is not null && method.DeclaringType != typeof(GameBehaviour) &&
-                    method.GetBaseDefinition().DeclaringType == typeof(GameBehaviour);
-            }
-            return Overrides(nameof(OnSolidContactBegin)) || Overrides(nameof(OnSolidContactEnd));
-        }
+        var method = GetType().GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            binder: null, types: [typeof(Entity)], modifiers: null);
+        return method is not null && method.DeclaringType != typeof(GameBehaviour) &&
+            method.GetBaseDefinition().DeclaringType == typeof(GameBehaviour);
     }
 
     internal void Disable() => OnDisable();

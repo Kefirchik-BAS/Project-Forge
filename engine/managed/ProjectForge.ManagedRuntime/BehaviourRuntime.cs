@@ -90,6 +90,8 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         internal bool Enabled, Started, Faulted;
         internal readonly bool ObservesContacts = behaviour.HasSolidContactCallbacks;
         internal Entity[] PreviousContacts = [];
+        internal readonly bool ObservesSensors = behaviour.HasSensorCallbacks;
+        internal Entity[] PreviousVisitors = [];
     }
 
     /// <summary>Only the restricted SDK interface escapes; the mutable dispatcher remains host-owned.</summary>
@@ -334,6 +336,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         if (!entry.Enabled) return;
         entry.Enabled = false;
         entry.PreviousContacts = [];
+        entry.PreviousVisitors = [];
         _revision++;
         Invoke(entry, "OnDisable", entry.Behaviour.Disable);
     }
@@ -355,7 +358,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             throw new ArgumentOutOfRangeException(nameof(seconds));
 
         // Take at most one snapshot per observed entity per fixed tick, shared by all its bindings.
-        Dictionary<(EntityId, uint), Entity[]?>? contactSamples = null;
+        Dictionary<(EntityId, uint, bool), Entity[]?>? neighborSamples = null;
         // No callback can mutate the registry. Remove stale entries without allocating a frame snapshot.
         for (int index = 0; index < _entries.Count;)
         {
@@ -373,19 +376,12 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                     continue;
                 }
             }
-            if (fixedPhase && entry.ObservesContacts)
+            if (fixedPhase && (entry.ObservesContacts || entry.ObservesSensors))
             {
-                contactSamples ??= new();
-                var owner = entry.Behaviour.Entity;
-                var key = (owner.Id, owner.Generation);
-                if (!contactSamples.TryGetValue(key, out var contacts))
-                {
-                    contacts = TryResolveNeighborSnapshot(owner.Id, owner.Generation, false, out var current) ? current : null;
-                    if (contacts is not null)
-                        Array.Sort(contacts, (left, right) => left.Id.Value.CompareTo(right.Id.Value));
-                    contactSamples.Add(key, contacts);
-                }
-                if (contacts is not null && !DispatchSolidContactEdges(entry, contacts))
+                neighborSamples ??= new();
+                // Each family preserves exit-before-enter ordering; solid callbacks run first.
+                if (entry.ObservesContacts && !ObserveNeighborEdges(entry, false, neighborSamples) ||
+                    entry.ObservesSensors && !ObserveNeighborEdges(entry, true, neighborSamples))
                 {
                     DisableEntry(entry);
                     continue;
@@ -400,17 +396,28 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         }
     }
 
-    /// <summary>Dispatches exits before entries for stable ordering and compares full runtime identities.</summary>
-    private bool DispatchSolidContactEdges(Entry entry, Entity[] contacts)
+    /// <summary>Shares a single sorted snapshot per owner and family, ignoring unavailable observations.</summary>
+    private bool ObserveNeighborEdges(Entry entry, bool sensor, Dictionary<(EntityId, uint, bool), Entity[]?> samples)
     {
-        var before = entry.PreviousContacts;
-        entry.PreviousContacts = contacts; // immutable, shared snapshot; never retained after disable.
-        return DispatchMissingContactEdges(entry, before, contacts, begin: false) &&
-            DispatchMissingContactEdges(entry, contacts, before, begin: true);
+        var owner = entry.Behaviour.Entity;
+        var key = (owner.Id, owner.Generation, sensor);
+        if (!samples.TryGetValue(key, out var current))
+        {
+            current = TryResolveNeighborSnapshot(owner.Id, owner.Generation, sensor, out var read) ? read : null;
+            if (current is not null)
+                Array.Sort(current, (left, right) => left.Id.Value.CompareTo(right.Id.Value));
+            samples.Add(key, current);
+        }
+        if (current is null) return true;
+        var previous = sensor ? entry.PreviousVisitors : entry.PreviousContacts;
+        if (sensor) entry.PreviousVisitors = current;
+        else entry.PreviousContacts = current;
+        return DispatchMissingNeighborEdges(entry, previous, current, sensor, begin: false) &&
+            DispatchMissingNeighborEdges(entry, current, previous, sensor, begin: true);
     }
 
-    /// <summary>Linear merge of UUID-sorted snapshots: no per-binding sets or allocations for unchanged contacts.</summary>
-    private bool DispatchMissingContactEdges(Entry entry, Entity[] source, Entity[] other, bool begin)
+    /// <summary>Linear merge of UUID-sorted snapshots: no per-binding sets or allocations for unchanged pairs.</summary>
+    private bool DispatchMissingNeighborEdges(Entry entry, Entity[] source, Entity[] other, bool sensor, bool begin)
     {
         int index = 0;
         foreach (var partner in source)
@@ -418,9 +425,11 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             while (index < other.Length && other[index].Id.Value.CompareTo(partner.Id.Value) < 0) index++;
             if (index < other.Length && other[index].Id == partner.Id && other[index].Generation == partner.Generation)
                 continue;
-            bool ok = begin
-                ? Invoke(entry, "OnSolidContactBegin", () => entry.Behaviour.SolidContactBegin(partner))
-                : Invoke(entry, "OnSolidContactEnd", () => entry.Behaviour.SolidContactEnd(partner));
+            bool ok = sensor
+                ? (begin ? Invoke(entry, "OnSensorEnter", () => entry.Behaviour.SensorEnter(partner))
+                         : Invoke(entry, "OnSensorExit", () => entry.Behaviour.SensorExit(partner)))
+                : (begin ? Invoke(entry, "OnSolidContactBegin", () => entry.Behaviour.SolidContactBegin(partner))
+                         : Invoke(entry, "OnSolidContactEnd", () => entry.Behaviour.SolidContactEnd(partner)));
             if (!ok) return false;
         }
         return true;
