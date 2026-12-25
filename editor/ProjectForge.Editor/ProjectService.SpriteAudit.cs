@@ -1,0 +1,76 @@
+namespace ProjectForge.Editor;
+
+/// <summary>Inventory status is limited to the supported authored sprite references, not arbitrary future scripts.</summary>
+internal enum SpriteAuditStatus { Used, NoKnownReferences, MissingOrUnsafe }
+
+/// <summary>Read-only sprite inventory entry, with references to authored scenes, HUD and prefabs.</summary>
+internal sealed record SpriteAuditEntry(string AssetPath, SpriteAuditStatus Status, string[] References);
+
+public sealed partial class ProjectService
+{
+    /// <summary>Inspects project-local references without decoding images, saving scenes or deleting resources.</summary>
+    internal async Task<SpriteAuditEntry[]> InspectSpriteAssetsAsync(ForgeProjectManifest project, ForgeSceneManifest? active = null)
+    {
+        var scenes = await LoadSceneCatalogAsync(project, active).ConfigureAwait(false);
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var references = new Dictionary<string, HashSet<string>>(comparer);
+        int referenceCount = 0;
+        void Record(string? path, string source)
+        {
+            if (path is null) return;
+            if (++referenceCount > 100_000) throw new InvalidDataException("Sprite audit reference limit (100000).");
+            if (!references.TryGetValue(path, out var uses)) references.Add(path, uses = new(StringComparer.Ordinal));
+            uses.Add(source);
+        }
+        void RecordEntity(ForgeSceneEntity entity, string source)
+        {
+            Record(ForgeSceneSprite2D.ReadAssetPath(entity), source + " · Sprite2D");
+            foreach (var frame in SceneSpriteAnimation.Read(entity)?.Frames ?? [])
+                Record(frame, source + " · Animation");
+        }
+        foreach (var scene in scenes)
+        {
+            string file = "Scenes/" + Path.GetFileName(scene.SceneFilePath);
+            foreach (var entity in scene.Entities)
+                RecordEntity(entity, file + " · " + entity.Name + " · " + entity.Id.ToString("D"));
+            foreach (var image in SceneHud.Read(scene).Images)
+                Record(image.AssetPath, file + " · HUD · " + image.Id.ToString("D"));
+        }
+        var prefabs = ListPrefabFiles(project);
+        if (prefabs.Length > 4096) throw new InvalidDataException("Sprite audit prefab limit (4096).");
+        foreach (string file in prefabs)
+        {
+            var entity = await InstantiatePrefabAsync(project, file).ConfigureAwait(false);
+            RecordEntity(entity, "Prefabs/" + file + " · " + entity.Name);
+        }
+
+        // Match the sprite browser's direct-file scope. Referenced nested paths are checked too,
+        // but unknown nested files are deliberately not scanned or labelled unreferenced.
+        var assetPaths = new HashSet<string>(references.Keys, comparer);
+        var assets = Path.Combine(directory, "Assets");
+        var sprites = Path.Combine(assets, "Sprites");
+        if (Directory.Exists(sprites))
+        {
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0 ||
+                (File.GetAttributes(assets) & FileAttributes.ReparsePoint) != 0 ||
+                (File.GetAttributes(sprites) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("Sprite audit refuses redirected asset folders.");
+            int files = 0;
+            foreach (var file in Directory.EnumerateFiles(sprites))
+            {
+                if (++files > 4096) throw new InvalidDataException("Sprite audit file limit (4096).");
+                string path = "Assets/Sprites/" + Path.GetFileName(file);
+                if (ForgeSceneSprite2D.IsValidAssetPath(path)) assetPaths.Add(path);
+            }
+        }
+        return assetPaths.Select(path =>
+        {
+            references.TryGetValue(path, out var uses);
+            var status = ProjectSpritePath.Resolve(directory, path) is null ? SpriteAuditStatus.MissingOrUnsafe :
+                uses is { Count: > 0 } ? SpriteAuditStatus.Used : SpriteAuditStatus.NoKnownReferences;
+            return new SpriteAuditEntry(path, status, uses?.Order(StringComparer.Ordinal).ToArray() ?? []);
+        }).OrderBy(entry => entry.Status == SpriteAuditStatus.MissingOrUnsafe ? 0 : entry.Status == SpriteAuditStatus.NoKnownReferences ? 1 : 2)
+            .ThenBy(entry => entry.AssetPath, comparer).ToArray();
+    }
+}
