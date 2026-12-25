@@ -59,7 +59,8 @@ internal sealed partial class GraphEditorWindow : Window
         var solidBodies = ProjectService.GraphSolidBodies(scene);
         var angularBodies = ProjectService.GraphAngularBodies(scene);
         var transformTargets = ProjectService.GraphTransformTargets(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets);
+        var sceneLights = ProjectService.GraphLights(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -262,7 +263,7 @@ internal sealed partial class GraphEditorWindow : Window
     internal static int PaletteCategory(string type) => type.Split('.')[1] switch
     {
         "event"=>1, "flow" or "variable" or "session"=>2, "physics2d"=>3,
-        "sprite" or "animation" or "transform2d"=>4, "game" or "player"=>5,
+        "sprite" or "animation" or "transform2d" or "light2d"=>4, "game" or "player"=>5,
         "camera"=>6, "ui"=>7, "audio"=>8, _=>0
     };
 
@@ -285,7 +286,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
-        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetLightIntensity => "GraphSetLightIntensity", GraphNodeTypes.SetAmbientLight => "GraphSetAmbientLight", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.ReadTransform2D => "GraphPoseRead", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
@@ -545,9 +546,9 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.ControlAnimation)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + AnimationActionLabel(SceneGraphDraft.ReadValue(node, "action"));
-        if (node.NodeTypeId == GraphNodeTypes.SetOpacity)
-            return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
-                + " · " + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid variable
+        if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight)
+            return (node.NodeTypeId == GraphNodeTypes.SetAmbientLight ? "" :
+                (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) + " · ") + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid variable
                     ? _draft.Document.Variables.FirstOrDefault(v => v.Id == variable)?.Name ?? T("GraphMissing")
                     : SceneGraphDraft.ReadValue(node, "percent") + "%");
         if (node.NodeTypeId == GraphNodeTypes.SetVisible)
@@ -927,14 +928,20 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(keyChoice);
             _inspector.Children.Add(Label(T("GraphAnimationHelp")));
         }
-        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.FollowCamera)
+        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight or GraphNodeTypes.FollowCamera)
         {
-            var choices = _scene.Entities.Where(e => e.Enabled).Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
-            var active = SceneGraphDraft.ReadId(node, "entity_id");
-            reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
-                HorizontalAlignment = HorizontalAlignment.Stretch };
-            _inspector.Children.Add(Label(T(node.NodeTypeId == GraphNodeTypes.FollowCamera ? "GraphCameraTarget" : "GraphVisualTarget")));
-            _inspector.Children.Add(reference);
+            if (node.NodeTypeId != GraphNodeTypes.SetAmbientLight)
+            {
+                var choices = _scene.Entities.Where(e => e.Enabled &&
+                    (node.NodeTypeId != GraphNodeTypes.SetLightIntensity || SceneLighting2D.Read(e).HasValue))
+                    .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+                var active = SceneGraphDraft.ReadId(node, "entity_id");
+                reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                    HorizontalAlignment = HorizontalAlignment.Stretch };
+                _inspector.Children.Add(Label(T(node.NodeTypeId == GraphNodeTypes.FollowCamera ? "GraphCameraTarget" :
+                    node.NodeTypeId == GraphNodeTypes.SetLightIntensity ? "GraphLightTarget" : "GraphVisualTarget")));
+                _inspector.Children.Add(reference);
+            }
             if (node.NodeTypeId == GraphNodeTypes.SetVisible)
             {
                 visualFlag = new CheckBox { Content = T("GraphVisible"),
@@ -942,21 +949,21 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(visualFlag);
                 _inspector.Children.Add(Label(T("GraphVisualOnly")));
             }
-            else if (node.NodeTypeId == GraphNodeTypes.SetOpacity)
+            else if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight)
             {
                 var operands = new[] { new Choice(Guid.Empty, T("GraphOperandConstant")) }
                     .Concat(_draft.Document.Variables.Select(v => new Choice(v.Id, v.Name))).ToArray();
                 var variable = SceneGraphDraft.ReadId(node, "operand_variable_id") ?? Guid.Empty;
                 var percent = SceneGraphDraft.ReadValue(node, "percent");
-                var input = new TextBox { Name = "OpacityPercentInput", Text = percent.Length == 0 ? "100" : percent,
+                var input = new TextBox { Name = node.NodeTypeId == GraphNodeTypes.SetOpacity ? "OpacityPercentInput" : "LightPercentInput", Text = percent.Length == 0 ? "100" : percent,
                     IsEnabled = variable == Guid.Empty };
-                operandChoice = new ComboBox { Name = "OpacityOperandInput", ItemsSource = operands,
+                operandChoice = new ComboBox { Name = node.NodeTypeId == GraphNodeTypes.SetOpacity ? "OpacityOperandInput" : "LightOperandInput", ItemsSource = operands,
                     SelectedIndex = Array.FindIndex(operands, item => item.Id == variable), HorizontalAlignment = HorizontalAlignment.Stretch };
                 operandChoice.SelectionChanged += (sender, _) =>
                     input.IsEnabled = (sender as ComboBox)?.SelectedItem is Choice { Id: var selected } && selected == Guid.Empty;
-                _inspector.Children.Add(Label(T("GraphOpacitySource")));
+                _inspector.Children.Add(Label(T(node.NodeTypeId == GraphNodeTypes.SetOpacity ? "GraphOpacitySource" : "GraphLightPercentSource")));
                 _inspector.Children.Add(operandChoice);
-                _inspector.Children.Add(Label(T("GraphOpacityHelp")));
+                _inspector.Children.Add(Label(T(node.NodeTypeId == GraphNodeTypes.SetOpacity ? "GraphOpacityHelp" : "GraphLightPercentHelp")));
                 number = input;
                 _inspector.Children.Add(input);
             }

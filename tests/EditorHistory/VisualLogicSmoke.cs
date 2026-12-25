@@ -961,6 +961,33 @@ internal static class VisualLogicSmoke
             Reject(() => program.Instantiate(maxSteps: 3).Start(), "GRAPH_BUDGET");
         }
 
+        // Scene lighting targets are independently allowlisted; ambient has no entity reference.
+        var intensity = Node(GraphNodeTypes.SetLightIntensity, ("entity_id", bodyId), ("percent", 27));
+        var ambient = Node(GraphNodeTypes.SetAmbientLight, ("percent", 40));
+        var lightGraph = graph with { Nodes = [start, intensity, ambient, end], Events = [Entry(start)],
+            Connections = [Connect(start, "out", intensity), Connect(intensity, "out", ambient), Connect(ambient, "out", end)] };
+        var lightCommands = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(lightGraph)),
+            sceneEntities: bodySet, sceneLights: bodySet).Instantiate().Start().Commands;
+        if (lightCommands.Length != 2 || lightCommands[0] is not
+            { Kind: GraphGameCommandKind.SetLightIntensity, EntityId: var lightTarget, Value: 27 } || lightTarget != bodyId ||
+            lightCommands[1] is not { Kind: GraphGameCommandKind.SetAmbientLight, EntityId: null, Value: 40 })
+            throw new Exception("Lighting graph command values");
+        Reject(() => GraphCompiler.Compile(lightGraph, sceneEntities: bodySet, sceneLights: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        var invalidAmbient = Node(GraphNodeTypes.SetAmbientLight, ("percent", -1)) with { Id = ambient.Id };
+        Reject(() => GraphCompiler.Compile(lightGraph with { Nodes = [start, intensity, invalidAmbient, end] }), "GRAPH_TYPE");
+        foreach (var (value, expected) in new[] { (-10, 0), (42, 42), (int.MaxValue, 100) })
+        {
+            var setLightValue = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", value));
+            var variableLight = Node(GraphNodeTypes.SetLightIntensity, ("entity_id", bodyId), ("operand_variable_id", variable));
+            var variableAmbient = Node(GraphNodeTypes.SetAmbientLight, ("operand_variable_id", variable));
+            var variableGraph = graph with { Nodes = [start, setLightValue, variableLight, variableAmbient, end], Events = [Entry(start)],
+                Connections = [Connect(start, "out", setLightValue), Connect(setLightValue, "out", variableLight), Connect(variableLight, "out", variableAmbient), Connect(variableAmbient, "out", end)] };
+            var program = GraphCompiler.Compile(variableGraph, sceneEntities: bodySet, sceneLights: bodySet);
+            if (program.Instantiate().Start().Commands.Any(command => command.Value != expected))
+                throw new Exception("Lighting variable clamp or current transaction");
+            Reject(() => program.Instantiate(maxSteps: 3).Start(), "GRAPH_BUDGET");
+        }
+
         var session = new GraphSessionState();
         GraphDocument SessionWriter(string key, int value)
         {
