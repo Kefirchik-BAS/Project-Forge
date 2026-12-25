@@ -31,6 +31,26 @@ internal static class ProjectMeshAssets
             !(device.Length==4&&(device.StartsWith("COM")||device.StartsWith("LPT"))&&device[3] is >= '1' and <= '9');
     }
 
+    /// <summary>List direct portable OBJ resources only, without parsing or following redirected entries.</summary>
+    internal static string[] ListCatalog(string root)
+    {
+        string full=Path.GetFullPath(root);
+        if(!Directory.Exists(full)||(File.GetAttributes(full)&FileAttributes.ReparsePoint)!=0)
+            throw new InvalidDataException("Project root is unavailable or redirected.");
+        string assets=Path.Combine(full,"Assets"),meshes=Path.Combine(assets,"Meshes");
+        if(!Directory.Exists(assets))return [];
+        if((File.GetAttributes(assets)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("Mesh library is redirected.");
+        if(!Directory.Exists(meshes))return [];
+        string directory=DirectoryPath(full,false);
+        var entries=Directory.EnumerateFileSystemEntries(directory).Take(513).ToArray();
+        if(entries.Length>512)throw new InvalidDataException("Mesh catalog directory entry limit.");
+        var paths=entries.Where(path=>(File.GetAttributes(path)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0)
+            .Select(path=>Prefix+Path.GetFileName(path)).Where(IsPath).OrderBy(path=>path,StringComparer.OrdinalIgnoreCase).ToArray();
+        if(paths.Length>MaxCatalogFiles||paths.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=paths.Length)
+            throw new InvalidDataException("Mesh catalog limit or ambiguous asset paths.");
+        return paths;
+    }
+
     /// <summary>Read a regular, non-redirected project resource and validate bounded bytes.</summary>
     internal static ObjTriangle[] Read(string root,string assetPath)
     {

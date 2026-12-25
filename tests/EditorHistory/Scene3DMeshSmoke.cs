@@ -38,14 +38,37 @@ public partial class MainWindow
             throw new Exception("OBJ import collision or overwrote original");
         var reused=ProjectMeshAssets.Import(directory,Path.Combine(directory,first.Path));
         if(reused.Path!=first.Path)throw new Exception("Existing local mesh must be reused");
+        string meshDirectory=Path.Combine(directory,"Assets","Meshes");
+        File.WriteAllText(Path.Combine(meshDirectory,"broken.obj"),"not a mesh");
+        File.WriteAllText(Path.Combine(meshDirectory,"ignored.txt"),"not OBJ");
+        Directory.CreateDirectory(Path.Combine(meshDirectory,"nested.obj"));
+        if(!ProjectMeshAssets.ListCatalog(directory).ToHashSet().SetEquals([first.Path,second.Path,ProjectMeshAssets.Prefix+"broken.obj"]))
+            throw new Exception("OBJ catalog direct portable resource listing");
         var baseline=await _projectService.LoadMainSceneAsync(project);
         var oldProject=_currentProject;var oldScene=_currentScene;
         _currentProject=project;_currentScene=baseline;
         OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
         var dialog=OwnedWindows.OfType<Scene3DWindow>().Single();
-        dialog.AddImportedObj(Path.Combine(directory,first.Path));await Task.Delay(70);
         T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        Find<Button>("Scene3DMeshLibrary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+        var catalog=dialog.OwnedWindows.OfType<SceneMeshLibraryWindow>().Single();
+        T Item<T>(string name) where T:Control=>catalog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        var search=Item<TextBox>("MeshLibrarySearch");var list=Item<ListBox>("MeshLibraryList");
+        var insert=Item<Button>("MeshLibraryInsert");var assetPreview=Item<Scene3DCanvas>("MeshLibraryPreview");
+        search.Text="broken";await Task.Delay(50);
+        if(list.Items.Count!=1||insert.IsEnabled||assetPreview.Items.Length!=0)throw new Exception("Malformed OBJ catalog selection");
+        search.Text=Path.GetFileName(first.Path);await Task.Delay(50);
+        if(list.Items.Count!=1||!insert.IsEnabled||assetPreview.Items.Single().AssetPath!=first.Path||
+            assetPreview.Assets?[first.Path].Length!=2)throw new Exception("OBJ library preview");
+        insert.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(90);
         var preview=Find<Scene3DCanvas>("Scene3DPreview");
+        if(preview.Items.Length!=1||preview.Items[0].AssetPath!=first.Path)throw new Exception("Existing OBJ insertion");
+        var instanceId=preview.Items[0].Id;
+        Find<Button>("Scene3DUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(40);
+        if(preview.Items.Length!=0||File.ReadAllText(Path.Combine(directory,first.Path))!=quad)throw new Exception("OBJ reuse undo deleted asset");
+        Find<Button>("Scene3DRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(40);
+        if(preview.Items.Single().Id!=instanceId||ProjectMeshAssets.ListCatalog(directory).Length!=3)
+            throw new Exception("OBJ reuse redo changed asset count/instance identity");
         if(preview.Items is not [{Kind:"obj"}]||preview.Assets?[first.Path].Length!=2)
             throw new Exception("Imported OBJ unavailable in authoring viewport");
         dialog.SelectAt(new Point(2,2));
