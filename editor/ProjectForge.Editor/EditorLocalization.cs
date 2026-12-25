@@ -26,6 +26,8 @@ internal static class EditorLocalization
             ["GraphKey_Right"] = ("→ Вправо", "→ Right"),
             ["GraphAudioPlay"] = ("Воспроизвести звук", "Play audio"),
             ["GraphAudioStop"] = ("Остановить звук", "Stop audio"),
+            ["GraphAudioGain"] = ("Изменить громкость звука", "Set audio volume"),
+            ["GraphAudioLoop"] = ("Повторять по кругу", "Loop playback"),
             ["GraphAudioClip"] = ("Аудиоресурс WAV", "WAV audio asset"),
             ["GraphAudioVolume"] = ("Громкость, 0–100", "Volume, 0–100"),
             ["GraphAudioHelp"] = ("Импортируйте WAV через Файл → Аудиоресурсы. В стандартной сборке звук отключён.", "Import WAV via File → Audio assets. Standard builds are silent."),

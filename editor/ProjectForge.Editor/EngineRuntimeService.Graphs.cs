@@ -96,6 +96,7 @@ internal sealed partial class EngineRuntimeService
             {
                 case GraphGameCommandKind.PlayAudio:
                 case GraphGameCommandKind.StopAudio:
+                case GraphGameCommandKind.SetAudioVolume:
                     _sceneAudio?.Apply(command);
                     break;
                 case GraphGameCommandKind.ChangeHealth:

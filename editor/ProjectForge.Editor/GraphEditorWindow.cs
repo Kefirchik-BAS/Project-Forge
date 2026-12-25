@@ -175,7 +175,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
-        GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop",
+        GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
     /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
@@ -290,8 +290,15 @@ internal sealed class GraphEditorWindow : Window
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
-        if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio)
-            return SceneGraphDraft.ReadValue(node, "asset_path");
+        if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio or GraphNodeTypes.SetAudioVolume)
+        {
+            var asset = SceneGraphDraft.ReadValue(node, "asset_path");
+            string label = string.IsNullOrEmpty(asset) ? T("GraphMissing") : System.IO.Path.GetFileName(asset);
+            if (node.NodeTypeId != GraphNodeTypes.StopAudio) label += " · " + SceneGraphDraft.ReadValue(node, "volume") + "%";
+            if (node.NodeTypeId == GraphNodeTypes.PlayAudio && node.Properties.TryGetValue("loop", out var loop) &&
+                loop.ValueKind == System.Text.Json.JsonValueKind.True) label += " · " + T("GraphAudioLoop");
+            return label;
+        }
         if (GraphNodeTypes.IsSession(node.NodeTypeId))
             return SceneGraphDraft.ReadValue(node, "key") + " · " +
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
@@ -360,7 +367,7 @@ internal sealed class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null, operandChoice = null; CheckBox? repeatTimer = null, visualFlag = null;
+        TextBox? text = null, number = null; ComboBox? reference = null, keyChoice = null, operandChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -368,7 +375,7 @@ internal sealed class GraphEditorWindow : Window
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             _inspector.Children.Add(text);
         }
-        else if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio)
+        else if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio or GraphNodeTypes.SetAudioVolume)
         {
             var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_project.ProjectFilePath))!;
             if (_audioOptions is null)
@@ -390,11 +397,17 @@ internal sealed class GraphEditorWindow : Window
                 a.Key == SceneGraphDraft.ReadValue(node, "asset_path")), HorizontalAlignment = HorizontalAlignment.Stretch };
             _inspector.Children.Add(Label(T("GraphAudioClip")));
             _inspector.Children.Add(keyChoice);
-            if (node.NodeTypeId == GraphNodeTypes.PlayAudio)
+            if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.SetAudioVolume)
             {
                 _inspector.Children.Add(Label(T("GraphAudioVolume")));
                 number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "volume"), MaxLength = 3 };
                 _inspector.Children.Add(number);
+            }
+            if (node.NodeTypeId == GraphNodeTypes.PlayAudio)
+            {
+                loopAudio = new CheckBox { Content = T("GraphAudioLoop"),
+                    IsChecked = node.Properties.TryGetValue("loop", out var loopFlag) && loopFlag.ValueKind == System.Text.Json.JsonValueKind.True };
+                _inspector.Children.Add(loopAudio);
             }
             _inspector.Children.Add(Label(T("GraphAudioHelp")));
         }
@@ -530,7 +543,7 @@ internal sealed class GraphEditorWindow : Window
             operand = operand == Guid.Empty ? null : operand;
             if (number is not null && operand is null && !int.TryParse(number.Text, out value))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true);
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true);
             Refresh();
         })));
     }

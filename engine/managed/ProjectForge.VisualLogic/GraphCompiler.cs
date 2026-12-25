@@ -45,6 +45,7 @@ public static class GraphNodeTypes
     public const string SetHudVisible = "forge.ui.set_visible";
     public const string PlayAudio = "forge.audio.play";
     public const string StopAudio = "forge.audio.stop";
+    public const string SetAudioVolume = "forge.audio.set_volume";
     public const string StoreSessionInt = "forge.session.store_int";
     public const string LoadSessionInt = "forge.session.load_int";
 
@@ -68,7 +69,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or Timer or KeyDown or KeyUp or UiClick => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible or StoreSessionInt or LoadSessionInt or PlayAudio or StopAudio => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or Win or Lose or ChangeScene or SetVisible or SetHudVisible or StoreSessionInt or LoadSessionInt or PlayAudio or StopAudio or SetAudioVolume => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -76,8 +77,8 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1);
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume }
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
 /// <summary>Immutable compiled IR owned by the compiler; each world creates its own mutable instance.</summary>
@@ -90,7 +91,7 @@ public sealed class CompiledGraph
     public bool HasKeyBindings => KeyDownEntries.Count != 0 || KeyUpEntries.Count != 0;
     public bool HasUiBindings => UiClickEntries.Count != 0;
     /// <summary>Returns a copy of the explicitly referenced project-local clips.</summary>
-    public string[] AudioAssets => Instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio)
+    public string[] AudioAssets => Instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
         .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
     internal bool HasSessionCommands { get; }
     internal Instruction[] Instructions { get; }
@@ -262,6 +263,7 @@ public static class GraphCompiler
                 GraphNodeTypes.SetHudVisible => Op.SetHudVisible,
                 GraphNodeTypes.PlayAudio => Op.PlayAudio,
                 GraphNodeTypes.StopAudio => Op.StopAudio,
+                GraphNodeTypes.SetAudioVolume => Op.SetAudioVolume,
                 GraphNodeTypes.StoreSessionInt => Op.StoreSessionInt,
                 GraphNodeTypes.LoadSessionInt => Op.LoadSessionInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
@@ -272,6 +274,7 @@ public static class GraphCompiler
             int slot = -1, value = 0, operandSlot = -1;
             string? message = null;
             Guid target = Guid.Empty;
+            bool loopAudio = false;
             if (GraphNodeTypes.IsInteger(node.NodeTypeId))
             {
                 bool variableOperand = node.Properties.ContainsKey("operand_variable_id");
@@ -300,15 +303,22 @@ public static class GraphCompiler
                     throw Error("GRAPH_TYPE", node.Id, "Invalid session key.");
                 message = key.GetString();
             }
-            else if (op is Op.PlayAudio or Op.StopAudio)
+            else if (op is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
             {
-                if (op == Op.PlayAudio) Exact(node, "asset_path", "volume");
+                if (op == Op.PlayAudio && node.Properties.TryGetValue("loop", out var loop))
+                {
+                    Exact(node, "asset_path", "volume", "loop");
+                    if (loop.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        throw Error("GRAPH_TYPE", node.Id, "Audio loop must be Boolean.");
+                    loopAudio = loop.GetBoolean();
+                }
+                else if (op is Op.PlayAudio or Op.SetAudioVolume) Exact(node, "asset_path", "volume");
                 else Exact(node, "asset_path");
                 var asset = node.Properties["asset_path"];
                 if (asset.ValueKind != JsonValueKind.String || !IsAudioAssetPath(asset.GetString()))
                     throw Error("GRAPH_REFERENCE", node.Id, "Invalid project audio asset path.");
                 message = asset.GetString();
-                if (op == Op.PlayAudio)
+                if (op is Op.PlayAudio or Op.SetAudioVolume)
                 {
                     value = IntValue(node, "volume");
                     if (value is < 0 or > 100)
@@ -400,10 +410,10 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio);
         }
 
-        var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio)
+        var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
             .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
         if (audio.Length > MaxAudioClips || audio.Distinct(StringComparer.OrdinalIgnoreCase).Count() != audio.Length)
             throw Error("GRAPH_REFERENCE", null, "Audio clip limit or ambiguous filename.");
