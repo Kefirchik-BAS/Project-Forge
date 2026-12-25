@@ -11,6 +11,8 @@
 #if defined(FORGE_SPRITES)
 #include "vs_sprite.bin.h"
 #include "fs_sprite.bin.h"
+#include "vs_mesh.bin.h"
+#include "fs_mesh.bin.h"
 #endif
 #include <atomic>
 #include <limits>
@@ -130,6 +132,7 @@ BgfxRenderer::~BgfxRenderer() {
         bgfx::destroy(bgfx::TextureHandle{native_index});
     }
     textures_.clear();
+    if (mesh_program_ != 0xFFFFU) bgfx::destroy(bgfx::ProgramHandle{mesh_program_});
     if (program_ != 0xFFFFU) bgfx::destroy(bgfx::ProgramHandle{program_});
     if (sampler_ != 0xFFFFU) bgfx::destroy(bgfx::UniformHandle{sampler_});
 
@@ -200,10 +203,86 @@ bool BgfxRenderer::begin_frame(std::string& error_message) {
         static_cast<std::uint16_t>(surface_.width),
         static_cast<std::uint16_t>(surface_.height));
     bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, surface_.clear_color_rgba, 1.0F, 0);
+    // 3D is always view 0 (colour/depth clear); sprites are a depth-free sequential overlay in view 1.
+    bgfx::setViewMode(0, bgfx::ViewMode::Sequential);
+    bgfx::setViewRect(1, 0, 0, static_cast<std::uint16_t>(surface_.width),
+        static_cast<std::uint16_t>(surface_.height));
+    bgfx::setViewClear(1, BGFX_CLEAR_NONE);
+    bgfx::setViewMode(1, bgfx::ViewMode::Sequential);
     bgfx::touch(0);
+    mesh_submitted_ = false;
     frame_active_ = true;
     error_message.clear();
     return true;
+}
+
+bool BgfxRenderer::draw_meshes(const Camera3D& camera, std::span<const Mesh3D> meshes,
+    std::string& error_message) {
+    error_message.clear();
+    if (!check_owner_thread(error_message)) return false;
+    if (!frame_active_ || mesh_submitted_) {
+        error_message = "3D meshes require an active frame with no previous mesh batch.";
+        return false;
+    }
+#if !defined(FORGE_SPRITES)
+    (void)camera;
+    (void)meshes;
+    error_message = "Build with FORGE_ENABLE_BGFX_SHADER_COMPILER for 3D meshes.";
+    return false;
+#else
+    CameraMatrices3D matrices;
+    const auto aspect = static_cast<float>(surface_.width) / static_cast<float>(surface_.height);
+    if (!make_camera_matrices(camera, aspect, bgfx::getCaps()->homogeneousDepth, matrices)) {
+        error_message = "Invalid 3D camera.";
+        return false;
+    }
+    MeshBatch3D batch;
+    if (!assemble_mesh_batch(meshes, batch)) {
+        error_message = "Invalid opaque 3D mesh geometry, colour or batch limits.";
+        return false;
+    }
+    if (batch.indices.empty()) return true;
+    if (mesh_program_ == 0xFFFFU) {
+        const auto vs = bgfx::createShader(bgfx::makeRef(forge_mesh_vertex, sizeof(forge_mesh_vertex)));
+        const auto fs = bgfx::createShader(bgfx::makeRef(forge_mesh_fragment, sizeof(forge_mesh_fragment)));
+        if (!bgfx::isValid(vs) || !bgfx::isValid(fs)) {
+            if (bgfx::isValid(vs)) bgfx::destroy(vs);
+            if (bgfx::isValid(fs)) bgfx::destroy(fs);
+            error_message = "Mesh shader creation failed.";
+            return false;
+        }
+        const auto program = bgfx::createProgram(vs, fs, true);
+        if (!bgfx::isValid(program)) {
+            error_message = "Mesh shader link failed.";
+            return false;
+        }
+        mesh_program_ = program.idx;
+    }
+    bgfx::VertexLayout layout;
+    layout.begin().add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true).end();
+    const auto vertices = static_cast<std::uint32_t>(batch.vertices.size());
+    const auto indices = static_cast<std::uint32_t>(batch.indices.size());
+    if (bgfx::getAvailTransientVertexBuffer(vertices, layout) < vertices ||
+        bgfx::getAvailTransientIndexBuffer(indices, false) < indices) {
+        error_message = "3D transient mesh buffer exhausted.";
+        return false;
+    }
+    bgfx::TransientVertexBuffer vb{};
+    bgfx::TransientIndexBuffer ib{};
+    bgfx::allocTransientVertexBuffer(&vb, vertices, layout);
+    bgfx::allocTransientIndexBuffer(&ib, indices, false);
+    std::memcpy(vb.data, batch.vertices.data(), batch.vertices.size() * sizeof(PackedMeshVertex3D));
+    std::memcpy(ib.data, batch.indices.data(), batch.indices.size() * sizeof(std::uint16_t));
+    bgfx::setViewTransform(0, matrices.view.data(), matrices.projection.data());
+    bgfx::setVertexBuffer(0, &vb, 0, vertices);
+    bgfx::setIndexBuffer(&ib, 0, indices);
+    // Geometry is two-sided for this unlit milestone; depth, not the submission order, selects visible surfaces.
+    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+    bgfx::submit(0, bgfx::ProgramHandle{mesh_program_});
+    mesh_submitted_ = true;
+    return true;
+#endif
 }
 
 bool BgfxRenderer::draw_sprites(const Camera2D& camera, std::span<const Sprite2D> sprites,
@@ -304,7 +383,6 @@ bool BgfxRenderer::draw_sprites(const Camera2D& camera, std::span<const Sprite2D
     bgfx::TransientVertexBuffer buffer{};
     bgfx::allocTransientVertexBuffer(&buffer, count, layout);
     std::memcpy(buffer.data, vertices.data(), vertices.size() * sizeof(Vertex));
-    bgfx::setViewMode(0, bgfx::ViewMode::Sequential);
     // Merge only adjacent runs so overlapping, translucent layers keep their order.
     for (std::size_t first = 0; first < sorted.size();) {
         auto last = first + 1;
@@ -317,7 +395,7 @@ bool BgfxRenderer::draw_sprites(const Camera2D& camera, std::span<const Sprite2D
             ? BGFX_STATE_BLEND_FUNC_SEPARATE(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE)
             : BGFX_STATE_BLEND_ALPHA;
         bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | blend);
-        bgfx::submit(0, bgfx::ProgramHandle{program_});
+        bgfx::submit(1, bgfx::ProgramHandle{program_});
         first = last;
     }
     return true;

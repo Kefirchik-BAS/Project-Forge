@@ -38,7 +38,7 @@ add_custom_command(TARGET forge_renderer_smoke POST_BUILD
         $<TARGET_FILE_DIR:forge_renderer_smoke>
 )
 
-# Build the project-owned sprite shaders for the active native backend.
+# Build the project-owned sprite and mesh shaders for the active native backend.
 # Shader compilation is opt-in and happens at build time, never in the runtime process.
 if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
     if(WIN32)
@@ -55,7 +55,7 @@ if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
     set(FORGE_RENDERER_SHADER_INPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
     set(FORGE_RENDERER_SHADER_INCLUDE_DIR "${FORGE_BGFX_SOURCE_DIR}/src")
 
-    # Reuse only the host tool. Each build still compiles both shaders from source.
+    # Reuse only the host tool. Each build still compiles all shaders from source.
     if(FORGE_HOST_SHADERC)
         if(NOT IS_ABSOLUTE "${FORGE_HOST_SHADERC}" OR NOT EXISTS "${FORGE_HOST_SHADERC}")
             message(FATAL_ERROR "FORGE_HOST_SHADERC must point to an existing absolute executable path.")
@@ -69,33 +69,35 @@ if(FORGE_ENABLE_BGFX_SHADER_COMPILER)
     endif()
 
     set(FORGE_RENDERER_SHADER_OUTPUTS)
-    foreach(shader_stage IN ITEMS vertex fragment)
-        if(shader_stage STREQUAL "vertex")
-            set(shader_source "${FORGE_RENDERER_SHADER_INPUT_DIR}/vs_sprite.sc")
-            set(shader_output "${FORGE_RENDERER_SHADER_OUTPUT_DIR}/vs_sprite.bin")
-        else()
-            set(shader_source "${FORGE_RENDERER_SHADER_INPUT_DIR}/fs_sprite.sc")
-            set(shader_output "${FORGE_RENDERER_SHADER_OUTPUT_DIR}/fs_sprite.bin")
-        endif()
+    foreach(shader_kind IN ITEMS sprite mesh)
+        foreach(shader_stage IN ITEMS vertex fragment)
+            if(shader_stage STREQUAL "vertex")
+                set(shader_source "${FORGE_RENDERER_SHADER_INPUT_DIR}/vs_${shader_kind}.sc")
+                set(shader_output "${FORGE_RENDERER_SHADER_OUTPUT_DIR}/vs_${shader_kind}.bin")
+            else()
+                set(shader_source "${FORGE_RENDERER_SHADER_INPUT_DIR}/fs_${shader_kind}.sc")
+                set(shader_output "${FORGE_RENDERER_SHADER_OUTPUT_DIR}/fs_${shader_kind}.bin")
+            endif()
 
-        set(shader_output "${shader_output}.h")
-        add_custom_command(
-            OUTPUT "${shader_output}"
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${FORGE_RENDERER_SHADER_OUTPUT_DIR}"
-            COMMAND "${forge_shader_command}"
-                --bin2c forge_sprite_${shader_stage}
-                --platform ${FORGE_SHADER_PLATFORM}
-                --type ${shader_stage}
-                --varyingdef "${FORGE_RENDERER_SHADER_INPUT_DIR}/varying.def.sc"
-                -i "${FORGE_RENDERER_SHADER_INCLUDE_DIR}"
-                -f "${shader_source}"
-                -o "${shader_output}"
-                -p ${FORGE_SHADER_PROFILE}
-            DEPENDS "${forge_shader_dependency}" "${shader_source}" "${FORGE_RENDERER_SHADER_INPUT_DIR}/varying.def.sc"
-            COMMENT "Compiling Forge ${shader_stage} sprite shader for ${FORGE_SHADER_PLATFORM}"
-            VERBATIM
-        )
-        list(APPEND FORGE_RENDERER_SHADER_OUTPUTS "${shader_output}")
+            set(shader_output "${shader_output}.h")
+            add_custom_command(
+                OUTPUT "${shader_output}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${FORGE_RENDERER_SHADER_OUTPUT_DIR}"
+                COMMAND "${forge_shader_command}"
+                    --bin2c forge_${shader_kind}_${shader_stage}
+                    --platform ${FORGE_SHADER_PLATFORM}
+                    --type ${shader_stage}
+                    --varyingdef "${FORGE_RENDERER_SHADER_INPUT_DIR}/varying.def.sc"
+                    -i "${FORGE_RENDERER_SHADER_INCLUDE_DIR}"
+                    -f "${shader_source}"
+                    -o "${shader_output}"
+                    -p ${FORGE_SHADER_PROFILE}
+                DEPENDS "${forge_shader_dependency}" "${shader_source}" "${FORGE_RENDERER_SHADER_INPUT_DIR}/varying.def.sc"
+                COMMENT "Compiling Forge ${shader_stage} ${shader_kind} shader for ${FORGE_SHADER_PLATFORM}"
+                VERBATIM
+            )
+            list(APPEND FORGE_RENDERER_SHADER_OUTPUTS "${shader_output}")
+        endforeach()
     endforeach()
 
     add_custom_target(forge_renderer_shaders DEPENDS ${FORGE_RENDERER_SHADER_OUTPUTS})
