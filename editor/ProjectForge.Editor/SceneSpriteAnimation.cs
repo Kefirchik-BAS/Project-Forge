@@ -109,6 +109,7 @@ internal sealed record SceneSpriteAnimation(string[] Frames, int FramesPerSecond
 internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
 {
     private long _phase;
+    private bool _paused;
     /// <summary>Map the sequence phase to an authored frame without duplicating turnaround endpoints.</summary>
     internal string Current
     {
@@ -128,10 +129,19 @@ internal sealed class SpriteAnimationCursor(SceneSpriteAnimation clip)
     /// <summary>True after an entire one-shot sequence has elapsed and the final frame is held.</summary>
     internal bool IsComplete => !clip.Loop && _phase >= (long)SequenceLength * 60 - 1;
 
+    /// <summary>Freeze this clip independently of the world stepping or motion-only input.</summary>
+    internal void Pause() => _paused = true;
+
+    /// <summary>Resume from the same phase, including a finished one-shot.</summary>
+    internal void Resume() => _paused = false;
+
+    /// <summary>Reset to the selected initial frame and clear the clip pause.</summary>
+    internal void Restart() { _phase = 0; _paused = false; }
+
     /// <summary>Moves only on actual fixed simulation steps, wrapping or holding the final frame.</summary>
     internal void Advance(uint steps, bool moving = false)
     {
-        if (steps == 0) return;
+        if (steps == 0 || _paused) return;
         // A stopped controlled object (or an uncontrolled object) displays the selected initial frame.
         if (clip.MotionOnly && !moving)
         {
