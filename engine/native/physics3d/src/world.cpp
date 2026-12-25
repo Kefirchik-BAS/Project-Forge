@@ -1,0 +1,262 @@
+#include "forge/physics3d/world.hpp"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/RegisterTypes.h>
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <limits>
+#include <stdexcept>
+#include <unordered_map>
+
+namespace forge::physics3d {
+namespace {
+constexpr JPH::ObjectLayer static_layer = 0;
+constexpr JPH::ObjectLayer dynamic_layer = 1;
+constexpr JPH::BroadPhaseLayer static_broad{0}, dynamic_broad{1};
+
+// Retain backend diagnostics without throwing across a Jolt callback.
+void trace(const char* format, ...) noexcept {
+    std::va_list args;
+    va_start(args,format);
+    std::vfprintf(stderr,format,args);
+    va_end(args);
+    std::fputc('\n',stderr);
+}
+
+// Jolt's global type registry is process-wide. The first World initializes it exactly once.
+class Runtime final {
+public:
+    Runtime() {
+        JPH::RegisterDefaultAllocator();
+        JPH::Trace=trace;
+        JPH::Factory::sInstance = new JPH::Factory();
+        JPH::RegisterTypes();
+    }
+    ~Runtime() {
+        JPH::UnregisterTypes();
+        delete JPH::Factory::sInstance;
+        JPH::Factory::sInstance = nullptr;
+    }
+    Runtime(const Runtime&) = delete;
+    Runtime& operator=(const Runtime&) = delete;
+};
+void ensure_runtime() {
+    static const Runtime runtime;
+    (void)runtime;
+}
+
+// A static/dynamic pair filter, distinct worlds never share a broadphase or bodies.
+class Layers final : public JPH::BroadPhaseLayerInterface {
+public:
+    JPH::uint GetNumBroadPhaseLayers() const override { return 2; }
+    JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override {
+        return layer == static_layer ? static_broad : dynamic_broad;
+    }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+    const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override {
+        return layer == static_broad ? "Static" : "Dynamic";
+    }
+#endif
+};
+class PairFilter final : public JPH::ObjectLayerPairFilter {
+public:
+    bool ShouldCollide(JPH::ObjectLayer first, JPH::ObjectLayer second) const override {
+        return first <= dynamic_layer && second <= dynamic_layer &&
+            (first == dynamic_layer || second == dynamic_layer);
+    }
+};
+class BroadFilter final : public JPH::ObjectVsBroadPhaseLayerFilter {
+public:
+    bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer broad) const override {
+        return layer <= dynamic_layer && (broad == static_broad || broad == dynamic_broad) &&
+            (layer == dynamic_layer || broad == dynamic_broad);
+    }
+};
+
+std::atomic<BodyId> next_id{1};
+// Do not wrap: zero is an explicit exhaustion/failure sentinel.
+BodyId allocate_id() noexcept {
+    auto id = next_id.load(std::memory_order_relaxed);
+    while (id != std::numeric_limits<BodyId>::max()) {
+        if (next_id.compare_exchange_weak(id,id+1,std::memory_order_relaxed)) return id;
+    }
+    return 0;
+}
+
+bool finite(Vec3 v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+bool bounded(Vec3 v, float limit) noexcept {
+    return finite(v) && std::abs(v.x)<=limit && std::abs(v.y)<=limit && std::abs(v.z)<=limit;
+}
+bool positive_range(float v, float low, float high) noexcept { return v>=low && v<=high; }
+bool normalized(Quaternion q) noexcept {
+    const float squared=q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w;
+    return std::isfinite(squared) && std::abs(squared-1.0f)<=0.001f;
+}
+bool valid(const BodyDescription& d) noexcept {
+    if (d.motion!=MotionType::Static && d.motion!=MotionType::Dynamic) return false;
+    if (d.shape!=ShapeType::Box && d.shape!=ShapeType::Sphere) return false;
+    if (!bounded(d.position,100.0f) || !bounded(d.velocity,100.0f) || !normalized(d.rotation) ||
+        !positive_range(d.density,0.1f,10000.0f) || !positive_range(d.friction,0.0f,1.0f) ||
+        !positive_range(d.restitution,0.0f,1.0f) || !positive_range(d.gravity_factor,0.0f,4.0f)) return false;
+    if (d.motion==MotionType::Static && d.velocity!=Vec3{}) return false;
+    if (d.shape==ShapeType::Sphere) return positive_range(d.radius,0.025f,10.0f);
+    return positive_range(d.half_extent.x,0.025f,10.0f) &&
+        positive_range(d.half_extent.y,0.025f,10.0f) && positive_range(d.half_extent.z,0.025f,10.0f);
+}
+JPH::Vec3 vector(Vec3 v) noexcept { return {v.x,v.y,v.z}; }
+JPH::RVec3 position(Vec3 v) noexcept { return {v.x,v.y,v.z}; }
+JPH::Quat rotation(Quaternion q) noexcept { return JPH::Quat(q.x,q.y,q.z,q.w).Normalized(); }
+Vec3 from_vector(JPH::Vec3Arg v) noexcept { return {v.GetX(),v.GetY(),v.GetZ()}; }
+Vec3 from_position(JPH::RVec3Arg v) noexcept {
+    return {static_cast<float>(v.GetX()),static_cast<float>(v.GetY()),static_cast<float>(v.GetZ())};
+}
+Quaternion from_rotation(JPH::QuatArg q) noexcept { return {q.GetX(),q.GetY(),q.GetZ(),q.GetW()}; }
+} // namespace
+
+struct World::Impl {
+    // Layer/filter lifetimes exceed PhysicsSystem. The synchronous job system and reusable scratch
+    // storage are sized for this body/contact budget; Jolt can fall back to heap rather than abort
+    // on scratch exhaustion. Worker-pool scheduling is a later measured stage.
+    Layers layers;
+    PairFilter pair_filter;
+    BroadFilter broad_filter;
+    JPH::TempAllocatorImplWithMallocFallback temporary{8U*1024U*1024U};
+    JPH::JobSystemSingleThreaded jobs{JPH::cMaxPhysicsJobs};
+    JPH::PhysicsSystem system;
+    struct Entry { JPH::BodyID backend; MotionType motion; };
+    std::unordered_map<BodyId,Entry> bodies;
+    std::uint64_t ticks{};
+    bool healthy{true};
+
+    explicit Impl(Vec3 gravity) {
+        system.Init(static_cast<JPH::uint>(max_bodies),0,16384,16384,layers,broad_filter,pair_filter);
+        system.SetGravity(vector(gravity));
+        bodies.reserve(max_bodies);
+    }
+    ~Impl() {
+        auto& api=system.GetBodyInterface();
+        for (const auto& pair:bodies) {
+            api.RemoveBody(pair.second.backend);
+            api.DestroyBody(pair.second.backend);
+        }
+    }
+
+    // Snapshot one live solver body without exposing backend handles.
+    BodyState read(const Entry& entry) const {
+        const auto& api=system.GetBodyInterface();
+        JPH::RVec3 p;
+        JPH::Quat q;
+        api.GetPositionAndRotation(entry.backend,p,q);
+        return {entry.motion,from_position(p),from_rotation(q),
+            from_vector(api.GetLinearVelocity(entry.backend)),from_vector(api.GetAngularVelocity(entry.backend))};
+    }
+    static bool valid_state(const BodyState& state) noexcept {
+        return finite(state.position) && normalized(state.rotation) && finite(state.velocity) &&
+            finite(state.angular_velocity);
+    }
+};
+
+World::World(Vec3 gravity) {
+    if (!bounded(gravity,100.0f)) throw std::invalid_argument("Invalid 3D gravity");
+    ensure_runtime();
+    impl_=std::make_unique<Impl>(gravity);
+}
+World::~World()=default;
+
+BodyId World::create(const BodyDescription& description) {
+    if (!impl_->healthy || impl_->bodies.size()>=max_bodies || !valid(description)) return 0;
+    JPH::RefConst<JPH::Shape> shape;
+    if (description.shape==ShapeType::Box) {
+        const auto half=description.half_extent;
+        const float convex=std::min({0.05f,half.x*0.25f,half.y*0.25f,half.z*0.25f});
+        JPH::BoxShapeSettings settings(vector(half),convex);
+        settings.mDensity=description.density;
+        auto created=settings.Create();
+        if (created.HasError()) return 0;
+        shape=created.Get();
+    } else {
+        JPH::SphereShapeSettings settings(description.radius);
+        settings.mDensity=description.density;
+        auto created=settings.Create();
+        if (created.HasError()) return 0;
+        shape=created.Get();
+    }
+    const bool dynamic=description.motion==MotionType::Dynamic;
+    JPH::BodyCreationSettings settings(shape,position(description.position),rotation(description.rotation),
+        dynamic?JPH::EMotionType::Dynamic:JPH::EMotionType::Static,dynamic?dynamic_layer:static_layer);
+    settings.mFriction=description.friction;
+    settings.mRestitution=description.restitution;
+    settings.mGravityFactor=description.gravity_factor;
+    settings.mLinearVelocity=vector(description.velocity);
+    settings.mMotionQuality=dynamic?JPH::EMotionQuality::LinearCast:JPH::EMotionQuality::Discrete;
+    auto& api=impl_->system.GetBodyInterface();
+    const auto id=allocate_id();
+    if (id==0) return 0;
+    const auto backend=api.CreateAndAddBody(settings,dynamic?JPH::EActivation::Activate:JPH::EActivation::DontActivate);
+    if (backend.IsInvalid()) return 0;
+    try {
+        impl_->bodies.emplace(id,Impl::Entry{backend,description.motion});
+    } catch (...) {
+        api.RemoveBody(backend);
+        api.DestroyBody(backend);
+        return 0;
+    }
+    return id;
+}
+bool World::destroy(BodyId id) {
+    const auto entry=impl_->bodies.find(id);
+    if (entry==impl_->bodies.end()) return false;
+    auto& api=impl_->system.GetBodyInterface();
+    api.RemoveBody(entry->second.backend);
+    api.DestroyBody(entry->second.backend);
+    impl_->bodies.erase(entry);
+    return true;
+}
+std::optional<BodyState> World::state(BodyId id) const {
+    const auto entry=impl_->bodies.find(id);
+    if (!impl_->healthy || entry==impl_->bodies.end()) return std::nullopt;
+    const auto result=impl_->read(entry->second);
+    if (!Impl::valid_state(result)) return std::nullopt;
+    return result;
+}
+std::size_t World::body_count() const noexcept { return impl_->bodies.size(); }
+std::uint64_t World::tick() const noexcept { return impl_->ticks; }
+bool World::set_velocity(BodyId id, Vec3 velocity) {
+    const auto entry=impl_->bodies.find(id);
+    if (!impl_->healthy || entry==impl_->bodies.end() || entry->second.motion!=MotionType::Dynamic ||
+        !bounded(velocity,100.0f)) return false;
+    impl_->system.GetBodyInterface().SetLinearVelocity(entry->second.backend,vector(velocity));
+    return true;
+}
+bool World::apply_impulse(BodyId id, Vec3 impulse) {
+    const auto entry=impl_->bodies.find(id);
+    if (!impl_->healthy || entry==impl_->bodies.end() || entry->second.motion!=MotionType::Dynamic ||
+        !bounded(impulse,10000.0f)) return false;
+    impl_->system.GetBodyInterface().AddImpulse(entry->second.backend,vector(impulse));
+    return true;
+}
+bool World::step() {
+    if (!impl_->healthy || impl_->ticks==std::numeric_limits<std::uint64_t>::max()) return false;
+    const auto result=impl_->system.Update(fixed_delta,1,&impl_->temporary,&impl_->jobs);
+    if (result!=JPH::EPhysicsUpdateError::None ||
+        std::any_of(impl_->bodies.begin(),impl_->bodies.end(),[this](const auto& pair) {
+            return !Impl::valid_state(impl_->read(pair.second));
+        })) {
+        impl_->healthy=false;
+        return false;
+    }
+    ++impl_->ticks;
+    return true;
+}
+} // namespace forge::physics3d

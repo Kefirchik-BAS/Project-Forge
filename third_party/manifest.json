@@ -53,6 +53,45 @@
       },
       "validation_status": "candidate",
       "review_reference": "third_party/miniaudio-review.md"
+    },
+    {
+      "package_id": "thirdparty.jolt",
+      "name": "Jolt Physics",
+      "version_or_commit": "5.7.0",
+      "source_kind": "release_archive",
+      "source_url": "https://codeload.github.com/jrouwe/JoltPhysics/tar.gz/cf16769bb0ede9c45d57d06068ff0689e9702f5c",
+      "source_revision": "cf16769bb0ede9c45d57d06068ff0689e9702f5c",
+      "retrieval_date_utc": "2026-12-25T17:45:00Z",
+      "archive_sha256": "4a6b3fed152fd0fa3d9a855f0e8ed06e74ecd5fa1021ae2e1fc3249c30d769bd",
+      "license_expression": "MIT",
+      "license_file_path": "third_party/licenses/jolt.txt",
+      "transitive_dependencies": [],
+      "local_patches": [],
+      "supported_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "build_options": {
+        "FORGE_ENABLE_JOLT": false,
+        "JPH_BUILD_SHARED_LIBS": false,
+        "DOUBLE_PRECISION": false,
+        "INTERPROCEDURAL_OPTIMIZATION": false,
+        "JPH_USE_DX12": false,
+        "JPH_USE_VK": false,
+        "JPH_USE_MTL": false,
+        "JPH_USE_CPU_COMPUTE": false,
+        "USE_SSE4_1": false,
+        "USE_SSE4_2": false,
+        "USE_AVX": false,
+        "USE_AVX2": false,
+        "USE_AVX512": false,
+        "USE_LZCNT": false,
+        "USE_TZCNT": false,
+        "USE_F16C": false,
+        "USE_FMADD": false
+      },
+      "validation_status": "candidate",
+      "review_reference": "third_party/jolt-review.md"
     }
   ]
 }

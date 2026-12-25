@@ -1,0 +1,5 @@
+add_library(forge_physics3d STATIC src/world.cpp)
+target_include_directories(forge_physics3d PUBLIC include)
+target_compile_features(forge_physics3d PUBLIC cxx_std_20)
+target_link_libraries(forge_physics3d PRIVATE Jolt::Jolt)
+set_target_properties(forge_physics3d PROPERTIES POSITION_INDEPENDENT_CODE ON)

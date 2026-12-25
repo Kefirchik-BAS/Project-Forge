@@ -1,0 +1,45 @@
+name: Сборка и проверка физики 3D
+on:
+  push:
+    branches: [main]
+    paths:
+      - "CMakeLists.txt"
+      - "cmake/ForgeJolt.cmake"
+      - "engine/native/physics3d/**"
+      - "tests/Unit/Physics3D/**"
+      - "third_party/manifest.json"
+      - "third_party/licenses/jolt.txt"
+      - ".github/workflows/physics3d-dependency.yml"
+  pull_request:
+    paths:
+      - "CMakeLists.txt"
+      - "cmake/ForgeJolt.cmake"
+      - "engine/native/physics3d/**"
+      - "tests/Unit/Physics3D/**"
+      - "third_party/manifest.json"
+      - "third_party/licenses/jolt.txt"
+      - ".github/workflows/physics3d-dependency.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  physics3d:
+    name: Jolt CPU / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Настройка Windows
+        if: runner.os == 'Windows'
+        run: cmake -S . -B out/physics3d -A x64 -DFORGE_ENABLE_JOLT=ON -DBUILD_TESTING=ON
+      - name: Настройка Linux
+        if: runner.os == 'Linux'
+        run: cmake -S . -B out/physics3d -DCMAKE_BUILD_TYPE=Release -DFORGE_ENABLE_JOLT=ON -DBUILD_TESTING=ON
+      - name: Сборка CPU-бэкенда и контракта
+        run: cmake --build out/physics3d --config Release --target forge_physics3d_tests --parallel 4
+      - name: Столкновения, гравитация и изоляция миров
+        run: ctest --test-dir out/physics3d -C Release -R forge_physics3d_world --output-on-failure --no-tests=error
