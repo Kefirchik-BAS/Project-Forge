@@ -40,6 +40,7 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(ForgeEditorTest)' == 'true'">
     <Compile Include="../../tests/EditorHistory/WindowSmoke.cs" Link="WindowSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/AdventureExportSmoke.cs" Link="AdventureExportSmoke.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(ForgeGpuDiagnostics)' == 'true'">
     <DefineConstants>$(DefineConstants);FORGE_GPU_DIAGNOSTICS</DefineConstants>

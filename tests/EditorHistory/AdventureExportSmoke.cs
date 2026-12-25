@@ -1,0 +1,202 @@
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.Json;
+using ProjectForge.VisualLogic;
+using ProjectForge.GameUI;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Edit a copied adventure through actual dialogs, F5/F6, then export from a different active scene.</summary>
+    private async Task VerifyEditedAdventureExportAsync(DirectoryInfo root, string? publishedRuntime = null, string? exportParent = null)
+    {
+        const string savedLabel="СКЛАД · РЕДАКЦИЯ", exportedLabel="СКЛАД · ЭКСПОРТ";
+        var sample=Path.GetFullPath("samples/Adventure");
+        var originals=Directory.EnumerateFiles(sample,"*",SearchOption.AllDirectories)
+            .ToDictionary(path=>path,File.ReadAllBytes);
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Экспедиция — проверка экспорта",sample);
+        await ShowProjectAsync(project);
+        var main=_currentScene!;
+        var catalog=await _projectService.LoadSceneCatalogAsync(project);
+        var storage=catalog.Single(level=>level.SceneId!=main.SceneId);
+        if(main.SceneId!=project.DefaultScene) throw new Exception("Adventure copy default");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        Button Find(Window window,string key)=>window.GetVisualDescendants().OfType<Button>()
+            .Single(button=>button.Content?.ToString()==EditorLocalization.Get(key));
+        bool Displays(Window window,string text)=>window.GetVisualDescendants().OfType<TextBlock>()
+            .Any(block=>block.IsVisible && block.Text==text);
+        async Task Until(Func<bool> ready,string error)
+        {
+            for(int i=0;i<100 && !ready();i++) await Task.Delay(50);
+            if(!ready()) throw new Exception(error);
+        }
+
+        // Edit the portal's shared integer using the same node search and property editor as the user.
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,main) ?? throw new Exception("Adventure source graph");
+        var node=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetInt &&
+            SceneGraphDraft.ReadValue(n,"value")=="2");
+        var graphDialog=new GraphEditorWindow(project,main,source,catalog);
+        var graphOpened=graphDialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            var search=graphDialog.GetVisualDescendants().OfType<TextBox>().Single(box=>box.Name=="FindGraphNodeText");
+            search.Text=node.Id.ToString("D"); await Task.Delay(60);
+            Find(graphDialog,"GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(80);
+            var value=graphDialog.GetVisualDescendants().OfType<TextBox>().Single(box=>box.IsVisible && box.Text=="2");
+            value.Text="7";
+            Find(graphDialog,"GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Find(graphDialog,"GraphCheck").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if(!Displays(graphDialog,EditorLocalization.Get("GraphValid"))) throw new Exception("Edited portal graph invalid");
+            Find(graphDialog,"SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(graphOpened,Task.Delay(5000))!=graphOpened || !await graphOpened)
+                throw new Exception("Edited adventure graph did not save");
+        }
+        finally { if(graphDialog.IsVisible) graphDialog.Close(false); }
+        var modified=await ProjectService.ReadSceneGraphSourceAsync(project,main) ?? throw new Exception("Edited graph missing");
+        if(SceneGraphDraft.ReadValue(modified.Document.Nodes.Single(n=>n.Id==node.Id),"value")!="7")
+            throw new Exception("Edited graph round trip");
+
+        async Task EditHud(string label)
+        {
+            var scene=_currentScene!;
+            var graph=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            var dialog=new HudEditorWindow(SceneHud.Read(scene),graph?.Document.Variables,directory);
+            var opened=dialog.ShowDialog<HudDocument?>(this);
+            try
+            {
+                await Task.Delay(100);
+                dialog.GetVisualDescendants().OfType<ListBox>().Single().SelectedIndex=0;
+                var text=dialog.GetVisualDescendants().OfType<TextBox>().Single(box=>box.MaxLength==300);
+                text.Text=label;
+                Find(dialog,"GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+                if(!Displays(dialog,label)) throw new Exception("Edited Cyrillic HUD preview");
+                Find(dialog,"SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(await Task.WhenAny(opened,Task.Delay(5000))!=opened || await opened is not { } result)
+                    throw new Exception("Edited HUD did not save");
+                RememberScene(); _currentScene=SceneHud.Write(scene,result);
+            }
+            finally { if(dialog.IsVisible) dialog.Close(null); }
+        }
+        if(!await SwitchSceneAsync(()=>_projectService.LoadSceneAsync(project,Path.GetFileName(storage.SceneFilePath))))
+            throw new Exception("Open storage");
+        await EditHud(savedLabel);
+        if(!await SaveCurrentAsync()) throw new Exception("Save edited HUD");
+        if(!await SwitchSceneAsync(()=>_projectService.LoadMainSceneAsync(project))) throw new Exception("Return to first scene");
+
+        // F5 uses the saved graph and switches the live world while leaving the editor's active scene intact.
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs()); OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var runtime=_runtimeService ?? throw new Exception("Adventure F5 failed");
+            runtime.SetPreviewFocus(true); runtime.SetMovementKey(3,true);
+            for(int tick=0;tick<240 && _runtimeScene?.SceneId!=storage.SceneId;tick++) OnStepRuntimeClick(this,new RoutedEventArgs());
+            if(_runtimeScene?.SceneId!=storage.SceneId || !_runtimePaused || _currentScene?.SceneId!=main.SceneId ||
+                _runtimeService?.SessionState.Read("Экспедиция.Этап")!=7 ||
+                _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7"))
+                throw new Exception("Edited Adventure F5/F6 cross-scene state");
+            CaptureTestWindow(_runtimePreview,"adventure-edited-f5");
+        }
+        finally { StopRuntime(); }
+
+        if(!await SwitchSceneAsync(()=>_projectService.LoadSceneAsync(project,Path.GetFileName(storage.SceneFilePath))))
+            throw new Exception("Open storage for export");
+        await EditHud(exportedLabel); // Intentionally unsaved: export must include this snapshot.
+        var active=_currentScene!;
+        if(!HasChanges || SceneHud.Read(await _projectService.LoadSceneAsync(project,Path.GetFileName(storage.SceneFilePath))).Texts[0].Text!=savedLabel)
+            throw new Exception("Unsaved HUD snapshot isolation");
+        var choices=await _projectService.LoadSceneCatalogAsync(project,active);
+        var selector=new GameStartSceneWindow(choices,project.DefaultScene,active.SceneId);
+        var selected=selector.ShowDialog<Guid?>(this);
+        await Task.Delay(100);
+        var combo=selector.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="ExportStartSceneChoice");
+        if(combo.Items.Count!=2 || combo.SelectedIndex!=0 || combo.SelectedItem?.ToString()?.Contains(main.Name)!=true)
+            throw new Exception("Export defaults to project start rather than active storage");
+        CaptureTestWindow(selector,"adventure-export-start");
+        Find(selector,"ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(await Task.WhenAny(selected,Task.Delay(5000))!=selected || await selected!=main.SceneId)
+            throw new Exception("Select project start");
+        var alternative=new GameStartSceneWindow(choices,project.DefaultScene,active.SceneId);
+        var chosen=alternative.ShowDialog<Guid?>(this);
+        await Task.Delay(100);
+        alternative.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex=1;
+        Find(alternative,"ExportContinue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(await Task.WhenAny(chosen,Task.Delay(5000))!=chosen || await chosen!=storage.SceneId)
+            throw new Exception("Select explicit alternate start");
+        var cancelled=new GameStartSceneWindow(choices,project.DefaultScene,active.SceneId);
+        var cancelResult=cancelled.ShowDialog<Guid?>(this);
+        await Task.Delay(80); Find(cancelled,"Cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(await Task.WhenAny(cancelResult,Task.Delay(5000))!=cancelResult || await cancelResult is not null)
+            throw new Exception("Export start cancellation");
+
+        // On Windows CI the runtime comes from the actual package; local headless uses inert placeholders.
+        var runtimeRoot=publishedRuntime ?? Path.Combine(root.FullName,"RuntimeFixture");
+        if(publishedRuntime is null)
+        {
+            Directory.CreateDirectory(Path.Combine(runtimeRoot,"Engine"));
+            Directory.CreateDirectory(Path.Combine(runtimeRoot,"Editor"));
+            File.WriteAllText(Path.Combine(runtimeRoot,"Project Forge.exe"),"fixture");
+            File.WriteAllText(Path.Combine(runtimeRoot,"Engine","forge_abi.dll"),"fixture");
+            File.WriteAllText(Path.Combine(runtimeRoot,"Engine","runtime-files.txt"),"");
+        }
+        var parent=exportParent ?? Path.Combine(root.FullName,"Export");
+        Directory.CreateDirectory(parent);
+        try { _=await ProjectService.ExportGameAsync(runtimeRoot,parent,project,active,Guid.NewGuid()); throw new Exception("Unknown export entry accepted"); }
+        catch(InvalidDataException) { }
+        if(Directory.EnumerateFileSystemEntries(parent).Any()) throw new Exception("Invalid export left partial output");
+        string exe=await ProjectService.ExportGameAsync(runtimeRoot,parent,project,active,main.SceneId);
+        var data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj");
+        var exported=await _projectService.OpenAsync(data);
+        var levels=await _projectService.LoadSceneCatalogAsync(exported);
+        if(exported.DefaultScene!=main.SceneId || levels.Length!=2 ||
+            SceneHud.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Texts[0].Text!=exportedLabel ||
+            SceneHud.Read(await _projectService.LoadSceneAsync(project,Path.GetFileName(storage.SceneFilePath))).Texts[0].Text!=savedLabel)
+            throw new Exception("Export start and unsaved storage snapshot");
+        var savedRoot=Path.Combine(root.FullName,"Saves");
+        var game=RuntimePreviewWindow.OpenGame(data,savedRoot);
+        try
+        {
+            game.Show();
+            await Until(()=>Displays(game,SceneHud.Read(main).Texts[0].Text),"Exported game initial HUD");
+            void Move(bool held)=>game.RaiseEvent(new KeyEventArgs { RoutedEvent=held?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D });
+            Move(true);
+            await Until(()=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible &&
+                t.Text?.Contains(EditorLocalization.Get("GameCheckpoint"))==true),"Exported checkpoint");
+            Move(false);
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
+            var save=Find(game,"GameSaveCheckpoint"); var load=Find(game,"GameLoadCheckpoint");
+            if(!save.IsEnabled || !save.IsVisible) throw new Exception("Exported game save not available");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var slot=new ProjectForge.Gameplay.CheckpointSaveStore(savedRoot,exported.ProjectId);
+            if(!slot.Exists() || slot.Load().SceneId!=main.SceneId) throw new Exception("Exported checkpoint not saved");
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
+            Move(true);
+            await Until(()=>game.Title?.EndsWith(storage.Name)==true && Displays(game,exportedLabel) && Displays(game,"Этап: 7"),
+                "Exported game edited HUD and portal behavior");
+            CaptureTestWindow(game,"adventure-edited-game");
+            Move(false);
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
+            if(!load.IsEnabled) throw new Exception("Exported checkpoint not visible from new scene");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>game.Title?.EndsWith(main.Name)==true && Displays(game,"Этап: 1"),"Exported game restored checkpoint");
+            if(!Displays(game,SceneHud.Read(main).Texts[0].Text)) throw new Exception("Restored main HUD missing");
+        }
+        finally { game.Close(); }
+        if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))) ||
+            !ReferenceEquals(_currentScene,active) || !HasChanges)
+            throw new Exception("Adventure template or editor snapshot changed during export");
+        // Clear the temporary unsaved editor state before the next test or window close.
+        _currentScene=_savedScene;
+        ResetHistory();
+        Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
+    }
+}

@@ -1,4 +1,8 @@
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 
@@ -6,27 +10,60 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Export all project scenes, starting with the active editor snapshot, without modifying the source project.</summary>
+    /// <summary>Export all project scenes, keeping the active editor snapshot and choosing an independent entry scene, without modifying the source project.</summary>
     private async void OnExportGame(object? sender, RoutedEventArgs args)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue) return;
         try
         {
+            string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+            if (!OperatingSystem.IsWindows() || !File.Exists(Path.Combine(root, "Engine", "runtime-files.txt")))
+                throw new InvalidOperationException(EditorLocalization.Get("ExportRequiresWindows"));
+            var levels = await _projectService.LoadSceneCatalogAsync(project, scene);
+            Guid? startupScene = project.DefaultScene;
+            if (levels.Length > 1)
+                startupScene = await new GameStartSceneWindow(levels, project.DefaultScene, scene.SceneId).ShowDialog<Guid?>(this);
+            if (startupScene is not Guid entry || !ReferenceEquals(_currentProject, project) ||
+                !ReferenceEquals(_currentScene, scene)) return;
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
                 Title = EditorLocalization.Get("ExportGame"), AllowMultiple = false
             });
             if (folders.FirstOrDefault() is not { } target) return;
             var parent = target.Path.LocalPath;
-            string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
-            if (!OperatingSystem.IsWindows() || !File.Exists(Path.Combine(root, "Engine", "runtime-files.txt")))
-                throw new InvalidOperationException(EditorLocalization.Get("ExportRequiresWindows"));
+            if (!ReferenceEquals(_currentProject, project) || !ReferenceEquals(_currentScene, scene)) return;
             SetStatus(EditorLocalization.Get("ExportBusy"));
-            string output = await Task.Run(() => ProjectService.ExportGameAsync(root, parent, project, scene));
+            string output = await Task.Run(() => ProjectService.ExportGameAsync(root, parent, project, scene, entry));
             Log(output);
             SetStatus(EditorLocalization.Format("ExportDone", output));
         }
         catch (Exception ex) { ReportError(EditorLocalization.Get("ExportGame"), ex); }
+    }
+}
+
+/// <summary>Choose the first exported scene independently of the scene currently being edited.</summary>
+internal sealed class GameStartSceneWindow : Window
+{
+    internal GameStartSceneWindow(ForgeSceneManifest[] levels, Guid? projectDefault, Guid active)
+    {
+        if(levels.Length==0 || !levels.Any(level=>level.SceneId==projectDefault))
+            throw new InvalidDataException("Missing project start scene.");
+        var ordered=levels.OrderByDescending(level=>level.SceneId==projectDefault).ThenBy(level=>level.Name,StringComparer.CurrentCulture).ToArray();
+        string Label(ForgeSceneManifest level) => level.Name + " (" + Path.GetFileName(level.SceneFilePath) + ")" +
+            (level.SceneId==projectDefault ? " · "+EditorLocalization.Get("ExportProjectStart") : "") +
+            (level.SceneId==active ? " · "+EditorLocalization.Get("ExportActiveScene") : "");
+        Title=EditorLocalization.Get("ExportStartScene"); Width=530; MinWidth=420; Height=230; CanResize=false;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var choices=new ComboBox { Name="ExportStartSceneChoice",ItemsSource=ordered.Select(Label).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch };
+        var confirm=new Button { Name="ExportStartSceneContinue",Content=EditorLocalization.Get("ExportContinue"),IsDefault=true };
+        var cancel=new Button { Name="ExportStartSceneCancel",Content=EditorLocalization.Get("Cancel"),IsCancel=true };
+        confirm.Click+=(_,_)=>{ int index=choices.SelectedIndex; if(index>=0 && index<ordered.Length) Close((Guid?)ordered[index].SceneId); };
+        cancel.Click+=(_,_)=>Close(null);
+        Content=new StackPanel { Margin=new Thickness(16),Spacing=12,Children={
+            new TextBlock { Text=EditorLocalization.Get("ExportStartHelp"),TextWrapping=TextWrapping.Wrap },
+            choices,
+            new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=10,Children={cancel,confirm} }
+        }};
     }
 }
 
@@ -48,9 +85,11 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Stage only published runtime files and referenced sprites. Publish by a same-volume directory rename.</summary>
-    internal static async Task<string> ExportGameAsync(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene)
+    internal static async Task<string> ExportGameAsync(string root, string parent, ForgeProjectManifest project, ForgeSceneManifest scene, Guid? startupSceneId = null)
     {
         var catalog = await new ProjectService().LoadSceneCatalogAsync(project, scene).ConfigureAwait(false);
+        var startId = startupSceneId ?? scene.SceneId;
+        if(!catalog.Any(level=>level.SceneId==startId)) throw new InvalidDataException("The selected start scene is not part of the project.");
         ValidateSceneTransitions(catalog);
         var graphs = await LoadSceneGraphsAsync(project, catalog).ConfigureAwait(false);
         if (!File.Exists(Path.Combine(root, "box2d.txt")) &&
@@ -114,11 +153,11 @@ public sealed partial class ProjectService
                 _ = ProjectForge.Audio.WaveClip.Read(file);
             }
             File.WriteAllText(Path.Combine(data, "Project.forgeproj"),
-                JsonSerializer.Serialize(project with { DefaultScene = scene.SceneId, AssetRoots = ["Assets"] }, JsonOptions));
-            // UUID filenames avoid collisions when the active scene becomes Main in the exported project.
+                JsonSerializer.Serialize(project with { DefaultScene = startId, AssetRoots = ["Assets"] }, JsonOptions));
+            // UUID filenames avoid collisions when the selected startup scene becomes Main in the exported project.
             foreach (var level in catalog)
             {
-                string file = level.SceneId == scene.SceneId ? "Main.forgeScene" : $"{level.SceneId:N}.forgeScene";
+                string file = level.SceneId == startId ? "Main.forgeScene" : $"{level.SceneId:N}.forgeScene";
                 File.WriteAllText(Path.Combine(data, "Scenes", file), JsonSerializer.Serialize(level, JsonOptions));
             }
             foreach (var (sceneId, graph) in graphs)

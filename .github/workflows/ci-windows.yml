@@ -87,6 +87,51 @@ jobs:
         shell: pwsh
         run: ./scripts/package-editor.ps1
 
+      - name: Правка экспедиции, экспорт и запуск Game.exe
+        shell: pwsh
+        run: |
+          $env:FORGE_TEST_EDIT_EXPORT_ONLY = '1'
+          $env:FORGE_CAPTURE_WINDOWS = '1'
+          $env:FORGE_TEST_PACKAGED_ROOT = (Resolve-Path out/editor/windows-x64).Path
+          $env:FORGE_TEST_EDIT_EXPORT_PARENT = Join-Path (Get-Location) 'out/edited-adventure'
+          $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/adventure-export.err"
+          if (!$p.WaitForExit(45000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/adventure-export.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки экспедиции'
+          }
+          Get-Content "$env:RUNNER_TEMP/adventure-export.err"
+          if ($p.ExitCode -ne 0) { throw "Ошибка правки/экспорта $($p.ExitCode)" }
+          $exe = Join-Path $env:FORGE_TEST_EDIT_EXPORT_PARENT 'Game/Game.exe'
+          $launcher = Start-Process $exe -PassThru
+          $window = $null
+          try {
+            foreach ($i in 1..40) {
+              Start-Sleep -Milliseconds 500
+              $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($launcher.Id) AND Name = 'ProjectForge.Editor.exe'"
+              if (!$child) { continue }
+              $window = Get-Process -Id $child.ProcessId
+              if ($window.MainWindowTitle -eq 'Экспедиция — проверка экспорта' -and $window.Responding) {
+                if (!$window.CloseMainWindow() -or !$window.WaitForExit(10000)) { throw 'Не удалось закрыть экспортированную игру' }
+                if (!$launcher.WaitForExit(5000) -or $launcher.ExitCode -ne 0) { throw 'Сбой Game.exe' }
+                return
+              }
+            }
+            throw 'Не запустилась экспортированная экспедиция'
+          } finally {
+            if ($window -and !$window.HasExited) { $window.Kill() }
+            if (!$launcher.HasExited) { $launcher.Kill() }
+          }
+
+      - name: Снимки отредактированной экспедиции
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-edited-adventure-${{ github.run_number }}
+          path: out/editor-views/adventure-*.png
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Загрузка пакета редактора Windows в артефакты
         uses: actions/upload-artifact@v4
         with:

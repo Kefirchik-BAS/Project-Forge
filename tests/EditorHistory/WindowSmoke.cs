@@ -5363,6 +5363,14 @@ public partial class MainWindow
         {
             await Task.Delay(150);
             EditorLocalization.Apply("ru");
+            if(Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_ONLY")=="1")
+            {
+                string? package=Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_ROOT");
+                string? export=Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_PARENT");
+                await VerifyEditedAdventureExportAsync(root,package,export);
+                result=0;
+                return;
+            }
             CaptureEditorView("home");
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
