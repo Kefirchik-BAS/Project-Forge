@@ -26,6 +26,7 @@ public partial class MainWindow
             SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry ||
             _assetPreviewBitmap is null || !IsUsableSpriteAsset(entry.AssetPath)) return;
         _placementAsset = entry.AssetPath;
+        _placementRegion = _assetRegion;
         _stampMode = true;
         _stampCollider = StampColliderInput.IsChecked == true;
         StampColliderInput.IsEnabled = false;
@@ -103,25 +104,25 @@ public partial class MainWindow
         for (var y = bounds.Top; y <= bounds.Bottom; y++)
         for (var x = bounds.Left; x <= bounds.Right; x++)
             cells.Add((x, y));
-        CommitGridCells(path, cells, _stampCollider);
+        CommitGridCells(path, cells, _stampCollider, _placementRegion);
         return true;
     }
 
     /// <summary>Creates one atomic grid edit shared by rectangle and freehand tools.</summary>
-    private bool CommitGridCells(string path, IReadOnlyList<(int X, int Y)> cells, bool collider)
+    private bool CommitGridCells(string path, IReadOnlyList<(int X, int Y)> cells, bool collider, TileSourceRect? region = null)
     {
         if (_currentScene is null || cells.Count == 0 || cells.Count > StampLimit) return false;
-        if (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is not { } image)
+        if (!IsUsableSpriteAsset(path) || SceneSpriteRegion.Pixels(GetSpriteBitmap(path), region) is not { } pixels)
         {
             CancelSpritePlacement();
             SetStatus(EditorLocalization.Get("SpriteUnavailable"));
             return false;
         }
         // Match the existing sprite geometry; uniform scale fits the largest dimension inside the grid cell.
-        var geometry = GridSpriteGeometry.Fit(image.PixelSize.Width, image.PixelSize.Height, _gridStep);
+        var geometry = GridSpriteGeometry.Fit(pixels.Width, pixels.Height,_gridStep);
         var scale = geometry.Scale;
         var occupied = _currentScene.Entities
-            .Where(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == path && !SceneSpriteRegion.Read(entity).HasValue)
+            .Where(entity => ForgeSceneSprite2D.ReadAssetPath(entity) == path && SceneSpriteRegion.Read(entity) == region)
             .Select(ForgeSceneTransform2D.Read)
             .Select(transform => (transform.PositionX, transform.PositionY)).ToHashSet();
         var created = new List<ForgeSceneEntity>(cells.Count);
@@ -129,7 +130,7 @@ public partial class MainWindow
         {
             var worldX = (double)x * _gridStep; var worldY = (double)y * _gridStep;
             if (!occupied.Add((worldX, worldY))) continue;
-            var entity = ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
+            var entity = WithLibrarySprite(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path, region);
             entity = ForgeSceneTransform2D.Write(entity, new ForgeTransform2D(worldX, worldY, 0, scale, scale));
             if (collider)
             {

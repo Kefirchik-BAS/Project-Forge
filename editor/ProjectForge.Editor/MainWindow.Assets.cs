@@ -16,6 +16,7 @@ public partial class MainWindow
     private SpriteAssetEntry[] _allSpriteAssets = [];
     private Bitmap? _assetPreviewBitmap;
     private string? _placementAsset;
+    private TileSourceRect? _assetRegion, _placementRegion;
     private bool _refreshingAssets;
 
     /// <summary>Lists only direct, supported image files within a project's real Assets/Sprites folder.</summary>
@@ -83,6 +84,7 @@ public partial class MainWindow
     /// <summary>Updates the filtered list without re-enumerating the project on each keystroke.</summary>
     private void ApplySpriteFilter(string? selectedPath)
     {
+        var retainedRegion = (SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath == selectedPath ? _assetRegion : null;
         CancelSpritePlacement();
         _refreshingAssets = true;
         try
@@ -95,7 +97,7 @@ public partial class MainWindow
                 SpriteAssetCount.Text = EditorLocalization.Format("SpriteAssetCount", visible.Length);
         }
         finally { _refreshingAssets = false; }
-        UpdateSpriteAssetPreview();
+        UpdateSpriteAssetPreview(retainedRegion);
     }
 
     /// <summary>Filters the resource list as the user types, retaining only a visible selection.</summary>
@@ -116,13 +118,16 @@ public partial class MainWindow
     private void ClearSpriteAssetPreview()
     {
         SpriteAssetPreview.Source = null;
+        _assetRegion = null;
+        SelectLibraryRegionButton.IsEnabled = ClearLibraryRegionButton.IsEnabled = false;
+        PreviousLibraryRegionButton.IsEnabled = NextLibraryRegionButton.IsEnabled = false;
         _assetPreviewBitmap?.Dispose();
         _assetPreviewBitmap = null;
         SpriteAssetPreviewPanel.IsVisible = false;
     }
 
     /// <summary>Decodes only the selected resource and shows its original dimensions, or a load error.</summary>
-    private void UpdateSpriteAssetPreview()
+    private void UpdateSpriteAssetPreview(TileSourceRect? retainedRegion = null)
     {
         ClearSpriteAssetPreview();
         var entry = SpriteAssetsList.SelectedItem as SpriteAssetEntry;
@@ -131,11 +136,10 @@ public partial class MainWindow
             try { _assetPreviewBitmap = LoadSpriteBitmap(entry.AssetPath); }
             catch (Exception error) { Log(error.Message); }
         }
-        SpriteAssetPreview.Source = _assetPreviewBitmap;
         SpriteAssetPreviewPanel.IsVisible = entry is not null;
-        SpriteAssetDetails.Text = _assetPreviewBitmap is { } bitmap
-            ? EditorLocalization.Format("SpriteAssetDimensions", bitmap.PixelSize.Width, bitmap.PixelSize.Height)
-            : EditorLocalization.Get("SpriteUnavailable");
+        SetLibraryRegion(entry is null ? null : retainedRegion);
+        if (entry is not null && retainedRegion.HasValue && !_assetRegion.HasValue)
+            SetStatus(EditorLocalization.Get("SpriteRegionInvalid"));
         UpdateSpriteAssignButton();
         PickSpriteButton.IsEnabled = _currentProject is not null && _currentScene is not null;
         ImportLibraryButton.IsEnabled = _currentProject is not null && !_importingSprites;
@@ -145,6 +149,52 @@ public partial class MainWindow
         StampColliderInput.IsEnabled = StampSpriteButton.IsEnabled && !_stampMode && !_brushMode;
         UpdateAnimationButtons();
     }
+
+    /// <summary>Display an exact source cell without disposing the original decoded library bitmap.</summary>
+    private void SetLibraryRegion(TileSourceRect? region)
+    {
+        var bitmap = _assetPreviewBitmap;
+        _assetRegion = bitmap is not null && region is { } crop && crop.Fits(bitmap.PixelSize) ? crop : null;
+        SpriteAssetPreview.Source = bitmap is null ? null : SceneSpriteRegion.Image(bitmap, _assetRegion);
+        SpriteAssetDetails.Text = bitmap is null ? EditorLocalization.Get("SpriteUnavailable") :
+            EditorLocalization.Format("SpriteAssetDimensions", bitmap.PixelSize.Width, bitmap.PixelSize.Height) +
+            (_assetRegion is { } r ? " · " + EditorLocalization.Format("TileRegionInfo", r.X, r.Y, r.Width, r.Height) : "");
+        SelectLibraryRegionButton.IsEnabled = bitmap is not null;
+        ClearLibraryRegionButton.IsEnabled = _assetRegion.HasValue;
+        PreviousLibraryRegionButton.IsEnabled = NextLibraryRegionButton.IsEnabled =
+            bitmap is not null && _assetRegion is { } selected && selected.TryGetGrid(bitmap.PixelSize, out _);
+    }
+
+    /// <summary>Library crop is a transient authoring selection; no scene or asset files are modified.</summary>
+    private async void OnLibraryRegionClick(object? sender, RoutedEventArgs e)
+    {
+        if (_currentProject is not { } project || _assetPreviewBitmap is not { } bitmap ||
+            SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry ||
+            _switching || _saving || _confirming || _dragEntityId.HasValue) return;
+        var keepBrush = _brushMode && _brushStroke is null && _eraseOperation is null;
+        var erase = _eraseMode;
+        var collider = _stampCollider;
+        CancelSpritePlacement();
+        if (sender == ClearLibraryRegionButton) { SetLibraryRegion(null); return; }
+        if (sender == PreviousLibraryRegionButton || sender == NextLibraryRegionButton)
+        {
+            if (_assetRegion is not { } selected || !selected.TryGetGrid(bitmap.PixelSize, out _)) return;
+            SetLibraryRegion(selected.Step(bitmap.PixelSize, sender == PreviousLibraryRegionButton ? -1 : 1));
+            if (keepBrush) ArmBrush(entry.AssetPath, collider, erase, _assetRegion);
+            return;
+        }
+        var dialog = new TileAtlasWindow(Path.GetDirectoryName(project.ProjectFilePath)!, entry.AssetPath, bitmap,
+            _assetRegion, selectionOnly: true);
+        var result = await dialog.ShowDialog<TileAtlasResult?>(this);
+        if (result?.Region is { } region && ReferenceEquals(project, _currentProject) &&
+            ReferenceEquals(bitmap, _assetPreviewBitmap) &&
+            (SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath == entry.AssetPath)
+            SetLibraryRegion(region);
+    }
+
+    /// <summary>Apply a whole-image or cropped sprite reference in the same authored transaction.</summary>
+    private static ForgeSceneEntity WithLibrarySprite(ForgeSceneEntity entity, string path, TileSourceRect? region) =>
+        SceneSpriteRegion.Write(ForgeSceneSprite2D.Write(entity, path), region);
 
     /// <summary>Changes selected resource, cancelling any pending placement.</summary>
     private void OnSpriteAssetSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -181,6 +231,7 @@ public partial class MainWindow
             SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry ||
             _assetPreviewBitmap is null || !IsUsableSpriteAsset(entry.AssetPath)) return;
         _placementAsset = entry.AssetPath;
+        _placementRegion = _assetRegion;
         SpritePlacementHint.IsVisible = true;
         SpritePlacementMessage.Text = EditorLocalization.Get("SpritePlacementHint");
         PlaceSpriteButton.Content = EditorLocalization.Get("CancelSpritePlacement");
@@ -222,7 +273,7 @@ public partial class MainWindow
         if (_brushMode) { UpdateBrushGhost(point); return; }
         if (_stampMode) { UpdateStampGhost(point); return; }
         if (_placementAsset is not string path || PlacementTransform(point, snap) is not { } transform) return;
-        _ghostEntity ??= ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
+        _ghostEntity ??= WithLibrarySprite(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path, _placementRegion);
         var size = MarkerSize(_ghostEntity, transform);
         var center = ScreenCenter(transform);
         _ghost ??= new Border
@@ -249,6 +300,7 @@ public partial class MainWindow
         PaintSpriteButton.Content = EditorLocalization.Get("PaintSprite");
         _ghostEntity = null;
         _placementAsset = null;
+        _placementRegion = null;
         _stampMode = false;
         _stampCollider = false;
         _stampStart = null;
@@ -265,14 +317,15 @@ public partial class MainWindow
         if (_switching || _confirming || _saving || _dragEntityId.HasValue) return true;
         if (_brushMode) return true; // Brush commits only on pointer release.
         if (_stampMode) return TryStampSprite(point, path);
+        var region = _placementRegion;
         CancelSpritePlacement();
-        if (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null)
+        if (!IsUsableSpriteAsset(path) || !SceneSpriteRegion.Pixels(GetSpriteBitmap(path), region).HasValue)
         {
             SetStatus(EditorLocalization.Get("SpriteUnavailable"));
             return true;
         }
         if (PlacementTransform(point, snap) is not { } transform) return true;
-        var entity = ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
+        var entity = WithLibrarySprite(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path, region);
         entity = ForgeSceneTransform2D.Write(entity, transform);
         RememberScene();
         _currentScene = _currentScene with { Entities = _currentScene.Entities.Append(entity).ToArray() };
@@ -302,7 +355,8 @@ public partial class MainWindow
             SpriteAssetsList.SelectedItem is not SpriteAssetEntry entry || ProtectedSelection())
             return;
         var path = entry.AssetPath;
-        if (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null)
+        var region = _assetRegion;
+        if (!IsUsableSpriteAsset(path) || !SceneSpriteRegion.Pixels(GetSpriteBitmap(path), region).HasValue)
         {
             SetStatus(EditorLocalization.Get("SpriteUnavailable"));
             return;
@@ -311,7 +365,7 @@ public partial class MainWindow
         var ids = selection.ToHashSet();
         if (ids.Count == 0)
         {
-            var entity = ForgeSceneSprite2D.Write(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path);
+            var entity = WithLibrarySprite(CreateSceneEntity(Path.GetFileNameWithoutExtension(path)), path, region);
             RememberScene();
             _currentScene = _currentScene with { Entities = _currentScene.Entities.Append(entity).ToArray() };
             RefreshHierarchy(entity.Id);
@@ -319,13 +373,13 @@ public partial class MainWindow
             return;
         }
         var changed = _currentScene.Entities.Count(entity => ids.Contains(entity.Id) &&
-            (ForgeSceneSprite2D.ReadAssetPath(entity) != path || SceneSpriteRegion.Read(entity).HasValue));
+            (ForgeSceneSprite2D.ReadAssetPath(entity) != path || SceneSpriteRegion.Read(entity) != region));
         if (changed == 0) return;
         RememberScene();
         _currentScene = _currentScene with
         {
             Entities = _currentScene.Entities.Select(item => ids.Contains(item.Id) &&
-                (ForgeSceneSprite2D.ReadAssetPath(item) != path || SceneSpriteRegion.Read(item).HasValue) ? ForgeSceneSprite2D.Write(item, path) : item).ToArray()
+                (ForgeSceneSprite2D.ReadAssetPath(item) != path || SceneSpriteRegion.Read(item) != region) ? WithLibrarySprite(item, path, region) : item).ToArray()
         };
         RefreshHierarchy(selectionIds: selection);
         SetStatus(selection.Length == 1 ? EditorLocalization.Get("SpriteAssigned") :

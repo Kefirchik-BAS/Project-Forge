@@ -36,7 +36,7 @@ internal static class GridErasePolicy
 
     /// <summary>Returns no more than one frontmost matching simple sprite per visited cell.</summary>
     internal static HashSet<Guid> Select(ForgeSceneManifest scene, string path, int step,
-        GridSpriteGeometry geometry, IReadOnlyList<(int X, int Y)> cells, IReadOnlySet<Guid> protectedIds)
+        GridSpriteGeometry geometry, IReadOnlyList<(int X, int Y)> cells, IReadOnlySet<Guid> protectedIds, TileSourceRect? region = null)
     {
         var excluded = protectedIds.ToHashSet();
         foreach (var entity in scene.Entities)
@@ -48,7 +48,7 @@ internal static class GridErasePolicy
         var result = new HashSet<Guid>();
         foreach (var entity in scene.Entities.Reverse())
         {
-            if (ForgeSceneSprite2D.ReadAssetPath(entity) != path) continue;
+            if (ForgeSceneSprite2D.ReadAssetPath(entity) != path || SceneSpriteRegion.Read(entity) != region) continue;
             var t = ForgeSceneTransform2D.Read(entity);
             // Do not infer identity from a rounded coordinate: only exact placement origins qualify.
             if (!remaining.Contains((t.PositionX, t.PositionY)) || t.RotationDegrees != 0 ||
@@ -56,7 +56,7 @@ internal static class GridErasePolicy
             // Do not reach through a protected matching foreground sprite to delete one underneath it.
             remaining.Remove((t.PositionX, t.PositionY));
             if (excluded.Contains(entity.Id) || !entity.Enabled || entity.ParentId.HasValue ||
-                entity.Components.Any(c => c.TypeId is not ("forge.transform2d" or "forge.sprite2d" or SceneBox2D.TypeId)))
+                entity.Components.Any(c => c.TypeId is not ("forge.transform2d" or "forge.sprite2d" or SceneBox2D.TypeId or SceneSpriteRegion.TypeId)))
                 continue;
             if (SceneBox2D.Read(entity) is { } box &&
                 (!Near(box.Width, geometry.Width) || !Near(box.Height, geometry.Height) ||

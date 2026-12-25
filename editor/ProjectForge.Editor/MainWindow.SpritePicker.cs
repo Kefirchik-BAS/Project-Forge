@@ -43,12 +43,14 @@ public partial class MainWindow
             SetStatus(EditorLocalization.Get("SpriteUnavailable"));
             return;
         }
-        // The entity brush still creates whole images. Do not silently paint the entire atlas from a cropped object.
-        if(hit is not null&&SceneSpriteRegion.Displayed(hit).HasValue)
+        var region = hit is null ? null : SceneSpriteRegion.Displayed(hit);
+        if (region is { } crop && !crop.Fits(_assetPreviewBitmap.PixelSize))
         {
-            SetStatus(EditorLocalization.Get("SpriteRegionPickHint"));return;
+            SetStatus(EditorLocalization.Get("SpriteRegionInvalid"));
+            return;
         }
-        ArmBrush(path, StampColliderInput.IsChecked == true);
+        SetLibraryRegion(region);
+        ArmBrush(path, StampColliderInput.IsChecked == true,region: region);
         SetStatus(EditorLocalization.Format("PickSpriteDone", Path.GetFileName(path)));
     }
 }
