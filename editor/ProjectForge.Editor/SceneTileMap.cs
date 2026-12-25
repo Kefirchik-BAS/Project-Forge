@@ -5,14 +5,16 @@ using Avalonia;
 
 namespace ProjectForge.Editor;
 
-/// <summary>One occupied cell in the scene's independent background tile layer.</summary>
+/// <summary>One occupied cell on an independent ordered visual layer of the scene.</summary>
 internal sealed record TileCell([property: JsonRequired] int X, [property: JsonRequired] int Y, [property: JsonRequired] string AssetPath,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Solid = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Solid = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Layer = 0);
 
 /// <summary>Immutable sparse tile layer, with bounded 16×16 chunk lookup independent of ECS entities.</summary>
 internal sealed class SceneTileMap
 {
     internal const string Key = "forge.tilemap2d";
+    internal const int LayerCount = 4, ForegroundStart = 2;
     internal const int MaxAssetChars = 1_048_576, MaxCollisionRects = 512;
     internal const int MaxCells = 16384, ChunkSize = 16, MinCellSize = 8, MaxCellSize = 256;
     internal static SceneTileMap Empty { get; } = new(32, []);
@@ -31,6 +33,8 @@ internal sealed class SceneTileMap
     internal int CollisionLayer { get; }
     internal int CollisionMask { get; }
     internal IReadOnlyList<TileCell> Cells { get; }
+    internal bool HasBackground { get; }
+    internal bool HasForeground { get; }
     internal Rect? WorldBounds { get; }
     internal IReadOnlyList<Rect> CollisionRects { get; }
 
@@ -42,15 +46,17 @@ internal sealed class SceneTileMap
             throw new InvalidDataException("Tile map collision layer or mask is invalid.");
         CollisionLayer=collisionLayer;CollisionMask=collisionMask;
         var copy = cells.Take(MaxCells + 1).ToArray();
-        if (copy.Length > MaxCells || copy.Any(cell => cell is null || !ValidCell(cellSize, cell.X, cell.Y) ||
+        if (copy.Length > MaxCells || copy.Any(cell => cell is null || cell.Layer is <0 or >=LayerCount || !ValidCell(cellSize, cell.X, cell.Y) ||
             cell.AssetPath is null || cell.AssetPath.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(cell.AssetPath)) ||
-            copy.Select(cell => (cell.X, cell.Y)).Distinct().Count() != copy.Length ||
+            copy.Select(cell => (cell.Layer,cell.X, cell.Y)).Distinct().Count() != copy.Length ||
             copy.Sum(cell => (long)cell.AssetPath.Length) > MaxAssetChars)
             throw new InvalidDataException("Invalid, duplicate or oversized tile map cells.");
         CellSize = cellSize;
         var sorted = copy.Select(cell => cell with { AssetPath = cell.AssetPath.Replace('\\', '/') })
-            .OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray();
+            .OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ThenBy(cell => cell.Layer).ToArray();
         Cells = Array.AsReadOnly(sorted);
+        HasBackground=sorted.Any(cell=>cell.Layer<ForegroundStart);
+        HasForeground=sorted.Any(cell=>cell.Layer>=ForegroundStart);
         CollisionRects = Array.AsReadOnly(BuildCollisionRects(cellSize, sorted));
         _chunks = sorted.GroupBy(cell => (ChunkOf(cell.X), ChunkOf(cell.Y))).ToDictionary(group => group.Key, group => group.ToArray());
         if (sorted.Length > 0)
@@ -91,10 +97,11 @@ internal sealed class SceneTileMap
         try
         {
             var source = element.Deserialize<Source>(Options);
-            if (source is null || source.Version is not (1 or 2 or 3) || source.Cells is null ||
+            if (source is null || source.Version is not (1 or 2 or 3 or 4) || source.Cells is null ||
                 (source.Version == 1 && source.Cells.Any(cell => cell is { Solid: true })) ||
+                (source.Version <4 && source.Cells.Any(cell => cell is { Layer: not 0 })) ||
                 (source.Version<3 && (source.CollisionLayer.HasValue||source.CollisionMask.HasValue)) ||
-                (source.Version==3 && (!source.CollisionLayer.HasValue||!source.CollisionMask.HasValue))) throw new InvalidDataException("Unknown tile map version.");
+                (source.Version>=3 && (!source.CollisionLayer.HasValue||!source.CollisionMask.HasValue))) throw new InvalidDataException("Unknown tile map version.");
             return new SceneTileMap(source.CellSize, source.Cells, source.CollisionLayer??1, source.CollisionMask??255);
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid tile map.", error); }
@@ -106,8 +113,12 @@ internal sealed class SceneTileMap
         var settings = scene.Settings is null ? new Dictionary<string, object?>() : new(scene.Settings);
         bool customFilter=CollisionLayer!=1||CollisionMask!=255;
         if (Cells.Count == 0 && CellSize == Empty.CellSize && !customFilter) settings.Remove(Key);
-        else settings[Key] = JsonSerializer.SerializeToElement(new Source(customFilter ? 3 : CollisionRects.Count == 0 ? 1 : 2,
-            CellSize, Cells.ToArray(), customFilter?CollisionLayer:null,customFilter?CollisionMask:null), Options);
+        else
+        {
+            bool layered=Cells.Any(cell=>cell.Layer!=0);
+            settings[Key] = JsonSerializer.SerializeToElement(new Source(layered ? 4 : customFilter ? 3 : CollisionRects.Count == 0 ? 1 : 2,
+                CellSize, Cells.ToArray(), customFilter||layered?CollisionLayer:null,customFilter||layered?CollisionMask:null), Options);
+        }
         var result = scene with { Settings = settings };
         if (settings.TryGetValue(Key,out var value) && value is JsonElement raw)
             lock(Cache) Cache.Add(result,new(raw,this));
@@ -148,7 +159,7 @@ internal sealed class SceneTileMap
     }
 
     /// <summary>Render only chunks intersecting the camera rectangle, then filter their actual cells.</summary>
-    internal IEnumerable<TileCell> Visible(Rect world)
+    internal IEnumerable<TileCell> Visible(Rect world, bool? foreground = null)
     {
         if (Cells.Count == 0 || !double.IsFinite(world.X) || !double.IsFinite(world.Y) ||
             !double.IsFinite(world.Width) || !double.IsFinite(world.Height) || world.Width <= 0 || world.Height <= 0 ||
@@ -165,7 +176,8 @@ internal sealed class SceneTileMap
         {
             if (!_chunks.TryGetValue((cx, cy), out var chunk)) continue;
             foreach (var cell in chunk)
-                if (cell.X >= x0 && cell.X <= x1 && cell.Y >= y0 && cell.Y <= y1) yield return cell;
+                if (cell.X >= x0 && cell.X <= x1 && cell.Y >= y0 && cell.Y <= y1 &&
+                    (!foreground.HasValue || foreground.Value==(cell.Layer>=ForegroundStart))) yield return cell;
         }
     }
 

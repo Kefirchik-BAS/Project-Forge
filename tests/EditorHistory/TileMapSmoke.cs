@@ -12,10 +12,11 @@ public partial class MainWindow
     /// <summary>Exercise signed chunks, atomic editing and real modal paint/erase/save before Adventure preview/export.</summary>
     private async Task VerifyTileMapAuthoringAsync(ForgeProjectManifest project)
     {
-        const string tile = "Assets/Sprites/tile-only.png", alternate = "Assets/Sprites/beacon.png";
+        const string tile = "Assets/Sprites/tile-only.png", alternate = "Assets/Sprites/beacon.png", foreground = "Assets/Sprites/foreground-only.png";
         var scene = _currentScene ?? throw new Exception("TileMap test scene missing");
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         File.Copy(Path.Combine(directory,"Assets/Sprites/crystal.png"), Path.Combine(directory,tile));
+        File.Copy(Path.Combine(directory,alternate),Path.Combine(directory,foreground));
         RefreshSpriteAssets();
 
         static void Reject(Action action)
@@ -51,8 +52,29 @@ public partial class MainWindow
         if(full.At((0,0))!=tile||full.Count!=SceneTileMap.MaxCells) throw new Exception("Tile capacity was not atomic");
 
         VerifySolidTileMap(directory,tile,alternate,scene);
+        var layered=new SceneTileMap(32,[new(0,0,tile,true,0),new(0,0,alternate,true,1),
+            new(0,0,foreground,false,2),new(0,0,tile,false,3)],2,1);
+        var view=new Rect(-32,-32,64,64);
+        if(!layered.HasBackground||!layered.HasForeground||layered.CollisionRects.Count!=1||
+            !layered.Visible(view,false).Select(c=>c.Layer).SequenceEqual([0,1])||
+            !layered.Visible(view,true).Select(c=>c.Layer).SequenceEqual([2,3]))
+            throw new Exception("Layer ordering or shared solid footprint");
+        var raw=(JsonElement)layered.Write(scene).Settings![SceneTileMap.Key]!;
+        if(raw.GetProperty("Version").GetInt32()!=4||
+            !SceneTileMap.Read(scene with { Settings=new() { [SceneTileMap.Key]=raw.Clone() } }).Cells.SequenceEqual(layered.Cells))
+            throw new Exception("Layered map roundtrip");
+        Reject(()=>new SceneTileMap(32,[new(0,0,tile,false,2),new(0,0,alternate,false,2)]));
+        Reject(()=>new SceneTileMap(32,[new(0,0,tile,false,4)]));
+        Reject(()=>SceneTileMap.Read(scene with { Settings=new() { [SceneTileMap.Key]=JsonSerializer.SerializeToElement(
+            new {Version=3,CellSize=32,Cells=layered.Cells,CollisionLayer=2,CollisionMask=1}) } }));
+        var layerDraft=new TileMapDraft(layered);
+        layerDraft.Apply([(0,0)],null,32,layer:2);
+        if(layerDraft.At((0,0),2)!=null||layerDraft.At((0,0))!=tile||layerDraft.Finish(32).CollisionRects.Count!=1)
+            throw new Exception("Layer-local erase");
+        layerDraft.Undo(false);layerDraft.Undo(true);layerDraft.Undo(false);
+        if(!layerDraft.Finish(32,2,1).Cells.SequenceEqual(layered.Cells)) throw new Exception("Layer-local history");
         // Exercise real pointer event handlers in both Avalonia Windows and Headless, with a coalesced drag.
-        var dialog = new TileMapEditorWindow(SceneTileMap.Empty,directory,[tile,alternate],tile);
+        var dialog = new TileMapEditorWindow(SceneTileMap.Empty,directory,[tile,alternate,foreground],tile);
         var opened = dialog.ShowDialog<SceneTileMap?>(this);
         try
         {
@@ -81,19 +103,35 @@ public partial class MainWindow
             Stroke(11,4,11,4,true);
             ButtonNamed("TileMapUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ButtonNamed("TileMapRedo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapVisualLayer").SelectedIndex=2;
+            solid.IsChecked=false;
+            var asset=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="TileMapAsset");
+            asset.SelectedItem=asset.Items.Cast<object>().Single(i=>i.ToString()=="foreground-only.png");
+            Stroke(10,4,10,4,false);
+            var ghosts=dialog.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="TileMapOtherLayers");
+            ghosts.IsChecked=false;ghosts.IsChecked=true;
             await Task.Delay(80);
             CaptureTestWindow(dialog,"tile-map-editor");
             ButtonNamed("TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} result)
                 throw new Exception("Tile dialog did not save");
-            if(result.Cells.Count!=2||result.Cells.Any(c=>c.AssetPath!=tile||c.Y!=-5||!c.Solid)||
-                !result.Cells.Select(c=>c.X).SequenceEqual([-2,0])||result.CollisionRects.Count!=2||
+            if(result.Cells.Count!=3||result.Cells.Where(c=>c.Layer==0).Any(c=>c.AssetPath!=tile||c.Y!=-5||!c.Solid)||
+                !result.Cells.Where(c=>c.Layer==0).Select(c=>c.X).SequenceEqual([-2,0])||
+                result.Cells.Single(c=>c.Layer==2)!=new TileCell(-2,-5,foreground,false,2)||result.CollisionRects.Count!=2||
                 result.CollisionLayer!=2||result.CollisionMask!=1)
                 throw new Exception("Tile painting, interpolation, eraser or history");
             PublishTileMap(scene,result);
-            if(!HasChanges||!SceneCanvas.Children.OfType<TileMapCanvas>().Any()||
+            if(!HasChanges||!SceneCanvas.Children.OfType<TileMapCanvas>().Select(c=>c.Foreground).SequenceEqual([false,true])||
                 !_currentScene!.Entities.SequenceEqual(scene.Entities))
                 throw new Exception("Tiles were not rendered independently of ECS");
+            TileForegroundToggle.IsChecked=false;
+            TileForegroundToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(SceneCanvas.Children.OfType<TileMapCanvas>().Any(c=>c.Foreground)||
+                !SceneTileMap.Read(_currentScene).Cells.SequenceEqual(result.Cells))
+                throw new Exception("Foreground toggle modified scene");
+            TileForegroundToggle.IsChecked=true;
+            TileForegroundToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!SceneCanvas.Children.OfType<TileMapCanvas>().Any(c=>c.Foreground)) throw new Exception("Foreground toggle restore");
             MoveHistory(false);
             if(SceneTileMap.Read(_currentScene).Cells.Count!=0) throw new Exception("Scene tile undo");
             MoveHistory(true);
@@ -104,13 +142,13 @@ public partial class MainWindow
         var saved=await _projectService.LoadSceneAsync(project,Path.GetFileName(scene.SceneFilePath));
         if(SceneTileMap.Read(saved).Cells.Count!=0) throw new Exception("Tile draft modified the file");
         var rows=await _projectService.InspectSpriteAssetsAsync(project,_currentScene);
-        if(!rows.Any(r=>r.AssetPath==tile&&r.Status==AssetAuditStatus.Used&&r.References.Any(x=>x.Contains("TileMap2D"))))
+        if(!new[]{tile,foreground}.All(path=>rows.Any(r=>r.AssetPath==path&&r.Status==AssetAuditStatus.Used&&r.References.Any(x=>x.Contains("TileMap2D")))))
             throw new Exception("Tile-only resource missing in asset audit");
         var missing= new SceneTileMap(32,[new(0,0,"Assets/Sprites/nonexistent-tile.png")]).Write(_currentScene!);
         Reject(()=>SceneTileMap.ValidateAssets(directory,missing));
         if(!(await _projectService.InspectProjectAsync(project,missing)).Issues.Any(i=>i.Code=="PI_SPRITE_MISSING"&&i.Location.Contains("TileMap2D")))
             throw new Exception("Missing tile not diagnosed");
-        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation and resource audit PASS");
+        Console.WriteLine("Sparse tile map: signed chunks, brush, atomic history, validation, visual layers and resource audit PASS");
     }
 
     /// <summary>Exercise solid-cell merging, legacy format, native/fallback movement and collision filtering.</summary>
@@ -191,7 +229,7 @@ public partial class MainWindow
         var robot=scene.Entities.Single(e=>e.Id==player.Id);
         var map=SceneTileMap.Read(scene);
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
-        if(scene.Entities.Length!=2||map.Cells.Count!=187||map.CollisionRects.Count is <3 or >12||map.Assets.Count()!=3||
+        if(scene.Entities.Length!=2||map.Cells.Count!=193||map.Cells.Count(c=>c.Layer>=1)!=6||map.CollisionRects.Count is <3 or >12||map.Assets.Count()!=6||
             scene.Entities.Count(e=>SceneBox2D.Read(e) is {TriggerAction:3})!=1||
             !sourceBytes.SequenceEqual(File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene")))||
             File.Exists(Path.Combine(source,"Assets/Sprites/TileMaze-Wall.png")))
@@ -210,7 +248,7 @@ public partial class MainWindow
             preview.SetPlaybackState(true);
             preview.Render(world.CaptureSnapshot());
             await Task.Delay(150);
-            if(!preview.GetVisualDescendants().OfType<TileMapCanvas>().Any(c=>c.Bounds.Width>0&&c.Bounds.Height>0))
+            if(!preview.GetVisualDescendants().OfType<TileMapCanvas>().Where(c=>c.Bounds.Width>0&&c.Bounds.Height>0).Select(c=>c.Foreground).SequenceEqual([false,true]))
                 throw new Exception("Tile maze canvas was not arranged");
             CaptureTestWindow(preview,"tile-map-maze");
             preview.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.F8 });
@@ -237,7 +275,7 @@ public partial class MainWindow
                 throw new Exception("Simulation changed authored maze");
         }
         finally { preview.Close(); }
-        Console.WriteLine("Tile maze template: editable map, duplicate, actual route and F8 generated bodies PASS");
+        Console.WriteLine("Tile maze template: editable layered map, duplicate, actual route and F8 generated bodies PASS");
     }
 
 }

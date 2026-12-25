@@ -10,24 +10,24 @@ namespace ProjectForge.Editor;
 /// <summary>Bounded independent tile painting draft; each complete brush stroke is atomic and reversible.</summary>
 internal sealed class TileMapDraft
 {
-    private sealed record CellChange((int X,int Y) Cell, TileCell? Before, TileCell? After);
-    private readonly Dictionary<(int X,int Y),TileCell> _cells;
+    private sealed record CellChange((int Layer,int X,int Y) Cell, TileCell? Before, TileCell? After);
+    private readonly Dictionary<(int Layer,int X,int Y),TileCell> _cells;
     private readonly List<CellChange[]> _undo = [], _redo = [];
     internal int Count => _cells.Count;
     internal bool CanUndo => _undo.Count>0;
     internal bool CanRedo => _redo.Count>0;
-    internal TileMapDraft(SceneTileMap source) => _cells=source.Cells.ToDictionary(c=>(c.X,c.Y));
-    internal TileCell? ValueAt((int X,int Y) cell) => _cells.GetValueOrDefault(cell);
-    internal string? At((int X,int Y) cell) => ValueAt(cell)?.AssetPath;
+    internal TileMapDraft(SceneTileMap source) => _cells=source.Cells.ToDictionary(c=>(c.Layer,c.X,c.Y));
+    internal TileCell? ValueAt((int X,int Y) cell,int layer=0) => _cells.GetValueOrDefault((layer,cell.X,cell.Y));
+    internal string? At((int X,int Y) cell,int layer=0) => ValueAt(cell,layer)?.AssetPath;
     internal SceneTileMap Finish(int cellSize,int layer=1,int mask=255) => new(cellSize,_cells.Values,layer,mask);
 
     /// <summary>Preflight every coordinate and resulting count before committing any change.</summary>
-    internal bool Apply(IReadOnlyList<(int X,int Y)> cells,string? asset,int cellSize,bool solid=false)
+    internal bool Apply(IReadOnlyList<(int X,int Y)> cells,string? asset,int cellSize,bool solid=false,int layer=0)
     {
-        if (cells.Count>GridBrushStroke.Limit || cells.Any(c=>!SceneTileMap.ValidCell(cellSize,c.X,c.Y)) ||
+        if (layer is <0 or >=SceneTileMap.LayerCount || cells.Count>GridBrushStroke.Limit || cells.Any(c=>!SceneTileMap.ValidCell(cellSize,c.X,c.Y)) ||
             (asset is not null && (asset.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(asset))))
             throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
-        var changes=cells.Distinct().Select(cell=>new CellChange(cell,ValueAt(cell),asset is null?null:new TileCell(cell.X,cell.Y,asset,solid))).Where(c=>c.Before!=c.After).ToArray();
+        var changes=cells.Distinct().Select(cell=>new CellChange((layer,cell.X,cell.Y),ValueAt(cell,layer),asset is null?null:new TileCell(cell.X,cell.Y,asset,solid,layer))).Where(c=>c.Before!=c.After).ToArray();
         int count=_cells.Count+changes.Count(c=>c.Before is null && c.After is not null)-changes.Count(c=>c.Before is not null && c.After is null);
         if (count>SceneTileMap.MaxCells || _cells.Values.Sum(p=>(long)p.AssetPath.Length) +
             changes.Sum(c=>(long)(c.After?.AssetPath.Length??0)-(c.Before?.AssetPath.Length??0)) > SceneTileMap.MaxAssetChars) throw new InvalidDataException(EditorLocalization.Get("TileMapLimit"));
@@ -35,7 +35,7 @@ internal sealed class TileMapDraft
         // Preflight the complete resulting collision geometry before committing any cell.
         if (changes.Any(c=>c.Before?.Solid==true||c.After?.Solid==true))
         {
-            var next=new Dictionary<(int X,int Y),TileCell>(_cells);
+            var next=new Dictionary<(int Layer,int X,int Y),TileCell>(_cells);
             foreach(var change in changes)
                 if(change.After is null) next.Remove(change.Cell);else next[change.Cell]=change.After;
             _ = SceneTileMap.BuildCollisionRects(cellSize,next.Values);
@@ -59,7 +59,7 @@ internal sealed class TileMapDraft
     }
 
     /// <summary>Replace or remove one sparse cell, retaining all unrelated cells.</summary>
-    private void Set((int X,int Y) cell,TileCell? value)
+    private void Set((int Layer,int X,int Y) cell,TileCell? value)
     {
         if(value is null) _cells.Remove(cell); else _cells[cell]=value;
     }
@@ -72,6 +72,8 @@ internal sealed class TileMapEditorWindow : Window
     private readonly TileMapDraft _draft;
     private readonly ProjectBitmapCache _cache;
     private readonly ComboBox _asset;
+    private readonly ComboBox _layer;
+    private readonly CheckBox _otherLayers;
     private readonly CheckBox _solid;
     private readonly ComboBox _collisionLayer;
     private readonly CheckBox[] _collisionMask;
@@ -91,6 +93,10 @@ internal sealed class TileMapEditorWindow : Window
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var choices=paths.Concat(current.Assets).Where(ForgeSceneSprite2D.IsValidAssetPath).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(p=>new AssetChoice(p)).ToArray();
         _asset=new ComboBox { Name="TileMapAsset",ItemsSource=choices,SelectedIndex=choices.Length==0?-1:Math.Max(0,Array.FindIndex(choices,c=>c.Path==selected)),MinWidth=170 };
+        _layer=new ComboBox {Name="TileMapVisualLayer",ItemsSource=Enumerable.Range(0,SceneTileMap.LayerCount)
+            .Select(i=>T("TileMapVisualLayer"+i)).ToArray(),SelectedIndex=0,MinWidth=160};
+        _otherLayers=new CheckBox {Name="TileMapOtherLayers",Content=T("TileMapOtherLayers"),IsChecked=true,
+            VerticalAlignment=VerticalAlignment.Center};
         _solid=new CheckBox {Name="TileMapSolid",Content=T("TileMapSolid"),IsChecked=false,VerticalAlignment=VerticalAlignment.Center};
         _collisionLayer=new ComboBox {Name="TileMapCollisionLayer",ItemsSource=Enumerable.Range(1,8).ToArray(),
             SelectedIndex=current.CollisionLayer-1,MinWidth=56};
@@ -100,8 +106,11 @@ internal sealed class TileMapEditorWindow : Window
         _originX=new TextBox { Name="TileMapOriginX",Text=_x.ToString(),Width=66,MaxLength=6 };
         _originY=new TextBox { Name="TileMapOriginY",Text=_y.ToString(),Width=66,MaxLength=6 };
         _status=new TextBlock { Name="TileMapStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold };
-        _surface=new TilePaintSurface(_draft,_cache.Get,()=>((_asset.SelectedItem as AssetChoice)?.Path,ReadSize(),_solid.IsChecked==true),()=> (_x,_y),RefreshStatus)
+        _surface=new TilePaintSurface(_draft,_cache.Get,()=>((_asset.SelectedItem as AssetChoice)?.Path,ReadSize(),_solid.IsChecked==true,_layer.SelectedIndex),
+            ()=> (_x,_y),()=> (_layer.SelectedIndex,_otherLayers.IsChecked==true),RefreshStatus)
             { Name="TileMapSurface",Width=Columns*PixelCell,Height=Rows*PixelCell };
+        _layer.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
+        _otherLayers.IsCheckedChanged+=(_,_)=>_surface.InvalidateVisual();
         var toolbar=new WrapPanel { Orientation=Orientation.Horizontal };
         void Add(Control control){ control.Margin=new Thickness(4);toolbar.Children.Add(control); }
         Add(new TextBlock{Text=T("TileMapAssetLabel"),VerticalAlignment=VerticalAlignment.Center});
@@ -131,7 +140,11 @@ internal sealed class TileMapEditorWindow : Window
         foreach(var toggle in _collisionMask) Filter(toggle);
         Filter(Button("TileMapAllLayers",()=>{foreach(var toggle in _collisionMask)toggle.IsChecked=true;}));
         Filter(Button("TileMapNoLayers",()=>{foreach(var toggle in _collisionMask)toggle.IsChecked=false;}));
-        var controls=new StackPanel{Spacing=3,Children={toolbar,nav,filters}};
+        var layers=new WrapPanel{Orientation=Orientation.Horizontal};
+        layers.Children.Add(new TextBlock{Text=T("TileMapVisualLayer"),Margin=new Thickness(3),VerticalAlignment=VerticalAlignment.Center});
+        _layer.Margin=new Thickness(3);layers.Children.Add(_layer);
+        _otherLayers.Margin=new Thickness(3);layers.Children.Add(_otherLayers);
+        var controls=new StackPanel{Spacing=3,Children={toolbar,nav,layers,filters}};
         var grid=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto")};
         grid.Children.Add(controls);
         var view=new ScrollViewer{Content=_surface,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
@@ -182,11 +195,12 @@ internal sealed class TileMapEditorWindow : Window
 
     /// <summary>Paints one fixed view of a sparse map and accumulates captured freehand strokes.</summary>
     private sealed class TilePaintSurface(TileMapDraft draft,Func<string,Bitmap?> bitmap,
-        Func<(string? Asset,int Size,bool Solid)> selection,Func<(int X,int Y)> origin,Action<string?> refresh):Control
+        Func<(string? Asset,int Size,bool Solid,int Layer)> selection,Func<(int X,int Y)> origin,
+        Func<(int Layer,bool Other)> display,Action<string?> refresh):Control
     {
         private GridBrushStroke? _stroke;
         private string? _paint;
-        private int _size;
+        private int _size,_strokeLayer;
         private bool _solid;
         private IPointer? _pointer;
 
@@ -195,6 +209,7 @@ internal sealed class TileMapEditorWindow : Window
         {
             base.Render(context);
             var (ox,oy)=origin();
+            var (layer,other)=display();
             var gridPen=new Pen(new SolidColorBrush(Color.Parse("#465064")),1);
             var axisPen=new Pen(new SolidColorBrush(Color.Parse("#91A6CD")),1.5);
             var solidPen=new Pen(Brushes.Orange,2);
@@ -203,7 +218,11 @@ internal sealed class TileMapEditorWindow : Window
             for(int x=0;x<Columns;x++)
             {
                 var rect=new Rect(x*PixelCell,y*PixelCell,PixelCell,PixelCell);
-                if(draft.ValueAt((ox+x,oy+y)) is {} tile)
+                if(other)
+                    for(int i=0;i<SceneTileMap.LayerCount;i++)
+                        if(i!=layer&&draft.ValueAt((ox+x,oy+y),i) is {} ghost)
+                            using(context.PushOpacity(.35)) TileMapCanvas.DrawTile(context,bitmap(ghost.AssetPath),rect);
+                if(draft.ValueAt((ox+x,oy+y),layer) is {} tile)
                 {
                     TileMapCanvas.DrawTile(context,bitmap(tile.AssetPath),rect);
                     if(tile.Solid) context.DrawRectangle(null,solidPen,rect.Deflate(2));
@@ -241,7 +260,7 @@ internal sealed class TileMapEditorWindow : Window
             if(!props.IsLeftButtonPressed&&!props.IsRightButtonPressed) return;
             try
             {
-                var chosen=selection();_size=chosen.Size;_solid=chosen.Solid;
+                var chosen=selection();_size=chosen.Size;_solid=chosen.Solid;_strokeLayer=chosen.Layer;
                 _paint=props.IsRightButtonPressed?null:chosen.Asset;
                 if(!props.IsRightButtonPressed&&(_paint is null||bitmap(_paint) is null))
                     throw new InvalidDataException(T("SpriteUnavailable"));
@@ -265,11 +284,11 @@ internal sealed class TileMapEditorWindow : Window
             base.OnPointerReleased(e);
             if(_pointer!=e.Pointer||_stroke is not {} stroke) return;
             if(Cell(e.GetPosition(this)) is {} cell) stroke.Extend(cell);
-            var asset=_paint;int size=_size;bool solid=_solid;Cancel();
+            var asset=_paint;int size=_size;bool solid=_solid;int layer=_strokeLayer;Cancel();
             try
             {
                 if(stroke.Exceeded) throw new InvalidDataException(T("TileMapInvalidStroke"));
-                draft.Apply(stroke.Cells,asset,size,solid);refresh(null);
+                draft.Apply(stroke.Cells,asset,size,solid,layer);refresh(null);
             }
             catch(InvalidDataException error){refresh(error.Message);}
             e.Handled=true;

@@ -1331,7 +1331,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (tiles.Cells.Count > 0)
+        if (tiles.HasBackground)
             SceneCanvas.Children.Add(new TileMapCanvas(tiles, new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom), _cameraZoom, GetSpriteBitmap)
                 { Width=SceneCanvas.Bounds.Width, Height=SceneCanvas.Bounds.Height, IsHitTestVisible=false });
 
@@ -1363,10 +1363,16 @@ public partial class MainWindow : Window
             SceneCanvas.Children.Add(marker);
             DrawCollider(entity, transform);
         }
+        if (tiles.HasForeground && TileForegroundToggle.IsChecked==true)
+            SceneCanvas.Children.Add(new TileMapCanvas(tiles,new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom),_cameraZoom,GetSpriteBitmap,true)
+                {Width=SceneCanvas.Bounds.Width,Height=SceneCanvas.Bounds.Height,Opacity=.65,IsHitTestVisible=false});
         DrawDistanceJoints(entities);
         var active = entities.FirstOrDefault(item => item.Id == _selectedEntityId);
         if (active is not null && CanPick(active.Id)) DrawHandles(active);
     }
+
+    /// <summary>Switch editor-only foreground visibility without modifying scene or runtime.</summary>
+    private void OnTileForegroundToggle(object? sender, RoutedEventArgs args) => RenderScene();
 
     /// <summary>
     /// Draws a camera-aware world grid with stronger origin axes and adaptive spacing.

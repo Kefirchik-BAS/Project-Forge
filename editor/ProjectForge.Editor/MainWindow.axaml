@@ -173,6 +173,7 @@
           <Button x:Name="PickSpriteButton" Content="{DynamicResource PickSprite}" IsEnabled="False" Click="OnPickSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="EraseSpriteButton" Content="{DynamicResource EraseSprite}" IsEnabled="False" Click="OnEraseSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="TileMapButton" Content="{DynamicResource TileMapEditor}" Click="OnTileMapClick" HorizontalAlignment="Stretch"/>
+          <CheckBox x:Name="TileForegroundToggle" Content="{DynamicResource TileMapForegroundPreview}" IsChecked="True" Click="OnTileForegroundToggle" FontSize="11"/>
           <CheckBox x:Name="StampColliderInput" Content="{DynamicResource StampStaticCollider}" IsChecked="False" IsEnabled="False" FontSize="11"/>
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <TextBlock Text="{DynamicResource HeadingPrefabs}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
