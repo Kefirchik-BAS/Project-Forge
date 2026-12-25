@@ -23,7 +23,7 @@ internal static class SceneTileCollision
             var name=FormattableString.Invariant($"TileMap2D [{rect.Center.X:0.##}, {rect.Center.Y:0.##}]");
             var entity=ForgeSceneTransform2D.Write(new ForgeSceneEntity {Id=id,Name=name,Enabled=true},
                 new ForgeTransform2D(rect.Center.X,rect.Center.Y,0,1,1));
-            result.Add(SceneBox2D.Write(entity,new SceneBox2D(rect.Width,rect.Height)));
+            result.Add(SceneBox2D.Write(entity,new SceneBox2D(rect.Width,rect.Height,Layer:map.CollisionLayer,CollidesWith:map.CollisionMask)));
         }
         return result.ToArray();
     }

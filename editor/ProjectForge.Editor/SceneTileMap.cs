@@ -23,17 +23,24 @@ internal sealed class SceneTileMap
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         MaxDepth = 8
     };
-    private sealed record Source([property: JsonRequired] int Version, [property: JsonRequired] int CellSize, [property: JsonRequired] TileCell[] Cells);
+    private sealed record Source([property: JsonRequired] int Version, [property: JsonRequired] int CellSize, [property: JsonRequired] TileCell[] Cells,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int? CollisionLayer = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int? CollisionMask = null);
     private readonly Dictionary<(int X, int Y), TileCell[]> _chunks;
     internal int CellSize { get; }
+    internal int CollisionLayer { get; }
+    internal int CollisionMask { get; }
     internal IReadOnlyList<TileCell> Cells { get; }
     internal Rect? WorldBounds { get; }
     internal IReadOnlyList<Rect> CollisionRects { get; }
 
     /// <summary>Validate bounded cells and exact unique coordinates; keep a deterministic serialized order.</summary>
-    internal SceneTileMap(int cellSize, IEnumerable<TileCell> cells)
+    internal SceneTileMap(int cellSize, IEnumerable<TileCell> cells, int collisionLayer=1, int collisionMask=255)
     {
         if (cellSize is < MinCellSize or > MaxCellSize) throw new InvalidDataException("Tile map cell size must be 8–256.");
+        if (collisionLayer is <1 or >8 || collisionMask is <0 or >255)
+            throw new InvalidDataException("Tile map collision layer or mask is invalid.");
+        CollisionLayer=collisionLayer;CollisionMask=collisionMask;
         var copy = cells.Take(MaxCells + 1).ToArray();
         if (copy.Length > MaxCells || copy.Any(cell => cell is null || !ValidCell(cellSize, cell.X, cell.Y) ||
             cell.AssetPath is null || cell.AssetPath.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(cell.AssetPath)) ||
@@ -84,9 +91,11 @@ internal sealed class SceneTileMap
         try
         {
             var source = element.Deserialize<Source>(Options);
-            if (source is null || source.Version is not (1 or 2) || source.Cells is null ||
-                (source.Version == 1 && source.Cells.Any(cell => cell is { Solid: true }))) throw new InvalidDataException("Unknown tile map version.");
-            return new SceneTileMap(source.CellSize, source.Cells);
+            if (source is null || source.Version is not (1 or 2 or 3) || source.Cells is null ||
+                (source.Version == 1 && source.Cells.Any(cell => cell is { Solid: true })) ||
+                (source.Version<3 && (source.CollisionLayer.HasValue||source.CollisionMask.HasValue)) ||
+                (source.Version==3 && (!source.CollisionLayer.HasValue||!source.CollisionMask.HasValue))) throw new InvalidDataException("Unknown tile map version.");
+            return new SceneTileMap(source.CellSize, source.Cells, source.CollisionLayer??1, source.CollisionMask??255);
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid tile map.", error); }
     }
@@ -95,8 +104,10 @@ internal sealed class SceneTileMap
     internal ForgeSceneManifest Write(ForgeSceneManifest scene)
     {
         var settings = scene.Settings is null ? new Dictionary<string, object?>() : new(scene.Settings);
-        if (Cells.Count == 0 && CellSize == Empty.CellSize) settings.Remove(Key);
-        else settings[Key] = JsonSerializer.SerializeToElement(new Source(CollisionRects.Count == 0 ? 1 : 2, CellSize, Cells.ToArray()), Options);
+        bool customFilter=CollisionLayer!=1||CollisionMask!=255;
+        if (Cells.Count == 0 && CellSize == Empty.CellSize && !customFilter) settings.Remove(Key);
+        else settings[Key] = JsonSerializer.SerializeToElement(new Source(customFilter ? 3 : CollisionRects.Count == 0 ? 1 : 2,
+            CellSize, Cells.ToArray(), customFilter?CollisionLayer:null,customFilter?CollisionMask:null), Options);
         var result = scene with { Settings = settings };
         if (settings.TryGetValue(Key,out var value) && value is JsonElement raw)
             lock(Cache) Cache.Add(result,new(raw,this));

@@ -19,7 +19,7 @@ internal sealed class TileMapDraft
     internal TileMapDraft(SceneTileMap source) => _cells=source.Cells.ToDictionary(c=>(c.X,c.Y));
     internal TileCell? ValueAt((int X,int Y) cell) => _cells.GetValueOrDefault(cell);
     internal string? At((int X,int Y) cell) => ValueAt(cell)?.AssetPath;
-    internal SceneTileMap Finish(int cellSize) => new(cellSize,_cells.Values);
+    internal SceneTileMap Finish(int cellSize,int layer=1,int mask=255) => new(cellSize,_cells.Values,layer,mask);
 
     /// <summary>Preflight every coordinate and resulting count before committing any change.</summary>
     internal bool Apply(IReadOnlyList<(int X,int Y)> cells,string? asset,int cellSize,bool solid=false)
@@ -73,6 +73,8 @@ internal sealed class TileMapEditorWindow : Window
     private readonly ProjectBitmapCache _cache;
     private readonly ComboBox _asset;
     private readonly CheckBox _solid;
+    private readonly ComboBox _collisionLayer;
+    private readonly CheckBox[] _collisionMask;
     private readonly TextBox _size,_originX,_originY;
     private readonly TextBlock _status;
     private readonly Button _undo,_redo;
@@ -90,6 +92,10 @@ internal sealed class TileMapEditorWindow : Window
         var choices=paths.Concat(current.Assets).Where(ForgeSceneSprite2D.IsValidAssetPath).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(p=>new AssetChoice(p)).ToArray();
         _asset=new ComboBox { Name="TileMapAsset",ItemsSource=choices,SelectedIndex=choices.Length==0?-1:Math.Max(0,Array.FindIndex(choices,c=>c.Path==selected)),MinWidth=170 };
         _solid=new CheckBox {Name="TileMapSolid",Content=T("TileMapSolid"),IsChecked=false,VerticalAlignment=VerticalAlignment.Center};
+        _collisionLayer=new ComboBox {Name="TileMapCollisionLayer",ItemsSource=Enumerable.Range(1,8).ToArray(),
+            SelectedIndex=current.CollisionLayer-1,MinWidth=56};
+        _collisionMask=Enumerable.Range(0,8).Select(i=>new CheckBox {Name="TileMapMask"+(i+1),Content=(i+1).ToString(),
+            IsChecked=(current.CollisionMask&(1<<i))!=0,Margin=new Thickness(3,0)}).ToArray();
         _size=new TextBox { Name="TileMapSize",Text=current.CellSize.ToString(),Width=64,MaxLength=3 };
         _originX=new TextBox { Name="TileMapOriginX",Text=_x.ToString(),Width=66,MaxLength=6 };
         _originY=new TextBox { Name="TileMapOriginY",Text=_y.ToString(),Width=66,MaxLength=6 };
@@ -117,7 +123,15 @@ internal sealed class TileMapEditorWindow : Window
         Nav(new TextBlock{Text=T("TileMapOrigin")+" X",VerticalAlignment=VerticalAlignment.Center});Nav(_originX);
         Nav(new TextBlock{Text="Y",VerticalAlignment=VerticalAlignment.Center});Nav(_originY);
         Nav(Button("TileMapGo",()=>{if(int.TryParse(_originX.Text,out int x)&&int.TryParse(_originY.Text,out int y)) Navigate(x,y);else RefreshStatus(T("TileMapInvalidOrigin"));}));
-        var controls=new StackPanel{Spacing=3,Children={toolbar,nav}};
+        var filters=new WrapPanel{Orientation=Orientation.Horizontal};
+        void Filter(Control c){c.Margin=new Thickness(3);filters.Children.Add(c);}
+        Filter(new TextBlock{Text=T("TileMapCollisionLayer"),VerticalAlignment=VerticalAlignment.Center});
+        Filter(_collisionLayer);
+        Filter(new TextBlock{Text=T("TileMapCollisionMask"),VerticalAlignment=VerticalAlignment.Center});
+        foreach(var toggle in _collisionMask) Filter(toggle);
+        Filter(Button("TileMapAllLayers",()=>{foreach(var toggle in _collisionMask)toggle.IsChecked=true;}));
+        Filter(Button("TileMapNoLayers",()=>{foreach(var toggle in _collisionMask)toggle.IsChecked=false;}));
+        var controls=new StackPanel{Spacing=3,Children={toolbar,nav,filters}};
         var grid=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto")};
         grid.Children.Add(controls);
         var view=new ScrollViewer{Content=_surface,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
@@ -125,7 +139,12 @@ internal sealed class TileMapEditorWindow : Window
         Grid.SetRow(_status,2);grid.Children.Add(_status);
         var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8};
         var save=Button("SaveNow",()=>{
-            try { Close(_draft.Finish(ReadSize())); }
+            try
+            {
+                int mask=0;
+                for(int i=0;i<8;i++) if(_collisionMask[i].IsChecked==true) mask|=1<<i;
+                Close(_draft.Finish(ReadSize(),_collisionLayer.SelectedIndex+1,mask));
+            }
             catch(Exception error) when(error is InvalidDataException or ArgumentException) { RefreshStatus(error.Message); }
         });save.Name="TileMapSave";actions.Children.Add(save);
         actions.Children.Add(Button("Cancel",()=>Close(null)));
@@ -290,7 +309,8 @@ public partial class MainWindow
     {
         if(result is null||!ReferenceEquals(scene,_currentScene)) return;
         var old=SceneTileMap.Read(scene);
-        if(result.CellSize==old.CellSize&&result.Cells.SequenceEqual(old.Cells)) return;
+        if(result.CellSize==old.CellSize&&result.CollisionLayer==old.CollisionLayer&&result.CollisionMask==old.CollisionMask&&
+            result.Cells.SequenceEqual(old.Cells)) return;
         RememberScene();
         _currentScene=result.Write(scene);
         RenderScene();
