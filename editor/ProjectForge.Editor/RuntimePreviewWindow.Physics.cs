@@ -13,6 +13,7 @@ internal sealed partial class RuntimePreviewWindow
     };
     internal bool PhysicsVisible { get; private set; }
     internal int VisibleParts { get; private set; }
+    internal int VisibleJoints { get; private set; }
 
     /// <summary>Toggle diagnostics without advancing the simulation, including while paused.</summary>
     private void TogglePhysics()
@@ -35,6 +36,7 @@ internal sealed partial class RuntimePreviewWindow
     private void DrawPhysics()
     {
         VisibleParts = 0;
+        VisibleJoints = 0;
         if (!PhysicsVisible) return;
         var layer = new PhysicsLayer
         {
@@ -49,8 +51,13 @@ internal sealed partial class RuntimePreviewWindow
             if (_runtimeService.PlatformRoute(item.Id) is { } route) layer.Routes.Add(route);
             VisibleParts += entry.Parts.Length;
         }
+        layer.Joints.AddRange(_runtimeService.PreviewJoints(_lastSnapshot));
+        VisibleJoints = layer.Joints.Count;
         _canvas.Children.Add(layer);
-        _physicsStats.Text = EditorLocalization.Format("ShapeStats", (object)VisibleParts) + _runtimeService.BodyDiagnostics();
+        _physicsStats.Text = EditorLocalization.Format("ShapeStats", (object)VisibleParts) + _runtimeService.BodyDiagnostics() + (VisibleJoints == 0 ? "" : EditorLocalization.Format("JointStats", (object)VisibleJoints) +
+            "  " + string.Join(" · ", layer.Joints.Take(4).Select(j =>
+                $"{(j.Spring ? "↔" : "○")} {j.Length:0.0}/{j.RestLength:0.0}")) +
+            (VisibleJoints > 4 ? " …" : ""));
     }
 
     /// <summary>Draw the same oriented rectangles used by collisions and sensors.</summary>
@@ -58,6 +65,9 @@ internal sealed partial class RuntimePreviewWindow
     {
         internal readonly List<(SceneBox2D Shape, WorldBox[] Parts)> Shapes = new();
         internal readonly List<(Point Start, Point End)> Routes = new();
+        internal readonly List<(Point Start, Point End, bool Spring, double RestLength, double Length)> Joints = new();
+        private static readonly Pen RigidPen = new(Brushes.White, 2);
+        private static readonly Pen SpringPen = new(Brushes.MediumPurple, 2);
         private static readonly Pen PlatformPen = new(Brushes.LimeGreen, 1.5);
         internal Point Origin;
         internal double Zoom;
@@ -76,6 +86,15 @@ internal sealed partial class RuntimePreviewWindow
                 context.DrawLine(PlatformPen, a, b);
                 context.DrawEllipse(null, PlatformPen, a, 4, 4);
                 context.DrawEllipse(null, PlatformPen, b, 4, 4);
+            }
+            foreach (var (start, end, spring, _, _) in Joints)
+            {
+                var a = Origin + new Vector(start.X, start.Y) * Zoom;
+                var b = Origin + new Vector(end.X, end.Y) * Zoom;
+                var pen = spring ? SpringPen : RigidPen;
+                context.DrawLine(pen, a, b);
+                context.DrawEllipse(null, pen, a, 4, 4);
+                context.DrawEllipse(null, pen, b, 4, 4);
             }
             foreach (var (shape, parts) in Shapes)
             {

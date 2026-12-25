@@ -161,3 +161,7 @@ Editor module is ready only when:
 - Exact public Editor SDK signatures and serialization DTOs are frozen only after the TDD approval gate.
 - OS-level sandbox and process-tree guarantees require per-platform verification.
 - Workspace schema versioning and migration fixtures must be added before the first stable editor release.
+
+### Лаборатория маятника и пружины
+
+В экспериментальной Box2D-сборке создайте проект из этого шаблона. F5 запускает два независимых груза: белая линия F8 — жёсткое расстояние, фиолетовая — пружина. Указаны текущая/заданная длины (в единицах сцены, первые четыре соединения). WASD или стрелками толкайте грузы; F6 выполняет шаг. В инспекторе груза можно изменить опору, якоря и параметры соединения. Исходный пример не изменяется.

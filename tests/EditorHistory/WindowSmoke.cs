@@ -2015,7 +2015,62 @@ public partial class MainWindow
         finally { preview.Close(); }
     }
 
-    /// <summary>Creates a separate oriented-area tutorial and walks through its live Box2D geometry.</summary>
+    /// <summary>Creates a separate joint lab and verifies native motion and F8 diagnostics.</summary>
+    private async Task VerifyJointExampleAsync(DirectoryInfo root)
+    {
+        string source = Path.GetFullPath("samples/2D-Demo");
+        var sourceScene = File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"));
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Проверка соединений", source, jointExample: true);
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var player = ScenePlayer.Read(scene);
+        var robot = scene.Entities.Single(e => e.Id == player.Id);
+        var rigid = scene.Entities.Single(e => SceneDistanceJoint2D.Read(e) is { Spring: false });
+        var spring = scene.Entities.Single(e => SceneDistanceJoint2D.Read(e) is { Spring: true });
+        string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        if (scene.Entities.Length != 9 || SceneBox2D.Read(robot) is not { Dynamic: true, Gravity: 0 } ||
+            SceneBox2D.Read(rigid) is not { Dynamic: true, Gravity: 1 } ||
+            SceneBox2D.Read(spring) is not { Dynamic: true, Gravity: 1 } ||
+            SceneHud.Read(scene).Texts.Single().Text != EditorLocalization.Get("JointLabHint") ||
+            !sourceScene.SequenceEqual(File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"))) ||
+            File.Exists(Path.Combine(source, "Assets/Sprites/JointLab-Panel.png")) ||
+            !File.ReadAllText(Path.Combine(directory, "README.md")).Contains("F8"))
+            throw new Exception("Joint lab template or ownership");
+        using (var panel = SkiaSharp.SKBitmap.Decode(Path.Combine(directory, "Assets/Sprites/JointLab-Panel.png")))
+            if (panel is null || panel.Width != 64 || panel.Height != 64) throw new Exception("Joint lab sprite");
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
+        using var world = EngineRuntimeService.StartScene(directory, scene.Entities, robot, player.Speed,
+            SceneMovementKeys.Read(scene), hud: SceneHud.Read(scene));
+        world.SetPaused(true);
+        var preview = new RuntimePreviewWindow(directory, world, SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(100);
+            world.SetPreviewFocus(true); preview.SetPlaybackState(true);
+            var initial = world.CaptureSnapshot();
+            if (!world.TryReadDistanceJoint(spring.Id, out _, out double initialLength) ||
+                !world.TryReadDistanceJoint(rigid.Id, out double rest, out _))
+                throw new Exception("Joint lab native constraints");
+            for (int tick = 0; tick < 120; tick++) world.Step();
+            var snapshot = world.CaptureSnapshot();
+            if (!world.TryReadDistanceJoint(rigid.Id, out _, out double measured) || Math.Abs(measured-rest) > 2 ||
+                !world.TryReadDistanceJoint(spring.Id, out _, out double relaxed) || Math.Abs(initialLength-relaxed) < 10 ||
+                snapshot.Single(e => e.Id == rigid.Id).Transform == initial.Single(e => e.Id == rigid.Id).Transform)
+                throw new Exception($"Joint lab motion rigid={measured} spring initial={initialLength}");
+            var geometry = world.PreviewJoints(snapshot).ToArray();
+            if (geometry.Length != 2 || geometry.Count(j => j.Spring) != 1 ||
+                geometry.Any(j => Math.Abs(new Avalonia.Vector(j.End.X-j.Start.X,j.End.Y-j.Start.Y).Length-j.Length) > 1))
+                throw new Exception("Joint lab live solver anchors");
+            preview.Render(snapshot);
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F8 });
+            if (!preview.PhysicsVisible || preview.VisibleJoints != 2) throw new Exception("Joint lab F8 diagnostics");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F8 });
+            if (preview.PhysicsVisible || preview.VisibleJoints != 0) throw new Exception("Joint lab F8 cleanup");
+        }
+        finally { preview.Close(); }
+    }
+
+    /// <summary>Checks the oriented area tutorial, including actual solver overlap.</summary>
     private async Task VerifyAreaExampleAsync(DirectoryInfo root)
     {
         string source = Path.GetFullPath("samples/2D-Demo");
@@ -3685,6 +3740,7 @@ public partial class MainWindow
         await VerifyContactExampleAsync(root);
         await VerifyRayExampleAsync(root);
         await VerifyAreaExampleAsync(root);
+        await VerifyJointExampleAsync(root);
         await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);
