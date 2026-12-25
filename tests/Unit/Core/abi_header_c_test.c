@@ -29,6 +29,11 @@ int main(void)
                    "Physics ray result layout changed");
     _Static_assert(sizeof(ForgePhysics2DArea) == 64 && offsetof(ForgePhysics2DArea, center_x) == 24 &&
                    offsetof(ForgePhysics2DArea, angle) == 56, "Physics area query layout changed");
+    _Static_assert(sizeof(ForgePhysics2DDistanceJoint) == 72 && offsetof(ForgePhysics2DDistanceJoint, anchor_first_x) == 24 &&
+                   offsetof(ForgePhysics2DDistanceJoint, rest_length) == 56 && offsetof(ForgePhysics2DDistanceJoint,hertz) == 64,
+                   "Physics distance joint layout");
+    _Static_assert(sizeof(ForgePhysics2DDistanceJointState) == 40 && offsetof(ForgePhysics2DDistanceJointState, current_length) == 32,
+                   "Physics distance joint state layout");
     _Static_assert(sizeof(ForgeDigitalBinding) == 8 && offsetof(ForgeDigitalBinding, control) == 6, "Input binding layout changed");
     _Static_assert(sizeof(ForgeSpriteDraw) == 40, "Sprite layout changed");
     _Static_assert(sizeof(ForgeTexture2DDesc) == 20 && _Alignof(ForgeTexture2DDesc) == 4,
@@ -61,7 +66,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 9 ||
+    if (version.abi_major != 1 || version.abi_minor != 10 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

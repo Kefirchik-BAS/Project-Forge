@@ -363,6 +363,84 @@ bool verify_area_queries(ForgeEngineHandle engine)
 #endif
 }
 
+/// @brief Verify joint ABI world-unit conversion, live solver, atomic outputs, ownership and OFF exports.
+bool verify_distance_joints(ForgeEngineHandle engine)
+{
+    ForgeWorldConfig config{sizeof(ForgeWorldConfig),FORGE_WORLD_KIND_2D,1.0/60.0,4,1.0,0};
+    ForgeWorldHandle world{};
+    if (Forge_CreateWorld(engine,&config,&world) != FORGE_OK) return false;
+    ForgePhysics2DDistanceJoint d{sizeof(ForgePhysics2DDistanceJoint),0,1,2,10,0,-10,0,10,4,.7f};
+    ForgePhysicsJointHandle joint = 999;
+    ForgePhysics2DDistanceJointState state{sizeof(ForgePhysics2DDistanceJointState),0,0,0,-1,-1};
+    auto create = [&] { return Forge_CreatePhysicsDistanceJoint2D(engine,world,&d,&joint); };
+    auto read = [&] { return Forge_GetPhysicsDistanceJoint2D(engine,world,joint,&state); };
+#ifndef FORGE_EXPECT_BOX2D
+    return create() == FORGE_UNSUPPORTED && joint == 999 && read() == FORGE_UNSUPPORTED &&
+        state.current_length == -1 && Forge_DestroyPhysicsJoint2D(engine,world,joint) == FORGE_UNSUPPORTED &&
+        Forge_DestroyWorld(engine,world) == FORGE_OK;
+#else
+    if (create() != FORGE_INVALID_STATE || joint != 999 || read() != FORGE_INVALID_STATE || state.current_length != -1) return false;
+    ForgeWorldHandle other{};
+    ForgePhysics2DConfig settings{sizeof(ForgePhysics2DConfig),0,0,10};
+    if (Forge_CreateWorld(engine,&config,&other) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine,world,&settings) != FORGE_OK ||
+        Forge_EnablePhysics2D(engine,other,&settings) != FORGE_OK) return false;
+    ForgeEntityHandle anchor{}, mover{}, empty{}, foreign{};
+    ForgePhysics2DBodyDesc fixed{sizeof(ForgePhysics2DBodyDesc),FORGE_PHYSICS_STATIC,0,0,0,0,0,0,0};
+    ForgePhysics2DBodyDesc dynamic{sizeof(ForgePhysics2DBodyDesc),FORGE_PHYSICS_DYNAMIC,0,0,0,0,0,0,0};
+    ForgePhysics2DBox shape{0,0,.1f,.1f,0,1,.3f,0,0,255,0};
+    ForgeTransform2D initial{sizeof(ForgeTransform2D),40,0,0,1,1};
+    ForgeTransform2D origin{sizeof(ForgeTransform2D),0,0,0,1,1};
+    if (Forge_CreateEntity(engine,world,nullptr,&anchor) != FORGE_OK ||
+        Forge_CreateEntity(engine,world,nullptr,&mover) != FORGE_OK ||
+        Forge_CreateEntity(engine,world,nullptr,&empty) != FORGE_OK ||
+        Forge_CreateEntity(engine,other,nullptr,&foreign) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine,world,mover,&initial) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine,world,anchor,&origin) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine,world,anchor,&fixed,&shape,1) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine,world,mover,&dynamic,&shape,1) != FORGE_OK) return false;
+    d.first_entity = anchor; d.second_entity = foreign;
+    if (create() != FORGE_INVALID_HANDLE || joint != 999) return false;
+    d.second_entity = empty;
+    if (create() != FORGE_NOT_FOUND || joint != 999) return false;
+    d.second_entity = mover; d.struct_size = 1;
+    if (create() != FORGE_BUFFER_TOO_SMALL || joint != 999) return false;
+    d.struct_size = sizeof(d); d.flags = 4;
+    if (create() != FORGE_INVALID_ARGUMENT || joint != 999) return false;
+    d.flags = FORGE_PHYSICS_JOINT_SPRING | FORGE_PHYSICS_JOINT_COLLIDE_CONNECTED;
+    d.rest_length = std::numeric_limits<double>::quiet_NaN();
+    if (create() != FORGE_INVALID_ARGUMENT || joint != 999) return false;
+    d.rest_length = 10; d.hertz = 0;
+    if (create() != FORGE_INVALID_ARGUMENT || joint != 999) return false;
+    d.hertz = 2; d.damping_ratio = .8f;
+    if (create() != FORGE_OK || !joint || read() != FORGE_OK || state.flags != d.flags ||
+        state.first_entity != anchor || state.second_entity != mover ||
+        std::abs(state.current_length-20) > .001 || std::abs(state.rest_length-10) > .001) return false;
+    ForgePhysics2DDistanceJointState untouched{1,77,11,22,33,44};
+    if (Forge_GetPhysicsDistanceJoint2D(engine,world,joint,&untouched) != FORGE_BUFFER_TOO_SMALL ||
+        untouched.current_length != 44) return false;
+    untouched.struct_size = sizeof(untouched);
+    if (Forge_GetPhysicsDistanceJoint2D(engine,other,joint,&untouched) != FORGE_INVALID_HANDLE ||
+        untouched.current_length != 44 || Forge_DestroyPhysicsJoint2D(engine,other,joint) != FORGE_INVALID_HANDLE) return false;
+    if (Forge_SetWorldPaused(engine,world,1) != FORGE_OK) return false;
+    for (int i=0;i<240;++i) if (Forge_StepWorld(engine,world) != FORGE_OK) return false;
+    if (read() != FORGE_OK || std::abs(state.current_length-10) > .5) return false;
+    const auto retired = joint;
+    if (Forge_DestroyPhysicsJoint2D(engine,world,joint) != FORGE_OK ||
+        Forge_DestroyPhysicsJoint2D(engine,world,joint) != FORGE_INVALID_HANDLE ||
+        read() != FORGE_INVALID_HANDLE || std::abs(state.current_length-10) > .5) return false;
+    d.flags = 0;
+    if (create() != FORGE_OK || joint == retired ||
+        Forge_RemovePhysicsBody2D(engine,world,mover) != FORGE_OK || read() != FORGE_INVALID_HANDLE ||
+        create() != FORGE_NOT_FOUND) return false;
+    if (Forge_AttachPhysicsBody2D(engine,world,mover,&dynamic,&shape,1) != FORGE_OK ||
+        create() != FORGE_OK || Forge_SetWorldPaused(engine,world,0) != FORGE_OK ||
+        Forge_DestroyEntity(engine,world,anchor) != FORGE_OK ||
+        read() != FORGE_INVALID_HANDLE) return false;
+    return Forge_DestroyWorld(engine,world) == FORGE_OK && Forge_DestroyWorld(engine,other) == FORGE_OK;
+#endif
+}
+
 /// @brief Verifies version discovery, diagnostics and forward-compatible output semantics.
 /// @return Zero when the process-independent ABI queries follow their contracts.
 int main()
@@ -377,7 +455,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 9 ||
+        version.abi_major != 1 || version.abi_minor != 10 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -534,7 +612,7 @@ int main()
         return 20;
     }
 
-    if (!(verify_physics(engine) && verify_sensor_overlaps(engine) && verify_raycasts(engine) && verify_area_queries(engine))) {
+    if (!(verify_physics(engine) && verify_sensor_overlaps(engine) && verify_raycasts(engine) && verify_area_queries(engine) && verify_distance_joints(engine))) {
         std::cerr << "Physics ABI test failed.\n";
         (void)Forge_Shutdown(engine);
         std::filesystem::remove_all(project_root, filesystem_error);

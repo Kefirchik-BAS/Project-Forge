@@ -213,7 +213,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        9,
+        10,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1547,6 +1547,99 @@ extern "C" ForgeResult FORGE_CALL Forge_OverlapPhysicsArea2D(
     });
 #else
     return unsupported_physics(engine, world, query, buffer, capacity, required_count);
+#endif
+}
+
+/// Create a bounded world-local distance joint with atomic handle publication.
+extern "C" ForgeResult FORGE_CALL Forge_CreatePhysicsDistanceJoint2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DDistanceJoint* description,
+    ForgePhysicsJointHandle* out_joint) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    using namespace forge::physics2d;
+    if (!description || !out_joint) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: joint description/output required.");
+    if (description->struct_size < sizeof(*description))
+        return physics_error(FORGE_BUFFER_TOO_SMALL, "Physics2D: joint description undersized.");
+    if ((description->flags & ~(FORGE_PHYSICS_JOINT_SPRING | FORGE_PHYSICS_JOINT_COLLIDE_CONNECTED)) != 0 ||
+        description->first_entity == description->second_entity)
+        return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid joint flags or duplicate endpoint.");
+    return with_physics_world(engine, world, [&](WorldSession& target) {
+        if (!target.physics) return physics_error(FORGE_INVALID_STATE, "Physics2D: solver not enabled.");
+        const auto first = target.entities.find(description->first_entity);
+        const auto second = target.entities.find(description->second_entity);
+        if (first == target.entities.end() || second == target.entities.end() ||
+            !target.world->is_alive(first->second) || !target.world->is_alive(second->second))
+            return physics_error(FORGE_INVALID_HANDLE, "Physics2D: invalid joint endpoint.");
+        const auto a = target.physics_bodies.find(description->first_entity);
+        const auto b = target.physics_bodies.find(description->second_entity);
+        if (a == target.physics_bodies.end() || b == target.physics_bodies.end())
+            return physics_error(FORGE_NOT_FOUND, "Physics2D: joint endpoint has no body.");
+        const auto metres = [&](double value) { return value / target.units_per_metre; };
+        const auto bounded = [&](double value) { return std::isfinite(value) && std::abs(metres(value)) <= 1000; };
+        if (!bounded(description->anchor_first_x) || !bounded(description->anchor_first_y) ||
+            !bounded(description->anchor_second_x) || !bounded(description->anchor_second_y) ||
+            !bounded(description->rest_length) || metres(description->rest_length) < .02)
+            return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: joint geometry out of range.");
+        if (target.physics->distance_joint_count() >= max_distance_joints)
+            return physics_error(FORGE_RESOURCE_EXHAUSTED, "Physics2D: joint capacity reached.");
+        const DistanceJointDescription joint{a->second,b->second,
+            {static_cast<float>(metres(description->anchor_first_x)),static_cast<float>(metres(description->anchor_first_y))},
+            {static_cast<float>(metres(description->anchor_second_x)),static_cast<float>(metres(description->anchor_second_y))},
+            static_cast<float>(metres(description->rest_length)),
+            (description->flags & FORGE_PHYSICS_JOINT_SPRING) != 0,description->hertz,description->damping_ratio,
+            (description->flags & FORGE_PHYSICS_JOINT_COLLIDE_CONNECTED) != 0};
+        const auto id = target.physics->create_distance_joint(joint);
+        if (!id) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid distance joint.");
+        *out_joint = id;
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, description, out_joint);
+#endif
+}
+
+/// Remove a joint without altering its endpoint entities.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyPhysicsJoint2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgePhysicsJointHandle joint) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    return with_physics_world(engine, world, [&](WorldSession& target) {
+        if (!target.physics) return physics_error(FORGE_INVALID_STATE, "Physics2D: solver not enabled.");
+        if (!target.physics->destroy_joint(joint))
+            return physics_error(FORGE_INVALID_HANDLE, "Physics2D: stale or foreign joint.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, joint);
+#endif
+}
+
+/// Translate native endpoint identities into live EntityHandles before publishing the joint snapshot.
+extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsDistanceJoint2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgePhysicsJointHandle joint,
+    ForgePhysics2DDistanceJointState* out_state) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    if (!out_state) return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: joint state output required.");
+    if (out_state->struct_size < sizeof(*out_state))
+        return physics_error(FORGE_BUFFER_TOO_SMALL, "Physics2D: joint state undersized.");
+    return with_physics_world(engine, world, [&](WorldSession& target) {
+        if (!target.physics) return physics_error(FORGE_INVALID_STATE, "Physics2D: solver not enabled.");
+        const auto value = target.physics->distance_joint_state(joint);
+        if (!value) return physics_error(FORGE_INVALID_HANDLE, "Physics2D: stale or foreign joint.");
+        ForgeEntityHandle first{}, second{};
+        for (const auto& [entity, body] : target.physics_bodies) {
+            if (body == value->first) first = entity;
+            if (body == value->second) second = entity;
+        }
+        if (!first || !second || !target.entities.contains(first) || !target.entities.contains(second) ||
+            !target.world->is_alive(target.entities.at(first)) || !target.world->is_alive(target.entities.at(second)))
+            return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: joint endpoint identity missing.");
+        const uint32_t flags = (value->spring ? FORGE_PHYSICS_JOINT_SPRING : 0u) |
+            (value->collide_connected ? FORGE_PHYSICS_JOINT_COLLIDE_CONNECTED : 0u);
+        *out_state = ForgePhysics2DDistanceJointState{sizeof(ForgePhysics2DDistanceJointState),flags,first,second,
+            value->rest_length * target.units_per_metre,value->current_length * target.units_per_metre};
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, joint, out_state);
 #endif
 }
 

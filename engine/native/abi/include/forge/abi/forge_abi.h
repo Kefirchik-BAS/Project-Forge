@@ -398,6 +398,55 @@ FORGE_API ForgeResult FORGE_CALL Forge_OverlapPhysicsArea2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DArea* query,
     ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
 
+/// @brief ABI 1.10: distance joint handle; zero is invalid, tied to the creating World.
+typedef uint64_t ForgePhysicsJointHandle;
+#define FORGE_PHYSICS_JOINT_SPRING ((uint32_t)1)
+#define FORGE_PHYSICS_JOINT_COLLIDE_CONNECTED ((uint32_t)2)
+
+/// @brief Distance constraint between two live attached bodies. Anchors are local world units,
+/// relative to body origins (already scaled by the caller if desired); rest length is world units.
+/// Spring hertz is 0.1..30 when enabled (0..30 otherwise), damping ratio 0..1.
+typedef struct ForgePhysics2DDistanceJoint
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    ForgeEntityHandle first_entity;
+    ForgeEntityHandle second_entity;
+    double anchor_first_x;
+    double anchor_first_y;
+    double anchor_second_x;
+    double anchor_second_y;
+    double rest_length;
+    float hertz;
+    float damping_ratio;
+} ForgePhysics2DDistanceJoint;
+
+/// @brief Live joint snapshot: both lengths are in world units, flags are original configuration.
+typedef struct ForgePhysics2DDistanceJointState
+{
+    uint32_t struct_size;
+    uint32_t flags;
+    ForgeEntityHandle first_entity;
+    ForgeEntityHandle second_entity;
+    double rest_length;
+    double current_length;
+} ForgePhysics2DDistanceJointState;
+
+/// @brief Create rigid distance or spring constraint; at least one endpoint must be dynamic.
+/// @details Outputs are written only on success. OFF builds return UNSUPPORTED.
+FORGE_API ForgeResult FORGE_CALL Forge_CreatePhysicsDistanceJoint2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DDistanceJoint* description,
+    ForgePhysicsJointHandle* out_joint);
+
+/// @brief Remove a live constraint; detaching/destroying either body also invalidates the handle.
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyPhysicsJoint2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgePhysicsJointHandle joint);
+
+/// @brief Read current solver anchor length without advancing; caller supplies struct_size.
+FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsDistanceJoint2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgePhysicsJointHandle joint,
+    ForgePhysics2DDistanceJointState* out_state);
+
 /// @brief ABI 1.4 normalized keyboard (USB HID) and mouse button identifiers.
 #define FORGE_INPUT_KEYBOARD ((uint16_t)1)
 #define FORGE_INPUT_MOUSE    ((uint16_t)2)

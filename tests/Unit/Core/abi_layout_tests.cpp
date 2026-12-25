@@ -27,6 +27,9 @@ int main()
     static_assert(offsetof(ForgeHostConfig, diagnostics_path_utf8) == 24);
     static_assert(offsetof(ForgeHostConfig, diagnostics_path_length) == 32);
     static_assert(sizeof(ForgeTextureHandle) == 8 && alignof(ForgeTextureHandle) == 8);
+    static_assert(sizeof(ForgePhysics2DDistanceJoint) == 72 && alignof(ForgePhysics2DDistanceJoint) == 8);
+    static_assert(offsetof(ForgePhysics2DDistanceJoint, anchor_first_x) == 24 && offsetof(ForgePhysics2DDistanceJoint, rest_length) == 56);
+    static_assert(sizeof(ForgePhysics2DDistanceJointState) == 40 && offsetof(ForgePhysics2DDistanceJointState, current_length) == 32);
     static_assert(sizeof(ForgeDigitalBinding) == 8 && alignof(ForgeDigitalBinding) == 4);
     static_assert(offsetof(ForgeDigitalBinding, device) == 4 && offsetof(ForgeDigitalBinding, control) == 6);
     static_assert(sizeof(ForgeSpriteDraw) == 40 && offsetof(ForgeSpriteDraw, rgba) == 32);

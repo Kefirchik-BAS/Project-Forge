@@ -10,6 +10,7 @@ namespace forge::physics2d {
 
 struct Vec2 { float x{}; float y{}; };
 using BodyId = std::uint64_t;
+using JointId = std::uint64_t;
 enum class Motion { Static, Kinematic, Dynamic };
 
 // Metres, seconds, kilograms and radians; geometry is local to the body.
@@ -86,6 +87,29 @@ struct AreaSnapshot {
 };
 inline constexpr std::size_t max_area_candidates = 4096;
 
+// Local anchors in metres relative to each body origin (not center of mass).
+// Rigid distance or damped spring; no motors, limits or break events in this slice.
+struct DistanceJointDescription {
+    BodyId first{};
+    BodyId second{};
+    Vec2 anchor_first{};
+    Vec2 anchor_second{};
+    float rest_length{1.0f};
+    bool spring{};
+    float hertz{4.0f};
+    float damping_ratio{0.7f};
+    bool collide_connected{};
+};
+struct DistanceJointState {
+    BodyId first{};
+    BodyId second{};
+    float rest_length{};
+    float current_length{};
+    bool spring{};
+    bool collide_connected{};
+};
+inline constexpr std::size_t max_distance_joints = 4096;
+
 struct BodyState {
     Vec2 position{};
     Vec2 velocity{};
@@ -115,6 +139,14 @@ public:
     [[nodiscard]] RaySnapshot raycast(const RayQuery& query) const;
     // Query live geometry without advancing the solver. Unique body IDs sorted ascending.
     [[nodiscard]] AreaSnapshot overlap_area(const AreaQuery& query) const;
+    // Creates a distance constraint between live bodies in this world; at least one must be dynamic.
+    [[nodiscard]] JointId create_distance_joint(const DistanceJointDescription& description);
+    // Number of live distance constraints, bounded by max_distance_joints.
+    [[nodiscard]] std::size_t distance_joint_count() const;
+    // Removes a joint explicitly. Destroying either body also invalidates the joint immediately.
+    bool destroy_joint(JointId id);
+    // Returns a live, independent solver snapshot; stale/foreign IDs are unavailable.
+    [[nodiscard]] std::optional<DistanceJointState> distance_joint_state(JointId id) const;
     // Ignore one-way supports briefly, without affecting other bodies.
     bool drop_through(BodyId id);
     bool impulse(BodyId id, Vec2 impulse);
