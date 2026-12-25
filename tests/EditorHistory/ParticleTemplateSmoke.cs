@@ -34,6 +34,18 @@ public partial class MainWindow
         {
             await Task.Delay(150);
             Button Find(string key) => editor.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var category = editor.GetVisualDescendants().OfType<ComboBox>().Single(b => b.Name == "GraphPaletteCategory");
+            var palette = editor.GetVisualDescendants().OfType<ComboBox>().Single(b => b.Name == "GraphPaletteType");
+            var paletteSearch = editor.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "GraphPaletteSearch");
+            if (palette.Items.Count != SceneGraphDraft.Types.Length || SceneGraphDraft.Types.Any(t => GraphEditorWindow.PaletteCategory(t) == 0))
+                throw new Exception("Particle palette catalog incomplete");
+            paletteSearch.Text = GraphNodeTypes.ParticleBurst;
+            category.SelectedIndex = 4; await Task.Delay(60);
+            if (palette.Items.Count != 1) throw new Exception("Particle action missing from object palette");
+            category.SelectedIndex = 3; await Task.Delay(60);
+            if (palette.Items.Count != 0) throw new Exception("Particle action assigned to physics palette");
+            category.SelectedIndex = 0;
+            paletteSearch.Text = ""; await Task.Delay(60);
             var search = editor.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "FindGraphNodeText");
             search.Text = burstNode.Id.ToString("D"); await Task.Delay(100);
             Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);

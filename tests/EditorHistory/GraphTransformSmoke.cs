@@ -110,6 +110,13 @@ public partial class MainWindow
             var addNode=dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GraphPaletteAdd");
             if(palette.Items.Count!=SceneGraphDraft.Types.Length || SceneGraphDraft.Types.Any(t=>GraphEditorWindow.PaletteCategory(t)==0))
                 throw new Exception("Incomplete node palette");
+            filter.Text=GraphNodeTypes.ParticleBurst;
+            category.SelectedIndex=4;
+            await Task.Delay(60);
+            if(palette.Items.Count!=1 || !addNode.IsEnabled) throw new Exception("Particle burst missing from object palette");
+            category.SelectedIndex=3;
+            await Task.Delay(60);
+            if(palette.Items.Count!=0 || addNode.IsEnabled) throw new Exception("Particle burst shown under physics");
             filter.Text="forge.transform2d.rotate";
             category.SelectedIndex=3;
             await Task.Delay(60);
