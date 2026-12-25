@@ -300,6 +300,23 @@
           <Button x:Name="ApplyObjectNameButton" Content="{DynamicResource ButtonApplyName}" IsEnabled="False" Click="OnApplyObjectNameClick" />
           <TextBlock x:Name="SelectedObjectIdText" Text="{DynamicResource NothingSelected}" FontSize="10" Foreground="#B3BAC9" TextWrapping="Wrap" />
           </StackPanel></Border>
+          <Border Classes="card" Padding="6"><Expander Header="{DynamicResource SpritePresentationHeading}" IsExpanded="False" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{DynamicResource SpritePresentationHelp}" FontSize="11" TextWrapping="Wrap"/>
+              <Grid ColumnDefinitions="*,74" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                <TextBlock Text="{DynamicResource SpriteOpacityLabel}" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteOpacityInput" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource SpriteParallaxXLabel}" Grid.Row="1" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteParallaxXInput" Grid.Row="1" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
+                <TextBlock Text="{DynamicResource SpriteParallaxYLabel}" Grid.Row="2" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap"/>
+                <TextBox x:Name="SpriteParallaxYInput" Grid.Row="2" Grid.Column="1" Text="100" MaxLength="3" IsEnabled="False"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <Button x:Name="ApplySpritePresentation" Content="{DynamicResource SpritePresentationApply}" IsEnabled="False" Click="OnSpritePresentationClick"/>
+                <Button x:Name="ResetSpritePresentation" Grid.Column="1" Content="{DynamicResource SpritePresentationReset}" IsEnabled="False" Click="OnSpritePresentationClick"/>
+              </Grid>
+            </StackPanel>
+          </Expander></Border>
           <Border Classes="card" Padding="6"><Expander Header="{DynamicResource DecorHeading}" IsExpanded="False" HorizontalAlignment="Stretch">
             <StackPanel Spacing="6">
             <TextBlock x:Name="DecorStatus" FontSize="11" TextWrapping="Wrap"/>

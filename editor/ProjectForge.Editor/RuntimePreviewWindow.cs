@@ -567,6 +567,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     private void DrawEntity(RuntimeEntitySnapshot entity)
     {
         var transform = entity.Transform;
+        var appearance = entity.Presentation ?? SceneSpritePresentation.Default;
+        var position = appearance.Position(transform, CameraCenter);
         var bitmap = entity.SpriteAssetPath is null ? null : GetBitmap(entity.SpriteAssetPath);
         var ratio = bitmap is null ? 64.0 / 36.0 : bitmap.PixelSize.Width / (double)bitmap.PixelSize.Height;
         var width = Math.Clamp((bitmap is null ? 64 : Math.Min(128, 64 * Math.Max(1, ratio))) * transform.ScaleX * _cameraZoom, 8, 640);
@@ -592,7 +594,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             {
                 Source = bitmap,
                 Stretch = Stretch.Uniform,
-                Margin = new Thickness(2),
+                Margin = _gameMode ? new Thickness(0) : new Thickness(2),
                 IsHitTestVisible = false
             };
 
@@ -600,10 +602,11 @@ internal sealed partial class RuntimePreviewWindow : Window
         {
             Width = width,
             Height = height,
-            Background = new SolidColorBrush(Color.Parse(bitmap is null ? "#416074" : "#18232D")),
+            Background = _gameMode && bitmap is not null ? Brushes.Transparent : new SolidColorBrush(Color.Parse(bitmap is null ? "#416074" : "#18232D")),
             BorderBrush = new SolidColorBrush(Color.Parse("#9AC1CD")),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(3),
+            BorderThickness = _gameMode && bitmap is not null ? new Thickness(0) : new Thickness(1),
+            CornerRadius = _gameMode && bitmap is not null ? new CornerRadius(0) : new CornerRadius(3),
+            Opacity = appearance.Opacity,
             RenderTransform = new RotateTransform(transform.RotationDegrees),
             RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
             Child = content,
@@ -611,8 +614,8 @@ internal sealed partial class RuntimePreviewWindow : Window
             IsHitTestVisible = false
         };
 
-        Canvas.SetLeft(marker, _canvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - width / 2);
-        Canvas.SetTop(marker, _canvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - height / 2);
+        Canvas.SetLeft(marker, _canvas.Bounds.Width / 2 + _cameraOffset.X + position.X * _cameraZoom - width / 2);
+        Canvas.SetTop(marker, _canvas.Bounds.Height / 2 + _cameraOffset.Y + position.Y * _cameraZoom - height / 2);
         _canvas.Children.Add(marker);
     }
 
