@@ -207,7 +207,7 @@ public sealed partial class ProjectService
                             ["from_3d_id"] = JsonSerializer.SerializeToElement(ids3D[node.Properties["from_3d_id"].GetGuid()]),
                             ["to_3d_id"] = JsonSerializer.SerializeToElement(ids3D[node.Properties["to_3d_id"].GetGuid()])
                         }
-                    } : node.NodeTypeId is GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D
+                    } : (node.NodeTypeId is GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D || GraphNodeTypes.IsMotion3D(node.NodeTypeId))
                     ? node with
                     {
                         Properties = new(node.Properties)

@@ -1086,6 +1086,38 @@ internal static class VisualLogicSmoke
             Reject(()=>spatialProgram.Instantiate(maxSteps:2).Start(),"GRAPH_BUDGET");
         }
 
+        // A 3D motion3D vector has three strict Int32 axes and a distinct dynamic spatial catalogue.
+        foreach (var (type,kind,limit) in new[]{
+            (GraphNodeTypes.SetVelocity3D,GraphGameCommandKind.SetVelocity3D,1000),
+            (GraphNodeTypes.SetAngularVelocity3D,GraphGameCommandKind.SetAngularVelocity3D,250),
+            (GraphNodeTypes.ApplyImpulse3D,GraphGameCommandKind.ApplyImpulse3D,100000),
+            (GraphNodeTypes.ApplyAngularImpulse3D,GraphGameCommandKind.ApplyAngularImpulse3D,100000)})
+        {
+            var motion3D=Node(type,("object_3d_id",bodyId),("x_tenths",limit),("y_tenths",-limit),("z_tenths",17));
+            var motionGraph=color3DGraph with {Nodes=[start,motion3D,end],Connections=[Connect(start,"out",motion3D),Connect(motion3D,"out",end)]};
+            var compiledMotion=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(motionGraph)),
+                sceneEntities:new HashSet<Guid>(),sceneObjects3D:bodySet,dynamicBodies3D:bodySet);
+            if(compiledMotion.Instantiate().Start().Commands.Single()!=new GraphGameCommand(kind,limit,EntityId:bodyId,SecondaryValue:-limit,TertiaryValue:17))
+                throw new Exception("3D vector command transport");
+            Reject(()=>GraphCompiler.Compile(motionGraph,sceneEntities:bodySet,sceneObjects3D:bodySet,dynamicBodies3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+            Reject(()=>GraphCompiler.Compile(motionGraph,sceneEntities:bodySet,sceneObjects3D:new HashSet<Guid>(),dynamicBodies3D:bodySet),"GRAPH_REFERENCE");
+            GraphDocument WithAxes(int x,int y,int z)=>motionGraph with {Nodes=[start,
+                Node(type,("object_3d_id",bodyId),("x_tenths",x),("y_tenths",y),("z_tenths",z)) with{Id=motion3D.Id},end]};
+            foreach(var bad in new[]{WithAxes(limit+1,0,0),WithAxes(0,int.MinValue,0),WithAxes(0,0,-limit-1)})
+                Reject(()=>GraphCompiler.Compile(bad),"GRAPH_TYPE");
+            if(type is GraphNodeTypes.ApplyImpulse3D or GraphNodeTypes.ApplyAngularImpulse3D)
+                Reject(()=>GraphCompiler.Compile(WithAxes(0,0,0)),"GRAPH_TYPE");
+            else if(GraphCompiler.Compile(WithAxes(0,0,0)).Instantiate().Start().Commands.Single()!=new GraphGameCommand(kind,EntityId:bodyId))
+                throw new Exception("3D stop vector rejected");
+            var noninteger=motion3D with {Properties=new(motion3D.Properties){["z_tenths"]=JsonSerializer.SerializeToElement(1.25)}};
+            Reject(()=>GraphCompiler.Compile(motionGraph with{Nodes=[start,noninteger,end]}),"GRAPH_TYPE");
+            var wrongNamespace=motion3D with {Properties=new(motion3D.Properties)};
+            wrongNamespace.Properties.Remove("object_3d_id");
+            wrongNamespace.Properties["entity_id"]=JsonSerializer.SerializeToElement(bodyId);
+            Reject(()=>GraphCompiler.Compile(motionGraph with {Nodes=[start,wrongNamespace,end]}),"GRAPH_PROPERTY");
+            Reject(()=>compiledMotion.Instantiate(maxSteps:2).Start(),"GRAPH_BUDGET");
+        }
+
         // A burst is an allowlisted visual command with independently validated emitter identity.
         var particle = Node(GraphNodeTypes.ParticleBurst, ("entity_id", bodyId), ("count", 24));
         var burstGraph = graph with { Nodes = [start, particle, end], Events = [Entry(start)],

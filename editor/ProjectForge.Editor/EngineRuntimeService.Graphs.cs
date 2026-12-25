@@ -1,5 +1,7 @@
 using System.Numerics;
 using ProjectForge.VisualLogic;
+using ProjectForge.GameSdk;
+using ProjectForge.ManagedRuntime;
 
 namespace ProjectForge.Editor;
 
@@ -303,6 +305,12 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                         (_distanceJoints.TryGetValue(jointOwner, out var joint) && !TryDestroyRuntimeJoint(joint.Token)))
                         throw new GraphDiagnosticException("GRAPH_PHYSICS", _logic?.GraphId ?? Guid.Empty, null, "Distance joint break unavailable.");
                     break;
+                case GraphGameCommandKind.SetVelocity3D:
+                case GraphGameCommandKind.SetAngularVelocity3D:
+                case GraphGameCommandKind.ApplyImpulse3D:
+                case GraphGameCommandKind.ApplyAngularImpulse3D:
+                    ApplyGraphMotion3D(command);
+                    break;
                 case GraphGameCommandKind.ApplyImpulse2D:
                 case GraphGameCommandKind.SetVelocity2D:
                     ApplyGraphMotion(command);
@@ -439,6 +447,24 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
             }
         }
         throw new GraphDiagnosticException("GRAPH_TRANSFORM", _logic?.GraphId ?? Guid.Empty, null, "Object transform unavailable or owned by another subsystem.");
+    }
+
+    /// <summary>Dispatch bounded SI vectors only to live Jolt bodies using the SDK host bridge.</summary>
+    private void ApplyGraphMotion3D(GraphGameCommand command)
+    {
+        var (type, kind) = command.Kind switch
+        {
+            GraphGameCommandKind.SetVelocity3D => (GraphNodeTypes.SetVelocity3D, ScenePhysics3DCommandKind.Velocity),
+            GraphGameCommandKind.SetAngularVelocity3D => (GraphNodeTypes.SetAngularVelocity3D, ScenePhysics3DCommandKind.AngularVelocity),
+            GraphGameCommandKind.ApplyImpulse3D => (GraphNodeTypes.ApplyImpulse3D, ScenePhysics3DCommandKind.Impulse),
+            GraphGameCommandKind.ApplyAngularImpulse3D => (GraphNodeTypes.ApplyAngularImpulse3D, ScenePhysics3DCommandKind.AngularImpulse),
+            _ => throw new ArgumentOutOfRangeException(nameof(command))
+        };
+        if (command.EntityId is not Guid target ||
+            !GraphNodeTypes.ValidMotion3D(type, command.Value, command.SecondaryValue, command.TertiaryValue) ||
+            !TryWriteScene3DBody(new Scene3DObjectId(target), kind,
+                new Vector3(command.Value / 10f, command.SecondaryValue / 10f, command.TertiaryValue / 10f)))
+            throw new GraphDiagnosticException("GRAPH_PHYSICS", _logic?.GraphId ?? Guid.Empty, null, "3D motion command unavailable.");
     }
 
     /// <summary>Applies an accepted graph motion command at an event boundary; solver remains pose authority.</summary>
