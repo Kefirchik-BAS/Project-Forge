@@ -191,8 +191,8 @@ public partial class MainWindow
             try
             {
                 game.Show();
-                if(game.GetVisualDescendants().OfType<CheckBox>().SingleOrDefault(c=>c.Name=="Physics3DSegmentToggle") is {IsEffectivelyVisible:true})
-                    throw new Exception("Editor-only geometry query visible in standalone game");
+                if(game.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="Physics3DSegmentToggle"))
+                    throw new Exception("Editor-only geometry query attached to standalone game");
                 var target=dynamic.First(p=>p.Body is {Shape:"sphere"});
                 for(int i=0;i<80;i++)
                 {

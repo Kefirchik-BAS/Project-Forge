@@ -45,7 +45,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     };
     private readonly WrapPanel _meters = new() { IsVisible = false };
     private readonly Button _retry = new() { IsVisible = false };
-    private readonly ComboBox _saveSlots = new() { IsVisible = false, Margin = new Thickness(3), MinWidth = 112 };
+    private readonly ComboBox _saveSlots = new() { Name = "GameSaveSlotChoice", IsVisible = false, Margin = new Thickness(3), MinWidth = 112 };
     private readonly TextBlock _saveSlotStatus = new() { IsVisible = false, Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap };
     private readonly Button _saveCheckpoint = new() { IsVisible = false };
     private readonly Button _loadCheckpoint = new() { IsVisible = false };

@@ -1641,7 +1641,9 @@ public partial class MainWindow
                 if (!saveButton.IsEnabled || !load.IsVisible) throw new Exception("Failed load discarded active world");
                 saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (store.Load().ZoneId != data.ZoneId) throw new Exception("Game could not recover corrupt slot");
-                var selector = game.GetVisualDescendants().OfType<ComboBox>().Single();
+                var selector = game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+                if(game.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="Physics3DSegmentFilter"))
+                    throw new Exception("Editor segment inspector attached to standalone game");
                 if (!selector.IsVisible || selector.SelectedIndex != 0) throw new Exception("Default save slot");
                 selector.SelectedIndex = 1;
                 if (load.IsEnabled || !saveButton.IsEnabled) throw new Exception("Empty save slot controls");

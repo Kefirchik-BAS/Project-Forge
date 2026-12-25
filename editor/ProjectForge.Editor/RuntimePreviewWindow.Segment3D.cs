@@ -46,6 +46,13 @@ internal sealed partial class RuntimePreviewWindow
         _segmentReady=true;
     }
 
+    /// <summary>Standalone gameplay has no editor diagnostic controls in its visual or keyboard tree.</summary>
+    private void DetachSegmentInspector()
+    {
+        _segmentReady=false;
+        if(_segmentPanel.Parent is Panel parent)parent.Children.Remove(_segmentPanel);
+    }
+
     /// <summary>Keep the current numeric filter while switching language.</summary>
     private void LocalizeSegmentInspector()
     {
