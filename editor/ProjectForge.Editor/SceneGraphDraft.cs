@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
     private readonly HashSet<Guid> _triggers;
@@ -162,6 +162,16 @@ internal sealed class SceneGraphDraft
             properties["asset_path"] = JsonSerializer.SerializeToElement("");
             if (type is GraphNodeTypes.PlayAudio or GraphNodeTypes.SetAudioVolume) properties["volume"] = JsonSerializer.SerializeToElement(100);
             if (type == GraphNodeTypes.PlayAudio) properties["loop"] = JsonSerializer.SerializeToElement(false);
+        }
+        else if (type == GraphNodeTypes.ReadTransform2D)
+        {
+            var entity=_sceneEntities.OrderBy(id=>id).FirstOrDefault();
+            if (entity==Guid.Empty) throw new InvalidOperationException(EditorLocalization.Get("GraphPoseReadInvalid"));
+            if (variables.Length==0)
+                variables=[new GraphVariable { Id=Guid.NewGuid(),Name=EditorLocalization.Get("GraphCounter"),DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(0) }];
+            properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
+            properties["variable_id"]=JsonSerializer.SerializeToElement(variables[0].Id);
+            properties["source"]=JsonSerializer.SerializeToElement("position_x");
         }
         else if (type == GraphNodeTypes.ReadGameInt)
         {
@@ -373,6 +383,16 @@ internal sealed class SceneGraphDraft
             properties["asset_path"] = JsonSerializer.SerializeToElement(text);
             if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.SetAudioVolume) properties["volume"] = JsonSerializer.SerializeToElement(value);
             if (node.NodeTypeId == GraphNodeTypes.PlayAudio) properties["loop"] = JsonSerializer.SerializeToElement(loopAudio);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
+        {
+            if (reference is not Guid entity || !_sceneEntities.Contains(entity) ||
+                otherEntity is not Guid destination || !Document.Variables.Any(v=>v.Id==destination) ||
+                !GraphNodeTypes.IsTransformReadSource(text))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphPoseReadInvalid"));
+            properties["entity_id"]=JsonSerializer.SerializeToElement(entity);
+            properties["variable_id"]=JsonSerializer.SerializeToElement(destination);
+            properties["source"]=JsonSerializer.SerializeToElement(text);
         }
         else if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
         {

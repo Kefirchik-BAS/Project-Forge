@@ -48,6 +48,18 @@ internal static class VisualLogicSmoke
         }
     }
 
+    /// <summary>Portable pose source with controlled availability and captured identity.</summary>
+    private sealed class TransformReader(bool available,GraphTransformSample pose):IGraphTransformReader
+    {
+        internal Guid Last;
+        public bool TryReadTransform(Guid entity,out GraphTransformSample sample)
+        {
+            Last=entity;
+            sample=pose;
+            return available;
+        }
+    }
+
     internal static void Run()
     {
         Guid variable = Guid.NewGuid(), trigger = Guid.NewGuid();
@@ -898,6 +910,34 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(ChainedTransforms(invalidMixed)),"GRAPH_TYPE");
         var invalidSingle=variableAngle with { Properties=new(variableAngle.Properties) { ["secondary_operand_variable_id"]=JsonSerializer.SerializeToElement(otherAxis) } };
         Reject(()=>GraphCompiler.Compile(ChainedTransforms(invalidSingle)),"GRAPH_PROPERTY");
+
+        // A live pose read can feed another node in the same graph transaction.
+        foreach(var (field,expected) in new[]{("position_x",12),("position_y",-13),("rotation_degrees",-91),("scale_x_percent",125),("scale_y_percent",175)})
+        {
+            var readPose=Node(GraphNodeTypes.ReadTransform2D,("entity_id",bodyId),("variable_id",variable),("source",field));
+            var poseGraph=ChainedTransforms(readPose,Node(GraphNodeTypes.SetPosition2D,("entity_id",bodyId),("operand_variable_id",variable),("y",20)));
+            var program=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(poseGraph)),sceneEntities:bodySet,transformTargets:bodySet);
+            var poseReader=new TransformReader(true,new(11.5,-12.5,-90.5,1.25,1.75));
+            var context=new GraphGameSnapshot(100,0,0){TransformReader=poseReader};
+            var poseInstance=program.Instantiate();
+            if(poseInstance.Start(context).Commands.Single() is not { Kind:GraphGameCommandKind.SetPosition2D,Value:var readValue,SecondaryValue:20 } ||
+               readValue!=expected || poseInstance.ReadInt(variable)!=expected || poseReader.Last!=bodyId)
+                throw new Exception("Typed pose field rounding or graph data flow");
+            Reject(()=>program.Instantiate().Start(),"GRAPH_TRANSFORM");
+            Reject(()=>program.Instantiate().Start(context with { TransformReader=new TransformReader(false,default) }),"GRAPH_TRANSFORM");
+            Reject(()=>GraphCompiler.Compile(poseGraph,sceneEntities:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        }
+        var invalidPoseField=Node(GraphNodeTypes.ReadTransform2D,("entity_id",bodyId),("variable_id",variable),("source","component_path"));
+        Reject(()=>GraphCompiler.Compile(ChainedTransforms(invalidPoseField)),"GRAPH_TYPE");
+        var unknownPoseVariable=Node(GraphNodeTypes.ReadTransform2D,("entity_id",bodyId),("variable_id",Guid.NewGuid()),("source","position_x"));
+        Reject(()=>GraphCompiler.Compile(ChainedTransforms(unknownPoseVariable)),"GRAPH_REFERENCE");
+        var readBadPose=Node(GraphNodeTypes.ReadTransform2D,("entity_id",bodyId),("variable_id",variable),("source","position_x"));
+        var abortPose=GraphCompiler.Compile(ChainedTransforms(writeX,readBadPose)).Instantiate();
+        int beforePose=abortPose.ReadInt(variable);
+        Reject(()=>abortPose.Start(new GraphGameSnapshot(100,0,0){TransformReader=new TransformReader(true,new(double.NaN,0,0,1,1))}),"GRAPH_TRANSFORM");
+        if(abortPose.ReadInt(variable)!=beforePose) throw new Exception("Failed pose query committed a partial variable write");
+        Reject(()=>GraphCompiler.Compile(ChainedTransforms(readBadPose)).Instantiate().Start(new GraphGameSnapshot(100,0,0)
+            { TransformReader=new TransformReader(true,new(double.MaxValue,0,0,1,1)) }),"GRAPH_TRANSFORM");
 
         // A variable can drive alpha after previous nodes in the current transaction; constants are strict.
         var opacity = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("percent", 35));

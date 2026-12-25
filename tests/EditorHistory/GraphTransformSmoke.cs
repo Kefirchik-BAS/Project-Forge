@@ -29,18 +29,32 @@ public partial class MainWindow
         var xVariable=draft.AddVariable("X переменная",135);
         var yScaleVariable=draft.AddVariable("Y масштаб",175);
         var stepVariable=draft.AddVariable("Шаг",15);
+        var readVariable=draft.AddVariable("Поза X",0);
+        var playerVariable=draft.AddVariable("Поза игрока",0);
+        var scaleVariable=draft.AddVariable("Поза масштаб Y",0);
         var position=draft.AddNode(GraphNodeTypes.SetPosition2D,240,40);
         var rotation=draft.AddNode(GraphNodeTypes.SetRotation2D,480,40);
         var scale=draft.AddNode(GraphNodeTypes.SetScale2D,720,40);
         draft.SetProperties(scale,"",actor.Id,200,secondaryValue:150);
         draft.SetProperties(position,"",actor.Id,120,secondaryValue:-45);
         draft.SetProperties(rotation,"",actor.Id,90);
-        draft.Connect(start,"out",position); draft.Connect(position,"out",rotation); draft.Connect(rotation,"out",scale); draft.Connect(scale,"out",msg);
+        var readPosition=draft.AddNode(GraphNodeTypes.ReadTransform2D,960,40);
+        draft.SetProperties(readPosition,"position_y",actor.Id,0,otherEntity:readVariable);
+        var readPlayer=draft.AddNode(GraphNodeTypes.ReadTransform2D,1200,40);
+        draft.SetProperties(readPlayer,"position_x",player.Id,0,otherEntity:playerVariable);
+        var readScale=draft.AddNode(GraphNodeTypes.ReadTransform2D,1440,40);
+        draft.SetProperties(readScale,"scale_y_percent",actor.Id,0,otherEntity:scaleVariable);
+        draft.Connect(start,"out",position); draft.Connect(position,"out",rotation); draft.Connect(rotation,"out",scale);
+        draft.Connect(scale,"out",readPosition); draft.Connect(readPosition,"out",readPlayer); draft.Connect(readPlayer,"out",readScale); draft.Connect(readScale,"out",msg);
         var timer=draft.AddNode(GraphNodeTypes.Timer,0,240);
         draft.SetProperties(timer,"",null,1,repeat:false);
         var reset=draft.AddNode(GraphNodeTypes.SetRotation2D,240,240);
         draft.SetProperties(reset,"",actor.Id,0);
-        draft.Connect(timer,"out",reset); draft.Connect(reset,"out",end);
+        var readNext=draft.AddNode(GraphNodeTypes.ReadTransform2D,480,240);
+        draft.SetProperties(readNext,"position_x",actor.Id,0,otherEntity:readVariable);
+        var readScaleNext=draft.AddNode(GraphNodeTypes.ReadTransform2D,720,240);
+        draft.SetProperties(readScaleNext,"scale_y_percent",actor.Id,0,otherEntity:scaleVariable);
+        draft.Connect(timer,"out",reset); draft.Connect(reset,"out",readNext); draft.Connect(readNext,"out",readScaleNext); draft.Connect(readScaleNext,"out",end);
         var repeat=draft.AddNode(GraphNodeTypes.Timer,0,410);
         draft.SetProperties(repeat,"",null,2,repeat:true);
         var translate=draft.AddNode(GraphNodeTypes.Translate2D,240,410);
@@ -89,13 +103,13 @@ public partial class MainWindow
             filter.Text="";
             await Task.Delay(60);
             if(palette.Items.Count!=SceneGraphDraft.Types.Length) throw new Exception("Palette clearing");
-            async Task Select(Guid id)
+            async Task Select(Guid id,bool transform=true)
             {
                 dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=id.ToString("D");
                 await Task.Delay(60);
                 Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Task.Delay(70);
-                if(dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="TransformTargetInput").Items.Count!=1)
+                if(transform && dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="TransformTargetInput").Items.Count!=1)
                     throw new Exception("Transform inspector offered an ineligible target");
             }
             async Task ChooseVariable(string sourceName,string inputName,string variableName)
@@ -122,6 +136,18 @@ public partial class MainWindow
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
             CaptureTestWindow(dialog,"graph-object-transform");
+            await Select(readPosition,transform:false);
+            var readTargets=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="ReadPoseTargetInput");
+            var readFields=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="ReadPoseFieldInput");
+            var readVariables=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="ReadPoseVariableInput");
+            if(readTargets.Items.Count!=4 || !readTargets.Items.Cast<object>().Any(item=>item.ToString()==player.Name) ||
+               readTargets.Items.Cast<object>().Any(item=>item.ToString()==disabled.Name) || readFields.Items.Count!=5 ||
+               readVariables.Items.Count!=6)
+                throw new Exception("Pose read catalog did not include read-only sources or had missing fields");
+            readFields.SelectedIndex=0;
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            CaptureTestWindow(dialog,"graph-read-pose");
             Find("SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened || !await opened)
                 throw new Exception("Graph transform inspector save");
@@ -131,6 +157,10 @@ public partial class MainWindow
         var savedPosition=saved.Document.Nodes.Single(n=>n.Id==position);
         var savedScale=saved.Document.Nodes.Single(n=>n.Id==scale);
         var savedTurn=saved.Document.Nodes.Single(n=>n.Id==turn);
+        var savedRead=saved.Document.Nodes.Single(n=>n.Id==readPosition);
+        if(SceneGraphDraft.ReadId(savedRead,"entity_id")!=actor.Id || SceneGraphDraft.ReadId(savedRead,"variable_id")!=readVariable ||
+           SceneGraphDraft.ReadValue(savedRead,"source")!="position_x")
+            throw new Exception("Pose read inspector did not save edited field");
         if(SceneGraphDraft.ReadId(savedPosition,"operand_variable_id")!=xVariable || SceneGraphDraft.ReadValue(savedPosition,"y")!="-60" ||
            SceneGraphDraft.ReadId(savedScale,"secondary_operand_variable_id")!=yScaleVariable || SceneGraphDraft.ReadValue(savedScale,"x")!="125" ||
            SceneGraphDraft.ReadId(savedTurn,"operand_variable_id")!=stepVariable)
@@ -157,7 +187,13 @@ public partial class MainWindow
                     Math.Abs(transform.RotationDegrees-angle)>1e-8 || Math.Abs(transform.ScaleX-1.25)>1e-8 || Math.Abs(transform.ScaleY-1.75)>1e-8 || world.InspectLogic()?.Error is not null)
                     throw new Exception("Graph transform live pose or scale");
             }
-            Check(-90); world.Step(); Check(0);
+            int Read(Guid id)=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value;
+            Check(-90);
+            if(Read(readVariable)!=15 || Read(playerVariable)!=15 || Read(scaleVariable)!=150)
+                throw new Exception("Pose read saw deferred commands or failed to read player");
+            world.Step(); Check(0);
+            if(Read(readVariable)!=135 || Read(scaleVariable)!=175)
+                throw new Exception("Next event did not read newly committed native pose");
             world.Step(); Check(1.5,135.5,-60.3);
             world.Step(); Check(360,10000,-10000);
             world.Step(); Check(1.5,10000,-10000);
@@ -179,10 +215,14 @@ public partial class MainWindow
         var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия графа позы");
         var duplicate=await ProjectService.LoadSceneGraphAsync(project,copy) ?? throw new Exception("Copied transform graph");
         var copyActor=copy.Entities.Single(e=>e.Name==actor.Name);
+        var copyPlayer=copy.Entities.Single(e=>e.Name==player.Name);
+        var copyReads=duplicate.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.ReadTransform2D).ToArray();
+        if(copyReads.Length!=5 || copyReads.Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=(n.Id==readPlayer?copyPlayer.Id:copyActor.Id)))
+            throw new Exception("Pose read entity remap");
         if(copyActor.Id==actor.Id || duplicate.Document.Nodes.Where(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))
             .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copyActor.Id) || !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
             throw new Exception("Transform graph scene remap or authoring pose changed");
-        Console.WriteLine("Visual transform: real inspector, absolute and relative native pose, independent variable axes, scale, bounds, blocked targets, remap PASS");
+        Console.WriteLine("Visual transform: real inspector, absolute and relative native pose, independent variable axes, live pose reads, scale, bounds, blocked targets, remap PASS");
     }
     /// <summary>Verify the generated no-code template, two live cycles and reset through a real HUD button.</summary>
     private async Task VerifyGraphDecorTemplateAsync(DirectoryInfo root)

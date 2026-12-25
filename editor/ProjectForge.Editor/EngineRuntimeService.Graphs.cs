@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader
+internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphTransformReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -56,7 +56,18 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
-        { RayReader = _physicsEnabled ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null };
+        { RayReader = _physicsEnabled ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, TransformReader = this };
+
+    /// <summary>Read any existing native object pose, without taking ownership away from physics, input or scripts.</summary>
+    bool IGraphTransformReader.TryReadTransform(Guid entity,out GraphTransformSample sample)
+    {
+        sample=default;
+        if (_disposed || !TryFindGraphBody(entity,out ulong handle)) return false;
+        var native=new ForgeAbiTransform2D { StructSize=(uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform2D>() };
+        if (ForgeNative.GetEntityTransform2D(_engine,_world,handle,ref native)!=0) return false;
+        sample=new(native.PositionX,native.PositionY,native.RotationDegrees,native.ScaleX,native.ScaleY);
+        return true;
+    }
 
     /// <summary>Read the current ECS positions and native solver geometry, excluding the source's body.</summary>
     bool IGraphRayReader.TryReadRay(in GraphRayQuery query, out bool hit)

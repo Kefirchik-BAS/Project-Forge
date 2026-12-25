@@ -261,7 +261,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
         GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
-        GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
+        GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.ReadTransform2D => "GraphPoseRead", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
     /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
     internal static string KeyLabel(string key) => key switch
@@ -439,6 +439,13 @@ internal sealed partial class GraphEditorWindow : Window
             ? "$"+(_draft.Document.Variables.FirstOrDefault(v=>v.Id==id)?.Name ?? T("GraphMissing"))
             : SceneGraphDraft.ReadValue(node,valueKey);
 
+    /// <summary>Localize the fixed set of pose fields and their units.</summary>
+    private static string PoseFieldLabel(string source)=>T(source switch
+    {
+        "position_x"=>"GraphPoseX","position_y"=>"GraphPoseY","rotation_degrees"=>"GraphPoseAngle",
+        "scale_x_percent"=>"GraphPoseScaleX","scale_y_percent"=>"GraphPoseScaleY",_=>"GraphMissing"
+    });
+
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
@@ -451,6 +458,10 @@ internal sealed partial class GraphEditorWindow : Window
                 loop.ValueKind == System.Text.Json.JsonValueKind.True) label += " · " + T("GraphAudioLoop");
             return label;
         }
+        if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
+            return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing")) +
+                " · " + PoseFieldLabel(SceneGraphDraft.ReadValue(node,"source")) + " → " +
+                (_draft.Document.Variables.FirstOrDefault(v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))?.Name ?? T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
             return GameCounterLabel(SceneGraphDraft.ReadValue(node, "source")) + " · " +
                 (_draft.Document.Variables.FirstOrDefault(v => v.Id == SceneGraphDraft.ReadId(node, "variable_id"))?.Name ?? T("GraphMissing"));
@@ -618,6 +629,26 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(loopAudio);
             }
             _inspector.Children.Add(Label(T("GraphAudioHelp")));
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
+        {
+            var ids=ProjectService.GraphEntities(_scene);
+            var targets=_scene.Entities.Where(e=>ids.Contains(e.Id)).Select(e=>new Choice(e.Id,e.Name)).ToArray();
+            reference=new ComboBox { Name="ReadPoseTargetInput",ItemsSource=targets,
+                SelectedIndex=Array.FindIndex(targets,c=>c.Id==SceneGraphDraft.ReadId(node,"entity_id")),HorizontalAlignment=HorizontalAlignment.Stretch };
+            var variables=_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name)).ToArray();
+            otherChoice=new ComboBox { Name="ReadPoseVariableInput",ItemsSource=variables,
+                SelectedIndex=Array.FindIndex(variables,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),HorizontalAlignment=HorizontalAlignment.Stretch };
+            var fields=new[]{"position_x","position_y","rotation_degrees","scale_x_percent","scale_y_percent"}.Select(field=>new KeyOption(field,PoseFieldLabel(field))).ToArray();
+            keyChoice=new ComboBox { Name="ReadPoseFieldInput",ItemsSource=fields,
+                SelectedIndex=Array.FindIndex(fields,c=>c.Key==SceneGraphDraft.ReadValue(node,"source")),HorizontalAlignment=HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphPoseTarget")));
+            _inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphPoseField")));
+            _inspector.Children.Add(keyChoice);
+            _inspector.Children.Add(Label(T("GraphVariableName")));
+            _inspector.Children.Add(otherChoice);
+            _inspector.Children.Add(Label(T("GraphPoseReadHelp")));
         }
         else if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
         {
