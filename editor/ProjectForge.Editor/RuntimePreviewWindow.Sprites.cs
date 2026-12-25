@@ -57,17 +57,21 @@ internal sealed partial class RuntimePreviewWindow
             var map=_runtimeService.TileMap;
             var view=_viewportGrid.Bounds;
             var visible=new Rect(center.X-view.Width/(2*CameraZoom),center.Y-view.Height/(2*CameraZoom),view.Width/CameraZoom,view.Height/CameraZoom);
-            foreach(var cell in map.Visible(visible))
+            void AppendTiles(bool foreground)
             {
-                if (count>=_commands.Length) throw new InvalidOperationException("GPU preview tile map capacity exceeded.");
-                var tileImage=GetBitmap(cell.AssetPath);
-                _commands[count++]=new ForgeSpriteDraw
+                foreach(var cell in map.Visible(visible,foreground))
                 {
-                    Texture=TextureFor(tileImage is null ? "" : cell.AssetPath,tileImage),
-                    X=cell.X*map.CellSize,Y=cell.Y*map.CellSize,Width=map.CellSize,Height=map.CellSize,
-                    Layer=-1000,Flags=0,Rgba=tileImage is not null ? 0xFFFFFFFFu : 0xC85656FFu
-                };
+                    if (count>=_commands.Length) throw new InvalidOperationException("GPU preview tile map capacity exceeded.");
+                    var tileImage=GetBitmap(cell.AssetPath);
+                    _commands[count++]=new ForgeSpriteDraw
+                    {
+                        Texture=TextureFor(tileImage is null ? "" : cell.AssetPath,tileImage),
+                        X=cell.X*map.CellSize,Y=cell.Y*map.CellSize,Width=map.CellSize,Height=map.CellSize,
+                        Layer=foreground?1000:-1000,Flags=0,Rgba=tileImage is not null ? 0xFFFFFFFFu : 0xC85656FFu
+                    };
+                }
             }
+            AppendTiles(false);
             foreach (var item in _lastSnapshot)
             {
                 if (!item.Visible) continue;
@@ -86,6 +90,7 @@ internal sealed partial class RuntimePreviewWindow
                     Rgba = (image is not null ? 0xFFFFFF00u : item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 };
             }
+            AppendTiles(true);
             _runtimeService.RenderNativeFrame((float)center.X, (float)center.Y, (float)CameraZoom, _commands, count);
             SubmittedSprites = count;
         }

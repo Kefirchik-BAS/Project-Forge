@@ -6,8 +6,9 @@ using Avalonia.Media.Imaging;
 namespace ProjectForge.Editor;
 
 /// <summary>Single noninteractive drawing surface for sparse visible cells, not thousands of Controls or ECS entities.</summary>
-internal sealed class TileMapCanvas(SceneTileMap map, Point cameraCenter, double zoom, Func<string, Bitmap?> bitmap) : Control
+internal sealed class TileMapCanvas(SceneTileMap map, Point cameraCenter, double zoom, Func<string, Bitmap?> bitmap, bool foreground=false) : Control
 {
+    internal bool Foreground => foreground;
     /// <summary>Render project-local images at exact grid extents, with missing assets visibly marked.</summary>
     public override void Render(DrawingContext context)
     {
@@ -15,7 +16,7 @@ internal sealed class TileMapCanvas(SceneTileMap map, Point cameraCenter, double
         if (zoom <= 0 || Bounds.Width <= 0 || Bounds.Height <= 0) return;
         var world = new Rect(cameraCenter.X - Bounds.Width / (2 * zoom), cameraCenter.Y - Bounds.Height / (2 * zoom),
             Bounds.Width / zoom, Bounds.Height / zoom);
-        foreach (var cell in map.Visible(world))
+        foreach (var cell in map.Visible(world,foreground))
         {
             var bounds = map.BoundsOf(cell);
             var dest = new Rect((bounds.X-world.X)*zoom,(bounds.Y-world.Y)*zoom, bounds.Width*zoom,bounds.Height*zoom);

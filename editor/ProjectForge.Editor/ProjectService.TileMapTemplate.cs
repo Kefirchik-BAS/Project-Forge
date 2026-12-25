@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 
 public sealed partial class ProjectService
 {
-    /// <summary>Create an editable maze with a single scene-local tile layer and only two authored entities.</summary>
+    /// <summary>Create an editable maze with a four scene-local visual tile layers and only two authored entities.</summary>
     private async Task BuildTileMapExampleAsync(ForgeProjectManifest project)
     {
         var scene=await LoadMainSceneAsync(project);
@@ -13,16 +13,27 @@ public sealed partial class ProjectService
         if(scene.Entities.Length!=4) throw new InvalidDataException(EditorLocalization.Get("TemplateUnavailable"));
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         const string floorA="Assets/Sprites/TileMaze-Floor-A.png",floorB="Assets/Sprites/TileMaze-Floor-B.png",
-            wall="Assets/Sprites/TileMaze-Wall.png";
+            wall="Assets/Sprites/TileMaze-Wall.png", marking="Assets/Sprites/TileMaze-Marking.png",
+            canopy="Assets/Sprites/TileMaze-Canopy.png", lamps="Assets/Sprites/TileMaze-Lamps.png";
         WriteMazeTile(directory,floorA,false,false);
         WriteMazeTile(directory,floorB,false,true);
         WriteMazeTile(directory,wall,true,false);
+        WriteMazeDecoration(directory,marking,1);
+        WriteMazeDecoration(directory,canopy,2);
+        WriteMazeDecoration(directory,lamps,3);
         var cells=new List<TileCell>();
         for(int y=-5;y<=5;y++)
         for(int x=-8;x<=8;x++)
         {
             bool solid=x==-8||x==8||y==-5||y==5||(x==0&&y!=-2&&y!=2)||(x==4&&y<=0);
             cells.Add(new TileCell(x,y,solid?wall:((x+y)&1)==0?floorA:floorB,solid));
+        }
+        // The two openings are recognizable, traversable layered tiles; the canopy covers the robot at runtime.
+        foreach(int opening in new[]{-2,2})
+        {
+            cells.Add(new TileCell(0,opening,marking,Layer:1));
+            cells.Add(new TileCell(0,opening,canopy,Layer:2));
+            cells.Add(new TileCell(0,opening,lamps,Layer:3));
         }
         var robot=SceneBox2D.Write(ForgeSceneTransform2D.Write(originalRobot with { Name=EditorLocalization.Get("TileMazeRobot") },
             new ForgeTransform2D(-288,0,0,.65,.65)),new SceneBox2D(40,40));
@@ -67,4 +78,39 @@ public sealed partial class ProjectService
         using var stream=new FileStream(Path.Combine(directory,path),FileMode.CreateNew,FileAccess.Write,FileShare.None);
         bytes.SaveTo(stream);
     }
+    /// <summary>Transparent decorative images show independent floor and overhead layers without adding collision.</summary>
+    private static void WriteMazeDecoration(string directory,string path,int layer)
+    {
+        using var bitmap=new SKBitmap(48,48,SKColorType.Rgba8888,SKAlphaType.Premul);
+        using var canvas=new SKCanvas(bitmap);
+        using var paint=new SKPaint {IsAntialias=false};
+        canvas.Clear(SKColors.Transparent);
+        void Rect(float x,float y,float w,float h,SKColor color){paint.Color=color;canvas.DrawRect(x,y,w,h,paint);}
+        if(layer==1)
+        {
+            // Floor lane stripes identify openings below the walking robot.
+            for(int x=2;x<48;x+=12)
+            {
+                Rect(x,4,7,3,new SKColor(216,179,93));
+                Rect(x,41,7,3,new SKColor(216,179,93));
+            }
+        }
+        else if(layer==2)
+        {
+            // The girder is over the robot; leave most of the opening transparent.
+            Rect(0,0,48,8,new SKColor(40,76,89));
+            Rect(0,0,48,2,new SKColor(103,173,170));
+            Rect(0,8,48,2,new SKColor(12,21,32,175));
+        }
+        else
+        {
+            Rect(4,3,7,3,new SKColor(125,236,191));
+            Rect(37,3,7,3,new SKColor(125,236,191));
+        }
+        canvas.Flush();
+        using var bytes=bitmap.Encode(SKEncodedImageFormat.Png,100)??throw new InvalidDataException("Tile PNG encoding failed.");
+        using var stream=new FileStream(Path.Combine(directory,path),FileMode.CreateNew,FileAccess.Write,FileShare.None);
+        bytes.SaveTo(stream);
+    }
+
 }
