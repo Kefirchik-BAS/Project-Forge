@@ -93,11 +93,11 @@ public sealed partial class ProjectService
         var camera = SceneCamera.Read(source);
         var duplicate = source with
         {
-            Entities = source.Entities.Select(entity => entity with
+            Entities = source.Entities.Select(entity => SceneDistanceJoint2D.RemapCopy(entity with
             {
                 Id = ids[entity.Id],
                 ParentId = entity.ParentId is Guid parent ? ids[parent] : null
-            }).ToArray(),
+            }, ids)).ToArray(),
             Settings = new Dictionary<string, object?>(source.Settings ?? new())
         };
         // Known scene-local references follow copied objects; scene-to-scene portals remain pointed at their original targets.

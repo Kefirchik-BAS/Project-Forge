@@ -129,3 +129,7 @@ Prefab имеет prefab_id, schema_version, root entity graph и overrides. Ins
 - migration backup restored on failure;
 - prefab overrides survive upstream prefab change;
 - portable project contains no accidental absolute local paths.
+
+### Реализованный компонент соединения расстояния 2D
+
+`forge.physics2d.distance_joint`, schema_version=1, одно соединение на объект-владелец. data: `target` (UUID второго объекта в той же сцене), `anchor_x`, `anchor_y`, `target_anchor_x`, `target_anchor_y` (double, локальные от начала тела, ±50000 мировых единиц, не зависят от sprite scale), `length` (1–50000 world units), `spring` (bool), `hertz` (0–30, для spring 0.1–30), `damping` (0–1), `collide_connected` (bool). Обе сущности имеют не-триггерные коллайдеры, хотя бы одно dynamic; ID разные, ≤4096 на сцену. Отключение тела приостанавливает связь при запуске. Создание всех тел до joints; несовместимый или неизвестный target отклоняется. Удаление тела или изменение коллайдера удаляет несовместимые ссылки в той же истории undo; копирование группы переназначает только внутренние ссылки (внешние удаляются), дублирование сцены переназначает все ссылки. Одиночный prefab не поддерживает scene-local joint. Требуется Box2D ABI 1.10 или новее.

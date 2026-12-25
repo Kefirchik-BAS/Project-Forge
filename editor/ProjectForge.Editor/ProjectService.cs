@@ -214,6 +214,7 @@ public sealed partial class ProjectService
             }
 
             _ = SceneBox2D.Read(entity);
+            _ = SceneDistanceJoint2D.Read(entity);
             var spriteComponents = entity.Components
                 .Where(component => component.TypeId == "forge.sprite2d")
                 .ToArray();
@@ -244,6 +245,7 @@ public sealed partial class ProjectService
             }
         }
 
+        SceneDistanceJoint2D.ValidateScene(entities);
         foreach (var entity in entities)
         {
             if (entity.ParentId.HasValue && !ids.Contains(entity.ParentId.Value))

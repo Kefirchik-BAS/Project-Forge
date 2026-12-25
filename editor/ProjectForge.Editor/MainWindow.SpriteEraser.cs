@@ -55,7 +55,7 @@ public partial class MainWindow
             {
                 var selection = SelectedIds().Where(id => !ids.Contains(id)).ToArray();
                 RememberScene();
-                _currentScene = scene with { Entities = scene.Entities.Where(entity => !ids.Contains(entity.Id)).ToArray() };
+                _currentScene = scene with { Entities = SceneDistanceJoint2D.Prune(scene.Entities.Where(entity => !ids.Contains(entity.Id)).ToArray()) };
                 RefreshHierarchy(selectionIds: selection);
                 if (SpriteAssetsList.SelectedItem is SpriteAssetEntry selected && selected.AssetPath == path)
                     ArmBrush(path, false, erase: true);

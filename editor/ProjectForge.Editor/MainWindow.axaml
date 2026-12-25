@@ -542,6 +542,7 @@
                 <Button x:Name="ColliderRemove" Content="{DynamicResource ButtonDelete}" Margin="2" Click="OnColliderClick"/>
               </WrapPanel>
               <TextBlock Text="{DynamicResource BoxHelp}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>
+              <Button x:Name="DistanceJointButton" Content="{DynamicResource JointHeader}" Click="OnDistanceJointClick" HorizontalAlignment="Stretch"/>
             </StackPanel>
           </StackPanel></Border>
           <Border Classes="card" Padding="12"><StackPanel Spacing="7">
