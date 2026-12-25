@@ -621,15 +621,24 @@ public partial class MainWindow
                 preview.NativeParticleMaskHandle(ProjectForge.Gameplay.ParticleShape.Diamond)!=diamond)
                 throw new Exception("GPU particle masks re-uploaded");
             preview.ToggleNativePreview();await Task.Delay(100);
-            if(preview.IsNativeRendererVisible||preview.NativeParticleMaskHandle(ProjectForge.Gameplay.ParticleShape.Circle)!=0 ||
-                preview.NativeParticleMaskHandle(ProjectForge.Gameplay.ParticleShape.Diamond)!=0 ||
-                preview.GetVisualDescendants().OfType<Image>().Count(i=>i.Source is CroppedBitmap)!=3 ||
-                !preview.GetVisualDescendants().OfType<Image>().Any(i=>i.RenderTransform is ScaleTransform { ScaleX: -1, ScaleY: 1 }) ||
-                preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count != 2 ||
-                !preview.GetVisualDescendants().OfType<Image>().Any(i=>Equals(i.Tag,"forge.light-overlay")))
+            if(preview.IsNativeRendererVisible)
+                throw new Exception("GPU preview remained visible after switching to Avalonia");
+            // Hiding the native host preserves its device and textures for a quick return.
+            if(preview.NativeParticleMaskHandle(ProjectForge.Gameplay.ParticleShape.Circle)!=circle ||
+                preview.NativeParticleMaskHandle(ProjectForge.Gameplay.ParticleShape.Diamond)!=diamond)
+                throw new Exception("GPU masks changed while native preview was hidden");
+            if(preview.GetVisualDescendants().OfType<Image>().Count(i=>i.Source is CroppedBitmap)!=3 ||
+                !preview.GetVisualDescendants().OfType<Image>().Any(i=>i.RenderTransform is ScaleTransform { ScaleX: -1, ScaleY: 1 }))
                 throw new Exception("GPU static atlas fallback to Avalonia");
+            if(preview.GetVisualDescendants().OfType<ParticleCanvas>().Single().Count != 2)
+                throw new Exception("GPU particles missing from Avalonia fallback");
+            if(!preview.GetVisualDescendants().OfType<Image>().Any(i=>Equals(i.Tag,"forge.light-overlay")))
+                throw new Exception("GPU lighting missing from Avalonia fallback");
         }
         finally{preview.Close();File.Delete(path);}
+        if(preview.NativeParticleMaskHandle(ProjectForge.Gameplay.ParticleShape.Circle)!=0 ||
+            preview.NativeParticleMaskHandle(ProjectForge.Gameplay.ParticleShape.Diamond)!=0 || world.RendererActive)
+            throw new Exception("GPU particle masks or renderer survived preview closure");
     }
 
 }
