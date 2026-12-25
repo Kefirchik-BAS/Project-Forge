@@ -121,6 +121,8 @@ internal sealed class GraphEditorWindow : Window
         side.Children.Add(MakeButton("GraphDeleteVariable", () => TryEdit(() =>
         {
             if (_variablePicker.SelectedItem is not Choice selected) throw new InvalidOperationException(T("GraphVariableInvalid"));
+            if (SceneHud.Read(_scene).Texts.Any(t => t.Binding?.VariableId == selected.Id))
+                throw new InvalidOperationException(T("GraphVariableUsed"));
             _draft.RemoveVariable(selected.Id); Refresh();
         })));
         var sideScroll = new ScrollViewer { Content = side, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };

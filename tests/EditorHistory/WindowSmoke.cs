@@ -716,6 +716,10 @@ public partial class MainWindow
         {
             Id = Guid.NewGuid(), Text = authoredText, Anchor = HudAnchor.TopRight, OffsetX = 16, OffsetY = 16,
             Width = 280, Height = 70, FontSize = 20, Color = "#FFFFFF"
+        }, new HudText
+        {
+            Id = Guid.NewGuid(), Text = "Собрано: ", Anchor = HudAnchor.TopLeft, OffsetX = 12, OffsetY = 12,
+            Width = 160, Height = 42, FontSize = 20, Color = "#FFFFFF", Binding = new HudBinding { Source = HudValueSource.Collected }
         }] };
         scene = SceneHud.Write(scene, authored);
         var exe = await ProjectService.ExportGameAsync(root, root, project, scene);
@@ -730,7 +734,7 @@ public partial class MainWindow
             if (game.GetVisualDescendants().OfType<Button>().Any(b => b.IsVisible && b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow")))
                 throw new Exception("Debugger visible in exported game");
             bool Displays(string message) => game.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == message);
-            if (!Displays(authoredText)) throw new Exception("Authored HUD absent from exported game");
+            if (!Displays(authoredText) || !Displays("Собрано: 0")) throw new Exception("Authored HUD absent from exported game");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
             if (!Displays(EditorLocalization.Get("ButtonPause") + " · Esc")) throw new Exception("Game pause");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.Escape });
@@ -738,10 +742,10 @@ public partial class MainWindow
             for (int i = 0; i < 80 && !Displays(EditorLocalization.Get("GameWon")); i++) await Task.Delay(100);
             if (!Displays(EditorLocalization.Get("GameWon"))) throw new Exception("Collect did not finish");
             var meter = game.GetVisualDescendants().OfType<ProgressBar>().Single(bar => bar.IsVisible);
-            if (meter.Value != 2 || meter.Maximum != 2) throw new Exception("Collect HUD progress");
+            if (meter.Value != 2 || meter.Maximum != 2 || !Displays("Собрано: 2")) throw new Exception("Collect HUD progress");
             game.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GameRetry"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (!Displays(EditorLocalization.Format("GameCount", 0, 2)) || meter.Value != 0)
+            if (!Displays(EditorLocalization.Format("GameCount", 0, 2)) || meter.Value != 0 || !Displays("Собрано: 0"))
                 throw new Exception("Game reset");
         }
         finally { game.Close(); }
@@ -938,7 +942,7 @@ public partial class MainWindow
         var project = await service.OpenAsync(Path.Combine(directory, "Project.forgeproj"));
         var levels = await service.LoadSceneCatalogAsync(project);
         ProjectService.ValidateSceneTransitions(levels);
-        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 1 || SceneHud.Read(level).Buttons.Length != 1)) throw new Exception("Adventure scene count / HUD");
+        if (levels.Length != 2 || levels.Any(level => SceneHud.Read(level).Texts.Length != 3 || SceneHud.Read(level).Buttons.Length != 1)) throw new Exception("Adventure scene count / HUD");
         var events = DescribeSceneEvents(levels.Single(level => level.SceneId == project.DefaultScene), levels);
         if (events.Length != 5 || !events.Any(row => row.Label.Contains(levels.Single(level => level.SceneId != project.DefaultScene).Name)) ||
             !events.Any(row => row.Label.Contains("25")))
@@ -1388,6 +1392,15 @@ public partial class MainWindow
             await Task.Delay(100);
             if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == EditorLocalization.Get("HudDefaultText")))
                 throw new Exception("HUD preview text");
+            var bindingPicker = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c =>
+                c.ItemsSource?.Cast<object>().Any(item => item.ToString() == EditorLocalization.Get("HudHealthBinding")) == true);
+            bindingPicker.SelectedIndex = 1;
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+            if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == EditorLocalization.Get("HudDefaultText") + "100"))
+                throw new Exception("HUD binding editor preview");
+            bindingPicker.SelectedIndex = 0;
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Find("HudAddButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             if (!dialog.GetVisualDescendants().OfType<Button>().Any(b => b.Tag is Guid && b.Content?.ToString() == EditorLocalization.Get("HudDefaultButton")))
@@ -1409,6 +1422,20 @@ public partial class MainWindow
             draft.Connect(click, "out", add);
             draft.Connect(add, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
             var graph = await ProjectService.SaveSceneGraphAsync(project, reloaded, draft.Document, null);
+            var boundLabel = document.Texts[0] with { Id = Guid.NewGuid(), Text = "Клики: ", OffsetY = 100,
+                Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = count } };
+            document = document with { Texts = document.Texts.Append(boundLabel).ToArray() };
+            // Reject invalid variable references before graph load/export, then save the valid binding.
+            var bad = SceneHud.Write(reloaded, document with { Texts = [boundLabel with
+                { Binding = boundLabel.Binding! with { VariableId = Guid.NewGuid() } }] });
+            try { await ProjectService.LoadSceneGraphAsync(project, bad); throw new Exception("Unknown HUD binding accepted"); }
+            catch (InvalidDataException) { }
+            reloaded = SceneHud.Write(reloaded, document);
+            await _projectService.SaveSceneAsync(project, reloaded);
+            reloaded = await _projectService.LoadMainSceneAsync(project);
+            var deleted = draft.Document with { Variables = [] };
+            try { await ProjectService.SaveSceneGraphAsync(project, reloaded, deleted, graph.Digest); throw new Exception("Deleted bound variable accepted"); }
+            catch (InvalidDataException) { }
             var copy = await _projectService.DuplicateSceneAsync(project, "Main.forgeScene", "HUD copy");
             if (!SceneHud.Read(copy).Texts.SequenceEqual(document.Texts) || !SceneHud.Read(copy).Buttons.SequenceEqual(document.Buttons)) throw new Exception("HUD scene copy");
             if ((await ProjectService.LoadSceneGraphAsync(project, copy))?.Compiled.HasUiBindings != true)
@@ -1431,6 +1458,9 @@ public partial class MainWindow
                 runtime.Step();
                 if (Count() != 1 || runtime.InspectLogic()?.EventType != "GraphUiClick")
                     throw new Exception("HUD button F6 graph dispatch");
+                preview.Render(runtime.CaptureSnapshot());
+                if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Клики: 1"))
+                    throw new Exception("HUD graph variable binding not refreshed");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 runtime.SetPreviewFocus(false); runtime.Step();
                 if (Count() != 1) throw new Exception("HUD button focus queue not discarded");
@@ -1438,6 +1468,10 @@ public partial class MainWindow
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 runtime.Step();
                 if (Count() != 3) throw new Exception("HUD button activations lost");
+                preview.Render(runtime.CaptureSnapshot());
+                if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Клики: 3") ||
+                    !ReferenceEquals(button, preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid id && id == buttonId)))
+                    throw new Exception("HUD bound value rebuilt controls");
             }
             finally { preview.Close(); }
         }

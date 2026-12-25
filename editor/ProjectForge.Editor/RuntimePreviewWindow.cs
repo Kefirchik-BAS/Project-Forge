@@ -138,6 +138,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _canvas.SizeChanged += OnCanvasSizeChanged;
         _viewportGrid = new Grid();
         _viewportGrid.Children.Add(_canvas);
+        _authoredHud.ReadValue = binding => _runtimeService.ReadHudValue(binding);
         _authoredHud.Activated = id => { if (!(_gameMode && _paused)) _runtimeService.QueueHudClick(id); };
         _viewportGrid.Children.Add(_authoredHud);
         if (OperatingSystem.IsWindows())
@@ -302,6 +303,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     {
         RefreshLogicDebugger();
         _authoredHud.SetDocument(_runtimeService.Hud);
+        _authoredHud.RefreshValues();
         _authoredHud.IsVisible = _nativeHost?.IsVisible != true;
         _logicText.Text = _runtimeService.LogicStatus;
         _logicText.IsVisible = !string.IsNullOrEmpty(_logicText.Text);

@@ -30,9 +30,23 @@ internal static class HudLayoutSmoke
         var roundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(interactive));
         if (roundTrip is null || !roundTrip.Buttons.SequenceEqual(interactive.Buttons))
             throw new Exception("HUD button serialization");
+        var binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = Guid.NewGuid() };
+        var bound = item with { Text = "Очки: ", Binding = binding };
+        HudLayout.Validate(document with { Texts = [bound] });
+        if (HudLayout.DisplayText(bound, -21) != "Очки: -21" || HudLayout.DisplayText(bound, null) != "Очки: —" ||
+            HudLayout.DisplayText(item, 42) != item.Text)
+            throw new Exception("HUD integer binding formatting");
+        var boundRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(
+            System.Text.Json.JsonSerializer.Serialize(document with { Texts = [bound] }));
+        if (boundRoundTrip?.Texts.Single().Binding != binding) throw new Exception("HUD binding serialization");
         foreach (var invalid in new[]
         {
             document with { Version = 2 },
+            document with { Texts = [bound with { Binding = binding with { VariableId = null } }] },
+            document with { Texts = [bound with { Binding = binding with { Source = HudValueSource.Health } }] },
+            document with { Texts = [bound with { Binding = new HudBinding { Source = (HudValueSource)99 } }] },
+            document with { Texts = [bound with { Text = new string('x', 281) }] },
+            interactive with { Buttons = [button with { Binding = binding }] },
             interactive with { Buttons = [button with { Id = item.Id }] },
             interactive with { Buttons = [button with { Background = "#bad" }] },
             interactive with { Buttons = [button, button] },

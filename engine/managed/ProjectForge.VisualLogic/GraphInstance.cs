@@ -117,6 +117,14 @@ public sealed class GraphInstance
     /// <summary>Gets a graph-local Int32 value for inspection, not mutation.</summary>
     public int ReadInt(Guid variableId) => _values[_graph.VariableSlots[variableId]];
 
+    /// <summary>Reads a bound local integer without allocating a debugger snapshot.</summary>
+    public bool TryReadInt(Guid variableId, out int value)
+    {
+        if (_graph.VariableSlots.TryGetValue(variableId, out int slot)) { value = _values[slot]; return true; }
+        value = 0;
+        return false;
+    }
+
     /// <summary>Returns a fresh copy of the world's local values; callers cannot mutate the graph.</summary>
     public GraphVariableValue[] InspectVariables() => _graph.VariableSlots
         .OrderBy(item => item.Value)

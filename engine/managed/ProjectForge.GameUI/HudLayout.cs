@@ -5,7 +5,18 @@ namespace ProjectForge.GameUI;
 /// <summary>Stable screen anchors; edges use inset offsets, center uses signed offsets.</summary>
 public enum HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
-/// <summary>Version-one static text element. All sizes are logical units at 960×540.</summary>
+/// <summary>Supported read-only integer sources, independent of graph or renderer implementation.</summary>
+public enum HudValueSource { Health, Collected, Goal, GraphInt }
+
+/// <summary>Optional prefix binding. GraphInt alone takes a local variable UUID.</summary>
+public sealed record HudBinding
+{
+    [JsonPropertyName("source")] public required HudValueSource Source { get; init; }
+    [JsonPropertyName("variable_id")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? VariableId { get; init; }
+}
+
+/// <summary>Version-one text element. All sizes are logical units at 960×540.</summary>
 public record HudText
 {
     [JsonPropertyName("id")] public required Guid Id { get; init; }
@@ -17,6 +28,8 @@ public record HudText
     [JsonPropertyName("height")] public required double Height { get; init; }
     [JsonPropertyName("font_size")] public required double FontSize { get; init; }
     [JsonPropertyName("color")] public required string Color { get; init; }
+    [JsonPropertyName("binding")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HudBinding? Binding { get; init; }
 }
 
 /// <summary>Authored screen button; input routing is provided by the presentation adapter.</summary>
@@ -52,15 +65,21 @@ public static class HudLayout
         foreach (var item in document.Texts.Concat(document.Buttons))
         {
             if (item is null || item.Id == Guid.Empty || !ids.Add(item.Id) ||
-                string.IsNullOrWhiteSpace(item.Text) || item.Text.Length > 300 ||
+                (item.Binding is null ? string.IsNullOrWhiteSpace(item.Text) : item.Text is null || item.Text.Length > 280) || item.Text.Length > 300 ||
                 !Enum.IsDefined(item.Anchor) || !InRange(item.Width, 32, ReferenceWidth) ||
                 !InRange(item.Height, 16, ReferenceHeight) || !InRange(item.FontSize, 10, 64) ||
                 !InRange(item.OffsetX, item.Anchor == HudAnchor.Center ? -ReferenceWidth : 0, ReferenceWidth) ||
                 !InRange(item.OffsetY, item.Anchor == HudAnchor.Center ? -ReferenceHeight : 0, ReferenceHeight) ||
-                (!IsColor(item.Color) || (item is HudButton button && !IsColor(button.Background))))
+                (!IsColor(item.Color) || (item is HudButton button && (!IsColor(button.Background) || item.Binding is not null))) ||
+                (item.Binding is { } binding && (!Enum.IsDefined(binding.Source) ||
+                    (binding.Source == HudValueSource.GraphInt ? binding.VariableId is not Guid id || id == Guid.Empty : binding.VariableId is not null))))
                 throw new InvalidDataException("Invalid HUD element.");
         }
     }
+
+    /// <summary>Formats the latest integer value with a literal prefix; no expression or template evaluation.</summary>
+    public static string DisplayText(HudText item, int? value) => item.Binding is null ? item.Text :
+        item.Text + (value?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—");
 
     /// <summary>Maps a bounded authored canvas to the current viewport, preserving aspect ratio and safe bounds.</summary>
     public static HudPlacement[] Arrange(HudDocument document, double viewportWidth, double viewportHeight)
