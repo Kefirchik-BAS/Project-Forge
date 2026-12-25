@@ -508,6 +508,125 @@
       }
     },
     {
+      "id": "graph.valid.3d-segment",
+      "schema": "docs/DataFormats/schemas/forgeGraph.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-graph",
+        "schema_version": 1,
+        "graph_id": "05eb3874-85f9-55dc-ba1a-4de677813c2b",
+        "name": "3D segment fixture",
+        "variables": [],
+        "functions": [],
+        "events": [
+          {
+            "id": "beb0c526-f86e-5068-be17-93d9c4f9aa0e",
+            "event_type_id": "forge.event.start",
+            "name": "forge.event.start",
+            "payload_parameters": [],
+            "entry_node_id": "4e1a725d-7e30-5d8e-a83c-ae660b61b730"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "4e1a725d-7e30-5d8e-a83c-ae660b61b730",
+            "node_type_id": "forge.event.start",
+            "node_version": 1,
+            "position": {
+              "x": 40,
+              "y": 50
+            },
+            "properties": {},
+            "ports": [
+              {
+                "id": "out",
+                "direction": "output",
+                "data_type": "Flow",
+                "cardinality": "single"
+              }
+            ]
+          },
+          {
+            "id": "0c97aebf-8d8b-56f6-b054-a6b2dc4ee89b",
+            "node_type_id": "forge.physics3d.branch_ray",
+            "node_version": 1,
+            "position": {
+              "x": 276,
+              "y": 220
+            },
+            "properties": {
+              "from_3d_id": "97434abf-81f0-5dd3-b8dc-7e09504a54fd",
+              "to_3d_id": "b947a68a-c524-5174-a45e-92546b34e48d",
+              "mask": 1
+            },
+            "ports": [
+              {
+                "id": "in",
+                "direction": "input",
+                "data_type": "Flow",
+                "cardinality": "multiple"
+              },
+              {
+                "id": "true",
+                "direction": "output",
+                "data_type": "Flow",
+                "cardinality": "single"
+              },
+              {
+                "id": "false",
+                "direction": "output",
+                "data_type": "Flow",
+                "cardinality": "single"
+              }
+            ]
+          },
+          {
+            "id": "04be9885-874c-5469-bda2-de095c94b4b9",
+            "node_type_id": "forge.flow.end",
+            "node_version": 1,
+            "position": {
+              "x": 512,
+              "y": 50
+            },
+            "properties": {},
+            "ports": [
+              {
+                "id": "in",
+                "direction": "input",
+                "data_type": "Flow",
+                "cardinality": "multiple"
+              }
+            ]
+          }
+        ],
+        "connections": [
+          {
+            "id": "598333cb-dcc4-5c43-93cb-0e4dd8b30fe4",
+            "from_node_id": "4e1a725d-7e30-5d8e-a83c-ae660b61b730",
+            "from_port_id": "out",
+            "to_node_id": "0c97aebf-8d8b-56f6-b054-a6b2dc4ee89b",
+            "to_port_id": "in"
+          },
+          {
+            "id": "484c945a-dd0b-5b39-b10b-22d5fae3888c",
+            "from_node_id": "0c97aebf-8d8b-56f6-b054-a6b2dc4ee89b",
+            "from_port_id": "true",
+            "to_node_id": "04be9885-874c-5469-bda2-de095c94b4b9",
+            "to_port_id": "in"
+          },
+          {
+            "id": "121d577a-15d7-598f-8767-5375d8a13006",
+            "from_node_id": "0c97aebf-8d8b-56f6-b054-a6b2dc4ee89b",
+            "from_port_id": "false",
+            "to_node_id": "04be9885-874c-5469-bda2-de095c94b4b9",
+            "to_port_id": "in"
+          }
+        ],
+        "exposed_parameters": []
+      }
+    },
+    {
       "id": "ipc-envelope.valid.request",
       "schema": "docs/API/schemas/ipc-envelope.schema.json",
       "layer": "schema",

@@ -23,11 +23,12 @@ public partial class MainWindow
             diagnostic ? ScenePlayer.DefaultSpeed : player.Speed,
             diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(level), checkpoint,
             !diagnostic && level is not null ? _runtimeGraphs?.GetValueOrDefault(level.SceneId)?.Compiled : null,
-            diagnostic ? null : SceneHud.Read(level), session, diagnostic ? null : SceneTileMap.Read(level), !diagnostic && SceneDepthSort.Read(level), diagnostic ? 100 : SceneLighting2D.Ambient(level));
+            diagnostic ? null : SceneHud.Read(level), session, diagnostic ? null : SceneTileMap.Read(level), !diagnostic && SceneDepthSort.Read(level), diagnostic ? 100 : SceneLighting2D.Ambient(level),
+            diagnostic || level is null ? null : ScenePrimitives3D.Read(level));
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
             diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
         if (diagnostic3D) _runtimePreview.Enable3DDiagnostic();
-        else if (!diagnostic) _runtimePreview.SetScene3D(level);
+        else if (!diagnostic) _runtimePreview.ShowPreparedScene3D(level);
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
         _runtimePreview.StepRequested += OnStepRuntimeClick;
         _runtimePreview.Closed += OnPreviewClosed;

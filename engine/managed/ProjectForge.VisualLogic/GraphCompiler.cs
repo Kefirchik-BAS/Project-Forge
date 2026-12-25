@@ -49,6 +49,7 @@ public static class GraphNodeTypes
     public const string BranchIntEq = "forge.flow.branch_int_eq";
     public const string BranchIntNe = "forge.flow.branch_int_ne";
     public const string BranchRay2D = "forge.physics2d.branch_ray";
+    public const string BranchRay3D = "forge.physics3d.branch_ray";
     public const string BranchArea2D = "forge.physics2d.branch_area";
     public const string BranchJointLength2D = "forge.physics2d.branch_joint_length";
     public const string BranchBodySpeed2D = "forge.physics2d.branch_body_speed";
@@ -63,6 +64,8 @@ public static class GraphNodeTypes
         halfWidth is >= 1 and <= 50000 && halfHeight is >= 1 and <= 50000;
     /// <summary>Layer follows editor numbering (1–8); mask uses eight category bits.</summary>
     public static bool ValidRayFilter(int layer, int mask) => layer is >= 1 and <= 8 && mask is >= 0 and <= 255;
+    /// <summary>Jolt query mask: static (1), dynamic (2), or both (3).</summary>
+    public static bool ValidRay3DMask(int mask) => mask is >= 1 and <= 3;
     public const string End = "forge.flow.end";
     public const string ChangeHealth = "forge.game.change_health";
     public const string PlayerSpeed = "forge.player.speed_percent";
@@ -186,14 +189,14 @@ public static class GraphNodeTypes
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or ParticleBurst or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
-            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D => [Input(), Output("true"), Output("false")],
+            BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -286,7 +289,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -392,6 +395,7 @@ public static class GraphCompiler
                 GraphNodeTypes.BranchIntEq => Op.BranchEq,
                 GraphNodeTypes.BranchIntNe => Op.BranchNe,
                 GraphNodeTypes.BranchRay2D => Op.BranchRay,
+                GraphNodeTypes.BranchRay3D => Op.BranchRay3D,
                 GraphNodeTypes.BranchArea2D => Op.BranchArea,
                 GraphNodeTypes.BranchJointLength2D => Op.BranchJointLength,
                 GraphNodeTypes.BranchBodySpeed2D => Op.BranchBodySpeed,
@@ -434,7 +438,7 @@ public static class GraphCompiler
                 GraphNodeTypes.ReadGameInt => Op.ReadGameInt,
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
-            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed;
+            bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchRay3D or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed;
             int next = op == Op.End ? -1 : Next(node, branch ? "true" : "out");
             int other = branch ? Next(node, "false") : -1;
             int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0, secondaryOperandSlot = -1;
@@ -475,6 +479,18 @@ public static class GraphCompiler
                     sensors.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "Invalid 2D ray filter.");
                 raySensors = sensors.GetBoolean();
+            }
+            else if (op == Op.BranchRay3D)
+            {
+                Exact(node, "from_3d_id", "to_3d_id", "mask");
+                target = Identity(node, "from_3d_id");
+                secondaryTarget = Identity(node, "to_3d_id");
+                if (target == secondaryTarget || (sceneObjects3D is not null &&
+                    (!sceneObjects3D.Contains(target) || !sceneObjects3D.Contains(secondaryTarget))))
+                    throw Error("GRAPH_REFERENCE", node.Id, "3D ray requires two different enabled 3D scene objects.");
+                value = IntValue(node, "mask");
+                if (!GraphNodeTypes.ValidRay3DMask(value))
+                    throw Error("GRAPH_TYPE", node.Id, "Invalid 3D ray mask.");
             }
             else if (op == Op.BranchArea)
             {

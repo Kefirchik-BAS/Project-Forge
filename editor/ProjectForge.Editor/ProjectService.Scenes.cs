@@ -199,7 +199,15 @@ public sealed partial class ProjectService
             graphCopy = graphCopy with
             {
                 GraphId = Guid.NewGuid(),
-                Nodes = graphCopy.Nodes.Select(node => SceneGraphDraft.IsContactEvent(node.NodeTypeId) || node.NodeTypeId is GraphNodeTypes.BranchRay2D or GraphNodeTypes.CreateJoint2D
+                Nodes = graphCopy.Nodes.Select(node => node.NodeTypeId == GraphNodeTypes.BranchRay3D
+                    ? node with
+                    {
+                        Properties = new(node.Properties)
+                        {
+                            ["from_3d_id"] = JsonSerializer.SerializeToElement(ids3D[node.Properties["from_3d_id"].GetGuid()]),
+                            ["to_3d_id"] = JsonSerializer.SerializeToElement(ids3D[node.Properties["to_3d_id"].GetGuid()])
+                        }
+                    } : SceneGraphDraft.IsContactEvent(node.NodeTypeId) || node.NodeTypeId is GraphNodeTypes.BranchRay2D or GraphNodeTypes.CreateJoint2D
                     ? node with
                     {
                         Properties = new(node.Properties)

@@ -73,11 +73,19 @@ internal sealed partial class RuntimePreviewWindow : Window
     internal int NativeScene3DCount => _runtimeService.NativeScene3DCount;
 
     /// <summary>Load scene meshes and a separate native 3D World, replacing the previous scene.</summary>
-    internal void SetScene3D(ForgeSceneManifest? scene)
+    internal void SetScene3D(ForgeSceneManifest? scene) => AttachScene3D(scene, configure: true);
+
+    /// <summary>Bind the view to the 3D world already staged before game callbacks; never reset live simulation.</summary>
+    internal void ShowPreparedScene3D(ForgeSceneManifest? scene) => AttachScene3D(scene, configure: false);
+
+    /// <summary>Load presentation state separately from optional explicit native-world replacement.</summary>
+    private void AttachScene3D(ForgeSceneManifest? scene, bool configure)
     {
         var items = scene is null ? Array.Empty<ScenePrimitive3D>() : ScenePrimitives3D.Read(scene);
         var stagedAssets = ProjectMeshAssets.Load(_projectDirectory,items);
-        _runtimeService.ConfigureScene3D(items,SceneMovementKeys.Read(scene));
+        if (configure) _runtimeService.ConfigureScene3D(items,SceneMovementKeys.Read(scene));
+        else if (!_runtimeService.CaptureScene3D().Select(p => p.Id).SequenceEqual(items.Select(p => p.Id)))
+            throw new InvalidOperationException("Prepared 3D scene differs from the view.");
         ResetSegmentInspector();
         _scene3DAssets = stagedAssets;
         _sceneCamera = _authoredSceneCamera = scene is null ? null : SceneCamera3D.Read(scene);

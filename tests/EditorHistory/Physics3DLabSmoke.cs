@@ -13,7 +13,7 @@ public partial class MainWindow
     /// <summary>Exercise the generated independent project, wire geometry, real Jolt readback and software F8.</summary>
     private async Task VerifyPhysics3DLabAsync(DirectoryInfo root)
     {
-        if(ProjectTemplateChoice.Items.OfType<ComboBoxItem>().LastOrDefault()?.Name!="Template3DPhysicsLabOption")
+        if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DPhysicsLabOption"))
             throw new Exception("Physics3D template missing from start screen");
         if(!RuntimePreviewWindow.TryReadSegmentPoint(" -1000 2,5 +1000 ",out var probePoint) ||
             probePoint!=new Vector3(-1000,2.5f,1000) ||
