@@ -5,7 +5,15 @@ on:
     paths:
       - "CMakeLists.txt"
       - "cmake/ForgeJolt.cmake"
+      - "cmake/ForgeBox2D.cmake"
+      - "scripts/package-editor.ps1"
+      - "scripts/package-physics-demo.ps1"
       - "engine/native/physics3d/**"
+      - "engine/native/physics2d/**"
+      - "tests/Unit/Physics2D/**"
+      - "third_party/licenses/box2d.txt"
+      - "editor/Launcher/**"
+      - "tests/EditorHistory/WindowSmoke.cs"
       - "engine/native/abi/**"
       - "tests/Unit/Core/**"
       - "editor/ProjectForge.Editor/ScenePrimitives3D.cs"
@@ -25,7 +33,15 @@ on:
     paths:
       - "CMakeLists.txt"
       - "cmake/ForgeJolt.cmake"
+      - "cmake/ForgeBox2D.cmake"
+      - "scripts/package-editor.ps1"
+      - "scripts/package-physics-demo.ps1"
       - "engine/native/physics3d/**"
+      - "engine/native/physics2d/**"
+      - "tests/Unit/Physics2D/**"
+      - "third_party/licenses/box2d.txt"
+      - "editor/Launcher/**"
+      - "tests/EditorHistory/WindowSmoke.cs"
       - "engine/native/abi/**"
       - "tests/Unit/Core/**"
       - "editor/ProjectForge.Editor/ScenePrimitives3D.cs"
@@ -52,12 +68,12 @@ jobs:
       matrix:
         os: [windows-2022, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Настройка Windows
         if: runner.os == 'Windows'
-        run: cmake -S . -B out/physics3d -A x64 -DFORGE_ENABLE_JOLT=ON -DBUILD_TESTING=ON
+        run: cmake -S . -B out/physics3d -A x64 -DFORGE_ENABLE_JOLT=ON -DFORGE_ENABLE_BOX2D=ON -DBUILD_TESTING=ON
       - name: Настройка Linux
         if: runner.os == 'Linux'
         run: cmake -S . -B out/physics3d -DCMAKE_BUILD_TYPE=Release -DFORGE_ENABLE_JOLT=ON -DBUILD_TESTING=ON
@@ -66,11 +82,17 @@ jobs:
       - name: Столкновения, гравитация и изоляция миров
         run: ctest --test-dir out/physics3d -C Release -R "forge_physics3d_world|core.abi.version_query|core.abi.layout|core.abi.c_header" --output-on-failure --no-tests=error
 
+      - name: Контракт Box2D в том же Windows ABI
+        if: runner.os == 'Windows'
+        run: |
+          cmake --build out/physics3d --config Release --target forge_physics2d_tests --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir out/physics3d -C Release -R "forge_physics2d_world" --output-on-failure --no-tests=error
       - uses: actions/setup-dotnet@v4
         if: runner.os == 'Windows'
         with:
           dotnet-version: "10.0.x"
-      - name: Проверка авторинга и физики 3D в редакторе
+      - name: Проверка 2D и 3D в одном редакторе
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -78,9 +100,32 @@ jobs:
           Copy-Item out/physics3d/bin/forge_abi.dll out/build/windows-msvc/bin/
           dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Debug -p:ForgeEditorTest=true -o out/test-window
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/package-physics-demo.ps1
+          $env:FORGE_TEST_BOX2D = '1'
           $env:FORGE_TEST_JOLT = '1'
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err"
-          # This runs the complete editor window suite as well as native physics checks.
-          if (!$p.WaitForExit(120000)) { $p.Kill(); $p.WaitForExit(); Get-Content "$env:RUNNER_TEMP/window.err"; throw 'Превышено время проверки' }
+          # Both real physics integrations run in this full editor suite; keep a bounded window.
+          if (!$p.WaitForExit(180000)) { $p.Kill(); $p.WaitForExit(); Get-Content "$env:RUNNER_TEMP/window.err"; throw 'Превышено время проверки' }
           Get-Content "$env:RUNNER_TEMP/window.err"
           if ($p.ExitCode -ne 0) { throw "Ошибка проверки 3D-физики $($p.ExitCode)" }
+
+      - name: Упаковка совместного Box2D + Jolt редактора
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/package-editor.ps1
+          $root = "out/editor/windows-x64"
+          Copy-Item third_party/licenses/box2d.txt, third_party/licenses/jolt.txt $root/
+          Copy-Item out/physics-examples/Box2D, out/physics-examples/Collect "$root/Examples/" -Recurse
+          foreach ($file in @('Project Forge.exe', 'Engine/forge_abi.dll', 'Engine/runtime-files.txt', 'box2d.txt', 'jolt.txt', 'Examples/Box2D/Project.forgeproj', 'Examples/Collect/Project.forgeproj')) {
+            if (!(Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) { throw "Нет файла пакета: $file" }
+          }
+          if ((Get-FileHash out/physics3d/bin/forge_abi.dll).Hash -ne (Get-FileHash "$root/Engine/forge_abi.dll").Hash) {
+            throw 'В пакет попал не проверенный совместный ABI'
+          }
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: project-forge-physics-combined-windows-x64-${{ github.run_number }}
+          path: out/editor/windows-x64/
+          if-no-files-found: error
