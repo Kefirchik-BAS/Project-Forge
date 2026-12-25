@@ -266,6 +266,10 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                 case GraphGameCommandKind.SetVelocity2D:
                     ApplyGraphMotion(command);
                     break;
+                case GraphGameCommandKind.SetAngularVelocity2D:
+                case GraphGameCommandKind.ApplyAngularImpulse2D:
+                    ApplyGraphAngularMotion(command);
+                    break;
                 case GraphGameCommandKind.PlayerSpeed:
                     SetPlayerSpeedPercent(command.Value);
                     break;
@@ -310,6 +314,23 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
             (velocity ? ForgeNative.SetPhysicsVelocity2D(_engine, _world, handle, command.Value / 10f, command.SecondaryValue / 10f) :
                 ForgeNative.ApplyPhysicsImpulse2D(_engine, _world, handle, command.Value / 10f, command.SecondaryValue / 10f)) != 0)
             throw new GraphDiagnosticException("GRAPH_PHYSICS", _logic?.GraphId ?? Guid.Empty, null, velocity ? "Dynamic 2D body velocity unavailable." : "Dynamic 2D body impulse unavailable.");
+    }
+
+    /// <summary>Apply a bounded angular command to the live solver; old ABI reports an isolated graph fault.</summary>
+    private void ApplyGraphAngularMotion(GraphGameCommand command)
+    {
+        bool rate=command.Kind==GraphGameCommandKind.SetAngularVelocity2D;
+        uint result=1;
+        if(_physicsEnabled && command.EntityId is Guid id && _boxes.TryGetValue(id,out var box) &&
+            box.Shape.Dynamic && !box.Shape.IsTrigger && !box.Shape.Moving && !box.Shape.FixedRotation &&
+            GraphNodeTypes.ValidAngularValue(rate?GraphNodeTypes.SetAngularVelocity2D:GraphNodeTypes.ApplyAngularImpulse2D,command.Value) &&
+            TryFindGraphBody(id,out ulong handle))
+        {
+            try { result=rate ? ForgeNative.SetPhysicsAngularVelocity2D(_engine,_world,handle,command.Value/10f) :
+                ForgeNative.ApplyPhysicsAngularImpulse2D(_engine,_world,handle,command.Value/100f); }
+            catch(EntryPointNotFoundException) { }
+        }
+        if(result!=0) throw new GraphDiagnosticException("GRAPH_PHYSICS",_logic?.GraphId ?? Guid.Empty,null,"Dynamic 2D angular command unavailable.");
     }
 
     /// <summary>Resolve a scene-local entity to its current opaque solver handle.</summary>

@@ -45,7 +45,7 @@ public sealed partial class ProjectService
             new HudText { Id=Guid.NewGuid(),Text=EditorLocalization.Get("MotionLabHint"),Anchor=HudAnchor.BottomLeft,
                 OffsetX=16,OffsetY=12,Width=880,Height=46,FontSize=18,Color="#F2F6FB" }
         ]});
-        var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene),dynamicBodies:GraphDynamicBodies(scene));
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:GraphEntities(scene),dynamicBodies:GraphDynamicBodies(scene),angularBodies:GraphAngularBodies(scene));
         var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
         draft.SetProperties(message,EditorLocalization.Get("MotionLabName"),null,0);
         var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
@@ -66,6 +66,9 @@ public sealed partial class ProjectService
         AddPair("R",GraphNodeTypes.SetVelocity2D,16,0,230,"MotionLabRelaunched");
         AddPair("X",GraphNodeTypes.SetVelocity2D,0,0,410,"MotionLabStopped");
         AddPair("I",GraphNodeTypes.ApplyImpulse2D,5,0,590,"MotionLabImpulse");
+        AddPair("T",GraphNodeTypes.SetAngularVelocity2D,20,0,1100,"MotionLabSpin");
+        AddPair("G",GraphNodeTypes.SetAngularVelocity2D,0,0,1280,"MotionLabSpinStop");
+        AddPair("H",GraphNodeTypes.ApplyAngularImpulse2D,10,0,1460,"MotionLabSpinImpulse");
         // A live speed query drives appearance without modifying physics.
         var timer=draft.AddNode(GraphNodeTypes.Timer,40,770);
         draft.SetProperties(timer,"",null,10,repeat:true);

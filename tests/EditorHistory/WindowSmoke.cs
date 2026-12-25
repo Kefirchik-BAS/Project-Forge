@@ -2045,6 +2045,8 @@ public partial class MainWindow
             graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetVelocity2D)!=4 ||
             graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.ApplyImpulse2D)!=2 ||
             graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.BranchBodySpeed2D)!=1 ||
+            graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetAngularVelocity2D)!=4 ||
+            graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.ApplyAngularImpulse2D)!=2 ||
             !sourceScene.SequenceEqual(File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene"))) ||
             File.Exists(Path.Combine(source,"Assets/Sprites/MotionLab-Panel.png")) ||
             !File.ReadAllText(Path.Combine(directory,"README.md")).Contains("F8"))
@@ -2057,6 +2059,9 @@ public partial class MainWindow
         var copyGraph=await ProjectService.LoadSceneGraphAsync(project,copy) ?? throw new Exception("Motion copy graph");
         if(SceneGraphDraft.ReadId(copyGraph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchBodySpeed2D),"entity_id")!=
             copy.Entities.Single(e=>e.Name==damped.Name).Id) throw new Exception("Speed condition copy remap");
+        foreach(var angular in copyGraph.Document.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D))
+            if(SceneGraphDraft.ReadId(angular,"entity_id") is not Guid angularId || !ProjectService.GraphAngularBodies(copy).Contains(angularId))
+                throw new Exception("Angular graph copy remap");
         var sourceGraph=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
         var dialog=new GraphEditorWindow(project,scene,sourceGraph);
         var opened=dialog.ShowDialog<bool>(this);
@@ -2077,6 +2082,18 @@ public partial class MainWindow
             Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
             if(!dialog.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="BodySpeedThresholdInput" && t.Text=="5"))
                 throw new Exception("Speed inspector undo");
+            var angularNode=graph.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.SetAngularVelocity2D);
+            search.Text=angularNode.Id.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            var angularTarget=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="AngularTargetInput");
+            var angularUnits=dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="AngularUnitsInput");
+            if(angularTarget.Items.Count!=2 || angularUnits.Text!="20") throw new Exception("Angular inspector excludes locked player");
+            angularUnits.Text="-15"; Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(!dialog.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="AngularUnitsInput" && t.Text=="-15"))
+                throw new Exception("Angular inspector apply");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(!dialog.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="AngularUnitsInput" && t.Text=="20"))
+                throw new Exception("Angular inspector undo");
         }
         finally { dialog.Close(false); await opened; }
         if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")!="1")
@@ -2130,6 +2147,19 @@ public partial class MainWindow
             preview.Render(world.CaptureSnapshot());
             if(preview.VisibleMotionVectors!=2 || world.LogicStatus!=EditorLocalization.Get("MotionLabImpulse"))
                 throw new Exception("Motion lab impulse/F8");
+            if(!world.SetGraphKey("T",true)) throw new Exception("Motion lab spin binding");
+            world.Step();
+            var spun=world.PreviewMotion(world.CaptureSnapshot()).ToArray();
+            if(spun.Single(m=>m.Id==free.Id).Angular<1.9 || spun.Single(m=>m.Id==damped.Id).Angular<1.8 ||
+                world.LogicStatus!=EditorLocalization.Get("MotionLabSpin")) throw new Exception("Graph angular velocity");
+            if(!world.SetGraphKey("G",true)) throw new Exception("Motion lab spin stop binding");
+            world.Step();
+            if(world.PreviewMotion(world.CaptureSnapshot()).Where(m=>m.Id==free.Id || m.Id==damped.Id).Any(m=>Math.Abs(m.Angular)>.01))
+                throw new Exception("Graph angular stop");
+            if(!world.SetGraphKey("H",true)) throw new Exception("Motion lab angular impulse binding");
+            world.Step();
+            if(world.PreviewMotion(world.CaptureSnapshot()).Where(m=>m.Id==free.Id || m.Id==damped.Id).Any(m=>m.Angular<.1) ||
+                world.LogicStatus!=EditorLocalization.Get("MotionLabSpinImpulse")) throw new Exception("Graph angular impulse");
             // The visual timer reads the next committed native sample and brightens a relaunched body.
             world.SetGraphKey("R",false); world.SetGraphKey("R",true);
             for(int i=0;i<7;i++) world.Step();

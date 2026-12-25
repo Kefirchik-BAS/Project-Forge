@@ -777,6 +777,23 @@ internal static class VisualLogicSmoke
         }
         Reject(() => impulseProgram.Instantiate(maxSteps: 2).Start(), "GRAPH_BUDGET");
 
+        // Angular commands are typed and reject locked/missing bodies, zero impulses and out-of-range values.
+        foreach (var (type,kind,units) in new[] {
+            (GraphNodeTypes.SetAngularVelocity2D,GraphGameCommandKind.SetAngularVelocity2D,0),
+            (GraphNodeTypes.ApplyAngularImpulse2D,GraphGameCommandKind.ApplyAngularImpulse2D,-10) })
+        {
+            var angular=Node(type,("entity_id",bodyId),("angular_units",units));
+            var angularGraph=impulseGraph with { Nodes=[start,angular,end],
+                Connections=[Connect(start,"out",angular),Connect(angular,"out",end)] };
+            var program=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(angularGraph)),dynamicBodies:bodySet,angularBodies:bodySet);
+            if(program.Instantiate().Start().Commands.Single() is not { EntityId: Guid target } command ||
+                target!=bodyId || command.Kind!=kind || command.Value!=units)
+                throw new Exception("Typed angular command");
+            Reject(()=>GraphCompiler.Compile(angularGraph,dynamicBodies:bodySet,angularBodies:new HashSet<Guid>()),"GRAPH_REFERENCE");
+            var invalid=angular with { Properties=new(angular.Properties) { ["angular_units"]=JsonSerializer.SerializeToElement(1001) } };
+            Reject(()=>GraphCompiler.Compile(angularGraph with { Nodes=[start,invalid,end] }),"GRAPH_TYPE");
+        }
+
         // Set velocity permits a deliberate stop and remains a typed, deferred event command.
         var stopBody = Node(GraphNodeTypes.SetVelocity2D, ("entity_id", bodyId), ("x_tenths", 0), ("y_tenths", 0));
         var velocityGraph = impulseGraph with { Nodes = [start, stopBody, end],
