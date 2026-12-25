@@ -156,6 +156,8 @@ public abstract class GameBehaviour
 
     protected virtual void OnSolidContactBegin(Entity other) { }
     protected virtual void OnSolidContactEnd(Entity other) { }
+    protected virtual void OnSensorEnter(Entity visitor) { }
+    protected virtual void OnSensorExit(Entity visitor) { }
 
     /// <summary>Runs whenever the behaviour becomes disabled.</summary>
     protected virtual void OnDisable() { }
@@ -394,4 +396,9 @@ foreach (var entity in sprites)
 
 ### SDK-15: снимки сенсоров физики 2D
 
-`sensor.TryGetSensorOverlaps(Span<Entity> destination, out int requiredCount)` возвращает уникальных активных посетителей нативного сенсора, разрешённых в текущем мире и поколении ECS. Работает в opt-in Box2D-сценах F5/Game.exe; форма сенсора не создаёт физической коллизии. Запрос после fixed step/F6 читает solver snapshot, а не legacy AABB-зону. До первого шага результат пуст. Правило буфера, поколения, потока и недоступности совпадает с SDK-13, включая отсутствие частичного заполнения. Слишком узкие/крупные legacy-зоны, обычные твёрдые тела и сцены без solver возвращают false с requiredCount=0. Существующие игровые события триггеров не изменены; отдельное API событий native сенсоров остаётся следующим этапом.
+`sensor.TryGetSensorOverlaps(Span<Entity> destination, out int requiredCount)` возвращает уникальных активных посетителей нативного сенсора, разрешённых в текущем мире и поколении ECS. Работает в opt-in Box2D-сценах F5/Game.exe; форма сенсора не создаёт физической коллизии. Запрос после fixed step/F6 читает solver snapshot, а не legacy AABB-зону. До первого шага результат пуст. Правило буфера, поколения, потока и недоступности совпадает с SDK-13, включая отсутствие частичного заполнения. Слишком узкие/крупные legacy-зоны, обычные твёрдые тела и сцены без solver возвращают false с requiredCount=0. Существующие игровые события триггеров не изменены; SDK-16 предоставляет события наблюдения этого снимка, не очередь native событий.
+
+
+### SDK-16: события сенсоров C#
+
+Переопределите `OnSensorEnter(Entity visitor)` / `OnSensorExit(Entity visitor)` на GameBehaviour, привязанном к сенсору. Наблюдается уникальный снимок нативных посетителей после каждого реально завершённого fixed step (в том числе F6 и catch-up), независимо от legacy-триггеров. Сначала OnStart, затем контакты (если переопределены), затем события сенсора (сначала выходы, затем входы в стабильном порядке UUID), затем OnFixedUpdate. Гостевой Entity сохраняет проверку мира/поколения, при выходе может быть устаревшим. Недоступный снимок не создаёт ложных выходов. Disable сбрасывает историю без синтетических событий; исключение изолирует экземпляр. Несколько наблюдателей делят снимок сенсора на шаг; обычные поведения не опрашивают физику. События отражают наблюдаемый снимок, не гарантируют доставку всех промежуточных native событий.

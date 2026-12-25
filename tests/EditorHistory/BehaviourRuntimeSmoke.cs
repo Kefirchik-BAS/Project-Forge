@@ -17,8 +17,10 @@ internal static class BehaviourRuntimeSmoke
         internal EntityId[]? Contacts;
         internal int ContactReads;
         internal EntityId[]? SensorVisitors;
+        internal int SensorReads;
         public bool TryReadSensorOverlaps(EntityId entity, uint generation, out EntityId[] visitors)
         {
+            SensorReads++;
             visitors = SensorVisitors ?? [];
             return SensorVisitors is not null && IsAlive(entity, generation);
         }
@@ -154,6 +156,92 @@ internal static class BehaviourRuntimeSmoke
 
     }
 
+    private class SensorProbe(bool fail = false) : GameBehaviour
+    {
+        internal readonly List<(string Phase, Entity Other, bool Valid)> Edges = [];
+        protected override void OnSensorEnter(Entity visitor)
+        {
+            Edges.Add(("enter", visitor, visitor.IsValid));
+            if (fail) throw new InvalidOperationException("sensor failure");
+        }
+        protected override void OnSensorExit(Entity visitor) => Edges.Add(("exit", visitor, visitor.IsValid));
+    }
+
+    private sealed class InheritedSensorProbe : SensorProbe { }
+
+    private sealed class DualProbe : GameBehaviour
+    {
+        internal readonly List<string> Phases = [];
+        protected override void OnSolidContactBegin(Entity other) => Phases.Add("solid begin");
+        protected override void OnSolidContactEnd(Entity other) => Phases.Add("solid end");
+        protected override void OnSensorEnter(Entity visitor) => Phases.Add("sensor enter");
+        protected override void OnSensorExit(Entity visitor) => Phases.Add("sensor exit");
+        protected override void OnFixedUpdate(float seconds) => Phases.Add("fixed");
+    }
+
+    /// <summary>Sensor callbacks use their own shared snapshots and preserve generation, order and isolation.</summary>
+    private static void VerifySensorCallbacks()
+    {
+        var world = new TestLifetime();
+        EntityId sensor = new(Guid.NewGuid()), actor = new(Guid.NewGuid());
+        world.Generations[sensor] = world.Generations[actor] = 1;
+        using var runtime = new BehaviourRuntime(world);
+        var first = new InheritedSensorProbe();
+        var second = new SensorProbe();
+        var broken = new SensorProbe(true);
+        var dual = new DualProbe();
+        var firstId = runtime.Attach(sensor, 1, first);
+        runtime.Attach(sensor, 1, second);
+        var brokenId = runtime.Attach(sensor, 1, broken);
+        runtime.Attach(sensor, 1, dual);
+        runtime.Attach(sensor, 1, new Probe([]));
+        world.SensorVisitors = [actor]; world.Contacts = [actor];
+        runtime.Update(.1f);
+        if (world.SensorReads != 0 || world.ContactReads != 0) throw new Exception("Variable update queried physics");
+        runtime.FixedUpdate(.02f);
+        if (world.SensorReads != 1 || world.ContactReads != 1 || first.Edges.Count != 1 || second.Edges.Count != 1 ||
+            first.Edges[0] is not ("enter", var entered, true) || entered.Id != actor ||
+            !runtime.InspectBindings().Single(x => x.BindingId == brokenId).Faulted ||
+            runtime.DrainDiagnostics().Single().Callback != "OnSensorEnter" ||
+            !dual.Phases.SequenceEqual(["solid begin", "sensor enter", "fixed"]))
+            throw new Exception("Sensor snapshot sharing, callback ordering or isolation");
+        runtime.FixedUpdate(.02f);
+        world.SensorVisitors = null;
+        runtime.FixedUpdate(.02f);
+        world.SensorVisitors = [actor, actor];
+        runtime.FixedUpdate(.02f);
+        if (first.Edges.Count != 1 || second.Edges.Count != 1) throw new Exception("Unavailable/duplicate sensor snapshot emitted edges");
+        world.SensorVisitors = [actor]; world.Generations[actor] = 2;
+        runtime.FixedUpdate(.02f);
+        if (first.Edges.Count != 3 || first.Edges[1] is not ("exit", var stale, false) || stale.Id != actor ||
+            first.Edges[2] is not ("enter", var replacement, true) || replacement.Id != actor)
+            throw new Exception("Sensor generation replacement");
+        runtime.SetEnabled(firstId, false);
+        world.SensorVisitors = [];
+        runtime.FixedUpdate(.02f);
+        if (first.Edges.Count != 3 || second.Edges.Count != 4 || second.Edges[3].Phase != "exit")
+            throw new Exception("Disabled sensor observer received exit");
+        runtime.SetEnabled(firstId, true);
+        world.SensorVisitors = [actor];
+        runtime.FixedUpdate(.02f);
+        if (first.Edges.Count != 4 || first.Edges[3].Phase != "enter" || second.Edges.Count != 5 ||
+            broken.Edges.Count != 1 || runtime.DrainDiagnostics().Length != 0)
+            throw new Exception("Sensor re-enable or failed observer repeated");
+        EntityId low = new(new Guid("00000000-0000-0000-0000-000000000001")),
+            high = new(new Guid("ffffffff-ffff-ffff-ffff-ffffffffffff"));
+        world.Generations[low] = world.Generations[high] = 1;
+        world.SensorVisitors = [high, low, actor];
+        runtime.FixedUpdate(.02f);
+        if (!first.Edges.Skip(4).Select(edge => (edge.Phase, edge.Other.Id))
+            .SequenceEqual([("enter", low), ("enter", high)]))
+            throw new Exception("Sensor callback ordering");
+        world.SensorVisitors = [low];
+        runtime.FixedUpdate(.02f);
+        if (!first.Edges.Skip(6).Select(edge => (edge.Phase, edge.Other.Id))
+            .SequenceEqual([("exit", actor), ("exit", high)]))
+            throw new Exception("Sensor exit ordering");
+    }
+
     private static void Equal(List<string> actual, params string[] expected)
     {
         if (!actual.SequenceEqual(expected)) throw new Exception("Wrong callback sequence " + string.Join(",", actual));
@@ -203,6 +291,7 @@ internal static class BehaviourRuntimeSmoke
     internal static void Run()
     {
         VerifyContactCallbacks();
+        VerifySensorCallbacks();
         var world = new TestLifetime();
         var id = new EntityId(Guid.NewGuid());
         var other = new EntityId(Guid.NewGuid());

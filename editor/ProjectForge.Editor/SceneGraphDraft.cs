@@ -13,7 +13,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
-        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit
+        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
@@ -124,7 +124,7 @@ internal sealed class SceneGraphDraft
 
     internal static bool IsInteger(string type) => GraphNodeTypes.IsInteger(type);
     internal static bool IsTrigger(string type) => type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit;
-    internal static bool IsContactEvent(string type) => type is GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit;
+    internal static bool IsContactEvent(string type) => GraphNodeTypes.IsPairEvent(type);
     internal static bool IsKeyEvent(string type) => type is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
     internal static bool IsMovementEvent(string type) => type is GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop;
     internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick || IsMovementEvent(type) || IsTrigger(type) || IsContactEvent(type) || IsKeyEvent(type);
@@ -136,10 +136,10 @@ internal sealed class SceneGraphDraft
     /// <summary>Checks pair uniqueness even when both bodies are dynamic and authoring direction is reversed.</summary>
     private bool ContactPairUsed(string type, Guid first, Guid second, Guid? except = null)
     {
-        var pair = GraphContactPair.Create(first, second);
+        var pair = GraphContactPair.Create(first, second, GraphNodeTypes.IsSensorEvent(type));
         return Document.Nodes.Any(node => node.Id != except && node.NodeTypeId == type &&
             ReadId(node, "entity_id") is Guid a && ReadId(node, "other_entity_id") is Guid b &&
-            GraphContactPair.Create(a, b) == pair);
+            GraphContactPair.Create(a, b, GraphNodeTypes.IsSensorEvent(type)) == pair);
     }
 
     /// <summary>Creates a node with its exact version-one ports and an event entry when appropriate.</summary>
@@ -182,12 +182,15 @@ internal sealed class SceneGraphDraft
         }
         else if (IsContactEvent(type))
         {
-            var candidate = (from first in _dynamicBodies.Where(_solidBodies.Contains).OrderBy(id => id)
-                             from second in _solidBodies.OrderBy(id => id)
+            bool sensor = GraphNodeTypes.IsSensorEvent(type);
+            var firstIds = sensor ? _triggers.Where(_sceneEntities.Contains) : _dynamicBodies.Where(_solidBodies.Contains);
+            var secondIds = sensor ? _dynamicBodies.Where(_solidBodies.Contains) : _solidBodies;
+            var candidate = (from first in firstIds.OrderBy(id => id)
+                             from second in secondIds.OrderBy(id => id)
                              where first != second && !ContactPairUsed(type, first, second)
                              select (first, second)).FirstOrDefault();
             if (candidate.first == Guid.Empty || candidate.second == Guid.Empty)
-                throw new InvalidOperationException(EditorLocalization.Get("GraphContactInvalid"));
+                throw new InvalidOperationException(EditorLocalization.Get(sensor ? "GraphSensorInvalid" : "GraphContactInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(candidate.first);
             properties["other_entity_id"] = JsonSerializer.SerializeToElement(candidate.second);
         }
@@ -322,10 +325,12 @@ internal sealed class SceneGraphDraft
         }
         else if (IsContactEvent(node.NodeTypeId))
         {
+            bool sensor = GraphNodeTypes.IsSensorEvent(node.NodeTypeId);
             if (reference is not Guid first || otherEntity is not Guid second || first == second ||
-                !_dynamicBodies.Contains(first) || !_solidBodies.Contains(first) || !_solidBodies.Contains(second) ||
+                !_dynamicBodies.Contains(sensor ? second : first) || !_solidBodies.Contains(second) ||
+                (sensor ? !_triggers.Contains(first) || !_sceneEntities.Contains(first) : !_solidBodies.Contains(first)) ||
                 ContactPairUsed(node.NodeTypeId, first, second, id))
-                throw new InvalidOperationException(EditorLocalization.Get("GraphContactInvalid"));
+                throw new InvalidOperationException(EditorLocalization.Get(sensor ? "GraphSensorInvalid" : "GraphContactInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(first);
             properties["other_entity_id"] = JsonSerializer.SerializeToElement(second);
         }

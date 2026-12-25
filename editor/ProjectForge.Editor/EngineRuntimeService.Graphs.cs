@@ -98,27 +98,31 @@ internal sealed partial class EngineRuntimeService
         try
         {
             // Complete the read of every pair before dispatch: an unavailable snapshot cannot synthesize exits.
-            var snapshots = new Dictionary<Guid, ulong[]>();
+            var snapshots = new Dictionary<(Guid, bool), ulong[]>();
             var current = new HashSet<GraphContactPair>();
             foreach (var pair in _graphContactPairs)
             {
-                // Query the dynamic side, avoiding a huge static floor's unrelated contact list.
-                if (!_boxes.TryGetValue(pair.First, out var firstBox) || firstBox.Shape.IsTrigger ||
-                    !_boxes.TryGetValue(pair.Second, out var secondBox) || secondBox.Shape.IsTrigger)
-                    throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Contact body unavailable.");
+                if (!_boxes.TryGetValue(pair.First, out var firstBox) ||
+                    !_boxes.TryGetValue(pair.Second, out var secondBox) || secondBox.Shape.IsTrigger ||
+                    firstBox.Shape.IsTrigger != pair.Sensor)
+                    throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Physics event body unavailable.");
                 bool firstDynamic = firstBox.Shape is { Dynamic: true, Moving: false };
                 bool secondDynamic = secondBox.Shape is { Dynamic: true, Moving: false };
-                if (!firstDynamic && !secondDynamic)
-                    throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Contact pair requires a dynamic body.");
-                Guid dynamicId = firstDynamic ? pair.First : pair.Second;
-                Guid otherId = firstDynamic ? pair.Second : pair.First;
-                if (!TryFindGraphBody(dynamicId, out ulong first) || !TryFindGraphBody(otherId, out ulong second))
-                    throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Contact body unavailable.");
-                if (!snapshots.TryGetValue(dynamicId, out var contacts))
+                if (pair.Sensor ? !secondDynamic : !firstDynamic && !secondDynamic)
+                    throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Physics event needs a dynamic body.");
+                // Query the sensor itself, or the dynamic half of a canonical solid pair.
+                bool queryFirst = pair.Sensor || firstDynamic;
+                Guid queryId = queryFirst ? pair.First : pair.Second;
+                Guid otherId = queryFirst ? pair.Second : pair.First;
+                if (!TryFindGraphBody(queryId, out ulong first) || !TryFindGraphBody(otherId, out ulong second))
+                    throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Physics event body unavailable.");
+                var key = (queryId, pair.Sensor);
+                if (!snapshots.TryGetValue(key, out var contacts))
                 {
-                    if (!TryReadPhysicsContactHandles(first, out contacts))
-                        throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Contact snapshot unavailable.");
-                    snapshots.Add(dynamicId, contacts);
+                    bool read = pair.Sensor ? TryReadPhysicsSensorHandles(first, out contacts) : TryReadPhysicsContactHandles(first, out contacts);
+                    if (!read)
+                        throw new GraphDiagnosticException("GRAPH_PHYSICS", graph.GraphId, null, "Physics event snapshot unavailable.");
+                    snapshots.Add(key, contacts);
                 }
                 if (Array.BinarySearch(contacts, second) >= 0) current.Add(pair);
             }
@@ -132,7 +136,7 @@ internal sealed partial class EngineRuntimeService
                     if (entered ? !current.Contains(pair) || previous.Contains(pair)
                                 : current.Contains(pair) || !previous.Contains(pair)) continue;
                     ApplyLogicResult(graph.ContactChanged(pair, entered, _logicBudget, CaptureGraphGameSnapshot()),
-                        entered ? "GraphContactEnter" : "GraphContactExit", pair.First, otherEntity: pair.Second);
+                        pair.Sensor ? (entered ? "GraphSensorEnter" : "GraphSensorExit") : (entered ? "GraphContactEnter" : "GraphContactExit"), pair.First, otherEntity: pair.Second);
                 }
         }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }

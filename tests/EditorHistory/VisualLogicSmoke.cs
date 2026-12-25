@@ -523,6 +523,35 @@ internal static class VisualLogicSmoke
             Events = contacts.Events.Append(Entry(reversed)).ToArray(), Connections = contacts.Connections.Append(Connect(reversed, "out", end)).ToArray() },
             dynamicBodies: solidContacts, solidBodies: solidContacts), "GRAPH_EVENT");
 
+        var sensorId = Guid.NewGuid();
+        var sensorEnter = Node(GraphNodeTypes.SensorEnter, ("entity_id", sensorId), ("other_entity_id", actorId));
+        var sensorExit = Node(GraphNodeTypes.SensorExit, ("entity_id", sensorId), ("other_entity_id", actorId));
+        var sensors = contacts with { Nodes = [start, sensorEnter, sensorExit, movingMessage, idleMessage, end],
+            Events = [Entry(start), Entry(sensorEnter), Entry(sensorExit)],
+            Connections = [Connect(start, "out", end), Connect(sensorEnter, "out", movingMessage), Connect(movingMessage, "out", end),
+                Connect(sensorExit, "out", idleMessage), Connect(idleMessage, "out", end)] };
+        var sensorIds = new HashSet<Guid> { sensorId };
+        var allSensorEntities = new HashSet<Guid> { sensorId, actorId, supportId };
+        var compiledSensors = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(sensors)), sceneTriggers: sensorIds,
+            sceneEntities: allSensorEntities, dynamicBodies: dynamicContacts, solidBodies: solidContacts);
+        var sensorPair = GraphContactPair.Create(sensorId, actorId, true);
+        if (!compiledSensors.ContactPairs.SequenceEqual([sensorPair])) throw new Exception("Directed sensor pair");
+        var sensorInstance = compiledSensors.Instantiate();
+        sensorInstance.Start();
+        if (sensorInstance.ContactChanged(sensorPair, true, 256).Message != "Движение" ||
+            sensorInstance.ContactChanged(sensorPair, false, 256).Message != "Покой" ||
+            sensorInstance.ContactChanged(GraphContactPair.Create(actorId, sensorId, true), true, 256).Trace.Length != 0 ||
+            sensorInstance.ContactChanged(GraphContactPair.Create(actorId, sensorId), true, 256).Trace.Length != 0)
+            throw new Exception("Sensor dispatch direction or isolation from solid contacts");
+        Reject(() => sensorInstance.ContactChanged(sensorPair, true, 1), "GRAPH_BUDGET");
+        Reject(() => GraphCompiler.Compile(sensors, sceneTriggers: new HashSet<Guid>(), dynamicBodies: dynamicContacts,
+            solidBodies: solidContacts), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(sensors, sceneTriggers: sensorIds, dynamicBodies: new HashSet<Guid>(),
+            solidBodies: solidContacts), "GRAPH_REFERENCE");
+        var duplicateSensor = Node(GraphNodeTypes.SensorEnter, ("entity_id", sensorId), ("other_entity_id", actorId));
+        Reject(() => GraphCompiler.Compile(sensors with { Nodes = sensors.Nodes.Append(duplicateSensor).ToArray(),
+            Events = sensors.Events.Append(Entry(duplicateSensor)).ToArray(), Connections = sensors.Connections.Append(Connect(duplicateSensor, "out", end)).ToArray() }), "GRAPH_EVENT");
+
         var speedChange = Node(GraphNodeTypes.PlayerSpeed, ("percent", 200));
         var readSpeed = Node(GraphNodeTypes.ReadGameInt, ("variable_id", variable), ("source", "speed_percent"));
         var readMoving = Node(GraphNodeTypes.ReadGameInt, ("variable_id", variable), ("source", "player_moving"));
