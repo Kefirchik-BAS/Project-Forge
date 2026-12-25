@@ -2514,7 +2514,6 @@ public partial class MainWindow
             throw new Exception("Joint world restart");
     }
 
-    /// <summary>Checks joint authoring, inspector, copy and native deferred graph break.</summary>
     /// <summary>Checks authored motion persistence and actual Box2D velocity/damping.</summary>
     private async Task VerifyBodyMotionAsync(DirectoryInfo root)
     {
@@ -2542,8 +2541,21 @@ public partial class MainWindow
             try { _ = SceneBox2D.Write(free,invalid); throw new Exception("Invalid body motion accepted"); }
             catch (InvalidDataException) { }
         }
-        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
-        using var world = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities);
+        var wall=Body("Стена",600,new SceneBox2D(20,20));
+        var sensor=Body("Сенсор",800,new SceneBox2D(20,20,IsTrigger:true));
+        var platform=Body("Платформа",1000,new SceneBox2D(20,20,TravelX:100));
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1")
+        {
+            using var off=new EngineRuntimeService(directory,[wall]);
+            var unsupported=new NativeBehaviourProbe();
+            off.AttachTrustedBehaviour(wall.Id,unsupported);
+            if(unsupported.WorldAccess.TrySetPhysicsVelocity2D(unsupported.Entity,1,1) ||
+                unsupported.WorldAccess.TryApplyPhysicsImpulse2D(unsupported.Entity,1,1))
+                throw new Exception("Unavailable physics commands");
+            return;
+        }
+        using var world = new EngineRuntimeService(directory,[..scene.Entities,wall,sensor,platform]);
         world.SetPaused(true);
         var probe = new NativeBehaviourProbe();
         world.AttachTrustedBehaviour(free.Id,probe);
@@ -2558,8 +2570,38 @@ public partial class MainWindow
             Math.Abs(a.RotationDegrees-90)>2 || b.PositionX is < 10 or > 40 ||
             b.RotationDegrees is < 5 or > 40 || b.PositionY is < 185 or > 200)
             throw new Exception($"Motion integration free={a}, damped={b}");
+        var api=probe.WorldAccess;
+        foreach(var forbidden in new[]{wall,sensor,platform})
+        {
+            if(!api.TryGetEntity(new(forbidden.Id),out var entity) ||
+                api.TrySetPhysicsVelocity2D(entity,1,1) || api.TryApplyPhysicsImpulse2D(entity,1,1))
+                throw new Exception("Non-dynamic motion accepted");
+        }
+        if (api.TrySetPhysicsVelocity2D(default,1,1) || api.TryApplyPhysicsImpulse2D(probe.Entity,float.NaN,0) ||
+            api.TrySetPhysicsVelocity2D(probe.Entity,10001,0) ||
+            System.Threading.Tasks.Task.Run(()=>api.TrySetPhysicsVelocity2D(probe.Entity,0,0)).GetAwaiter().GetResult())
+            throw new Exception("Invalid physics command accepted");
+        if (!api.TrySetPhysicsVelocity2D(probe.Entity,3,-2) ||
+            !probe.Entity.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var velocity) ||
+            Math.Abs(velocity.VelocityX-3)>.01 || Math.Abs(velocity.VelocityY+2)>.01 ||
+            !api.TryApplyPhysicsImpulse2D(probe.Entity,velocity.Mass,0) ||
+            !probe.Entity.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var kicked) || Math.Abs(kicked.VelocityX-4)>.01)
+            throw new Exception("Native SDK velocity or impulse");
+        var oldEntity=probe.Entity;
+        world.Dispose();
+        if(api.TryApplyPhysicsImpulse2D(oldEntity,1,0) || api.TrySetPhysicsVelocity2D(oldEntity,0,0))
+            throw new Exception("Disposed physics command accepted");
+        using var foreign=new EngineRuntimeService(directory,scene.Entities);
+        var other=new NativeBehaviourProbe();
+        foreign.ConfigureMovement(free,100,"WASD");
+        foreign.AttachTrustedBehaviour(free.Id,other);
+        if (other.WorldAccess.TrySetPhysicsVelocity2D(other.Entity,0,0) ||
+            other.WorldAccess.TryApplyPhysicsImpulse2D(other.Entity,1,1) ||
+            other.WorldAccess.TrySetPhysicsVelocity2D(oldEntity,0,0))
+            throw new Exception("Controlled or foreign body accepted");
     }
 
+    /// <summary>Checks joint authoring, inspector, copy and native deferred graph break.</summary>
     private async Task VerifyJointGraphAsync(DirectoryInfo root)
     {
         var project = await _projectService.CreateAsync(root.FullName, "Граф соединений");

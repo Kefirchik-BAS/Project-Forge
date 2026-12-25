@@ -75,6 +75,15 @@ public interface IWorldDistanceJointWriter
     bool TryDestroyDistanceJoint(Guid token);
 }
 
+/// <summary>Optional host adapter for world-local dynamic body commands, with native SI units.</summary>
+public interface IWorldPhysicsBodyWriter
+{
+    /// <summary>Attempts to set a validated dynamic body's linear velocity.</summary>
+    bool TrySetPhysicsVelocity(EntityId entity, uint generation, float x, float y);
+    /// <summary>Attempts to apply a center-of-mass impulse to a validated dynamic body.</summary>
+    bool TryApplyPhysicsImpulse(EntityId entity, uint generation, float x, float y);
+}
+
 /// <summary>Optional host adapter for the owning solver's bounded solid-contact snapshot.</summary>
 public interface IEntitySolidContactReader
 {
@@ -238,7 +247,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             return true;
         }
         /// <summary>Rejects wrong-thread, stale or foreign entity leases.</summary>
-        private bool TryGetLiveJointEntity(Entity entity, out Entity current)
+        private bool TryGetLiveEntity(Entity entity, out Entity current)
         {
             current = default;
             return !owner._disposed && Environment.CurrentManagedThreadId == owner._ownerThread &&
@@ -262,7 +271,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         public bool TryGetDistanceJoint2D(Entity entity, out DistanceJoint2DState state)
         {
             state = default;
-            return TryGetLiveJointEntity(entity, out var current) &&
+            return TryGetLiveEntity(entity, out var current) &&
                 owner._world is IWorldDistanceJointReader reader &&
                 reader.TryReadDistanceJoint(entity.Id, entity.Generation, out var sample) &&
                 PublishJoint(current, in sample, out state);
@@ -273,7 +282,7 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         {
             joint = default;
             if (!description.IsValid || description.Owner.Id == description.Target.Id ||
-                !TryGetLiveJointEntity(description.Owner, out _) || !TryGetLiveJointEntity(description.Target, out _) ||
+                !TryGetLiveEntity(description.Owner, out _) || !TryGetLiveEntity(description.Target, out _) ||
                 owner._world is not IWorldDistanceJointWriter writer || owner._world is not IWorldDistanceJointReader ||
                 !writer.TryCreateDistanceJoint(in description, out Guid token) || token == Guid.Empty) return false;
             joint = new(this, token);
@@ -289,6 +298,22 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 reader.TryReadDistanceJoint(joint.Token, out var id, out var sample) && sample.Token == joint.Token &&
                 TryGetEntity(id, out var current) && PublishJoint(current, in sample, out state);
         }
+
+        /// <summary>Rejects non-finite/out-of-domain commands before reaching the host.</summary>
+        private static bool ValidPhysicsVector(float x, float y) =>
+            float.IsFinite(x) && float.IsFinite(y) && Math.Abs(x) <= 10000 && Math.Abs(y) <= 10000;
+
+        /// <summary>Sets solver velocity only through an optional host writer and a live local identity.</summary>
+        public bool TrySetPhysicsVelocity2D(Entity entity, float x, float y) =>
+            ValidPhysicsVector(x,y) && TryGetLiveEntity(entity,out _) &&
+            owner._world is IWorldPhysicsBodyWriter writer &&
+            writer.TrySetPhysicsVelocity(entity.Id,entity.Generation,x,y);
+
+        /// <summary>Applies a physical impulse without writing the ECS pose.</summary>
+        public bool TryApplyPhysicsImpulse2D(Entity entity, float x, float y) =>
+            ValidPhysicsVector(x,y) && TryGetLiveEntity(entity,out _) &&
+            owner._world is IWorldPhysicsBodyWriter writer &&
+            writer.TryApplyPhysicsImpulse(entity.Id,entity.Generation,x,y);
 
         /// <summary>Checks identity before destroying; no stale handle can break a replacement.</summary>
         public bool TryDestroyDistanceJoint2D(DistanceJoint2DHandle joint) =>

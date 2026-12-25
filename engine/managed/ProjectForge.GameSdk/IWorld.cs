@@ -48,6 +48,12 @@ public interface IWorld
     /// <summary>Destroys this exact runtime joint, including an authored joint in the running scene only.</summary>
     bool TryDestroyDistanceJoint2D(DistanceJoint2DHandle joint) => false;
 
+    /// <summary>Sets the linear velocity of a live uncontrolled dynamic body, in metres/second (Y down).</summary>
+    bool TrySetPhysicsVelocity2D(Entity entity, float x, float y) => false;
+
+    /// <summary>Applies a center-of-mass impulse to a live uncontrolled dynamic body, in newton-seconds (Y down).</summary>
+    bool TryApplyPhysicsImpulse2D(Entity entity, float x, float y) => false;
+
 }
 
 /// <summary>Read-only snapshot of the current native Sprite2D asset reference (including the current animation frame).</summary>
