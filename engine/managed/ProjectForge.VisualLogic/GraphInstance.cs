@@ -255,6 +255,7 @@ public sealed class GraphInstance
             {
                 // Both sides are read from the current transaction, so earlier nodes are visible within the same event.
                 int operand = instruction.OperandSlot >= 0 ? values[instruction.OperandSlot] : instruction.Value;
+                int secondary = instruction.SecondaryOperandSlot >= 0 ? values[instruction.SecondaryOperandSlot] : instruction.SecondaryValue;
                 switch (instruction.Code)
                 {
                     case Op.Message: message = instruction.Message; break;
@@ -264,11 +265,20 @@ public sealed class GraphInstance
                     case Op.ClearMessage: message = ""; break;
                     case Op.ChangeHealth: commands.Add(new(GraphGameCommandKind.ChangeHealth, instruction.Value)); break;
                     case Op.PlayerSpeed: commands.Add(new(GraphGameCommandKind.PlayerSpeed, instruction.Value)); break;
-                    case Op.SetPosition2D: commands.Add(new(GraphGameCommandKind.SetPosition2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
-                    case Op.SetRotation2D: commands.Add(new(GraphGameCommandKind.SetRotation2D, instruction.Value, EntityId: instruction.Target)); break;
-                    case Op.Translate2D: commands.Add(new(GraphGameCommandKind.Translate2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
-                    case Op.Rotate2D: commands.Add(new(GraphGameCommandKind.Rotate2D, instruction.Value, EntityId: instruction.Target)); break;
-                    case Op.SetScale2D: commands.Add(new(GraphGameCommandKind.SetScale2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
+                    case Op.SetPosition2D:
+                        commands.Add(new(GraphGameCommandKind.SetPosition2D, Math.Clamp(operand,-10000,10000), EntityId:instruction.Target, SecondaryValue:Math.Clamp(secondary,-10000,10000))); break;
+                    case Op.SetRotation2D:
+                        commands.Add(new(GraphGameCommandKind.SetRotation2D, Math.Clamp(operand,-360,360), EntityId:instruction.Target)); break;
+                    case Op.Translate2D:
+                        // A variable may deliberately resolve to a zero step. Do not send an invalid motion command.
+                        if (operand != 0 || secondary != 0)
+                            commands.Add(new(GraphGameCommandKind.Translate2D, Math.Clamp(operand,-10000,10000), EntityId:instruction.Target, SecondaryValue:Math.Clamp(secondary,-10000,10000)));
+                        break;
+                    case Op.Rotate2D:
+                        if (operand != 0) commands.Add(new(GraphGameCommandKind.Rotate2D, Math.Clamp(operand,-3600,3600), EntityId:instruction.Target));
+                        break;
+                    case Op.SetScale2D:
+                        commands.Add(new(GraphGameCommandKind.SetScale2D, Math.Clamp(operand,1,1000), EntityId:instruction.Target, SecondaryValue:Math.Clamp(secondary,1,1000))); break;
                     case Op.SetOpacity: commands.Add(new(GraphGameCommandKind.SetOpacity, Math.Clamp(operand, 0, 100), EntityId: instruction.Target)); break;
                     case Op.SetVelocity2D: commands.Add(new(GraphGameCommandKind.SetVelocity2D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue)); break;
                     case Op.SetAngularVelocity2D: commands.Add(new(GraphGameCommandKind.SetAngularVelocity2D,instruction.Value, EntityId:instruction.Target)); break;

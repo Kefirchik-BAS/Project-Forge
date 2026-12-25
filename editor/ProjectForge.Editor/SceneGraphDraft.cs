@@ -120,7 +120,7 @@ internal sealed class SceneGraphDraft
     /// <summary>Removes an unused declaration; existing node references must be reassigned first.</summary>
     internal void RemoveVariable(Guid id)
     {
-        if (Document.Nodes.Any(n => ReadId(n, "variable_id") == id || ReadId(n, "operand_variable_id") == id))
+        if (Document.Nodes.Any(n => ReadId(n, "variable_id") == id || ReadId(n, "operand_variable_id") == id || ReadId(n, "secondary_operand_variable_id") == id))
             throw new InvalidOperationException(EditorLocalization.Get("GraphVariableUsed"));
         if (Document.Variables.Any(v => v.Id == id))
             Change(Document with { Variables = Document.Variables.Where(v => v.Id != id).ToArray() });
@@ -357,7 +357,7 @@ internal sealed class SceneGraphDraft
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
-    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false)
+    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false, Guid? secondaryOperandVariable = null)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         var properties = new Dictionary<string, JsonElement>();
@@ -564,21 +564,25 @@ internal sealed class SceneGraphDraft
             if (reference is not Guid entity || !_transformTargets.Contains(entity))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphTransformTargetInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
-            if (GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId))
+            bool pair = GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId);
+            if ((operandVariable is Guid first && !Document.Variables.Any(v => v.Id == first)) ||
+                (secondaryOperandVariable is Guid second && (!pair || !Document.Variables.Any(v => v.Id == second))))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            if (!GraphNodeTypes.ValidTransformConstants(node.NodeTypeId,
+                operandVariable.HasValue ? null : value,
+                !pair || secondaryOperandVariable.HasValue ? null : secondaryValue))
+                throw new InvalidOperationException(EditorLocalization.Get(node.NodeTypeId switch
+                {
+                    GraphNodeTypes.SetScale2D => "GraphScaleHelp", GraphNodeTypes.Translate2D => "GraphTranslateHelp",
+                    GraphNodeTypes.Rotate2D => "GraphRotateHelp", GraphNodeTypes.SetPosition2D => "GraphPositionHelp",
+                    _ => "GraphRotationHelp"
+                }));
+            if (operandVariable is Guid primary) properties["operand_variable_id"] = JsonSerializer.SerializeToElement(primary);
+            else properties[pair ? "x" : "degrees"] = JsonSerializer.SerializeToElement(value);
+            if (pair)
             {
-                bool relative = node.NodeTypeId == GraphNodeTypes.Translate2D;
-                bool scale = node.NodeTypeId == GraphNodeTypes.SetScale2D;
-                if (!(scale ? GraphNodeTypes.ValidScale2D(value, secondaryValue) : relative ? GraphNodeTypes.ValidTranslation2D(value, secondaryValue) : GraphNodeTypes.ValidPosition2D(value, secondaryValue)))
-                    throw new InvalidOperationException(EditorLocalization.Get(scale ? "GraphScaleHelp" : relative ? "GraphTranslateHelp" : "GraphPositionHelp"));
-                properties["x"] = JsonSerializer.SerializeToElement(value);
-                properties["y"] = JsonSerializer.SerializeToElement(secondaryValue);
-            }
-            else
-            {
-                bool relative = node.NodeTypeId == GraphNodeTypes.Rotate2D;
-                if (!(relative ? GraphNodeTypes.ValidRotationDelta2D(value) : GraphNodeTypes.ValidRotation2D(value)))
-                    throw new InvalidOperationException(EditorLocalization.Get(relative ? "GraphRotateHelp" : "GraphRotationHelp"));
-                properties["degrees"] = JsonSerializer.SerializeToElement(value);
+                if (secondaryOperandVariable is Guid secondary) properties["secondary_operand_variable_id"] = JsonSerializer.SerializeToElement(secondary);
+                else properties["y"] = JsonSerializer.SerializeToElement(secondaryValue);
             }
         }
         else if (node.NodeTypeId == GraphNodeTypes.PlayerSpeed)

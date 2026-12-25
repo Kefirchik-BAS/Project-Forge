@@ -234,6 +234,7 @@ internal static class EditorLocalization
             ["GraphRotate"] = ("Повернуть объект 2D", "Rotate 2D object"),
             ["GraphTranslateHelp"] = ("Смещение ×0,1 ед. за событие, Y вниз. Каждая ось от −10000 до 10000, не обе нулевые; край мира ±10000.", "Offset ×0.1 world units per event, Y down. Each axis -10000 to 10000, not both zero; world limits ±10000."),
             ["GraphRotateHelp"] = ("Поворот ×0,1° за событие; от −3600 до 3600, не 0. Угол нормализуется по 360°.", "Rotation ×0.1° per event; -3600 to 3600, not zero. Angle wraps every 360°."),
+            ["GraphTransformVariableHelp"] = ("Число или переменная графа для каждой оси. Значение переменной ограничивается диапазоном; нулевой шаг ничего не меняет.", "Constant or graph variable per axis. Variable values are clamped to range; zero relative steps do nothing."),
             ["GraphSetScale"] = ("Задать масштаб объекта 2D", "Set 2D object scale"),
             ["GraphScaleHelp"] = ("Абсолютный масштаб X/Y от 1 до 1000%; 100% = исходный размер спрайта. Только в запущенной игре.", "Absolute X/Y scale from 1 to 1000%; 100% = original sprite size. Running game only."),
             ["GraphSetPosition"] = ("Задать позицию объекта 2D", "Set 2D object position"),

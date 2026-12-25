@@ -859,6 +859,46 @@ internal static class VisualLogicSmoke
         }
         Reject(()=>GraphCompiler.Compile(scaleGraph,transformTargets:new HashSet<Guid>()),"GRAPH_REFERENCE");
 
+        // Independent source slots read the current dispatch transaction, not just initial variable values.
+        Guid otherAxis=Guid.NewGuid();
+        var writeX=Node(GraphNodeTypes.SetInt,("variable_id",variable),("value",int.MaxValue));
+        var writeY=Node(GraphNodeTypes.SetInt,("variable_id",otherAxis),("value",int.MinValue));
+        var zeroX=Node(GraphNodeTypes.SetInt,("variable_id",variable),("value",0));
+        var zeroY=Node(GraphNodeTypes.SetInt,("variable_id",otherAxis),("value",0));
+        var variablePosition=Node(GraphNodeTypes.SetPosition2D,("entity_id",bodyId),("operand_variable_id",variable),("secondary_operand_variable_id",otherAxis));
+        var variableAngle=Node(GraphNodeTypes.SetRotation2D,("entity_id",bodyId),("operand_variable_id",variable));
+        var variableScale=Node(GraphNodeTypes.SetScale2D,("entity_id",bodyId),("x",130),("secondary_operand_variable_id",otherAxis));
+        var variableTranslate=Node(GraphNodeTypes.Translate2D,("entity_id",bodyId),("operand_variable_id",variable),("secondary_operand_variable_id",otherAxis));
+        var variableRotate=Node(GraphNodeTypes.Rotate2D,("entity_id",bodyId),("operand_variable_id",variable));
+        GraphDocument ChainedTransforms(params GraphNode[] chain)
+        {
+            GraphNode[] nodes=[start,..chain,end];
+            return impulseGraph with { Variables=[..graph.Variables,new GraphVariable { Id=otherAxis,Name="Other axis",DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(2) }],
+                Nodes=nodes,Connections=nodes.Zip(nodes.Skip(1),(from,to)=>Connect(from,"out",to)).ToArray() };
+        }
+        var variableTransforms=ChainedTransforms(writeX,writeY,variablePosition,variableAngle,variableScale,variableTranslate,variableRotate,zeroX,zeroY,
+            variableTranslate with { Id=Guid.NewGuid() },variableRotate with { Id=Guid.NewGuid() });
+        var variableCommands=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(variableTransforms)),transformTargets:bodySet).Instantiate().Start().Commands;
+        if(variableCommands.Length!=5 ||
+           variableCommands[0] is not { Kind:GraphGameCommandKind.SetPosition2D,Value:10000,SecondaryValue:-10000 } ||
+           variableCommands[1] is not { Kind:GraphGameCommandKind.SetRotation2D,Value:360 } ||
+           variableCommands[2] is not { Kind:GraphGameCommandKind.SetScale2D,Value:130,SecondaryValue:1 } ||
+           variableCommands[3] is not { Kind:GraphGameCommandKind.Translate2D,Value:10000,SecondaryValue:-10000 } ||
+           variableCommands[4] is not { Kind:GraphGameCommandKind.Rotate2D,Value:3600 } ||
+           variableCommands.Any(c=>c.EntityId!=bodyId))
+            throw new Exception("Variable transform clamp, zero relative step, independent axes or transaction");
+        foreach(string key in new[]{"operand_variable_id","secondary_operand_variable_id"})
+        {
+            var unknownTransform=variablePosition with { Properties=new(variablePosition.Properties) { [key]=JsonSerializer.SerializeToElement(Guid.NewGuid()) } };
+            Reject(()=>GraphCompiler.Compile(ChainedTransforms(unknownTransform),transformTargets:bodySet),"GRAPH_REFERENCE");
+        }
+        var duplicateSource=variablePosition with { Properties=new(variablePosition.Properties) { ["x"]=JsonSerializer.SerializeToElement(50) } };
+        Reject(()=>GraphCompiler.Compile(ChainedTransforms(duplicateSource)),"GRAPH_PROPERTY");
+        var invalidMixed=variableScale with { Properties=new(variableScale.Properties) { ["x"]=JsonSerializer.SerializeToElement(0) } };
+        Reject(()=>GraphCompiler.Compile(ChainedTransforms(invalidMixed)),"GRAPH_TYPE");
+        var invalidSingle=variableAngle with { Properties=new(variableAngle.Properties) { ["secondary_operand_variable_id"]=JsonSerializer.SerializeToElement(otherAxis) } };
+        Reject(()=>GraphCompiler.Compile(ChainedTransforms(invalidSingle)),"GRAPH_PROPERTY");
+
         // A variable can drive alpha after previous nodes in the current transaction; constants are strict.
         var opacity = Node(GraphNodeTypes.SetOpacity, ("entity_id", bodyId), ("percent", 35));
         var opacityGraph = impulseGraph with { Nodes = [start, opacity, end],
