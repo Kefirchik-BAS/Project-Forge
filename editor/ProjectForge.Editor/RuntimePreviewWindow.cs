@@ -352,6 +352,9 @@ internal sealed partial class RuntimePreviewWindow : Window
 
         _canvas.Children.Clear();
         if (!_gameMode) DrawGrid();
+        if (_runtimeService.TileMap.Cells.Count > 0)
+            _canvas.Children.Add(new TileMapCanvas(_runtimeService.TileMap, CameraCenter, _cameraZoom, GetBitmap)
+                { Width=_canvas.Bounds.Width, Height=_canvas.Bounds.Height, IsHitTestVisible=false });
         foreach (var entity in _lastSnapshot.OrderBy(item => item.Presentation?.RenderLayer ?? 0))
         {
             if (entity.Visible) DrawEntity(entity);
@@ -628,7 +631,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         if (_canvas.Bounds.Width <= 0 || _canvas.Bounds.Height <= 0) return;
         if (FollowingCamera)
         {
-            _cameraZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), 0.15, 4.0);
+            _cameraZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), _runtimeService.TileMap.Cells.Count>0 ? 0.01 : 0.15, 4.0);
             Render(_lastSnapshot);
             e.Handled = true;
             return;
@@ -637,7 +640,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         var center = new Point(_canvas.Bounds.Width / 2, _canvas.Bounds.Height / 2);
         var worldX = (pointer.X - center.X - _cameraOffset.X) / _cameraZoom;
         var worldY = (pointer.Y - center.Y - _cameraOffset.Y) / _cameraZoom;
-        var nextZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), 0.15, 4.0);
+        var nextZoom = Math.Clamp(_cameraZoom * Math.Pow(1.15, e.Delta.Y), _runtimeService.TileMap.Cells.Count>0 ? 0.01 : 0.15, 4.0);
         _cameraZoom = nextZoom;
         _cameraOffset = new Point(
             pointer.X - center.X - worldX * nextZoom,
@@ -693,7 +696,8 @@ internal sealed partial class RuntimePreviewWindow : Window
     private void OnFitViewClick(object? sender, RoutedEventArgs e)
     {
         ReleaseFollowCamera();
-        if (_lastSnapshot.Count == 0)
+        var tileBounds = _runtimeService.TileMap.WorldBounds;
+        if (_lastSnapshot.Count == 0 && tileBounds is null)
         {
             _cameraZoom = 1.0;
             _cameraOffset = new Point(0, 0);
@@ -701,15 +705,18 @@ internal sealed partial class RuntimePreviewWindow : Window
             return;
         }
 
-        var minX = _lastSnapshot.Min(entity => entity.Transform.PositionX);
-        var maxX = _lastSnapshot.Max(entity => entity.Transform.PositionX);
-        var minY = _lastSnapshot.Min(entity => entity.Transform.PositionY);
-        var maxY = _lastSnapshot.Max(entity => entity.Transform.PositionY);
+        var positions = _lastSnapshot.Select(item => (X: item.Transform.PositionX, Y: item.Transform.PositionY)).ToArray();
+        if (tileBounds is Rect tiles)
+            positions = positions.Concat([(tiles.X, tiles.Y), (tiles.Right, tiles.Bottom)]).ToArray();
+        var minX = positions.Min(point => point.X);
+        var maxX = positions.Max(point => point.X);
+        var minY = positions.Min(point => point.Y);
+        var maxY = positions.Max(point => point.Y);
         var spanX = Math.Max(128, maxX - minX + 128);
         var spanY = Math.Max(128, maxY - minY + 128);
         _cameraZoom = Math.Clamp(
-            Math.Min((_canvas.Bounds.Width - 64) / spanX, (_canvas.Bounds.Height - 64) / spanY),
-            0.15, 4.0);
+            Math.Min((_viewportGrid.Bounds.Width - 64) / spanX, (_viewportGrid.Bounds.Height - 64) / spanY),
+            tileBounds is not null ? 0.01 : 0.15, 4.0);
         _cameraOffset = new Point(
             -(minX + maxX) * 0.5 * _cameraZoom,
             -(minY + maxY) * 0.5 * _cameraZoom);

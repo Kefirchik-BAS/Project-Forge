@@ -119,7 +119,11 @@ public sealed partial class ProjectService
                 if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } sprite) paths.Add(sprite.Replace('\\', '/'));
                 paths.UnionWith(SceneAnimationLibrary.AllFrames(entity));
             }
-            foreach (var level in catalog) paths.UnionWith(SceneHud.Read(level).Images.Select(image => image.AssetPath));
+            foreach (var level in catalog)
+            {
+                paths.UnionWith(SceneHud.Read(level).Images.Select(image => image.AssetPath));
+                paths.UnionWith(SceneTileMap.Read(level).Assets);
+            }
             foreach (var asset in paths)
             {
                 if (!ForgeSceneSprite2D.IsValidAssetPath(asset)) throw new InvalidDataException(asset);

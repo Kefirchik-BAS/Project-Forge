@@ -54,9 +54,24 @@ internal sealed partial class RuntimePreviewWindow
                 throw new InvalidOperationException("GPU preview limit exceeded (4096 sprites).");
             int count = 0;
             var center = CameraCenter;
+            var map=_runtimeService.TileMap;
+            var view=_viewportGrid.Bounds;
+            var visible=new Rect(center.X-view.Width/(2*CameraZoom),center.Y-view.Height/(2*CameraZoom),view.Width/CameraZoom,view.Height/CameraZoom);
+            foreach(var cell in map.Visible(visible))
+            {
+                if (count>=_commands.Length) throw new InvalidOperationException("GPU preview tile map capacity exceeded.");
+                var tileImage=GetBitmap(cell.AssetPath);
+                _commands[count++]=new ForgeSpriteDraw
+                {
+                    Texture=TextureFor(tileImage is null ? "" : cell.AssetPath,tileImage),
+                    X=cell.X*map.CellSize,Y=cell.Y*map.CellSize,Width=map.CellSize,Height=map.CellSize,
+                    Layer=-1000,Flags=0,Rgba=tileImage is not null ? 0xFFFFFFFFu : 0xC85656FFu
+                };
+            }
             foreach (var item in _lastSnapshot)
             {
                 if (!item.Visible) continue;
+                if (count>=_commands.Length) throw new InvalidOperationException("GPU preview sprite/tile capacity exceeded.");
                 var t = item.Transform;
                 var appearance = item.Presentation ?? SceneSpritePresentation.Default;
                 var position = appearance.Position(t, center);

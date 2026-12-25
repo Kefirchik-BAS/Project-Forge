@@ -34,6 +34,8 @@ public sealed partial class ProjectService
             string file = "Scenes/" + Path.GetFileName(scene.SceneFilePath);
             foreach (var entity in scene.Entities)
                 RecordEntity(entity, file + " · " + entity.Name + " · " + entity.Id.ToString("D"));
+            foreach (var asset in SceneTileMap.Read(scene).Assets)
+                Record(asset, file + " · TileMap2D");
             foreach (var image in SceneHud.Read(scene).Images)
                 Record(image.AssetPath, file + " · HUD · " + image.Id.ToString("D"));
         }

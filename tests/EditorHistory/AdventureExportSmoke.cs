@@ -90,6 +90,7 @@ public partial class MainWindow
         if(!await SwitchSceneAsync(()=>_projectService.LoadSceneAsync(project,Path.GetFileName(storage.SceneFilePath))))
             throw new Exception("Open storage");
         await EditHud(savedLabel);
+        await VerifyTileMapAuthoringAsync(project);
         if(!await SaveCurrentAsync()) throw new Exception("Save edited HUD");
         if(!await SwitchSceneAsync(()=>_projectService.LoadMainSceneAsync(project))) throw new Exception("Return to first scene");
 
@@ -102,7 +103,9 @@ public partial class MainWindow
             for(int tick=0;tick<240 && _runtimeScene?.SceneId!=storage.SceneId;tick++) OnStepRuntimeClick(this,new RoutedEventArgs());
             if(_runtimeScene?.SceneId!=storage.SceneId || !_runtimePaused || _currentScene?.SceneId!=main.SceneId ||
                 _runtimeService?.SessionState.Read("Экспедиция.Этап")!=7 ||
-                _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7"))
+                _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7") ||
+                _runtimeService.TileMap.Cells.Count!=2 ||
+                !_runtimePreview.GetVisualDescendants().OfType<TileMapCanvas>().Any())
                 throw new Exception("Edited Adventure F5/F6 cross-scene state");
             CaptureTestWindow(_runtimePreview,"adventure-edited-f5");
         }
@@ -159,6 +162,8 @@ public partial class MainWindow
         var levels=await _projectService.LoadSceneCatalogAsync(exported);
         if(exported.DefaultScene!=main.SceneId || levels.Length!=2 ||
             SceneHud.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Texts[0].Text!=exportedLabel ||
+            SceneTileMap.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Cells.Count!=2 ||
+            !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/tile-only.png")) ||
             SceneHud.Read(await _projectService.LoadSceneAsync(project,Path.GetFileName(storage.SceneFilePath))).Texts[0].Text!=savedLabel)
             throw new Exception("Export start and unsaved storage snapshot");
         var savedRoot=Path.Combine(root.FullName,"Saves");
@@ -180,7 +185,8 @@ public partial class MainWindow
             if(!slot.Exists() || slot.Load().SceneId!=main.SceneId) throw new Exception("Exported checkpoint not saved");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             Move(true);
-            await Until(()=>game.Title?.EndsWith(storage.Name)==true && Displays(game,exportedLabel) && Displays(game,"Этап: 7"),
+            await Until(()=>game.Title?.EndsWith(storage.Name)==true && Displays(game,exportedLabel) && Displays(game,"Этап: 7") &&
+                game.GetVisualDescendants().OfType<TileMapCanvas>().Any(),
                 "Exported game edited HUD and portal behavior");
             CaptureTestWindow(game,"adventure-edited-game");
             Move(false);
@@ -188,7 +194,7 @@ public partial class MainWindow
             if(!load.IsEnabled) throw new Exception("Exported checkpoint not visible from new scene");
             load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>game.Title?.EndsWith(main.Name)==true && Displays(game,"Этап: 1"),"Exported game restored checkpoint");
-            if(!Displays(game,SceneHud.Read(main).Texts[0].Text)) throw new Exception("Restored main HUD missing");
+            if(!Displays(game,SceneHud.Read(main).Texts[0].Text) || game.GetVisualDescendants().OfType<TileMapCanvas>().Any()) throw new Exception("Restored main HUD missing");
         }
         finally { game.Close(); }
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))) ||

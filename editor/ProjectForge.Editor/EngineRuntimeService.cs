@@ -28,6 +28,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     // Preserve painter order across both preview backends.
     private readonly List<(Guid Key, ulong Value, string Name)> _entityHandles = new();
     public int ActiveObjectCount => _entityHandles.Count;
+    internal SceneTileMap TileMap { get; private set; } = SceneTileMap.Empty;
 
     // Scene presentation state, initialized from the authored settings; graph changes are session-local.
     private readonly Dictionary<Guid, SceneSpritePresentation> _presentations = new();

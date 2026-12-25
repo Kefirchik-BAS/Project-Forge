@@ -1,0 +1,278 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Bounded independent tile painting draft; each complete brush stroke is atomic and reversible.</summary>
+internal sealed class TileMapDraft
+{
+    private sealed record CellChange((int X,int Y) Cell, string? Before, string? After);
+    private readonly Dictionary<(int X,int Y),string> _cells;
+    private readonly List<CellChange[]> _undo = [], _redo = [];
+    internal int Count => _cells.Count;
+    internal bool CanUndo => _undo.Count>0;
+    internal bool CanRedo => _redo.Count>0;
+    internal TileMapDraft(SceneTileMap source) => _cells=source.Cells.ToDictionary(c=>(c.X,c.Y),c=>c.AssetPath);
+    internal string? At((int X,int Y) cell) => _cells.GetValueOrDefault(cell);
+    internal SceneTileMap Finish(int cellSize) => new(cellSize,_cells.Select(pair=>new TileCell(pair.Key.X,pair.Key.Y,pair.Value)));
+
+    /// <summary>Preflight every coordinate and resulting count before committing any change.</summary>
+    internal bool Apply(IReadOnlyList<(int X,int Y)> cells,string? asset,int cellSize)
+    {
+        if (cells.Count>GridBrushStroke.Limit || cells.Any(c=>!SceneTileMap.ValidCell(cellSize,c.X,c.Y)) ||
+            (asset is not null && (asset.Length>1024 || !ForgeSceneSprite2D.IsValidAssetPath(asset))))
+            throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
+        var changes=cells.Distinct().Select(cell=>new CellChange(cell,At(cell),asset)).Where(c=>c.Before!=c.After).ToArray();
+        int count=_cells.Count+changes.Count(c=>c.Before is null && c.After is not null)-changes.Count(c=>c.Before is not null && c.After is null);
+        if (count>SceneTileMap.MaxCells || _cells.Values.Sum(p=>(long)p.Length) +
+            changes.Sum(c=>(long)(c.After?.Length??0)-(c.Before?.Length??0)) > SceneTileMap.MaxAssetChars) throw new InvalidDataException(EditorLocalization.Get("TileMapLimit"));
+        if (changes.Length==0) return false;
+        foreach(var change in changes) Set(change.Cell,change.After);
+        _undo.Add(changes);
+        if (_undo.Count>64) _undo.RemoveAt(0);
+        _redo.Clear();
+        return true;
+    }
+
+    /// <summary>Restore exact overwritten or erased cells, not merely the last asset selection.</summary>
+    internal void Undo(bool redo)
+    {
+        var from=redo?_redo:_undo;
+        var to=redo?_undo:_redo;
+        if (from.Count==0) return;
+        var changes=from[^1];from.RemoveAt(from.Count-1);
+        foreach(var change in changes) Set(change.Cell,redo?change.After:change.Before);
+        to.Add(changes);
+    }
+
+    /// <summary>Replace or remove one sparse cell, retaining all unrelated cells.</summary>
+    private void Set((int X,int Y) cell,string? value)
+    {
+        if(value is null) _cells.Remove(cell); else _cells[cell]=value;
+    }
+}
+
+/// <summary>Dedicated scene background tile editor; only a saved result is published to scene history.</summary>
+internal sealed class TileMapEditorWindow : Window
+{
+    internal const int Columns=24,Rows=18,PixelCell=26;
+    private readonly TileMapDraft _draft;
+    private readonly ProjectBitmapCache _cache;
+    private readonly ComboBox _asset;
+    private readonly TextBox _size,_originX,_originY;
+    private readonly TextBlock _status;
+    private readonly Button _undo,_redo;
+    private readonly TilePaintSurface _surface;
+    private int _x=-Columns/2,_y=-Rows/2;
+    private sealed record AssetChoice(string Path) { public override string ToString()=>System.IO.Path.GetFileName(Path); }
+    private static string T(string key)=>EditorLocalization.Get(key);
+
+    internal TileMapEditorWindow(SceneTileMap current,string directory,IEnumerable<string> paths,string? selected=null)
+    {
+        _draft=new(current);
+        _cache=new(directory,128L*1024*1024);
+        Title=T("TileMapEditor");Width=920;Height=690;MinWidth=740;MinHeight=570;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var choices=paths.Concat(current.Assets).Where(ForgeSceneSprite2D.IsValidAssetPath).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(p=>new AssetChoice(p)).ToArray();
+        _asset=new ComboBox { Name="TileMapAsset",ItemsSource=choices,SelectedIndex=choices.Length==0?-1:Math.Max(0,Array.FindIndex(choices,c=>c.Path==selected)),MinWidth=170 };
+        _size=new TextBox { Name="TileMapSize",Text=current.CellSize.ToString(),Width=64,MaxLength=3 };
+        _originX=new TextBox { Name="TileMapOriginX",Text=_x.ToString(),Width=66,MaxLength=6 };
+        _originY=new TextBox { Name="TileMapOriginY",Text=_y.ToString(),Width=66,MaxLength=6 };
+        _status=new TextBlock { Name="TileMapStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold };
+        _surface=new TilePaintSurface(_draft,_cache.Get,()=>((_asset.SelectedItem as AssetChoice)?.Path,ReadSize()),()=> (_x,_y),RefreshStatus)
+            { Name="TileMapSurface",Width=Columns*PixelCell,Height=Rows*PixelCell };
+        var toolbar=new WrapPanel { Orientation=Orientation.Horizontal };
+        void Add(Control control){ control.Margin=new Thickness(4);toolbar.Children.Add(control); }
+        Add(new TextBlock{Text=T("TileMapAssetLabel"),VerticalAlignment=VerticalAlignment.Center});
+        var preview=new Image{Width=28,Height=28,Stretch=Stretch.Uniform};
+        void RefreshAsset()=>preview.Source=(_asset.SelectedItem as AssetChoice)?.Path is string path?_cache.Get(path):null;
+        _asset.SelectionChanged+=(_,_)=>RefreshAsset(); RefreshAsset();
+        Add(preview);Add(_asset);
+        Add(new TextBlock{Text=T("TileMapCellSize"),VerticalAlignment=VerticalAlignment.Center});Add(_size);
+        _undo=Button("GraphUndo",()=>{_draft.Undo(false);RefreshStatus(null);});_undo.Name="TileMapUndo";
+        _redo=Button("GraphRedo",()=>{_draft.Undo(true);RefreshStatus(null);});_redo.Name="TileMapRedo";
+        Add(_undo);Add(_redo);
+        var nav=new WrapPanel { Orientation=Orientation.Horizontal };
+        void Nav(Control c){c.Margin=new Thickness(3);nav.Children.Add(c);}
+        Nav(Button("TileMapLeft",()=>Navigate(_x-Columns,_y)));
+        Nav(Button("TileMapRight",()=>Navigate(_x+Columns,_y)));
+        Nav(Button("TileMapUp",()=>Navigate(_x,_y-Rows)));
+        Nav(Button("TileMapDown",()=>Navigate(_x,_y+Rows)));
+        Nav(Button("GraphHome",()=>Navigate(-Columns/2,-Rows/2)));
+        Nav(new TextBlock{Text=T("TileMapOrigin")+" X",VerticalAlignment=VerticalAlignment.Center});Nav(_originX);
+        Nav(new TextBlock{Text="Y",VerticalAlignment=VerticalAlignment.Center});Nav(_originY);
+        Nav(Button("TileMapGo",()=>{if(int.TryParse(_originX.Text,out int x)&&int.TryParse(_originY.Text,out int y)) Navigate(x,y);else RefreshStatus(T("TileMapInvalidOrigin"));}));
+        var controls=new StackPanel{Spacing=3,Children={toolbar,nav}};
+        var grid=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto")};
+        grid.Children.Add(controls);
+        var view=new ScrollViewer{Content=_surface,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
+        Grid.SetRow(view,1);grid.Children.Add(view);
+        Grid.SetRow(_status,2);grid.Children.Add(_status);
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8};
+        var save=Button("SaveNow",()=>{
+            try { Close(_draft.Finish(ReadSize())); }
+            catch(Exception error) when(error is InvalidDataException or ArgumentException) { RefreshStatus(error.Message); }
+        });save.Name="TileMapSave";actions.Children.Add(save);
+        actions.Children.Add(Button("Cancel",()=>Close(null)));
+        Grid.SetRow(actions,3);grid.Children.Add(actions);
+        Content=grid;
+        Closed+=(_,_)=>_cache.Dispose();
+        RefreshStatus(null);
+    }
+
+    /// <summary>Round-trippable bounded integer world cell size.</summary>
+    private int ReadSize()=>int.TryParse(_size.Text,out int size)&&size is >=SceneTileMap.MinCellSize and <=SceneTileMap.MaxCellSize
+        ? size : throw new InvalidDataException(T("TileMapInvalidSize"));
+
+    /// <summary>Move the fixed-size paint viewport without changing authored coordinates or history.</summary>
+    private void Navigate(int x,int y)
+    {
+        _surface.Cancel();
+        _x=Math.Clamp(x,-1250,1250-Columns);_y=Math.Clamp(y,-1250,1250-Rows);
+        _originX.Text=_x.ToString();_originY.Text=_y.ToString();RefreshStatus(null);
+    }
+
+    /// <summary>Show count and current operation errors; invalidate only the single paint surface.</summary>
+    private void RefreshStatus(string? error)
+    {
+        _status.Text=error??EditorLocalization.Format("TileMapCount",_draft.Count,SceneTileMap.MaxCells)+" · "+T("TileMapHint");
+        _undo.IsEnabled=_draft.CanUndo;_redo.IsEnabled=_draft.CanRedo;_surface.InvalidateVisual();
+    }
+
+    /// <summary>Build a localized ordinary navigation/edit control.</summary>
+    private static Button Button(string key,Action action)
+    {
+        var button=new Button{Content=T(key)};
+        button.Click+=(_,_)=>action();return button;
+    }
+
+    /// <summary>Paints one fixed view of a sparse map and accumulates captured freehand strokes.</summary>
+    private sealed class TilePaintSurface(TileMapDraft draft,Func<string,Bitmap?> bitmap,
+        Func<(string? Asset,int Size)> selection,Func<(int X,int Y)> origin,Action<string?> refresh):Control
+    {
+        private GridBrushStroke? _stroke;
+        private string? _paint;
+        private int _size;
+        private IPointer? _pointer;
+
+        /// <summary>Draw visible grid and immediate stroke feedback without changing the draft.</summary>
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            var (ox,oy)=origin();
+            var gridPen=new Pen(new SolidColorBrush(Color.Parse("#465064")),1);
+            var axisPen=new Pen(new SolidColorBrush(Color.Parse("#91A6CD")),1.5);
+            context.DrawRectangle(new SolidColorBrush(Color.Parse("#171C25")),null,new Rect(Bounds.Size));
+            for(int y=0;y<Rows;y++)
+            for(int x=0;x<Columns;x++)
+            {
+                var rect=new Rect(x*PixelCell,y*PixelCell,PixelCell,PixelCell);
+                if(draft.At((ox+x,oy+y)) is string path) TileMapCanvas.DrawTile(context,bitmap(path),rect);
+                context.DrawRectangle(null,gridPen,rect);
+                if (ox+x==0 || oy+y==0)
+                    context.DrawRectangle(null,axisPen,rect);
+            }
+            if (_stroke is not null)
+                foreach(var cell in _stroke.Cells)
+                {
+                    var rect=new Rect((cell.X-ox)*PixelCell,(cell.Y-oy)*PixelCell,PixelCell,PixelCell);
+                    if (_paint is not null) TileMapCanvas.DrawTile(context,bitmap(_paint),rect);
+                    context.DrawRectangle(new SolidColorBrush(Color.Parse(_stroke.Exceeded?"#60FF3333":"#408AA9FF")),null,rect);
+                }
+        }
+
+        /// <summary>Resolve pointer in the displayed page to a signed world cell.</summary>
+        private (int X,int Y)? Cell(Point p)
+        {
+            if(p.X<0||p.Y<0||p.X>=Columns*PixelCell||p.Y>=Rows*PixelCell) return null;
+            var (x,y)=origin();return(x+(int)(p.X/PixelCell),y+(int)(p.Y/PixelCell));
+        }
+
+        /// <summary>Capture either paint or erase gesture with a fixed asset and cell size.</summary>
+        protected override void OnPointerPressed(PointerPressedEventArgs e)
+        {
+            base.OnPointerPressed(e);
+            if(_stroke is not null || Cell(e.GetPosition(this)) is not {} cell) return;
+            var props=e.GetCurrentPoint(this).Properties;
+            if(!props.IsLeftButtonPressed&&!props.IsRightButtonPressed) return;
+            try
+            {
+                var chosen=selection();_size=chosen.Size;
+                _paint=props.IsRightButtonPressed?null:chosen.Asset;
+                if(!props.IsRightButtonPressed&&(_paint is null||bitmap(_paint) is null))
+                    throw new InvalidDataException(T("SpriteUnavailable"));
+                _stroke=new GridBrushStroke();_stroke.Extend(cell);_pointer=e.Pointer;e.Pointer.Capture(this);
+                InvalidateVisual();e.Handled=true;
+            }
+            catch(InvalidDataException error){refresh(error.Message);}
+        }
+
+        /// <summary>Join coalesced pointer samples so fast drags leave no holes.</summary>
+        protected override void OnPointerMoved(PointerEventArgs e)
+        {
+            base.OnPointerMoved(e);
+            if(_pointer==e.Pointer&&_stroke is {} stroke&&Cell(e.GetPosition(this)) is {} cell)
+            {stroke.Extend(cell);InvalidateVisual();e.Handled=true;}
+        }
+
+        /// <summary>Commit a complete stroke once, or leave all cells untouched on a rejected stroke.</summary>
+        protected override void OnPointerReleased(PointerReleasedEventArgs e)
+        {
+            base.OnPointerReleased(e);
+            if(_pointer!=e.Pointer||_stroke is not {} stroke) return;
+            if(Cell(e.GetPosition(this)) is {} cell) stroke.Extend(cell);
+            var asset=_paint;int size=_size;Cancel();
+            try
+            {
+                if(stroke.Exceeded) throw new InvalidDataException(T("TileMapInvalidStroke"));
+                draft.Apply(stroke.Cells,asset,size);refresh(null);
+            }
+            catch(InvalidDataException error){refresh(error.Message);}
+            e.Handled=true;
+        }
+
+        /// <summary>Never commit cancelled or lost pointer capture.</summary>
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e){base.OnPointerCaptureLost(e);Cancel();}
+        internal void Cancel()
+        {
+            var pointer=_pointer;_pointer=null;_stroke=null;
+            if(pointer?.Captured==this) pointer.Capture(null);
+            InvalidateVisual();
+        }
+    }
+}
+
+public partial class MainWindow
+{
+    /// <summary>Open a scene-local paint draft and publish the saved map as one scene undo entry.</summary>
+    private async void OnTileMapClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if(_currentScene is not {} scene||_currentProject is not {} project||_switching||_saving||_confirming||_dragEntityId.HasValue) return;
+        CancelSpritePlacement();
+        try
+        {
+            var old=SceneTileMap.Read(scene);
+            var directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            var dialog=new TileMapEditorWindow(old,directory,_allSpriteAssets.Select(asset=>asset.AssetPath),(SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath);
+            var result=await dialog.ShowDialog<SceneTileMap?>(this);
+            PublishTileMap(scene,result);
+        }
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException){SetStatus(error.Message);}
+    }
+
+    /// <summary>Commit only an updated snapshot of the still-active scene as a single undo entry.</summary>
+    private void PublishTileMap(ForgeSceneManifest scene, SceneTileMap? result)
+    {
+        if(result is null||!ReferenceEquals(scene,_currentScene)) return;
+        var old=SceneTileMap.Read(scene);
+        if(result.CellSize==old.CellSize&&result.Cells.SequenceEqual(old.Cells)) return;
+        RememberScene();
+        _currentScene=result.Write(scene);
+        RenderScene();
+        SetStatus(EditorLocalization.Format("TileMapCount",result.Cells.Count,SceneTileMap.MaxCells));
+    }
+}
