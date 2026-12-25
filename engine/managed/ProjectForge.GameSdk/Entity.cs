@@ -9,6 +9,7 @@ internal interface IEntityLease
     Guid WorldId { get; }
     bool IsAlive(EntityId id, uint generation);
     bool TryRead<T>(EntityId id, uint generation, out T value) where T : struct, IComponent;
+    bool TryWrite<T>(EntityId id, uint generation, in T value) where T : struct, IComponent;
 }
 
 /// <summary>Generation-checked runtime identity; does not own entity storage or native memory.</summary>
@@ -43,4 +44,14 @@ public readonly struct Entity
     /// <summary>Reads a required component; throws if missing, unsupported or the entity is stale.</summary>
     public T Get<T>() where T : struct, IComponent => TryGet<T>(out var value) ? value :
         throw new InvalidOperationException("Entity or component is unavailable.");
+
+    /// <summary>Replaces an existing writable component in the live world. No component is implicitly added.</summary>
+    public bool TrySet<T>(in T component) where T : struct, IComponent =>
+        _lease?.TryWrite(Id, _generation, in component) == true;
+
+    /// <summary>Replaces a writable component, or throws for stale, invalid, missing or read-only data.</summary>
+    public void Set<T>(in T component) where T : struct, IComponent
+    {
+        if (!TrySet(in component)) throw new InvalidOperationException("Entity or component cannot be written.");
+    }
 }

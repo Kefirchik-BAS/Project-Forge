@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityComponentReader
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityComponentReader, IEntityComponentWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -46,6 +46,23 @@ internal sealed partial class EngineRuntimeService
                 return false;
             value = (T)(object)new Transform2D(native.PositionX, native.PositionY, native.RotationDegrees, native.ScaleX, native.ScaleY);
             return true;
+        }
+
+        /// <summary>Replaces native transform only for non-collider, non-player objects; physics keeps pose authority.</summary>
+        public bool TryWrite<T>(EntityId entity, uint generation, in T value) where T : struct, IComponent
+        {
+            ulong handle = Find(entity, generation);
+            if (handle == 0 || value is not Transform2D transform || !transform.IsValid ||
+                owner._boxes.ContainsKey(entity.Value) || owner._controlledId == entity.Value)
+                return false;
+            var native = new ForgeAbiTransform2D
+            {
+                StructSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiTransform2D>(),
+                PositionX = transform.X, PositionY = transform.Y, RotationDegrees = transform.RotationDegrees,
+                ScaleX = transform.ScaleX, ScaleY = transform.ScaleY
+            };
+            // Native Core independently validates the value and denies writes to physics-owned handles.
+            return ForgeNative.SetEntityTransform2D(owner._engine, owner._world, handle, ref native) == 0;
         }
     }
 

@@ -1906,7 +1906,23 @@ public partial class MainWindow
 
     private static void VerifyNativeBehaviours(string directory, ForgeSceneEntity actor)
     {
-        using var session = new EngineRuntimeService(directory, [actor]);
+        var decor = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "SDK decor", Enabled = true },
+            new ForgeTransform2D(12, -7, 0, 1, 1));
+        var collider = SceneBox2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "SDK collider", Enabled = true }, new SceneBox2D(10, 10));
+        using var session = new EngineRuntimeService(directory, [actor, decor, collider]);
+        var decorScript = new NativeBehaviourProbe();
+        var colliderScript = new NativeBehaviourProbe();
+        session.AttachTrustedBehaviour(decor.Id, decorScript);
+        session.AttachTrustedBehaviour(collider.Id, colliderScript);
+        var pose = decorScript.Entity.Get<ProjectForge.GameSdk.Transform2D>();
+        var next = pose with { X = 123, Y = -99, RotationDegrees = 47, ScaleY = 2 };
+        decorScript.Entity.Set(next);
+        var captured = session.CaptureSnapshot().Single(x => x.Id == decor.Id).Transform;
+        if (decorScript.Entity.Get<ProjectForge.GameSdk.Transform2D>() != next || captured.PositionX != next.X ||
+            captured.PositionY != next.Y || captured.RotationDegrees != next.RotationDegrees || captured.ScaleY != next.ScaleY ||
+            colliderScript.Entity.TrySet(next) || decorScript.Entity.TrySet(next with { ScaleY = 11 }) ||
+            decorScript.Entity.Get<ProjectForge.GameSdk.Transform2D>() != next || ForgeSceneTransform2D.Read(decor).PositionX != 12)
+            throw new Exception("SDK native transform write or collider guard");
         var script = new NativeBehaviourProbe();
         session.AttachTrustedBehaviour(actor.Id, script);
         var authored = ForgeSceneTransform2D.Read(actor);
@@ -1933,7 +1949,7 @@ public partial class MainWindow
         if (session.DrainBehaviourDiagnostics().Length != 0) throw new Exception("Unexpected script diagnostics");
         session.Dispose();
         if (!script.Destroyed || !script.LiveDuringDestroy || script.Entity.IsValid ||
-            script.Entity.TryGet<ProjectForge.GameSdk.Transform2D>(out _))
+            script.Entity.TryGet<ProjectForge.GameSdk.Transform2D>(out _) || decorScript.Entity.TrySet(next))
             throw new Exception("Native behaviour disposal order or stale component read");
     }
 
