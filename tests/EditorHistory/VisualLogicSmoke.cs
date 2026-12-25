@@ -227,6 +227,24 @@ internal static class VisualLogicSmoke
         Reject(() => visualBounded.Start(), "GRAPH_BUDGET");
         if (visualBounded.ReadInt(variable) != 10) throw new Exception("Visibility event mutated state on budget fault");
 
+        // A graph commands an authored clip through a typed, deferred action. Invalid targets and values fail before execution.
+        foreach (var (action, expected) in new[] { ("pause", GraphAnimationAction.Pause), ("resume", GraphAnimationAction.Resume), ("restart", GraphAnimationAction.Restart) })
+        {
+            var control = hideVisual with { NodeTypeId = GraphNodeTypes.ControlAnimation, Ports = GraphNodeTypes.Ports(GraphNodeTypes.ControlAnimation),
+                Properties = new() { ["entity_id"] = JsonSerializer.SerializeToElement(visualId), ["action"] = JsonSerializer.SerializeToElement(action) } };
+            var animationGraph = visualGraph with { Nodes = visualGraph.Nodes.Select(n => n.Id == control.Id ? control : n).ToArray() };
+            var animation = GraphCompiler.Compile(animationGraph, sceneEntities: new HashSet<Guid> { visualId }, sceneAnimations: new HashSet<Guid> { visualId });
+            if (!animation.Instantiate().Start().Commands.SequenceEqual(new[]
+                { new GraphGameCommand(GraphGameCommandKind.ControlAnimation, (int)expected, EntityId: visualId) }))
+                throw new Exception("Typed animation action");
+            Reject(() => GraphCompiler.Compile(animationGraph, sceneAnimations: new HashSet<Guid>()), "GRAPH_REFERENCE");
+            Reject(() => GraphCompiler.Compile(animationGraph with { Nodes = animationGraph.Nodes.Select(n => n.Id == control.Id
+                ? control with { Properties = new(control.Properties) { ["action"] = JsonSerializer.SerializeToElement("execute") } } : n).ToArray() }), "GRAPH_TYPE");
+            var animationBounded = animation.Instantiate(2);
+            Reject(() => animationBounded.Start(), "GRAPH_BUDGET");
+            if (animationBounded.ReadInt(variable) != 10) throw new Exception("Animation event committed on budget fault");
+        }
+
         // A variable message reads the live numeric value and can be explicitly cleared.
         GraphNode IntegerMessage(GraphNode node, string prefix) => node with
         { NodeTypeId = GraphNodeTypes.MessageInt, Ports = GraphNodeTypes.Ports(GraphNodeTypes.MessageInt),

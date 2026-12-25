@@ -1491,6 +1491,58 @@ public partial class MainWindow
         dialog.Close();
     }
 
+    /// <summary>Graph animation commands operate on the live native Sprite2D cursor without editing the saved scene.</summary>
+    private async Task VerifyAnimationGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Граф анимации", Path.GetFullPath("samples/2D-Demo"));
+        var scene = await _projectService.CreateSceneAsync(project, "Animation control");
+        string path = Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string first = "Assets/Sprites/robot-01.png", second = "Assets/Sprites/robot-02.png";
+        var entity = new SceneSpriteAnimation([first, second], 60, true).Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Actor" });
+        scene = scene with { Entities = [entity] };
+        await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Animation", [], sceneEntities: ProjectService.GraphEntities(scene), sceneAnimations: ProjectService.GraphAnimations(scene));
+        Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        Guid message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        var pause = draft.AddNode(GraphNodeTypes.ControlAnimation, 200, 80);
+        draft.SetProperties(pause, "pause", entity.Id, 0);
+        draft.Connect(start, "out", pause); draft.Connect(pause, "out", message);
+        foreach (var (ticks, action) in new[] { (2, "resume"), (4, "restart"), (5, "pause") })
+        {
+            Guid timer = draft.AddNode(GraphNodeTypes.Timer, 0, 100 + ticks * 50);
+            draft.SetProperties(timer, "", null, ticks, repeat: false);
+            Guid command = draft.AddNode(GraphNodeTypes.ControlAnimation, 200, 100 + ticks * 50);
+            draft.SetProperties(command, action, entity.Id, 0);
+            draft.Connect(timer, "out", command); draft.Connect(command, "out", end);
+        }
+        try { draft.SetProperties(pause, "resume", Guid.NewGuid(), 0); throw new Exception("Unknown animation accepted"); }
+        catch (InvalidOperationException error) when (error.Message == EditorLocalization.Get("GraphAnimationInvalid")) { }
+        var asset = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        var original = File.ReadAllBytes(scene.SceneFilePath);
+        using (var world = EngineRuntimeService.StartScene(path, scene.Entities, null, 1, SceneMovementKeys.Default, graph: asset.Compiled))
+        {
+            world.SetPaused(true);
+            foreach (string expected in new[] { first, first, first, second, first, second, second, second })
+            {
+                var snapshot = world.CaptureSnapshot().Single();
+                if (snapshot.SpriteAssetPath != expected || snapshot.Id != entity.Id || !snapshot.Visible)
+                    throw new Exception("Animation graph fixed-tick control");
+                world.Step();
+            }
+        }
+        if (!original.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))) throw new Exception("Animation graph saved runtime pose");
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Animation control copy");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        if (copy.Entities.Single().Id == entity.Id || copied is null ||
+            copied.Document.Nodes.Where(n => n.NodeTypeId == GraphNodeTypes.ControlAnimation)
+                .Any(n => SceneGraphDraft.ReadId(n, "entity_id") != copy.Entities.Single().Id))
+            throw new Exception("Animation graph scene duplication");
+        var noClip = scene with { Entities = [SceneSpriteAnimation.Remove(entity)] };
+        try { await ProjectService.LoadSceneGraphAsync(project, noClip); throw new Exception("Animation graph accepted removed clip"); }
+        catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
+    }
+
     /// <summary>Creates and runs the localized decoration template without modifying the bundled robot demo.</summary>
     private async Task VerifyDecorExampleAsync(DirectoryInfo root)
     {
@@ -2320,6 +2372,7 @@ public partial class MainWindow
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
         await VerifyProjectInspectionAsync(root);
+        await VerifyAnimationGraphAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")
         {
             var collect = await _projectService.OpenAsync(Path.GetFullPath("out/physics-examples/Box2D/../Collect/Project.forgeproj"));

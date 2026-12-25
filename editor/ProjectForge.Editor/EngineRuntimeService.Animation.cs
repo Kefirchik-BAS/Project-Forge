@@ -1,4 +1,5 @@
 using System.Text;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -28,6 +29,23 @@ internal sealed partial class EngineRuntimeService
             var previous = cursor.Current;
             cursor.Advance(executedSteps, moving && handle == _controlledEntity);
             if (previous != cursor.Current) SetSpriteFrame(handle, cursor.Current);
+        }
+    }
+
+    /// <summary>Apply a graph's validated animation action to the same live native Sprite2D cursor.</summary>
+    private void ControlSpriteAnimation(Guid target, GraphAnimationAction action)
+    {
+        var handle = _entityHandles.FirstOrDefault(item => item.Key == target).Value;
+        if (!_spriteAnimations.TryGetValue(handle, out var cursor)) return;
+        switch (action)
+        {
+            case GraphAnimationAction.Pause: cursor.Pause(); break;
+            case GraphAnimationAction.Resume: cursor.Resume(); break;
+            case GraphAnimationAction.Restart:
+                string previous = cursor.Current;
+                cursor.Restart();
+                if (previous != cursor.Current) SetSpriteFrame(handle, cursor.Current);
+                break;
         }
     }
 

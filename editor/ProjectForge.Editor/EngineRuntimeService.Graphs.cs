@@ -128,6 +128,9 @@ internal sealed partial class EngineRuntimeService
                 case GraphGameCommandKind.Win: GameWon = true; _lockedFinish = false; break;
                 case GraphGameCommandKind.Lose: PlayerHealth = 0; GameLost = true; break;
                 case GraphGameCommandKind.ChangeScene: PendingScene = command.SceneId; break;
+                case GraphGameCommandKind.ControlAnimation when command.EntityId is Guid animationId:
+                    ControlSpriteAnimation(animationId, (GraphAnimationAction)command.Value);
+                    break;
                 case GraphGameCommandKind.SetHudVisible when command.HudElementId is Guid hudId:
                     SetHudVisible(hudId, command.Visible);
                     break;
