@@ -14,6 +14,48 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise camera framing, draft validation, editor undo and deterministic simulation timing.</summary>
+    private void VerifyCameraOptions(SceneCamera original)
+    {
+        var profile = new CameraProfile(10, -20, 40, 20, 0.5);
+        var viewport = new Size(200, 100);
+        var center = profile.Track(new Point(0, 0), null, viewport, 1, 0);
+        if (center != new Point(10, -20) ||
+            profile.Track(new Point(15, 8), center, viewport, 1, 0.5) != center ||
+            profile.Track(new Point(100, 0), center, viewport, 1, 0) != center)
+            throw new Exception("Camera dead zone / no simulation step");
+        var halfway = profile.Track(new Point(100, 0), center, viewport, 1, 0.5);
+        var quarter = profile.Track(new Point(100, 0), center, viewport, 1, 0.25);
+        var split = profile.Track(new Point(100, 0), quarter, viewport, 1, 0.25);
+        if (Math.Abs(halfway.X - 50) > 1e-8 || Math.Abs(halfway.X - split.X) > 1e-8)
+            throw new Exception("Camera frame-rate dependent");
+        var limited = profile with { Limited = true, Left = -300, Right = 300, Top = -20, Bottom = 40 };
+        if (limited.Track(new Point(900, 80), null, viewport, 1, 0) != new Point(200, 10) ||
+            limited.Track(new Point(-900, 80), null, viewport, 2, 0) != new Point(-250, 15))
+            throw new Exception("Camera world limits");
+        var baseline = _currentScene;
+        if (!Application.Current!.Resources.TryGetResource("CameraHeading", null, out var heading) ||
+            heading as string != EditorLocalization.Get("CameraHeading"))
+            throw new Exception("Untranslated camera inspector");
+        OnCameraPreset(new Button { Tag = "platform" }, new RoutedEventArgs());
+        OnCameraBounds(this, new RoutedEventArgs());
+        if (!ReferenceEquals(baseline, _currentScene) || CameraGuideCanvas.Children.Count != 3)
+            throw new Exception("Camera framing draft");
+        CamLeft.Text = "99999";
+        OnCameraClick(AssignCamera, new RoutedEventArgs());
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Inverted camera bounds accepted");
+        CamLeft.Text = "-2000";
+        CamRight.Text = "2000";
+        CamHalfLife.Text = "0,25";
+        OnCameraClick(AssignCamera, new RoutedEventArgs());
+        if (SceneCamera.Read(_currentScene).Profile is not { Limited: true, HalfLife: 0.25, OffsetY: -48 })
+            throw new Exception("Camera draft assignment");
+        CamGuide.IsChecked = false;
+        CameraOptions.IsExpanded = false;
+        MoveHistory(false);
+        if (SceneCamera.Read(_currentScene) != original) throw new Exception("Camera options undo");
+    }
+
     /// <summary>Captures only the temporary test window on the dedicated Windows CI runner.</summary>
     private void CaptureEditorView(string name)
     {
@@ -959,7 +1001,8 @@ public partial class MainWindow
             !File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(multi.ProjectFilePath)!, ProjectService.SceneGraphRelative(main.SceneId))).SequenceEqual(firstGraph.Bytes))
             throw new Exception("Duplicate graph scene remapping");
         // A copied level keeps the scene settings and portal target, with newly mapped identities.
-        other = new SceneCamera(secondActor.Id, 1.5).Write(other with
+        var copyProfile = new CameraProfile(-15, 20, 32, 24, 0.125, true, -800, -500, 800, 500);
+        other = new SceneCamera(secondActor.Id, 1.5, copyProfile).Write(other with
         {
             Entities = [secondActor, other.Entities[1] with { ParentId = secondActor.Id, Enabled = false }]
         });
@@ -972,7 +1015,7 @@ public partial class MainWindow
             copy.Entities.Length != 2 || copy.Entities.Any(entity => other.Entities.Any(old => old.Id == entity.Id)) ||
             copy.Entities[1].ParentId != copy.Entities[0].Id || copy.Entities[1].Enabled ||
             ScenePlayer.Read(copy) != new ScenePlayer(copy.Entities[0].Id, 600) ||
-            SceneCamera.Read(copy) != new SceneCamera(copy.Entities[0].Id, 1.5) ||
+            SceneCamera.Read(copy) != new SceneCamera(copy.Entities[0].Id, 1.5, copyProfile) ||
             SceneMovementKeys.Read(copy) != "IJKL" ||
             SceneBox2D.Read(copy.Entities[1])?.TargetScene != main.SceneId ||
             !originalBytes.SequenceEqual(File.ReadAllBytes(other.SceneFilePath)))
@@ -2629,6 +2672,7 @@ public partial class MainWindow
             OnCameraClick(AssignCamera, new RoutedEventArgs());
             var expectedCamera = new SceneCamera(secondEntityId, 1.5);
             if (SceneCamera.Read(_currentScene) != expectedCamera) throw new Exception("Assign camera");
+            VerifyCameraOptions(expectedCamera);
             CameraZoomInput.Text = "5";
             OnCameraClick(AssignCamera, new RoutedEventArgs());
             if (SceneCamera.Read(_currentScene) != expectedCamera) throw new Exception("Invalid camera zoom");

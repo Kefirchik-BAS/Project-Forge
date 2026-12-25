@@ -265,6 +265,7 @@
             <Border Grid.Row="1" Background="#242834" BorderBrush="#474C5A" BorderThickness="1" CornerRadius="7">
               <Grid>
                 <Canvas x:Name="SceneGridCanvas" IsHitTestVisible="False" />
+                <Canvas x:Name="CameraGuideCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
                 <Canvas x:Name="SceneCanvas" Focusable="True" PointerExited="OnPlacementExited" PointerCaptureLost="OnViewportCaptureLost" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" PointerWheelChanged="OnSceneCanvasPointerWheelChanged" />
                 <Border IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="#E01B2130" Padding="8,4" CornerRadius="4" Margin="8">
                   <TextBlock Text="{DynamicResource TransformHelp}" FontSize="11" Foreground="#C5D1DE" TextWrapping="Wrap"/>
@@ -321,6 +322,44 @@
                 <TextBlock Text="{DynamicResource CameraZoomLabel}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12"/>
                 <TextBox x:Name="CameraZoomInput" MaxLength="16" Grid.Column="1" IsEnabled="False" Text="1"/>
               </Grid>
+              <Expander x:Name="CameraOptions" Header="{DynamicResource CamOptions}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="6">
+                  <WrapPanel>
+                    <Button Content="{DynamicResource CamExact}" Margin="1" Padding="6,4" Click="OnCameraPreset" Tag="exact"/>
+                    <Button Content="{DynamicResource CamSmooth}" Margin="1" Padding="6,4" Click="OnCameraPreset" Tag="soft"/>
+                    <Button Content="{DynamicResource CamPlatform}" Margin="1" Padding="6,4" Click="OnCameraPreset" Tag="platform"/>
+                  </WrapPanel>
+                  <TextBlock Text="{DynamicResource CamOffset}" TextWrapping="Wrap" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+                    <TextBox x:Name="CamX" MaxLength="16" Text="0"/>
+                    <TextBox x:Name="CamY" MaxLength="16" Text="0" Grid.Column="1"/>
+                  </Grid>
+                  <TextBlock Text="{DynamicResource CamZone}" TextWrapping="Wrap" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+                    <TextBox x:Name="CamWidth" MaxLength="16" Text="0"/>
+                    <TextBox x:Name="CamHeight" MaxLength="16" Text="0" Grid.Column="1"/>
+                  </Grid>
+                  <TextBlock Text="{DynamicResource CamLag}" FontSize="11" TextWrapping="Wrap"/>
+                  <TextBox x:Name="CamHalfLife" Text="0" MaxLength="16" ToolTip.Tip="{DynamicResource CamLagTip}"/>
+                  <CheckBox x:Name="CamLimited" Content="{DynamicResource CamLimits}" Click="OnCameraGuide"/>
+                  <Button Content="{DynamicResource CamAutoBounds}" Click="OnCameraBounds" HorizontalAlignment="Stretch"/>
+                  <StackPanel Spacing="4" IsVisible="{Binding IsChecked, ElementName=CamLimited}">
+                  <TextBlock Text="{DynamicResource CamMin}" TextWrapping="Wrap" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+                    <TextBox x:Name="CamLeft" MaxLength="16" Text="0"/>
+                    <TextBox x:Name="CamTop" MaxLength="16" Text="0" Grid.Column="1"/>
+                  </Grid>
+                  <TextBlock Text="{DynamicResource CamMax}" TextWrapping="Wrap" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+                    <TextBox x:Name="CamRight" MaxLength="16" Text="0"/>
+                    <TextBox x:Name="CamBottom" MaxLength="16" Text="0" Grid.Column="1"/>
+                  </Grid>
+                  </StackPanel>
+                  <CheckBox x:Name="CamGuide" Click="OnCameraGuide">
+                    <TextBlock Text="{DynamicResource CamFrame}" TextWrapping="Wrap" FontSize="11"/>
+                  </CheckBox>
+                </StackPanel>
+              </Expander>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <Button x:Name="AssignCamera" IsEnabled="False" HorizontalAlignment="Stretch" Click="OnCameraClick"/>
                 <Button x:Name="ClearCamera" Grid.Column="1" IsEnabled="False" Content="{DynamicResource CameraClear}" Click="OnCameraClick"/>

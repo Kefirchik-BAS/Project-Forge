@@ -229,7 +229,7 @@ internal static class EditorLocalization
         ["CameraFree"] = ("Свободная камера", "Free camera"),
         ["CameraZoomLabel"] = ("Масштаб (0,15–4)", "Zoom (0.15–4)"),
         ["CameraAssign"] = ("Следить за объектом", "Follow object"),
-        ["CameraApplyZoom"] = ("Применить масштаб", "Apply zoom"),
+        ["CameraApplyZoom"] = ("Применить", "Apply"),
         ["CameraClear"] = ("Сброс", "Reset"),
         ["CameraZoomError"] = ("Масштаб камеры должен быть от 0,15 до 4.", "Camera zoom must be between 0.15 and 4."),
         ["CameraUpdated"] = ("Камера обновлена для следующего запуска F5.", "Camera updated for the next preview."),
@@ -311,6 +311,20 @@ internal static class EditorLocalization
         _language = language == "en" ? "en" : "ru"; var app = Application.Current; if (app is null) return;
         var values = new Dictionary<string, (string Ru, string En)>
         {
+            ["CamOptions"] = ("Слежение и границы", "Tracking and limits"),
+            ["CamExact"] = ("Точно", "Exact"),
+            ["CamSmooth"] = ("Плавно", "Smooth"),
+            ["CamPlatform"] = ("Платформер", "Platformer"),
+            ["CamOffset"] = ("Смещение центра X / Y", "Center offset X / Y"),
+            ["CamZone"] = ("Свободная зона · ширина / высота", "Dead zone · width / height"),
+            ["CamLag"] = ("Сглаживание, с (0–5)", "Smoothing, s (0–5)"),
+            ["CamLagTip"] = ("За это время отставание сокращается вдвое. 0 — без задержки.", "Time to halve the remaining distance. 0 tracks immediately."),
+            ["CamAutoBounds"] = ("Границы по объектам", "Fit level to objects"),
+            ["CamLimits"] = ("Границы уровня", "Level bounds"),
+            ["CamMin"] = ("Левый и верхний края", "Left and top edges"),
+            ["CamMax"] = ("Правый и нижний края", "Right and bottom edges"),
+            ["CamFrame"] = ("Показать кадр 960 × 540", "Show 960 × 540 frame"),
+            ["CameraProfileError"] = ("Проверьте смещение (±10000), размеры зоны (0–20000), задержку (0–5 с) и порядок границ (±100000).", "Check offsets (±10000), zone size (0–20000), lag (0–5 s) and ordered limits (±100000)."),
             ["SelectionGroup"] = ("Выбрано объектов: {0}. Перемещайте группу на сцене.", "Objects selected: {0}. Drag the group in the scene."),
             ["GroupSingleOnly"] = ("Выберите один объект для этой операции.", "Select one object for this operation."),
             ["GroupDeleted"] = ("Удалено объектов: {0}.", "Deleted objects: {0}."),
@@ -572,6 +586,8 @@ internal static class EditorLocalization
             ["ObjectCount"] = ("Объектов · {0}", "Objects · {0}"),
             ["HeadingProject"] = ("ПРОЕКТ", "PROJECT"), ["HeadingHierarchy"] = ("ИЕРАРХИЯ", "HIERARCHY"), ["ButtonAdd"] = ("+ Объект", "+ Object"), ["ButtonDelete"] = ("Удалить", "Delete"), ["HeadingFiles"] = ("ФАЙЛЫ", "FILES"), ["HeadingInspector"] = ("ИНСПЕКТОР", "INSPECTOR"), ["HeadingObject"] = ("ОБЪЕКТ", "OBJECT"), ["CheckEnabled"] = ("Активен", "Enabled"), ["LabelName"] = ("Имя", "Name"), ["ButtonApplyName"] = ("Применить имя", "Apply name"), ["HeadingTransform"] = ("ТРАНСФОРМАЦИЯ 2D", "TRANSFORM 2D"), ["LabelX"] = ("Позиция X", "Position X"), ["LabelY"] = ("Позиция Y", "Position Y"), ["LabelRotation"] = ("Поворот °", "Rotation °"), ["LabelScaleX"] = ("Масштаб X", "Scale X"), ["LabelScaleY"] = ("Масштаб Y", "Scale Y"), ["ButtonApplyTransform"] = ("Применить трансформацию", "Apply transform"), ["HeadingSettings"] = ("НАСТРОЙКИ ПРОЕКТА", "PROJECT SETTINGS"), ["HeadingOutput"] = ("ВЫВОД", "OUTPUT")
         };
+        // Some labels are shared by modal dialogs and XAML. Publish both dictionaries on language change.
+        foreach (var pair in Dialogs) app.Resources[pair.Key] = _language == "en" ? pair.Value.En : pair.Value.Ru;
         foreach (var pair in values) app.Resources[pair.Key] = _language == "en" ? pair.Value.En : pair.Value.Ru;
     }
 }
