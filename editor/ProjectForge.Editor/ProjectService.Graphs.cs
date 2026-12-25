@@ -60,6 +60,18 @@ public sealed partial class ProjectService
         scene.Entities.Where(entity=>entity.Enabled && SceneBox2D.Read(entity) is { Dynamic:true, IsTrigger:false, Moving:false, FixedRotation:false })
             .Select(entity=>entity.Id).ToHashSet();
 
+    /// <summary>Only manually positioned, enabled decorations can accept absolute graph transforms.</summary>
+    internal static bool IsGraphTransformTarget(ForgeSceneEntity entity) =>
+        entity.Enabled && SceneBox2D.Read(entity) is null && SceneDecorBehaviour.Read(entity) is null;
+
+    /// <summary>Player pose belongs to input even when the authored player has no collider.</summary>
+    internal static HashSet<Guid> GraphTransformTargets(ForgeSceneManifest scene)
+    {
+        Guid? player = ScenePlayer.Read(scene).Id;
+        return scene.Entities.Where(entity => entity.Id != player && IsGraphTransformTarget(entity))
+            .Select(entity => entity.Id).ToHashSet();
+    }
+
     /// <summary>Contact bindings require a real enabled solid collider (not a trigger).</summary>
     internal static HashSet<Guid> GraphSolidBodies(ForgeSceneManifest scene) =>
         scene.Entities.Where(entity => entity.Enabled && SceneBox2D.Read(entity) is { IsTrigger: false })
@@ -119,7 +131,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, source?.Document);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene));
+        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled);
         return new(source.Document, source.Bytes, compiled);
     }
@@ -151,7 +163,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, document);
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene));
+        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled);
         var path = GraphFilePath(project, scene.SceneId, true);
         var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);

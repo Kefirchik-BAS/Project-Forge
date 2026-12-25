@@ -328,6 +328,7 @@ public partial class MainWindow
         }
         finally { File.WriteAllBytes(graphFile, sourceBytes); }
         await VerifySceneArchiveAsync(updated, reloaded);
+        await VerifyGraphTransformAsync(updated, reloaded);
         Console.WriteLine("Edited Adventure: graph, Cyrillic HUD, F5, export, checkpoint round trip PASS");
     }
 }
