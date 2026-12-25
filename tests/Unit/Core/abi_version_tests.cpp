@@ -17,6 +17,8 @@ bool verify_physics3d(ForgeEngineHandle engine)
     ForgePhysics3DConfig gravity{sizeof(gravity),0,-9.81f,0};
     ForgePhysics3DBodyDesc box{sizeof(box),FORGE_PHYSICS_STATIC,FORGE_PHYSICS3D_BOX,0,4,.5f,4,.5f,0,0,0,1000,.5f,0,1};
     ForgePhysics3DMotionDesc motion{sizeof(motion),0,3,0,.05f,0};
+    ForgePhysics3DSegmentQuery segment{sizeof(segment),3,0,0,8,0,0,-2,0};
+    ForgePhysics3DSegmentHit segment_hit{};segment_hit.struct_size=sizeof(segment_hit);
     ForgePhysics3DBodyState state{};
     state.struct_size=sizeof(state);
 #if !defined(FORGE_EXPECT_JOLT)
@@ -28,7 +30,8 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_ApplyPhysicsBody3DImpulse(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3DWithMotion(engine,0,0,&box,&motion)==FORGE_UNSUPPORTED &&
         Forge_SetPhysicsBody3DAngularVelocity(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
-        Forge_ApplyPhysicsBody3DAngularImpulse(engine,0,0,1,2,3)==FORGE_UNSUPPORTED;
+        Forge_ApplyPhysicsBody3DAngularImpulse(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
+        Forge_QueryPhysics3DSegment(engine,0,&segment,&segment_hit)==FORGE_UNSUPPORTED;
 #else
     ForgeWorldConfig config{sizeof(config),FORGE_WORLD_KIND_3D,1.0/60.0,4,1,0};
     ForgeWorldHandle world{}, other{}, flat{}, slow{};
@@ -67,6 +70,25 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_SetPhysicsBody3DVelocity(engine,world,floor,1,0,0)!=FORGE_INVALID_ARGUMENT ||
         Forge_SetPhysicsBody3DVelocity(engine,world,sphere,std::numeric_limits<float>::infinity(),0,0)!=FORGE_INVALID_ARGUMENT)
         return false;
+    if (Forge_QueryPhysics3DSegment(engine,world,&segment,&segment_hit)!=FORGE_OK ||
+        segment_hit.hit!=1 || segment_hit.entity!=sphere || std::abs(segment_hit.point_y-4.5f)>.005f ||
+        std::abs(segment_hit.normal_y-1)>.005f) return false;
+    segment.ignore_entity=sphere;
+    if (Forge_QueryPhysics3DSegment(engine,world,&segment,&segment_hit)!=FORGE_OK ||
+        segment_hit.entity!=floor || std::abs(segment_hit.point_y)>.005f) return false;
+    segment.ignore_entity=foreign;
+    if (Forge_QueryPhysics3DSegment(engine,world,&segment,&segment_hit)!=FORGE_INVALID_HANDLE ||
+        segment_hit.entity!=floor) return false;
+    segment.ignore_entity=0;segment.mask=4;
+    if (Forge_QueryPhysics3DSegment(engine,world,&segment,&segment_hit)!=FORGE_INVALID_ARGUMENT ||
+        segment_hit.entity!=floor) return false;
+    segment.mask=3;segment.start_x=segment.end_x=20;
+    if (Forge_QueryPhysics3DSegment(engine,world,&segment,&segment_hit)!=FORGE_OK ||
+        segment_hit.hit!=0 || segment_hit.entity!=0 || segment_hit.fraction!=1 || segment_hit.point_x!=20)
+        return false;
+    segment_hit.struct_size=1;
+    if (Forge_QueryPhysics3DSegment(engine,world,&segment,&segment_hit)!=FORGE_BUFFER_TOO_SMALL ||
+        segment_hit.fraction!=1) return false;
     ForgeTransform3D pose{};pose.struct_size=sizeof(pose);
     if (Forge_SetWorldPaused(engine,world,1)!=FORGE_OK ||
         Forge_StepWorld(engine,world)!=FORGE_OK ||
@@ -714,7 +736,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 18 ||
+        version.abi_major != 1 || version.abi_minor != 19 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

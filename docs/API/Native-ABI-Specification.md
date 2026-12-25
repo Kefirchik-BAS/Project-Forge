@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.18.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.19.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -290,3 +290,7 @@ Additive optional Jolt extensions: Forge_EnablePhysics3D, Forge_AttachPhysicsBod
 ### Native Physics3D motion extension (ABI 1.18)
 
 Forge_AttachPhysicsBody3DWithMotion accepts the unchanged 60-byte 1.17 description and a separate 24-byte, align-4 ForgePhysics3DMotionDesc (size, angular velocity XYZ in rad/s, linear and angular damping in inverse seconds). Creation validates both before publication. Forge_SetPhysicsBody3DAngularVelocity and Forge_ApplyPhysicsBody3DAngularImpulse affect dynamic bodies only, in world axes; see Physics-Specification for bounds. Older entrypoints retain their exact behaviour. With Jolt OFF all three return FORGE_UNSUPPORTED.
+
+### Native Physics3D segment query (ABI 1.19)
+
+Forge_QueryPhysics3DSegment accepts ForgePhysics3DSegmentQuery (40 bytes; size, mask, ignored entity or zero, start and end XYZ) and caller-owned ForgePhysics3DSegmentHit (48 bytes; size, hit flag, entity, fraction, point XYZ, normal XYZ, reserved zero). Static/dynamic mask bits 1/2. Result is deterministic for equal fractions; no hit is success. Invalid inputs and unavailable backend leave the output unchanged, OFF returns FORGE_UNSUPPORTED. The query operates on the live solver, not renderer geometry; see Physics-Specification for bounds.

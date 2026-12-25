@@ -318,6 +318,23 @@ FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsBody3DAngularVelocity(
 FORGE_API ForgeResult FORGE_CALL Forge_ApplyPhysicsBody3DAngularImpulse(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y, float z);
 
+/// @brief ABI 1.19 read-only 3D segment query. World metres; mask 1 static, 2 dynamic.
+typedef struct ForgePhysics3DSegmentQuery {
+    uint32_t struct_size, mask;
+    ForgeEntityHandle ignore_entity; /* 0 or an attached entity in the same World */
+    float start_x, start_y, start_z, end_x, end_y, end_z;
+} ForgePhysics3DSegmentQuery;
+typedef struct ForgePhysics3DSegmentHit {
+    uint32_t struct_size, hit;
+    ForgeEntityHandle entity;
+    float fraction, point_x, point_y, point_z, normal_x, normal_y, normal_z;
+    uint32_t reserved;
+} ForgePhysics3DSegmentHit;
+/// @brief Finds nearest exact solver intersection; no hit is success with entity=0, fraction=1, point=end.
+FORGE_API ForgeResult FORGE_CALL Forge_QueryPhysics3DSegment(
+    ForgeEngineHandle engine, ForgeWorldHandle world,
+    const ForgePhysics3DSegmentQuery* query, ForgePhysics3DSegmentHit* out_hit);
+
 /// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
 FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,

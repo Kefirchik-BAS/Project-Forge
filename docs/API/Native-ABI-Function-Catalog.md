@@ -490,3 +490,9 @@ Reserved fields must be zero; undersized structures fail with BUFFER_TOO_SMALL. 
 | Forge_AttachPhysicsBody3DWithMotion | Atomic extended attach; 24-byte motion description, unchanged base description. |
 | Forge_SetPhysicsBody3DAngularVelocity | Dynamic body only, world-space rad/s. |
 | Forge_ApplyPhysicsBody3DAngularImpulse | Dynamic body only, world-space kg·m²/s. |
+
+### Physics3D query (ABI 1.19)
+
+| Function | Contract |
+|---|---|
+| Forge_QueryPhysics3DSegment | Read-only nearest finite segment contact: mask, optional ignored owned entity, caller-owned 48-byte result. |
