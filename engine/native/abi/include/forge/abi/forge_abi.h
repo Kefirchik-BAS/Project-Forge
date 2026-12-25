@@ -626,6 +626,32 @@ FORGE_API ForgeResult FORGE_CALL Forge_DrawSpriteRegions(
     ForgeEngineHandle engine, float camera_x, float camera_y, float zoom,
     const ForgeSpriteRegionDraw* sprites, uint32_t count);
 
+/// @brief ABI 1.15 right-handed Y-up perspective camera, local -Z forward. Flags must be zero.
+typedef struct ForgeCamera3D
+{
+    uint32_t struct_size, flags;
+    float eye_x, eye_y, eye_z;
+    float target_x, target_y, target_z;
+    float up_x, up_y, up_z;
+    float vertical_fov_degrees, near_plane, far_plane;
+} ForgeCamera3D;
+
+/// @brief ABI 1.15 opaque world-space vertex (RGBA8, alpha exactly 255).
+typedef struct ForgeMeshVertex3D
+{
+    float x, y, z;
+    uint32_t rgba;
+} ForgeMeshVertex3D;
+
+/// @brief Submits one borrowed indexed 3D triangle batch beneath the 2D screen layer.
+/// @remarks Active frame on renderer owner thread, max 65535 vertices and 196608 UInt16 indices.
+/// Both counts zero is a no-op; otherwise indices must be in range and count divisible by three.
+/// No arrays are retained. The renderer must support the optional mesh shader path.
+FORGE_API ForgeResult FORGE_CALL Forge_DrawMeshes3D(
+    ForgeEngineHandle engine, const ForgeCamera3D* camera,
+    const ForgeMeshVertex3D* vertices, uint32_t vertex_count,
+    const uint16_t* indices, uint32_t index_count);
+
 /// @brief Begins an explicit render frame on the graphics API owner thread.
 FORGE_API ForgeResult FORGE_CALL Forge_BeginFrame(ForgeEngineHandle engine);
 

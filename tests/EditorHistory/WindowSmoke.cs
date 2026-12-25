@@ -4245,6 +4245,7 @@ public partial class MainWindow
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
         VerifyUpdateArchive(root.FullName);
+        VerifyGpuMeshDemo();
         await VerifyHudEditorAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyAdventureAsync();
@@ -6063,6 +6064,21 @@ public partial class MainWindow
                 await Task.Delay(200);
                 if (Directory.Exists(checkPath) || _runtimeService is not null || _currentProject is not null)
                     throw new Exception("GPU sample cleanup failed");
+                StartGpu3DCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(1300);
+                var meshCheck = _runtimePreview ?? throw new Exception("GPU 3D check failed: " + GpuCheckMessage.Text);
+                if (!meshCheck.IsNativeRendererVisible || meshCheck.SubmittedMeshIndices != new GpuMeshDemo().Indices.Length ||
+                    meshCheck.SubmittedSprites != 0 || meshCheck.NativeMeshFrames < 2)
+                    throw new Exception("GPU 3D sample geometry or animated frame submission");
+                var meshPath = _gpuCheckFolder!.FullName;
+                meshCheck.ToggleNativePreview();
+                await Task.Delay(100);
+                if (meshCheck.IsNativeRendererVisible) throw new Exception("GPU 3D fallback to 2D");
+                meshCheck.Close();
+                await Task.Delay(200);
+                if (Directory.Exists(meshPath) || _runtimeService is not null || _currentProject is not null)
+                    throw new Exception("GPU 3D sample cleanup failed");
+                Console.WriteLine("GPU 3D diagnostic: actual window, animated indexed mesh, 2D fallback and temporary cleanup PASS");
                 await VerifyGpuTileRegionsAsync(Path.Combine(root.FullName,"GpuTileRegions"));
                 await VerifyGpuStaticRegionsAsync(Path.Combine(root.FullName,"GpuStaticRegions"));
             }

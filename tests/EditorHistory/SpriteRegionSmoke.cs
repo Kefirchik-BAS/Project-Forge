@@ -13,6 +13,26 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Managed diagnostic payload uses the exact v1.15 layouts and recomputes only cube vertices.</summary>
+    private static void VerifyGpuMeshDemo()
+    {
+        if (System.Runtime.InteropServices.Marshal.SizeOf<ForgeCamera3D>() != 56 ||
+            System.Runtime.InteropServices.Marshal.SizeOf<ForgeMeshVertex3D>() != 16)
+            throw new Exception("GPU mesh interop layout");
+        var demo = new GpuMeshDemo();
+        var original=demo.Vertices.ToArray();
+        if (demo.Camera.Size!=56 || demo.Camera.UpY!=1 || demo.Vertices.Length!=192 ||
+            demo.Indices.Length!=288 || demo.Indices.Any(i=>i>=demo.Vertices.Length) ||
+            demo.Vertices.Any(v=>(v.Rgba&255)!=255)) throw new Exception("GPU demo mesh data");
+        demo.Update(1);
+        if (demo.Vertices.Take(48).Select(v=>(v.X,v.Y,v.Z)).SequenceEqual(original.Take(48).Select(v=>(v.X,v.Y,v.Z))) ||
+            !demo.Vertices.Skip(48).SequenceEqual(original.Skip(48)) ||
+            !demo.Vertices.Select(v=>v.Rgba).SequenceEqual(original.Select(v=>v.Rgba)))
+            throw new Exception("GPU demo mesh rotation or stationary floor");
+        demo.Update(0);
+        if (!demo.Vertices.SequenceEqual(original)) throw new Exception("GPU demo transform accumulation");
+    }
+
     internal const string SpriteRegionTestAsset="Assets/Sprites/sprite-region-only.png";
 
     /// <summary>Real atlas selection, editor geometry, alpha mask, prefab, F5 and exported static sprite.</summary>

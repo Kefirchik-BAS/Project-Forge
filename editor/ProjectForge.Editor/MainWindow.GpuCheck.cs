@@ -10,7 +10,7 @@ public partial class MainWindow
     private DirectoryInfo? _gpuCheckFolder;
 
     /// <summary>Starts the regular runtime or a modal hardware check through the same rendering path.</summary>
-    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null, ForgeSceneManifest? runtimeScene = null, GraphSessionState? session = null)
+    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null, ForgeSceneManifest? runtimeScene = null, GraphSessionState? session = null, bool diagnostic3D = false)
     {
         var level = runtimeScene ?? _currentScene;
         var player = ScenePlayer.Read(level);
@@ -26,6 +26,7 @@ public partial class MainWindow
             diagnostic ? null : SceneHud.Read(level), session, diagnostic ? null : SceneTileMap.Read(level), !diagnostic && SceneDepthSort.Read(level), diagnostic ? 100 : SceneLighting2D.Ambient(level));
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
             diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
+        if (diagnostic3D) _runtimePreview.Enable3DDiagnostic();
         _runtimePreview.PauseRequested += OnPauseRuntimeClick;
         _runtimePreview.StepRequested += OnStepRuntimeClick;
         _runtimePreview.Closed += OnPreviewClosed;
@@ -62,7 +63,12 @@ public partial class MainWindow
     }
 
     /// <summary>Creates a temporary scene without altering the project list or any user scene.</summary>
-    private void OnGpuCheckClick(object? sender, RoutedEventArgs args)
+    private void OnGpuCheckClick(object? sender, RoutedEventArgs args) => LaunchGpuCheck(false);
+
+    /// <summary>Runs a temporary 3D GPU sample without creating or changing any project.</summary>
+    private void OnGpu3DCheckClick(object? sender, RoutedEventArgs args) => LaunchGpuCheck(true);
+
+    private void LaunchGpuCheck(bool mesh)
     {
         if (_runtimeService is not null || _currentProject is not null || _switching) return;
         try
@@ -84,7 +90,7 @@ public partial class MainWindow
                 var transform = new ForgeTransform2D((i - 1) * 145, 0, (i - 1) * 25, scale, scale);
                 objects[i] = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(entity, transform), asset);
             }
-            StartPreview(directory, objects, true);
+            StartPreview(directory, objects, true, diagnostic3D: mesh);
         }
         catch (Exception error)
         {

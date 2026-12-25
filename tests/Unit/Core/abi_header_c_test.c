@@ -37,6 +37,10 @@ int main(void)
     _Static_assert(sizeof(ForgeDigitalBinding) == 8 && offsetof(ForgeDigitalBinding, control) == 6, "Input binding layout changed");
     _Static_assert(sizeof(ForgeSpriteDraw) == 40, "Sprite layout changed");
     _Static_assert(sizeof(ForgeSpriteRegionDraw) == 56, "Sprite region layout changed");
+    _Static_assert(sizeof(ForgeCamera3D) == 56 && offsetof(ForgeCamera3D, eye_x) == 8 &&
+                   offsetof(ForgeCamera3D, far_plane) == 52, "3D camera layout");
+    _Static_assert(sizeof(ForgeMeshVertex3D) == 16 && offsetof(ForgeMeshVertex3D, rgba) == 12,
+                   "3D mesh vertex layout");
     _Static_assert(sizeof(ForgeTexture2DDesc) == 20 && _Alignof(ForgeTexture2DDesc) == 4,
                    "ForgeTexture2DDesc layout changed");
     _Static_assert(offsetof(ForgeTexture2DDesc, width) == 4, "Texture width offset changed");
@@ -71,6 +75,22 @@ int main(void)
     if (without_renderer != FORGE_UNSUPPORTED && without_renderer != FORGE_INVALID_HANDLE)
         return 3;
 
+    ForgeCamera3D camera = {0};
+    camera.struct_size = (uint32_t)sizeof(camera);
+    camera.eye_z = 5.0f; camera.up_y = 1.0f;
+    camera.vertical_fov_degrees = 60.0f; camera.near_plane = 0.1f; camera.far_plane = 100.0f;
+    if (Forge_DrawMeshes3D(0, NULL, NULL, 0, NULL, 0) != FORGE_INVALID_ARGUMENT ||
+        Forge_DrawMeshes3D(0, &camera, NULL, 65536, NULL, 3) != FORGE_INVALID_ARGUMENT ||
+        Forge_DrawMeshes3D(0, &camera, NULL, 0, NULL, 3) != FORGE_INVALID_ARGUMENT)
+        return 4;
+    camera.flags = 1;
+    if (Forge_DrawMeshes3D(0, &camera, NULL, 0, NULL, 0) != FORGE_INVALID_ARGUMENT)
+        return 5;
+    camera.flags = 0;
+    const ForgeResult mesh_without_renderer = Forge_DrawMeshes3D(0, &camera, NULL, 0, NULL, 0);
+    if (mesh_without_renderer != FORGE_UNSUPPORTED && mesh_without_renderer != FORGE_INVALID_HANDLE)
+        return 6;
+
     ForgeApiVersion version = {0};
     version.struct_size = (uint32_t)sizeof(version);
     if (Forge_GetApiVersion(&version) != FORGE_OK)
@@ -78,7 +98,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 14 ||
+    if (version.abi_major != 1 || version.abi_minor != 15 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

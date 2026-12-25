@@ -214,7 +214,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        14,
+        15,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -2229,6 +2229,83 @@ extern "C" ForgeResult FORGE_CALL Forge_DrawSpriteRegions(
     const ForgeEngineHandle engine, const float camera_x, const float camera_y, const float zoom,
     const ForgeSpriteRegionDraw* sprites, const std::uint32_t count) {
     return draw_sprite_batch(engine, camera_x, camera_y, zoom, sprites, count);
+}
+
+/// Copies an opaque indexed mesh into bounded renderer-owned input without retaining borrowed pointers.
+extern "C" ForgeResult FORGE_CALL Forge_DrawMeshes3D(
+    const ForgeEngineHandle engine, const ForgeCamera3D* camera,
+    const ForgeMeshVertex3D* vertices, const std::uint32_t vertex_count,
+    const std::uint16_t* indices, const std::uint32_t index_count) {
+    if (!camera || camera->struct_size < sizeof(ForgeCamera3D) || camera->flags != 0 ||
+        vertex_count > 65535U || index_count > 196608U || index_count % 3U != 0 ||
+        ((vertex_count == 0) != (index_count == 0)) ||
+        (vertex_count != 0 && (!vertices || !indices))) {
+        set_thread_error("Forge_DrawMeshes3D: invalid camera header or batch.");
+        return FORGE_INVALID_ARGUMENT;
+    }
+#if defined(FORGE_RENDERER_HAS_BGFX)
+    try {
+        const auto session = find_session(engine);
+        if (!session) {
+            set_thread_error("Forge_DrawMeshes3D: invalid engine.");
+            return FORGE_INVALID_HANDLE;
+        }
+        std::lock_guard lock(session->renderer_mutex);
+        if (session->state.load() != FORGE_ENGINE_STATE_READY || !session->renderer ||
+            !session->render_frame_active || !session->renderer->is_owner_thread()) {
+            set_thread_error("Forge_DrawMeshes3D: expected active frame on renderer thread.");
+            return FORGE_INVALID_STATE;
+        }
+        const forge::renderer::Camera3D view{
+            {camera->eye_x, camera->eye_y, camera->eye_z},
+            {camera->target_x, camera->target_y, camera->target_z},
+            {camera->up_x, camera->up_y, camera->up_z},
+            camera->vertical_fov_degrees, camera->near_plane, camera->far_plane
+        };
+        forge::renderer::CameraMatrices3D validated;
+        if (!forge::renderer::make_camera_matrices(view, 1, true, validated)) {
+            set_thread_error("Forge_DrawMeshes3D: invalid perspective camera.");
+            return FORGE_INVALID_ARGUMENT;
+        }
+        std::vector<forge::renderer::MeshVertex3D> copied;
+        copied.reserve(vertex_count);
+        for (std::uint32_t i = 0; i < vertex_count; ++i) {
+            const auto& v = vertices[i];
+            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
+                std::abs(v.x) > 1e6F || std::abs(v.y) > 1e6F || std::abs(v.z) > 1e6F ||
+                (v.rgba & 255U) != 255U) {
+                set_thread_error("Forge_DrawMeshes3D: invalid opaque vertex.");
+                return FORGE_INVALID_ARGUMENT;
+            }
+            copied.push_back({{v.x, v.y, v.z}, v.rgba});
+        }
+        for (std::uint32_t i = 0; i < index_count; ++i) {
+            if (indices[i] >= vertex_count) {
+                set_thread_error("Forge_DrawMeshes3D: triangle index out of range.");
+                return FORGE_INVALID_ARGUMENT;
+            }
+        }
+        const forge::renderer::Mesh3D batch{copied, {indices, index_count}};
+        const auto meshes = vertex_count == 0 ? std::span<const forge::renderer::Mesh3D>{} :
+            std::span<const forge::renderer::Mesh3D>{&batch, 1};
+        std::string error;
+        if (!session->renderer->draw_meshes(view, meshes, error)) {
+            set_thread_error(error);
+            return FORGE_BACKEND_ERROR;
+        }
+        return FORGE_OK;
+    } catch (const std::bad_alloc&) {
+        set_thread_error("Forge_DrawMeshes3D: allocation failed.");
+        return FORGE_OUT_OF_MEMORY;
+    } catch (...) {
+        set_thread_error("Forge_DrawMeshes3D: unexpected failure.");
+        return FORGE_INTERNAL_ERROR;
+    }
+#else
+    (void)engine;
+    set_thread_error("Forge_DrawMeshes3D: renderer unavailable.");
+    return FORGE_UNSUPPORTED;
+#endif
 }
 
 /// Renders a bounded native diagnostic overlay for the selected ECS World.
