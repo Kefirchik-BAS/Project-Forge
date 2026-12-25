@@ -323,7 +323,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
     private int? _spriteRegionAbiMinor;
 
     /// <summary>Submit region commands only against native ABI 1.12 or newer.</summary>
-    internal unsafe void RenderNativeRegionFrame(float x,float y,float zoom,ForgeSpriteRegionDraw[] batch,int count,bool requiresMirroring=false)
+    internal unsafe void RenderNativeRegionFrame(float x,float y,float zoom,ForgeSpriteRegionDraw[] batch,int count,bool requiresMirroring=false,bool requiresAdditive=false)
     {
         ThrowIfDisposed();
         if(!_rendererActive) return;
@@ -340,6 +340,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         }
         if(_spriteRegionAbiMinor<12) throw new NotSupportedException(EditorLocalization.Get("TileRegionAbi"));
         if(requiresMirroring&&_spriteRegionAbiMinor<13) throw new NotSupportedException(EditorLocalization.Get("TileMirrorAbi"));
+        if(requiresAdditive&&_spriteRegionAbiMinor<14) throw new NotSupportedException(EditorLocalization.Get("SpriteBlendAbi"));
         ThrowIfFailed(ForgeNative.BeginFrame(_engine),"Forge_BeginFrame");
         try
         {

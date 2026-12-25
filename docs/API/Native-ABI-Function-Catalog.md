@@ -6,7 +6,7 @@
 
 ## 1. ABI conventions
 
-- ABI major/minor baseline: 1.13 (optional native Physics 2D contact and sensor snapshots, segment and area queries, distance joints and normalized sprite texture-region drawing and per-axis UV mirroring; previous exports unchanged).
+- ABI major/minor baseline: 1.14 (optional native Physics 2D contact and sensor snapshots, segment and area queries, distance joints and normalized sprite texture-region drawing and per-axis UV mirroring and additive sprite blending; previous exports unchanged).
 - Calling convention: C ABI, `cdecl` on Windows and platform C calling convention elsewhere.
 - All exported functions use `FORGE_API` and `FORGE_CALL`; declarations are inside an `extern "C"` guard when compiled as C++.
 - Every function returns `ForgeResult`; no exception crosses the boundary.
@@ -418,7 +418,7 @@ Windows 2022 and Ubuntu 24.04 CI run #703 passed the native C/C++ ABI layout tes
 
 ### Forge_DrawSpriteRegions (ABI 1.12)
 
-Same borrowed batch, camera, active renderer thread, 4096 limit and stable layering as Forge_DrawSprites. The 56-byte ForgeSpriteRegionDraw contains the unchanged 40-byte ForgeSpriteDraw plus normalized finite UV bounds u0, v0, u1, v1, with 0 ≤ u0 ≤ u1 ≤ 1 and 0 ≤ v0 ≤ v1 ≤ 1; equal endpoints sample a constant coordinate for a single texel. Full rectangle (0,0,1,1) preserves old behavior. Since ABI 1.13, region commands accept sprite.flags bit 0 (FLIP_X) and bit 1 (FLIP_Y), applied to texture axes before the existing clockwise geometry rotation. Other bits and all nonzero legacy Forge_DrawSprites flags remain invalid; strides and UV validation are unchanged. Invalid UV is rejected before submit in renderer-enabled builds; disabled backend is UNSUPPORTED.
+Same borrowed batch, camera, active renderer thread, 4096 limit and stable layering as Forge_DrawSprites. The 56-byte ForgeSpriteRegionDraw contains the unchanged 40-byte ForgeSpriteDraw plus normalized finite UV bounds u0, v0, u1, v1, with 0 ≤ u0 ≤ u1 ≤ 1 and 0 ≤ v0 ≤ v1 ≤ 1; equal endpoints sample a constant coordinate for a single texel. Full rectangle (0,0,1,1) preserves old behavior. Since ABI 1.13, region commands accept sprite.flags bit 0 (FLIP_X) and bit 1 (FLIP_Y), applied to texture axes before the existing clockwise geometry rotation. Since ABI 1.14 bit 2 (ADDITIVE) enables source-alpha plus destination RGB with separate alpha blending; draw order remains stable. Other bits and all nonzero legacy Forge_DrawSprites flags remain invalid; strides and UV validation are unchanged. Invalid UV is rejected before submit in renderer-enabled builds; disabled backend is UNSUPPORTED.
 
 
 ### Digital input (ABI 1.4)

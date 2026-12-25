@@ -21,7 +21,7 @@ public sealed partial class ProjectService
             {
                 Id = Guid.NewGuid(), Name = EditorLocalization.Get(key), Enabled = true
             }, new ForgeTransform2D(x, 12, 0, 1, 1)), settings);
-        ForgeSceneEntity Post(int x) => (SceneSpritePresentation.Default with { SortOffsetY = 9, TintRgb = x < 0 ? 0xFFD49A : 0x9ACBFF }).Write(
+        ForgeSceneEntity Post(int x) => (SceneSpritePresentation.Default with { SortOffsetY = 9, BlendMode = 1, TintRgb = x < 0 ? 0xFFD49A : 0x9ACBFF }).Write(
             ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
             {
                 Id = Guid.NewGuid(), Name = EditorLocalization.Get("NightPost"), Enabled = true

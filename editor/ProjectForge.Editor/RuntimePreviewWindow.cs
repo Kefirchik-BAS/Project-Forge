@@ -622,6 +622,7 @@ internal sealed partial class RuntimePreviewWindow : Window
                 IsHitTestVisible = false
             };
 
+        if (content is Image image) appearance.ApplyBlend(image);
         var marker = new Border
         {
             Width = width,

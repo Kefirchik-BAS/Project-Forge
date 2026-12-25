@@ -308,11 +308,15 @@ bool BgfxRenderer::draw_sprites(const Camera2D& camera, std::span<const Sprite2D
     // Merge only adjacent runs so overlapping, translucent layers keep their order.
     for (std::size_t first = 0; first < sorted.size();) {
         auto last = first + 1;
-        while (last < sorted.size() && sorted[last].texture == sorted[first].texture) ++last;
+        while (last < sorted.size() && sorted[last].texture == sorted[first].texture &&
+            sorted[last].additive == sorted[first].additive) ++last;
         bgfx::setVertexBuffer(0, &buffer, static_cast<std::uint32_t>(first * 6),
             static_cast<std::uint32_t>((last - first) * 6));
         bgfx::setTexture(0, bgfx::UniformHandle{sampler_}, bgfx::TextureHandle{textures_.at(sorted[first].texture)});
-        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA);
+        const auto blend = sorted[first].additive
+            ? BGFX_STATE_BLEND_FUNC_SEPARATE(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_ONE)
+            : BGFX_STATE_BLEND_ALPHA;
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | blend);
         bgfx::submit(0, bgfx::ProgramHandle{program_});
         first = last;
     }

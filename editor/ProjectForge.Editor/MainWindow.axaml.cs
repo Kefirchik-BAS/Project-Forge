@@ -1309,7 +1309,7 @@ public partial class MainWindow : Window
             if (tinted is null)
                 return new TextBlock { Text = EditorLocalization.Get("SpriteTintUnavailable"), TextWrapping = TextWrapping.Wrap,
                     Foreground = Brushes.Gold, TextAlignment = TextAlignment.Center, IsHitTestVisible = false };
-            return new Image
+            var image = new Image
             {
                 Source = SceneSpriteRegion.Image(tinted,region),
                 // Preserve the explicitly authored nonuniform scale, not the original aspect twice.
@@ -1320,6 +1320,8 @@ public partial class MainWindow : Window
                 Margin = new Thickness(2),
                 IsHitTestVisible = false
             };
+            appearance.ApplyBlend(image);
+            return image;
         }
 
         return new TextBlock
@@ -1380,6 +1382,9 @@ public partial class MainWindow : Window
                 Child = CreateSceneMarkerContent(entity)
             };
 
+            // Additive images must blend with the scene, not an opaque editor selection fill.
+            if (marker.Child is Image && SceneSpritePresentation.Read(entity)?.IsAdditive == true)
+                marker.Background = Brushes.Transparent;
             Canvas.SetLeft(marker, SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + transform.PositionX * _cameraZoom - markerWidth / 2);
             Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - markerHeight / 2);
             SceneCanvas.Children.Add(marker);
