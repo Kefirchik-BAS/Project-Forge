@@ -122,12 +122,15 @@ internal sealed class Scene3DWindow : Window
             if(!_camera.HasValue||!hadCamera)gameView.IsChecked=_camera.HasValue;
             UpdateView();
         };
-        var preview=new Grid { RowDefinitions=new("*,Auto,Auto,Auto,Auto"),RowSpacing=6 };
+        var showBodies=new CheckBox {Name="Scene3DShowBodies",Content=T("Scene3DColliders")};
+        showBodies.IsCheckedChanged+=(_,_)=>{_canvas.ShowBodies=showBodies.IsChecked==true;_canvas.InvalidateVisual();};
+        var preview=new Grid { RowDefinitions=new("*,Auto,Auto,Auto,Auto,Auto"),RowSpacing=6 };
         preview.Children.Add(_canvas);
         var orbitLabel=Label(T("Scene3DOrbit"));Grid.SetRow(orbitLabel,1);preview.Children.Add(orbitLabel);
         Grid.SetRow(orbit,2);preview.Children.Add(orbit);
         Grid.SetRow(gameView,3);preview.Children.Add(gameView);
         Grid.SetRow(cameraButton,4);preview.Children.Add(cameraButton);
+        Grid.SetRow(showBodies,5);preview.Children.Add(showBodies);
         var scroll=new ScrollViewer { Content=left,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         var editor=new Grid { ColumnDefinitions=new("330,*"),ColumnSpacing=12 };
         editor.Children.Add(scroll);Grid.SetColumn(preview,1);editor.Children.Add(preview);
@@ -289,11 +292,17 @@ internal sealed class Scene3DCanvas : Control
     internal SceneCamera3D? Camera { get; set; }
     internal Guid? Selected { get; set; }
     internal float Angle { get; set; }=30;
+    internal bool ShowBodies { get; set; }
+    internal SceneBody3DDiagnostic[] BodyDiagnostics { get; set; }=[];
+    internal int VisibleBodySegments {get;private set;}
+    internal int VisibleVelocitySegments {get;private set;}
+
 
     /// <summary>Use the shared camera, clip against the full frustum, then draw far-to-near faces.</summary>
     public override void Render(DrawingContext context)
     {
         base.Render(context);context.FillRectangle(new SolidColorBrush(Color.Parse("#18202D")),new Rect(Bounds.Size));
+        VisibleBodySegments=0;VisibleVelocitySegments=0;
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty)return;
         foreach(var t in ProjectFaces())
         {
@@ -304,6 +313,29 @@ internal sealed class Scene3DCanvas : Control
             var pen=t.Id==Selected?new Pen(Brushes.Gold,1):null;
             context.DrawGeometry(brush,pen,shape);
         }
+        if(ShowBodies)DrawBodyWire(context);
+    }
+
+    /// <summary>Batch clipped static/dynamic outlines and live velocity arrows into three non-interactive paths.</summary>
+    private void DrawBodyWire(DrawingContext context)
+    {
+        if(_mesh is null)return;
+        var projection=new SceneProjection3D(_mesh.Camera(Bounds.Width,Bounds.Height,Angle,Camera),Bounds.Width,Bounds.Height);
+        int Draw(IEnumerable<(Vector3 A,Vector3 B)> segments,IBrush brush)
+        {
+            var geometry=new StreamGeometry();int count=0;
+            using(var g=geometry.Open())
+                foreach(var line in segments)
+                    if(projection.Segment(line.A,line.B) is { } p)
+                    {
+                        g.BeginFigure(p.A,false);g.LineTo(p.B);g.EndFigure(false);count++;
+                    }
+            if(count>0)context.DrawGeometry(null,new Pen(brush,1.4),geometry);
+            return count;
+        }
+        VisibleBodySegments=Draw(_items.Where(p=>p.Body is {Motion:"static"}).SelectMany(SceneColliderWire3D.Segments),Brushes.Cyan)
+            +Draw(_items.Where(p=>p.Body is {Motion:"dynamic"}).SelectMany(SceneColliderWire3D.Segments),Brushes.Gold);
+        VisibleVelocitySegments=Draw(BodyDiagnostics.Where(b=>b.Dynamic).SelectMany(b=>SceneColliderWire3D.VelocitySegments(b.Position,b.Velocity)),Brushes.Magenta);
     }
 
     /// <summary>Reuse the painter's stable draw order and clipping for selection and rendering.</summary>

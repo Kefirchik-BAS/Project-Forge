@@ -15,6 +15,10 @@ internal sealed partial class RuntimePreviewWindow
     internal int VisibleParts { get; private set; }
     internal int VisibleJoints { get; private set; }
     internal int VisibleMotionVectors { get; private set; }
+    internal int VisibleBodies3D { get; private set; }
+    internal int VisibleMotionVectors3D { get; private set; }
+    internal string PhysicsDiagnosticText => _physicsStats.Text??"";
+
 
     /// <summary>Toggle diagnostics without advancing the simulation, including while paused.</summary>
     private void TogglePhysics()
@@ -39,6 +43,18 @@ internal sealed partial class RuntimePreviewWindow
         VisibleParts = 0;
         VisibleJoints = 0;
         VisibleMotionVectors = 0;
+        VisibleBodies3D=0;VisibleMotionVectors3D=0;
+        SceneBody3DDiagnostic[] bodies3D=[];
+        var authoredBodies=PhysicsVisible ? _renderedScene3D.Where(p=>p.Enabled && p.Body.HasValue).ToArray() : [];
+        if(_scene3DPreview is not null && (PhysicsVisible || _scene3DPreview.ShowBodies))
+        {
+            if(PhysicsVisible && authoredBodies.Length>0)bodies3D=_runtimeService.CapturePhysics3D();
+            _scene3DPreview.ShowBodies=PhysicsVisible;
+            _scene3DPreview.BodyDiagnostics=bodies3D;
+            _scene3DPreview.InvalidateVisual();
+            VisibleBodies3D=bodies3D.Length;
+            VisibleMotionVectors3D=bodies3D.Count(b=>b.Dynamic&&b.Velocity.Length()>.02f);
+        }
         if (!PhysicsVisible) return;
         var layer = new PhysicsLayer
         {
@@ -65,6 +81,17 @@ internal sealed partial class RuntimePreviewWindow
             (layer.Motion.Count == 0 ? "" : EditorLocalization.Get("MotionStats") +
                 string.Join(" · ",layer.Motion.Take(4).Select(m=>$"{(m.Name.Length>24 ? m.Name[..24]+"…" : m.Name)} {m.Velocity.Length:0.00}")) +
                 (layer.Motion.Count > 4 ? " …" : ""));
+        if(authoredBodies.Length>0)
+        {
+            _physicsStats.Text+=EditorLocalization.Format("Physics3DStats",bodies3D.Count(b=>!b.Dynamic),bodies3D.Count(b=>b.Dynamic));
+            if(bodies3D.Length!=authoredBodies.Length)
+                _physicsStats.Text+=EditorLocalization.Format("Physics3DMissing",authoredBodies.Length-bodies3D.Length);
+            var moving=bodies3D.Where(b=>b.Dynamic).ToArray();
+            if(moving.Length>0)
+                _physicsStats.Text+=" · "+string.Join(" · ",moving.Take(4).Select(b=>
+                    $"{(b.Name.Length>24?b.Name[..24]+"…":b.Name)} {b.Velocity.Length():0.00} "+EditorLocalization.Get("Physics3DSpeedUnit")))+
+                    (moving.Length>4?" …":"");
+        }
     }
 
     /// <summary>Draw the same oriented rectangles used by collisions and sensors.</summary>

@@ -23,14 +23,20 @@ public sealed partial class ProjectService
     /// Creates a new project in a staging directory and publishes it only after both documents are written.
     /// </summary>
     public Task<ForgeProjectManifest> CreateAsync(string parentDirectory, string projectName) =>
-        CreateCoreAsync(parentDirectory, projectName, false);
+        CreateCoreAsync(parentDirectory, projectName, BuiltInProjectKind.Empty);
 
     /// <summary>Create an independent built-in 3D laboratory, with no external assets or sample installation.</summary>
     internal Task<ForgeProjectManifest> Create3DLabAsync(string parentDirectory, string projectName) =>
-        CreateCoreAsync(parentDirectory, projectName, true);
+        CreateCoreAsync(parentDirectory, projectName, BuiltInProjectKind.Geometry3D);
 
-    /// <summary>Stage a blank or 3D laboratory project before publishing its directory.</summary>
-    private async Task<ForgeProjectManifest> CreateCoreAsync(string parentDirectory, string projectName, bool lab3D)
+    /// <summary>Stage a self-contained physics laboratory; the authored project stays editable without Jolt.</summary>
+    internal Task<ForgeProjectManifest> Create3DPhysicsLabAsync(string parentDirectory,string projectName) =>
+        CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.Physics3D);
+
+    private enum BuiltInProjectKind { Empty, Geometry3D, Physics3D }
+
+    /// <summary>Stage an independent built-in project before publishing its directory.</summary>
+    private async Task<ForgeProjectManifest> CreateCoreAsync(string parentDirectory, string projectName, BuiltInProjectKind kind)
     {
         ValidateProjectName(projectName);
 
@@ -74,7 +80,12 @@ public sealed partial class ProjectService
                 Name = "Main"
             };
 
-            if (lab3D) scene = await Build3DLabAsync(stagingDirectory, scene);
+            scene = kind switch
+            {
+                BuiltInProjectKind.Geometry3D => await Build3DLabAsync(stagingDirectory,scene),
+                BuiltInProjectKind.Physics3D => await Build3DPhysicsLabAsync(stagingDirectory,scene),
+                _ => scene
+            };
             await WriteJsonAtomicallyAsync(Path.Combine(stagingDirectory, "Project.forgeproj"), project);
             await WriteJsonAtomicallyAsync(
                 Path.Combine(stagingDirectory, "Scenes", "Main.forgeScene"),

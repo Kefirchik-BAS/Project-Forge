@@ -157,6 +157,7 @@ public partial class MainWindow : Window
             bool particleExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 12;
             bool gardenExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 13;
             bool lab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 15;
+            bool physicsLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 16;
             bool nightGardenExample = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 14;
             if ((contactExample || rayExample || areaExample || jointExample || motionExample) && BundledTemplate("Box2D") is null)
                 throw new NotSupportedException(EditorLocalization.Get("PhysicsBuildRequired"));
@@ -166,9 +167,11 @@ public partial class MainWindow : Window
                 2 => BundledTemplate("Adventure"),
                 _ => null
             } : null;
-            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && template is null)
+            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && !physicsLab3D && template is null)
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
-            var project = await SwitchAsync(() => lab3D
+            var project = await SwitchAsync(() => physicsLab3D
+                ? _projectService.Create3DPhysicsLabAsync(parent.Path.LocalPath,projectName)
+                : lab3D
                 ? _projectService.Create3DLabAsync(parent.Path.LocalPath, projectName)
                 : template is null
                 ? _projectService.CreateAsync(parent.Path.LocalPath, projectName)

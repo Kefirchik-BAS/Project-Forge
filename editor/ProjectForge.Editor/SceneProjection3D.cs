@@ -34,6 +34,37 @@ internal sealed class SceneProjection3D
             _height*.5*(1-Math.Clamp(v.Y/(v.Z*_tanY),-1,1)))).ToArray(),polygon.Average(v=>v.Z));
     }
 
+    /// <summary>Clip and project one wire segment against the same six planes as solid faces.</summary>
+    internal (Point A,Point B)? Segment(Vector3 a,Vector3 b)
+    {
+        a=View(a); b=View(b);
+        if(!Finite(a)||!Finite(b) ||
+            !ClipLine(ref a,ref b,a.Z-_near,b.Z-_near) ||
+            !ClipLine(ref a,ref b,_far-a.Z,_far-b.Z) ||
+            !ClipLine(ref a,ref b,a.X+a.Z*_tanX,b.X+b.Z*_tanX) ||
+            !ClipLine(ref a,ref b,a.Z*_tanX-a.X,b.Z*_tanX-b.X) ||
+            !ClipLine(ref a,ref b,a.Y+a.Z*_tanY,b.Y+b.Z*_tanY) ||
+            !ClipLine(ref a,ref b,a.Z*_tanY-a.Y,b.Z*_tanY-b.Y))return null;
+        return (Screen(a),Screen(b));
+    }
+
+    private Point Screen(Vector3 v)=>new(_width*.5*(1+Math.Clamp(v.X/(v.Z*_tanX),-1,1)),
+        _height*.5*(1-Math.Clamp(v.Y/(v.Z*_tanY),-1,1)));
+
+    /// <summary>Clip a segment to one signed plane before perspective division.</summary>
+    private static bool ClipLine(ref Vector3 a,ref Vector3 b,float da,float db)
+    {
+        if(da<0 && db<0)return false;
+        if((da<0)!=(db<0))
+        {
+            var point=Vector3.Lerp(a,b,Math.Clamp(da/(da-db),0,1));
+            if(da<0)a=point;else b=point;
+        }
+        return true;
+    }
+
+    private static bool Finite(Vector3 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z);
+
     /// <summary>Right-handed world to camera coordinates with positive forward distance.</summary>
     private Vector3 View(Vector3 world)
     {
