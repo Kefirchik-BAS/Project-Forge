@@ -14,12 +14,19 @@ public sealed partial class MainWindow
         // A 3D object can now be an authored graph endpoint. Never silently disable or delete such a reference.
         var removed = ProjectService.GraphObjects3D(scene);
         removed.ExceptWith(ProjectService.GraphObjects3D(result));
-        if (removed.Count != 0 && _currentProject is { } project)
+        var demoted = ProjectService.GraphDynamicBodies3D(scene);
+        demoted.ExceptWith(ProjectService.GraphDynamicBodies3D(result));
+        if ((removed.Count != 0 || demoted.Count != 0) && _currentProject is { } project)
         {
             try
             {
                 var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
                 if (!ReferenceEquals(scene, _currentScene) || !ReferenceEquals(project, _currentProject)) return;
+                if (source is not null && ProjectService.GraphMotionReferences3D(source.Document).Overlaps(demoted))
+                {
+                    SetStatus(EditorLocalization.Get("GraphMotion3DReferenced"));
+                    return;
+                }
                 if (source is not null && ProjectService.GraphReferences3D(source.Document).Overlaps(removed))
                 {
                     SetStatus(EditorLocalization.Get("GraphRay3DReferenced"));

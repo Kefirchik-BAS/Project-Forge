@@ -108,6 +108,145 @@ public partial class MainWindow
         finally{game.Close();}
         Console.WriteLine("3D segment lab: independent projects, keyboard movement, real graph state, F5 and standalone PASS");
     }
+    /// <summary>Test all three graph vector axes, dynamic catalogue, inspector, copy, native dispatch and source isolation.</summary>
+    private async Task VerifyMotion3DGraphAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Движение тел 3D");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var cube=new ScenePrimitive3D(Guid.NewGuid(),"Динамическое тело",true,"cube",new(0,4,0),Vector3.Zero,Vector3.One,0x88AACC);
+        cube=cube with {Body=SceneBody3D.DefaultFor(cube) with{Motion="dynamic",Density=100,GravityFactor=0,LinearDamping=0,AngularDamping=0}};
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Статическое тело",true,"cube",new(0,-2,0),Vector3.Zero,Vector3.One,0x444444);
+        floor=floor with {Body=SceneBody3D.DefaultFor(floor)};
+        var absent=cube with{Id=Guid.NewGuid(),Enabled=false};
+        var twoD=ForgeSceneTransform2D.Write(new ForgeSceneEntity {Id=cube.Id,Name="2D alias",Enabled=true},
+            new ForgeTransform2D(7,9,0,1,1));
+        scene=ScenePrimitives3D.Write(scene with {Entities=[twoD]},[cube,floor,absent]);
+        await _projectService.SaveSceneAsync(project,scene);
+        var dynamic=ProjectService.GraphDynamicBodies3D(scene);
+        if(!dynamic.SetEquals([cube.Id]))throw new Exception("3D graph dynamic catalogue");
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneObjects3D:ProjectService.GraphObjects3D(scene),dynamicBodies3D:dynamic);
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        Guid Command(string kind,int x,int y,int z,int row)
+        {
+            if(GraphEditorWindow.PaletteCategory(kind)!=3)throw new Exception("3D motion palette");
+            var id=draft.AddNode(kind,300,row);
+            draft.SetProperties(id,"",cube.Id,x,secondaryValue:y,tertiaryValue:z);
+            return id;
+        }
+        var speed=Command(GraphNodeTypes.SetVelocity3D,20,-10,5,50);
+        var spin=Command(GraphNodeTypes.SetAngularVelocity3D,0,10,20,180);
+        draft.Connect(start,"out",speed);draft.Connect(speed,"out",spin);draft.Connect(spin,"out",end);
+        void Key(string key,string kind,int x,int y,int z,int row)
+        {
+            var entry=draft.AddNode(GraphNodeTypes.KeyDown,40,row);draft.SetProperties(entry,key,null,0);
+            var cmd=Command(kind,x,y,z,row);draft.Connect(entry,"out",cmd);draft.Connect(cmd,"out",end);
+        }
+        Key("I",GraphNodeTypes.ApplyImpulse3D,100,200,-50,310);
+        Key("H",GraphNodeTypes.ApplyAngularImpulse3D,0,100,50,440);
+        Key("X",GraphNodeTypes.SetVelocity3D,0,0,0,570);
+        Key("G",GraphNodeTypes.SetAngularVelocity3D,0,0,0,700);
+        foreach(var invalid in new[]{floor.Id,absent.Id,Guid.NewGuid()})
+        {
+            try{draft.SetProperties(speed,"",invalid,1);throw new Exception("Invalid body accepted");}
+            catch(InvalidOperationException){}
+        }
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("3D motion source");
+        if(!ProjectService.GraphReferences3D(source.Document).SetEquals([cube.Id])||
+            !ProjectService.GraphMotionReferences3D(source.Document).SetEquals([cube.Id]))
+            throw new Exception("3D motion references");
+        var dialog=new GraphEditorWindow(project,scene,source);
+        var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var search=dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText");
+            search.Text=speed.ToString("D");await Task.Delay(60);Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            var choose=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="Motion3DTargetInput");
+            TextBox Axis(string name)=>dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Motion3D"+name+"Input");
+            if(choose.Items.Count!=1||choose.SelectedIndex!=0||Axis("X").Text!="20"||Axis("Y").Text!="-10"||Axis("Z").Text!="5")
+                throw new Exception("3D vector inspector values");
+            Axis("Z").Text="30";Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Axis("Z").Text!="30")throw new Exception("3D vector inspector edit");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(Axis("Z").Text!="5")throw new Exception("3D vector inspector undo");
+        }
+        finally{dialog.Close(false);await opened;}
+        // A saved motion reference prevents demoting the target through the actual scene inspector.
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        _currentProject=project;_currentScene=scene;
+        try
+        {
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+            var modal=OwnedWindows.OfType<Scene3DWindow>().Single();
+            var list=modal.GetVisualDescendants().OfType<ListBox>().Single(b=>b.Name=="Scene3DObjects");
+            list.SelectedIndex=0;await Task.Delay(30);
+            var mode=modal.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="Scene3DBodyMode");
+            // Static bodies require the default damping, unlike the zero-damping motion fixture.
+            foreach(string name in new[]{"Scene3DBodyNumber14","Scene3DBodyNumber15"})
+                modal.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name==name).Text="0.05";
+            mode.SelectedIndex=1;await Task.Delay(60);
+            var apply=modal.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="Scene3DApply");
+            if(!apply.IsEnabled)throw new Exception("Demotion test draft did not validate");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
+            if(!ReferenceEquals(_currentScene,scene))throw new Exception("Graph-referenced dynamic body was demoted");
+        }
+        finally
+        {
+            foreach(var modal in OwnedWindows.OfType<Scene3DWindow>().ToArray())modal.Close();
+            _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
+        }
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"3D motion copy");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("3D motion copy");
+        if(!ProjectService.GraphMotionReferences3D(copied.Document).SetEquals(ProjectService.GraphDynamicBodies3D(copy))||
+            ProjectService.GraphMotionReferences3D(copied.Document).Contains(copy.Entities.Single().Id))
+            throw new Exception("3D motion copy used wrong UUID map");
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        bool expected=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        // A runtime target can disappear after compilation; a geometry-only object must not imitate Jolt.
+        using(var noBody=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",
+            graph:asset.Compiled,scene3D:[cube with {Body=null}]))
+            if(noBody.InspectLogic()?.Error is not { } unavailable || !unavailable.Contains("GRAPH_PHYSICS") ||
+                noBody.CaptureScene3D().Single().Position!=cube.Position ||
+                noBody.CaptureSnapshot().Single().Transform!=ForgeSceneTransform2D.Read(twoD))
+                throw new Exception("Unavailable 3D graph motion did not report fault or changed pose");
+        EngineRuntimeService world;
+        try{world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube,floor,absent]);}
+        catch(NotSupportedException) when(!expected){return;}
+        using(world)
+        {
+            if(!expected)throw new Exception("Unexpected available Jolt");
+            var id=new ProjectForge.GameSdk.Scene3DObjectId(cube.Id);
+            ProjectForge.GameSdk.PhysicsBody3DState State()=>world.TryReadScene3DBody(id,out var live)?live:throw new Exception("Missing live 3D body");
+            world.SetPaused(true);world.SetPreviewFocus(true);
+            var initial=State();
+            if(initial.Velocity!=new Vector3(2,-1,.5f)||initial.AngularVelocity!=new Vector3(0,1,2)||initial.Position!=cube.Position)
+                throw new Exception("3D motion graph Start values");
+            void Press(string key)
+            {
+                if(!world.SetGraphKey(key,true))throw new Exception("3D graph key refused "+key);
+                world.Step();world.SetGraphKey(key,false);world.Step();
+                if(world.InspectLogic()?.Error is not null)throw new Exception("3D graph motion failed "+world.InspectLogic()?.Error);
+            }
+            Press("I");var pushed=State();if(pushed.Velocity.X<=2||pushed.Velocity.Y<=-1||pushed.Velocity.Z>=.5f||pushed.Position==initial.Position)
+                throw new Exception("Real linear impulse");
+            Press("H");var rotated=State();if(rotated.AngularVelocity.Y<=1||rotated.AngularVelocity.Z<=2)
+                throw new Exception("Real angular impulse");
+            Press("X");Press("G");var stopped=State();
+            if(stopped.Velocity.Length()>.001f||stopped.AngularVelocity.Length()>.001f||
+                world.CaptureSnapshot().Single().Transform!=ForgeSceneTransform2D.Read(twoD))
+                throw new Exception("3D stop or alias modification");
+            if(!ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual([cube,floor,absent])||
+                (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=source.Digest)
+                throw new Exception("Authored 3D motion changed during play");
+        }
+        Console.WriteLine("3D graph motion: XYZ UI, copy, dynamic solver commands, source isolation PASS");
+    }
+
     /// <summary>Verify the last hidden mesh keeps the 3D view and camera, and the graph cannot alias a 2D object.</summary>
     private async Task VerifyVisible3DGraphAsync(DirectoryInfo root)
     {

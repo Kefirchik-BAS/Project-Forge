@@ -2,13 +2,14 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
 public sealed partial class ProjectService
 {
     /// <summary>Build a reproducible drop, stack, roll and bounce laboratory, including the original local sphere.</summary>
-    private static async Task<ForgeSceneManifest> Build3DPhysicsLabAsync(string stage,ForgeSceneManifest scene)
+    private static async Task<ForgeSceneManifest> Build3DPhysicsLabAsync(string stage,ForgeProjectManifest project,ForgeSceneManifest scene)
     {
         const string asset=ProjectMeshAssets.Prefix+"LaboratorySphere.obj";
         await File.WriteAllTextAsync(Path.Combine(stage,asset),BuildLaboratorySphere());
@@ -35,6 +36,28 @@ public sealed partial class ProjectService
         };
         scene=ScenePrimitives3D.Write(scene with {Name=EditorLocalization.Get("Physics3DLabTitle")},items);
         scene=SceneCamera3D.Write(scene,new SceneCamera3D(new(10,9,13),new(0,1.1f,0),50,.1f,80));
+        // The cyan sphere demonstrates all four graph commands, independently of other physics bodies.
+        var controlled=items.Single(p=>p.Name==EditorLocalization.Get("Physics3DLabBall"));
+        var draft=SceneGraphDraft.Create(scene.Name,[],sceneObjects3D:GraphObjects3D(scene),dynamicBodies3D:GraphDynamicBodies3D(scene));
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        draft.Connect(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id,"out",end);
+        void Motion(string key,string type,int x,int y,int z,double row)
+        {
+            var entry=draft.AddNode(GraphNodeTypes.KeyDown,40,row);
+            draft.SetProperties(entry,key,null,0);
+            var action=draft.AddNode(type,300,row);
+            draft.SetProperties(action,"",controlled.Id,x,secondaryValue:y,tertiaryValue:z);
+            draft.Connect(entry,"out",action);draft.Connect(action,"out",end);
+        }
+        Motion("R",GraphNodeTypes.SetVelocity3D,30,0,0,210);
+        Motion("X",GraphNodeTypes.SetVelocity3D,0,0,0,370);
+        Motion("T",GraphNodeTypes.SetAngularVelocity3D,0,50,0,530);
+        Motion("G",GraphNodeTypes.SetAngularVelocity3D,0,0,0,690);
+        Motion("I",GraphNodeTypes.ApplyImpulse3D,3000,0,0,850);
+        Motion("H",GraphNodeTypes.ApplyAngularImpulse3D,0,500,0,1010);
+        draft.Move(end,570,500);
+        await SaveSceneGraphAsync(project with {ProjectFilePath=Path.Combine(stage,"Project.forgeproj")},scene,draft.Document,null);
         scene=SceneHud.Write(scene,new HudDocument
         {
             Version=1,
@@ -42,6 +65,8 @@ public sealed partial class ProjectService
             [
                 new HudText {Id=Guid.NewGuid(),Text=scene.Name,Anchor=HudAnchor.TopLeft,
                     OffsetX=20,OffsetY=16,Width=480,Height=42,FontSize=25,Color="#DEFAF6"},
+                new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("Physics3DLabMotionHint"),Anchor=HudAnchor.TopLeft,
+                    OffsetX=20,OffsetY=58,Width=650,Height=34,FontSize=17,Color="#C4D7EB"},
                 new HudText {Id=Guid.NewGuid(),Text=EditorLocalization.Get("Physics3DLabHint"),Anchor=HudAnchor.BottomLeft,
                     OffsetX=20,OffsetY=16,Width=620,Height=34,FontSize=17,Color="#C4D7EB"}
             ]

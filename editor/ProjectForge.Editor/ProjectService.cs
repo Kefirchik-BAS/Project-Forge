@@ -87,7 +87,7 @@ public sealed partial class ProjectService
             scene = kind switch
             {
                 BuiltInProjectKind.Geometry3D => await Build3DLabAsync(stagingDirectory,scene),
-                BuiltInProjectKind.Physics3D => await Build3DPhysicsLabAsync(stagingDirectory,scene),
+                BuiltInProjectKind.Physics3D => await Build3DPhysicsLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Ray3D => await Build3DRayLabAsync(stagingDirectory,project,scene),
                 _ => scene
             };

@@ -24,6 +24,11 @@ public partial class MainWindow
         var scene=await _projectService.LoadMainSceneAsync(project);
         var items=ScenePrimitives3D.Read(scene);
         var dynamic=items.Where(p=>p.Body is {Motion:"dynamic"}).ToArray();
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Physics3D lab motion graph");
+        var motionTarget=items.Single(p=>p.Name==EditorLocalization.Get("Physics3DLabBall"));
+        if(!ProjectService.GraphMotionReferences3D(graph.Document).SetEquals([motionTarget.Id]) ||
+            graph.Document.Nodes.Count(n=>ProjectForge.VisualLogic.GraphNodeTypes.IsMotion3D(n.NodeTypeId))!=6)
+            throw new Exception("Physics3D lab graph bindings");
         if(items.Length!=12 || dynamic.Length!=6 || items.Any(p=>p.Body is not {IsValid:true}) ||
             SceneCamera3D.Read(scene) is null || !File.ReadAllText(Path.Combine(directory,"README.md")).Contains("F8"))
             throw new Exception("Physics3D laboratory contents");
@@ -119,7 +124,7 @@ public partial class MainWindow
                     throw new Exception($"Physics3D lab did not demonstrate material bounce: {bounce}");
             }
 
-            StartPreview(directory,scene.Entities,false,runtimeScene:scene);
+            StartRuntimeLevel(scene,[scene],null,new Dictionary<Guid,SceneGraphAsset>{{scene.SceneId,graph}});
             try
             {
                 await Task.Delay(200);
@@ -131,6 +136,13 @@ public partial class MainWindow
                 await Task.Delay(70);
                 var liveCanvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
                 Paint(liveCanvas);
+                var world=_runtimeService!;
+                world.SetPreviewFocus(true);
+                view.RaiseEvent(new KeyEventArgs {PhysicalKey=PhysicalKey.R,Key=Key.None,RoutedEvent=KeyDownEvent});
+                world.Step();view.RaiseEvent(new KeyEventArgs {PhysicalKey=PhysicalKey.R,Key=Key.None,RoutedEvent=KeyUpEvent});
+                if(!world.TryReadScene3DBody(new(motionTarget.Id),out var velocity)||velocity.Velocity.X<2.8f||
+                    world.InspectLogic()?.Error is not null)throw new Exception("Physics3D lab actual F5 graph key");
+                view.Render(world.CaptureSnapshot());
                 if(!view.PhysicsVisible || view.VisibleBodies3D!=12 || view.VisibleMotionVectors3D==0 ||
                     liveCanvas.VisibleBodySegments<50 || liveCanvas.VisibleVelocitySegments==0 ||
                     !view.PhysicsDiagnosticText.Contains(EditorLocalization.Get("Physics3DSpeedUnit")))
