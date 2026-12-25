@@ -308,6 +308,9 @@
                 <Button x:Name="ApplyMovementKeys" IsEnabled="False" Content="{DynamicResource MovementKeysApply}" HorizontalAlignment="Stretch" Click="OnMovementKeysClick"/>
                 <Button x:Name="ResetMovementKeys" Grid.Column="1" IsEnabled="False" Content="{DynamicResource MovementKeysReset}" Click="OnMovementKeysClick"/>
               </Grid>
+              <CheckBox x:Name="CheckpointAutosaveInput" IsEnabled="False" Click="OnCheckpointAutosaveClick">
+                <TextBlock Text="{DynamicResource CheckpointAutosave}" TextWrapping="Wrap"/>
+              </CheckBox>
             </StackPanel>
           </Border>
           <Border Classes="card" Padding="12">

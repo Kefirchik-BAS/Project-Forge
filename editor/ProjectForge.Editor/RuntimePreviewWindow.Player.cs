@@ -10,15 +10,17 @@ internal sealed partial class RuntimePreviewWindow
 {
     private bool _gameMode;
     private bool _hasSaveSlot, _gameSaveFailed, _saveStorageAvailable;
+    private bool AutoSlotSelected => _saveSlots.SelectedIndex == CheckpointSaveStore.SlotCount;
 
     /// <summary>Only standalone pause/end menus expose explicit checkpoint controls.</summary>
     private void RefreshGameSaveControls()
     {
         bool show = _gameMode && !_gameSaveFailed && (_paused || _runtimeService.GameEnded);
         _saveCheckpoint.IsVisible = _loadCheckpoint.IsVisible = _saveSlots.IsVisible = _saveSlotStatus.IsVisible = show;
-        _saveCheckpoint.IsEnabled = show && _saveStorageAvailable && _runtimeService.HasCheckpoint;
+        _saveCheckpoint.IsEnabled = show && _saveStorageAvailable && !AutoSlotSelected && _runtimeService.HasCheckpoint;
         _loadCheckpoint.IsEnabled = show && _hasSaveSlot;
-        if (show) _saveSlotStatus.Text = EditorLocalization.Get(_hasSaveSlot ? "GameSaveSlotUsed" : "GameSaveSlotEmpty");
+        if (show) _saveSlotStatus.Text = EditorLocalization.Get(_hasSaveSlot
+            ? AutoSlotSelected ? "GameAutosaveSlotUsed" : "GameSaveSlotUsed" : "GameSaveSlotEmpty");
         _saveStatus.IsVisible = show && !string.IsNullOrEmpty(_saveStatus.Text);
     }
 
@@ -69,11 +71,14 @@ internal sealed partial class RuntimePreviewWindow
         var appData = saveRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         _saveStorageAvailable = Path.IsPathFullyQualified(appData);
         _saveSlots.ItemsSource = Enumerable.Range(1, CheckpointSaveStore.SlotCount)
-            .Select(slot => EditorLocalization.Format("GameSaveSlot", slot)).ToArray();
+            .Select(slot => EditorLocalization.Format("GameSaveSlot", slot)).Append(EditorLocalization.Get("GameAutosaveSlot")).ToArray();
         _saveSlots.SelectedIndex = 0;
-        CheckpointSaveStore? SelectedStore() => _saveStorageAvailable &&
-            _saveSlots.SelectedIndex is >= 0 and < CheckpointSaveStore.SlotCount
-            ? new(appData, project.ProjectId, _saveSlots.SelectedIndex + 1) : null;
+        GameCheckpointAutosave? autosave = _saveStorageAvailable
+            ? new(CheckpointSaveStore.Autosave(appData, project.ProjectId), project.ProjectId) : null;
+        CheckpointSaveStore? SelectedStore() => !_saveStorageAvailable ? null : AutoSlotSelected
+            ? CheckpointSaveStore.Autosave(appData, project.ProjectId)
+            : _saveSlots.SelectedIndex is >= 0 and < CheckpointSaveStore.SlotCount
+                ? new(appData, project.ProjectId, _saveSlots.SelectedIndex + 1) : null;
         void CheckSaveSlot()
         {
             try { _hasSaveSlot = SelectedStore()?.Exists() == true; }
@@ -136,6 +141,26 @@ internal sealed partial class RuntimePreviewWindow
             if (_paused || _runtimeService.GameEnded) return;
             _runtimeService.Update(elapsed);
             _runtimeService.DrainTriggerEvents();
+            // The observer runs outside the simulation and before a possible scene transition.
+            try
+            {
+                if (autosave is null && SceneCheckpointAutosave.Read(current) && _runtimeService.HasCheckpoint)
+                {
+                    _autoSaveStatus.Text = EditorLocalization.Get("GameAutosaveUnavailable");
+                    _autoSaveStatus.IsVisible = true;
+                }
+                else if (autosave?.Observe(_runtimeService, current) == true)
+                {
+                    _autoSaveStatus.Text = EditorLocalization.Get("GameAutosaveDone");
+                    _autoSaveStatus.IsVisible = true;
+                    if (AutoSlotSelected) CheckSaveSlot();
+                }
+            }
+            catch (Exception error) when (IsSaveError(error))
+            {
+                _autoSaveStatus.Text = EditorLocalization.Format("GameAutosaveFailed", error.Message);
+                _autoSaveStatus.IsVisible = true;
+            }
             if (_runtimeService.PendingScene is Guid destination)
             {
                 ReplaceWorld(catalog.Single(level => level.SceneId == destination), null, _runtimeService.SessionState);
@@ -162,7 +187,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         _saveCheckpoint.Click += (_, _) =>
         {
-            if (failed || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves ||
+            if (failed || AutoSlotSelected || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves ||
                 _runtimeService.CaptureCheckpoint() is not { } checkpoint) return;
             try
             {

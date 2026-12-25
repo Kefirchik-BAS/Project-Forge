@@ -1116,6 +1116,35 @@ public partial class MainWindow
             var store = new ProjectForge.Gameplay.CheckpointSaveStore(saveRoot, project.ProjectId);
             var data = GameCheckpointPersistence.Capture(project.ProjectId, start.SceneId, saved!);
             store.Save(data);
+            var automatic = ProjectForge.Gameplay.CheckpointSaveStore.Autosave(saveRoot, project.ProjectId);
+            var observer = new GameCheckpointAutosave(automatic, project.ProjectId);
+            var enabled = SceneCheckpointAutosave.Write(start, true);
+            var disabled = SceneCheckpointAutosave.Write(enabled, false);
+            if (SceneCheckpointAutosave.Read(start) || !SceneCheckpointAutosave.Read(enabled) ||
+                SceneCheckpointAutosave.Read(disabled) || ReferenceEquals(start.Settings, enabled.Settings))
+                throw new Exception("Scene autosave opt-in and undo isolation");
+            using (var ordinary = Start(disabled))
+            {
+                ordinary.SetMovementKey(3, true);
+                for (int tick = 0; tick < 240 && !ordinary.HasCheckpoint; tick++) ordinary.Step();
+                if (!ordinary.HasCheckpoint || observer.Observe(ordinary, disabled) || automatic.Exists())
+                    throw new Exception("Disabled scene wrote an autosave");
+            }
+            using (var watched = Start(enabled))
+            {
+                watched.SetMovementKey(3, true);
+                for (int tick = 0; tick < 240 && !watched.HasCheckpoint; tick++) watched.Step();
+                if (!observer.Observe(watched, enabled) || !automatic.Exists() ||
+                    observer.Observe(watched, enabled) || automatic.Load().ZoneId != data.ZoneId)
+                    throw new Exception("Autosave did not process a new checkpoint exactly once");
+            }
+            using (var resumed = Start(enabled, saved))
+            {
+                resumed.Step();
+                if (observer.Observe(resumed, enabled) || resumed.CheckpointRevision != 0)
+                    throw new Exception("Restored checkpoint was automatically resaved");
+            }
+            if (store.Load().ZoneId != data.ZoneId) throw new Exception("Autosave replaced a manual slot");
             var restored = GameCheckpointPersistence.Restore(project.ProjectId, levels, store.Load());
             if (restored.Scene.SceneId != start.SceneId || restored.Checkpoint.SharedState?.Read("Экспедиция.Этап") != 1)
                 throw new Exception("Persisted checkpoint mapping");
@@ -1167,6 +1196,8 @@ public partial class MainWindow
                     throw new Exception("Standalone slot independence");
                 selector.SelectedIndex = 2;
                 if (load.IsEnabled) throw new Exception("Third empty slot became occupied");
+                selector.SelectedIndex = ProjectForge.Gameplay.CheckpointSaveStore.SlotCount;
+                if (!load.IsEnabled || saveButton.IsEnabled) throw new Exception("Autosave slot is not load-only");
                 selector.SelectedIndex = 0;
                 if (!load.IsEnabled) throw new Exception("First slot disappeared");
             }
@@ -1709,6 +1740,23 @@ public partial class MainWindow
         var project = await _projectService.OpenAsync(Path.Combine(target, "Project.forgeproj"));
         await ShowProjectAsync(project);
         var scene = _currentScene ?? throw new Exception("Example scene missing");
+        if (!CheckpointAutosaveInput.IsEnabled || CheckpointAutosaveInput.IsChecked == true)
+            throw new Exception("Default autosave editor option");
+        CheckpointAutosaveInput.IsChecked = true;
+        OnCheckpointAutosaveClick(CheckpointAutosaveInput, new RoutedEventArgs());
+        if (!SceneCheckpointAutosave.Read(_currentScene)) throw new Exception("Autosave editor toggle");
+        await _projectService.SaveSceneAsync(project, _currentScene!);
+        if (!SceneCheckpointAutosave.Read(await _projectService.LoadMainSceneAsync(project)))
+            throw new Exception("Autosave setting did not round-trip");
+        MoveHistory(false);
+        if (CheckpointAutosaveInput.IsChecked == true || SceneCheckpointAutosave.Read(_currentScene))
+            throw new Exception("Autosave editor undo");
+        MoveHistory(true);
+        if (CheckpointAutosaveInput.IsChecked != true || !SceneCheckpointAutosave.Read(_currentScene))
+            throw new Exception("Autosave editor redo");
+        MoveHistory(false);
+        await _projectService.SaveSceneAsync(project, _currentScene!);
+        ResetHistory();
         var player = ScenePlayer.Read(scene);
         var camera = SceneCamera.Read(scene);
         if (scene.Entities.Length != 4 || player.Id is not Guid playerId ||

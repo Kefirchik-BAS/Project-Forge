@@ -1,6 +1,6 @@
 namespace ProjectForge.Gameplay;
 
-/// <summary>Independent explicit local slots per immutable project ID; no automatic game or project writes.</summary>
+/// <summary>Independent local slots per immutable project ID; writing requires an explicit Save call.</summary>
 public sealed class CheckpointSaveStore
 {
     public const int SlotCount = 3;
@@ -8,9 +8,16 @@ public sealed class CheckpointSaveStore
     private readonly int _slot;
     private readonly Guid _project;
 
-    public CheckpointSaveStore(string appData, Guid project, int slot = 1)
+    /// <summary>Creates one of the three manual slots.</summary>
+    public CheckpointSaveStore(string appData, Guid project, int slot = 1) : this(appData, project, slot, false) { }
+
+    /// <summary>Opens the separate automatic slot; no manual slot can be overwritten by this store.</summary>
+    public static CheckpointSaveStore Autosave(string appData, Guid project) => new(appData, project, 0, true);
+
+    private CheckpointSaveStore(string appData, Guid project, int slot, bool automatic)
     {
-        if (project == Guid.Empty || !Path.IsPathFullyQualified(appData) || slot is < 1 or > SlotCount)
+        if (project == Guid.Empty || !Path.IsPathFullyQualified(appData) ||
+            (automatic ? slot != 0 : slot is < 1 or > SlotCount))
             throw new ArgumentException("Expected an absolute app-data root, project identity and valid slot.");
         _appData = Path.GetFullPath(appData);
         _project = project;
@@ -41,7 +48,12 @@ public sealed class CheckpointSaveStore
             if (!DirectoryReady(directory, create)) return null;
         }
         // Preserve the original SAVE-01 filename for slot 1.
-        string fileName = _slot == 1 ? "checkpoint.json" : "checkpoint-" + _slot.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".json";
+        string fileName = _slot switch
+        {
+            0 => "checkpoint-auto.json",
+            1 => "checkpoint.json",
+            _ => "checkpoint-" + _slot.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".json"
+        };
         string slot = Path.Combine(directory, fileName);
         // GetAttributes also rejects an existing dangling symlink on platforms that expose it.
         try
