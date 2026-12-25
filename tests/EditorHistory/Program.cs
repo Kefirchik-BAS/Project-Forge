@@ -30,3 +30,5 @@ SceneAudioSmoke.Run();
 CheckpointSaveSmoke.Run();
 
 BehaviourRuntimeSmoke.Run();
+
+await UpdaterSmoke.RunAsync();

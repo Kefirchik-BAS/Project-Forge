@@ -24,6 +24,7 @@
     <ProjectReference Include="../../engine/managed/ProjectForge.ManagedRuntime/ProjectForge.ManagedRuntime.csproj" />
     <Compile Include="../../editor/ProjectForge.Editor/GridBrushStroke.cs" Link="GridBrushStroke.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/EditHistory.cs" Link="EditHistory.cs" />
+    <Compile Include="../../editor/ProjectForge.Editor/ForgeUpdater.cs" Link="ForgeUpdater.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/SceneAudioPlayback.cs" Link="SceneAudioPlayback.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/ProjectAudioAssets.cs" Link="ProjectAudioAssets.cs" />
   </ItemGroup>
