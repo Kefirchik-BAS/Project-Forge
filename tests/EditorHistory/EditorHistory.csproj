@@ -12,6 +12,7 @@
     <Compile Remove="SpriteRegionSmoke.cs" />
     <Compile Remove="ParticleEditorSmoke.cs" />
     <Compile Remove="ParticleTemplateSmoke.cs" />
+    <Compile Remove="GardenTemplateSmoke.cs" />
     <ProjectReference Include="../../engine/managed/ProjectForge.VisualLogic/ProjectForge.VisualLogic.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />
