@@ -594,7 +594,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             {
                 Source = bitmap,
                 Stretch = Stretch.Uniform,
-                Margin = _gameMode ? new Thickness(0) : new Thickness(2),
+                Margin = new Thickness(0),
                 IsHitTestVisible = false
             };
 
@@ -602,10 +602,10 @@ internal sealed partial class RuntimePreviewWindow : Window
         {
             Width = width,
             Height = height,
-            Background = _gameMode && bitmap is not null ? Brushes.Transparent : new SolidColorBrush(Color.Parse(bitmap is null ? "#416074" : "#18232D")),
+            Background = bitmap is not null ? Brushes.Transparent : new SolidColorBrush(Color.Parse("#416074")),
             BorderBrush = new SolidColorBrush(Color.Parse("#9AC1CD")),
-            BorderThickness = _gameMode && bitmap is not null ? new Thickness(0) : new Thickness(1),
-            CornerRadius = _gameMode && bitmap is not null ? new CornerRadius(0) : new CornerRadius(3),
+            BorderThickness = bitmap is not null ? new Thickness(0) : new Thickness(1),
+            CornerRadius = bitmap is not null ? new CornerRadius(0) : new CornerRadius(3),
             Opacity = appearance.Opacity,
             RenderTransform = new RotateTransform(transform.RotationDegrees),
             RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
