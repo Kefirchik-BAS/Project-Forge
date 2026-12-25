@@ -317,6 +317,11 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                     var mirrorAppearance = _presentations.GetValueOrDefault(mirrorTarget, SceneSpritePresentation.Default);
                     _presentations[mirrorTarget] = mirrorAppearance with { MirrorFlags = Math.Clamp(command.Value, 0, 3) };
                     break;
+                case GraphGameCommandKind.ParticleBurst when command.EntityId is Guid emitter:
+                    // The next executed fixed tick samples the live source pose and consumes the burst once.
+                    if (!_particles.QueueBurst(emitter, Math.Clamp(command.Value, 0, GraphNodeTypes.MaxParticleBurst)))
+                        throw new GraphDiagnosticException("GRAPH_PARTICLE", _logic?.GraphId ?? Guid.Empty, null, "Particle emitter target unavailable.");
+                    break;
                 case GraphGameCommandKind.SetAmbientLight:
                     // Runtime-local override; fresh scene load restores authoring values before Start.
                     AmbientLight = Math.Clamp(command.Value, 0, 100);

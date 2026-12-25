@@ -54,6 +54,10 @@ public sealed partial class ProjectService
     internal static HashSet<Guid> GraphLights(ForgeSceneManifest scene) =>
         scene.Entities.Where(entity => entity.Enabled && SceneLighting2D.Read(entity).HasValue).Select(entity => entity.Id).ToHashSet();
 
+    /// <summary>Particle burst commands may target only enabled authored emitters.</summary>
+    internal static HashSet<Guid> GraphEmitters(ForgeSceneManifest scene) =>
+        scene.Entities.Where(entity => entity.Enabled && SceneParticleEmitter.Read(entity).HasValue).Select(entity => entity.Id).ToHashSet();
+
     /// <summary>Physical graph commands may target only enabled dynamic solver bodies.</summary>
     internal static HashSet<Guid> GraphDynamicBodies(ForgeSceneManifest scene) =>
         scene.Entities.Where(entity => entity.Enabled && SceneBox2D.Read(entity) is { Dynamic: true, IsTrigger: false, Moving: false })
@@ -135,7 +139,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, source?.Document);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene));
+        var compiled = GraphCompiler.Compile(source.Document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled);
         return new(source.Document, source.Bytes, compiled);
     }
@@ -169,7 +173,7 @@ public sealed partial class ProjectService
         SceneHud.ValidateBindings(scene, document);
         var bytes = GraphJson.Serialize(document);
         var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
-        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene));
+        var compiled = GraphCompiler.Compile(document, GraphTriggers(scene), targets, GraphEntities(scene), GraphButtons(scene), GraphHudElements(scene), GraphAnimations(scene), GraphAnimationClips(scene), GraphDynamicBodies(scene), GraphSolidBodies(scene), GraphAngularBodies(scene), GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene));
         ProjectAudioAssets.ValidateGraphClips(Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!, compiled);
         var path = GraphFilePath(project, scene.SceneId, true);
         var current = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);

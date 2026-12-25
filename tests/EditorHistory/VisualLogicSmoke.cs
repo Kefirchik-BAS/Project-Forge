@@ -985,6 +985,28 @@ internal static class VisualLogicSmoke
         var extraMirror = Node(GraphNodeTypes.SetMirror, ("entity_id", bodyId), ("mode", 1), ("operand_variable_id", variable)) with { Id = mirrorConstant.Id };
         Reject(() => GraphCompiler.Compile(mirrorGraph with { Nodes = [start, extraMirror, end] }), "GRAPH_PROPERTY");
 
+        // A burst is an allowlisted visual command with independently validated emitter identity.
+        var particle = Node(GraphNodeTypes.ParticleBurst, ("entity_id", bodyId), ("count", 24));
+        var burstGraph = graph with { Nodes = [start, particle, end], Events = [Entry(start)],
+            Connections = [Connect(start, "out", particle), Connect(particle, "out", end)] };
+        if (GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(burstGraph)), sceneEntities: bodySet, sceneEmitters: bodySet)
+            .Instantiate().Start().Commands.Single() is not { Kind: GraphGameCommandKind.ParticleBurst, Value: 24, EntityId: var burstTarget } || burstTarget != bodyId)
+            throw new Exception("Particle burst constant");
+        Reject(() => GraphCompiler.Compile(burstGraph, sceneEntities: bodySet, sceneEmitters: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        var badBurst = Node(GraphNodeTypes.ParticleBurst, ("entity_id", bodyId), ("count", 129)) with { Id = particle.Id };
+        Reject(() => GraphCompiler.Compile(burstGraph with { Nodes = [start, badBurst, end] }), "GRAPH_TYPE");
+        foreach (var (amount, expectedBurst) in new[] { (-1, 0), (12, 12), (int.MaxValue, 128) })
+        {
+            var setBurst = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", amount));
+            var variableBurst = Node(GraphNodeTypes.ParticleBurst, ("entity_id", bodyId), ("operand_variable_id", variable));
+            var varBurstGraph = graph with { Nodes = [start, setBurst, variableBurst, end], Events = [Entry(start)],
+                Connections = [Connect(start, "out", setBurst), Connect(setBurst, "out", variableBurst), Connect(variableBurst, "out", end)] };
+            var compiledBurst = GraphCompiler.Compile(varBurstGraph, sceneEntities: bodySet, sceneEmitters: bodySet);
+            if (compiledBurst.Instantiate().Start().Commands.Single().Value != expectedBurst)
+                throw new Exception("Particle burst variable clamp");
+            Reject(() => compiledBurst.Instantiate(maxSteps: 3).Start(), "GRAPH_BUDGET");
+        }
+
         // Scene lighting targets are independently allowlisted; ambient has no entity reference.
         var intensity = Node(GraphNodeTypes.SetLightIntensity, ("entity_id", bodyId), ("percent", 27));
         var ambient = Node(GraphNodeTypes.SetAmbientLight, ("percent", 40));

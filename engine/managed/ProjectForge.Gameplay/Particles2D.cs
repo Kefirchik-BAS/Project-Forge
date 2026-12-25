@@ -1,13 +1,13 @@
 namespace ProjectForge.Gameplay;
 
-/// <summary>Bounded authored settings for a continuous world-space 2D visual effect; angles are clockwise from +X.</summary>
+/// <summary>Bounded authored settings for a continuous or burst-only world-space 2D visual effect; angles are clockwise from +X.</summary>
 public readonly record struct ParticleEmitterSettings(int Rate, int LifetimeTicks, int Speed, int Direction,
     int Spread, int Gravity, int Size, int Rgb)
 {
     public static ParticleEmitterSettings Default => new(45, 90, 90, -90, 60, 120, 6, 0xFFD36A);
 
     /// <summary>Rejects values that could overflow the fixed-size simulation or produce invalid render commands.</summary>
-    public bool IsValid => Rate is >= 1 and <= 120 && LifetimeTicks is >= 1 and <= 300 &&
+    public bool IsValid => Rate is >= 0 and <= 120 && LifetimeTicks is >= 1 and <= 300 &&
         Speed is >= 0 and <= 1000 && Direction is >= -360 and <= 360 && Spread is >= 0 and <= 360 &&
         Gravity is >= -1000 and <= 1000 && Size is >= 1 and <= 64 && Rgb is >= 0 and <= 0xFFFFFF;
 }
@@ -46,6 +46,16 @@ public sealed class ParticleSimulation
     /// <summary>Reports whether the authored object is a registered emitter.</summary>
     public bool Contains(Guid id) => _emitters.Any(emitter => emitter.Id == id);
 
+    /// <summary>Queues a bounded one-shot burst for the next executed tick; no remainder carries into later ticks.</summary>
+    public bool QueueBurst(Guid id, int count)
+    {
+        if (count < 0 || count > PerEmitterLimit) throw new ArgumentOutOfRangeException(nameof(count));
+        var emitter = _emitters.FirstOrDefault(e => e.Id == id);
+        if (emitter is null) return false;
+        emitter.PendingBurst = Math.Min(PerEmitterLimit, emitter.PendingBurst + count);
+        return true;
+    }
+
     /// <summary>Advances exactly one fixed tick. An unavailable source stops spawning; existing particles expire normally.</summary>
     public void Advance(Func<Guid, ParticleOrigin?> readOrigin)
     {
@@ -69,11 +79,13 @@ public sealed class ParticleSimulation
 
         foreach (var emitter in _emitters)
         {
+            int burst = emitter.PendingBurst;
+            emitter.PendingBurst = 0;
             var origin = readOrigin(emitter.Id);
             if (origin is not { IsValid: true }) { emitter.Units = 0; continue; }
             var settings = emitter.Settings;
             emitter.Units += settings.Rate;
-            int attempts = emitter.Units / 60;
+            int attempts = burst + emitter.Units / 60;
             emitter.Units %= 60;
             for (int i = 0; i < attempts; i++)
             {
@@ -116,6 +128,7 @@ public sealed class ParticleSimulation
         internal ParticleEmitterSettings Settings { get; } = settings;
         internal List<Particle> Particles { get; } = new(PerEmitterLimit);
         internal int Units;
+        internal int PendingBurst;
         private uint _state = seed;
 
         /// <summary>Cross-platform xorshift32 sample in [0,1); independent from unrelated systems.</summary>

@@ -67,8 +67,15 @@ public partial class MainWindow
         try { SceneParticleEmitter.Write(Current(), settings with { Spread = 361 }); throw new Exception("Invalid spread accepted"); }
         catch (InvalidDataException) { }
         var invalid = Current() with { Components = Current().Components.Select(c => c.TypeId == SceneParticleEmitter.TypeId
-            ? c with { SchemaVersion = 2 } : c).ToArray() };
+            ? c with { SchemaVersion = 3 } : c).ToArray() };
         try { SceneParticleEmitter.Read(invalid); throw new Exception("Invalid particle schema accepted"); } catch (InvalidDataException) { }
+        var burstOnly = SceneParticleEmitter.Write(Current(), settings with { Rate = 0 });
+        if (burstOnly.Components.Single(c => c.TypeId == SceneParticleEmitter.TypeId).SchemaVersion != 2 ||
+            SceneParticleEmitter.Read(burstOnly)?.Rate != 0)
+            throw new Exception("Burst-only v2 emitter round trip");
+        var oldZero = burstOnly with { Components = burstOnly.Components.Select(c => c.TypeId == SceneParticleEmitter.TypeId
+            ? c with { SchemaVersion = 1 } : c).ToArray() };
+        try { SceneParticleEmitter.Read(oldZero); throw new Exception("v1 zero rate accepted"); } catch (InvalidDataException) { }
         try
         {
             SceneParticleEmitter.ValidateScene(Enumerable.Range(0, ParticleSimulation.EmitterLimit + 1)
