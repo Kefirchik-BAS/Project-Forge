@@ -11,7 +11,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
-        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
+        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
@@ -228,6 +228,20 @@ internal sealed class SceneGraphDraft
             properties["from_3d_id"] = JsonSerializer.SerializeToElement(endpoints[0]);
             properties["to_3d_id"] = JsonSerializer.SerializeToElement(endpoints[1]);
             properties["mask"] = JsonSerializer.SerializeToElement(3);
+        }
+        else if (GraphNodeTypes.IsSphere3D(type))
+        {
+            var center=_sceneObjects3D.OrderBy(id=>id).FirstOrDefault();
+            if(center==Guid.Empty)throw new InvalidOperationException(EditorLocalization.Get("GraphSphere3DInvalid"));
+            properties["object_3d_id"]=JsonSerializer.SerializeToElement(center);
+            properties["mask"]=JsonSerializer.SerializeToElement(3);
+            properties["radius_tenths"]=JsonSerializer.SerializeToElement(10);
+            if(type==GraphNodeTypes.ReadSphereCount3D)
+            {
+                if(variables.Length==0)
+                    variables=[new GraphVariable{Id=Guid.NewGuid(),Name=EditorLocalization.Get("GraphCounter"),DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(0)}];
+                properties["variable_id"]=JsonSerializer.SerializeToElement(variables[0].Id);
+            }
         }
         else if (type == GraphNodeTypes.BranchArea2D)
         {
@@ -495,6 +509,19 @@ internal sealed class SceneGraphDraft
             properties["from_3d_id"] = JsonSerializer.SerializeToElement(from);
             properties["to_3d_id"] = JsonSerializer.SerializeToElement(to);
             properties["mask"] = JsonSerializer.SerializeToElement(value);
+        }
+        else if (GraphNodeTypes.IsSphere3D(node.NodeTypeId))
+        {
+            if(reference is not Guid center||!_sceneObjects3D.Contains(center)||
+                !GraphNodeTypes.ValidRay3DMask(value)||!GraphNodeTypes.ValidSphere3DRadius(secondaryValue)||
+                (node.NodeTypeId==GraphNodeTypes.ReadSphereCount3D&&
+                    (otherEntity is not Guid variable||!Document.Variables.Any(v=>v.Id==variable))))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphSphere3DInvalid"));
+            properties["object_3d_id"]=JsonSerializer.SerializeToElement(center);
+            properties["mask"]=JsonSerializer.SerializeToElement(value);
+            properties["radius_tenths"]=JsonSerializer.SerializeToElement(secondaryValue);
+            if(node.NodeTypeId==GraphNodeTypes.ReadSphereCount3D)
+                properties["variable_id"]=JsonSerializer.SerializeToElement(otherEntity!.Value);
         }
         else if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
         {

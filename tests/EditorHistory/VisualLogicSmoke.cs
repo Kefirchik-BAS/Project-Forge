@@ -39,6 +39,14 @@ internal static class VisualLogicSmoke
         }
     }
 
+    /// <summary>Portable independent spherical overlap provider with bounded count and explicit availability.</summary>
+    private sealed class Sphere3DReader(bool available,int count) : IGraphSphere3DReader
+    {
+        internal GraphSphere3DQuery Last;
+        public bool TryReadSphere3D(in GraphSphere3DQuery query,out int result)
+        {Last=query;result=count;return available;}
+    }
+
     private sealed class JointReader(bool available, GraphJointSample sample) : IGraphJointReader
     {
         internal int Calls;
@@ -348,6 +356,36 @@ internal static class VisualLogicSmoke
             Reject(()=>GraphCompiler.Compile(numericGraph with{Nodes=[start,readSpatialSpeed with{Properties=new(readSpatialSpeed.Properties)
                 {["variable_id"]=JsonSerializer.SerializeToElement(Guid.NewGuid())}},end]}),"GRAPH_REFERENCE");
         }
+
+        // A complete count is committed only with the event; an unavailable sphere is not a false branch.
+        var sphereRead=Node(GraphNodeTypes.ReadSphereCount3D,("object_3d_id",from),("mask",2),("radius_tenths",11),("variable_id",variable));
+        var sphereBranch=Node(GraphNodeTypes.BranchSphere3D,("object_3d_id",from),("mask",2),("radius_tenths",11));
+        var sphereGraph=speedConditionGraph with {GraphId=Guid.NewGuid(),Nodes=[start,sphereRead,sphereBranch,win,keep,end],
+            Connections=[Connect(start,"out",sphereRead),Connect(sphereRead,"out",sphereBranch),Connect(sphereBranch,"true",win),
+                Connect(sphereBranch,"false",keep),Connect(win,"out",end),Connect(keep,"out",end)]};
+        var sphereProgram=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(sphereGraph)),
+            sceneEntities:new HashSet<Guid>(),sceneObjects3D:new HashSet<Guid>{from});
+        foreach(int count in new[]{0,1,256})
+        {
+            var sphereProvider=new Sphere3DReader(true,count);
+            var sphereInstance=sphereProgram.Instantiate();
+            var dispatch=sphereInstance.Start(new GraphGameSnapshot(100,0,0){Sphere3DReader=sphereProvider});
+            if(sphereInstance.ReadInt(variable)!=count||sphereProvider.Last!=new GraphSphere3DQuery(from,11,2)||
+                dispatch.Message!=(count>0?"Собрано":"Ещё один"))throw new Exception("3D sphere branch/count");
+        }
+        foreach(var sphereProvider in new[]{new Sphere3DReader(false,0),new Sphere3DReader(true,-1),new Sphere3DReader(true,257)})
+        {
+            var sphereInstance=sphereProgram.Instantiate();
+            Reject(()=>sphereInstance.Start(new GraphGameSnapshot(100,0,0){Sphere3DReader=sphereProvider}),"GRAPH_PHYSICS");
+            if(sphereInstance.ReadInt(variable)!=10)throw new Exception("Invalid sphere sample committed count");
+        }
+        var sphereBudget=sphereProgram.Instantiate(maxSteps:2);
+        Reject(()=>sphereBudget.Start(new GraphGameSnapshot(100,0,0){Sphere3DReader=new Sphere3DReader(true,2)}),"GRAPH_BUDGET");
+        if(sphereBudget.ReadInt(variable)!=10)throw new Exception("Sphere count budget rollback");
+        Reject(()=>GraphCompiler.Compile(sphereGraph,sceneEntities:new HashSet<Guid>{from},sceneObjects3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        foreach(var (key,bad) in new[]{("mask",0),("mask",4),("radius_tenths",0),("radius_tenths",1001)})
+            Reject(()=>GraphCompiler.Compile(sphereGraph with{Nodes=sphereGraph.Nodes.Select(n=>n.Id==sphereBranch.Id?
+                n with{Properties=new(n.Properties){[key]=JsonSerializer.SerializeToElement(bad)}}:n).ToArray()}),"GRAPH_TYPE");
 
         var createTarget = Guid.NewGuid();
         var createJoint = Node(GraphNodeTypes.CreateJoint2D, ("entity_id", from), ("other_entity_id", createTarget),
