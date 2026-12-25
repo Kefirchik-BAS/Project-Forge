@@ -433,6 +433,12 @@ internal sealed partial class GraphEditorWindow : Window
         "health" => "GraphGameHealth", "collected" => "GraphGameCollected", "goal" => "GraphGameGoal", "speed_percent" => "GraphGameSpeedPercent", "player_moving" => "GraphGameMoving", _ => "GraphMissing"
     });
 
+    /// <summary>Show a constant or its named graph variable in compact transform node cards.</summary>
+    private string TransformOperandLabel(GraphNode node,string valueKey,string variableKey) =>
+        SceneGraphDraft.ReadId(node,variableKey) is Guid id
+            ? "$"+(_draft.Document.Variables.FirstOrDefault(v=>v.Id==id)?.Name ?? T("GraphMissing"))
+            : SceneGraphDraft.ReadValue(node,valueKey);
+
     private string Summary(GraphNode node)
     {
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
@@ -463,8 +469,8 @@ internal sealed partial class GraphEditorWindow : Window
         if (GraphNodeTypes.IsTransformCommand(node.NodeTypeId))
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) +
                 (GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId)
-                    ? $" · ({SceneGraphDraft.ReadValue(node, "x")}, {SceneGraphDraft.ReadValue(node, "y")})" + (node.NodeTypeId == GraphNodeTypes.Translate2D ? " ×0.1" : node.NodeTypeId == GraphNodeTypes.SetScale2D ? "%" : "")
-                    : $" · {SceneGraphDraft.ReadValue(node, "degrees")}" + (node.NodeTypeId == GraphNodeTypes.Rotate2D ? " ×0.1°" : "°"));
+                    ? $" · ({TransformOperandLabel(node,"x","operand_variable_id")}, {TransformOperandLabel(node,"y","secondary_operand_variable_id")})" + (node.NodeTypeId == GraphNodeTypes.Translate2D ? " ×0.1" : node.NodeTypeId == GraphNodeTypes.SetScale2D ? "%" : "")
+                    : $" · {TransformOperandLabel(node,"degrees","operand_variable_id")}" + (node.NodeTypeId == GraphNodeTypes.Rotate2D ? " ×0.1°" : "°"));
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
         if (node.NodeTypeId == GraphNodeTypes.BranchRay2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
@@ -569,7 +575,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null, secondaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null, otherChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
+        TextBox? text = null, number = null, secondaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, clipChoice = null, otherChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -1020,15 +1026,34 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphTransformTargetInvalid")));
             _inspector.Children.Add(reference);
             _inspector.Children.Add(Label(T(scale ? "GraphScaleHelp" : pair ? (relative ? "GraphTranslateHelp" : "GraphPositionHelp") : (relative ? "GraphRotateHelp" : "GraphRotationHelp"))));
-            _inspector.Children.Add(Label(scale ? "X %" : pair ? (relative ? "ΔX ×0.1" : "X") : (relative ? "Δ° ×0.1" : "°")));
-            number = new TextBox { Name = "TransformValueInput", Text = SceneGraphDraft.ReadValue(node, pair ? "x" : "degrees"), MaxLength = 6 };
-            _inspector.Children.Add(number);
-            if (pair)
+            string PrimaryLabel()=>scale ? "X %" : pair ? (relative ? "ΔX ×0.1" : "X") : (relative ? "Δ° ×0.1" : "°");
+            (TextBox Input, ComboBox? Source) Axis(string label,string valueKey,string variableKey,string inputName,string sourceName,string fallback)
             {
-                _inspector.Children.Add(Label(scale ? "Y %" : relative ? "ΔY ×0.1" : "Y"));
-                secondaryNumber = new TextBox { Name = "TransformYInput", Text = SceneGraphDraft.ReadValue(node, "y"), MaxLength = 6 };
-                _inspector.Children.Add(secondaryNumber);
+                _inspector.Children.Add(Label(label));
+                var raw = SceneGraphDraft.ReadValue(node,valueKey);
+                var input = new TextBox { Name=inputName, Text=raw.Length==0 ? fallback : raw, MaxLength=6 };
+                var variable = SceneGraphDraft.ReadId(node,variableKey) ?? Guid.Empty;
+                ComboBox? source = null;
+                if (_draft.Document.Variables.Length>0 || variable!=Guid.Empty)
+                {
+                    var operands = new[] { new Choice(Guid.Empty,T("GraphOperandConstant")) }
+                        .Concat(_draft.Document.Variables.Select(v=>new Choice(v.Id,v.Name))).ToArray();
+                    source = new ComboBox { Name=sourceName,ItemsSource=operands,
+                        SelectedIndex=Array.FindIndex(operands,choice=>choice.Id==variable),HorizontalAlignment=HorizontalAlignment.Stretch };
+                    input.IsEnabled=source.SelectedItem is Choice { Id:var selected } && selected==Guid.Empty;
+                    source.SelectionChanged+= (sender,_)=>input.IsEnabled=(sender as ComboBox)?.SelectedItem is Choice { Id:var choice } && choice==Guid.Empty;
+                    _inspector.Children.Add(source);
+                }
+                _inspector.Children.Add(input);
+                return (input,source);
             }
+            if (_draft.Document.Variables.Length>0)
+                _inspector.Children.Add(Label(T("GraphTransformVariableHelp")));
+            (number,operandChoice)=Axis(PrimaryLabel(),pair ? "x" : "degrees","operand_variable_id",
+                "TransformValueInput","TransformOperandInput",scale ? "100" : relative ? "10" : "0");
+            if (pair)
+                (secondaryNumber,secondaryOperandChoice)=Axis(scale ? "Y %" : relative ? "ΔY ×0.1" : "Y",
+                    "y","secondary_operand_variable_id","TransformYInput","TransformYOperandInput",scale ? "100" : "0");
         }
         else if (node.NodeTypeId == GraphNodeTypes.PlayerSpeed)
         {
@@ -1050,9 +1075,13 @@ internal sealed partial class GraphEditorWindow : Window
             if (operandChoice is not null && operand is null)
                 throw new InvalidOperationException(T("GraphVariableInvalid"));
             operand = operand == Guid.Empty ? null : operand;
+            Guid? secondaryOperand = (secondaryOperandChoice?.SelectedItem as Choice)?.Id;
+            if (secondaryOperandChoice is not null && secondaryOperand is null)
+                throw new InvalidOperationException(T("GraphVariableInvalid"));
+            secondaryOperand = secondaryOperand == Guid.Empty ? null : secondaryOperand;
             if (number is not null && operand is null && !int.TryParse(number.Text, out value))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            if (secondaryNumber is not null && !int.TryParse(secondaryNumber.Text, out secondaryValue))
+            if (secondaryNumber is not null && secondaryOperand is null && !int.TryParse(secondaryNumber.Text, out secondaryValue))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
             if (areaWidthInput is not null && (!int.TryParse(areaWidthInput.Text, out areaWidth) ||
                 !int.TryParse(areaHeightInput?.Text, out areaHeight)))
@@ -1060,7 +1089,7 @@ internal sealed partial class GraphEditorWindow : Window
             if (jointHertzInput is not null && (!int.TryParse(jointHertzInput.Text,out jointHertz) ||
                 !int.TryParse(jointDampingInput?.Text,out jointDamping)))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight, jointHertzTenths: jointHertz, jointDampingPercent: jointDamping, jointCollideConnected: jointCollideFlag?.IsChecked == true);
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight, jointHertzTenths: jointHertz, jointDampingPercent: jointDamping, jointCollideConnected: jointCollideFlag?.IsChecked == true, secondaryOperandVariable:secondaryOperand);
             Refresh();
         })));
     }

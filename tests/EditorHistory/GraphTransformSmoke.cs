@@ -26,6 +26,9 @@ public partial class MainWindow
         var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
         var msg=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
         var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var xVariable=draft.AddVariable("X переменная",135);
+        var yScaleVariable=draft.AddVariable("Y масштаб",175);
+        var stepVariable=draft.AddVariable("Шаг",15);
         var position=draft.AddNode(GraphNodeTypes.SetPosition2D,240,40);
         var rotation=draft.AddNode(GraphNodeTypes.SetRotation2D,480,40);
         var scale=draft.AddNode(GraphNodeTypes.SetScale2D,720,40);
@@ -95,8 +98,16 @@ public partial class MainWindow
                 if(dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="TransformTargetInput").Items.Count!=1)
                     throw new Exception("Transform inspector offered an ineligible target");
             }
+            async Task ChooseVariable(string sourceName,string inputName,string variableName)
+            {
+                var choice=dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name==sourceName);
+                choice.SelectedIndex=Array.FindIndex(choice.Items.Cast<object>().ToArray(),item=>item.ToString()==variableName);
+                await Task.Delay(50);
+                if(choice.SelectedIndex<=0 || dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name==inputName).IsEnabled)
+                    throw new Exception("Variable source selection or constant input gating");
+            }
             await Select(position);
-            dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformValueInput").Text="135";
+            await ChooseVariable("TransformOperandInput","TransformValueInput","X переменная");
             dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformYInput").Text="-60";
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Select(rotation);
@@ -104,10 +115,10 @@ public partial class MainWindow
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Select(scale);
             dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformValueInput").Text="125";
-            dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformYInput").Text="175";
+            await ChooseVariable("TransformYOperandInput","TransformYInput","Y масштаб");
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Select(turn);
-            dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="TransformValueInput").Text="15";
+            await ChooseVariable("TransformOperandInput","TransformValueInput","Шаг");
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
             CaptureTestWindow(dialog,"graph-object-transform");
@@ -117,6 +128,23 @@ public partial class MainWindow
         }
         finally { if(dialog.IsVisible) dialog.Close(false); }
         var saved=await ProjectService.LoadSceneGraphAsync(project,scene) ?? throw new Exception("Graph transform reload");
+        var savedPosition=saved.Document.Nodes.Single(n=>n.Id==position);
+        var savedScale=saved.Document.Nodes.Single(n=>n.Id==scale);
+        var savedTurn=saved.Document.Nodes.Single(n=>n.Id==turn);
+        if(SceneGraphDraft.ReadId(savedPosition,"operand_variable_id")!=xVariable || SceneGraphDraft.ReadValue(savedPosition,"y")!="-60" ||
+           SceneGraphDraft.ReadId(savedScale,"secondary_operand_variable_id")!=yScaleVariable || SceneGraphDraft.ReadValue(savedScale,"x")!="125" ||
+           SceneGraphDraft.ReadId(savedTurn,"operand_variable_id")!=stepVariable)
+            throw new Exception("Graph transform variable serialization");
+        var loadedDraft=new SceneGraphDraft(saved.Document,[],sceneEntities:ProjectService.GraphEntities(scene),transformTargets:ids);
+        foreach(var variableId in new[]{xVariable,yScaleVariable,stepVariable})
+        {
+            try { loadedDraft.RemoveVariable(variableId); throw new Exception("Referenced transform variable removed"); }
+            catch(InvalidOperationException error) when(error.Message==EditorLocalization.Get("GraphVariableUsed")) { }
+        }
+        // Switching a secondary operand back to constant releases its variable reference.
+        loadedDraft.SetProperties(scale,"",actor.Id,125,secondaryValue:175);
+        loadedDraft.RemoveVariable(yScaleVariable);
+        loadedDraft.Compile();
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,player,180,SceneMovementKeys.Default,graph:saved.Compiled))
         {
@@ -154,7 +182,7 @@ public partial class MainWindow
         if(copyActor.Id==actor.Id || duplicate.Document.Nodes.Where(n=>GraphNodeTypes.IsTransformCommand(n.NodeTypeId))
             .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copyActor.Id) || !sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
             throw new Exception("Transform graph scene remap or authoring pose changed");
-        Console.WriteLine("Visual transform: real inspector, absolute and relative native pose, scale, bounds, blocked targets, remap PASS");
+        Console.WriteLine("Visual transform: real inspector, absolute and relative native pose, independent variable axes, scale, bounds, blocked targets, remap PASS");
     }
     /// <summary>Verify the generated no-code template, two live cycles and reset through a real HUD button.</summary>
     private async Task VerifyGraphDecorTemplateAsync(DirectoryInfo root)

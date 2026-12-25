@@ -100,6 +100,21 @@ public static class GraphNodeTypes
     /// <summary>Native scale is positive and at most 10; authored percent supports 0.01 to 10.</summary>
     public static bool ValidScale2D(int x, int y) => x is >= 1 and <= 1000 && y is >= 1 and <= 1000;
 
+    /// <summary>Validate known constants while a null numeric operand represents an Int32 variable resolved at dispatch.</summary>
+    public static bool ValidTransformConstants(string type, int? first, int? second)
+    {
+        static bool InRange(int? value, int min, int max) => value is not int n || n >= min && n <= max;
+        return type switch
+        {
+            SetPosition2D => InRange(first,-10000,10000) && InRange(second,-10000,10000),
+            Translate2D => InRange(first,-10000,10000) && InRange(second,-10000,10000) && !(first == 0 && second == 0),
+            SetScale2D => InRange(first,1,1000) && InRange(second,1,1000),
+            SetRotation2D => second is null && InRange(first,-360,360),
+            Rotate2D => second is null && InRange(first,-3600,3600) && first != 0,
+            _ => false
+        };
+    }
+
     /// <summary>Absolute world positions follow the Native Core authoring range.</summary>
     public static bool ValidPosition2D(int x, int y) => x is >= -10000 and <= 10000 && y is >= -10000 and <= 10000;
 
@@ -167,7 +182,7 @@ public static class GraphNodeTypes
 }
 
 internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null);
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
 /// <summary>Canonical unordered solid contact, or directed sensor/visitor pair.</summary>
@@ -404,7 +419,7 @@ public static class GraphCompiler
             bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchRay or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed;
             int next = op == Op.End ? -1 : Next(node, branch ? "true" : "out");
             int other = branch ? Next(node, "false") : -1;
-            int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0;
+            int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0, secondaryOperandSlot = -1;
             string? message = null;
             Guid target = Guid.Empty, secondaryTarget = Guid.Empty;
             bool loopAudio = false, raySensors = false;
@@ -629,33 +644,35 @@ public static class GraphCompiler
             }
             else if (op is Op.SetPosition2D or Op.SetRotation2D or Op.Translate2D or Op.Rotate2D or Op.SetScale2D)
             {
-                if (GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId)) Exact(node, "entity_id", "x", "y");
-                else Exact(node, "entity_id", "degrees");
+                bool pair = GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId);
+                bool firstVariable = node.Properties.ContainsKey("operand_variable_id");
+                bool secondVariable = pair && node.Properties.ContainsKey("secondary_operand_variable_id");
+                string firstKey = firstVariable ? "operand_variable_id" : pair ? "x" : "degrees";
+                string secondKey = secondVariable ? "secondary_operand_variable_id" : "y";
+                if (pair) Exact(node, "entity_id", firstKey, secondKey);
+                else Exact(node, "entity_id", firstKey);
                 target = Identity(node, "entity_id");
                 if ((sceneEntities is not null && !sceneEntities.Contains(target)) ||
                     (transformTargets is not null && !transformTargets.Contains(target)))
                     throw Error("GRAPH_REFERENCE", node.Id, "Transform target must be an enabled object without a collider, player control or decoration behaviour.");
-                if (GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId))
+                if (firstVariable)
                 {
-                    value = IntValue(node, "x");
-                    secondaryValue = IntValue(node, "y");
-                    bool valid = op switch
+                    if (!slots.TryGetValue(Identity(node, firstKey), out operandSlot))
+                        throw Error("GRAPH_REFERENCE", node.Id, "Transform variable does not exist.");
+                }
+                else value = IntValue(node, firstKey);
+                if (pair)
+                {
+                    if (secondVariable)
                     {
-                        Op.Translate2D => GraphNodeTypes.ValidTranslation2D(value, secondaryValue),
-                        Op.SetScale2D => GraphNodeTypes.ValidScale2D(value, secondaryValue),
-                        _ => GraphNodeTypes.ValidPosition2D(value, secondaryValue)
-                    };
-                    if (!valid)
-                        throw Error("GRAPH_TYPE", node.Id, op == Op.SetScale2D
-                            ? "Scale axes must be between 1 and 1000 percent."
-                            : "Position axes must be between -10000 and 10000; relative axes cannot both be zero.");
+                        if (!slots.TryGetValue(Identity(node, secondKey), out secondaryOperandSlot))
+                            throw Error("GRAPH_REFERENCE", node.Id, "Transform second variable does not exist.");
+                    }
+                    else secondaryValue = IntValue(node, secondKey);
                 }
-                else
-                {
-                    value = IntValue(node, "degrees");
-                    if (!(op == Op.Rotate2D ? GraphNodeTypes.ValidRotationDelta2D(value) : GraphNodeTypes.ValidRotation2D(value)))
-                        throw Error("GRAPH_TYPE", node.Id, "Absolute angle must be -360 to 360; relative angle -3600 to 3600 tenths, nonzero.");
-                }
+                if (!GraphNodeTypes.ValidTransformConstants(node.NodeTypeId,
+                    firstVariable ? null : value, !pair || secondVariable ? null : secondaryValue))
+                    throw Error("GRAPH_TYPE", node.Id, "Transform constant is outside its authored range or a zero relative shift.");
             }
             else if (op == Op.SetOpacity)
             {
@@ -764,7 +781,7 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight, jointCreation);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight, jointCreation, secondaryOperandSlot);
         }
 
         var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
