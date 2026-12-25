@@ -2027,6 +2027,81 @@ public partial class MainWindow
     }
 
     /// <summary>Creates a separate joint lab and verifies native motion and F8 diagnostics.</summary>
+    /// <summary>Exercises the installed motion template, independent source assets, native damping and F8 overlay.</summary>
+    private async Task VerifyMotionExampleAsync(DirectoryInfo root)
+    {
+        string source=Path.GetFullPath("samples/2D-Demo");
+        var sourceScene=File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene"));
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Лаборатория движений",source,motionExample:true);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene) ?? throw new Exception("Motion lab graph");
+        var player=ScenePlayer.Read(scene);
+        var robot=scene.Entities.Single(e=>e.Id==player.Id);
+        var free=scene.Entities.Single(e=>SceneBox2D.Read(e) is { Dynamic:true,InitialVelocityX:80,LinearDamping:0 });
+        var damped=scene.Entities.Single(e=>SceneBox2D.Read(e) is { Dynamic:true,InitialVelocityX:80,LinearDamping:3 });
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        byte[] authored=File.ReadAllBytes(scene.SceneFilePath);
+        if(scene.Entities.Length!=7 || SceneHud.Read(scene).Texts.Length!=3 ||
+            graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetVelocity2D)!=4 ||
+            graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.ApplyImpulse2D)!=2 ||
+            !sourceScene.SequenceEqual(File.ReadAllBytes(Path.Combine(source,"Scenes/Main.forgeScene"))) ||
+            File.Exists(Path.Combine(source,"Assets/Sprites/MotionLab-Panel.png")) ||
+            !File.ReadAllText(Path.Combine(directory,"README.md")).Contains("F8"))
+            throw new Exception("Motion lab source/template isolation");
+        using(var panel=SkiaSharp.SKBitmap.Decode(Path.Combine(directory,"Assets/Sprites/MotionLab-Panel.png")))
+            if(panel is null || panel.Width!=64 || panel.Height!=64) throw new Exception("Motion lab asset");
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")!="1")
+        {
+            using var off=new EngineRuntimeService(directory,scene.Entities.Where(e=>SceneBox2D.Read(e) is { Dynamic:false }));
+            if(off.PreviewMotion(off.CaptureSnapshot()).Any()) throw new Exception("Unsupported motion diagnostics");
+            return;
+        }
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,robot,player.Speed,
+            SceneMovementKeys.Read(scene), graph:graph.Compiled,hud:SceneHud.Read(scene));
+        world.SetPaused(true);
+        var preview=new RuntimePreviewWindow(directory,world,SceneCamera.Read(scene));
+        preview.Show();
+        try
+        {
+            await Task.Delay(100);
+            world.SetPreviewFocus(true); preview.SetPlaybackState(true);
+            var initial=world.PreviewMotion(world.CaptureSnapshot()).ToArray();
+            if(initial.Length!=3 || Math.Abs(initial.Single(m=>m.Id==free.Id).Velocity.X-1.6)>.01 ||
+                Math.Abs(initial.Single(m=>m.Id==damped.Id).Angular-Math.PI/3)>.01)
+                throw new Exception("F8 initial live speed");
+            preview.Render(world.CaptureSnapshot());
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.F8 });
+            if(!preview.PhysicsVisible || preview.VisibleMotionVectors!=2) throw new Exception("F8 motion vectors missing");
+            for(int i=0;i<60;i++) world.Step();
+            var after=world.PreviewMotion(world.CaptureSnapshot()).ToArray();
+            if(after.Single(m=>m.Id==free.Id).Velocity.X<1.5 ||
+                after.Single(m=>m.Id==damped.Id).Velocity.Length>.2 ||
+                Math.Abs(after.Single(m=>m.Id==damped.Id).Angular)>.2)
+                throw new Exception("Motion lab damping not observed");
+            if(!world.SetGraphKey("R",true)) throw new Exception("Motion lab R binding");
+            world.Step();
+            var launch=world.PreviewMotion(world.CaptureSnapshot()).ToArray();
+            if(launch.Single(m=>m.Id==free.Id).Velocity.X<1.5 ||
+                launch.Single(m=>m.Id==damped.Id).Velocity.X<1.4 ||
+                world.LogicStatus!=EditorLocalization.Get("MotionLabRelaunched"))
+                throw new Exception("Motion lab relaunch");
+            if(!world.SetGraphKey("X",true)) throw new Exception("Motion lab X binding");
+            world.Step();
+            preview.Render(world.CaptureSnapshot());
+            if(preview.VisibleMotionVectors!=0 || world.LogicStatus!=EditorLocalization.Get("MotionLabStopped"))
+                throw new Exception("Motion lab stop/F8");
+            if(!world.SetGraphKey("I",true)) throw new Exception("Motion lab I binding");
+            world.Step();
+            preview.Render(world.CaptureSnapshot());
+            if(preview.VisibleMotionVectors!=2 || world.LogicStatus!=EditorLocalization.Get("MotionLabImpulse"))
+                throw new Exception("Motion lab impulse/F8");
+            preview.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.F8 });
+            if(preview.PhysicsVisible || preview.VisibleMotionVectors!=0 || !authored.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))
+                throw new Exception("Motion F8 cleanup/source preservation");
+        }
+        finally { preview.Close(); }
+    }
+
     private async Task VerifyJointExampleAsync(DirectoryInfo root)
     {
         string source = Path.GetFullPath("samples/2D-Demo");
@@ -4054,6 +4129,7 @@ public partial class MainWindow
         await VerifyRayExampleAsync(root);
         await VerifyAreaExampleAsync(root);
         await VerifyJointExampleAsync(root);
+        await VerifyMotionExampleAsync(root);
         await VerifyOpacityGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);
