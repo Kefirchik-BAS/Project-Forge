@@ -3225,6 +3225,100 @@ public partial class MainWindow
         _cameraZoom = zoom;
         _cameraOffset = offset;
         RenderScene();
+        await VerifySpriteLibraryImportAsync(asset, target);
+    }
+
+    /// <summary>Verifies selected library imports do not edit the scene, overwrite files, or accept invalid images.</summary>
+    private async Task VerifySpriteLibraryImportAsync(string asset, string target)
+    {
+        if (!ImportLibraryButton.IsEnabled) throw new Exception("Library import unavailable");
+        var root = Directory.CreateTempSubdirectory("ForgeLibrarySmoke");
+        var directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
+        var spriteDirectory = Path.GetDirectoryName(target)!;
+        var baseline = _currentScene!;
+        var selection = _selectedEntityId;
+        var undo = UndoMenu.IsEnabled;
+        var redo = RedoMenu.IsEnabled;
+        var original = File.ReadAllBytes(target);
+        var sourceA = Path.Combine(Directory.CreateDirectory(Path.Combine(root.FullName, "A")).FullName, Path.GetFileName(target));
+        var sourceB = Path.Combine(Directory.CreateDirectory(Path.Combine(root.FullName, "B")).FullName, Path.GetFileName(target).ToUpperInvariant());
+        var invalid = Path.Combine(root.FullName, "broken.png");
+        var wrongFormat = Path.Combine(root.FullName, "wrong.jpg");
+        var tooLarge = Path.Combine(root.FullName, "large.png");
+        var jpeg = Path.Combine(root.FullName, "valid.jpg");
+        var imported = new List<string>();
+        try
+        {
+            File.WriteAllBytes(sourceA, original);
+            File.WriteAllBytes(sourceB, original);
+            File.WriteAllText(invalid, "not a PNG");
+            File.WriteAllBytes(wrongFormat, original);
+            using (var stream = File.Create(tooLarge)) stream.SetLength(SpriteLibraryImporter.MaxFileBytes + 1);
+            using (var pixels = new SkiaSharp.SKBitmap(2, 2))
+            {
+                pixels.Erase(SkiaSharp.SKColors.Red);
+                using var encoded = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 90);
+                File.WriteAllBytes(jpeg, encoded.ToArray());
+            }
+            var sources = new[] { sourceA, sourceB, invalid, wrongFormat, tooLarge, jpeg, target, sourceA };
+            var results = await Task.Run(() => SpriteLibraryImporter.Import(directory, sources));
+            imported.AddRange(results.Where(item => item.AssetPath is not null && !item.Reused)
+                .Select(item => Path.Combine(directory, item.AssetPath!)));
+            if (results.Count(item => item.AssetPath is not null && !item.Reused) != 3 ||
+                results.Count(item => item.Reused) != 1 || results.Count(item => item.Error is not null) != 4 ||
+                results[0].AssetPath is null || results[1].AssetPath is null ||
+                string.Equals(results[0].AssetPath, results[1].AssetPath, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(results[0].AssetPath, asset, StringComparison.OrdinalIgnoreCase) ||
+                !File.ReadAllBytes(target).SequenceEqual(original) ||
+                !File.ReadAllBytes(imported[0]).SequenceEqual(original) ||
+                !File.ReadAllBytes(imported[1]).SequenceEqual(original) ||
+                !File.ReadAllBytes(sourceA).SequenceEqual(original) ||
+                Directory.EnumerateFiles(spriteDirectory, ".forge-import-*.tmp").Any())
+                throw new Exception("Library import invalid data, collision, reuse or file preservation");
+            PresentSpriteImports(results, assign: false, baseline, selection);
+            if (!ReferenceEquals(baseline, _currentScene) || _selectedEntityId != selection ||
+                UndoMenu.IsEnabled != undo || RedoMenu.IsEnabled != redo ||
+                SpriteAssetsList.Items.Count < 4 || _assetPreviewBitmap is null)
+                throw new Exception("Library import mutated scene or did not refresh resources");
+            // A stale captured scene cannot be used for assignment; an unchanged selection is still undoable.
+            PresentSpriteImports([results[0]], assign: true, baseline with { Name = "Stale snapshot" }, selection);
+            if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Import assigned to stale scene");
+            PresentSpriteImports([results[0]], assign: true, baseline, selection);
+            if (ReferenceEquals(baseline, _currentScene) || !_currentScene!.Entities.Any(e =>
+                    e.Id == _selectedEntityId && ForgeSceneSprite2D.ReadAssetPath(e) == results[0].AssetPath))
+                throw new Exception("Single import failed to assign selected asset");
+            MoveHistory(false);
+            if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Single import assignment undo");
+            try
+            {
+                _ = SpriteLibraryImporter.Import(directory, Enumerable.Repeat(sourceA, SpriteLibraryImporter.MaxFiles + 1).ToArray());
+                throw new Exception("Library batch count limit");
+            }
+            catch (InvalidDataException) { }
+            if (!OperatingSystem.IsWindows())
+            {
+                var redirected = Directory.CreateDirectory(Path.Combine(root.FullName, "redirected")).FullName;
+                var outside = Directory.CreateDirectory(Path.Combine(root.FullName, "outside")).FullName;
+                Directory.CreateSymbolicLink(Path.Combine(redirected, "Assets"), outside);
+                try
+                {
+                    _ = SpriteLibraryImporter.Import(redirected, [sourceA]);
+                    throw new Exception("Library import followed redirected destination");
+                }
+                catch (InvalidDataException) { }
+                if (Directory.EnumerateFileSystemEntries(outside).Any()) throw new Exception("Library wrote through redirected path");
+            }
+        }
+        finally
+        {
+            SceneCanvas.Children.Clear();
+            ClearSpriteAssetPreview();
+            ClearSpriteCache();
+            foreach (var path in imported) File.Delete(path);
+            RefreshSpriteAssets(asset);
+            RenderScene();
+            root.Delete(true);
+        }
     }
 
     /// <summary>Verifies invalid grids leave assets untouched and valid grids append row-major pixel-exact frames.</summary>
