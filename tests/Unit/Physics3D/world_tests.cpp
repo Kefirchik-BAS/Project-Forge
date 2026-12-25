@@ -55,6 +55,34 @@ int main() {
         std::abs(resting_sphere->velocity.y)<0.1f,"sphere stopped on floor");
     require(world.state(floor)->position==ground().position && world.tick()==270,"static body and exact tick count");
 
+    // Contacts refer to the last completed Jolt solve, not a geometric overlap or durable sleep pair.
+    World contact_world;
+    const auto contact_floor=contact_world.create(ground());
+    const auto left=contact_world.create(box({-2,1.5f,0}));
+    const auto right=contact_world.create(box({2,1.5f,0}));
+    std::vector<BodyId> contacts{999};
+    require(contact_world.last_step_contacts(contact_floor,contacts)&&contacts.empty()&&contact_world.tick()==0,
+        "initial solver contact snapshot empty without ticking");
+    bool pair_seen=false;
+    for (unsigned i=0;i<120&&!pair_seen;++i) {
+        advance(contact_world,1);
+        require(contact_world.last_step_contacts(contact_floor,contacts),"contact query succeeds");
+        pair_seen=contacts==std::vector<BodyId>{left,right};
+    }
+    require(pair_seen,"Jolt floor contact snapshot has both sorted live dynamic bodies");
+    const auto contact_tick=contact_world.tick();
+    require(contact_world.last_step_contacts(left,contacts)&&contacts==std::vector<BodyId>{contact_floor}&&
+        contact_world.last_step_contacts(right,contacts)&&contacts==std::vector<BodyId>{contact_floor}&&
+        contact_world.tick()==contact_tick,"symmetric read-only solver contact snapshot");
+    require(!contact_world.last_step_contacts(falling,contacts)&&contacts==std::vector<BodyId>{contact_floor},
+        "foreign contact source leaves result unchanged");
+    require(contact_world.destroy(right)&&contact_world.last_step_contacts(contact_floor,contacts)&&contacts==std::vector<BodyId>{left}&&
+        !contact_world.last_step_contacts(right,contacts)&&contacts==std::vector<BodyId>{left},
+        "destroyed counterpart not published even before next step");
+    require(contact_world.set_velocity(left,{0,8,0}),"separate contact body");
+    advance(contact_world,10);
+    require(contact_world.last_step_contacts(left,contacts)&&contacts.empty(),"last step no contact after separation");
+
     // Initial velocity, dynamic command and impulse affect real solver motion in another independent world.
     World empty({0,0,0});
     auto controlled=box({0,2,0});

@@ -36,6 +36,7 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_ApplyPhysicsBody3DAngularImpulse(engine,0,0,1,2,3)==FORGE_UNSUPPORTED &&
         Forge_QueryPhysics3DSegment(engine,0,&segment,&segment_hit)==FORGE_UNSUPPORTED &&
         Forge_OverlapPhysicsSphere3D(engine,0,&overlap,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
+        Forge_GetPhysicsBody3DLastStepContacts(engine,0,0,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
         overlap_count==77 && overlap_hits[0]==99;
 #else
     ForgeWorldConfig config{sizeof(config),FORGE_WORLD_KIND_3D,1.0/60.0,4,1,0};
@@ -120,6 +121,12 @@ bool verify_physics3d(ForgeEngineHandle engine)
     overlap.ignore_entity=0;overlap.mask=3;overlap.center_x=30;
     if (Forge_OverlapPhysicsSphere3D(engine,world,&overlap,nullptr,0,&overlap_count)!=FORGE_OK || overlap_count!=0)
         return false;
+    // Initial snapshot and invalid outputs do not touch caller-owned buffers.
+    std::array<ForgeEntityHandle,4> contact_hits{99,98,97,96};uint32_t contact_count=77;
+    if (Forge_GetPhysicsBody3DLastStepContacts(engine,world,sphere,nullptr,0,&contact_count)!=FORGE_OK || contact_count!=0 ||
+        Forge_GetPhysicsBody3DLastStepContacts(engine,world,foreign,contact_hits.data(),4,&contact_count)!=FORGE_INVALID_HANDLE ||
+        Forge_GetPhysicsBody3DLastStepContacts(engine,world,sphere,nullptr,1,&contact_count)!=FORGE_INVALID_ARGUMENT ||
+        contact_count!=0 || contact_hits[0]!=99) return false;
     ForgeTransform3D pose{};pose.struct_size=sizeof(pose);
     if (Forge_SetWorldPaused(engine,world,1)!=FORGE_OK ||
         Forge_StepWorld(engine,world)!=FORGE_OK ||
@@ -132,10 +139,22 @@ bool verify_physics3d(ForgeEngineHandle engine)
         return false;
     ForgeUpdateResult frame{};frame.struct_size=sizeof(frame);
     if (Forge_SetWorldPaused(engine,world,0)!=FORGE_OK) return false;
+    bool contact_seen=false;
     for (int i=0;i<180;++i) {
         if (Forge_UpdateWorld(engine,world,1.0/60.0,&frame)!=FORGE_OK || frame.steps_executed!=1)
             return false;
+        if (!contact_seen) {
+            if (Forge_GetPhysicsBody3DLastStepContacts(engine,world,sphere,contact_hits.data(),4,&contact_count)!=FORGE_OK) return false;
+            if (contact_count) {
+                if (contact_count!=1 || contact_hits[0]!=floor || contact_hits[1]!=98 ||
+                    Forge_GetPhysicsBody3DLastStepContacts(engine,world,sphere,nullptr,0,&contact_count)!=FORGE_BUFFER_TOO_SMALL ||
+                    contact_count!=1 || Forge_GetPhysicsBody3DLastStepContacts(engine,world,floor,contact_hits.data(),4,&contact_count)!=FORGE_OK ||
+                    contact_count!=1 || contact_hits[0]!=sphere || contact_hits[1]!=98) return false;
+                contact_seen=true;
+            }
+        }
     }
+    if (!contact_seen) return false;
     if (Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_OK ||
         state.motion!=FORGE_PHYSICS_DYNAMIC || std::abs(state.position_y-.5f)>.04f ||
         Forge_GetEntityTransform3D(engine,world,sphere,&pose)!=FORGE_OK ||
@@ -767,7 +786,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 20 ||
+        version.abi_major != 1 || version.abi_minor != 21 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

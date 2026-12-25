@@ -502,3 +502,9 @@ Reserved fields must be zero; undersized structures fail with BUFFER_TOO_SMALL. 
 | Function | Contract |
 |---|---|
 | Forge_OverlapPhysicsSphere3D | Read-only spherical narrow-phase overlap, 32-byte query, static/dynamic mask, ignore entity, sorted unique entity handles (max 256). Count-only discovery, no partial buffer writes. |
+
+### Physics3D last-step contacts (ABI 1.21)
+
+| Function | Contract |
+|---|---|
+| `Forge_GetPhysicsBody3DLastStepContacts` | Live 3D body → sorted unique counterpart handles from last completed solve, max 256. Empty success; undersized capacity returns count only. Sleeping/inactive pairs may be absent, not a persistent collision event. Jolt OFF: `FORGE_UNSUPPORTED`. |

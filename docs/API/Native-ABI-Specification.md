@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.20.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.21.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -298,3 +298,7 @@ Forge_QueryPhysics3DSegment accepts ForgePhysics3DSegmentQuery (40 bytes; size, 
 ### Native Physics3D sphere overlap query (ABI 1.20)
 
 `ForgePhysics3DSphereQuery` is 32 bytes (size/mask, optional ignored entity at offset 8, centre XYZ and radius at offset 16). `Forge_OverlapPhysicsSphere3D` uses current Jolt narrow-phase solids, including passive/sleeping bodies. Centre components ±1000 metres, radius 0.025–100 metres, mask 1 static / 2 dynamic / 3 both. Ignore is zero or an attached live entity in the same World. Sorted unique live entity handles (max 256) are written only after the entire result validates. A null buffer is allowed with capacity zero; a miss returns OK with required_count zero. If capacity is insufficient, BUFFER_TOO_SMALL writes only required_count; other failures leave result buffer and count unchanged (including undersized query struct). Invalid entity ownership, absent body and solver unavailable are distinguished. The read-only query neither advances the world nor creates or mutates a body. This is a geometric overlap, not a contact event; Jolt's default collision tolerance applies. Optional OFF build retains the symbol and returns UNSUPPORTED without output writes.
+
+### Native Physics3D last-step contacts (ABI 1.21)
+
+`Forge_GetPhysicsBody3DLastStepContacts(engine, world, entity, buffer, capacity, required_count)` reports sorted unique live counterpart Entity handles from Jolt's last successfully completed solve, for one attached 3D body. No tick or wake is performed. Before the first step, an empty list is successful. Inactive/sleeping pairs may be absent; the solver cache may include speculative contacts. This is neither a geometric overlap nor persistent collision enter/exit state. Destroyed/detached bodies are not published, even prior to the next tick. Capacity is bounded by 256 handles; a null buffer with zero capacity can discover the count, undersize writes only `required_count`, other error paths leave both outputs unchanged. Foreign/stale handles, a missing body, invalid world and failed solver return errors. Builds without Jolt retain the symbol and return `FORGE_UNSUPPORTED`.

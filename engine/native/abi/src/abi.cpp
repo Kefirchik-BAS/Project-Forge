@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        20,
+        21,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1676,6 +1676,42 @@ extern "C" ForgeResult FORGE_CALL Forge_OverlapPhysicsSphere3D(
     });
 #else
     return unsupported_physics3d(engine,world,query,buffer,capacity,required_count);
+#endif
+}
+
+/// Read only the last successful solver step's contact cache; validate every public ECS counterpart.
+extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsBody3DLastStepContacts(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if (!required_count || (!buffer && capacity!=0) || capacity>forge::physics3d::max_bodies)
+        return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid contact output.");
+    return with_physics3d_body(engine,world,entity,[&](WorldSession& target,forge::physics3d::BodyId id) {
+        std::vector<forge::physics3d::BodyId> contacts;
+        if (!target.physics3d->last_step_contacts(id,contacts))
+            return physics3d_error(FORGE_INVALID_STATE,"Physics3D: contact snapshot unavailable.");
+        std::vector<ForgeEntityHandle> handles;handles.reserve(contacts.size());
+        for (const auto& [handle,body]:target.physics3d_bodies) {
+            if (!std::binary_search(contacts.begin(),contacts.end(),body)) continue;
+            const auto mapped=target.entities.find(handle);
+            if (handle==entity || mapped==target.entities.end() || !target.world->is_alive(mapped->second))
+                return physics3d_error(FORGE_INVALID_STATE,"Physics3D: contact entity unavailable.");
+            handles.push_back(handle);
+        }
+        if (handles.size()!=contacts.size())
+            return physics3d_error(FORGE_INVALID_STATE,"Physics3D: contact binding unavailable.");
+        std::sort(handles.begin(),handles.end());
+        const auto count=static_cast<uint32_t>(handles.size());
+        if (capacity<count) {
+            *required_count=count;
+            return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: contact output too small.");
+        }
+        if (count) std::copy(handles.begin(),handles.end(),buffer);
+        *required_count=count;
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,entity,buffer,capacity,required_count);
 #endif
 }
 
