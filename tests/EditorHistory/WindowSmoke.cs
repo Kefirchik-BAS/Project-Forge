@@ -178,7 +178,25 @@ public partial class MainWindow
         var saved = await _projectService.InstantiatePrefabAsync(project, file);
         if (SceneBox2D.Read(saved) != SceneBox2D.Read(custom)) throw new Exception("Mask prefab");
         var bitmap = GetSpriteBitmap(SceneSpriteAnimation.EditorSprite(robot)!)!;
-        var pending = EditMask(bitmap, null, true, 1, 128);
+        var animationFrames = SceneAnimationLibrary.AllFrames(robot).Distinct(StringComparer.Ordinal).ToArray();
+        if (animationFrames.Length < 2) throw new Exception("Animation mask test needs multiple frames");
+        var union = SceneBox2D.FromAnimationAlpha(animationFrames, LoadSpriteBitmap, 64, 128);
+        // The robot's two poses may share a silhouette. Check differing asset shapes too.
+        var diverse = animationFrames.Concat(new[] { "Assets/Sprites/beacon.png", "Assets/Sprites/crystal.png" }).ToArray();
+        var diverseUnion = SceneBox2D.FromAnimationAlpha(diverse, LoadSpriteBitmap, 64, 128);
+        var common = SceneBox2D.FromAnimationAlpha(diverse, LoadSpriteBitmap, 64, 128, intersection: true);
+        var frameMasks = diverse.Select(path =>
+        {
+            using var decoded = LoadSpriteBitmap(path)!;
+            return SceneBox2D.FromAlpha(decoded, 64, 128);
+        }).ToArray();
+        if (diverseUnion == common || Enumerable.Range(0, diverseUnion.Length).Any(i =>
+            (diverseUnion[i] == '1') != frameMasks.Any(frame => frame[i] == '1') ||
+            (common[i] == '1') != frameMasks.All(frame => frame[i] == '1')))
+            throw new Exception("Animation mask exact union/intersection");
+        try { SceneBox2D.FromAnimationAlpha(animationFrames.Append("Assets/Sprites/missing.png"), LoadSpriteBitmap, 64, 128); throw new Exception("Missing frame accepted"); }
+        catch (InvalidDataException) { }
+        var pending = EditMask(bitmap, null, true, 1, 128, animationFrames);
         await Task.Delay(250);
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime app)
             throw new Exception("Mask test requires a desktop application");
@@ -194,6 +212,11 @@ public partial class MainWindow
             window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name)
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
+        ClickMaskTool("MaskAnimationUnion");
+        if (!button.IsEnabled) throw new Exception("Animation union unavailable");
+        ClickMaskTool("MaskAnimationIntersection");
+        ClickMaskTool("UndoStroke");
+        if (!button.IsEnabled) throw new Exception("Animation union undo");
         ClickMaskTool("ClearShape");
         if (button.IsEnabled) throw new Exception("Cleared mask accepted");
         ClickMaskTool("UndoStroke");
@@ -208,7 +231,7 @@ public partial class MainWindow
             image.Save("out/editor-views/collider.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (await pending != SceneBox2D.FromAlpha(bitmap, 64, 128)) throw new Exception("Apply automatic mask");
+        if (await pending != union) throw new Exception("Apply animation union mask");
     }
 
     /// <summary>Exercises the saved shape, inspector undo, a transparent passage and fast native preview input.</summary>
