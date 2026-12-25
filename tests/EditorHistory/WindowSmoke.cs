@@ -1355,8 +1355,9 @@ public partial class MainWindow
         var scene = await _projectService.LoadMainSceneAsync(project);
         var spin = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "rotate");
         var bob = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "bob");
+        var orbiter = scene.Entities.Single(e => SceneDecorBehaviour.Read(e)?.Mode == "orbit");
         var player = scene.Entities.Single(e => e.Id == ScenePlayer.Read(scene).Id);
-        if (SceneBox2D.Read(spin) is not null || SceneBox2D.Read(bob) is not null || SceneBox2D.Read(player) is null ||
+        if (SceneBox2D.Read(orbiter) is not null || SceneBox2D.Read(spin) is not null || SceneBox2D.Read(bob) is not null || SceneBox2D.Read(player) is null ||
             !original.SequenceEqual(File.ReadAllBytes(sourceScene)) || SceneCamera.Read(scene).Target != player.Id)
             throw new Exception("Decoration template data or source isolation");
         var prefab = await _projectService.InstantiatePrefabAsync(project, "BobbingCrystal.forgePrefab");
@@ -1369,9 +1370,11 @@ public partial class MainWindow
         world.SetPaused(true);
         for (int tick = 0; tick < 15; tick++) world.Step();
         var state = world.CaptureSnapshot();
-        if (world.BehaviourCount != 2 || world.DrainBehaviourDiagnostics().Length != 0 ||
+        if (world.BehaviourCount != 3 || world.DrainBehaviourDiagnostics().Length != 0 ||
             Math.Abs(state.Single(e => e.Id == spin.Id).Transform.RotationDegrees - 22.5) > .001 ||
             Math.Abs(state.Single(e => e.Id == bob.Id).Transform.PositionY - (-46)) > .001 ||
+            Math.Abs(state.Single(e => e.Id == orbiter.Id).Transform.PositionX - 105 * Math.Cos(-3 * Math.PI / 8)) > .001 ||
+            Math.Abs(state.Single(e => e.Id == orbiter.Id).Transform.PositionY - 105 * Math.Sin(-3 * Math.PI / 8)) > .001 ||
             ForgeSceneTransform2D.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == bob.Id)).PositionY != -70)
             throw new Exception("Decoration template did not simulate or modified authored scene");
     }
@@ -1924,6 +1927,7 @@ public partial class MainWindow
         internal int Fixed, Frames, Starts;
         internal bool Created, Destroyed, LiveDuringDestroy;
         internal ProjectForge.GameSdk.Transform2D Pose;
+        internal ProjectForge.GameSdk.IWorld WorldAccess => World;
         protected override void OnCreate()
         {
             Created = Entity.IsValid;
@@ -1960,6 +1964,13 @@ public partial class MainWindow
         if (!script.Created || script.Entity.Id.Value != actor.Id ||
             Math.Abs(script.Pose.X - authored.PositionX) > .001 || Math.Abs(script.Pose.Y - authored.PositionY) > .001)
             throw new Exception("Native behaviour could not read actual ECS transform");
+        if (!script.WorldAccess.TryGetEntity(new(collider.Id), out var colliderHandle) || !colliderHandle.IsValid ||
+            !script.WorldAccess.TryGetEntity(new(decor.Id), out var decorHandle) || decorHandle.WorldId != script.Entity.WorldId ||
+            script.WorldAccess.TryGetEntity(new(Guid.NewGuid()), out _) ||
+            !script.Entity.TryGet<ProjectForge.GameSdk.Sprite2D>(out var sprite) ||
+            sprite.AssetPath != session.CaptureSnapshot().Single(x => x.Id == actor.Id).SpriteAssetPath ||
+            decorHandle.TryGet<ProjectForge.GameSdk.Sprite2D>(out _) || script.Entity.TrySet(sprite))
+            throw new Exception("SDK same-world entity lookup or read-only native Sprite2D");
         try { session.AttachTrustedBehaviour(Guid.NewGuid(), new NativeBehaviourProbe()); throw new Exception("Unknown native entity accepted"); }
         catch (ArgumentException) { }
         var result = session.Update(1.0 / 30);
@@ -1980,6 +1991,7 @@ public partial class MainWindow
         if (session.DrainBehaviourDiagnostics().Length != 0) throw new Exception("Unexpected script diagnostics");
         session.Dispose();
         if (!script.Destroyed || !script.LiveDuringDestroy || script.Entity.IsValid ||
+            script.WorldAccess.TryGetEntity(new(decor.Id), out _) || decorHandle.IsValid ||
             script.Entity.TryGet<ProjectForge.GameSdk.Transform2D>(out _) || decorScript.Entity.TrySet(next))
             throw new Exception("Native behaviour disposal order or stale component read");
     }
@@ -2040,6 +2052,16 @@ public partial class MainWindow
         await ShowProjectAsync(project);
         RefreshHierarchy(spin.Id);
         if (!ApplyDecor.IsEnabled || ClearDecor.IsEnabled) throw new Exception("Decor selection defaults");
+        DecorMode.SelectedIndex = 2;
+        DecorRotation.Text = "60";
+        DecorRadius.Text = "80";
+        OnDecorBehaviourClick(ApplyDecor, new RoutedEventArgs());
+        if (!DecorRadius.IsVisible || DecorFrequency.IsVisible ||
+            SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == spin.Id)) is not { Mode: "orbit", Rate: 60, Amplitude: 80 })
+            throw new Exception("Orbit authoring and active fields");
+        MoveHistory(false);
+        if (SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == spin.Id)).HasValue)
+            throw new Exception("Orbit undo");
         DecorMode.SelectedIndex = 0;
         DecorRotation.Text = "90";
         OnDecorBehaviourClick(ApplyDecor, new RoutedEventArgs());

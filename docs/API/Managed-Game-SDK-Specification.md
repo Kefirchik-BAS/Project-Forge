@@ -363,3 +363,8 @@ attachment is enabled; test code uses a host-only binding.
 Запись происходит в текущем ECS, не в файле сцены; snapshot отображает новые данные.
 Устаревший handle, другой поток, отсутствующий адаптер записи или неподдерживаемый тип
 возвращают false. Загрузка внешних сборок и изменение иных компонентов пока не включены.
+
+
+### Реализация SDK-07 (предварительная)
+
+В текущем доверенном Managed Runtime доступны Entity.Get/TryGet<Transform2D>, ограниченные Set/TrySet<Transform2D>, read-only Entity.Get/TryGet<Sprite2D> и protected GameBehaviour.World.TryGetEntity(EntityId, out Entity). IWorld.Id идентифицирует конкретную сессию мира, а EntityId — сериализуемый UUID. Lookup выдаёт проверенный handle текущего поколения; старые handles остаются невалидными. Sprite2D.AssetPath — снимок активного кадра, не владеет данным ресурсом. Остальные части интерфейса выше остаются proposal.
