@@ -1771,20 +1771,26 @@ public partial class MainWindow
         var actor = scene.Entities.Single(e => e.Id == player.Id);
         var ground = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ContactLabGround"));
         var beacon = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ContactLabIndicator"));
+        var sensor = scene.Entities.Single(e => e.Name == EditorLocalization.Get("ContactLabSensor"));
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         var hud = SceneHud.Read(scene);
-        if (scene.Entities.Length != 5 || SceneBox2D.Read(actor) is not { Dynamic: true, Platformer: true } ||
+        if (scene.Entities.Length != 6 || SceneBox2D.Read(actor) is not { Dynamic: true, Platformer: true } ||
             SceneBox2D.Read(beacon) is not null || SceneSpritePresentation.Read(beacon)?.OpacityPercent != 25 ||
-            !graph.Compiled.ContactPairs.SequenceEqual([GraphContactPair.Create(actor.Id, ground.Id)]) ||
-            hud.Texts.Count(t => t.Binding?.Source == HudValueSource.GraphInt) != 2 ||
+            !graph.Compiled.ContactPairs.SequenceEqual([GraphContactPair.Create(actor.Id, ground.Id), GraphContactPair.Create(sensor.Id, actor.Id, true)]) ||
+            SceneBox2D.Read(sensor) is not { IsTrigger: true } || SceneSpritePresentation.Read(sensor)?.OpacityPercent != 35 ||
+            hud.Texts.Count(t => t.Binding?.Source == HudValueSource.GraphInt) != 4 ||
             !sourceScene.SequenceEqual(File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"))) ||
-            File.Exists(Path.Combine(source, "Assets/Sprites/ContactLab-Panel.png")) || !File.Exists(Path.Combine(directory, "README.md")))
+            (File.Exists(Path.Combine(source, "Assets/Sprites/ContactLab-Panel.png")) || File.Exists(Path.Combine(source, "Assets/Sprites/ContactLab-Sensor.png"))) || !File.Exists(Path.Combine(directory, "README.md")))
             throw new Exception("Contact lab ownership or authoring");
         using (var tile = new Avalonia.Media.Imaging.Bitmap(Path.Combine(directory, "Assets/Sprites/ContactLab-Panel.png")))
             if (tile.PixelSize != new PixelSize(64, 64)) throw new Exception("Contact lab panel image");
+        using (var marker = new Avalonia.Media.Imaging.Bitmap(Path.Combine(directory, "Assets/Sprites/ContactLab-Sensor.png")))
+            if (marker.PixelSize != new PixelSize(64, 64)) throw new Exception("Contact lab sensor image");
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") != "1") return;
         var enter = hud.Texts.Single(t => t.Text == EditorLocalization.Get("ContactLabEnter")).Binding!;
         var exit = hud.Texts.Single(t => t.Text == EditorLocalization.Get("ContactLabExit")).Binding!;
+        var sensorEnter = hud.Texts.Single(t => t.Text == EditorLocalization.Get("ContactLabSensorEnter")).Binding!;
+        var sensorExit = hud.Texts.Single(t => t.Text == EditorLocalization.Get("ContactLabSensorExit")).Binding!;
         using var world = EngineRuntimeService.StartScene(directory, scene.Entities, actor, player.Speed,
             SceneMovementKeys.Read(scene), graph: graph.Compiled, hud: hud);
         world.SetPaused(true);
@@ -1796,7 +1802,9 @@ public partial class MainWindow
             world.SetPreviewFocus(true);
             preview.SetPlaybackState(true);
             int? Alpha() => world.CaptureSnapshot().Single(e => e.Id == beacon.Id).Presentation?.OpacityPercent;
-            if (Alpha() != 25 || world.ReadHudValue(enter) != 0 || world.ReadHudValue(exit) != 0)
+            int? SensorAlpha() => world.CaptureSnapshot().Single(e => e.Id == sensor.Id).Presentation?.OpacityPercent;
+            if (Alpha() != 25 || SensorAlpha() != 35 || world.ReadHudValue(enter) != 0 || world.ReadHudValue(exit) != 0 ||
+                world.ReadHudValue(sensorEnter) != 0 || world.ReadHudValue(sensorExit) != 0)
                 throw new Exception("Contact lab initial HUD");
             for (int tick = 0; tick < 180; tick++) world.Step();
             preview.Render(world.CaptureSnapshot());
@@ -1804,17 +1812,32 @@ public partial class MainWindow
                 SpritePreviewGeometry.BaseSize(new PixelSize(64, 64)) != new Size(64, 64))
                 throw new Exception("Contact lab sprite aspect");
             if (Alpha() != 100 || world.ReadHudValue(enter) != 1 || world.ReadHudValue(exit) != 0 ||
-                world.LogicStatus != EditorLocalization.Get("ContactLabOn")) throw new Exception("Contact lab landing");
+                world.LogicStatus != EditorLocalization.Get("ContactLabOn") || SensorAlpha() != 100 ||
+                world.ReadHudValue(sensorEnter) != 1 || world.ReadHudValue(sensorExit) != 0) throw new Exception("Contact lab landing");
             await Task.Delay(80);
             CaptureTestWindow(preview, "contact-tutorial");
             world.SetJumpKey(true); world.Step(); world.SetJumpKey(false);
             for (int tick = 0; tick < 12; tick++) world.Step();
             preview.Render(world.CaptureSnapshot());
             if (Alpha() != 25 || world.ReadHudValue(enter) != 1 || world.ReadHudValue(exit) != 1 ||
-                world.LogicStatus != EditorLocalization.Get("ContactLabOff")) throw new Exception("Contact lab jump");
+                world.LogicStatus != EditorLocalization.Get("ContactLabOff") || SensorAlpha() != 35 ||
+                world.ReadHudValue(sensorEnter) != 1 || world.ReadHudValue(sensorExit) != 1) throw new Exception("Contact lab jump");
             for (int tick = 0; tick < 180; tick++) world.Step();
             if (Alpha() != 100 || world.ReadHudValue(enter) != 2 || world.ReadHudValue(exit) != 1 ||
-                world.InspectLogic()?.Error != null) throw new Exception("Contact lab re-entry");
+                world.InspectLogic()?.Error != null || SensorAlpha() != 100 || world.ReadHudValue(sensorEnter) != 2 ||
+                world.ReadHudValue(sensorExit) != 1) throw new Exception("Contact lab re-entry");
+            world.SetMovementKey(3, true);
+            for (int tick = 0; tick < 60; tick++) world.Step();
+            world.SetMovementKey(3, false);
+            if (world.ReadHudValue(enter) != 2 || world.ReadHudValue(exit) != 1 ||
+                world.ReadHudValue(sensorEnter) != 2 || world.ReadHudValue(sensorExit) != 2 || SensorAlpha() != 35)
+                throw new Exception("Walking out of sensor must preserve floor contact");
+            world.SetMovementKey(1, true);
+            for (int tick = 0; tick < 60; tick++) world.Step();
+            world.SetMovementKey(1, false);
+            if (world.ReadHudValue(enter) != 2 || world.ReadHudValue(exit) != 1 ||
+                world.ReadHudValue(sensorEnter) != 3 || world.ReadHudValue(sensorExit) != 2 || SensorAlpha() != 100)
+                throw new Exception("Walking into sensor must preserve floor contact");
             if (SceneSpritePresentation.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == beacon.Id))?.OpacityPercent != 25)
                 throw new Exception("Contact lab runtime changed saved appearance");
         }
