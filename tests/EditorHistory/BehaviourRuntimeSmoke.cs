@@ -4,19 +4,28 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityComponentReader
+    private sealed class TestLifetime : IEntityLifetime, IEntityComponentReader, IEntityComponentWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
+        private readonly Dictionary<EntityId, Transform2D> _poses = new();
         public bool IsAlive(EntityId entity, uint generation) => Generations.TryGetValue(entity, out uint value) && value == generation;
         public bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent
         {
             value = default;
             if (typeof(T) != typeof(Transform2D) || !IsAlive(entity, generation)) return false;
-            value = (T)(object)new Transform2D(12, -3, 0, 1, 1);
+            value = (T)(object)_poses.GetValueOrDefault(entity, new Transform2D(12, -3, 0, 1, 1));
+            return true;
+        }
+        public bool TryWrite<T>(EntityId entity, uint generation, in T value) where T : struct, IComponent
+        {
+            if (!IsAlive(entity, generation) || value is not Transform2D pose || !pose.IsValid) return false;
+            _poses[entity] = pose;
             return true;
         }
     }
+
+    private readonly record struct Unsupported(int Value) : IComponent;
 
     private sealed class Probe(List<string> calls, string? fail = null, Action? update = null) : GameBehaviour
     {
@@ -68,11 +77,18 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Entity identity");
         if (!probe.Entity.TryGet<Transform2D>(out var snapshot) || snapshot.X != 12 || probe.Entity.Get<Transform2D>().Y != -3)
             throw new Exception("Typed component copy");
+        var next = snapshot with { X = 10000, RotationDegrees = 450, ScaleY = 10 };
+        probe.Entity.Set(next);
+        if (probe.Entity.Get<Transform2D>() != next || snapshot.X != 12 ||
+            probe.Entity.TrySet(next with { ScaleX = 0 }) || probe.Entity.TrySet(next with { X = 10001 }) ||
+            probe.Entity.TrySet(next with { Y = double.NaN }) || probe.Entity.TrySet(new Unsupported(1)) ||
+            default(Entity).TrySet(next) || probe.Entity.Get<Transform2D>() != next)
+            throw new Exception("Typed write validation or copy semantics");
         bool crossThreadValid = true, crossThreadRejected = false;
         // A dedicated OS thread avoids thread-pool task inlining while the caller waits.
         var worker = new Thread(() =>
         {
-            crossThreadValid = probe.Entity.IsValid;
+            crossThreadValid = probe.Entity.IsValid || probe.Entity.TrySet(next);
             try { runtime.Update(.1f); }
             catch (InvalidOperationException) { crossThreadRejected = true; }
         });
@@ -86,7 +102,7 @@ internal static class BehaviourRuntimeSmoke
         world.Generations[id] = 2;
         runtime.Update(.1f);
         Equal(calls, "create", "enable", "start", "fixed", "update", "disable", "enable", "update", "disable", "destroy");
-        if (probe.Entity.IsValid || probe.Entity.TryGet<Transform2D>(out _) || runtime.Destroy(token)) throw new Exception("Stale binding retained");
+        if (probe.Entity.IsValid || probe.Entity.TryGet<Transform2D>(out _) || probe.Entity.TrySet(next) || runtime.Destroy(token)) throw new Exception("Stale binding retained");
         try { runtime.Attach(id, 1, new Probe([])); throw new Exception("Stale generation accepted"); }
         catch (ArgumentException) { }
 

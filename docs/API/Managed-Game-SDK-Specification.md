@@ -351,3 +351,15 @@ follow executed native steps (world updates are sliced when behaviours are activ
 callbacks run once per unpaused frame, and explicit paused Step runs only fixed callbacks.
 Lifecycle teardown precedes native World destruction. No user assembly loading or editor
 attachment is enabled; test code uses a host-only binding.
+
+
+## SDK-03: запись Transform2D
+
+`Entity.TrySet<T>(in T)` заменяет только поддерживаемый существующий компонент;
+`Set<T>` сообщает об отказе исключением. Не добавляет компоненты неявно. Native bridge
+разрешает запись Transform2D только объектам без коллайдера, не назначенным игроком:
+поза физического тела и кеши контактов принадлежат физике. Позиции ограничены ±10000,
+масштаб (0; 10], все поля конечны. Native Core повторно проверяет значения.
+Запись происходит в текущем ECS, не в файле сцены; snapshot отображает новые данные.
+Устаревший handle, другой поток, отсутствующий адаптер записи или неподдерживаемый тип
+возвращают false. Загрузка внешних сборок и изменение иных компонентов пока не включены.

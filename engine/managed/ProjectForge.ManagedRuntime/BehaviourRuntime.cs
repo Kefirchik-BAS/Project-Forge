@@ -19,6 +19,13 @@ public interface IEntityComponentReader
     bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent;
 }
 
+/// <summary>Optional typed write adapter; implementations replace existing components only.</summary>
+public interface IEntityComponentWriter
+{
+    /// <summary>Attempts to apply a value to a supported, validated live component.</summary>
+    bool TryWrite<T>(EntityId entity, uint generation, in T value) where T : struct, IComponent;
+}
+
 /// <summary>Bounded diagnostic for a callback exception, tied to one instance and entity.</summary>
 /// <param name="CorrelationId">Unique diagnostic identity.</param>
 /// <param name="BindingId">Runtime binding token.</param>
@@ -77,6 +84,10 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         return ((IEntityLease)this).IsAlive(id, generation) &&
             _world is IEntityComponentReader reader && reader.TryRead(id, generation, out value);
     }
+
+    bool IEntityLease.TryWrite<T>(EntityId id, uint generation, in T value) =>
+        ((IEntityLease)this).IsAlive(id, generation) &&
+        _world is IEntityComponentWriter writer && writer.TryWrite(id, generation, in value);
 
     /// <summary>Attaches a fresh behaviour instance and executes create/optional enable on the owner thread.</summary>
     public Guid Attach(EntityId entity, uint generation, GameBehaviour behaviour, bool enabled = true)
