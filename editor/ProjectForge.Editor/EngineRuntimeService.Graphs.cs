@@ -312,6 +312,15 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                     var appearance = _presentations.GetValueOrDefault(opacityTarget, SceneSpritePresentation.Default);
                     _presentations[opacityTarget] = appearance with { OpacityPercent = Math.Clamp(command.Value, 0, 100) };
                     break;
+                case GraphGameCommandKind.SetAmbientLight:
+                    // Runtime-local override; fresh scene load restores authoring values before Start.
+                    AmbientLight = Math.Clamp(command.Value, 0, 100);
+                    break;
+                case GraphGameCommandKind.SetLightIntensity when command.EntityId is Guid lightTarget:
+                    if (!_pointLights.TryGetValue(lightTarget, out var light))
+                        throw new GraphDiagnosticException("GRAPH_LIGHT", _logic?.GraphId ?? Guid.Empty, null, "Point light target unavailable.");
+                    _pointLights[lightTarget] = light with { Intensity = Math.Clamp(command.Value, 0, 100) };
+                    break;
                 case GraphGameCommandKind.SetVisible when command.EntityId is Guid entityId:
                     // Rendering only: ECS identity, camera target, physics and trigger state are unchanged.
                     if (command.Visible) _hiddenVisuals.Remove(entityId);

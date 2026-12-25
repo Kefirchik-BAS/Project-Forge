@@ -83,6 +83,8 @@ public static class GraphNodeTypes
     public const string ResetCamera = "forge.camera.reset";
     public const string SetVisible = "forge.game.set_visible";
     public const string SetOpacity = "forge.sprite.set_opacity";
+    public const string SetLightIntensity = "forge.light2d.set_intensity";
+    public const string SetAmbientLight = "forge.light2d.set_ambient";
     public const string SetPosition2D = "forge.transform2d.set_position";
     public const string SetRotation2D = "forge.transform2d.set_rotation";
     public const string Translate2D = "forge.transform2d.translate";
@@ -178,7 +180,7 @@ public static class GraphNodeTypes
         return type switch
         {
             Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
-            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetLightIntensity or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D => [Input(), Output("true"), Output("false")],
             End => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -186,7 +188,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
@@ -279,7 +281,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -405,6 +407,8 @@ public static class GraphCompiler
                 GraphNodeTypes.ResetCamera => Op.ResetCamera,
                 GraphNodeTypes.SetVisible => Op.SetVisible,
                 GraphNodeTypes.SetOpacity => Op.SetOpacity,
+                GraphNodeTypes.SetLightIntensity => Op.SetLightIntensity,
+                GraphNodeTypes.SetAmbientLight => Op.SetAmbientLight,
                 GraphNodeTypes.SetPosition2D => Op.SetPosition2D,
                 GraphNodeTypes.SetRotation2D => Op.SetRotation2D,
                 GraphNodeTypes.Translate2D => Op.Translate2D,
@@ -692,23 +696,29 @@ public static class GraphCompiler
                     firstVariable ? null : value, !pair || secondVariable ? null : secondaryValue))
                     throw Error("GRAPH_TYPE", node.Id, "Transform constant is outside its authored range or a zero relative shift.");
             }
-            else if (op == Op.SetOpacity)
+            else if (op is Op.SetOpacity or Op.SetLightIntensity or Op.SetAmbientLight)
             {
                 bool variable = node.Properties.ContainsKey("operand_variable_id");
-                Exact(node, "entity_id", variable ? "operand_variable_id" : "percent");
-                target = Identity(node, "entity_id");
-                if (sceneEntities is not null && !sceneEntities.Contains(target))
-                    throw Error("GRAPH_REFERENCE", node.Id, "Opacity target is not an enabled scene entity.");
+                if (op == Op.SetAmbientLight)
+                    Exact(node, variable ? "operand_variable_id" : "percent");
+                else
+                {
+                    Exact(node, "entity_id", variable ? "operand_variable_id" : "percent");
+                    target = Identity(node, "entity_id");
+                    if (sceneEntities is not null && !sceneEntities.Contains(target) ||
+                        op == Op.SetLightIntensity && sceneLights is not null && !sceneLights.Contains(target))
+                        throw Error("GRAPH_REFERENCE", node.Id, "Visual target is not an eligible enabled scene entity.");
+                }
                 if (variable)
                 {
                     if (!slots.TryGetValue(Identity(node, "operand_variable_id"), out operandSlot))
-                        throw Error("GRAPH_REFERENCE", node.Id, "Opacity variable does not exist.");
+                        throw Error("GRAPH_REFERENCE", node.Id, "Visual percentage variable does not exist.");
                 }
                 else
                 {
                     value = IntValue(node, "percent");
                     if (value is < 0 or > 100)
-                        throw Error("GRAPH_TYPE", node.Id, "Opacity must be between 0 and 100 percent.");
+                        throw Error("GRAPH_TYPE", node.Id, "Visual value must be between 0 and 100 percent.");
                 }
             }
             else if (op == Op.SetVisible)
