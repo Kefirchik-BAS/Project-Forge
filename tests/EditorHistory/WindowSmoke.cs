@@ -2022,6 +2022,10 @@ public partial class MainWindow
         var sourceScene = File.ReadAllBytes(Path.Combine(source, "Scenes/Main.forgeScene"));
         var project = await _projectService.CreateFromTemplateAsync(root.FullName, "Проверка соединений", source, jointExample: true);
         var scene = await _projectService.LoadMainSceneAsync(project);
+        var graph = await ProjectService.LoadSceneGraphAsync(project,scene) ?? throw new Exception("Joint lab graph");
+        if (graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.BreakJoint2D)!=1 ||
+            graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.CreateJoint2D)!=1)
+            throw new Exception("Joint lab keyboard nodes");
         var player = ScenePlayer.Read(scene);
         var robot = scene.Entities.Single(e => e.Id == player.Id);
         var rigid = scene.Entities.Single(e => SceneDistanceJoint2D.Read(e) is { Spring: false });
@@ -2050,7 +2054,7 @@ public partial class MainWindow
             return;
         }
         using var world = EngineRuntimeService.StartScene(directory, scene.Entities, robot, player.Speed,
-            SceneMovementKeys.Read(scene), hud: SceneHud.Read(scene));
+            SceneMovementKeys.Read(scene), graph: graph.Compiled, hud: SceneHud.Read(scene));
         world.SetPaused(true);
         var probe = new NativeBehaviourProbe();
         world.AttachTrustedBehaviour(rigid.Id, probe);
@@ -2111,6 +2115,20 @@ public partial class MainWindow
                 Math.Abs(settled.CurrentLength-changed.CurrentLength) < 5 ||
                 !api.TryDestroyDistanceJoint2D(replacement) || replacement.IsValid || !joint.Handle.IsValid)
                 throw new Exception("Runtime solver movement or joint lifetime");
+            if (!world.SetGraphKey("R",true)) throw new Exception("Restore key missing");
+            world.Step();
+            if (world.LogicStatus!=EditorLocalization.Get("JointLabRestored") ||
+                !api.TryGetDistanceJoint2D(springEntity,out var restored) || !restored.Spring || !restored.Handle.IsValid)
+                throw new Exception("Graph restore was not a real joint");
+            world.SetGraphKey("R",false); world.SetGraphKey("R",true); world.Step();
+            if (!api.TryGetDistanceJoint2D(springEntity,out var same) || !same.Handle.Equals(restored.Handle))
+                throw new Exception("Duplicate graph create replaced current constraint");
+            world.SetGraphKey("B",true); world.Step();
+            if (world.LogicStatus!=EditorLocalization.Get("JointLabBroken") || restored.Handle.IsValid ||
+                api.TryGetDistanceJoint2D(springEntity,out _)) throw new Exception("Graph key did not break joint");
+            world.SetGraphKey("R",false); world.SetGraphKey("R",true); world.Step();
+            if (!api.TryGetDistanceJoint2D(springEntity,out var recreated) || !recreated.Handle.IsValid ||
+                restored.Handle.Equals(recreated.Handle)) throw new Exception("Graph key recreation lifetime");
             if (SceneDistanceJoint2D.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e => e.Id == spring.Id)) !=
                 SceneDistanceJoint2D.Read(spring))
                 throw new Exception("Runtime joint edit altered saved authoring");
@@ -2499,7 +2517,7 @@ public partial class MainWindow
         scene = scene with { Entities = [support,owner,sensor] };
         await _projectService.SaveSceneAsync(project,scene);
         var draft = SceneGraphDraft.Create("Joint",[],sceneEntities:ProjectService.GraphEntities(scene),
-            solidBodies:ProjectService.GraphSolidBodies(scene));
+            solidBodies:ProjectService.GraphSolidBodies(scene),dynamicBodies:ProjectService.GraphDynamicBodies(scene));
         var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
         var yes = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
         var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
@@ -2514,11 +2532,18 @@ public partial class MainWindow
         draft.Disconnect(start,"out"); draft.Connect(start,"out",condition); draft.Connect(timer,"out",condition);
         draft.Connect(condition,"true",breaker); draft.Connect(breaker,"out",yes);
         draft.Connect(condition,"false",no); draft.Connect(no,"out",end);
+        var restoreKey=draft.AddNode(GraphNodeTypes.KeyDown,40,520);
+        draft.SetProperties(restoreKey,"R",null,0);
+        var create=draft.AddNode(GraphNodeTypes.CreateJoint2D,276,520);
+        draft.SetProperties(create,"",owner.Id,50,visible:true,otherEntity:support.Id,jointHertzTenths:20,jointDampingPercent:25);
+        draft.Connect(restoreKey,"out",create); draft.Connect(create,"out",end);
         var saved = draft.Document;
         try { draft.SetProperties(condition,"",owner.Id,0); throw new Exception("Invalid length accepted"); }
         catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphJointInvalid")) { }
         try { draft.SetProperties(breaker,"",sensor.Id,0); throw new Exception("Sensor joint accepted"); }
         catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphJointInvalid")) { }
+        try { draft.SetProperties(create,"",owner.Id,50,otherEntity:owner.Id); throw new Exception("Joint self-link accepted"); }
+        catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphCreateJointInvalid")) { }
         if (!ReferenceEquals(saved,draft.Document)) throw new Exception("Invalid joint changed draft");
         draft.SetProperties(condition,"",owner.Id,110); draft.Undo(false);
         if (!ReferenceEquals(saved,draft.Document)) throw new Exception("Joint graph undo");
@@ -2542,6 +2567,12 @@ public partial class MainWindow
             if (dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="JointOwnerInput").Items.Count!=2 ||
                 dialog.GetVisualDescendants().OfType<TextBox>().Any(c=>c.Name=="JointThresholdInput"))
                 throw new Exception("Joint inspector action");
+            search.Text=create.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            if(dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="JointCreateOwnerInput").Items.Count!=2 ||
+                dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="JointCreateTargetInput").SelectedItem?.ToString()?.Contains("Опора")!=true ||
+                dialog.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="JointCreateHertzInput").Text!="20")
+                throw new Exception("Joint create inspector");
         }
         finally { dialog.Close(false); await opened; }
         var copy = await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия соединений");
@@ -2550,6 +2581,10 @@ public partial class MainWindow
         if (copyGraph.Document.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
             .Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copiedOwner.Id) || copiedOwner.Id==owner.Id)
             throw new Exception("Joint graph copy remap");
+        var copiedCreate=copyGraph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.CreateJoint2D);
+        if(SceneGraphDraft.ReadId(copiedCreate,"entity_id")!=copiedOwner.Id ||
+            SceneGraphDraft.ReadId(copiedCreate,"other_entity_id")!=copy.Entities.Single(e=>e.Name==support.Name).Id)
+            throw new Exception("Create joint copy endpoints");
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         var staticOwner = SceneBox2D.Write(SceneDistanceJoint2D.Write(owner,null),new SceneBox2D(20,20));
         using(var noSolver = EngineRuntimeService.StartScene(directory,[support,staticOwner,sensor],null,100,"WASD",graph:asset.Compiled))

@@ -111,7 +111,7 @@ public sealed partial class ProjectService
             graphCopy = graphCopy with
             {
                 GraphId = Guid.NewGuid(),
-                Nodes = graphCopy.Nodes.Select(node => SceneGraphDraft.IsContactEvent(node.NodeTypeId) || node.NodeTypeId == GraphNodeTypes.BranchRay2D
+                Nodes = graphCopy.Nodes.Select(node => SceneGraphDraft.IsContactEvent(node.NodeTypeId) || node.NodeTypeId is GraphNodeTypes.BranchRay2D or GraphNodeTypes.CreateJoint2D
                     ? node with
                     {
                         Properties = new(node.Properties)

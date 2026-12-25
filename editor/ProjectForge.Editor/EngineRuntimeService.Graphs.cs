@@ -238,6 +238,14 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphArea
                 case GraphGameCommandKind.ZoomCamera:
                     _pendingCamera.Percent = command.Value;
                     break;
+                case GraphGameCommandKind.CreateJoint2D:
+                    if (command.Joint is not { IsValid: true } creation || !_physicsEnabled ||
+                        (!_distanceJoints.ContainsKey(creation.Owner) && !TryCreateRuntimeJoint(creation.Owner,
+                            new SceneDistanceJoint2D(creation.Target, Length: creation.Length, Spring: creation.Spring,
+                                Hertz: creation.HertzTenths/10.0, Damping: creation.DampingPercent/100.0,
+                                CollideConnected: creation.CollideConnected), out _)))
+                        throw new GraphDiagnosticException("GRAPH_PHYSICS", _logic?.GraphId ?? Guid.Empty, null, "Distance joint creation unavailable.");
+                    break;
                 case GraphGameCommandKind.BreakJoint2D:
                     if (command.EntityId is not Guid jointOwner || !_physicsEnabled ||
                         (_distanceJoints.TryGetValue(jointOwner, out var joint) && !TryDestroyRuntimeJoint(joint.Token)))

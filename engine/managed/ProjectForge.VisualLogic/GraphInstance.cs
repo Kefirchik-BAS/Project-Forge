@@ -1,13 +1,23 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
 
 /// <summary>Typed command produced by a successful graph event, not an arbitrary engine procedure.</summary>
-public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null, string? AudioAsset = null, bool LoopAudio = false, Guid? AnimationClipId = null, int SecondaryValue = 0);
+public readonly record struct GraphGameCommand(GraphGameCommandKind Kind, int Value = 0, Guid? SceneId = null, Guid? EntityId = null, bool Visible = true, Guid? HudElementId = null, string? AudioAsset = null, bool LoopAudio = false, Guid? AnimationClipId = null, int SecondaryValue = 0, GraphJointCreation? Joint = null);
+
+/// <summary>Center-to-center creation descriptor. Frequency is tenths of Hz, damping is a percentage.</summary>
+public readonly record struct GraphJointCreation(Guid Owner, Guid Target, int Length, bool Spring,
+    int HertzTenths, int DampingPercent, bool CollideConnected)
+{
+    /// <summary>Valid parameters; live body membership is checked by the compiler and native host.</summary>
+    public bool IsValid => Owner != Guid.Empty && Target != Guid.Empty && Owner != Target &&
+        GraphNodeTypes.ValidJointThreshold(Length) && HertzTenths is >= 0 and <= 300 &&
+        (!Spring || HertzTenths >= 1) && DampingPercent is >= 0 and <= 100;
+}
 
 /// <summary>Bounded dispatch result for the HUD, validated gameplay actions and a future debugger.</summary>
 public sealed record GraphDispatchResult(string? Message, Guid[] Trace)
@@ -296,6 +306,16 @@ public sealed class GraphInstance
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D area query unavailable.");
                         index = overlap ? instruction.Next : instruction.FalseNext;
                         continue;
+                    }
+                    case Op.CreateJoint:
+                    {
+                        if (instruction.JointCreation is not { IsValid: true } creation ||
+                            game?.JointReader is not { } reader || !reader.TryReadJoint(creation.Owner, out _) ||
+                            !reader.TryReadJoint(creation.Target, out _))
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D joint creation unavailable.");
+                        // The host applies commands in order: a preceding break can free the owner.
+                        commands.Add(new(GraphGameCommandKind.CreateJoint2D, Joint: creation));
+                        break;
                     }
                     case Op.BranchJointLength:
                     case Op.BreakJoint:

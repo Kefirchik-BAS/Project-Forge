@@ -213,7 +213,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -422,6 +422,10 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · ½ " + SceneGraphDraft.ReadValue(node, "half_width") + " × " + SceneGraphDraft.ReadValue(node, "half_height");
+        if (node.NodeTypeId == GraphNodeTypes.CreateJoint2D)
+            return (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"entity_id"))?.Name ?? T("GraphMissing"))
+                + " → " + (_scene.Entities.FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"other_entity_id"))?.Name ?? T("GraphMissing"))
+                + " · " + SceneGraphDraft.ReadValue(node,"length");
         if (node.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + (node.NodeTypeId == GraphNodeTypes.BranchJointLength2D ? " ≥ " + SceneGraphDraft.ReadValue(node, "length") : "");
@@ -512,7 +516,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        TextBox? text = null, number = null, secondaryNumber = null, areaWidthInput = null, areaHeightInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null, otherChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null;
+        TextBox? text = null, number = null, secondaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, clipChoice = null, otherChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
             _inspector.Children.Add(Label(T("GraphMessage")));
@@ -865,6 +869,27 @@ internal sealed partial class GraphEditorWindow : Window
             number = new TextBox { Text = SceneGraphDraft.ReadValue(node, "percent") };
             _inspector.Children.Add(number);
         }
+        else if (node.NodeTypeId == GraphNodeTypes.CreateJoint2D)
+        {
+            var ids = ProjectService.GraphSolidBodies(_scene);
+            var choices = _scene.Entities.Where(e=>ids.Contains(e.Id))
+                .Select(e=>new Choice(e.Id,e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+            ComboBox ChoiceInput(string name,string key) => new() { Name=name, ItemsSource=choices,
+                SelectedIndex=Array.FindIndex(choices,c=>c.Id==SceneGraphDraft.ReadId(node,key)),HorizontalAlignment=HorizontalAlignment.Stretch };
+            bool Flag(string key)=>node.Properties.TryGetValue(key,out var v)&&v.ValueKind==System.Text.Json.JsonValueKind.True;
+            reference=ChoiceInput("JointCreateOwnerInput","entity_id"); otherChoice=ChoiceInput("JointCreateTargetInput","other_entity_id");
+            number=new TextBox { Name="JointCreateLengthInput",Text=SceneGraphDraft.ReadValue(node,"length"),MaxLength=5 };
+            visualFlag=new CheckBox { Content=T("JointSpring"),IsChecked=Flag("spring") };
+            jointHertzInput=new TextBox { Name="JointCreateHertzInput",Text=SceneGraphDraft.ReadValue(node,"hertz_tenths"),MaxLength=3 };
+            jointDampingInput=new TextBox { Name="JointCreateDampingInput",Text=SceneGraphDraft.ReadValue(node,"damping_percent"),MaxLength=3 };
+            jointCollideFlag=new CheckBox { Content=T("JointCollide"),IsChecked=Flag("collide_connected") };
+            foreach(var pair in new (string Label,Control Input)[] {
+                ("GraphJointOwner",reference),("JointTargetLabel",otherChoice),("JointLengthLabel",number),
+                ("GraphJointHertz",jointHertzInput),("GraphJointDamping",jointDampingInput) })
+            { _inspector.Children.Add(Label(T(pair.Label))); _inspector.Children.Add(pair.Input); }
+            _inspector.Children.Add(visualFlag); _inspector.Children.Add(jointCollideFlag);
+            _inspector.Children.Add(Label(T("GraphCreateJointHelp")));
+        }
         else if (node.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
         {
             var ids = ProjectService.GraphSolidBodies(_scene);
@@ -915,7 +940,7 @@ internal sealed partial class GraphEditorWindow : Window
         if (text is null && reference is null && number is null && keyChoice is null) return;
         _inspector.Children.Add(MakeButton("GraphApply", () => TryEdit(() =>
         {
-            int value = 0, secondaryValue = 0, areaWidth = 0, areaHeight = 0;
+            int value = 0, secondaryValue = 0, areaWidth = 0, areaHeight = 0, jointHertz = 40, jointDamping = 70;
             Guid? operand = (operandChoice?.SelectedItem as Choice)?.Id;
             if (operandChoice is not null && operand is null)
                 throw new InvalidOperationException(T("GraphVariableInvalid"));
@@ -927,7 +952,10 @@ internal sealed partial class GraphEditorWindow : Window
             if (areaWidthInput is not null && (!int.TryParse(areaWidthInput.Text, out areaWidth) ||
                 !int.TryParse(areaHeightInput?.Text, out areaHeight)))
                 throw new InvalidOperationException(T("GraphIntInvalid"));
-            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight);
+            if (jointHertzInput is not null && (!int.TryParse(jointHertzInput.Text,out jointHertz) ||
+                !int.TryParse(jointDampingInput?.Text,out jointDamping)))
+                throw new InvalidOperationException(T("GraphIntInvalid"));
+            _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight, jointHertzTenths: jointHertz, jointDampingPercent: jointDamping, jointCollideConnected: jointCollideFlag?.IsChecked == true);
             Refresh();
         })));
     }
