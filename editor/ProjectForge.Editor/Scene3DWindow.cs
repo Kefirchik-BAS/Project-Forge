@@ -20,7 +20,7 @@ internal sealed class Scene3DWindow : Window
     private readonly TextBox _controlSpeed = new() { Name="Scene3DControlSpeed" };
     private readonly ComboBox _bodyMode = new() {Name="Scene3DBodyMode"};
     private readonly StackPanel _bodyFields = new() {Spacing=4};
-    private readonly TextBox[] _bodyNumbers = Enumerable.Range(0,11).Select(i=>new TextBox {Name="Scene3DBodyNumber"+i}).ToArray();
+    private readonly TextBox[] _bodyNumbers = Enumerable.Range(0,16).Select(i=>new TextBox {Name="Scene3DBodyNumber"+i}).ToArray();
     private readonly TextBox _rgb = new() { Name="Scene3DColor", MaxLength=7 };
     private readonly Button _apply = new() { Name="Scene3DApply" };
     private readonly TextBlock _status = new() { TextWrapping=TextWrapping.Wrap, Foreground=Brushes.Orange };
@@ -84,7 +84,7 @@ internal sealed class Scene3DWindow : Window
         _fields.Children.Add(Label(T("Scene3DBody")));_fields.Children.Add(_bodyMode);
         _bodyFields.Children.Add(Label(T("Scene3DBodyHelp")));
         string[] labels=["Scene3DBodyHalfX","Scene3DBodyHalfY","Scene3DBodyHalfZ","Scene3DBodyRadius",
-            "Scene3DBodyVX","Scene3DBodyVY","Scene3DBodyVZ","Scene3DBodyDensity","Scene3DBodyFriction","Scene3DBodyRestitution","Scene3DBodyGravity"];
+            "Scene3DBodyVX","Scene3DBodyVY","Scene3DBodyVZ","Scene3DBodyDensity","Scene3DBodyFriction","Scene3DBodyRestitution","Scene3DBodyGravity","Scene3DBodyOmegaX","Scene3DBodyOmegaY","Scene3DBodyOmegaZ","Scene3DBodyLinearDamping","Scene3DBodyAngularDamping"];
         for(int i=0;i<labels.Length;i++)
         {
             var row=new Grid {ColumnDefinitions=new("*,100")};
@@ -226,7 +226,7 @@ internal sealed class Scene3DWindow : Window
             _bodyMode.SelectedIndex=p.Body is null?0:b.Shape=="box"?(b.Motion=="static"?1:2):(b.Motion=="static"?3:4);
             _bodyFields.IsVisible=_bodyMode.SelectedIndex>0;
             float[] body=[b.HalfExtent.X,b.HalfExtent.Y,b.HalfExtent.Z,b.Radius,b.Velocity.X,b.Velocity.Y,b.Velocity.Z,
-                b.Density,b.Friction,b.Restitution,b.GravityFactor];
+                b.Density,b.Friction,b.Restitution,b.GravityFactor,b.AngularVelocity.X,b.AngularVelocity.Y,b.AngularVelocity.Z,b.LinearDamping,b.AngularDamping];
             for(int j=0;j<body.Length;j++)_bodyNumbers[j].Text=body[j].ToString("G9",CultureInfo.InvariantCulture);
         }
         _status.Text="";_apply.IsEnabled=true;_refreshing=false;RefreshPreview();
@@ -244,10 +244,10 @@ internal sealed class Scene3DWindow : Window
         SceneBody3D? body=null;
         if(_bodyMode.SelectedIndex>0)
         {
-            var b=new float[11];
+            var b=new float[16];
             for(int j=0;j<b.Length;j++)valid &= float.TryParse((_bodyNumbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out b[j]);
             body=new(_bodyMode.SelectedIndex is 1 or 3?"static":"dynamic",_bodyMode.SelectedIndex<=2?"box":"sphere",
-                new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10]);
+                new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15]);
         }
         var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,
             Position=new(values[0],values[1],values[2]),Rotation=new(values[3],values[4],values[5]),

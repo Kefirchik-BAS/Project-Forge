@@ -71,6 +71,26 @@ int main() {
     require(after && after->position.z>0.5f && after->position.y>2.5f,"velocity/impulse produced real displacement");
     require(world.tick()==270 && world.state(falling)->position==resting->position,"other world untouched");
 
+    // Two freely spinning bodies: explicit damping and native angular commands.
+    World spin({0,0,0});
+    auto undamped=box({-4,0,0});
+    undamped.velocity={0,0,2};undamped.angular_velocity={0,3,0};
+    undamped.linear_damping=0;undamped.angular_damping=0;
+    auto damped=undamped;damped.position.x=4;damped.linear_damping=2;damped.angular_damping=2;
+    const auto free=spin.create(undamped), sluggish=spin.create(damped);
+    require(free && sluggish && near(spin.state(free)->angular_velocity.y,3,.001f),"initial angular speed");
+    advance(spin,30);
+    require(near(spin.state(free)->angular_velocity.y,3,.01f) && spin.state(sluggish)->angular_velocity.y<1.5f &&
+        spin.state(sluggish)->velocity.z<1 && spin.state(free)->rotation.y>.5f,"rotation and damping from solver");
+    require(spin.set_angular_velocity(free,{0,1,0}) && spin.apply_angular_impulse(free,{0,1,0}) &&
+        spin.state(free)->angular_velocity.y>1,"angular commands");
+    require(!spin.set_angular_velocity(free,{0,26,0}) && !world.set_angular_velocity(floor,{1,0,0}) &&
+        !spin.apply_angular_impulse(falling,{1,0,0}),"angular command bounds and ownership");
+    auto invalid_spin=undamped;invalid_spin.angular_damping=-.1f;
+    require(!spin.create(invalid_spin),"invalid damping");
+    invalid_spin=ground();invalid_spin.angular_velocity={1,0,0};
+    require(!spin.create(invalid_spin),"static angular speed rejected");
+
     // Initial quaternion and collision of a moving sphere against a solid wall.
     World wall_world({0,0,0});
     BodyDescription wall=ground();

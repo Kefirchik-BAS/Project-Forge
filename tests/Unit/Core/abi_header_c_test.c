@@ -106,6 +106,7 @@ int main(void)
     _Static_assert(sizeof(ForgePhysics3DConfig)==16, "Physics3D config ABI");
     _Static_assert(sizeof(ForgePhysics3DBodyDesc)==60, "Physics3D body description ABI");
     _Static_assert(sizeof(ForgePhysics3DBodyState)==60, "Physics3D body state ABI");
+    _Static_assert(sizeof(ForgePhysics3DMotionDesc)==24, "Physics3D motion ABI");
     ForgeApiVersion version = {0};
     version.struct_size = (uint32_t)sizeof(version);
     if (Forge_GetApiVersion(&version) != FORGE_OK)
@@ -113,7 +114,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 17 ||
+    if (version.abi_major != 1 || version.abi_minor != 18 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

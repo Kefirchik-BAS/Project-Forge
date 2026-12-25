@@ -326,19 +326,20 @@ internal sealed partial class EngineRuntimeService : IDisposable
     private int? _nativeAbiMinor;
 
     /// <summary>Resolve the native ABI once without loading unavailable entry points.</summary>
-    private int NativeAbiMinor()
+    private int NativeAbiMinor() => _nativeAbiMinor ??= QueryNativeAbiMinor();
+
+    /// <summary>Read the installed native ABI; shared by runtime and export preflight.</summary>
+    internal static int QueryNativeAbiMinor()
     {
-        if (!_nativeAbiMinor.HasValue)
+        var version = new JointAbiVersion { Size=(uint)Marshal.SizeOf<JointAbiVersion>() };
+        try
         {
-            var version = new JointAbiVersion { Size=(uint)Marshal.SizeOf<JointAbiVersion>() };
-            try
-            {
-                _nativeAbiMinor = ForgeNative.GetJointApiVersion(ref version)==0 &&
-                    version.Size==Marshal.SizeOf<JointAbiVersion>() && version.Major==1 ? checked((int)version.Minor) : 0;
-            }
-            catch (EntryPointNotFoundException) { _nativeAbiMinor=0; }
+            return ForgeNative.GetJointApiVersion(ref version)==0 &&
+                version.Size==Marshal.SizeOf<JointAbiVersion>() && version.Major==1 &&
+                version.Minor<=int.MaxValue ? (int)version.Minor : 0;
         }
-        return _nativeAbiMinor.Value;
+        catch (Exception ex) when(ex is EntryPointNotFoundException or DllNotFoundException or BadImageFormatException)
+        { return 0; }
     }
 
     /// <summary>Submit region commands only against native ABI 1.12 or newer.</summary>

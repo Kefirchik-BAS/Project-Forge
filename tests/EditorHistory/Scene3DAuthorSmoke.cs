@@ -40,7 +40,7 @@ public partial class MainWindow
         var copied=ScenePrimitives3D.Read(clone);
         if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
             throw new Exception("3D copy identities");
-        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=6,items=Array.Empty<object>() }),
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=7,items=Array.Empty<object>() }),
             JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
         {
             try
@@ -266,6 +266,106 @@ public partial class MainWindow
         {
             _currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
         }
+    }
+
+    /// <summary>Exercise v6 rotation/damping authoring, exact persistence and actual native motion.</summary>
+    private async Task VerifyScene3DMotionAsync(DirectoryInfo root)
+    {
+        if(System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiPhysics3DMotionDesc>()!=24)
+            throw new Exception("Physics3D motion ABI layout");
+        var project=await _projectService.CreateAsync(root.FullName,"3D motion");
+        var baseline=await _projectService.LoadMainSceneAsync(project);
+        var freely=new ScenePrimitive3D(Guid.NewGuid(),"Свободное вращение",true,"cube",new(-3,4,0),
+            Vector3.Zero,Vector3.One,0xF5CC65);
+        var body=SceneBody3D.DefaultFor(freely) with {Motion="dynamic",GravityFactor=0,Velocity=new(0,0,2),
+            AngularVelocity=new(0,3,0),LinearDamping=0,AngularDamping=0};
+        freely=freely with {Body=body};
+        var damped=freely with {Id=Guid.NewGuid(),Name="Затухание",Position=new(3,4,0),
+            Body=body with {LinearDamping=2,AngularDamping=2}};
+        var v6=ScenePrimitives3D.Write(baseline,[freely,damped]);
+        int Version(ForgeSceneManifest scene)=>((JsonElement)scene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32();
+        if(Version(v6)!=6 || !ScenePrimitives3D.Read(v6).SequenceEqual(new[]{freely,damped}))
+            throw new Exception("Physics3D v6 roundtrip");
+        var older=freely with {Body=body with {AngularVelocity=Vector3.Zero,LinearDamping=.05f,AngularDamping=.05f}};
+        if(Version(ScenePrimitives3D.Write(baseline,[older]))!=5)
+            throw new Exception("Physics3D default motion must retain v5");
+        foreach(var invalid in new[]{body with {AngularDamping=-1},body with {AngularVelocity=new(0,26,0)},body with {Motion="static",Velocity=Vector3.Zero}})
+        {
+            try {ScenePrimitives3D.Write(baseline,[freely with {Body=invalid}]);throw new Exception("Invalid v6 accepted");}
+            catch(InvalidDataException){}
+        }
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        _currentProject=project;_currentScene=v6;
+        try
+        {
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+            var modal=OwnedWindows.OfType<Scene3DWindow>().Single();
+            T Control<T>(string name) where T:Control=>modal.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            Control<ListBox>("Scene3DObjects").SelectedIndex=1;await Task.Delay(50);
+            Control<TextBox>("Scene3DBodyNumber15").Text="-1";
+            await Task.Delay(70);
+            if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Negative angular damping allowed");
+            Control<TextBox>("Scene3DBodyNumber15").Text="2,5";
+            Control<TextBox>("Scene3DBodyNumber12").Text="3,0";
+            await Task.Delay(70);
+            if(!Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Valid motion controls rejected");
+            Control<Button>("Scene3DApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(100);
+            var authored=ScenePrimitives3D.Read(_currentScene!);
+            if(authored[1].Body is not {AngularDamping:2.5f} || Version(_currentScene!)!=6)
+                throw new Exception("Motion controls not saved");
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            string package=Path.Combine(root.FullName,"Jolt motion package"),output=Path.Combine(root.FullName,"Jolt motion export");
+            Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));
+            Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
+            File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+            File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+            File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+            using var runtime=new EngineRuntimeService(directory,[]);
+            bool jolt=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+            bool expected=jolt&&runtime.SupportsPhysics3DMotion;
+            if(jolt)runtime.ConfigureScene3D([older]);
+            try{runtime.ConfigureScene3D(authored);}
+            catch(NotSupportedException) when(!expected)
+            {
+                if(jolt && runtime.NativeScene3DCount!=1)throw new Exception("v6 rejection replaced previous v5 world");
+                if(!runtime.SupportsPhysics3DMotion)
+                {
+                    try{await ProjectService.ExportGameAsync(package,output,project,_currentScene!);throw new Exception("Old ABI exported new motion");}
+                    catch(InvalidOperationException ex) when(ex.Message==EditorLocalization.Get("Scene3DPhysicsMotionUnavailable")){}
+                    if(Directory.GetFileSystemEntries(output).Length!=0)throw new Exception("Rejected motion export published files");
+                }
+                return;
+            }
+            if(!expected)throw new Exception("Unavailable motion unexpectedly accepted");
+            runtime.SetPaused(true);
+            for(int step=0;step<30;step++)runtime.Step();
+            var states=runtime.CapturePhysics3D();
+            var a=states.Single(b=>b.Id==freely.Id);var b=states.Single(b=>b.Id==damped.Id);
+            var pose=runtime.CaptureScene3D().Single(p=>p.Id==freely.Id);
+            if(Math.Abs(a.AngularVelocity.Y-3)>.02f || b.AngularVelocity.Y>1.2f || b.Velocity.Z>=1 ||
+                Math.Abs(a.Velocity.Z-2)>.02f || Math.Abs(pose.Rotation.Y)<20)
+                throw new Exception("Real solver did not rotate/damp authored bodies");
+            string gameExe=await ProjectService.ExportGameAsync(package,output,project,_currentScene!);
+            string exportRoot=Path.GetDirectoryName(gameExe)!;
+            runtime.Dispose();
+            var game=RuntimePreviewWindow.OpenGame(Path.Combine(exportRoot,"Data","Project.forgeproj"),Path.Combine(root.FullName,"Jolt motion saves"));
+            try
+            {
+                game.Show();
+                for(int i=0;i<80;i++)
+                {
+                    if(game.GetVisualDescendants().OfType<Scene3DCanvas>().SingleOrDefault() is { } view &&
+                       view.Items.Any(p=>p.Id==freely.Id && Math.Abs(p.Rotation.Y)>10))break;
+                    await Task.Delay(50);
+                }
+                var item=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.Single(p=>p.Id==freely.Id);
+                if(Math.Abs(item.Rotation.Y)<=10 || item.Body is not {AngularDamping:0})
+                    throw new Exception("Exported game omitted true rotational motion");
+            }
+            finally{game.Close();}
+        }
+        finally{_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();}
     }
 
 }
