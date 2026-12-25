@@ -74,6 +74,19 @@ internal sealed partial class EngineRuntimeService
         return _behaviourRuntime.Attach(new EntityId(entity), 1, behaviour, enabled);
     }
 
+    /// <summary>Attaches only authored, eligible built-in decorations after player assignment.</summary>
+    private void InitializeDecorBehaviours(IEnumerable<ForgeSceneEntity> entities, Guid? player)
+    {
+        foreach (var entity in entities)
+        {
+            // Even when movement setup fails, an authored player is not a decoration.
+            if (!entity.Enabled || entity.Id == player || entity.Id == _controlledId || _boxes.ContainsKey(entity.Id))
+                continue;
+            if (SceneDecorBehaviour.Read(entity) is { } settings)
+                AttachTrustedBehaviour(entity.Id, settings.Create());
+        }
+    }
+
     /// <summary>Returns callback diagnostics without exposing native handles.</summary>
     internal BehaviourDiagnostic[] DrainBehaviourDiagnostics() => _behaviourRuntime?.DrainDiagnostics() ?? [];
 

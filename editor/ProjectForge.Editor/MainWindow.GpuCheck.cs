@@ -16,6 +16,9 @@ public partial class MainWindow
         var player = ScenePlayer.Read(level);
         var controlled = diagnostic ? entities[1] :
             entities.FirstOrDefault(entity => entity.Id == (player.Id ?? (level?.SceneId == _currentScene?.SceneId ? _selectedEntityId : null)));
+        // Selection-based fallback must not override a decoration's authored behaviour.
+        if (!diagnostic && player.Id is null && controlled is not null && SceneDecorBehaviour.Read(controlled).HasValue)
+            controlled = null;
         _runtimeService = EngineRuntimeService.StartScene(projectDirectory, entities, controlled,
             diagnostic ? ScenePlayer.DefaultSpeed : player.Speed,
             diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(level), checkpoint,

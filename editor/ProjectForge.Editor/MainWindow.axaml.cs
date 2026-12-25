@@ -857,6 +857,7 @@ public partial class MainWindow : Window
         RefreshCollider(entity);
         UpdateSpriteInspector(entity);
         RefreshAnimationInspector(entity);
+        RefreshDecorBehaviour(entity);
         UpdatePrefabInspector(entity);
         RefreshPlayer();
         RefreshCamera();
@@ -876,6 +877,7 @@ public partial class MainWindow : Window
         RefreshCollider(null);
         UpdateSpriteInspector(null);
         RefreshAnimationInspector(null);
+        RefreshDecorBehaviour(null);
         UpdatePrefabInspector(null);
         RefreshPlayer();
         RefreshCamera();
