@@ -14,6 +14,7 @@ internal sealed partial class RuntimePreviewWindow
     internal bool PhysicsVisible { get; private set; }
     internal int VisibleParts { get; private set; }
     internal int VisibleJoints { get; private set; }
+    internal int VisibleMotionVectors { get; private set; }
 
     /// <summary>Toggle diagnostics without advancing the simulation, including while paused.</summary>
     private void TogglePhysics()
@@ -37,6 +38,7 @@ internal sealed partial class RuntimePreviewWindow
     {
         VisibleParts = 0;
         VisibleJoints = 0;
+        VisibleMotionVectors = 0;
         if (!PhysicsVisible) return;
         var layer = new PhysicsLayer
         {
@@ -53,11 +55,16 @@ internal sealed partial class RuntimePreviewWindow
         }
         layer.Joints.AddRange(_runtimeService.PreviewJoints(_lastSnapshot));
         VisibleJoints = layer.Joints.Count;
+        layer.Motion.AddRange(_runtimeService.PreviewMotion(_lastSnapshot));
+        VisibleMotionVectors = layer.Motion.Count(m => m.Velocity.Length > .02);
         _canvas.Children.Add(layer);
         _physicsStats.Text = EditorLocalization.Format("ShapeStats", (object)VisibleParts) + _runtimeService.BodyDiagnostics() + (VisibleJoints == 0 ? "" : EditorLocalization.Format("JointStats", (object)VisibleJoints) +
             "  " + string.Join(" · ", layer.Joints.Take(4).Select(j =>
                 $"{(j.Spring ? "↔" : "○")} {j.Length:0.0}/{j.RestLength:0.0}")) +
-            (VisibleJoints > 4 ? " …" : ""));
+            (VisibleJoints > 4 ? " …" : "")) +
+            (layer.Motion.Count == 0 ? "" : EditorLocalization.Get("MotionStats") +
+                string.Join(" · ",layer.Motion.Take(4).Select(m=>$"{(m.Name.Length>24 ? m.Name[..24]+"…" : m.Name)} {m.Velocity.Length:0.00}")) +
+                (layer.Motion.Count > 4 ? " …" : ""));
     }
 
     /// <summary>Draw the same oriented rectangles used by collisions and sensors.</summary>
@@ -66,6 +73,8 @@ internal sealed partial class RuntimePreviewWindow
         internal readonly List<(SceneBox2D Shape, WorldBox[] Parts)> Shapes = new();
         internal readonly List<(Point Start, Point End)> Routes = new();
         internal readonly List<(Point Start, Point End, bool Spring, double RestLength, double Length)> Joints = new();
+        internal readonly List<(Guid Id, string Name, Point Position, Vector Velocity, double Angular)> Motion = new();
+        private static readonly Pen MotionPen = new(Brushes.Cyan, 2);
         private static readonly Pen RigidPen = new(Brushes.White, 2);
         private static readonly Pen SpringPen = new(Brushes.MediumPurple, 2);
         private static readonly Pen PlatformPen = new(Brushes.LimeGreen, 1.5);
@@ -95,6 +104,20 @@ internal sealed partial class RuntimePreviewWindow
                 context.DrawLine(pen, a, b);
                 context.DrawEllipse(null, pen, a, 4, 4);
                 context.DrawEllipse(null, pen, b, 4, 4);
+            }
+            // SI velocity → a quarter-second world displacement, capped in screen space for legibility.
+            foreach (var motion in Motion)
+            {
+                double speed = motion.Velocity.Length;
+                if (speed <= .02) continue;
+                var start = Origin + new Vector(motion.Position.X,motion.Position.Y) * Zoom;
+                if (start.X < -96 || start.Y < -96 || start.X > Width+96 || start.Y > Height+96) continue;
+                var direction = motion.Velocity / speed;
+                var side = new Vector(-direction.Y,direction.X);
+                var end = start + direction * Math.Clamp(speed * 12.5 * Zoom, 8, 96);
+                context.DrawLine(MotionPen,start,end);
+                context.DrawLine(MotionPen,end,end-direction*7+side*4);
+                context.DrawLine(MotionPen,end,end-direction*7-side*4);
             }
             foreach (var (shape, parts) in Shapes)
             {
