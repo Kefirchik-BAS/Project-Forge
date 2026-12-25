@@ -241,11 +241,91 @@ void area_contract() {
     require(result.status == AreaStatus::ResourceExhausted && result.bodies.empty(), "area raw bound atomic");
 }
 
+// Solver-backed rigid and damped distance joints with body-local anchors and lifecycle isolation.
+void distance_joint_contract() {
+    World world;
+    const auto support = world.create(box(Motion::Static, {0, 0}, {.2f,.2f}));
+    const auto rider = world.create(box(Motion::Dynamic, {0,-2}, {.2f,.2f}));
+    const auto immovable = world.create(box(Motion::Kinematic, {3,0}, {.2f,.2f}));
+    DistanceJointDescription d;
+    d.first = support; d.second = rider; d.rest_length = 2;
+    const auto joint = world.create_distance_joint(d);
+    require(joint && joint != support && joint != rider, "distance joint identity");
+    const auto initial = world.distance_joint_state(joint);
+    require(initial && initial->first == support && initial->second == rider &&
+        !initial->spring && near(initial->current_length,2,.001f), "native current length before first step");
+    require(world.impulse(rider,{.2f,0}),"pendulum impulse");
+    advance(world,120);
+    const auto swung = world.distance_joint_state(joint);
+    require(swung && near(swung->current_length,2,.05f), "rigid constraint during simulation");
+    World other;
+    require(!other.distance_joint_state(joint) && !other.destroy_joint(joint) &&
+        !other.create_distance_joint(d), "joint world isolation");
+    auto bad = d; bad.second = support;
+    require(!world.create_distance_joint(bad), "reject self constraint");
+    bad.second = immovable;
+    require(!world.create_distance_joint(bad), "reject two non-dynamic bodies");
+    bad = d; bad.rest_length = 0;
+    require(!world.create_distance_joint(bad), "reject zero length");
+    bad = d; bad.anchor_first.x = std::numeric_limits<float>::quiet_NaN();
+    require(!world.create_distance_joint(bad), "reject nonfinite anchor");
+    bad = d; bad.spring = true; bad.hertz = 0;
+    require(!world.create_distance_joint(bad), "reject invalid spring");
+    require(world.destroy_joint(joint) && !world.destroy_joint(joint) && !world.distance_joint_state(joint), "explicit joint destruction");
+    const auto before = world.state(rider)->position.y;
+    advance(world,90);
+    require(world.state(rider)->position.y < before - 3, "released body falls independently");
+    const auto replacement = world.create_distance_joint(d);
+    require(replacement > joint && world.destroy(support) && !world.distance_joint_state(replacement) &&
+        !world.destroy_joint(replacement) && !world.create_distance_joint(d), "body destruction retires joint");
+    require(initial->current_length == 2, "snapshot remains independent");
+
+    World spring({0,0});
+    const auto fixed = spring.create(box(Motion::Static,{0,0},{.1f,.1f}));
+    const auto movable = spring.create(box(Motion::Dynamic,{6,0},{.1f,.1f}));
+    d = {}; d.first = fixed; d.second = movable; d.anchor_first = {1,0}; d.anchor_second = {-1,0};
+    d.rest_length = 2; d.spring = true; d.hertz = 2; d.damping_ratio = .8f;
+    const auto elastic = spring.create_distance_joint(d);
+    require(elastic && spring.distance_joint_state(elastic)->spring &&
+        near(spring.distance_joint_state(elastic)->current_length,4,.001f), "local anchor distance");
+    spring.step();
+    const float next = spring.distance_joint_state(elastic)->current_length;
+    require(next > 2.1f && next < 4, "spring contracts gradually");
+    advance(spring,240);
+    require(near(spring.distance_joint_state(elastic)->current_length,2,.05f), "damped spring settles");
+    require(spring.destroy(movable) && !spring.distance_joint_state(elastic), "second endpoint destruction");
+
+    // Bound the number of active joints, including multiple joints on the same pair.
+    World limited({0,0});
+    const auto la = limited.create(box(Motion::Static,{0,0},{.1f,.1f}));
+    const auto lb = limited.create(box(Motion::Dynamic,{1,0},{.1f,.1f}));
+    d = {}; d.first = la; d.second = lb;
+    for (std::size_t n = 0; n < max_distance_joints; ++n)
+        require(limited.create_distance_joint(d) != 0, "fill bounded joint capacity");
+    require(limited.distance_joint_count() == max_distance_joints && !limited.create_distance_joint(d),
+        "reject joint capacity overflow");
+    require(limited.destroy(la) && limited.distance_joint_count() == 0, "bulk endpoint cleanup releases capacity");
+
+    // Zero-gravity overlapping joined pairs: collideConnected=false suppresses solid contacts.
+    for (bool collides : {false,true}) {
+        World pair({0,0});
+        const auto a = pair.create(box(Motion::Static,{0,0},{.5f,.5f}));
+        const auto b = pair.create(box(Motion::Dynamic,{.8f,0},{.5f,.5f}));
+        d = {}; d.first = a; d.second = b; d.rest_length = .8f; d.collide_connected = collides;
+        require(pair.create_distance_joint(d) != 0, "collision-option fixture");
+        pair.step();
+        const auto contacts = pair.contacting(b);
+        require(contacts.status == ContactStatus::Success &&
+            (contacts.bodies == std::vector<BodyId>{a}) == collides, "joint collision option");
+    }
+}
+
 int main() {
     contact_contract();
     sensor_contract();
     ray_contract();
     area_contract();
+    distance_joint_contract();
     World world;
     auto floor = box(Motion::Static, {0, -0.5f}, {20, 0.5f});
     require(world.create(floor) != 0, "floor creation");

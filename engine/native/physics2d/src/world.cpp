@@ -53,6 +53,15 @@ bool valid(const BodyDescription& body) {
     return true;
 }
 
+// Validate the numerical domain even for disabled spring settings.
+bool valid(const DistanceJointDescription& joint) {
+    return joint.first != 0 && joint.second != 0 && joint.first != joint.second &&
+        bounded(joint.anchor_first, 1000.0f) && bounded(joint.anchor_second, 1000.0f) &&
+        bounded(joint.rest_length, 1000.0f) && joint.rest_length >= 0.02f &&
+        bounded(joint.hertz, 30.0f) && joint.hertz >= (joint.spring ? 0.1f : 0.0f) &&
+        bounded(joint.damping_ratio, 1.0f) && joint.damping_ratio >= 0.0f;
+}
+
 // Reserve monotonically increasing IDs without ever wrapping to a reused ID.
 BodyId allocate_id() {
     auto id = next_id.load(std::memory_order_relaxed);
@@ -181,6 +190,8 @@ struct World::Impl {
     b2WorldId world{};
     std::unordered_map<BodyId, b2BodyId> bodies;
     std::unordered_map<BodyId, ContactState> contacts;
+    struct JointRecord { b2JointId handle{}; DistanceJointDescription description{}; };
+    std::unordered_map<JointId, JointRecord> joints;
     std::size_t platform_count{};
     // The native world owns all bodies and shapes.
     ~Impl() { std::lock_guard lock(backend_mutex); if (b2World_IsValid(world)) b2DestroyWorld(world); }
@@ -258,11 +269,72 @@ bool World::destroy(BodyId id) {
     std::lock_guard lock(backend_mutex);
     const auto it = impl_->bodies.find(id);
     if (it == impl_->bodies.end()) return false;
+    // Box2D destroys attached native joints automatically. Retire our handles first.
+    std::erase_if(impl_->joints, [id](const auto& entry) {
+        const auto& d = entry.second.description;
+        return d.first == id || d.second == id;
+    });
     b2DestroyBody(it->second);
     if (impl_->contacts.at(id).platform) --impl_->platform_count;
     impl_->contacts.erase(id);
     impl_->bodies.erase(it);
     return true;
+}
+
+JointId World::create_distance_joint(const DistanceJointDescription& description) {
+    std::lock_guard lock(backend_mutex);
+    if (!valid(description) || impl_->joints.size() >= max_distance_joints) return 0;
+    const auto first = impl_->bodies.find(description.first);
+    const auto second = impl_->bodies.find(description.second);
+    if (first == impl_->bodies.end() || second == impl_->bodies.end() ||
+        (b2Body_GetType(first->second) != b2_dynamicBody && b2Body_GetType(second->second) != b2_dynamicBody)) return 0;
+    const auto id = allocate_id();
+    if (id == 0) return 0;
+    auto definition = b2DefaultDistanceJointDef();
+    definition.base.bodyIdA = first->second;
+    definition.base.bodyIdB = second->second;
+    definition.base.localFrameA.p = {description.anchor_first.x, description.anchor_first.y};
+    definition.base.localFrameB.p = {description.anchor_second.x, description.anchor_second.y};
+    definition.base.collideConnected = description.collide_connected;
+    definition.length = description.rest_length;
+    definition.enableSpring = description.spring;
+    definition.hertz = description.hertz;
+    definition.dampingRatio = description.damping_ratio;
+    const auto joint = b2CreateDistanceJoint(impl_->world, &definition);
+    if (!b2Joint_IsValid(joint)) return 0;
+    try {
+        impl_->joints.emplace(id, Impl::JointRecord{joint, description});
+    } catch (...) {
+        b2DestroyJoint(joint);
+        throw;
+    }
+    return id;
+}
+
+std::size_t World::distance_joint_count() const {
+    std::lock_guard lock(backend_mutex);
+    return impl_->joints.size();
+}
+
+bool World::destroy_joint(JointId id) {
+    std::lock_guard lock(backend_mutex);
+    const auto it = impl_->joints.find(id);
+    if (it == impl_->joints.end()) return false;
+    const bool live = b2Joint_IsValid(it->second.handle);
+    if (live) b2DestroyJoint(it->second.handle);
+    impl_->joints.erase(it);
+    return live;
+}
+
+std::optional<DistanceJointState> World::distance_joint_state(JointId id) const {
+    std::lock_guard lock(backend_mutex);
+    const auto it = impl_->joints.find(id);
+    if (it == impl_->joints.end() || !b2Joint_IsValid(it->second.handle)) return std::nullopt;
+    const auto& record = it->second;
+    const float current = b2DistanceJoint_GetCurrentLength(record.handle);
+    if (!std::isfinite(current) || current < 0) return std::nullopt;
+    return DistanceJointState{record.description.first, record.description.second,
+        record.description.rest_length, current, record.description.spring, record.description.collide_connected};
 }
 
 std::optional<BodyState> World::state(BodyId id) const {

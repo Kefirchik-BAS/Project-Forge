@@ -6,7 +6,7 @@
 
 ## 1. ABI conventions
 
-- ABI major/minor baseline: 1.9 (optional native Physics 2D contact and sensor snapshots, segment and area queries; previous exports unchanged).
+- ABI major/minor baseline: 1.10 (optional native Physics 2D contact and sensor snapshots, segment and area queries, distance joints; previous exports unchanged).
 - Calling convention: C ABI, `cdecl` on Windows and platform C calling convention elsewhere.
 - All exported functions use `FORGE_API` and `FORGE_CALL`; declarations are inside an `extern "C"` guard when compiled as C++.
 - Every function returns `ForgeResult`; no exception crosses the boundary.
@@ -433,7 +433,7 @@ sampled once before simulation per valid UpdateWorld/StepWorld call, not per
 fixed substep. Explicit host focus is necessary after overflow or focus loss.
 The window adapter owns delivery of focus events and must not feed editor shortcuts.
 
-### Native Physics 2D (ABI 1.5–1.9, optional)
+### Native Physics 2D (ABI 1.5–1.10, optional)
 
 - `Forge_EnablePhysics2D(engine, world, config)`: only an existing 2D World with exactly 60 Hz fixed step; gravity in m/s², positive scene units per metre. Once per World.
 - `Forge_AttachPhysicsBody2D(engine, world, entity, description, boxes, count)`: 1–4096 pre-scaled local oriented boxes in metres; initial pose read from ECS (world units/degrees). One attachment per entity. Motion type, density, friction, restitution, collision layer/mask, gravity scale, damping, sensor and rotation lock.
@@ -443,6 +443,9 @@ The window adapter owns delivery of focus events and must not feed editor shortc
 - `Forge_GetPhysicsSensorOverlaps2D(engine, world, sensor, buffer, capacity, required_count)` (1.7): unique non-sensor visitor EntityHandles sorted numerically across the body's sensor shapes, sourced from Box2D's most recent completed step. Respects collision filters; ignores destroyed shapes. Not a generic geometric overlap test or event queue. A body without sensor shapes returns INVALID_ARGUMENT; buffer semantics and total raw 4096 limit match the solid-contact query. OFF returns UNSUPPORTED.
 - `Forge_RaycastPhysics2D(engine, world, query, out_hit)` (1.8): nearest surface intersection of a finite segment against current solver geometry (even before the first step or while paused). Query uses world units, zero-based layer 0–7, mask 0–255, reciprocal filters, optional sensor flag and optional live local ignored EntityHandle (zero = none). Shapes initially containing the origin are excluded; equal fractions use stable BodyId then ShapeId. Successful miss sets hit=0 and zero remaining fields, successful hit supplies EntityHandle, world point, outward unit normal, fraction (0,1]. Query/output layouts are 56/48 bytes; caller sets struct_size, only known output prefix is written on success. Invalid world, handle, filter, non-finite/out-of-bounds/degenerate segment, >4096 reported shape candidates, or missing solver never modifies output. OFF preserves the export and returns UNSUPPORTED.
 - `Forge_OverlapPhysicsArea2D(engine, world, query, buffer, capacity, required_count)` (1.9): live oriented rectangle overlap via Box2D narrow-phase geometry (including containment and backend touching tolerance). 64-byte query: size, layer/mask/flags, optional live local ignored EntityHandle, center and positive half extents in world units, angle in radians. Filters are reciprocal, sensors opt-in. Unique sorted EntityHandles, maximum 4096 reported shape candidates and output capacity; buffer/count semantics match contact snapshots except an undersized query struct returns BUFFER_TOO_SMALL without changing either output. Works before the first tick and while paused. OFF returns UNSUPPORTED.
+- `Forge_CreatePhysicsDistanceJoint2D(engine, world, description, out_joint)` (1.10): create a rigid distance or damped spring with optional connected-body collision. Both entities must own live local solver bodies; at least one dynamic. Input size 72 bytes: size, flags, two EntityHandles, four body-origin-local anchor coordinates and rest length (double world units), hertz and damping (float). 4096 joints/World, no motor or limit. Output opaque handle is unchanged on failure.
+- `Forge_GetPhysicsDistanceJoint2D(engine, world, joint, out_state)` (1.10): read current anchor distance and rest length in world units, flags and both live EntityHandles (40-byte struct). No step; caller supplies size. Stale/foreign handles return INVALID_HANDLE, output unchanged.
+- `Forge_DestroyPhysicsJoint2D(engine, world, joint)` (1.10): remove the joint without altering its bodies. Body removal/destruction automatically retires all incident handles. OFF builds keep all three exports with UNSUPPORTED.
 - `Forge_RemovePhysicsBody2D` detaches the body while preserving the current ECS pose. Destroying the entity or World also releases bodies. While attached, direct Transform2D writes are rejected (detach first). Body shapes and scale are immutable in this increment.
 - Solver follows every actual fixed tick, including paused F6; poses are published before PhysicsSync. Native failures and out-of-bounds poses stop the update with a diagnostic; no rollback of the solver tick is promised.
 - ABI structs: config 16 bytes, body description 36, fixed-stride box 44, state 20. Config/description/state use struct_size; output writes only known prefix. Existing ABI layouts unchanged. When built without FORGE_ENABLE_BOX2D the functions return FORGE_UNSUPPORTED.
