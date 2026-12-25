@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -166,6 +166,29 @@ internal sealed partial class EngineRuntimeService
 
         /// <summary>Remove a runtime-only joint; the source scene remains untouched.</summary>
         public bool TryDestroyDistanceJoint(Guid token) => owner.TryDestroyRuntimeJoint(token);
+
+        /// <summary>Only freely simulated dynamic bodies may receive script motion commands.</summary>
+        private ulong FindWritableBody(EntityId id, uint generation)
+        {
+            if (!owner._physicsEnabled || owner._controlledId == id.Value ||
+                !owner._boxes.TryGetValue(id.Value,out var box) || !box.Shape.Dynamic || box.Shape.IsTrigger ||
+                !IsAlive(id,generation)) return 0;
+            return Find(id,generation);
+        }
+
+        /// <summary>Sets SI velocity using the existing native solver command; no authored data changes.</summary>
+        public bool TrySetPhysicsVelocity(EntityId entity, uint generation, float x, float y)
+        {
+            ulong handle = FindWritableBody(entity,generation);
+            return handle != 0 && ForgeNative.SetPhysicsVelocity2D(owner._engine,owner._world,handle,x,y) == 0;
+        }
+
+        /// <summary>Applies an SI impulse to the body's center through the native solver.</summary>
+        public bool TryApplyPhysicsImpulse(EntityId entity, uint generation, float x, float y)
+        {
+            ulong handle = FindWritableBody(entity,generation);
+            return handle != 0 && ForgeNative.ApplyPhysicsImpulse2D(owner._engine,owner._world,handle,x,y) == 0;
+        }
 
         /// <summary>Read a typed copy directly from Native Core. Unsupported component types return false.</summary>
         public bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent

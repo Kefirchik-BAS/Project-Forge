@@ -462,3 +462,7 @@ if (World.TryCreateDistanceJoint2D(in description, out var spring) &&
     double stretch = state.CurrentLength - state.RestLength;
 }
 ```
+
+### SDK-21: динамическое движение из C#
+
+`World.TrySetPhysicsVelocity2D(entity, x, y)` задаёт линейную скорость в м/с; `World.TryApplyPhysicsImpulse2D(entity, x, y)` прикладывает импульс в Н·с в центр массы. Y вниз, конечные компоненты ±10000. Команды выполняются синхронно на потоке владельца между шагами solver, в том числе при паузе; не записывают Transform2D и не меняют авторскую сцену. Только свободные живые динамические тела: статические, кинематические, сенсоры и управляемый игрок возвращают false, как и чужие/устаревшие Entity либо мир без физики.
