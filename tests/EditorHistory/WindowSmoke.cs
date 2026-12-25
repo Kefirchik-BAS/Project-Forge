@@ -384,6 +384,11 @@ public partial class MainWindow
             using (var lift = new EngineRuntimeService(directory, [falling, movingFloor]))
             {
                 lift.ConfigureMovement(falling, 100, "WASD");
+                var liftProbe = new NativeBehaviourProbe();
+                lift.AttachTrustedBehaviour(movingFloor.Id, liftProbe);
+                if (!liftProbe.Entity.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var liftBody) ||
+                    liftBody.Motion != ProjectForge.GameSdk.PhysicsMotion2D.Kinematic || liftBody.Mass != 0)
+                    throw new Exception("SDK kinematic body snapshot");
                 // Inspect live ECS poses rather than the planned path.
                 double FloorX() => lift.CaptureSnapshot().Single(e => e.Id == floor.Id).Transform.PositionX;
                 for (int batch = 0; batch < 24; batch++) lift.Update(5.0 / 60);
@@ -428,6 +433,18 @@ public partial class MainWindow
             }
             using var physics = new EngineRuntimeService(directory, [falling, floor, sensor]);
             physics.ConfigureMovement(falling, 100, "WASD");
+            var bodyProbe = new NativeBehaviourProbe();
+            physics.AttachTrustedBehaviour(falling.Id, bodyProbe);
+            if (!bodyProbe.Entity.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var initialBody) ||
+                initialBody.Motion != ProjectForge.GameSdk.PhysicsMotion2D.Dynamic ||
+                Math.Abs(initialBody.Mass - .4) > .001 || initialBody.Speed != 0 ||
+                bodyProbe.Entity.TrySet(initialBody) ||
+                !bodyProbe.WorldAccess.TryGetEntity(new(floor.Id), out var floorHandle) ||
+                !floorHandle.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out var floorBody) ||
+                floorBody.Motion != ProjectForge.GameSdk.PhysicsMotion2D.Static || floorBody.Mass != 0 ||
+                !bodyProbe.WorldAccess.TryGetEntity(new(sensor.Id), out var sensorHandle) ||
+                sensorHandle.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out _))
+                throw new Exception("SDK solver body snapshot or read-only guard");
             physics.SetPaused(true);
             physics.Step();
             physics.SetPaused(false);
@@ -445,6 +462,12 @@ public partial class MainWindow
             physics.SetMovementKey(3, true);
             physics.Step();
             if (physics.PlayerBodyState().X < 1) throw new Exception("Dynamic key");
+            var liveBody = bodyProbe.Entity.Get<ProjectForge.GameSdk.PhysicsBody2D>();
+            var nativeBody = physics.PlayerBodyState();
+            if (liveBody.VelocityX != nativeBody.X || liveBody.VelocityY != nativeBody.Y ||
+                liveBody.AngularVelocity != nativeBody.Angular || liveBody.Mass != nativeBody.Mass ||
+                liveBody.Speed < 1 || initialBody.Speed != 0)
+                throw new Exception("SDK physics snapshot did not read live native solver");
             physics.SetPreviewFocus(false);
             physics.Step();
             if (Math.Abs(physics.PlayerBodyState().X) > 0.2) throw new Exception("Dynamic focus release");
@@ -2412,7 +2435,9 @@ public partial class MainWindow
             script.WorldAccess.TryGetEntity(new(Guid.NewGuid()), out _) ||
             !script.Entity.TryGet<ProjectForge.GameSdk.Sprite2D>(out var sprite) ||
             sprite.AssetPath != session.CaptureSnapshot().Single(x => x.Id == actor.Id).SpriteAssetPath ||
-            decorHandle.TryGet<ProjectForge.GameSdk.Sprite2D>(out _) || script.Entity.TrySet(sprite))
+            decorHandle.TryGet<ProjectForge.GameSdk.Sprite2D>(out _) || script.Entity.TrySet(sprite) ||
+            colliderHandle.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out _) ||
+            decorHandle.TryGet<ProjectForge.GameSdk.PhysicsBody2D>(out _))
             throw new Exception("SDK same-world entity lookup or read-only native Sprite2D");
         try { session.AttachTrustedBehaviour(Guid.NewGuid(), new NativeBehaviourProbe()); throw new Exception("Unknown native entity accepted"); }
         catch (ArgumentException) { }
