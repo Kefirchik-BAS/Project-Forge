@@ -1424,13 +1424,26 @@ public partial class MainWindow
             var reloaded = await _projectService.LoadMainSceneAsync(project);
             if (!SceneHud.Read(reloaded).Texts.SequenceEqual(document.Texts) || !SceneHud.Read(reloaded).Buttons.SequenceEqual(document.Buttons) || !SceneHud.Read(reloaded).Meters.SequenceEqual(document.Meters)) throw new Exception("HUD persistence");
             var buttonId = document.Buttons[0].Id;
-            var draft = SceneGraphDraft.Create("HUD graph", [], sceneButtons: new HashSet<Guid> { buttonId });
+            var draft = SceneGraphDraft.Create("HUD graph", [], sceneButtons: new HashSet<Guid> { buttonId },
+                hudElements: new HashSet<Guid> { buttonId, document.Texts[0].Id });
             var click = draft.AddNode(GraphNodeTypes.UiClick, 30, 200);
             var count = draft.AddVariable("Clicks", 0);
             var add = draft.AddNode(GraphNodeTypes.AddInt, 200, 200);
             draft.SetProperties(add, "", count, 1);
             draft.Connect(click, "out", add);
             draft.Connect(add, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
+            void VisibilityEvent(string key, bool visible, double y)
+            {
+                var entry = draft.AddNode(GraphNodeTypes.KeyDown, 30, y);
+                draft.SetProperties(entry, key, null, 0);
+                var toggle = draft.AddNode(GraphNodeTypes.SetHudVisible, 270, y);
+                var toggleText = draft.AddNode(GraphNodeTypes.SetHudVisible, 530, y);
+                draft.SetProperties(toggle, "", buttonId, 0, visible: visible);
+                draft.SetProperties(toggleText, "", document.Texts[0].Id, 0, visible: visible);
+                draft.Connect(entry, "out", toggle); draft.Connect(toggle, "out", toggleText);
+                draft.Connect(toggleText, "out", draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id);
+            }
+            VisibilityEvent("H", false, 400); VisibilityEvent("S", true, 600);
             var graph = await ProjectService.SaveSceneGraphAsync(project, reloaded, draft.Document, null);
             var boundLabel = document.Texts[0] with { Id = Guid.NewGuid(), Text = "Клики: ", OffsetY = 100,
                 Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = count } };
@@ -1485,6 +1498,16 @@ public partial class MainWindow
                 if (boundBar.Value != 0.75 || !preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Клики: 3") ||
                     !ReferenceEquals(button, preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid id && id == buttonId)))
                     throw new Exception("HUD bound value rebuilt controls");
+                runtime.SetGraphKey("H", true); runtime.Step(); runtime.SetGraphKey("H", false);
+                preview.Render(runtime.CaptureSnapshot());
+                if (button.IsVisible || runtime.QueueHudClick(buttonId) || runtime.IsHudVisible(document.Texts[0].Id))
+                    throw new Exception("Hidden HUD button remained active");
+                runtime.SetGraphKey("S", true); runtime.Step(); runtime.SetGraphKey("S", false);
+                preview.Render(runtime.CaptureSnapshot());
+                if (!button.IsVisible || !runtime.IsHudVisible(document.Texts[0].Id) || Count() != 3)
+                    throw new Exception("HUD visibility did not restore existing elements");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); runtime.Step();
+                if (Count() != 4) throw new Exception("Shown HUD button did not reactivate");
             }
             finally { preview.Close(); }
         }

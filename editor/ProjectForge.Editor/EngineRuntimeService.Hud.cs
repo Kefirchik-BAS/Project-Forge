@@ -5,6 +5,18 @@ namespace ProjectForge.Editor;
 internal sealed partial class EngineRuntimeService
 {
     internal HudDocument Hud { get; private set; } = HudDocument.Empty;
+    private readonly HashSet<Guid> _hiddenHud = new();
+
+    /// <summary>Queries world-local UI visibility without changing authored scene data.</summary>
+    internal bool IsHudVisible(Guid id) => !_hiddenHud.Contains(id);
+
+    /// <summary>Commits a validated visibility command for an element in the current HUD.</summary>
+    private void SetHudVisible(Guid id, bool visible)
+    {
+        if (visible) _hiddenHud.Remove(id);
+        else if (Hud.Texts.Any(t => t.Id == id) || Hud.Meters.Any(t => t.Id == id) || Hud.Buttons.Any(t => t.Id == id))
+            _hiddenHud.Add(id);
+    }
 
     /// <summary>Samples an authored read-only value; a stopped graph retains its last committed variables.</summary>
     internal int? ReadHudValue(HudBinding binding) => binding.Source switch
@@ -30,6 +42,7 @@ internal sealed partial class EngineRuntimeService
     {
         var next = document ?? HudDocument.Empty;
         HudLayout.Validate(next);
+        _hiddenHud.Clear();
         Hud = next with { Texts = next.Texts.ToArray(), Buttons = next.Buttons.ToArray(), Meters = next.Meters.ToArray() };
     }
 }

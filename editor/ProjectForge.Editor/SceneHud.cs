@@ -29,6 +29,13 @@ internal static class SceneHud
         catch (JsonException error) { throw new InvalidDataException("Invalid scene HUD document.", error); }
     }
 
+    /// <summary>Enumerates screen elements in layer order for stable graph references.</summary>
+    internal static HudText[] Elements(ForgeSceneManifest scene)
+    {
+        var hud = Read(scene);
+        return hud.Texts.Concat(hud.Meters).Concat(hud.Buttons).ToArray();
+    }
+
     /// <summary>Validates graph-local binding UUIDs against an actual authored graph, not display names.</summary>
     internal static void ValidateBindings(ForgeSceneManifest scene, ProjectForge.VisualLogic.GraphDocument? graph)
     {

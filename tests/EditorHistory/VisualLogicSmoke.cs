@@ -390,5 +390,24 @@ internal static class VisualLogicSmoke
             Events = buttons.Events.Append(Entry(duplicateButton)).ToArray(),
             Connections = buttons.Connections.Append(Connect(duplicateButton, "out", end)).ToArray()
         }), "GRAPH_EVENT");
+        var hideHud = Node(GraphNodeTypes.SetHudVisible, ("element_id", buttonId), ("visible", false));
+        var toggleHud = buttons with
+        {
+            Nodes = buttons.Nodes.Append(hideHud).ToArray(),
+            Connections = buttons.Connections.Where(edge => edge.FromNodeId != buttonEvent.Id)
+                .Append(Connect(buttonEvent, "out", hideHud)).Append(Connect(hideHud, "out", end)).ToArray()
+        };
+        var hudInstance = GraphCompiler.Compile(toggleHud, sceneButtons: new HashSet<Guid> { buttonId },
+            hudElements: new HashSet<Guid> { buttonId }).Instantiate();
+        hudInstance.Start();
+        if (!hudInstance.ClickUi(buttonId, 256).Commands.SequenceEqual(new[]
+            { new GraphGameCommand(GraphGameCommandKind.SetHudVisible, Visible: false, HudElementId: buttonId) }))
+            throw new Exception("Typed HUD visibility command");
+        Reject(() => GraphCompiler.Compile(toggleHud, hudElements: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        Reject(() => GraphCompiler.Compile(toggleHud with
+        {
+            Nodes = toggleHud.Nodes.Select(n => n.Id == hideHud.Id
+                ? n with { Properties = new() { ["element_id"] = JsonSerializer.SerializeToElement(buttonId), ["visible"] = JsonSerializer.SerializeToElement(1) } } : n).ToArray()
+        }), "GRAPH_TYPE");
     }
 }

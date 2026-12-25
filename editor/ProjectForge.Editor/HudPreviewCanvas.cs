@@ -12,6 +12,20 @@ internal sealed class HudPreviewCanvas : Canvas
     private HudDocument? _document;
     internal Action<Guid>? Activated { get; set; }
     internal Func<HudBinding, int?>? ReadValue { get; set; }
+    internal Func<Guid, bool>? IsElementVisible { get; set; }
+
+    /// <summary>Applies runtime visibility in place, including the hit-test state of buttons.</summary>
+    internal void RefreshVisibility()
+    {
+        var visibility = IsElementVisible;
+        if (visibility is null) return;
+        foreach (var child in Children)
+            if (child.Tag is Guid id)
+            {
+                bool visible = visibility(id);
+                if (child.IsVisible != visible) child.IsVisible = visible;
+            }
+    }
     private sealed class BoundLabel(HudText item, TextBlock control, ProgressBar? meter = null)
     {
         internal readonly HudText Item = item;
@@ -98,7 +112,7 @@ internal sealed class HudPreviewCanvas : Canvas
                     FontSize = Math.Max(1, placement.FontSize), HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
                 };
-                var grid = new Grid { Width = placement.Width, Height = placement.Height, ClipToBounds = true, IsHitTestVisible = false };
+                var grid = new Grid { Tag = meter.Id, Width = placement.Width, Height = placement.Height, ClipToBounds = true, IsHitTestVisible = false };
                 grid.Children.Add(bar); grid.Children.Add(meterLabel);
                 _boundLabels.Add(new BoundLabel(meter, meterLabel, bar));
                 SetLeft(grid, placement.X); SetTop(grid, placement.Y); Children.Add(grid);
@@ -120,5 +134,6 @@ internal sealed class HudPreviewCanvas : Canvas
             Children.Add(box);
         }
         RefreshValues();
+        RefreshVisibility();
     }
 }

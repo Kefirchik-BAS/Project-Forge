@@ -43,7 +43,8 @@ internal sealed class GraphEditorWindow : Window
         var targetIds = ProjectService.GraphSceneTargets(scene, _targets);
         var entities = ProjectService.GraphEntities(scene);
         var hudButtons = ProjectService.GraphButtons(scene);
-        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons) : new(source.Document, triggers, targetIds, entities, hudButtons);
+        var hudElements = ProjectService.GraphHudElements(scene);
+        _draft = source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements);
         Title = T("GraphEditor") + " · " + scene.Name;
         Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -172,7 +173,7 @@ internal sealed class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
         GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
-        GraphNodeTypes.SetVisible => "GraphSetVisible", _ => type
+        GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible", _ => type
     });
     /// <summary>Shows localized navigation-key names while preserving stable physical identifiers in source.</summary>
     internal static string KeyLabel(string key) => key switch
@@ -293,6 +294,10 @@ internal sealed class GraphEditorWindow : Window
             return _scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing");
         if (node.NodeTypeId == GraphNodeTypes.UiClick) return SceneHud.Read(_scene).Buttons.FirstOrDefault(b => b.Id == SceneGraphDraft.ReadId(node, "button_id"))?.Text ?? T("GraphMissing");
         if (SceneGraphDraft.IsKeyEvent(node.NodeTypeId)) return KeyLabel(SceneGraphDraft.ReadValue(node, "key"));
+        if (node.NodeTypeId == GraphNodeTypes.SetHudVisible)
+            return (SceneHud.Elements(_scene).FirstOrDefault(item => item.Id == SceneGraphDraft.ReadId(node, "element_id"))?.Text ?? T("GraphMissing"))
+                + " · " + T(node.Properties.TryGetValue("visible", out var hudFlag) && hudFlag.ValueKind == System.Text.Json.JsonValueKind.True
+                    ? "GraphVisible" : "GraphInvisible");
         if (node.NodeTypeId == GraphNodeTypes.SetVisible)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + T(node.Properties.TryGetValue("visible", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True
@@ -414,6 +419,18 @@ internal sealed class GraphEditorWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Stretch };
             _inspector.Children.Add(Label(T("GraphKeyPhysical")));
             _inspector.Children.Add(keyChoice);
+        }
+        else if (node.NodeTypeId == GraphNodeTypes.SetHudVisible)
+        {
+            var choices = SceneHud.Elements(_scene).Select(item => new Choice(item.Id, item.Text + " (" + item.Id.ToString("N")[..8] + ")")).ToArray();
+            var active = SceneGraphDraft.ReadId(node, "element_id");
+            reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _inspector.Children.Add(Label(T("GraphHudTarget")));
+            _inspector.Children.Add(reference);
+            visualFlag = new CheckBox { Content = T("GraphVisible"),
+                IsChecked = node.Properties.TryGetValue("visible", out var hudFlag) && hudFlag.ValueKind == System.Text.Json.JsonValueKind.True };
+            _inspector.Children.Add(visualFlag);
         }
         else if (node.NodeTypeId == GraphNodeTypes.SetVisible)
         {
