@@ -1,8 +1,44 @@
 namespace ProjectForge.Gameplay;
 
+/// <summary>Stable built-in visual silhouettes; not colliders or texture resources.</summary>
+public enum ParticleShape { Square = 0, Circle = 1, Diamond = 2 }
+
+/// <summary>Small procedural straight-alpha white masks for GPU sprites, independent from asset libraries.</summary>
+public static class ParticleShapeRaster
+{
+    public const int Resolution = 32;
+
+    /// <summary>Supersamples each pixel at 4×4 points; square, inscribed circle and diamond share the same bounds.</summary>
+    public static byte[] CreateRgba(ParticleShape shape)
+    {
+        if (shape is not (ParticleShape.Square or ParticleShape.Circle or ParticleShape.Diamond))
+            throw new ArgumentOutOfRangeException(nameof(shape));
+        var pixels = new byte[Resolution * Resolution * 4];
+        for (int y = 0; y < Resolution; y++)
+        for (int x = 0; x < Resolution; x++)
+        {
+            int coverage = 0;
+            for (int sy = 0; sy < 4; sy++)
+            for (int sx = 0; sx < 4; sx++)
+            {
+                // Integer coordinates with center zero and extent 4*Resolution keep all four quadrants symmetric.
+                int dx = 8 * x + 2 * sx + 1 - 4 * Resolution;
+                int dy = 8 * y + 2 * sy + 1 - 4 * Resolution;
+                int radius = 4 * Resolution;
+                if (shape == ParticleShape.Square || (shape == ParticleShape.Circle
+                    ? dx * dx + dy * dy <= radius * radius : Math.Abs(dx) + Math.Abs(dy) <= radius)) coverage++;
+            }
+            int offset = (y * Resolution + x) * 4;
+            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 255;
+            pixels[offset + 3] = (byte)((coverage * 255 + 8) / 16);
+        }
+        return pixels;
+    }
+}
+
 /// <summary>Bounded authored settings for a continuous or burst-only world-space 2D visual effect; angles are clockwise from +X.</summary>
 public readonly record struct ParticleEmitterSettings(int Rate, int LifetimeTicks, int Speed, int Direction,
-    int Spread, int Gravity, int Size, int Rgb, int EndSize = 0, int EndRgb = -1)
+    int Spread, int Gravity, int Size, int Rgb, int EndSize = 0, int EndRgb = -1, ParticleShape Shape = ParticleShape.Square)
 {
     public static ParticleEmitterSettings Default => new(45, 90, 90, -90, 60, 120, 6, 0xFFD36A);
 
@@ -14,7 +50,8 @@ public readonly record struct ParticleEmitterSettings(int Rate, int LifetimeTick
     public bool IsValid => Rate is >= 0 and <= 120 && LifetimeTicks is >= 1 and <= 300 &&
         Speed is >= 0 and <= 1000 && Direction is >= -360 and <= 360 && Spread is >= 0 and <= 360 &&
         Gravity is >= -1000 and <= 1000 && Size is >= 1 and <= 64 && Rgb is >= 0 and <= 0xFFFFFF &&
-        EndSize is >= 0 and <= 64 && EndRgb is >= -1 and <= 0xFFFFFF;
+        EndSize is >= 0 and <= 64 && EndRgb is >= -1 and <= 0xFFFFFF &&
+        Shape is ParticleShape.Square or ParticleShape.Circle or ParticleShape.Diamond;
 }
 
 /// <summary>Live source pose sampled once at the end of one executed world tick.</summary>
@@ -25,7 +62,7 @@ public readonly record struct ParticleOrigin(double X, double Y, double Rotation
 }
 
 /// <summary>Immutable render-only sample; color is straight-alpha RRGGBBAA, dimensions are world units.</summary>
-public readonly record struct ParticleSnapshot(Guid Emitter, double X, double Y, int Size, uint Rgba);
+public readonly record struct ParticleSnapshot(Guid Emitter, double X, double Y, int Size, uint Rgba, ParticleShape Shape = ParticleShape.Square);
 
 /// <summary>Deterministic, bounded 60 Hz simulation. No asset, graphics, native ABI, or filesystem dependency.</summary>
 public sealed class ParticleSimulation
@@ -120,7 +157,7 @@ public sealed class ParticleSimulation
             int duration = Math.Max(1, settings.LifetimeTicks - 1);
             int size = Interpolate(settings.Size, settings.FinalSize, p.Age, duration);
             int rgb = InterpolateRgb(settings.Rgb, settings.FinalRgb, p.Age, duration);
-            result[index++] = new ParticleSnapshot(emitter.Id, p.X, p.Y, size, ((uint)rgb << 8) | alpha);
+            result[index++] = new ParticleSnapshot(emitter.Id, p.X, p.Y, size, ((uint)rgb << 8) | alpha, settings.Shape);
         }
         return result;
     }

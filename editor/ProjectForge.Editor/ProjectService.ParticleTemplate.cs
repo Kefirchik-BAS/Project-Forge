@@ -24,14 +24,14 @@ public sealed partial class ProjectService
                 Id = Guid.NewGuid(), Name = EditorLocalization.Get(key), Enabled = true
             }, new ForgeTransform2D(x, 35, 0, 1, 1)), settings);
 
-        var water = Fountain("ParticleDemoWater", -155, new(65, 110, 150, -90, 34, 120, 6, 0x47DDEB, 2, 0x266FA9));
-        var sparks = Fountain("ParticleDemoSparks", 155, new(40, 85, 100, -90, 100, 25, 5, 0xFFB05A, 1, 0xFF5733));
-        var burst = Fountain("ParticleDemoBurst", 0, new(0, 48, 180, 0, 360, 20, 7, 0xDD99FF, 2, 0xFFCC66));
+        var water = Fountain("ParticleDemoWater", -155, new(65, 110, 150, -90, 34, 120, 6, 0x47DDEB, 2, 0x266FA9, ParticleShape.Circle));
+        var sparks = Fountain("ParticleDemoSparks", 155, new(40, 85, 100, -90, 100, 25, 5, 0xFFB05A, 1, 0xFF5733, ParticleShape.Diamond));
+        var burst = Fountain("ParticleDemoBurst", 0, new(0, 48, 180, 0, 360, 20, 7, 0xDD99FF, 2, 0xFFCC66, ParticleShape.Diamond));
         var left = Pedestal(crystals[0], "ParticleDemoWaterBase", -155);
         var right = Pedestal(crystals[1], "ParticleDemoSparksBase", 155);
         player = SceneParticleEmitter.Write(ForgeSceneTransform2D.Write(player,
             ForgeSceneTransform2D.Read(player) with { PositionX = 0, PositionY = 120 }),
-            new ParticleEmitterSettings(45, 50, 20, 0, 360, 0, 4, 0xA1EBA7, 1, 0x5E8B4F));
+            new ParticleEmitterSettings(45, 50, 20, 0, 360, 0, 4, 0xA1EBA7, 1, 0x5E8B4F, ParticleShape.Circle));
         scene = SceneMovementKeys.Write(SceneCamera.Default.Write(scene with
         {
             Name = EditorLocalization.Get("ParticleDemoName"), Entities = [left, right, water, sparks, burst, player]

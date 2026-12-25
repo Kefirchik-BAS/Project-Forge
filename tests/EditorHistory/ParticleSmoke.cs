@@ -105,6 +105,35 @@ internal static class ParticleSmoke
         if ((settings with { EndSize = 65 }).IsValid || (settings with { EndRgb = 0x1000000 }).IsValid ||
             (settings with { EndRgb = -2 }).IsValid || (settings with { EndSize = -1 }).IsValid)
             throw new Exception("Invalid end appearance accepted");
-        Console.WriteLine("2D particle model: deterministic 60 Hz, source rotation/motion, gravity, fade, fractional rate, bounds, independent lifetime, bursts and appearance evolution PASS");
+        var shaped = new ParticleSimulation();
+        shaped.Add(id, evolution with { Shape = ParticleShape.Circle });
+        shaped.QueueBurst(id, 1); shaped.Advance(_ => new ParticleOrigin(0, 0, 0));
+        if (shaped.Capture().Single().Shape != ParticleShape.Circle ||
+            (settings with { Shape = (ParticleShape)3 }).IsValid) throw new Exception("Particle shape contract");
+        int Coverage(ParticleShape shape)
+        {
+            var pixels = ParticleShapeRaster.CreateRgba(shape);
+            int n = ParticleShapeRaster.Resolution, coverage = 0, partial = 0;
+            if (pixels.Length != n * n * 4) throw new Exception("Particle mask dimensions");
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                int p = (y * n + x) * 4, a = pixels[p + 3];
+                if (pixels[p] != 255 || pixels[p + 1] != 255 || pixels[p + 2] != 255 ||
+                    pixels[(y * n + (n - 1 - x)) * 4 + 3] != a ||
+                    pixels[((n - 1 - y) * n + x) * 4 + 3] != a || pixels[(x * n + y) * 4 + 3] != a)
+                    throw new Exception("Particle mask not white/symmetric");
+                coverage += a;
+                if (a is > 0 and < 255) partial++;
+            }
+            if (pixels[((n / 2) * n + n / 2) * 4 + 3] != 255 ||
+                pixels[3] != (shape == ParticleShape.Square ? 255 : 0) ||
+                shape != ParticleShape.Square && partial == 0) throw new Exception("Particle mask center/corner");
+            return coverage;
+        }
+        if (Coverage(ParticleShape.Square) <= Coverage(ParticleShape.Circle) ||
+            Coverage(ParticleShape.Circle) <= Coverage(ParticleShape.Diamond)) throw new Exception("Particle silhouette coverage");
+        try { ParticleShapeRaster.CreateRgba((ParticleShape)99); throw new Exception("Invalid shape accepted"); } catch (ArgumentOutOfRangeException) { }
+        Console.WriteLine("2D particle model: deterministic 60 Hz, source rotation/motion, gravity, fade, fractional rate, bounds, independent lifetime, bursts, appearance evolution and shape masks PASS");
     }
 }

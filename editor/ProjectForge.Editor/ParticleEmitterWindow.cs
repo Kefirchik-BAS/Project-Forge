@@ -11,12 +11,13 @@ namespace ProjectForge.Editor;
 internal sealed class ParticleEmitterWindow : Window
 {
     private readonly TextBox[] _fields;
+    private readonly ComboBox _shape;
     private readonly TextBlock _error = new() { Foreground = Brushes.Orange, TextWrapping = TextWrapping.Wrap };
 
     internal ParticleEmitterWindow(ParticleEmitterSettings settings)
     {
         Title = EditorLocalization.Get("ParticleEdit");
-        Width = 500; Height = 620; MinWidth = 390; MinHeight = 430;
+        Width = 500; Height = 660; MinWidth = 390; MinHeight = 430;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         string[] labels = ["ParticleRate", "ParticleLife", "ParticleSpeed", "ParticleDirection",
             "ParticleSpread", "ParticleGravity", "ParticleSize", "ParticleColor", "ParticleEndSize", "ParticleEndColor"];
@@ -40,6 +41,15 @@ internal sealed class ParticleEmitterWindow : Window
             Grid.SetRow(label, i); form.Children.Add(label);
             Grid.SetRow(box, i); Grid.SetColumn(box, 1); form.Children.Add(box);
         }
+        form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        var shapeLabel = new TextBlock { Text = EditorLocalization.Get("ParticleShape"), VerticalAlignment = VerticalAlignment.Center };
+        _shape = new ComboBox { Name = "ParticleShapeInput", HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = new[] { EditorLocalization.Get("ParticleSquare"), EditorLocalization.Get("ParticleCircle"), EditorLocalization.Get("ParticleDiamond") },
+            SelectedIndex = (int)settings.Shape };
+        _shape.SelectionChanged += (_, _) => _error.Text = "";
+        Avalonia.Automation.AutomationProperties.SetName(_shape, shapeLabel.Text);
+        Grid.SetRow(shapeLabel, labels.Length); form.Children.Add(shapeLabel);
+        Grid.SetRow(_shape, labels.Length); Grid.SetColumn(_shape, 1); form.Children.Add(_shape);
         var accept = new Button { Name = "ParticleApply", Content = EditorLocalization.Get("SaveNow") };
         var cancel = new Button { Name = "ParticleCancel", Content = EditorLocalization.Get("Cancel") };
         accept.Click += (_, _) => { if (TryRead(out var result)) Close(result); else _error.Text = EditorLocalization.Get("ParticleInvalid"); };
@@ -67,7 +77,7 @@ internal sealed class ParticleEmitterWindow : Window
             (!int.TryParse(_fields[8].Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out endSize) || endSize == 0))
             return false;
         if (!string.IsNullOrWhiteSpace(_fields[9].Text) && !TryColor(_fields[9].Text, out endColor)) return false;
-        result = new ParticleEmitterSettings(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5], numbers[6], color, endSize, endColor);
+        result = new ParticleEmitterSettings(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5], numbers[6], color, endSize, endColor, (ParticleShape)_shape.SelectedIndex);
         return result.IsValid;
     }
 

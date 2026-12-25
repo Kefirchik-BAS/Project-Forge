@@ -502,6 +502,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         {
             ResetNativeLightTexture();
             _gpuTextures.Clear();
+            _particleTextures.Clear();
             _textureBytes = 0;
             _nativeRendererActive = false;
         }

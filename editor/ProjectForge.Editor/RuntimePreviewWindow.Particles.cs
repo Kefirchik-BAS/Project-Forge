@@ -5,7 +5,7 @@ using ProjectForge.Gameplay;
 
 namespace ProjectForge.Editor;
 
-/// <summary>One noninteractive visual layer, shared snapshot semantics with the native white-texture quads.</summary>
+/// <summary>One noninteractive visual layer, shared silhouette and snapshot semantics with native white-mask quads.</summary>
 internal sealed class ParticleCanvas(ParticleSnapshot[] particles, Point center, double zoom) : Control
 {
     internal int Count => particles.Length;
@@ -19,13 +19,38 @@ internal sealed class ParticleCanvas(ParticleSnapshot[] particles, Point center,
                 Bounds.Height / 2 + (p.Y - center.Y) * zoom - size / 2, size, size);
             var brush = new SolidColorBrush(Color.FromArgb((byte)p.Rgba, (byte)(p.Rgba >> 24),
                 (byte)(p.Rgba >> 16), (byte)(p.Rgba >> 8)));
-            context.DrawRectangle(brush, null, rect);
+            if (p.Shape == ParticleShape.Circle) context.DrawEllipse(brush, null, rect);
+            else if (p.Shape == ParticleShape.Diamond)
+            {
+                double side = size / Math.Sqrt(2);
+                using (context.PushTransform(Matrix.CreateRotation(Math.PI / 4, rect.Center)))
+                    context.DrawRectangle(brush, null, new Rect(rect.Center.X - side / 2, rect.Center.Y - side / 2, side, side));
+            }
+            else context.DrawRectangle(brush, null, rect);
         }
     }
 }
 
 internal sealed partial class RuntimePreviewWindow
 {
+    private readonly Dictionary<ParticleShape, ulong> _particleTextures = new();
+    /// <summary>Diagnostic handle: zero before upload or after renderer teardown.</summary>
+    internal ulong NativeParticleMaskHandle(ParticleShape shape) => _particleTextures.GetValueOrDefault(shape);
+
+    /// <summary>Uploads each built-in curved/angled mask once per renderer, under the existing texture budget.</summary>
+    private ulong NativeParticleTexture(ParticleShape shape)
+    {
+        if (shape == ParticleShape.Square) return TextureFor("", null);
+        if (_particleTextures.TryGetValue(shape, out ulong handle)) return handle;
+        byte[] pixels = ParticleShapeRaster.CreateRgba(shape);
+        if (_textureBytes + pixels.Length > 256L * 1024 * 1024)
+            throw new InvalidOperationException("GPU preview texture budget exceeded (256 MiB).");
+        handle = _runtimeService.UploadSprite(ParticleShapeRaster.Resolution, ParticleShapeRaster.Resolution, pixels);
+        _particleTextures.Add(shape, handle);
+        _textureBytes += pixels.Length;
+        return handle;
+    }
+
     /// <summary>Uses the shared view rectangle and leaves space for every authored sprite and tile before cosmetic particles.</summary>
     private ParticleSnapshot[] ParticlesForView(Rect visible, int reserved)
     {
