@@ -1,10 +1,11 @@
+using System.Numerics;
 using ProjectForge.GameSdk;
 using ProjectForge.ManagedRuntime;
 
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -22,6 +23,17 @@ internal static class BehaviourRuntimeSmoke
         internal Raycast2DQuery LastRay;
         internal bool RayAvailable;
         internal int RayReads;
+        internal Raycast3DHit Ray3DSample;
+        internal Raycast3DQuery LastRay3D;
+        internal bool Ray3DAvailable;
+        internal int Ray3DReads;
+        public bool TryReadRaycast3D(in Raycast3DQuery query, out Raycast3DHit sample)
+        {
+            Ray3DReads++;
+            LastRay3D = query;
+            sample = Ray3DSample;
+            return Ray3DAvailable;
+        }
         internal EntityId[]? AreaIds;
         internal OverlapArea2DQuery LastArea;
         internal int AreaReads;
@@ -401,6 +413,50 @@ internal static class BehaviourRuntimeSmoke
         if (view.TryRaycast2D(query, out hit) || hit != default) throw new Exception("Disposed ray");
     }
 
+    /// <summary>3D query samples never alias 2D entity handles and reject malformed input/output and wrong threads.</summary>
+    private static void VerifyRaycast3D()
+    {
+        var world = new TestLifetime();
+        var id = new EntityId(Guid.NewGuid());
+        var target = new Scene3DObjectId(Guid.NewGuid());
+        world.Generations[id] = 1;
+        using var runtime = new BehaviourRuntime(world);
+        var probe = new Probe([]);
+        runtime.Attach(id, 1, probe);
+        var view = probe.WorldAccess;
+        var query = new Raycast3DQuery(new Vector3(0, 0, 0), new Vector3(0, 10, 0));
+        if (view.TryRaycast3D(query, out var hit) || hit != default) throw new Exception("Unavailable 3D ray");
+        world.Ray3DAvailable = true;
+        if (!view.TryRaycast3D(query, out hit) || hit != default) throw new Exception("Completed 3D miss");
+        var filtered = query with {Mask = Raycast3DMask.Dynamic, Ignore = new Scene3DObjectId(Guid.NewGuid())};
+        var expected = new Raycast3DHit(true, target, .3f, new Vector3(0, 3, 0), -Vector3.UnitY);
+        world.Ray3DSample = expected;
+        if (!view.TryRaycast3D(filtered, out hit) || hit != expected || world.LastRay3D != filtered ||
+            view.TryGetEntity(new EntityId(target.Value), out _))
+            throw new Exception("3D sample or separate namespace");
+        int reads = world.Ray3DReads;
+        foreach (var invalid in new[] {default, query with {End = query.Start}, query with {Mask = 0},
+            query with {Mask = (Raycast3DMask)4}, query with {Start = new(float.NaN, 0, 0)},
+            query with {End = new(0,1001,0)}, query with {Ignore = new Scene3DObjectId(Guid.Empty)}})
+            if (view.TryRaycast3D(invalid, out hit) || hit != default) throw new Exception("Invalid 3D segment");
+        if (world.Ray3DReads != reads) throw new Exception("Invalid 3D query delegated");
+        foreach (var invalid in new[] {expected with {Object = default}, expected with {Object = filtered.Ignore!.Value},
+            expected with {Fraction = float.NaN}, expected with {Fraction = 1.1f},
+            expected with {Point = Vector3.One}, expected with {Normal = Vector3.Zero}, expected with {HasHit = false}})
+        {
+            world.Ray3DSample = invalid;
+            if (view.TryRaycast3D(filtered, out hit) || hit != default) throw new Exception("Invalid 3D host sample");
+        }
+        world.Ray3DSample = expected with {Fraction = 0, Point = query.Start, Normal = Vector3.Zero};
+        if (!view.TryRaycast3D(query, out hit) || hit != world.Ray3DSample) throw new Exception("Start inside 3D body");
+        bool wrongThread = true;
+        var thread = new Thread(() => wrongThread = view.TryRaycast3D(query, out _));
+        thread.Start();thread.Join();
+        if (wrongThread) throw new Exception("Cross-thread 3D query");
+        runtime.Dispose();
+        if (view.TryRaycast3D(query, out hit) || hit != default) throw new Exception("Disposed 3D query");
+    }
+
     /// <summary>Area queries validate every identity before copying any part of the caller buffer.</summary>
     private static void VerifyArea()
     {
@@ -569,6 +625,7 @@ internal static class BehaviourRuntimeSmoke
         VerifyContactCallbacks();
         VerifySensorCallbacks();
         VerifyRaycast();
+        VerifyRaycast3D();
         VerifyArea();
         VerifyDistanceJoint();
         VerifyDistanceJointMutation();

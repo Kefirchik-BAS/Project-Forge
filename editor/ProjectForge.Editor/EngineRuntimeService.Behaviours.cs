@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -107,6 +107,18 @@ internal sealed partial class EngineRuntimeService
             if (hit.Hit == 0) return true;
             if (!_reverseHandles.TryGetValue(hit.Entity, out var id) || !IsAlive(id, 1)) return false;
             sample = new(true, id, hit.X, hit.Y, hit.NormalX, hit.NormalY, hit.Fraction);
+            return true;
+        }
+
+        /// <summary>Query the current scene's separate native 3D solver; never expose or alias its handles.</summary>
+        public bool TryReadRaycast3D(in Raycast3DQuery query, out Raycast3DHit sample)
+        {
+            sample = default;
+            if (owner._disposed || owner._world == 0 || !query.IsValid ||
+                !owner.TryQueryScene3DSegment(query.Start, query.End, (uint)query.Mask, query.Ignore?.Value, out var hit))
+                return false;
+            if (hit.Entity is Guid id)
+                sample = new(true, new Scene3DObjectId(id), hit.Fraction, hit.Point, hit.Normal);
             return true;
         }
 
