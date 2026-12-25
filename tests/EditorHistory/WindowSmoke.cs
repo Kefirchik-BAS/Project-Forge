@@ -68,6 +68,37 @@ public partial class MainWindow
         bitmap.Save($"out/editor-views/{name}.png", new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
     }
 
+    /// <summary>Check both editor validation and direct JSON graph compilation for camera commands.</summary>
+    private static void VerifyGraphCameraValidation(SceneGraphDraft draft, Guid zoom, Guid follow)
+    {
+        foreach (var invalid in new[] { 14, 401 })
+        {
+            try
+            {
+                draft.SetProperties(zoom, "", null, invalid);
+                throw new Exception("Out-of-range zoom accepted in the editor");
+            }
+            catch (InvalidOperationException) { }
+            Reject(zoom, "percent", JsonSerializer.SerializeToElement(invalid), "GRAPH_TYPE");
+        }
+        Reject(follow, "entity_id", JsonSerializer.SerializeToElement(Guid.NewGuid()), "GRAPH_REFERENCE");
+
+        // Bypass the inspector to simulate an edited .forgeGraph on disk.
+        void Reject(Guid id, string field, JsonElement value, string expected)
+        {
+            var graph = draft.Document;
+            var altered = graph with { Nodes = graph.Nodes.Select(n => n.Id != id ? n : n with
+                { Properties = new Dictionary<string, JsonElement>(n.Properties) { [field] = value } }).ToArray() };
+            var entity = graph.Nodes.Single(n => n.Id == follow).Properties["entity_id"].GetGuid();
+            try
+            {
+                GraphCompiler.Compile(altered, sceneEntities: new HashSet<Guid> { entity });
+                throw new Exception("Invalid camera node compiled");
+            }
+            catch (GraphDiagnosticException error) when (error.Code == expected && error.NodeId == id) { }
+        }
+    }
+
     /// <summary>Validates automatic cleanup against solid islands, enclosed holes and diagonal escape paths.</summary>
     private static void VerifyMaskOperations()
     {
@@ -1320,7 +1351,21 @@ public partial class MainWindow
         if (!before.SequenceEqual(GraphJson.Serialize(draft.Document))) throw new Exception("Graph move undo");
         draft.Undo(true);
         if (draft.Find(message)!.Position.X != -50) throw new Exception("Graph move redo");
+        var beforeZone = draft.Document;
+        var zoomId = draft.AddCameraZone(trigger);
+        if (draft.CanAddCameraZone(trigger)) throw new Exception("Duplicate camera zone offered");
+        var zoneProgram = draft.Compile().Instantiate();
+        zoneProgram.Start();
+        if (zoneProgram.Enter(trigger).Commands.Single() is not { Kind: GraphGameCommandKind.ZoomCamera, Value: 150 } ||
+            zoneProgram.Exit(trigger).Commands.Single().Kind != GraphGameCommandKind.ResetCamera)
+            throw new Exception("Camera zone event wiring");
+        draft.Undo(false);
+        if (draft.Document != beforeZone || !draft.CanAddCameraZone(trigger)) throw new Exception("Partial camera zone undo");
+        draft.Undo(true);
+        if (draft.Find(zoomId) is null) throw new Exception("Camera zone redo");
+        draft.Undo(false);
         var eventNode = draft.AddNode(GraphNodeTypes.TriggerEnter, 20, 400);
+        if (draft.CanAddCameraZone(trigger)) throw new Exception("Template would overwrite an existing event");
         draft.Connect(eventNode, "out", end);
         draft.Compile();
         draft.Remove(eventNode);
@@ -1467,7 +1512,14 @@ public partial class MainWindow
         visualDraft.SetProperties(showKey, "V", null, 0);
         visualDraft.Connect(visualStart, "out", hide);
         visualDraft.Connect(hide, "out", visualMessage);
-        visualDraft.Connect(showKey, "out", show);
+        // A held key temporarily focuses the camera. Release returns to the authored free view.
+        var followVisual = visualDraft.AddNode(GraphNodeTypes.FollowCamera, 180, 260);
+        visualDraft.SetProperties(followVisual, "", visual.Id, 0);
+        var zoomVisual = visualDraft.AddNode(GraphNodeTypes.ZoomCamera, 360, 260);
+        visualDraft.SetProperties(zoomVisual, "", null, 175);
+        visualDraft.Connect(showKey, "out", followVisual);
+        visualDraft.Connect(followVisual, "out", zoomVisual);
+        visualDraft.Connect(zoomVisual, "out", show);
         var displayValue = visualDraft.AddVariable("Score", 42);
         var displayNode = visualDraft.AddNode(GraphNodeTypes.MessageInt, 400, 200);
         visualDraft.SetProperties(displayNode, "Счёт: ", displayValue, 0);
@@ -1477,7 +1529,10 @@ public partial class MainWindow
         visualDraft.SetProperties(releaseVisual, "V", null, 0);
         var clearVisual = visualDraft.AddNode(GraphNodeTypes.ClearMessage, 150, 400);
         visualDraft.Connect(releaseVisual, "out", clearVisual);
-        visualDraft.Connect(clearVisual, "out", visualEnd);
+        var restoreView = visualDraft.AddNode(GraphNodeTypes.ResetCamera, 360, 400);
+        visualDraft.Connect(clearVisual, "out", restoreView);
+        visualDraft.Connect(restoreView, "out", visualEnd);
+        VerifyGraphCameraValidation(visualDraft, zoomVisual, followVisual);
         var visualAsset = await ProjectService.SaveSceneGraphAsync(sceneProject, visualScene, visualDraft.Document, null);
         var visualPath = Path.GetDirectoryName(sceneProject.ProjectFilePath)!;
         using (var visualWorld = EngineRuntimeService.StartScene(visualPath, visualScene.Entities,
@@ -1487,7 +1542,7 @@ public partial class MainWindow
             var hidden = visualWorld.CaptureSnapshot().Single();
             if (hidden.Id != visual.Id || hidden.Visible || visualWorld.PreviewGeometry(hidden) is not { })
                 throw new Exception("Visibility must preserve entity and collider");
-            var visualPreview = new RuntimePreviewWindow(visualPath, visualWorld, new SceneCamera(visual.Id, 1));
+            var visualPreview = new RuntimePreviewWindow(visualPath, visualWorld, SceneCamera.Default);
             visualPreview.Show();
             try
             {
@@ -1504,6 +1559,12 @@ public partial class MainWindow
                 if (!visible.Visible || visible.Id != hidden.Id || visualWorld.PreviewGeometry(visible) is not { } ||
                     !visualPreview.GetVisualDescendants().OfType<Border>().Any(b => b.Tag is Guid tag && tag == visual.Id))
                     throw new Exception("Visible object or collider incorrect");
+                if (!visualPreview.FollowingCamera || visualPreview.CameraZoom != 1.75)
+                    throw new Exception("Graph did not focus and zoom the preview");
+                visualPreview.ToggleFollowCamera();
+                visualPreview.Render(visualWorld.CaptureSnapshot());
+                if (visualPreview.FollowingCamera) throw new Exception("Repaint replayed the camera command");
+                visualPreview.ToggleFollowCamera();
                 if (visualWorld.LogicStatus != "Счёт: 42" ||
                     !visualPreview.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsVisible && label.Text == "Счёт: 42"))
                     throw new Exception("Graph variable HUD not rendered");
@@ -1511,6 +1572,8 @@ public partial class MainWindow
                 visualWorld.Step();
                 visualPreview.Render(visualWorld.CaptureSnapshot());
                 await Task.Delay(100);
+                if (visualPreview.FollowingCamera || visualPreview.CameraZoom != 1 || visualPreview.CameraCenter != default(Point))
+                    throw new Exception("Reset did not restore the authored free camera");
                 if (visualWorld.LogicStatus != "" ||
                     visualPreview.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsVisible && label.Text == "Счёт: 42"))
                     throw new Exception("Graph clear message");
@@ -1520,7 +1583,7 @@ public partial class MainWindow
         var copyScene = await _projectService.DuplicateSceneAsync(sceneProject, Path.GetFileName(visualScene.SceneFilePath), "Visibility copy");
         var copyAsset = await ProjectService.LoadSceneGraphAsync(sceneProject, copyScene);
         if (copyAsset is null || copyScene.Entities.Single().Id == visual.Id ||
-            copyAsset.Document.Nodes.Where(n => n.NodeTypeId == GraphNodeTypes.SetVisible)
+            copyAsset.Document.Nodes.Where(n => n.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.FollowCamera)
                 .Any(n => n.Properties["entity_id"].GetGuid() != copyScene.Entities.Single().Id))
             throw new Exception("Visibility copy target remap");
         try
