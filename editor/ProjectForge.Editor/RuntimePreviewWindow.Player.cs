@@ -15,9 +15,10 @@ internal sealed partial class RuntimePreviewWindow
     private void RefreshGameSaveControls()
     {
         bool show = _gameMode && !_gameSaveFailed && (_paused || _runtimeService.GameEnded);
-        _saveCheckpoint.IsVisible = _loadCheckpoint.IsVisible = show;
+        _saveCheckpoint.IsVisible = _loadCheckpoint.IsVisible = _saveSlots.IsVisible = _saveSlotStatus.IsVisible = show;
         _saveCheckpoint.IsEnabled = show && _saveStorageAvailable && _runtimeService.HasCheckpoint;
         _loadCheckpoint.IsEnabled = show && _hasSaveSlot;
+        if (show) _saveSlotStatus.Text = EditorLocalization.Get(_hasSaveSlot ? "GameSaveSlotUsed" : "GameSaveSlotEmpty");
         _saveStatus.IsVisible = show && !string.IsNullOrEmpty(_saveStatus.Text);
     }
 
@@ -66,11 +67,16 @@ internal sealed partial class RuntimePreviewWindow
         string projectName = project.Name;
         // A standalone game uses a fixed local application-data slot, not its exported Data directory.
         var appData = saveRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        CheckpointSaveStore? saves = Path.IsPathFullyQualified(appData) ? new(appData, project.ProjectId) : null;
-        _saveStorageAvailable = saves is not null;
+        _saveStorageAvailable = Path.IsPathFullyQualified(appData);
+        _saveSlots.ItemsSource = Enumerable.Range(1, CheckpointSaveStore.SlotCount)
+            .Select(slot => EditorLocalization.Format("GameSaveSlot", slot)).ToArray();
+        _saveSlots.SelectedIndex = 0;
+        CheckpointSaveStore? SelectedStore() => _saveStorageAvailable &&
+            _saveSlots.SelectedIndex is >= 0 and < CheckpointSaveStore.SlotCount
+            ? new(appData, project.ProjectId, _saveSlots.SelectedIndex + 1) : null;
         void CheckSaveSlot()
         {
-            try { _hasSaveSlot = saves?.Exists() == true; }
+            try { _hasSaveSlot = SelectedStore()?.Exists() == true; }
             catch (Exception error) when (IsSaveError(error))
             {
                 _hasSaveSlot = false;
@@ -78,6 +84,12 @@ internal sealed partial class RuntimePreviewWindow
             }
         }
         CheckSaveSlot();
+        _saveSlots.SelectionChanged += (_, _) =>
+        {
+            _saveStatus.Text = "";
+            CheckSaveSlot();
+            RefreshGameSaveControls();
+        };
         var layout = (Grid)Content!;
         layout.Children[0].IsVisible = false;
         foreach (var control in new Control[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _movementHint, _logicDebugButton, _logicDebugPanel })
@@ -150,7 +162,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         _saveCheckpoint.Click += (_, _) =>
         {
-            if (failed || !(_paused || _runtimeService.GameEnded) || saves is null ||
+            if (failed || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves ||
                 _runtimeService.CaptureCheckpoint() is not { } checkpoint) return;
             try
             {
@@ -164,7 +176,7 @@ internal sealed partial class RuntimePreviewWindow
         };
         _loadCheckpoint.Click += (_, _) =>
         {
-            if (failed || !(_paused || _runtimeService.GameEnded) || saves is null) return;
+            if (failed || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves) return;
             try
             {
                 // All file, project and scene validation happens before disposing the current World.

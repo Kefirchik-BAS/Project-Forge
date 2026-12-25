@@ -1155,6 +1155,20 @@ public partial class MainWindow
                 if (!saveButton.IsEnabled || !load.IsVisible) throw new Exception("Failed load discarded active world");
                 saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 if (store.Load().ZoneId != data.ZoneId) throw new Exception("Game could not recover corrupt slot");
+                var selector = game.GetVisualDescendants().OfType<ComboBox>().Single();
+                if (!selector.IsVisible || selector.SelectedIndex != 0) throw new Exception("Default save slot");
+                selector.SelectedIndex = 1;
+                if (load.IsEnabled || !saveButton.IsEnabled) throw new Exception("Empty save slot controls");
+                var original = File.ReadAllBytes(Path.Combine(saveRoot, "ProjectForge", "Saves", project.ProjectId.ToString("N"), "checkpoint.json"));
+                saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var second = new ProjectForge.Gameplay.CheckpointSaveStore(saveRoot, project.ProjectId, 2);
+                if (!load.IsEnabled || second.Load().ZoneId != data.ZoneId ||
+                    !File.ReadAllBytes(Path.Combine(saveRoot, "ProjectForge", "Saves", project.ProjectId.ToString("N"), "checkpoint.json")).SequenceEqual(original))
+                    throw new Exception("Standalone slot independence");
+                selector.SelectedIndex = 2;
+                if (load.IsEnabled) throw new Exception("Third empty slot became occupied");
+                selector.SelectedIndex = 0;
+                if (!load.IsEnabled) throw new Exception("First slot disappeared");
             }
             finally { game.Close(); }
         }
