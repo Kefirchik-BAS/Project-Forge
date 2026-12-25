@@ -14,6 +14,11 @@ on:
     paths:
       - "CMakeLists.txt"
       - "editor/ProjectForge.Editor/EngineRuntimeService.cs"
+      - "editor/ProjectForge.Editor/EngineRuntimeService.Scene3D.cs"
+      - "editor/ProjectForge.Editor/ScenePrimitives3D.cs"
+      - "editor/ProjectForge.Editor/Scene3DWindow.cs"
+      - "editor/ProjectForge.Editor/ProjectService.Lab3DTemplate.cs"
+      - "tests/EditorHistory/Lab3DSmoke.cs"
       - "editor/ProjectForge.Editor/RuntimePreviewWindow*.cs"
       - "tests/EditorHistory/WindowSmoke.cs"
       - "engine/native/renderer/**"

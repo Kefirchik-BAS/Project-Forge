@@ -18,7 +18,15 @@ public partial class MainWindow
         var cube=new ScenePrimitive3D(Guid.NewGuid(),"Куб",true,"cube",new(2,3,4),new(0,90,0),new(2,3,4),0xAF8022);
         var floor=new ScenePrimitive3D(Guid.NewGuid(),"Пол",true,"plane",new(0,-.5f,0),Vector3.Zero,new(8,1,8),0x1234AB);
         var disabled=cube with { Id=Guid.NewGuid(),Enabled=false };
+        var legacy=ScenePrimitives3D.Write(baseline,[cube,floor,disabled]);
+        if(((JsonElement)legacy.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=1 ||
+            ScenePrimitives3D.Read(legacy).Any(p=>p.AngularVelocity!=Vector3.Zero))
+            throw new Exception("Legacy v1 angular rate fallback");
+        cube=cube with { AngularVelocity=new(0,45,-15) };
+        disabled=disabled with { AngularVelocity=new(10,20,30) };
         var authored=ScenePrimitives3D.Write(baseline,[cube,floor,disabled]);
+        if(((JsonElement)authored.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=3)
+            throw new Exception("Angular speed collection version");
         if(!ScenePrimitives3D.Read(authored).SequenceEqual([cube,floor,disabled])||baseline.Settings.ContainsKey(ScenePrimitives3D.Key))
             throw new Exception("3D draft mutation or roundtrip");
         var triangles=ScenePrimitives3D.Triangles([cube,floor,disabled]).ToArray();
@@ -32,7 +40,7 @@ public partial class MainWindow
         var copied=ScenePrimitives3D.Read(clone);
         if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
             throw new Exception("3D copy identities");
-        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=3,items=Array.Empty<object>() }),
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=4,items=Array.Empty<object>() }),
             JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
         {
             try
@@ -42,7 +50,7 @@ public partial class MainWindow
             }
             catch(InvalidDataException){}
         }
-        foreach(var invalid in new[]{cube with { Scale=new(0,1,1) },cube with { Position=new(float.NaN,0,0) },cube with { Rgb=-1 }})
+        foreach(var invalid in new[]{cube with { Scale=new(0,1,1) },cube with { Position=new(float.NaN,0,0) },cube with { Rgb=-1 },cube with { AngularVelocity=new(361,0,0) },cube with { AngularVelocity=new(0,float.NaN,0) }})
         {
             try{ScenePrimitives3D.Write(baseline,[invalid]);throw new Exception("Invalid primitive accepted");}
             catch(InvalidDataException){}
@@ -64,11 +72,14 @@ public partial class MainWindow
         await Task.Delay(70);
         if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid scale allowed Apply");
         Control<TextBox>("Scene3DNumber6").Text="1,5";
+        Control<TextBox>("Scene3DNumber10").Text="361";
+        if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid angular velocity allowed Apply");
+        Control<TextBox>("Scene3DNumber10").Text="-90,5";
         await Task.Delay(70);
         if(!Control<Button>("Scene3DApply").IsEnabled||Control<Scene3DCanvas>("Scene3DPreview").Items.Length!=4)
             throw new Exception("3D live editor preview");
         Click("Scene3DApply");await Task.Delay(100);
-        if(_currentScene is null||ScenePrimitives3D.Read(_currentScene).Last() is not { Name:"Новый объект",Scale.X:1.5f })
+        if(_currentScene is null||ScenePrimitives3D.Read(_currentScene).Last() is not { Name:"Новый объект",Scale.X:1.5f,AngularVelocity.Y:-90.5f })
             throw new Exception("3D apply");
         MoveHistory(false);
         if(!ReferenceEquals(_currentScene,loaded))throw new Exception("3D undo");
