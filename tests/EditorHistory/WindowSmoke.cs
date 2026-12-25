@@ -1540,13 +1540,6 @@ public partial class MainWindow
                 var boundBar = preview.GetVisualDescendants().OfType<ProgressBar>().Single(b => b.Tag is Guid id && id == countMeter.Id);
                 if (boundBar.Value != 0.25 || !preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Клики: 1"))
                     throw new Exception("HUD graph and session variable bindings not refreshed");
-                var debugButton = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"));
-                debugButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                // ScrollViewer materializes its newly visible content during the next layout pass.
-                await Task.Delay(150);
-                if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text?.Contains(EditorLocalization.Get("GraphSessionVariables")) == true &&
-                    t.Text?.Contains("Клики = 1") == true)) throw new Exception("Session debugger not updated");
-                debugButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 runtime.SetPreviewFocus(false); runtime.Step();
                 if (Count() != 1) throw new Exception("HUD button focus queue not discarded");
@@ -1568,6 +1561,15 @@ public partial class MainWindow
                     throw new Exception("HUD visibility did not restore existing elements");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); runtime.Step();
                 if (Count() != 4) throw new Exception("Shown HUD button did not reactivate");
+                // Opening the debugger changes viewport height; test it only after the stable-layout control assertions.
+                preview.Render(runtime.CaptureSnapshot());
+                var debugButton = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get("GraphDebugShow"));
+                debugButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                // ScrollViewer materializes its newly visible content during the next layout pass.
+                await Task.Delay(150);
+                if (!preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text?.Contains(EditorLocalization.Get("GraphSessionVariables")) == true &&
+                    t.Text?.Contains("Клики = 4") == true)) throw new Exception("Session debugger not updated");
+                debugButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             finally { preview.Close(); }
         }
