@@ -29,6 +29,7 @@ internal sealed class Scene3DWindow : Window
     private readonly StackPanel _fields = new() { Spacing=6 };
     private bool _refreshing;
     private SceneCamera3D? _camera;
+    private SceneLighting3D? _lighting;
     private readonly string _projectDirectory;
     private readonly Dictionary<string,ObjTriangle[]> _meshAssets=new(StringComparer.Ordinal);
     private readonly TextBlock _assetStatus=new() { TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Orange };
@@ -43,7 +44,7 @@ internal sealed class Scene3DWindow : Window
     /// <summary>Populate draft, primitive toolbar, orbitable preview and live transform inspector.</summary>
     internal Scene3DWindow(ForgeSceneManifest scene,string? projectDirectory=null)
     {
-        _source=scene;_draft=ScenePrimitives3D.Read(scene).ToList();_camera=SceneCamera3D.Read(scene);_canvas.Camera=_camera;
+        _source=scene;_draft=ScenePrimitives3D.Read(scene).ToList();_camera=SceneCamera3D.Read(scene);_canvas.Camera=_camera;_lighting=SceneLighting3D.Read(scene);_canvas.Lighting=_lighting;
         _projectDirectory=projectDirectory??Path.GetDirectoryName(Path.GetDirectoryName(scene.SceneFilePath))??"";
         foreach(var asset in _draft.Select(p=>p.AssetPath).OfType<string>().Distinct(StringComparer.Ordinal))
             try{_meshAssets[asset]=ProjectMeshAssets.Read(_projectDirectory,asset);}
@@ -205,12 +206,20 @@ internal sealed class Scene3DWindow : Window
         cameraButton.Click+=async(_,_)=>
         {
             if(!CommitFields()||!ProjectMeshAssets.WithinBudget(_draft,_meshAssets))return;
-            var result=await new SceneCamera3DWindow(_draft.ToArray(),_camera,_canvas.Angle,_meshAssets).ShowDialog<SceneCamera3DWindow.Result?>(this);
+            var result=await new SceneCamera3DWindow(_draft.ToArray(),_camera,_canvas.Angle,_meshAssets,_lighting).ShowDialog<SceneCamera3DWindow.Result?>(this);
             if(result is null)return;
             bool hadCamera=_camera.HasValue;
             _camera=result.Camera;gameView.IsEnabled=_camera.HasValue;
             if(!_camera.HasValue||!hadCamera)gameView.IsChecked=_camera.HasValue;
             UpdateView();
+        };
+        var lightingButton=Button("Scene3DLighting","Scene3DLighting");
+        lightingButton.Click+=async(_,_)=>
+        {
+            if(!CommitFields()||!ProjectMeshAssets.WithinBudget(_draft,_meshAssets))return;
+            var result=await new SceneLighting3DWindow(_draft.ToArray(),_meshAssets,_camera,_lighting).ShowDialog<SceneLighting3DWindow.Result?>(this);
+            if(result is null)return;
+            _lighting=result.Lighting;_canvas.Lighting=_lighting;
         };
         var showBodies=new CheckBox {Name="Scene3DShowBodies",Content=T("Scene3DColliders")};
         showBodies.IsCheckedChanged+=(_,_)=>{_canvas.ShowBodies=showBodies.IsChecked==true;_canvas.InvalidateVisual();};
@@ -220,13 +229,13 @@ internal sealed class Scene3DWindow : Window
         var navHint=Label(T("Scene3DFreeViewHint"));Grid.SetRow(navHint,2);preview.Children.Add(navHint);
         Grid.SetRow(moveControls,3);preview.Children.Add(moveControls);
         Grid.SetRow(gameView,4);preview.Children.Add(gameView);
-        Grid.SetRow(cameraButton,5);preview.Children.Add(cameraButton);
+        var sceneTools=new WrapPanel { Children={cameraButton,lightingButton} };Grid.SetRow(sceneTools,5);preview.Children.Add(sceneTools);
         Grid.SetRow(showBodies,6);preview.Children.Add(showBodies);
         var scroll=new ScrollViewer { Content=left,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         var editor=new Grid { ColumnDefinitions=new("330,*"),ColumnSpacing=12 };
         editor.Children.Add(scroll);Grid.SetColumn(preview,1);editor.Children.Add(preview);
         _apply.Content=T("GraphApply");
-        _apply.Click+=(_,_)=>{if(CommitFields()&&ProjectMeshAssets.WithinBudget(_draft,_meshAssets))Close(SceneCamera3D.Write(ScenePrimitives3D.Write(_source,_draft),_camera));};
+        _apply.Click+=(_,_)=>{if(CommitFields()&&ProjectMeshAssets.WithinBudget(_draft,_meshAssets))Close(SceneLighting3D.Write(SceneCamera3D.Write(ScenePrimitives3D.Write(_source,_draft),_camera),_lighting));};
         var cancel=Button("Cancel","Scene3DCancel");cancel.Click+=(_,_)=>Close(null);
         var footer=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={_apply,cancel} };
         var title=Label(T("Scene3DHelp"));title.TextWrapping=TextWrapping.Wrap;
@@ -436,7 +445,20 @@ internal sealed class Scene3DCanvas : Control
     internal ScenePrimitive3D[] Items
     {
         get=>_items;
-        set { _items=value;_triangles=ScenePrimitives3D.Triangles(value,Assets).Take(ProjectMeshAssets.MaxSceneTriangles).ToArray();_mesh=new SceneMeshBatch(value,Assets);InvalidateVisual(); }
+        set { _items=value;RebuildMesh(); }
+    }
+    private SceneLighting3D? _lighting;
+    internal SceneLighting3D? Lighting
+    {
+        get=>_lighting;
+        set { if(_lighting==value)return;_lighting=value;RebuildMesh(); }
+    }
+
+    /// <summary>Rebuild identical face colours and bounds after geometry or lighting changes.</summary>
+    private void RebuildMesh()
+    {
+        _triangles=ScenePrimitives3D.Triangles(_items,Assets,_lighting).Take(ProjectMeshAssets.MaxSceneTriangles).ToArray();
+        _mesh=new SceneMeshBatch(_items,Assets,_lighting);InvalidateVisual();
     }
     internal SceneCamera3D? Camera { get; set; }
     internal Guid? Selected { get; set; }

@@ -103,13 +103,15 @@ public partial class MainWindow
         var mixed=unsaved with { Entities=unsaved.Entities.Append(CreateSceneEntity("2D overlay")).ToArray() };
         var exportCamera=new SceneCamera3D(new(4,4,8),Vector3.Zero,60,.1f,100);
         mixed=SceneCamera3D.Write(mixed,exportCamera);
+        var exportLight=new SceneLighting3D(.4f,.6f,45,60);
+        mixed=SceneLighting3D.Write(mixed,exportLight);
         StartPreview(Path.GetDirectoryName(project.ProjectFilePath)!,mixed.Entities,false,runtimeScene:mixed);
         try
         {
             await Task.Delay(150);
             var view=_runtimePreview??throw new Exception("Missing F5 window");
             var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
-            if(canvas.Items.Length!=4||canvas.Bounds.Width<=0)throw new Exception("F5 did not show 3D draft");
+            if(canvas.Items.Length!=4||canvas.Bounds.Width<=0||canvas.Lighting!=exportLight)throw new Exception("F5 did not show 3D draft");
             CaptureTestWindow(view,"3d-runtime-preview");
             if(Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW")=="1")
             {
@@ -144,6 +146,8 @@ public partial class MainWindow
         var exportedLevels=await _projectService.LoadSceneCatalogAsync(exported);
         if(!ScenePrimitives3D.Read(exportedLevels.Single(level=>level.SceneId==loaded.SceneId)).SequenceEqual(ScenePrimitives3D.Read(mixed))||
             SceneCamera3D.Read(exportedLevels.Single(level=>level.SceneId==loaded.SceneId))!=exportCamera||
+            SceneLighting3D.Read(exportedLevels.Single(level=>level.SceneId==loaded.SceneId))!=exportLight||
+            SceneLighting3D.Read(await _projectService.LoadMainSceneAsync(project)) is not null||
             !ScenePrimitives3D.Read(exportedLevels.Single(level=>level.SceneId==clone.SceneId)).SequenceEqual(copied)||
             !ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual([cube,floor,disabled]))
             throw new Exception("3D export draft or source isolation");
@@ -152,7 +156,7 @@ public partial class MainWindow
         {
             exportedGame.Show();
             for(int i=0;i<80&&!exportedGame.GetVisualDescendants().OfType<Scene3DCanvas>().Any();i++)await Task.Delay(50);
-            if(exportedGame.GetVisualDescendants().OfType<Scene3DCanvas>().Single() is not { Items.Length:4 } exportView || exportView.Camera!=exportCamera)
+            if(exportedGame.GetVisualDescendants().OfType<Scene3DCanvas>().Single() is not { Items.Length:4 } exportView || exportView.Camera!=exportCamera||exportView.Lighting!=exportLight)
                 throw new Exception("Exported game did not show draft");
             exportedGame.SetScene3D(baseline);
             await Task.Delay(120);

@@ -102,6 +102,7 @@ public sealed partial class ProjectService
                 _ = SceneDepthSort.Read(scene);
                 _ = ScenePrimitives3D.Read(scene);
                 _ = SceneCamera3D.Read(scene);
+                _ = SceneLighting3D.Read(scene);
                 _ = SceneLighting2D.Ambient(scene);
                 scene = scene with { SceneFilePath = path };
                 bool isActive = active is not null && active.SceneId == scene.SceneId;
@@ -116,6 +117,7 @@ public sealed partial class ProjectService
                     _ = SceneDepthSort.Read(active);
                     _ = ScenePrimitives3D.Read(active);
                     _ = SceneCamera3D.Read(active);
+                    _ = SceneLighting3D.Read(active);
                     _ = SceneLighting2D.Ambient(active);
                     scene = active;
                 }

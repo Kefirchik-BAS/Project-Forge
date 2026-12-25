@@ -31,6 +31,33 @@ public partial class MainWindow
         hitCanvas.Measure(new Size(500,350));hitCanvas.Arrange(new Rect(0,0,500,350));
         if(hitCanvas.Pick(new Point(250,175))!=cube.Id||hitCanvas.Pick(new Point(2,2)) is not null)
             throw new Exception("3D picking depth, disabled object or blank viewport");
+        var light=new SceneLighting3D(.25f,.75f,0,90);
+        var white=cube with {Rgb=0xFFFFFF};
+        var plane=white with {Id=Guid.NewGuid(),Kind="plane"};
+        var oldColors=ScenePrimitives3D.Triangles([white,plane]).ToArray();
+        var litColors=ScenePrimitives3D.Triangles([white,plane],lighting:light).ToArray();
+        var litMesh=new SceneMeshBatch([white,plane],lighting:light);
+        if(SceneLighting3D.Read(initial) is not null||oldColors.Last().Rgb!=0xFFFFFF||
+            litColors.Count(t=>t.Rgb==0xFFFFFF)!=6||litColors.Count(t=>t.Rgb==0x3F3F3F)!=8||
+            litMesh.Vertices.Length!=litColors.Length*3)
+            throw new Exception("Lighting contrast or legacy compatibility");
+        if(!litMesh.Vertices.Select(v=>v.Rgba).SequenceEqual(litColors.SelectMany(t=>Enumerable.Repeat(((uint)t.Rgb<<8)|255,3))))
+            throw new Exception("Software/native lighting colours differ");
+        var lightScene=SceneLighting3D.Write(baseline,light);
+        if(SceneLighting3D.Read(lightScene)!=light||SceneLighting3D.Read(SceneLighting3D.Write(lightScene,null)) is not null)
+            throw new Exception("3D lighting roundtrip");
+        foreach(var invalid in new[]{light with {Ambient=-1},light with {Intensity=float.NaN},light with {Elevation=91},light with {Azimuth=181}})
+        {
+            try{SceneLighting3D.Write(baseline,invalid);throw new Exception("Invalid lighting accepted");}
+            catch(InvalidDataException){}
+        }
+        try
+        {
+            await _projectService.SaveSceneAsync(project,lightScene with { Settings=new(lightScene.Settings) {
+                [SceneLighting3D.Key]=JsonSerializer.SerializeToElement(new {version=1,ambient=.5})} });
+            throw new Exception("Malformed profile saved");
+        }
+        catch(InvalidDataException){}
         var authored=SceneCamera3D.Write(baseline,p);
         if(SceneCamera3D.Read(initial) is not null||SceneCamera3D.Read(authored)!=p||
             SceneCamera3D.Read(SceneCamera3D.Write(authored,null)) is not null)
@@ -189,6 +216,39 @@ public partial class MainWindow
         if(ScenePrimitives3D.Read(_currentScene!).Length!=0||SceneCamera3D.Read(_currentScene!)?.FollowId is not null)
             throw new Exception("Removing followed 3D object did not clear camera reference");
         MoveHistory(false);if(!ReferenceEquals(beforeRemove,_currentScene))throw new Exception("Follow removal undo");
+        var beforeLight=_currentScene;
+        OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(100);
+        var lightEditor=OwnedWindows.OfType<Scene3DWindow>().Single();
+        Click(lightEditor,"Scene3DLighting");await Task.Delay(100);
+        var lightingWindow=lightEditor.OwnedWindows.OfType<SceneLighting3DWindow>().Single();
+        Find<CheckBox>(lightingWindow,"Scene3DLightLegacy").IsChecked=false;
+        Find<Slider>(lightingWindow,"Scene3DLightAmbient").Value=.25;
+        Find<Slider>(lightingWindow,"Scene3DLightIntensity").Value=.75;
+        Find<Slider>(lightingWindow,"Scene3DLightAzimuth").Value=0;
+        Find<Slider>(lightingWindow,"Scene3DLightElevation").Value=90;
+        if(Find<Scene3DCanvas>(lightingWindow,"Scene3DLightPreview").Lighting!=light)
+            throw new Exception("Live 3D lighting preview");
+        Click(lightingWindow,"Scene3DLightApply");await Task.Delay(100);
+        if(Find<Scene3DCanvas>(lightEditor,"Scene3DPreview").Lighting!=light||!ReferenceEquals(beforeLight,_currentScene))
+            throw new Exception("Lighting leaked from nested draft");
+        Click(lightEditor,"Scene3DApply");await Task.Delay(100);
+        if(SceneLighting3D.Read(_currentScene!)!=light||SceneCamera3D.Read(_currentScene!)!=draft)
+            throw new Exception("Lighting-only history apply");
+        MoveHistory(false);if(!ReferenceEquals(beforeLight,_currentScene))throw new Exception("Lighting undo");
+        MoveHistory(true);if(SceneLighting3D.Read(_currentScene!)!=light)throw new Exception("Lighting redo");
+        var beforeLightCancel=_currentScene;
+        OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(100);
+        var cancelLightEditor=OwnedWindows.OfType<Scene3DWindow>().Single();
+        Click(cancelLightEditor,"Scene3DLighting");await Task.Delay(100);
+        var cancelLightWindow=cancelLightEditor.OwnedWindows.OfType<SceneLighting3DWindow>().Single();
+        Find<CheckBox>(cancelLightWindow,"Scene3DLightLegacy").IsChecked=true;
+        Click(cancelLightWindow,"Scene3DLightCancel");await Task.Delay(100);
+        if(Find<Scene3DCanvas>(cancelLightEditor,"Scene3DPreview").Lighting!=light)throw new Exception("Nested lighting cancel");
+        Click(cancelLightEditor,"Scene3DCancel");await Task.Delay(100);
+        if(!ReferenceEquals(beforeLightCancel,_currentScene))throw new Exception("Lighting cancel applied");
+        await _projectService.SaveSceneAsync(project,SceneLighting3D.Write(loaded,light));
+        var litClone=await _projectService.DuplicateSceneAsync(project,"Main.forgeScene","Копия света");
+        if(SceneLighting3D.Read(litClone)!=light)throw new Exception("Lighting save and copy");
         var mesh=new SceneMeshBatch(ScenePrimitives3D.Read(_currentScene!));
         if(mesh.Camera(800,600,authored:draft).VerticalFovDegrees!=75||
             mesh.Camera(400,800,authored:draft).EyeZ!=5)throw new Exception("Custom native framing");
@@ -196,7 +256,7 @@ public partial class MainWindow
         try
         {
             await Task.Delay(120);
-            if(_runtimePreview!.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Camera!=draft)
+            if(_runtimePreview!.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Camera!=draft||_runtimePreview!.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Lighting!=light)
                 throw new Exception("F5 ignored authored 3D camera");
             CaptureTestWindow(_runtimePreview!,"3d-authored-camera");
         }
@@ -206,7 +266,7 @@ public partial class MainWindow
         {
             game.Show();
             for(int i=0;i<80&&!game.GetVisualDescendants().OfType<Scene3DCanvas>().Any();i++)await Task.Delay(50);
-            if(game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Camera!=p)
+            if(game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Camera!=p||game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Lighting!=light)
                 throw new Exception("Standalone camera ignored saved framing");
         }
         finally{game.Close();}
