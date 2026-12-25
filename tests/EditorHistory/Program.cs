@@ -22,3 +22,4 @@ VisualLogicSmoke.Run();
 HudLayoutSmoke.Run();
 
 await AudioAssetSmoke.RunAsync();
+AudioPlaybackSmoke.Run();
