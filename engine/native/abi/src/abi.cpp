@@ -213,7 +213,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        8,
+        9,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1480,6 +1480,73 @@ extern "C" ForgeResult FORGE_CALL Forge_RaycastPhysics2D(
     });
 #else
     return unsupported_physics(engine, world, query, out_hit);
+#endif
+}
+
+/// Read unique entities intersecting an oriented area with no partial result writes.
+extern "C" ForgeResult FORGE_CALL Forge_OverlapPhysicsArea2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DArea* query,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count) {
+#if defined(FORGE_PHYSICS_HAS_BOX2D)
+    using namespace forge::physics2d;
+    if (!query || !required_count || (!buffer && capacity != 0) || capacity > max_area_candidates)
+        return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid area query/output.");
+    if (query->struct_size < sizeof(*query))
+        return physics_error(FORGE_BUFFER_TOO_SMALL, "Physics2D: undersized area structure.");
+    if (query->layer >= 8 || query->mask > 255 || (query->flags & ~FORGE_PHYSICS_AREA_INCLUDE_SENSORS) != 0)
+        return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid area filter.");
+    return with_physics_world(engine, world, [&](WorldSession& target) {
+        if (!target.physics) return physics_error(FORGE_INVALID_STATE, "Physics2D: solver not enabled.");
+        BodyId ignored = 0;
+        if (query->ignore_entity != 0) {
+            const auto entity = target.entities.find(query->ignore_entity);
+            if (entity == target.entities.end() || !target.world->is_alive(entity->second))
+                return physics_error(FORGE_INVALID_HANDLE, "Physics2D: invalid ignored Entity.");
+            const auto body = target.physics_bodies.find(query->ignore_entity);
+            if (body != target.physics_bodies.end()) ignored = body->second;
+        }
+        const auto coordinate = [&](double value, double limit) {
+            return std::isfinite(value) && std::abs(value / target.units_per_metre) <= limit;
+        };
+        if (!coordinate(query->center_x, 100000) || !coordinate(query->center_y, 100000) ||
+            !coordinate(query->half_extent_x, 1000) || !coordinate(query->half_extent_y, 1000) ||
+            !std::isfinite(query->angle) || std::abs(query->angle) > 100)
+            return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: area geometry out of range.");
+        const AreaQuery area{{static_cast<float>(query->center_x / target.units_per_metre),
+            static_cast<float>(query->center_y / target.units_per_metre)},
+            {static_cast<float>(query->half_extent_x / target.units_per_metre),
+            static_cast<float>(query->half_extent_y / target.units_per_metre)},
+            static_cast<float>(query->angle), static_cast<uint8_t>(query->layer),
+            static_cast<uint8_t>(query->mask), (query->flags & FORGE_PHYSICS_AREA_INCLUDE_SENSORS) != 0, ignored};
+        const auto snapshot = target.physics->overlap_area(area);
+        if (snapshot.status == AreaStatus::InvalidArgument)
+            return physics_error(FORGE_INVALID_ARGUMENT, "Physics2D: invalid area geometry.");
+        if (snapshot.status == AreaStatus::ResourceExhausted)
+            return physics_error(FORGE_RESOURCE_EXHAUSTED, "Physics2D: area candidate limit exceeded.");
+        if (snapshot.status != AreaStatus::Success)
+            return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: area snapshot unavailable.");
+        std::vector<ForgeEntityHandle> handles;
+        handles.reserve(snapshot.bodies.size());
+        for (const auto& [handle, body] : target.physics_bodies) {
+            if (std::binary_search(snapshot.bodies.begin(), snapshot.bodies.end(), body)) {
+                if (!target.entities.contains(handle) || !target.world->is_alive(target.entities.at(handle)))
+                    return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: stale area Entity.");
+                handles.push_back(handle);
+            }
+        }
+        if (handles.size() != snapshot.bodies.size())
+            return physics_error(FORGE_INTERNAL_ERROR, "Physics2D: missing area Entity.");
+        const auto count = static_cast<uint32_t>(handles.size());
+        if (capacity < count) {
+            *required_count = count;
+            return physics_error(FORGE_BUFFER_TOO_SMALL, "Physics2D: area output too small.");
+        }
+        if (count != 0) std::copy(handles.begin(), handles.end(), buffer);
+        *required_count = count;
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics(engine, world, query, buffer, capacity, required_count);
 #endif
 }
 

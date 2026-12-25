@@ -371,6 +371,33 @@ FORGE_API ForgeResult FORGE_CALL Forge_RaycastPhysics2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DRay* query,
     ForgePhysics2DRayHit* out_hit);
 
+/// @brief Include sensors in an otherwise solid-only oriented rectangle query.
+#define FORGE_PHYSICS_AREA_INCLUDE_SENSORS ((uint32_t)1)
+
+/// @brief ABI 1.9: oriented rectangle (center/half extents in world units, angle in radians).
+/// @details Layer 0..7, mask 0..255; shape filters are reciprocal. Ignore zero or a live local entity.
+typedef struct ForgePhysics2DArea
+{
+    uint32_t struct_size;
+    uint32_t layer;
+    uint32_t mask;
+    uint32_t flags;
+    ForgeEntityHandle ignore_entity;
+    double center_x;
+    double center_y;
+    double half_extent_x;
+    double half_extent_y;
+    double angle;
+} ForgePhysics2DArea;
+
+/// @brief Read unique sorted EntityHandles intersecting the rectangle's live Box2D geometry.
+/// @details Capacity <=4096, NULL buffer only with capacity=0. BUFFER_TOO_SMALL writes required_count
+/// only; other errors change neither output. Success writes count and exactly count handles.
+/// OFF builds return UNSUPPORTED. Does not advance or modify the world.
+FORGE_API ForgeResult FORGE_CALL Forge_OverlapPhysicsArea2D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics2DArea* query,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
+
 /// @brief ABI 1.4 normalized keyboard (USB HID) and mouse button identifiers.
 #define FORGE_INPUT_KEYBOARD ((uint16_t)1)
 #define FORGE_INPUT_MOUSE    ((uint16_t)2)

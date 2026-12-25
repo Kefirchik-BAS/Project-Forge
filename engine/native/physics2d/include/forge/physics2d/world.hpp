@@ -69,6 +69,23 @@ struct RaySnapshot {
 };
 inline constexpr std::size_t max_ray_candidates = 4096;
 
+// Geometric oriented rectangle in solver metres/radians, with reciprocal shape filtering.
+struct AreaQuery {
+    Vec2 center{};
+    Vec2 half_extent{0.5f, 0.5f};
+    float angle{};
+    std::uint8_t layer{};
+    std::uint8_t mask{255};
+    bool include_sensors{};
+    BodyId ignore{};
+};
+enum class AreaStatus { Success, InvalidArgument, ResourceExhausted, BackendError };
+struct AreaSnapshot {
+    AreaStatus status{};
+    std::vector<BodyId> bodies;
+};
+inline constexpr std::size_t max_area_candidates = 4096;
+
 struct BodyState {
     Vec2 position{};
     Vec2 velocity{};
@@ -96,6 +113,8 @@ public:
     [[nodiscard]] ContactSnapshot overlapping(BodyId sensor) const;
     // Closest positive-fraction geometric surface hit in the current world, independent of solid contacts.
     [[nodiscard]] RaySnapshot raycast(const RayQuery& query) const;
+    // Query live geometry without advancing the solver. Unique body IDs sorted ascending.
+    [[nodiscard]] AreaSnapshot overlap_area(const AreaQuery& query) const;
     // Ignore one-way supports briefly, without affecting other bodies.
     bool drop_through(BodyId id);
     bool impulse(BodyId id, Vec2 impulse);

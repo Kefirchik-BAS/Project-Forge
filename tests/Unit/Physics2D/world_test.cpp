@@ -174,10 +174,78 @@ void ray_contract() {
     require(excessive.status == RayStatus::ResourceExhausted && !excessive.hit, "bounded raw ray hits");
 }
 
+// Live area queries include initial overlap and use narrow-phase geometry.
+void area_contract() {
+    World world({0,0});
+    auto occupant = box(Motion::Static, {0,0}, {.25f,.25f});
+    occupant.boxes.front().layer = 1;
+    occupant.boxes.front().mask = 1;
+    occupant.boxes.push_back(occupant.boxes.front());
+    const auto first = world.create(occupant);
+    occupant.position = {1,1};
+    const auto second = world.create(occupant);
+    occupant.position = {1,-1};
+    const auto corner = world.create(occupant);
+    occupant.position = {0,0};
+    occupant.boxes.front().sensor = true;
+    occupant.boxes.resize(1);
+    const auto sensor = world.create(occupant);
+    occupant.boxes.front().sensor = false;
+    occupant.boxes.front().mask = 0;
+    require(world.create(occupant) && first && second && corner && sensor, "area fixtures");
+    AreaQuery query{{0,0},{2,.1f},.78539816339f};
+    auto result = world.overlap_area(query);
+    require(result.status == AreaStatus::Success && result.bodies == std::vector<BodyId>{first,second},
+        "rotated narrow area, false AABB corner excluded, duplicate body removed");
+    query.include_sensors = true;
+    require(world.overlap_area(query).bodies == std::vector<BodyId>{first,second,sensor}, "area sensor opt-in");
+    query.ignore = first;
+    require(world.overlap_area(query).bodies == std::vector<BodyId>{second,sensor}, "area ignored body");
+    World other;
+    require(other.overlap_area(query).status == AreaStatus::InvalidArgument, "area world isolation");
+    query.ignore = 0; query.layer = 1;
+    require(world.overlap_area(query).bodies.empty(), "area reciprocal filter");
+    query.layer = 0; query.mask = 1;
+    require(world.overlap_area(query).bodies.empty(), "area layer filter");
+    query.mask = 0;
+    require(world.overlap_area(query).status == AreaStatus::Success && world.overlap_area(query).bodies.empty(),
+        "area zero mask");
+    query.mask = 255; query.angle = std::numeric_limits<float>::infinity();
+    require(world.overlap_area(query).status == AreaStatus::InvalidArgument, "area invalid rotation");
+    query.angle = 0; query.half_extent.x = 0;
+    require(world.overlap_area(query).status == AreaStatus::InvalidArgument, "area invalid extent");
+    query.half_extent = {.5f,.5f}; query.center.x = std::numeric_limits<float>::quiet_NaN();
+    require(world.overlap_area(query).status == AreaStatus::InvalidArgument, "area invalid center");
+    query.center = {}; query.layer = 8;
+    require(world.overlap_area(query).status == AreaStatus::InvalidArgument, "area invalid layer");
+    query.layer = 0;
+    require(world.destroy(first) && world.overlap_area(query).bodies == std::vector<BodyId>{sensor},
+        "area destroyed body removed without step");
+    query.ignore = first;
+    require(world.overlap_area(query).status == AreaStatus::InvalidArgument, "area stale ignore");
+    World moving({0,0});
+    auto rider = box(Motion::Kinematic, {0,0}, {.2f,.2f});
+    rider.velocity = {2,0};
+    const auto id = moving.create(rider);
+    query = {{0,0},{.5f,.5f}};
+    require(id && moving.overlap_area(query).bodies == std::vector<BodyId>{id}, "area live before first tick");
+    advance(moving,60);
+    require(moving.overlap_area(query).bodies.empty(), "area live after motion");
+    query.center = {2,0};
+    require(moving.overlap_area(query).bodies == std::vector<BodyId>{id}, "area moved shape");
+    World dense({0,0});
+    auto compound = box(Motion::Static, {0,0}, {.5f,.5f});
+    compound.boxes.resize(max_area_candidates, compound.boxes.front());
+    require(dense.create(compound) && dense.create(box(Motion::Static, {0,0}, {.5f,.5f})), "dense area fixture");
+    result = dense.overlap_area(AreaQuery{{0,0},{1,1}});
+    require(result.status == AreaStatus::ResourceExhausted && result.bodies.empty(), "area raw bound atomic");
+}
+
 int main() {
     contact_contract();
     sensor_contract();
     ray_contract();
+    area_contract();
     World world;
     auto floor = box(Motion::Static, {0, -0.5f}, {20, 0.5f});
     require(world.create(floor) != 0, "floor creation");

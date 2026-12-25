@@ -287,6 +287,82 @@ bool verify_raycasts(ForgeEngineHandle engine)
 #endif
 }
 
+/// @brief Area query layout, world units, sorted handles, ownership and atomic output.
+bool verify_area_queries(ForgeEngineHandle engine)
+{
+    ForgeWorldConfig config{sizeof(ForgeWorldConfig), FORGE_WORLD_KIND_2D, 1.0 / 60.0, 4, 1.0, 0};
+    ForgeWorldHandle world{};
+    if (Forge_CreateWorld(engine, &config, &world) != FORGE_OK) return false;
+    ForgePhysics2DArea area{sizeof(ForgePhysics2DArea),0,255,0,0,40,0,20,5,0};
+    ForgeEntityHandle buffer[]{123,456,789};
+    uint32_t count = 99;
+    auto read = [&](uint32_t capacity) { return Forge_OverlapPhysicsArea2D(engine,world,&area,buffer,capacity,&count); };
+#ifndef FORGE_EXPECT_BOX2D
+    return read(3) == FORGE_UNSUPPORTED && count == 99 && buffer[0] == 123 &&
+        Forge_DestroyWorld(engine,world) == FORGE_OK;
+#else
+    ForgeWorldHandle other{};
+    if (read(3) != FORGE_INVALID_STATE || count != 99 || buffer[0] != 123 ||
+        Forge_CreateWorld(engine,&config,&other) != FORGE_OK) return false;
+    ForgePhysics2DConfig settings{sizeof(ForgePhysics2DConfig),0,0,10};
+    if (Forge_EnablePhysics2D(engine,world,&settings) != FORGE_OK) return false;
+    ForgeEntityHandle target{}, sensor{}, empty{}, foreign{};
+    ForgePhysics2DBodyDesc moving{sizeof(ForgePhysics2DBodyDesc),FORGE_PHYSICS_KINEMATIC,0,3,0,0,0,0,0};
+    ForgePhysics2DBodyDesc fixed{sizeof(ForgePhysics2DBodyDesc),FORGE_PHYSICS_STATIC,0,0,0,0,0,0,0};
+    ForgePhysics2DBox shape{0,0,.25f,.25f,0,1,.3f,0,1,1,0};
+    ForgePhysics2DBox zone{0,0,.25f,.25f,0,1,.3f,0,0,255,FORGE_PHYSICS_SENSOR};
+    ForgeTransform2D pose{sizeof(ForgeTransform2D),40,0,0,1,1};
+    if (Forge_CreateEntity(engine,world,nullptr,&target) != FORGE_OK ||
+        Forge_CreateEntity(engine,world,nullptr,&sensor) != FORGE_OK ||
+        Forge_CreateEntity(engine,world,nullptr,&empty) != FORGE_OK ||
+        Forge_CreateEntity(engine,other,nullptr,&foreign) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine,world,target,&pose) != FORGE_OK ||
+        Forge_SetEntityTransform2D(engine,world,sensor,&pose) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine,world,target,&moving,&shape,1) != FORGE_OK ||
+        Forge_AttachPhysicsBody2D(engine,world,sensor,&fixed,&zone,1) != FORGE_OK) return false;
+    if (Forge_OverlapPhysicsArea2D(engine,world,&area,nullptr,0,&count) != FORGE_BUFFER_TOO_SMALL ||
+        count != 1 || read(3) != FORGE_OK || count != 1 || buffer[0] != target || buffer[1] != 456) return false;
+    area.flags = FORGE_PHYSICS_AREA_INCLUDE_SENSORS;
+    if (read(1) != FORGE_BUFFER_TOO_SMALL || count != 2 || buffer[0] != target || buffer[1] != 456 ||
+        read(3) != FORGE_OK || count != 2 || buffer[0] != target || buffer[1] != sensor || buffer[2] != 789) return false;
+    area.ignore_entity = target;
+    if (read(3) != FORGE_OK || count != 1 || buffer[0] != sensor) return false;
+    area.ignore_entity = empty;
+    if (read(3) != FORGE_OK || count != 2 || buffer[0] != target) return false;
+    area.ignore_entity = foreign;
+    if (read(3) != FORGE_INVALID_HANDLE || count != 2 || buffer[0] != target) return false;
+    area.ignore_entity = 0; area.flags = 0; area.mask = 0;
+    if (read(3) != FORGE_OK || count != 0 || buffer[0] != target) return false;
+    area.mask = 255;
+    if (Forge_SetWorldPaused(engine,world,1) != FORGE_OK || read(3) != FORGE_OK || count != 1) return false;
+    for (int i=0;i<60;++i) if (Forge_StepWorld(engine,world) != FORGE_OK) return false;
+    if (read(3) != FORGE_OK || count != 0 || buffer[0] != target) return false;
+    area.center_x = 70;
+    if (read(3) != FORGE_OK || count != 1 || buffer[0] != target) return false;
+    area.angle = std::numeric_limits<double>::quiet_NaN();
+    if (read(3) != FORGE_INVALID_ARGUMENT || count != 1 || buffer[0] != target) return false;
+    area.angle = 0; area.half_extent_x = -1;
+    if (read(3) != FORGE_INVALID_ARGUMENT || count != 1) return false;
+    area.half_extent_x = 20; area.struct_size = 1;
+    if (read(3) != FORGE_BUFFER_TOO_SMALL || count != 1) return false;
+    area.struct_size = sizeof(area); area.layer = 8;
+    if (read(3) != FORGE_INVALID_ARGUMENT || count != 1) return false;
+    area.layer = 0; area.flags = 2;
+    if (read(3) != FORGE_INVALID_ARGUMENT || count != 1) return false;
+    area.flags = 0;
+    if (read(4097) != FORGE_INVALID_ARGUMENT ||
+        Forge_OverlapPhysicsArea2D(engine,world,&area,nullptr,1,&count) != FORGE_INVALID_ARGUMENT ||
+        Forge_OverlapPhysicsArea2D(engine,world,nullptr,buffer,3,&count) != FORGE_INVALID_ARGUMENT ||
+        Forge_OverlapPhysicsArea2D(engine,world,&area,buffer,3,nullptr) != FORGE_INVALID_ARGUMENT ||
+        count != 1 || buffer[0] != target || buffer[2] != 789) return false;
+    if (Forge_SetWorldPaused(engine,world,0) != FORGE_OK ||
+        Forge_DestroyEntity(engine,world,target) != FORGE_OK || read(3) != FORGE_OK || count != 0) return false;
+    area.ignore_entity = target;
+    if (read(3) != FORGE_INVALID_HANDLE || count != 0) return false;
+    return Forge_DestroyWorld(engine,world) == FORGE_OK && Forge_DestroyWorld(engine,other) == FORGE_OK;
+#endif
+}
+
 /// @brief Verifies version discovery, diagnostics and forward-compatible output semantics.
 /// @return Zero when the process-independent ABI queries follow their contracts.
 int main()
@@ -301,7 +377,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 8 ||
+        version.abi_major != 1 || version.abi_minor != 9 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";
@@ -458,7 +534,7 @@ int main()
         return 20;
     }
 
-    if (!(verify_physics(engine) && verify_sensor_overlaps(engine) && verify_raycasts(engine))) {
+    if (!(verify_physics(engine) && verify_sensor_overlaps(engine) && verify_raycasts(engine) && verify_area_queries(engine))) {
         std::cerr << "Physics ABI test failed.\n";
         (void)Forge_Shutdown(engine);
         std::filesystem::remove_all(project_root, filesystem_error);

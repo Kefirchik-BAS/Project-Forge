@@ -27,6 +27,8 @@ int main(void)
                    "Physics ray query layout changed");
     _Static_assert(sizeof(ForgePhysics2DRayHit) == 48 && offsetof(ForgePhysics2DRayHit, fraction) == 40,
                    "Physics ray result layout changed");
+    _Static_assert(sizeof(ForgePhysics2DArea) == 64 && offsetof(ForgePhysics2DArea, center_x) == 24 &&
+                   offsetof(ForgePhysics2DArea, angle) == 56, "Physics area query layout changed");
     _Static_assert(sizeof(ForgeDigitalBinding) == 8 && offsetof(ForgeDigitalBinding, control) == 6, "Input binding layout changed");
     _Static_assert(sizeof(ForgeSpriteDraw) == 40, "Sprite layout changed");
     _Static_assert(sizeof(ForgeTexture2DDesc) == 20 && _Alignof(ForgeTexture2DDesc) == 4,
@@ -59,7 +61,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 8 ||
+    if (version.abi_major != 1 || version.abi_minor != 9 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;
