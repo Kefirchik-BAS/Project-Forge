@@ -3405,6 +3405,57 @@ public partial class MainWindow
             if (loopCursor.Current != secondFrame) throw new Exception("Animation frame timing");
             loopCursor.Advance(2);
             if (loopCursor.Current != asset) throw new Exception("Animation loop");
+            // Direction and ping-pong are independent, preserved across undo and save/reload.
+            RefreshHierarchy(secondEntityId);
+            AnimationReverse.IsChecked = AnimationPingPong.IsChecked = true;
+            OnAnimationClick(ApplyAnimation, new RoutedEventArgs());
+            var alternate = _currentScene!.Entities.Single();
+            if (SceneSpriteAnimation.Read(alternate) is not { Reverse: true, PingPong: true, Loop: false } ||
+                alternate.Components.Single(c => c.TypeId == SceneSpriteAnimation.TypeId).SchemaVersion != 3 ||
+                SceneSpriteAnimation.EditorSprite(alternate) != secondFrame)
+                throw new Exception("Animation direction options");
+            MoveHistory(false);
+            if (SceneSpriteAnimation.Read(_currentScene!.Entities.Single()) is not { Reverse: false, PingPong: false })
+                throw new Exception("Animation direction undo");
+            MoveHistory(true);
+            if (!await SaveCurrentAsync()) throw new Exception("Animation direction save");
+            var reversed = await _projectService.LoadSceneAsync(project, "Вторая сцена.forgeScene");
+            if (SceneSpriteAnimation.Read(reversed.Entities.Single()) is not { Reverse: true, PingPong: true, Loop: false })
+                throw new Exception("Animation direction reload");
+            var directionPrefab = await _projectService.CreatePrefabAsync(project, "Direction test", reversed.Entities.Single());
+            if (SceneSpriteAnimation.Read(await _projectService.InstantiatePrefabAsync(project, directionPrefab)) is not { Reverse: true, PingPong: true })
+                throw new Exception("Animation direction prefab");
+            var clipPreview = new AnimationPreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, SceneSpriteAnimation.Read(reversed.Entities.Single())!);
+            clipPreview.Show(this);
+            if (clipPreview.CurrentFrame != secondFrame) throw new Exception("Animation preview initial frame");
+            clipPreview.Advance(1);
+            if (clipPreview.CurrentFrame != asset || !PreviewAnimation.IsEnabled) throw new Exception("Animation preview step");
+            clipPreview.Close();
+            using (var animated = new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!, reversed.Entities))
+            {
+                animated.SetPaused(true);
+                foreach (string expected in new[] { secondFrame, asset, secondFrame, secondFrame })
+                {
+                    if (animated.CaptureSnapshot().Single().SpriteAssetPath != expected)
+                        throw new Exception("Native reverse ping-pong playback");
+                    animated.Step();
+                }
+            }
+            const string thirdFrame = "Assets/Sprites/test3.png";
+            var alternating = new SpriteAnimationCursor(new SceneSpriteAnimation([asset, secondFrame, thirdFrame], 60, true, false, true));
+            foreach (string expected in new[] { asset, secondFrame, thirdFrame, secondFrame, asset, secondFrame })
+            {
+                if (alternating.Current != expected) throw new Exception("Ping-pong endpoint timing");
+                alternating.Advance(1);
+            }
+            var single = new SpriteAnimationCursor(new SceneSpriteAnimation([asset], 60, true, true, true, true));
+            single.Advance(uint.MaxValue, true);
+            if (single.Current != asset) throw new Exception("Single-frame ping-pong");
+            var motion = new SpriteAnimationCursor(new SceneSpriteAnimation([asset, secondFrame, thirdFrame], 60, true, true, true, true));
+            motion.Advance(1, true);
+            if (motion.Current != secondFrame) throw new Exception("Reverse motion playback");
+            motion.Advance(1, false);
+            if (motion.Current != thirdFrame) throw new Exception("Reverse motion rest frame");
             if (!await SwitchSceneAsync(() => _projectService.LoadMainSceneAsync(project)))
                 throw new Exception("Return to Main");
             if (Environment.GetEnvironmentVariable("FORGE_TEST_NATIVE_PREVIEW") == "1")
