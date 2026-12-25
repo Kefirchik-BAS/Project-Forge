@@ -1543,6 +1543,57 @@ public partial class MainWindow
         catch (GraphDiagnosticException error) when (error.Code == "GRAPH_REFERENCE") { }
     }
 
+    /// <summary>Drive the real player at authored, boosted and zero speed without rewriting the scene.</summary>
+    private async Task VerifyPlayerSpeedGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Скорость графа");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var player = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Player" };
+        scene = new ScenePlayer(player.Id, 60).Write(scene with { Entities = [player] });
+        await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Player speed", []);
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        Guid message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        Guid speed = draft.AddNode(GraphNodeTypes.PlayerSpeed, 200, 80);
+        draft.SetProperties(speed, "", null, 200);
+        draft.Connect(start, "out", speed); draft.Connect(speed, "out", message);
+        foreach (var (eventType, key, percent) in new[] {
+            (GraphNodeTypes.KeyDown, "E", 0), (GraphNodeTypes.KeyUp, "E", 100), (GraphNodeTypes.KeyDown, "R", 200) })
+        {
+            Guid entry = draft.AddNode(eventType, 0, 180);
+            draft.SetProperties(entry, key, null, 0);
+            Guid modify = draft.AddNode(GraphNodeTypes.PlayerSpeed, 200, 180);
+            draft.SetProperties(modify, "", null, percent);
+            draft.Connect(entry, "out", modify); draft.Connect(modify, "out", end);
+        }
+        var graph = await ProjectService.SaveSceneGraphAsync(project, scene, draft.Document, null);
+        byte[] source = File.ReadAllBytes(scene.SceneFilePath);
+        using (var world = EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!, scene.Entities,
+            player, 60, SceneMovementKeys.Default, graph: graph.Compiled))
+        {
+            world.SetPaused(true); world.SetPreviewFocus(true); world.SetMovementKey(3, true);
+            double Position() => world.CaptureSnapshot().Single().Transform.PositionX;
+            world.Step();
+            if (Position() != 2 || world.ReadHudValue(new HudBinding { Source = HudValueSource.PlayerSpeedPercent }) != 200 ||
+                world.ReadHudValue(new HudBinding { Source = HudValueSource.PlayerMoving }) != 1)
+                throw new Exception("Graph start speed boost and HUD");
+            world.SetGraphKey("E", true); world.Step();
+            if (Position() != 2 || world.ReadHudValue(new HudBinding { Source = HudValueSource.PlayerSpeedPercent }) != 0 ||
+                world.ReadHudValue(new HudBinding { Source = HudValueSource.PlayerMoving }) != 0)
+                throw new Exception("Graph zero speed and HUD");
+            world.SetGraphKey("E", false); world.Step();
+            if (Position() != 3) throw new Exception("Graph authored speed restore");
+            world.SetGraphKey("R", true); world.Step();
+            if (Position() != 5) throw new Exception("Graph boost");
+            world.SetGraphKey("R", false); world.SetGraphKey("R", true); world.Step();
+            if (Position() != 7) throw new Exception("Graph modifier compounded");
+        }
+        if (!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
+            ScenePlayer.Read(await _projectService.LoadMainSceneAsync(project)).Speed != 60)
+            throw new Exception("Graph speed mutated source");
+    }
+
     /// <summary>Named clips round-trip with stable IDs; only the runtime cursor changes when a graph selects them.</summary>
     private async Task VerifyAnimationLibraryAsync(DirectoryInfo root)
     {
@@ -2500,6 +2551,7 @@ public partial class MainWindow
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
         await VerifyProjectInspectionAsync(root);
+        await VerifyPlayerSpeedGraphAsync(root);
         await VerifyAnimationGraphAsync(root);
         await VerifyAnimationLibraryAsync(root);
         if (Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D") == "1")

@@ -285,3 +285,8 @@ VL-19: `forge.animation.select_clip` (v1), Flow in/out, exact UUID properties `e
 ### VL-20: actual player movement events
 
 `forge.event.movement_start` and `forge.event.movement_stop` have no properties or payload and one flow output each; at most one entry per type. The host observes completed controlled-player displacement once per actual fixed tick. No initial stop, repeat on held input, zero-step events or events without a controlled player. At a wall or scene bound movement stops even when a key is held. Motion transitions are dispatched after automatic clip switching and before timers, under the same event budget and deferred-command rules. This lets a graph override the automatic clip at the transition or show UI, audio or gameplay responses. The event also works with no animation component.
+
+
+### VL-21: player speed modifier and movement snapshot
+
+`forge.player.speed_percent` has the exact Int32 property `percent` from 0 to 400. It sets a noncompounding modifier of the authored player speed (100% restores, 0% stops input-driven displacement, without disabling gravity or external physics). Effective speed is capped at 10,000 scene units/sec. The solver sees the modifier at its next movement calculation; a world without a configured player ignores the command. Commands are deferred until the event succeeds, and a fresh world begins with the authored speed. The `forge.game.read_int` node also supports `speed_percent` (current requested modifier, 0 without player) and `player_moving` (0/1 actual previous completed motion observation, including the current edge when triggered by a movement event). Like health/collected/goal, both values are sampled at event start. They do not read commands deferred inside that event or edit scene files.

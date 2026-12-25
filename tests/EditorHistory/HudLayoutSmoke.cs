@@ -44,6 +44,13 @@ internal static class HudLayoutSmoke
         HudLayout.Validate(sessionDoc);
         var sessionRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(sessionDoc));
         if (sessionRoundTrip?.Texts.Single().Binding != sessionBinding) throw new Exception("HUD session binding serialization");
+        foreach (var source in new[] { HudValueSource.PlayerSpeedPercent, HudValueSource.PlayerMoving })
+        {
+            var motionDoc = document with { Texts = [bound with { Binding = new HudBinding { Source = source } }] };
+            HudLayout.Validate(motionDoc);
+            var motionRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(motionDoc));
+            if (motionRoundTrip?.Texts.Single().Binding?.Source != source) throw new Exception("Player HUD binding round-trip");
+        }
         var meter = new HudMeter { Id = Guid.NewGuid(), Text = "Прогресс: ", Anchor = HudAnchor.BottomLeft,
             OffsetX = 0, OffsetY = 0, Width = 200, Height = 40, FontSize = 20, Color = "#FFFFFF",
             Fill = "#00AA55", Background = "#222222", Binding = binding, Minimum = -10, Maximum = 30 };

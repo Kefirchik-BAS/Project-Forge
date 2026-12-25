@@ -11,7 +11,23 @@ internal sealed partial class EngineRuntimeService
     private WorldBox[] _obstacles = [];
     private Guid _controlledId;
     private ulong _controlledEntity;
-    private double _movementSpeed;
+    private double _movementSpeed, _authoredMovementSpeed;
+    private int _movementSpeedPercent = 100;
+    private bool _playerWasMoving;
+
+    /// <summary>Commit the completed motion sample for HUD and graph snapshots; render-only updates leave it unchanged.</summary>
+    private void CommitPlayerMotion(uint steps, bool moving)
+    {
+        if (steps != 0) _playerWasMoving = moving;
+    }
+
+    /// <summary>Apply a noncompounding world-local input speed modifier, keeping the native speed range bounded.</summary>
+    private void SetPlayerSpeedPercent(int percent)
+    {
+        if (_controlledEntity == 0) return;
+        _movementSpeedPercent = Math.Clamp(percent, 0, 400);
+        _movementSpeed = Math.Min(10000, _authoredMovementSpeed * _movementSpeedPercent / 100.0);
+    }
     private byte _keys, _sentKeys;
     private bool _hasFocus, _sentFocus, _resetFocus;
     internal string? ControlledName { get; private set; }
@@ -30,7 +46,8 @@ internal sealed partial class EngineRuntimeService
         for (ushort i = 0; i < 8; i++)
             map[i] = new PreviewBinding { Action = (uint)(i % 4 + 1), Device = 1, Control = SceneMovementKeys.HidUsage(MovementKeys, i) };
         ThrowIfFailed(ForgeNative.ConfigureInput(_engine, _world, (IntPtr)map, 8), "Forge_ConfigureDigitalInput");
-        _movementSpeed = speed;
+        _movementSpeed = _authoredMovementSpeed = speed;
+        _movementSpeedPercent = 100;
         _controlledId = selected.Id;
         _controlledEntity = binding.Value;
         var origin = ForgeSceneTransform2D.Read(selected);
