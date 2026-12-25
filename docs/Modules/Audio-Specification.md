@@ -156,3 +156,6 @@ Acceptance extension: stress voice counts, stream underrun recovery, device unpl
 ## 15. Error and recovery model
 
 Stable audio diagnostic categories include device unavailable, device lost, unsupported format, decode failed, stream underrun, voice limit reached, buffer allocation failed, callback overrun and shutdown timeout. Device loss transitions to Silent/Recovering and must not block simulation; reconnect attempts are bounded and observable. Malformed or oversized assets are rejected before playback. Callback failures never unwind into the game loop; the affected voice/stream is stopped safely and a diagnostic is emitted.
+## AUD-01: импорт
+
+Реализован независимый managed-валидатор RIFF/WAVE PCM16: 1–2 канала, 8–192 кГц, до 64 МиБ, 600 секунд и 256 chunks. Значения fmt, размер RIFF и границы данных проверяются; сжатые форматы и расширенный fmt пока не поддерживаются. Каталог Assets/Audio плоский, до 1024 файлов/512 МиБ при импорте. Импорт выбранного пользователем файла через staging не заменяет другие файлы. Шаблон копирует проверенные ресурсы; редактор показывает метаданные без открытия устройства. Backend, gameplay, микшер, streaming и пространственный звук остаются отдельными этапами.
