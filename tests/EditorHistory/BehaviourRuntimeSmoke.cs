@@ -4,11 +4,18 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime
+    private sealed class TestLifetime : IEntityLifetime, IEntityComponentReader
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
         public bool IsAlive(EntityId entity, uint generation) => Generations.TryGetValue(entity, out uint value) && value == generation;
+        public bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent
+        {
+            value = default;
+            if (typeof(T) != typeof(Transform2D) || !IsAlive(entity, generation)) return false;
+            value = (T)(object)new Transform2D(12, -3, 0, 1, 1);
+            return true;
+        }
     }
 
     private sealed class Probe(List<string> calls, string? fail = null, Action? update = null) : GameBehaviour
@@ -41,6 +48,7 @@ internal static class BehaviourRuntimeSmoke
         world.Generations[id] = 1;
         world.Generations[other] = 1;
         using var runtime = new BehaviourRuntime(world);
+        if (default(Entity).TryGet<Transform2D>(out _)) throw new Exception("Default entity component read");
         var calls = new List<string>();
         var probe = new Probe(calls);
         if (probe.Entity.IsValid || default(Entity).IsValid) throw new Exception("Default entity valid");
@@ -58,6 +66,8 @@ internal static class BehaviourRuntimeSmoke
         Equal(calls, "create", "enable", "start", "fixed", "update", "disable", "enable", "update");
         if (!probe.Entity.IsValid || probe.Entity.Id != id || probe.Entity.WorldId != world.WorldId)
             throw new Exception("Entity identity");
+        if (!probe.Entity.TryGet<Transform2D>(out var snapshot) || snapshot.X != 12 || probe.Entity.Get<Transform2D>().Y != -3)
+            throw new Exception("Typed component copy");
         bool crossThreadValid = true, crossThreadRejected = false;
         // A dedicated OS thread avoids thread-pool task inlining while the caller waits.
         var worker = new Thread(() =>
@@ -76,7 +86,7 @@ internal static class BehaviourRuntimeSmoke
         world.Generations[id] = 2;
         runtime.Update(.1f);
         Equal(calls, "create", "enable", "start", "fixed", "update", "disable", "enable", "update", "disable", "destroy");
-        if (probe.Entity.IsValid || runtime.Destroy(token)) throw new Exception("Stale binding retained");
+        if (probe.Entity.IsValid || probe.Entity.TryGet<Transform2D>(out _) || runtime.Destroy(token)) throw new Exception("Stale binding retained");
         try { runtime.Attach(id, 1, new Probe([])); throw new Exception("Stale generation accepted"); }
         catch (ArgumentException) { }
 

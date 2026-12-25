@@ -16,6 +16,7 @@
     <ProjectReference Include="../../engine/managed/ProjectForge.GameUI/ProjectForge.GameUI.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Audio/ProjectForge.Audio.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.Gameplay/ProjectForge.Gameplay.csproj" />
+    <ProjectReference Include="../../engine/managed/ProjectForge.ManagedRuntime/ProjectForge.ManagedRuntime.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />

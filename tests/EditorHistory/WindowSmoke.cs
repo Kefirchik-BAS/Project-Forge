@@ -1705,6 +1705,56 @@ public partial class MainWindow
         finally { if (dialog.IsVisible) dialog.Close(null); }
     }
 
+    /// <summary>Trusted behaviour bridge checks real ABI identity, transform and fixed/frame phases.</summary>
+    private sealed class NativeBehaviourProbe : ProjectForge.GameSdk.GameBehaviour
+    {
+        internal int Fixed, Frames, Starts;
+        internal bool Created, Destroyed, LiveDuringDestroy;
+        internal ProjectForge.GameSdk.Transform2D Pose;
+        protected override void OnCreate()
+        {
+            Created = Entity.IsValid;
+            Pose = Entity.Get<ProjectForge.GameSdk.Transform2D>();
+        }
+        protected override void OnStart() => Starts++;
+        protected override void OnFixedUpdate(float seconds) => Fixed++;
+        protected override void OnUpdate(float seconds) => Frames++;
+        protected override void OnDestroy() { Destroyed = true; LiveDuringDestroy = Entity.IsValid; }
+    }
+
+    private static void VerifyNativeBehaviours(string directory, ForgeSceneEntity actor)
+    {
+        using var session = new EngineRuntimeService(directory, [actor]);
+        var script = new NativeBehaviourProbe();
+        session.AttachTrustedBehaviour(actor.Id, script);
+        var authored = ForgeSceneTransform2D.Read(actor);
+        if (!script.Created || script.Entity.Id.Value != actor.Id ||
+            Math.Abs(script.Pose.X - authored.PositionX) > .001 || Math.Abs(script.Pose.Y - authored.PositionY) > .001)
+            throw new Exception("Native behaviour could not read actual ECS transform");
+        try { session.AttachTrustedBehaviour(Guid.NewGuid(), new NativeBehaviourProbe()); throw new Exception("Unknown native entity accepted"); }
+        catch (ArgumentException) { }
+        var result = session.Update(1.0 / 30);
+        if (script.Frames != 1 || script.Fixed != result.StepsExecuted || script.Starts != 1)
+            throw new Exception("Native behaviour phase count");
+        session.SetPaused(true);
+        var before = script.Fixed;
+        // The native ABI rejects ordinary frames on pause. Neither script phase may run on rejection.
+        try
+        {
+            session.Update(.1);
+            throw new Exception("Paused script world accepted an ordinary update");
+        }
+        catch (InvalidOperationException error) when (error.Message.StartsWith("Forge_UpdateWorld failed (2):", StringComparison.Ordinal)) { }
+        if (script.Fixed != before || script.Frames != 1) throw new Exception("Paused script tick");
+        session.Step();
+        if (script.Fixed != before + 1 || script.Frames != 1) throw new Exception("Explicit fixed script step");
+        if (session.DrainBehaviourDiagnostics().Length != 0) throw new Exception("Unexpected script diagnostics");
+        session.Dispose();
+        if (!script.Destroyed || !script.LiveDuringDestroy || script.Entity.IsValid ||
+            script.Entity.TryGet<ProjectForge.GameSdk.Transform2D>(out _))
+            throw new Exception("Native behaviour disposal order or stale component read");
+    }
+
     private async Task VerifyExampleAsync(DirectoryInfo root)
     {
         await VerifyHudEditorAsync(root);
@@ -1763,6 +1813,7 @@ public partial class MainWindow
             player.Speed != 180 || camera.Target != playerId || SceneMovementKeys.Read(scene) != "WASD")
             throw new Exception("Example settings");
         var robot = scene.Entities.Single(entity => entity.Id == playerId);
+        VerifyNativeBehaviours(target, robot);
         await VerifySceneLabelsAsync(target, camera);
         VerifyCollisionPreview(target, robot);
         await VerifyMaskEditorAsync(project, robot);

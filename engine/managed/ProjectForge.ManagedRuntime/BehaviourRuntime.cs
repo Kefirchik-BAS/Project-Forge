@@ -12,6 +12,13 @@ public interface IEntityLifetime
     bool IsAlive(EntityId entity, uint generation);
 }
 
+/// <summary>Optional typed read adapter to the real ECS; returned components are copies.</summary>
+public interface IEntityComponentReader
+{
+    /// <summary>Returns a supported component value for a validated live identity.</summary>
+    bool TryRead<T>(EntityId entity, uint generation, out T value) where T : struct, IComponent;
+}
+
 /// <summary>Bounded diagnostic for a callback exception, tied to one instance and entity.</summary>
 /// <param name="CorrelationId">Unique diagnostic identity.</param>
 /// <param name="BindingId">Runtime binding token.</param>
@@ -63,6 +70,13 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
     bool IEntityLease.IsAlive(EntityId id, uint generation) => !_disposed &&
         Environment.CurrentManagedThreadId == _ownerThread && id.Value != Guid.Empty && generation != 0 &&
         _world.WorldId == WorldId && _world.IsAlive(id, generation);
+
+    bool IEntityLease.TryRead<T>(EntityId id, uint generation, out T value)
+    {
+        value = default;
+        return ((IEntityLease)this).IsAlive(id, generation) &&
+            _world is IEntityComponentReader reader && reader.TryRead(id, generation, out value);
+    }
 
     /// <summary>Attaches a fresh behaviour instance and executes create/optional enable on the owner thread.</summary>
     public Guid Attach(EntityId entity, uint generation, GameBehaviour behaviour, bool enabled = true)
