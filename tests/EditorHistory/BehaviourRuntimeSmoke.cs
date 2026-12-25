@@ -5,7 +5,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -34,6 +34,11 @@ internal static class BehaviourRuntimeSmoke
             sample = Ray3DSample;
             return Ray3DAvailable;
         }
+        internal Scene3DObjectId[]? LastContact3DIds;
+        internal int LastContact3DReads;
+        internal Scene3DObjectId LastContact3DSource;
+        public bool TryReadLastStepContacts3D(Scene3DObjectId objectId,out Scene3DObjectId[] objects)
+        {LastContact3DReads++;LastContact3DSource=objectId;objects=LastContact3DIds??[];return LastContact3DIds is not null;}
         internal Scene3DObjectId[]? Sphere3DIds;
         internal SphereOverlap3DQuery LastSphere3D;
         internal int Sphere3DReads;
@@ -514,6 +519,42 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Disposed sphere query");
     }
 
+    /// <summary>Verify bounded complete 3D contacts, caller-buffer atomicity, identity and lifetime isolation.</summary>
+    private static void VerifyLastStepContacts3D()
+    {
+        var world=new TestLifetime();var anchor=new EntityId(Guid.NewGuid());world.Generations[anchor]=1;
+        using var runtime=new BehaviourRuntime(world);var probe=new Probe([]);runtime.Attach(anchor,1,probe);
+        var view=probe.WorldAccess;
+        var source=new Scene3DObjectId(Guid.NewGuid());var a=new Scene3DObjectId(Guid.NewGuid());var b=new Scene3DObjectId(Guid.NewGuid());
+        var sentinel=new Scene3DObjectId(Guid.NewGuid());var output=new Scene3DObjectId[]{sentinel,sentinel,sentinel};
+        if(view.TryGetLastStepContacts3D(source,output,out int count)||count!=0||output[0]!=sentinel)
+            throw new Exception("Unavailable 3D contact snapshot");
+        world.LastContact3DIds=[];
+        if(!view.TryGetLastStepContacts3D(source,output,out count)||count!=0||output[0]!=sentinel)
+            throw new Exception("Empty 3D contact snapshot");
+        world.LastContact3DIds=[a,b];
+        if(view.TryGetLastStepContacts3D(source,output.AsSpan(0,1),out count)||count!=2||output[0]!=sentinel||
+            !view.TryGetLastStepContacts3D(source,output,out count)||count!=2||output[0]!=a||output[1]!=b||
+            output[2]!=sentinel||world.LastContact3DSource!=source||view.TryGetEntity(new EntityId(a.Value),out _))
+            throw new Exception("3D contact complete atomic copy/identity");
+        int reads=world.LastContact3DReads;
+        if(view.TryGetLastStepContacts3D(default,output,out count)||count!=0||world.LastContact3DReads!=reads)
+            throw new Exception("Empty contact source delegated");
+        foreach(var malformed in new Scene3DObjectId[][]{[a,a],[a,default],[a,source],
+            Enumerable.Range(0,256).Select(_=>new Scene3DObjectId(Guid.NewGuid())).ToArray()})
+        {
+            world.LastContact3DIds=malformed;
+            if(view.TryGetLastStepContacts3D(source,output,out count)||count!=0||output[0]!=a)
+                throw new Exception("Malformed 3D contacts published");
+        }
+        world.LastContact3DIds=[b];
+        bool wrongThread=true;var thread=new Thread(()=>wrongThread=view.TryGetLastStepContacts3D(source,output,out _));
+        thread.Start();thread.Join();if(wrongThread)throw new Exception("Cross-thread 3D contacts");
+        runtime.Dispose();
+        if(view.TryGetLastStepContacts3D(source,output,out count)||count!=0||output[0]!=a)
+            throw new Exception("Disposed 3D contact view");
+    }
+
     /// <summary>Validate exact body samples, bounds, static/foreign targets, thread and disposal before dispatch.</summary>
     private static void VerifyPhysicsBody3D()
     {
@@ -731,6 +772,7 @@ internal static class BehaviourRuntimeSmoke
         VerifyRaycast();
         VerifyRaycast3D();
         VerifySphereOverlap3D();
+        VerifyLastStepContacts3D();
         VerifyPhysicsBody3D();
         VerifyArea();
         VerifyDistanceJoint();

@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -127,6 +127,13 @@ internal sealed partial class EngineRuntimeService
         {
             objects=[];
             return !owner._disposed&&owner._world!=0&&owner.TryQueryScene3DSphere(in query,out objects);
+        }
+
+        /// <summary>Read the owning runtime's completed 3D contact snapshot; 2D handles are never involved.</summary>
+        public bool TryReadLastStepContacts3D(Scene3DObjectId objectId,out Scene3DObjectId[] objects)
+        {
+            objects=[];
+            return !owner._disposed&&owner._world!=0&&owner.TryQueryScene3DLastStepContacts(objectId,out objects);
         }
 
         /// <summary>Read the body from the owning runtime's independent 3D namespace.</summary>

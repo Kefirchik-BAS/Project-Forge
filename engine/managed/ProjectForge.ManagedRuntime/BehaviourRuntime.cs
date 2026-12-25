@@ -59,6 +59,13 @@ public interface ISceneSphereOverlap3DReader
     bool TryReadSphereOverlap3D(in SphereOverlap3DQuery query, out Scene3DObjectId[] objects);
 }
 
+/// <summary>Optional host adapter for the last completed solver contact cache of one live 3D body.</summary>
+public interface ISceneLastStepContacts3DReader
+{
+    /// <summary>Returns unique live scene-local counterpart UUIDs or an empty completed snapshot.</summary>
+    bool TryReadLastStepContacts3D(Scene3DObjectId objectId,out Scene3DObjectId[] objects);
+}
+
 /// <summary>Optional host adapter for immutable live native 3D physics body samples.</summary>
 public interface IScenePhysics3DReader
 {
@@ -297,6 +304,20 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             var seen=new HashSet<Scene3DObjectId>();
             foreach(var id in ids)
                 if(id.Value==Guid.Empty||id==query.Ignore||!seen.Add(id))return false;
+            requiredCount=ids.Length;
+            if(destination.Length<requiredCount)return false;
+            ids.AsSpan().CopyTo(destination);return true;
+        }
+
+        /// <summary>Validate lifetime and the full contact sample before atomically copying caller-owned output.</summary>
+        public bool TryGetLastStepContacts3D(Scene3DObjectId objectId,Span<Scene3DObjectId> destination,out int requiredCount)
+        {
+            requiredCount=0;
+            if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||owner._world.WorldId!=Id||
+                objectId.Value==Guid.Empty||owner._world is not ISceneLastStepContacts3DReader reader||
+                !reader.TryReadLastStepContacts3D(objectId,out var ids)||ids is null||ids.Length>255)return false;
+            var seen=new HashSet<Scene3DObjectId>();
+            foreach(var id in ids)if(id.Value==Guid.Empty||id==objectId||!seen.Add(id))return false;
             requiredCount=ids.Length;
             if(destination.Length<requiredCount)return false;
             ids.AsSpan().CopyTo(destination);return true;
