@@ -1420,6 +1420,19 @@ public partial class MainWindow
             GraphEditorWindow.IsCameraZone(SceneBox2D.Write(actor, new SceneBox2D(30, 30, IsTrigger: true, TriggerAction: 1))))
             throw new Exception("Camera template configuration");
         var folder = Path.GetDirectoryName(project.ProjectFilePath)!;
+        var ridge = scene.Entities.Single(e => ForgeSceneSprite2D.ReadAssetPath(e) == "Assets/Sprites/Tour-Ridge.png");
+        var mist = scene.Entities.Single(e => ForgeSceneSprite2D.ReadAssetPath(e) == "Assets/Sprites/Tour-Mist.png");
+        if (SceneSpritePresentation.Read(ridge) != new SceneSpritePresentation(70, 25, 45) ||
+            SceneSpritePresentation.Read(mist) != new SceneSpritePresentation(0, 55, 75) ||
+            SceneBox2D.Read(ridge) is not null || SceneBox2D.Read(mist) is not null ||
+            scene.Entities.Take(2).Select(e => e.Id).SequenceEqual([ridge.Id, mist.Id]) == false ||
+            File.Exists(Path.Combine(source, "Assets/Sprites/Tour-Ridge.png")) || File.Exists(Path.Combine(source, "Assets/Sprites/Tour-Mist.png")))
+            throw new Exception("Parallax tutorial altered source or collision state");
+        foreach (var prop in new[] { ridge, mist })
+        {
+            using var image = new Avalonia.Media.Imaging.Bitmap(Path.Combine(folder, ForgeSceneSprite2D.ReadAssetPath(prop)!));
+            if (image.PixelSize != new PixelSize(256, 128)) throw new Exception("Landscape template image");
+        }
         using var world = EngineRuntimeService.StartScene(folder, scene.Entities, actor, player.Speed,
             SceneMovementKeys.Read(scene), graph: graph.Compiled);
         world.SetPaused(true);
@@ -1443,7 +1456,12 @@ public partial class MainWindow
                     preview.CameraInspection?.Contains(name, StringComparison.Ordinal) != true)
                     throw new Exception($"Camera example expected {name} at {expectedZoom}, got {preview.CameraInspection}");
             }
+            if (world.CaptureSnapshot().Single(e => e.Id == mist.Id).Presentation?.OpacityPercent != 0)
+                throw new Exception("Mist should start transparent");
             Walk(3, 70, 1.5, actor.Name);
+            if (world.CaptureSnapshot().Single(e => e.Id == mist.Id).Presentation?.OpacityPercent != 100 ||
+                world.CaptureSnapshot().Single(e => e.Id == ridge.Id).Presentation != new SceneSpritePresentation(70, 25, 45))
+                throw new Exception("Mist fade or background appearance");
             await Task.Delay(80);
             CaptureTestWindow(preview, "camera-tutorial");
             Walk(3, 35, 1, actor.Name);
@@ -3752,7 +3770,8 @@ public partial class MainWindow
             await Task.Delay(100);
             var marker = preview.GetVisualDescendants().OfType<Border>().Single(item => Equals(item.Tag, sprite.Id));
             var canvas = (Canvas)marker.Parent!;
-            if (preview.CameraCenter != new Point(100, -40) || marker.Opacity != 0.5 || marker.Child is not Image ||
+            if (preview.CameraCenter != new Point(100, -40) || marker.Opacity != 0.5 || marker.BorderThickness != new Thickness(0) ||
+                marker.Background != Avalonia.Media.Brushes.Transparent || marker.Child is not Image { Margin: var margin } || margin != new Thickness(0) ||
                 Math.Abs(Canvas.GetLeft(marker) + marker.Width / 2 - (canvas.Bounds.Width / 2 - 40)) > 1e-6 ||
                 Math.Abs(Canvas.GetTop(marker) + marker.Height / 2 - (canvas.Bounds.Height / 2 + 20)) > 1e-6)
                 throw new Exception("F5 parallax or opacity not rendered");
