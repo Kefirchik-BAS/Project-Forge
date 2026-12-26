@@ -36,6 +36,7 @@ internal sealed class Scene3DWindow : Window
     private readonly TextBox _rgb = new() { Name="Scene3DColor", MaxLength=7 };
     private readonly Button _apply = new() { Name="Scene3DApply" };
     private readonly TextBlock _status = new() { TextWrapping=TextWrapping.Wrap, Foreground=Brushes.Orange };
+    private readonly Button _focusSelection=new(){Name="Scene3DFocusSelection",Margin=new Thickness(0,0,4,4)};
     private readonly Scene3DCanvas _canvas = new() { Name="Scene3DPreview", ClipToBounds=true, MinHeight=250 };
     private readonly StackPanel _fields = new() { Spacing=6 };
     private bool _refreshing;
@@ -188,6 +189,8 @@ internal sealed class Scene3DWindow : Window
         var elevation=new Slider {Name="Scene3DElevation",Minimum=-85,Maximum=85,Value=SceneMeshBatch.DefaultElevation,Width=125};
         var zoom=new Slider {Name="Scene3DZoom",Minimum=.5,Maximum=2.5,Value=1,Width=125};
         var fit=Button("ButtonFitView","Scene3DFit");
+        _focusSelection.Content=T("Scene3DFocusSelection");
+        _focusSelection.IsEnabled=false;
         _moveXZ.Content=T("Scene3DMoveXZ");
         _snapXZ.ItemsSource=new[]{T("Scene3DNoSnap"),"0.1 m","0.5 m","1 m"};
         _snapXZ.SelectedIndex=0;
@@ -205,7 +208,7 @@ internal sealed class Scene3DWindow : Window
 
         var freeControls=new WrapPanel {Children={new StackPanel {Children={Label(T("Scene3DOrbit")),orbit}},
             new StackPanel {Children={Label(T("Scene3DElevation")),elevation}},
-            new StackPanel {Children={Label(T("Scene3DZoom")),zoom}},fit}};
+            new StackPanel {Children={Label(T("Scene3DZoom")),zoom}},fit,_focusSelection}};
         IPointer? navigationPointer=null;
         Point anchor=default;
         bool orbitDrag=false,objectDrag=false;
@@ -217,7 +220,13 @@ internal sealed class Scene3DWindow : Window
         }
         foreach(var slider in new[]{orbit,elevation,zoom})
             slider.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty)UpdateFreeView();};
-        fit.Click+=(_,_)=>{EndNavigation();orbit.Value=30;elevation.Value=SceneMeshBatch.DefaultElevation;zoom.Value=1;_canvas.Pan=Vector3.Zero;UpdateFreeView();};
+        fit.Click+=(_,_)=>{EndNavigation();orbit.Value=30;elevation.Value=SceneMeshBatch.DefaultElevation;zoom.Value=1;_canvas.Pan=Vector3.Zero;_canvas.FocusRadius=null;_canvas.FocusCenter=null;UpdateFreeView();};
+        _focusSelection.Click+=(_,_)=>
+        {
+            EndNavigation();
+            if(!CommitFields()||!_canvas.FocusSelected())return;
+            zoom.Value=1;UpdateFreeView();
+        };
         var gameView=new CheckBox { Name="Scene3DGameView",Content=T("Scene3DGameView"),
             IsEnabled=_camera.HasValue,IsChecked=_camera.HasValue };
         void EndNavigation()
@@ -235,6 +244,7 @@ internal sealed class Scene3DWindow : Window
             _moveXZ.IsEnabled=_snapXZ.IsEnabled=_plane.IsEnabled=gridToggle.IsEnabled=moveControls.IsEnabled;
             // Keep each control's own state explicit for accessibility and automated authoring.
             orbit.IsEnabled=elevation.IsEnabled=zoom.IsEnabled=fit.IsEnabled=freeControls.IsEnabled;
+            _focusSelection.IsEnabled=_canvas.CanFocusSelected;
             _canvas.InvalidateVisual();
         }
         _refreshHistoryCamera=()=>
@@ -772,8 +782,9 @@ internal sealed class Scene3DWindow : Window
         var missing=_draft.Select(p=>p.AssetPath).OfType<string>().Distinct(StringComparer.Ordinal).Where(a=>!_meshAssets.ContainsKey(a)).ToArray();
         bool budget=ProjectMeshAssets.WithinBudget(_draft,_meshAssets);
         _assetStatus.Text=!budget?T("Scene3DMeshBudget"):missing.Length>0?T("Scene3DMeshMissing")+": "+string.Join(", ",missing):"";
-        if(!budget){_apply.IsEnabled=false;return;}
+        if(!budget){_apply.IsEnabled=false;_focusSelection.IsEnabled=false;return;}
         _canvas.Items=_draft.ToArray();_canvas.Selected=_selectedId;
+        _focusSelection.IsEnabled=_canvas.CanFocusSelected;
         _canvas.InvalidateVisual();
     }
 
@@ -867,6 +878,10 @@ internal sealed class Scene3DCanvas : Control
     internal float? Elevation {get;set;}
     internal float Zoom {get;set;}=1;
     internal Vector3 Pan {get;set;}
+    internal float? FocusRadius {get;set;}
+    internal Vector3? FocusCenter {get;set;}
+    internal bool CanFocusSelected=>Camera is null && Selected is Guid id &&
+        _mesh?.Faces.Any(t=>t.Id==id)==true;
     internal ForgeCamera3D? DragCamera {get;set;}
     internal Vector3? DragGridOrigin {get;set;}
     internal bool ShowGrid {get;set;}
@@ -877,7 +892,17 @@ internal sealed class Scene3DCanvas : Control
 
     /// <summary>One projection for faces, selection and diagnostic overlays.</summary>
     internal ForgeCamera3D ViewCamera()=> Camera is null && DragCamera is { } frozen?frozen:
-        (_mesh??new SceneMeshBatch([])).Camera(Bounds.Width,Bounds.Height,Angle,Camera,Elevation,Zoom,Pan);
+        (_mesh??new SceneMeshBatch([])).Camera(Bounds.Width,Bounds.Height,Angle,Camera,Elevation,Zoom,Pan,FocusRadius,FocusCenter);
+
+    /// <summary>Frame the selected visible geometry in the independent free view, including off-centre imported meshes.</summary>
+    internal bool FocusSelected()
+    {
+        if(Camera is not null||Selected is not Guid id||_mesh is null||
+            !_mesh.TryGetVisibleBounds(id,out var center,out var radius))return false;
+        // A separate reference centre also frames offset OBJ geometry beyond ordinary pan limits.
+        FocusCenter=center;Pan=Vector3.Zero;FocusRadius=radius;Zoom=1;
+        InvalidateVisual();return true;
+    }
 
     /// <summary>Translate free view parallel to its screen plane, scaled by the actual camera distance.</summary>
     internal void PanBy(Avalonia.Vector delta)

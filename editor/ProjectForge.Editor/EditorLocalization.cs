@@ -1339,6 +1339,7 @@ internal static class EditorLocalization
             ["Scene3DNoSnap"] = ("Свободно", "Free"),
             ["Scene3DElevation"] = ("Наклон", "Elevation"),
             ["Scene3DZoom"] = ("Приближение", "Zoom"),
+            ["Scene3DFocusSelection"] = ("К выбранному объекту", "Frame selected object"),
             ["Scene3DFreeViewHint"] = ("Свободный обзор: ПКМ — поворот, СКМ — сдвиг, колесо — масштаб.", "Free view: right drag to orbit, middle drag to pan, wheel to zoom."),
             ["Scene3DOrbit"] = ("Поворот камеры", "Camera orbit"),
             ["Scene3DInvalid"] = ("Имя 1–80 символов; позиция ±100; поворот ±360°; масштаб 0,05–20; скорость вращения ±360°/с; движение 0–20 ед./с; цвет RRGGBB.", "Name 1–80 characters; position ±100; rotation ±360°; scale 0.05–20; angular velocity ±360°/s; movement 0–20 units/s; RRGGBB colour."),
