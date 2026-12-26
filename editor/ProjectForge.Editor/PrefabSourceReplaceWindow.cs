@@ -11,10 +11,10 @@ namespace ProjectForge.Editor;
 internal sealed class PrefabSourceReplaceWindow : Window
 {
     /// <summary>Display the exact file and root identities, materialized values and changed component categories.</summary>
-    internal PrefabSourceReplaceWindow(PrefabReplacementPlan plan)
+    internal PrefabSourceReplaceWindow(PrefabReplacementPlan plan, string? backupFile = null)
     {
         string T(string key) => EditorLocalization.Get(key);
-        Title = T("ReplacePrefabTitle"); Width = 580; Height = 470; MinWidth = 460; MinHeight = 350;
+        Title = T(backupFile is null ? "ReplacePrefabTitle" : "PrefabBackupRestoreTitle"); Width = 580; Height = 470; MinWidth = 460; MinHeight = 350;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var grid = new Grid { Margin = new Thickness(18), RowDefinitions = new("*,Auto"), RowSpacing = 10 };
         var body = new StackPanel { Spacing = 8 };
@@ -22,16 +22,17 @@ internal sealed class PrefabSourceReplaceWindow : Window
             FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
         body.Children.Add(new SelectableTextBlock { Text = plan.Before.PrefabId.ToString("D"),
             FontSize = 11, TextWrapping = TextWrapping.Wrap });
-        body.Children.Add(new TextBlock { Text = T("ReplacePrefabHelp"), TextWrapping = TextWrapping.Wrap });
+        if (backupFile is not null) body.Children.Add(new SelectableTextBlock { Text = EditorLocalization.Format("PrefabBackupChosen", backupFile), TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(new TextBlock { Text = T(backupFile is null ? "ReplacePrefabHelp" : "PrefabBackupRestoreHelp"), TextWrapping = TextWrapping.Wrap });
         body.Children.Add(new TextBlock { Text = T("ReplacePrefabBefore"), FontWeight = FontWeight.SemiBold });
         body.Children.Add(new TextBlock { Name = "ReplacePrefabBeforeDetails", Text = Describe(plan.Before.Root), TextWrapping = TextWrapping.Wrap });
-        body.Children.Add(new TextBlock { Text = T("ReplacePrefabAfter"), FontWeight = FontWeight.SemiBold });
+        body.Children.Add(new TextBlock { Text = T(backupFile is null ? "ReplacePrefabAfter" : "PrefabBackupAfter"), FontWeight = FontWeight.SemiBold });
         body.Children.Add(new TextBlock { Name = "ReplacePrefabAfterDetails", Text = Describe(plan.After.Root), TextWrapping = TextWrapping.Wrap });
         body.Children.Add(new TextBlock { Text = T("ReplacePrefabComponentChanges"), FontWeight = FontWeight.SemiBold });
         body.Children.Add(new SelectableTextBlock { Name = "ReplacePrefabChanges", Text = DescribeChanges(plan.Before.Root, plan.After.Root), TextWrapping = TextWrapping.Wrap });
         grid.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        var confirm = new Button { Name = "ReplacePrefabConfirm", Content = T("ReplacePrefabConfirm") };
+        var confirm = new Button { Name = "ReplacePrefabConfirm", Content = T(backupFile is null ? "ReplacePrefabConfirm" : "PrefabBackupRestoreConfirm") };
         var cancel = new Button { Name = "ReplacePrefabCancel", Content = T("Cancel"), IsDefault = true, IsCancel = true };
         confirm.Click += (_, _) => Close(true); cancel.Click += (_, _) => Close(false);
         foreach (var button in new[] { confirm, cancel }) { button.Margin = new Thickness(4); buttons.Children.Add(button); }
