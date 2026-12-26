@@ -1,4 +1,5 @@
 #include <forge/renderer/bgfx_renderer.hpp>
+#include <forge/renderer/sprite_batch.hpp>
 
 #include <bgfx/bgfx.h>
 
@@ -319,10 +320,9 @@ bool BgfxRenderer::draw_sprites(const Camera2D& camera, std::span<const Sprite2D
             return false;
         }
     }
-    std::vector<Sprite2D> sorted(sprites.begin(), sprites.end());
-    std::stable_sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
-        return a.layer < b.layer;
-    });
+    // Validate the entire submitted batch above, even sprites that cannot contribute visible pixels.
+    const auto sorted = detail::prepare_sprite_batch(sprites, camera, surface_.width, surface_.height, sprite_scratch_);
+    if (sorted.empty()) return true;
 
     struct Vertex { float x, y, z; std::uint8_t r, g, b, a; float u, v; };
     static_assert(sizeof(Vertex) == 24);
