@@ -2,45 +2,60 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Edit the same grid settings used by the viewport and placement tools.</summary>
+    /// <summary>Open reversible workspace settings; closing without Save changes nothing.</summary>
     private async void OnWorkspaceSettingsClick(object? sender, RoutedEventArgs args)
     {
+        if (!_layoutOpen || _dragEntityId.HasValue || _marquee is not null) return;
+        await BuildWorkspaceSettingsDialog().ShowDialog(this);
+    }
+
+    /// <summary>Build local panel visibility, docking and grid controls with an explicit save action.</summary>
+    private Window BuildWorkspaceSettingsDialog()
+    {
         string T(string key) => EditorLocalization.Get(key);
-        var dialog = new Window { Title = T("WorkspaceSettings"), Width = 380, Height = 465,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var initial = CapturePanels();
+        var dialog = new Window { Title = T("WorkspaceSettings"), Width = 430, Height = 535,
+            MinWidth = 360, MinHeight = 390, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new StackPanel { Margin = new Thickness(14), Spacing = 8 };
-        dialog.Content = body;
-        var hierarchy = new CheckBox { Content = T("PanelHierarchy"), IsChecked = _layout.Hierarchy };
-        var inspector = new CheckBox { Content = T("HeadingInspector"), IsChecked = _layout.Inspector };
-        var output = new CheckBox { Content = T("PanelOutput"), IsChecked = _layout.Output };
+        dialog.Content = new ScrollViewer { Content = body };
+        var hierarchy = new CheckBox { Content = T("PanelHierarchy"), IsChecked = initial.Hierarchy, Name = "WorkspaceHierarchy" };
+        var inspector = new CheckBox { Content = T("HeadingInspector"), IsChecked = initial.Inspector, Name = "WorkspaceInspector" };
+        var output = new CheckBox { Content = T("PanelOutput"), IsChecked = initial.Output, Name = "WorkspaceOutput" };
         body.Children.Add(hierarchy); body.Children.Add(inspector); body.Children.Add(output);
         body.Children.Add(new Separator());
-        var grid = new CheckBox { Content = T("WorkspaceGrid"), IsChecked = _showGrid };
-        var snap = new CheckBox { Content = T("WorkspaceSnap"), IsChecked = _snapAlways };
+        body.Children.Add(new TextBlock { Text = T("WorkspaceDocking"), FontWeight = FontWeight.SemiBold });
+        var swapped = new CheckBox { Name = "WorkspaceSwapSides", Content = T("WorkspaceInspectorLeft"), IsChecked = initial.SwapSides };
+        var fullOutput = new CheckBox { Name = "WorkspaceOutputAcrossWidth", Content = T("WorkspaceOutputAcrossWidth"), IsChecked = initial.OutputAcrossWidth };
+        body.Children.Add(swapped); body.Children.Add(fullOutput);
+        body.Children.Add(new Separator());
+        var grid = new CheckBox { Content = T("WorkspaceGrid"), IsChecked = initial.Visible };
+        var snap = new CheckBox { Content = T("WorkspaceSnap"), IsChecked = initial.Snap };
         var steps = new[] { 4, 8, 16, 32, 64 };
-        var step = new ComboBox { ItemsSource = steps, SelectedIndex = Array.IndexOf(steps, _gridStep),
+        var step = new ComboBox { ItemsSource = steps, SelectedIndex = Array.IndexOf(steps, initial.Step),
             HorizontalAlignment = HorizontalAlignment.Stretch };
         body.Children.Add(grid); body.Children.Add(snap);
         body.Children.Add(new TextBlock { Text = T("WorkspaceStep") }); body.Children.Add(step);
-        var save = new Button { Content = T("ButtonSave"), HorizontalAlignment = HorizontalAlignment.Right };
-        save.Click += (_, _) => dialog.Close(true);
-        body.Children.Add(save);
-        if (!await dialog.ShowDialog<bool>(this)) return;
-        if ((_stampMode || _brushMode) && step.SelectedItem is int size && size != _gridStep) CancelSpritePlacement();
-        _showGrid = grid.IsChecked == true;
-        _snapAlways = snap.IsChecked == true;
-        if (step.SelectedItem is int selected) _gridStep = selected;
-        _layout = CapturePanels() with { Hierarchy = hierarchy.IsChecked == true,
-            Inspector = inspector.IsChecked == true, Output = output.IsChecked == true };
-        _focusScene = false;
-        ArrangePanels();
-        RefreshGridMenu();
-        RenderSceneGrid();
-        SavePanels();
+        var save = new Button { Content = T("ButtonSave"), Name = "WorkspaceSave", IsDefault = true };
+        var cancel = new Button { Content = T("WorkspaceProfileClose"), Name = "WorkspaceCancel", IsCancel = true };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+        actions.Children.Add(save); actions.Children.Add(cancel); body.Children.Add(actions);
+        cancel.Click += (_, _) => dialog.Close();
+        save.Click += (_, _) =>
+        {
+            if (_layoutOpen)
+                ApplyPanelProfile(CapturePanels() with { Hierarchy = hierarchy.IsChecked == true,
+                    Inspector = inspector.IsChecked == true, Output = output.IsChecked == true,
+                    SwapSides = swapped.IsChecked == true, OutputAcrossWidth = fullOutput.IsChecked == true,
+                    Visible = grid.IsChecked == true, Snap = snap.IsChecked == true,
+                    Step = step.SelectedItem is int size ? size : initial.Step });
+            dialog.Close();
+        };
+        return dialog;
     }
 }

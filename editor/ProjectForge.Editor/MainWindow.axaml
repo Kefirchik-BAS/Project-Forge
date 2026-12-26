@@ -68,7 +68,7 @@
           <MenuItem x:Name="GridVisibility" Click="OnGridOption"/>
         </MenuItem>
         <MenuItem x:Name="QuickWorkspaceProfilesMenu" Header="{DynamicResource WorkspaceQuickSwitch}" IsEnabled="False"/>
-        <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="{DynamicResource WorkspaceSettings}" Click="OnWorkspaceSettingsClick"/><MenuItem Header="{DynamicResource WorkspaceProfiles}" Click="OnWorkspaceProfilesClick"/><MenuItem Header="{DynamicResource WorkspaceShortcuts}" Click="OnWorkspaceShortcutsClick"/><Separator/><MenuItem Header="{DynamicResource ResetPanels}" Click="OnResetPanels"/><Separator/><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
+        <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="{DynamicResource WorkspaceSettings}" Click="OnWorkspaceSettingsClick"/><MenuItem Header="{DynamicResource WorkspaceSwapPanels}" Click="OnSwapPanelsClick"/><MenuItem Header="{DynamicResource WorkspaceToggleOutput}" Click="OnToggleOutputDockClick"/><MenuItem Header="{DynamicResource WorkspaceProfiles}" Click="OnWorkspaceProfilesClick"/><MenuItem Header="{DynamicResource WorkspaceShortcuts}" Click="OnWorkspaceShortcutsClick"/><Separator/><MenuItem Header="{DynamicResource ResetPanels}" Click="OnResetPanels"/><Separator/><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
       </Menu></DockPanel>
     </Border>
 

@@ -8,9 +8,17 @@ internal static class WorkspaceLayoutProfilesSmoke
         var root = Path.Combine(Path.GetTempPath(), "forge-workspace-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(root, "profiles.json");
         var first = new PanelSizes(280, 300, 220, 32, true, false, false, true, true);
-        var second = new PanelSizes(290, 330, 100, 8, false, true, true, false, false);
+        var second = new PanelSizes(290, 330, 100, 8, false, true, true, false, false, true, true);
         try
         {
+            // Legacy layouts did not contain dock placement fields: retain their original arrangement.
+            Directory.CreateDirectory(root);
+            File.WriteAllText(path, """
+                {"Version":1,"Profiles":[{"Name":"Legacy","Layout":{"Left":280,"Right":300,"Bottom":220,"Step":32,"Snap":true,"Visible":false,"Hierarchy":false,"Inspector":true,"Output":true}}]}
+                """);
+            var legacy = new WorkspaceLayoutProfiles(path);
+            if (legacy.Items.Single().Layout != first || !legacy.TryRemove("Legacy") || !legacy.TrySave())
+                throw new Exception("Workspace legacy docking compatibility");
             var profiles = new WorkspaceLayoutProfiles(path);
             if (!profiles.TryAdd(" Сцена ", first) || profiles.TryAdd("сцена", second) ||
                 profiles.TryAdd(" ", first) || profiles.TryAdd("bad\nname", first) ||

@@ -16,8 +16,9 @@ public partial class MainWindow
     {
         var cols = EditorLayoutGrid.ColumnDefinitions;
         return _layout with {
-            Left = LeftGrip.IsVisible ? cols[0].Width.Value : _layout.Left,
-            Right = RightGrip.IsVisible ? cols[4].Width.Value : _layout.Right,
+            // Left/Right in the saved document remain the logical hierarchy/inspector widths.
+            Left = ProjectHierarchyPanel.IsVisible ? cols[Grid.GetColumn(ProjectHierarchyPanel)].Width.Value : _layout.Left,
+            Right = InspectorScrollViewer.IsVisible ? cols[Grid.GetColumn(InspectorScrollViewer)].Width.Value : _layout.Right,
             Bottom = OutputGrip.IsVisible ? EditorLayoutGrid.RowDefinitions[2].Height.Value : _layout.Bottom,
             Step = _gridStep, Snap = _snapAlways, Visible = _showGrid };
     }
@@ -83,11 +84,11 @@ public partial class MainWindow
     }
 
     /// <summary>Reserves room for the scene even at the minimum supported window size.</summary>
-    private void ConfigurePanels(bool open, bool reset = false)
+    private void ConfigurePanels(bool open)
     {
         if (!open) SavePanels();
-        var sizes = reset ? new PanelSizes() : LoadPanels();
-        if (open && !reset)
+        var sizes = LoadPanels();
+        if (open)
         {
             _gridStep = sizes.Step is 4 or 8 or 16 or 32 or 64 ? sizes.Step : 16;
             _snapAlways = sizes.Snap;
@@ -101,30 +102,70 @@ public partial class MainWindow
         RefreshWorkspaceProfileMenu();
     }
 
-    /// <summary>Collapse the pane and splitter together so the scene receives all free space.</summary>
+    /// <summary>Collapse the pane and its splitter together; keep the logical widths while moving controls to a new dock.</summary>
     private void ArrangePanels()
     {
         var cols = EditorLayoutGrid.ColumnDefinitions;
         var rows = EditorLayoutGrid.RowDefinitions;
         bool show = _layoutOpen && !_focusScene;
-        bool left = show && _layout.Hierarchy, right = show && _layout.Inspector, bottom = show && _layout.Output;
-        ProjectHierarchyPanel.IsVisible = LeftGrip.IsVisible = left;
-        InspectorScrollViewer.IsVisible = RightGrip.IsVisible = right;
+        bool hierarchy = show && _layout.Hierarchy, inspector = show && _layout.Inspector, bottom = show && _layout.Output;
+        bool swapped = _layout.SwapSides, fullOutput = _layout.OutputAcrossWidth;
+        int hierarchyColumn = swapped ? 4 : 0, inspectorColumn = swapped ? 0 : 4;
+        var hierarchyGrip = swapped ? RightGrip : LeftGrip;
+        var inspectorGrip = swapped ? LeftGrip : RightGrip;
+
+        // The hierarchy occupies the full height unless the console spans the entire workspace.
+        Grid.SetColumn(ProjectHierarchyPanel, hierarchyColumn);
+        Grid.SetColumn(InspectorScrollViewer, inspectorColumn);
+        Grid.SetRowSpan(ProjectHierarchyPanel, fullOutput ? 1 : 3);
+        Grid.SetRowSpan(hierarchyGrip, fullOutput ? 1 : 3);
+        Grid.SetRowSpan(inspectorGrip, 1);
+        int outputColumn = fullOutput || swapped ? 0 : 2;
+        int outputSpan = fullOutput ? 5 : 3;
+        Grid.SetColumn(OutputPanelBorder, outputColumn);
+        Grid.SetColumn(OutputGrip, outputColumn);
+        Grid.SetColumnSpan(OutputPanelBorder, outputSpan);
+        Grid.SetColumnSpan(OutputGrip, outputSpan);
+
+        ProjectHierarchyPanel.IsVisible = hierarchyGrip.IsVisible = hierarchy;
+        InspectorScrollViewer.IsVisible = inspectorGrip.IsVisible = inspector;
         OutputPanelBorder.IsVisible = OutputGrip.IsVisible = bottom;
-        cols[0].MinWidth = left ? 220 : 0;
-        cols[4].MinWidth = right ? 255 : 0;
+        cols[hierarchyColumn].MinWidth = hierarchy ? 220 : 0;
+        cols[inspectorColumn].MinWidth = inspector ? 255 : 0;
         rows[2].MinHeight = bottom ? 85 : 0;
-        cols[0].MaxWidth = 350;
-        cols[4].MaxWidth = 380;
+        cols[hierarchyColumn].MaxWidth = 350;
+        cols[inspectorColumn].MaxWidth = 380;
         rows[2].MaxHeight = 310;
-        cols[1].Width = new GridLength(left ? 6 : 0);
-        cols[3].Width = new GridLength(right ? 6 : 0);
+        cols[swapped ? 3 : 1].Width = new GridLength(hierarchy ? 6 : 0);
+        cols[swapped ? 1 : 3].Width = new GridLength(inspector ? 6 : 0);
         rows[1].Height = new GridLength(bottom ? 6 : 0);
-        cols[0].Width = new GridLength(left ? Math.Clamp(_layout.Left, 220, 350) : 0);
-        cols[4].Width = new GridLength(right ? Math.Clamp(_layout.Right, 255, 380) : 0);
+        cols[hierarchyColumn].Width = new GridLength(hierarchy ? Math.Clamp(_layout.Left, 220, 350) : 0);
+        cols[inspectorColumn].Width = new GridLength(inspector ? Math.Clamp(_layout.Right, 255, 380) : 0);
         rows[2].Height = new GridLength(bottom ? Math.Clamp(_layout.Bottom, 85, 310) : 0);
     }
 
-    /// <summary>Restores the default workspace proportions from Settings.</summary>
-    private void OnResetPanels(object? sender, RoutedEventArgs args) => ConfigurePanels(true, true);
+    /// <summary>Swap the two side docks without changing the saved width or visibility of either panel.</summary>
+    private void OnSwapPanelsClick(object? sender, RoutedEventArgs args)
+    {
+        if (!_layoutOpen || _dragEntityId.HasValue || _marquee is not null) return;
+        var current = CapturePanels();
+        ApplyPanelProfile(current with { SwapSides = !current.SwapSides });
+    }
+
+    /// <summary>Toggle whether the bottom console spans the full width or leaves room for the hierarchy.</summary>
+    private void OnToggleOutputDockClick(object? sender, RoutedEventArgs args)
+    {
+        if (!_layoutOpen || _dragEntityId.HasValue || _marquee is not null) return;
+        var current = CapturePanels();
+        ApplyPanelProfile(current with { OutputAcrossWidth = !current.OutputAcrossWidth });
+    }
+
+    /// <summary>Restores the default workspace proportions and docking from Settings.</summary>
+    private void OnResetPanels(object? sender, RoutedEventArgs args)
+    {
+        if (!_layoutOpen || _dragEntityId.HasValue || _marquee is not null) return;
+        var defaults = new PanelSizes();
+        var current = CapturePanels();
+        ApplyPanelProfile(defaults with { Step = current.Step, Snap = current.Snap, Visible = current.Visible });
+    }
 }

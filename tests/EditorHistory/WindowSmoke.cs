@@ -4811,6 +4811,87 @@ public partial class MainWindow
         RefreshHierarchy(copy);
     }
 
+    /// <summary>Exercise real settings controls, both dock positions, splitter sizes, focus, cancellation and profile restoration.</summary>
+    private async Task VerifyWorkspaceDockingAsync()
+    {
+        var saved = CapturePanels();
+        var scene = _currentScene;
+        var selection = _selectedEntityId;
+        var hasChanges = HasChanges;
+        var columns = EditorLayoutGrid.ColumnDefinitions;
+        var rows = EditorLayoutGrid.RowDefinitions;
+        static T Find<T>(Window window, string name) where T : Control => window.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
+        void VerifyPlacement(bool swap, bool full)
+        {
+            int hierarchy = swap ? 4 : 0, inspector = swap ? 0 : 4;
+            if (Grid.GetColumn(ProjectHierarchyPanel) != hierarchy || Grid.GetColumn(InspectorScrollViewer) != inspector ||
+                Grid.GetRowSpan(ProjectHierarchyPanel) != (full ? 1 : 3) ||
+                Grid.GetRowSpan(swap ? RightGrip : LeftGrip) != (full ? 1 : 3) ||
+                Grid.GetRowSpan(swap ? LeftGrip : RightGrip) != 1 ||
+                Grid.GetColumn(OutputPanelBorder) != (full || swap ? 0 : 2) ||
+                Grid.GetColumn(OutputGrip) != Grid.GetColumn(OutputPanelBorder) ||
+                Grid.GetColumnSpan(OutputPanelBorder) != (full ? 5 : 3) ||
+                Grid.GetColumnSpan(OutputGrip) != Grid.GetColumnSpan(OutputPanelBorder))
+                throw new Exception("Workspace dock geometry");
+        }
+        try
+        {
+            var initial = saved with { Left = 280, Right = 320, Bottom = 180, Hierarchy = true, Inspector = true,
+                Output = true, SwapSides = false, OutputAcrossWidth = false };
+            ApplyPanelProfile(initial);
+            var cancelled = BuildWorkspaceSettingsDialog();
+            cancelled.Show();
+            Find<CheckBox>(cancelled, "WorkspaceSwapSides").IsChecked = true;
+            Find<CheckBox>(cancelled, "WorkspaceOutputAcrossWidth").IsChecked = true;
+            Find<Button>(cancelled, "WorkspaceCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (CapturePanels() != initial) throw new Exception("Cancelled workspace docking changed layout");
+            VerifyPlacement(false, false);
+            var settings = BuildWorkspaceSettingsDialog();
+            settings.Show();
+            Find<CheckBox>(settings, "WorkspaceSwapSides").IsChecked = true;
+            Find<CheckBox>(settings, "WorkspaceOutputAcrossWidth").IsChecked = true;
+            Find<Button>(settings, "WorkspaceSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var swapped = initial with { SwapSides = true, OutputAcrossWidth = true };
+            await Task.Delay(60);
+            VerifyPlacement(true, true);
+            if (CapturePanels() != swapped || columns[0].Width.Value != swapped.Right || columns[4].Width.Value != swapped.Left ||
+                ProjectHierarchyPanel.Bounds.Width <= 0 || InspectorScrollViewer.Bounds.Width <= 0 ||
+                OutputPanelBorder.Bounds.Width <= SceneCanvas.Bounds.Width)
+                throw new Exception("Logical panel widths/full console");
+            columns[4].Width = new GridLength(305);
+            columns[0].Width = new GridLength(335);
+            rows[2].Height = new GridLength(205);
+            swapped = swapped with { Left = 305, Right = 335, Bottom = 205 };
+            if (CapturePanels() != swapped) throw new Exception("Swapped splitter capture");
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            if (LeftGrip.IsVisible || RightGrip.IsVisible || OutputGrip.IsVisible || CapturePanels() != swapped)
+                throw new Exception("Focus changed dock placement");
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            if (CapturePanels() != swapped) throw new Exception("Focus did not restore swapped docks");
+            VerifyPlacement(true, true);
+            // Built-in workspace profile operations keep actual dock placement, including hidden panes.
+            var hidden = swapped with { Hierarchy = false };
+            ApplyPanelProfile(hidden);
+            if (RightGrip.IsVisible || !LeftGrip.IsVisible || columns[4].Width.Value != 0 || CapturePanels() != hidden)
+                throw new Exception("Hidden swapped hierarchy");
+            ApplyPanelProfile(swapped);
+            FilterPalette(PaletteCommands(), "console dock output width").Single().Execute();
+            swapped = swapped with { OutputAcrossWidth = false };
+            VerifyPlacement(true, false);
+            if (CapturePanels() != swapped) throw new Exception("Console docking quick command");
+            FilterPalette(PaletteCommands(), "dock swap side panels").Single().Execute();
+            VerifyPlacement(false, false);
+            if (CapturePanels() != (swapped with { SwapSides = false })) throw new Exception("Swap quick command");
+            ApplyPanelProfile(swapped);
+            OnResetPanels(this, new RoutedEventArgs());
+            VerifyPlacement(false, false);
+            if (CapturePanels().SwapSides || CapturePanels().OutputAcrossWidth) throw new Exception("Reset docking");
+            if (!ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId || HasChanges != hasChanges)
+                throw new Exception("Workspace docking authored scene content");
+        }
+        finally { ApplyPanelProfile(saved); }
+    }
+
     /// <summary>Exercise the real unified catalog, search, preview and navigation without authoring edits.</summary>
     private async Task VerifyResourceBrowserAsync(ForgeProjectManifest project, string asset)
     {
@@ -4875,7 +4956,7 @@ public partial class MainWindow
             if (await result.WaitAsync(TimeSpan.FromSeconds(5)) != entry) throw new Exception("Unified browser returned wrong entry");
             ApplyPanelProfile(panels with { Hierarchy = false });
             await NavigateResourceAsync(project, entry);
-            if (!LeftGrip.IsVisible || SpriteAssetsList.SelectedItem is not SpriteAssetEntry selected ||
+            if (!ProjectHierarchyPanel.IsVisible || SpriteAssetsList.SelectedItem is not SpriteAssetEntry selected ||
                 selected.AssetPath != asset || !ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId)
                 throw new Exception("Resource navigation must select the existing library without changing the scene");
         }
@@ -5992,8 +6073,9 @@ public partial class MainWindow
             OnFocusSceneClick(this, new RoutedEventArgs());
             if (CapturePanels() != savedPanels || !InspectorScrollViewer.IsVisible || !OutputPanelBorder.IsVisible)
                 throw new Exception("Scene focus did not restore panes");
+            await VerifyWorkspaceDockingAsync();
             var panelSceneBefore = _currentScene;
-            var alternatePanels = savedPanels with { Hierarchy = false, Output = false, Step = 32, Snap = true, Visible = false };
+            var alternatePanels = savedPanels with { Hierarchy = false, Output = false, Step = 32, Snap = true, Visible = false, SwapSides = true, OutputAcrossWidth = true };
             // The real profile dialog captures the current layout, then recalls it from another layout.
             ApplyPanelProfile(alternatePanels);
             OnFocusSceneClick(this, new RoutedEventArgs());
@@ -6012,7 +6094,7 @@ public partial class MainWindow
             ApplyPanelProfile(savedPanels);
             ProfileButton("WorkspaceProfileApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
-            if (LeftGrip.IsVisible || OutputGrip.IsVisible || !RightGrip.IsVisible || _focusScene ||
+            if (RightGrip.IsVisible || OutputGrip.IsVisible || !LeftGrip.IsVisible || _focusScene ||
                 _gridStep != 32 || !_snapAlways || _showGrid || CapturePanels() != alternatePanels ||
                 !ReferenceEquals(panelSceneBefore, _currentScene)) throw new Exception("Workspace profile apply");
             ApplyPanelProfile(savedPanels);
