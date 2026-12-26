@@ -1099,12 +1099,15 @@ public partial class MainWindow
             preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
             T Find<T>(string name) where T:Control=>preview.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
             var toggle=Find<CheckBox>("Physics3DContactToggle");var body=Find<ComboBox>("Physics3DContactBody");
-            var result=Find<TextBlock>("Physics3DContactResult");var panel=Find<StackPanel>("Physics3DContactPanel");
+            var result=Find<TextBlock>("Physics3DContactResult");var groundResult=Find<TextBlock>("Physics3DGroundResult");var panel=Find<StackPanel>("Physics3DContactPanel");
             var canvas=preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
             toggle.IsChecked=true;await Task.Delay(50);
             if(!panel.IsVisible||body.Items.Count!=2)throw new Exception("Contact inspector enabled bodies only");
             body.SelectedItem=body.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,cube));
             await Task.Delay(50);
+            bool groundSupported=EngineRuntimeService.QueryNativeAbiMinor()>=25;
+            if(groundResult.Text!=EditorLocalization.Get(groundSupported?"Physics3DGroundEmpty":"Physics3DGroundUnavailable")||canvas.GroundProbe.HasValue)
+                throw new Exception("Initial support diagnostics");
             if(!supported)
             {
                 if(result.Text!=EditorLocalization.Get("Physics3DContactUnavailable")||canvas.ContactProbe.HasValue)
@@ -1130,6 +1133,9 @@ public partial class MainWindow
                     canvas.VisibleContactSegments==0||!(result.Text??"").Contains(expectedName)||
                     !Equals((body.SelectedItem as ComboBoxItem)?.Tag,cube))
                     throw new Exception("Contact inspector live names, wire or selection");
+                if(groundSupported&&(canvas.GroundProbe is not {HasHit:true} ground||ground.Object.Value!=floor||
+                    canvas.VisibleGroundSegments==0||!(groundResult.Text??"").Contains(expectedName)))
+                    throw new Exception("Support diagnostic did not show actual point and counterpart");
                 body.SelectedItem=body.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,floor));
                 await Task.Delay(30);
                 if(canvas.ContactProbe is not { } reversed||reversed.Source!=floor||!reversed.Hits.SequenceEqual([cube]))
@@ -1137,11 +1143,11 @@ public partial class MainWindow
             }
             preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
             Paint(canvas);
-            if(panel.IsVisible||canvas.ContactProbe.HasValue||canvas.VisibleContactSegments!=0||result.Text!="")
+            if(panel.IsVisible||canvas.ContactProbe.HasValue||canvas.VisibleContactSegments!=0||result.Text!=""||canvas.GroundProbe.HasValue||canvas.VisibleGroundSegments!=0||groundResult.Text!="")
                 throw new Exception("Contact inspector hidden stale result");
             preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
             preview.SetScene3D(scene);preview.Render(world.CaptureSnapshot());
-            if(toggle.IsChecked==true||result.Text!=""||preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single().ContactProbe.HasValue)
+            if(toggle.IsChecked==true||result.Text!=""||groundResult.Text!=""||preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single().ContactProbe.HasValue)
                 throw new Exception("Contact inspector scene reset");
         }
         finally{preview.Close();}

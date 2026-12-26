@@ -879,6 +879,8 @@ internal sealed class Scene3DCanvas : Control
     internal Scene3DSegmentProbe? SegmentProbe {get;set;}
     internal Scene3DSphereProbe? SphereProbe {get;set;}
     internal Scene3DContactProbe? ContactProbe {get;set;}
+    internal ProjectForge.GameSdk.GroundProbe3DHit? GroundProbe {get;set;}
+    internal int VisibleGroundSegments {get;private set;}
     internal int VisibleContactSegments {get;private set;}
     internal int VisibleSphereSegments {get;private set;}
     internal int VisibleProbeSegments {get;private set;}
@@ -890,7 +892,7 @@ internal sealed class Scene3DCanvas : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);context.FillRectangle(SceneBackground,new Rect(Bounds.Size));
-        VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleSphereSegments=0;VisibleContactSegments=0;VisibleGridSegments=0;
+        VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleSphereSegments=0;VisibleContactSegments=0;VisibleGroundSegments=0;VisibleGridSegments=0;
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||!_mesh.HasGeometry)return;
         var faces=ProjectFaces();
         for(int i=0;i<faces.Length;i++)faces[i].Draw(context,faces[i].Id==Selected?SelectedFacePen:null);
@@ -899,6 +901,7 @@ internal sealed class Scene3DCanvas : Control
         if(SegmentProbe is { } probe)DrawSegmentProbe(context,probe);
         if(SphereProbe is { } sphere)DrawSphereProbe(context,sphere);
         if(ContactProbe is { } contacts)DrawContactProbe(context,contacts);
+        if(GroundProbe is {HasHit:true} ground)DrawGroundProbe(context,ground);
     }
 
     /// <summary>Draw a bounded world-plane reference grid centered at the selected origin, frozen while a drag is active.</summary>
@@ -1006,6 +1009,19 @@ internal sealed class Scene3DCanvas : Control
         }
         Draw(_items.Where(p=>p.Id==probe.Source),Brushes.OrangeRed);
         Draw(_items.Where(p=>hits.Contains(p.Id)),Brushes.Lime);
+    }
+
+    /// <summary>Draw the true support point and unit normal, never a fake center ray.</summary>
+    private void DrawGroundProbe(DrawingContext context,ProjectForge.GameSdk.GroundProbe3DHit hit)
+    {
+        var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
+        if(projection.Segment(hit.Point,hit.Point) is { } marker)
+            context.DrawEllipse(Brushes.Cyan,new Pen(Brushes.Black,1),marker.A,5,5);
+        if(projection.Segment(hit.Point,hit.Point+hit.Normal*.65f) is { } line)
+        {
+            context.DrawLine(new Pen(Brushes.Cyan,2.5),line.A,line.B);
+            VisibleGroundSegments++;
+        }
     }
 
     /// <summary>Batch clipped static/dynamic outlines and live velocity arrows into three non-interactive paths.</summary>
