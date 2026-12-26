@@ -6,12 +6,18 @@ on:
   push:
     branches: [main]
     paths:
+      - "tools/DistributionNotices/**"
+      - "third_party/licenses/managed/**"
+      - "scripts/package-editor.ps1"
       - "CMakeLists.txt"
       - "cmake/ForgeBgfx.cmake"
       - "cmake/shaderc_wgsl_disabled.cpp"
       - ".github/workflows/renderer-dependency.yml"
   pull_request:
     paths:
+      - "tools/DistributionNotices/**"
+      - "third_party/licenses/managed/**"
+      - "scripts/package-editor.ps1"
       - "CMakeLists.txt"
       - "editor/ProjectForge.Editor/EngineRuntimeService.cs"
       - "editor/ProjectForge.Editor/EngineRuntimeService.Scene3D.cs"

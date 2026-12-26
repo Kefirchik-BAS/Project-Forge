@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
     paths:
+      - "tools/DistributionNotices/**"
+      - "third_party/licenses/managed/**"
+      - "scripts/package-editor.ps1"
       - "editor/ProjectForge.Editor/**"
       - "editor/Launcher/**"
       - "tests/EditorHistory/WindowSmoke.cs"
@@ -19,6 +22,9 @@ on:
       - ".github/workflows/physics-dependency.yml"
   pull_request:
     paths:
+      - "tools/DistributionNotices/**"
+      - "third_party/licenses/managed/**"
+      - "scripts/package-editor.ps1"
       - "editor/ProjectForge.Editor/**"
       - "editor/Launcher/**"
       - "tests/EditorHistory/WindowSmoke.cs"

@@ -13,6 +13,9 @@ $symbols = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Symbols')
 Get-ChildItem $app -Filter '*.pdb' -File | Move-Item -Destination $symbols.FullName -Force
 $native = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Engine')
 Move-Item (Join-Path $app 'forge_abi.dll') $native.FullName -Force
+# Сохраняем исходные уведомления именно опубликованных managed/native NuGet-пакетов.
+dotnet run --project tools/DistributionNotices/DistributionNotices.csproj -c Release -- $app 'editor/ProjectForge.Editor/obj/project.assets.json' 'third_party/licenses/managed'
+if ($LASTEXITCODE -ne 0) { throw 'Не удалось собрать уведомления лицензий runtime' }
 # В экспорт попадают только файлы, созданные при публикации приложения.
 Get-ChildItem $app -File -Recurse | ForEach-Object {
     [IO.Path]::GetRelativePath($app, $_.FullName)
