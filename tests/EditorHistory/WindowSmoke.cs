@@ -4812,6 +4812,112 @@ public partial class MainWindow
         RefreshHierarchy(copy);
     }
 
+    /// <summary>Exercise shared-center rotation/scale in a real window, with exact right angles and atomic bounds.</summary>
+    private async Task VerifyGroupPivotAsync(DirectoryInfo root)
+    {
+        // A whole turn or translation alone must not round coordinates; validate overflow and zero scale.
+        var precise = new ForgeTransform2D(0.123456789, 0.987654321, 17.234567, 1.234567, 0.7654321);
+        if (!new GroupPivotTransform(0, 0, 360, 1).TryApply(precise, (5, 5), out var fullTurn) ||
+            fullTurn != (precise with { RotationDegrees = precise.RotationDegrees + 360 }) ||
+            !new GroupPivotTransform(0, 32, 0, 1).TryApply(precise, (5, 5), out var translated) ||
+            translated != (precise with { PositionY = precise.PositionY + 32 }) ||
+            new GroupPivotTransform(0, 0, 0, 0).TryApply(precise, (5, 5), out _) ||
+            new GroupPivotTransform(10001, 0, 0, 1).TryApply(precise, (5, 5), out _) ||
+            new GroupPivotTransform(0, 0, 90, 1e308).TryApply(precise, (5, 5), out _))
+            throw new Exception("Group pivot geometry identity or bound");
+        var project = await _projectService.CreateAsync(root.FullName, "Group pivot tools");
+        await ShowProjectAsync(project);
+        var ids = new Guid[4];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            OnAddObjectClick(this, new RoutedEventArgs());
+            ids[i] = _selectedEntityId!.Value;
+        }
+        var a = ids[0]; var b = ids[1]; var c = ids[2]; var d = ids[3];
+        var group = ids.Take(3).ToArray();
+        var poses = new Dictionary<Guid, ForgeTransform2D> {
+            [a] = new(0, 0, 5, 1, 2), [b] = new(10, 0, -30, 4, 1), [c] = new(0, 10, 45, 0.5, 0.75),
+            [d] = precise
+        };
+        var presentation = SceneSpritePresentation.Default with { OpacityPercent = 72 };
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e =>
+            ForgeSceneTransform2D.Write(e.Id == a ? presentation.Write(e) : e, poses[e.Id])).ToArray() };
+        RefreshHierarchy(selectionIds: group);
+        if (!await SaveCurrentAsync()) throw new Exception("Group pivot fixture save");
+        ResetHistory(); RefreshHierarchy(selectionIds: group);
+        var baseline = _currentScene!;
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        ForgeTransform2D Pose(Guid id) => ForgeSceneTransform2D.Read(Entity(id));
+        var unrelated = Entity(d);
+        async Task WaitFor(Func<bool> ready, string error)
+        {
+            for (int i = 0; i < 100; i++) { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        async Task<GroupPivotWindow> Open()
+        {
+            GroupPivotButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => OwnedWindows.OfType<GroupPivotWindow>().Any(w => w.IsVisible), "Group pivot dialog unavailable");
+            return OwnedWindows.OfType<GroupPivotWindow>().Single(w => w.IsVisible);
+        }
+        T Find<T>(GroupPivotWindow dialog, string name) where T : Control =>
+            dialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Apply(GroupPivotWindow dialog)
+        {
+            var action = Find<Button>(dialog, "GroupPivotApply");
+            await WaitFor(() => action.IsEnabled, "Group pivot apply disabled");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => !dialog.IsVisible && !_confirming, "Group pivot dialog did not finish");
+        }
+        if (!GroupPivotButton.IsVisible || !GroupPivotButton.IsEnabled || !GroupPivotMenu.IsEnabled)
+            throw new Exception("Group pivot action unavailable");
+        var dialog = await Open();
+        var apply = Find<Button>(dialog, "GroupPivotApply");
+        if (Find<TextBlock>(dialog, "GroupPivotCenter").Text != EditorLocalization.Format("GroupPivotCenter", "5", "5") ||
+            apply.IsEnabled) throw new Exception("Group pivot center or neutral fields");
+        Find<TextBox>(dialog, "GroupPivotShiftX").Text = "5";
+        Find<TextBox>(dialog, "GroupPivotShiftY").Text = "-3";
+        Find<TextBox>(dialog, "GroupPivotAngle").Text = "45*2";
+        var scale = Find<TextBox>(dialog, "GroupPivotScale");
+        scale.Text = "3"; // b's scale would exceed 10.
+        await WaitFor(() => apply.IsEnabled, "Group pivot apply unavailable");
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !string.IsNullOrWhiteSpace(Find<TextBlock>(dialog, "GroupPivotError").Text), "Invalid group pivot was not reported");
+        if (!dialog.IsVisible || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Invalid group pivot applied partially");
+        scale.Text = "2";
+        await Apply(dialog);
+        var expectedA = new ForgeTransform2D(20, -8, 95, 2, 4);
+        var expectedB = new ForgeTransform2D(20, 12, 60, 8, 2);
+        var expectedC = new ForgeTransform2D(0, -8, 135, 1, 1.5);
+        if (Pose(a) != expectedA || Pose(b) != expectedB || Pose(c) != expectedC || Entity(d) != unrelated ||
+            SceneSpritePresentation.Read(Entity(a)) != presentation || !SelectedIds().ToHashSet().SetEquals(group))
+            throw new Exception("Group pivot positions, angles, scale, metadata or selection");
+        var changed = _currentScene;
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || !RedoMenu.IsEnabled)
+            throw new Exception("Group pivot undo must be atomic");
+        MoveHistory(true);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Group pivot redo");
+        dialog = await Open();
+        Find<TextBox>(dialog, "GroupPivotScale").Text = "1";
+        await Apply(dialog);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Neutral group pivot recorded a change");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Neutral group pivot created undo");
+        MoveHistory(true);
+        RefreshHierarchy(a);
+        OnViewStateClick(LockButton, new RoutedEventArgs());
+        RefreshHierarchy(selectionIds: group);
+        if (!GroupPivotButton.IsVisible || GroupPivotButton.IsEnabled || GroupPivotMenu.IsEnabled)
+            throw new Exception("Group pivot did not respect a locked member");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        if (!GroupPivotButton.IsEnabled || !await SaveCurrentAsync()) throw new Exception("Group pivot unlock/save");
+        await ShowProjectAsync(project);
+        if (Pose(a) != expectedA || Pose(b) != expectedB || Pose(c) != expectedC || Pose(d) != precise ||
+            GroupPivotButton.IsVisible || GroupPivotMenu.IsEnabled) throw new Exception("Group pivot save/reopen");
+    }
+
     /// <summary>Exercise real multi-object transform editing with mixed values, atomic validation and a single undo.</summary>
     private async Task VerifyGroupTransformAsync(DirectoryInfo root)
     {
@@ -6435,6 +6541,7 @@ public partial class MainWindow
             CaptureEditorView("home");
             await VerifyInspectorTransformToolsAsync(root);
             await VerifyGroupTransformAsync(root);
+            await VerifyGroupPivotAsync(root);
             await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
