@@ -10,12 +10,22 @@ public partial class MainWindow
     {
         var settings = entity is null ? null : SceneDecorBehaviour.Read(entity);
         bool eligible = entity is not null && SceneBox2D.Read(entity) is null && ScenePlayer.Read(_currentScene).Id != entity.Id;
-        DecorMode.SelectedIndex = settings?.Mode switch { "bob" => 1, "orbit" => 2, "input_move" => 3, _ => 0 };
+        DecorMode.SelectedIndex = settings?.Mode switch { "bob" => 1, "orbit" => 2, "input_move" => 3, "patrol" => 4, "chase" => 5, _ => 0 };
+        if (settings is { Mode: "patrol" or "chase" } npc)
+        {
+            DecorMovementSpeed.Text = npc.Rate.ToString("G", CultureInfo.CurrentCulture);
+            DecorRadius.Text = npc.Amplitude.ToString("G", CultureInfo.CurrentCulture);
+        }
         DecorRotation.Text = (settings is { Mode: "rotate" or "orbit" } rotate ? rotate.Rate : 90).ToString("G", CultureInfo.CurrentCulture);
         DecorFrequency.Text = (settings is { Mode: "bob" } bob ? bob.Rate : 1).ToString("G", CultureInfo.CurrentCulture);
         DecorAmplitude.Text = (settings is { Mode: "bob" } oscillation ? oscillation.Amplitude : 24).ToString("G", CultureInfo.CurrentCulture);
         DecorRadius.Text = (settings is { Mode: "orbit" } orbit ? orbit.Amplitude : 100).ToString("G", CultureInfo.CurrentCulture);
         DecorMovementSpeed.Text = (settings is { Mode: "input_move" } movement ? movement.Rate : 90).ToString("G", CultureInfo.CurrentCulture);
+        if (settings is { Mode: "patrol" or "chase" } npcSettings)
+        {
+            DecorMovementSpeed.Text = npcSettings.Rate.ToString("G", CultureInfo.CurrentCulture);
+            DecorRadius.Text = npcSettings.Amplitude.ToString("G", CultureInfo.CurrentCulture);
+        }
         UpdateDecorFields();
         DecorMode.IsEnabled = DecorRotation.IsEnabled = DecorFrequency.IsEnabled = DecorAmplitude.IsEnabled = DecorRadius.IsEnabled = DecorMovementSpeed.IsEnabled = ApplyDecor.IsEnabled = eligible;
         ClearDecor.IsEnabled = settings.HasValue;
@@ -27,10 +37,11 @@ public partial class MainWindow
     private void UpdateDecorFields()
     {
         bool bob = DecorMode.SelectedIndex == 1, orbit = DecorMode.SelectedIndex == 2, movement = DecorMode.SelectedIndex == 3;
-        DecorRotationLabel.IsVisible = DecorRotation.IsVisible = !bob && !movement;
-        DecorMovementSpeedLabel.IsVisible = DecorMovementSpeed.IsVisible = movement;
+        bool npc = DecorMode.SelectedIndex is 4 or 5;
+        DecorRotationLabel.IsVisible = DecorRotation.IsVisible = !bob && !movement && !npc;
+        DecorMovementSpeedLabel.IsVisible = DecorMovementSpeed.IsVisible = movement || npc;
         DecorFrequencyLabel.IsVisible = DecorFrequency.IsVisible = DecorAmplitudeLabel.IsVisible = DecorAmplitude.IsVisible = bob;
-        DecorRadiusLabel.IsVisible = DecorRadius.IsVisible = orbit;
+        DecorRadiusLabel.IsVisible = DecorRadius.IsVisible = orbit || npc;
     }
 
     /// <summary>Accepts a single localized decimal separator and rejects non-finite fields.</summary>
@@ -64,6 +75,9 @@ public partial class MainWindow
                 after = new("orbit", orbitSpeed, radius);
             else if (DecorMode.SelectedIndex == 3 && TryDecorNumber(DecorMovementSpeed.Text, out var movementSpeed))
                 after = new("input_move", movementSpeed, 0);
+            else if (DecorMode.SelectedIndex is 4 or 5 && TryDecorNumber(DecorMovementSpeed.Text, out var npcSpeed) &&
+                TryDecorNumber(DecorRadius.Text, out var npcRange) && (DecorMode.SelectedIndex != 5 || ScenePlayer.Read(scene).Id.HasValue))
+                after = new(DecorMode.SelectedIndex == 4 ? "patrol" : "chase", npcSpeed, npcRange);
             else after = null;
             if (after is not { IsValid: true }) { SetStatus(EditorLocalization.Get("DecorInvalid")); return; }
         }

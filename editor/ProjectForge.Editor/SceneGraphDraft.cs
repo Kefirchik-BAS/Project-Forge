@@ -970,4 +970,60 @@ internal sealed class SceneGraphDraft
         return branch;
     }
 
+    /// <summary>Bind a new editable entry to a trigger, or return its existing entry without replacing logic.</summary>
+    internal Guid AttachTriggerScript(Guid trigger, int recipe = 0)
+    {
+        if (!_triggers.Contains(trigger)) throw new InvalidOperationException(EditorLocalization.Get("ScriptHelp"));
+        var existing = Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.TriggerEnter && ReadId(n, "entity_id") == trigger);
+        if (existing is not null) return existing.Id;
+        if (Document.Connections.Length + 2 > GraphCompiler.MaxNodes * 2)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        var next = new SceneGraphDraft(Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D);
+        double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 180;
+        if (y > 100000) throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        var entry = next.AddNode(GraphNodeTypes.TriggerEnter, 40, y);
+        next.SetProperties(entry, "", trigger, 0);
+        if (recipe == 0)
+        {
+            var message = next.AddNode(GraphNodeTypes.Message, 276, y);
+            var end = next.AddNode(GraphNodeTypes.End, 512, y);
+            next.Connect(entry, "out", message); next.Connect(message, "out", end);
+        }
+        else if (recipe == 1)
+        {
+            var loot = Variable("Лут", 0);
+            var add = next.AddNode(GraphNodeTypes.AddInt, 276, y);
+            next.SetProperties(add, "", loot, 1);
+            var message = next.AddNode(GraphNodeTypes.MessageInt, 512, y);
+            next.SetProperties(message, "Лут: ", loot, 0);
+            var end = next.AddNode(GraphNodeTypes.End, 748, y);
+            next.Connect(entry, "out", add); next.Connect(add, "out", message); next.Connect(message, "out", end);
+        }
+        else if (recipe == 2)
+        {
+            var xp = Variable("Опыт", 0); var level = Variable("Уровень", 1);
+            var add = next.AddNode(GraphNodeTypes.AddInt, 276, y);
+            next.SetProperties(add, "", xp, 10);
+            var check = next.AddNode(GraphNodeTypes.BranchIntGe, 512, y);
+            next.SetProperties(check, "", xp, 100);
+            var subtract = next.AddNode(GraphNodeTypes.SubtractInt, 748, y);
+            next.SetProperties(subtract, "", xp, 100);
+            var advance = next.AddNode(GraphNodeTypes.AddInt, 984, y);
+            next.SetProperties(advance, "", level, 1);
+            var message = next.AddNode(GraphNodeTypes.MessageInt, 1220, y);
+            next.SetProperties(message, "Уровень: ", level, 0);
+            var end = next.AddNode(GraphNodeTypes.End, 1456, y);
+            var wait = next.AddNode(GraphNodeTypes.End, 748, y + 180);
+            next.Connect(entry, "out", add); next.Connect(add, "out", check);
+            next.Connect(check, "true", subtract); next.Connect(check, "false", wait);
+            next.Connect(subtract, "out", advance); next.Connect(advance, "out", message); next.Connect(message, "out", end);
+        }
+        else throw new ArgumentOutOfRangeException(nameof(recipe));
+
+        Guid Variable(string name, int initial) =>
+            next.Document.Variables.FirstOrDefault(v => v.Name == name && v.DataType == "Int32")?.Id ?? next.AddVariable(name, initial);
+        Change(next.Document);
+        return entry;
+    }
+
 }

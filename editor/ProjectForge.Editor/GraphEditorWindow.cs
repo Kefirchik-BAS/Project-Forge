@@ -24,6 +24,8 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly LayoutTransformControl _canvasLayout;
     private double _zoom=1;
     private readonly TextBlock _zoomText=new() { Name="GraphZoomValue",Text="100%",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,6,3) };
+    private readonly TreeView _outline = new() { Height = 180 };
+    private bool _refreshingOutline;
     private readonly StackPanel _inspector = new() { Spacing = 8 };
     private readonly ComboBox _cameraZone = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _insertCameraZone;
@@ -45,7 +47,7 @@ internal sealed partial class GraphEditorWindow : Window
     private sealed record KeyOption(string Key, string Label) { public override string ToString() => Label; }
 
     /// <summary>Builds a scrollable canvas and a separate property panel; no disk writes occur during editing.</summary>
-    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null)
+    internal GraphEditorWindow(ForgeProjectManifest project, ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[]? catalog = null, Guid? attachTrigger = null, int scriptRecipe = 0)
     {
         _project = project; _scene = scene; _digest = source?.Digest;
         var triggers = ProjectService.GraphTriggers(scene);
@@ -184,6 +186,15 @@ internal sealed partial class GraphEditorWindow : Window
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
         body.Children.Add(_scroll);
         var side = new StackPanel { Spacing = 10 };
+        var outlineSection = new Expander { Header = T("GraphOutline"), IsExpanded = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch, Content = _outline };
+        side.Children.Add(outlineSection);
+        _outline.SelectionChanged += (_, _) =>
+        {
+            if (!_refreshingOutline && _outline.SelectedItem is TreeViewItem { Tag: Guid id })
+            { _armed = null; FocusNode(id); }
+        };
+        side.Children.Add(MakeButton("HelpTitle", () => EditorHelp.Create("GraphEditor").Show(this)));
         side.Children.Add(Label(T("GraphFindNodes"), true));
         _findText.PlaceholderText = T("GraphFindHint");
         side.Children.Add(_findText);
@@ -276,6 +287,8 @@ internal sealed partial class GraphEditorWindow : Window
         };
         Content = root;
         Refresh();
+        if (attachTrigger is Guid trigger)
+            TryEdit(() => { var entry = _draft.AttachTriggerScript(trigger, scriptRecipe); Refresh(); FocusNode(entry); });
     }
 
     private static string T(string key) => EditorLocalization.Get(key);
@@ -356,6 +369,7 @@ internal sealed partial class GraphEditorWindow : Window
         DrawEdges();
         RefreshInspector();
         RefreshNodeFinder();
+        RefreshOutline();
         var selectedZone = (_cameraZone.SelectedItem as Choice)?.Id;
         // A pickup disappears before Exit. Terminal actions also cannot guarantee the restore event.
         var zones = _scene.Entities.Where(e => IsCameraZone(e) && _draft.CanAddCameraZone(e.Id))
@@ -380,7 +394,35 @@ internal sealed partial class GraphEditorWindow : Window
         RefreshSelection();
     }
 
-    /// <summary>Lists matching localized node labels, summaries, stable type IDs and UUIDs without changing the graph.</summary>
+    /// <summary>Group reachable nodes by event for fast navigation through the authored flow.</summary>
+    private void RefreshOutline()
+    {
+        _refreshingOutline = true;
+        try
+        {
+            var roots = new List<TreeViewItem>();
+            foreach (var entry in _draft.Document.Events)
+            {
+                var root = new TreeViewItem { Header = NodeLabel(entry.EventTypeId), Tag = entry.EntryNodeId };
+                var seen = new HashSet<Guid> { entry.EntryNodeId };
+                var pending = new Queue<Guid>(); pending.Enqueue(entry.EntryNodeId);
+                while (pending.TryDequeue(out var id))
+                {
+                    foreach (var edge in _draft.Document.Connections.Where(e => e.FromNodeId == id))
+                    {
+                        if (!seen.Add(edge.ToNodeId) || _draft.Find(edge.ToNodeId) is not { } node) continue;
+                        root.Items.Add(new TreeViewItem { Header = PortLabel(edge.FromPortId) + " · " + NodeLabel(node.NodeTypeId), Tag = node.Id });
+                        pending.Enqueue(node.Id);
+                    }
+                }
+                roots.Add(root);
+            }
+            _outline.ItemsSource = roots;
+        }
+        finally { _refreshingOutline = false; }
+    }
+
+    /// <summary>Refresh the searchable node list.</summary>
     private void RefreshNodeFinder()
     {
         string query = _findText.Text?.Trim() ?? "";

@@ -3529,6 +3529,22 @@ public partial class MainWindow
         if (top.Y != 0 || bottom.Y != 142 || bottom.X >= other.X ||
             GraphWorkspacePreferences.ValidLayout(GraphNodeTypes.BranchIntGe, ["in:top", "in:left", "true:right"]))
             throw new Exception("Graph port presentation layout");
+        foreach (int recipe in new[] { 0, 1, 2 })
+        {
+            var script = SceneGraphDraft.Create("Скрипт", [trigger]);
+            var originalScript = script.Document;
+            var entry = script.AttachTriggerScript(trigger, recipe);
+            script.Compile();
+            if (script.AttachTriggerScript(trigger, recipe) != entry) throw new Exception("Duplicate script entry");
+            script.Undo(false);
+            if (!ReferenceEquals(script.Document, originalScript)) throw new Exception("Script attachment undo");
+        }
+        foreach (var behaviour in new[] { new SceneDecorBehaviour("patrol", 70, 120), new SceneDecorBehaviour("chase", 90, 180) })
+        {
+            var npc = behaviour.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "NPC" });
+            if (SceneDecorBehaviour.Read(npc) != behaviour || behaviour.Create(Guid.NewGuid()) is null)
+                throw new Exception("NPC behaviour round trip");
+        }
         var draft = SceneGraphDraft.Create("Граф", [trigger]);
         draft.Compile();
         var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
