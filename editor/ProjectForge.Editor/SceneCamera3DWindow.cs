@@ -13,6 +13,7 @@ internal sealed class SceneCamera3DWindow : Window
     private readonly CheckBox _auto=new() { Name="Scene3DAutoCamera" };
     private readonly TextBox[] _numbers=Enumerable.Range(0,9).Select(i=>new TextBox { Name="Scene3DCameraNumber"+i }).ToArray();
     private readonly ComboBox _follow=new() { Name="Scene3DCameraFollow" };
+    private readonly Button _focus=new(){Name="Scene3DCameraFocusFollow"};
     private readonly CheckBox _horizontalFollow=new(){Name="Scene3DCameraHorizontalFollow"};
     private readonly TextBox _smooth=new(){Name="Scene3DCameraSmooth"};
     private readonly Guid?[] _followIds;
@@ -49,11 +50,23 @@ internal sealed class SceneCamera3DWindow : Window
             _fields.Children.Add(_numbers[i]);
         }
         _fields.Children.Add(Label(T("Scene3DCameraFollow")));_fields.Children.Add(_follow);
+        _focus.Content=T("Scene3DCameraFocusFollow");
+        ToolTip.SetTip(_focus,T("Scene3DCameraFocusFollowHelp"));
+        _focus.Click+=(_,_)=>FocusFollow(items);
+        _fields.Children.Add(_focus);
         _horizontalFollow.Content=T("Scene3DCameraHorizontalFollow");_fields.Children.Add(_horizontalFollow);
         _fields.Children.Add(Label(T("Scene3DCameraSmooth")));_fields.Children.Add(_smooth);
         var fit=new Button { Name="Scene3DCameraFit",Content=T("Scene3DCameraFit") };
         fit.Click+=(_,_)=>{_refreshing=true;_auto.IsChecked=false;_refreshing=false;Load(fitted);};
-        var left=new StackPanel { Spacing=8,Children={_auto,fit,_fields,_error} };
+        var presets=new WrapPanel();
+        foreach(var preset in Enum.GetValues<SceneCameraPreset3D>())
+        {
+            var button=new Button{Name="Scene3DCameraPreset"+preset,Content=T("Scene3DCameraPreset"+preset),Margin=new Thickness(0,0,4,4)};
+            button.Click+=(_,_)=>ApplyPreset(fitted,preset);
+            presets.Children.Add(button);
+        }
+        var presetHelp=Label(T("Scene3DCameraPresetHelp"));
+        var left=new StackPanel { Spacing=8,Children={_auto,fit,Label(T("Scene3DCameraPresets")),presets,presetHelp,_fields,_error} };
         var body=new Grid { ColumnDefinitions=new("280,*"),ColumnSpacing=12 };
         body.Children.Add(new ScrollViewer { Content=left });Grid.SetColumn(_preview,1);body.Children.Add(_preview);
         _apply.Content=T("GraphApply");_apply.Click+=(_,_)=>{if(TryRead(out var result))Close(new Result(result));};
@@ -68,6 +81,28 @@ internal sealed class SceneCamera3DWindow : Window
         _smooth.TextChanged+=(_,_)=>Refresh();
         foreach(var number in _numbers)number.TextChanged+=(_,_)=>Refresh();
         Load(current??fitted);
+    }
+
+    /// <summary>Apply a preset only to a valid draft; auto-fit mode starts from the actual fitted perspective.</summary>
+    private void ApplyPreset(SceneCamera3D fitted,SceneCameraPreset3D preset)
+    {
+        if(!TryRead(out var current))return;
+        if((current??fitted).WithPreset(preset) is not { } camera)
+        {
+            _error.Text=T("Scene3DCameraPresetBounds");return;
+        }
+        _refreshing=true;_auto.IsChecked=false;_refreshing=false;Load(camera);
+    }
+
+    /// <summary>Center a valid camera on its selected follow object's authored origin without changing distance or heading.</summary>
+    private void FocusFollow(ScenePrimitive3D[] items)
+    {
+        if(!TryRead(out var current)||current is not { } camera||_follow.SelectedIndex<=0)return;
+        if(camera.CenterOn(items[_follow.SelectedIndex-1].Position) is not { } centered)
+        {
+            _error.Text=T("Scene3DCameraPresetBounds");return;
+        }
+        Load(centered);
     }
 
     /// <summary>Load all camera fields without exposing partial values to the renderer.</summary>
@@ -101,7 +136,7 @@ internal sealed class SceneCamera3DWindow : Window
     {
         if(_refreshing)return;_fields.IsEnabled=_auto.IsChecked!=true;
         _horizontalFollow.IsEnabled=_smooth.IsEnabled=_follow.SelectedIndex>0;
-        bool valid=TryRead(out var value);_apply.IsEnabled=valid;_error.Text=valid?"":T("Scene3DCameraInvalid");
+        bool valid=TryRead(out var value);_focus.IsEnabled=valid&&value.HasValue&&_follow.SelectedIndex>0;_apply.IsEnabled=valid;_error.Text=valid?"":T("Scene3DCameraInvalid");
         if(valid){_preview.Camera=value;_preview.InvalidateVisual();}
     }
 

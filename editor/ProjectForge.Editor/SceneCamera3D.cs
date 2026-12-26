@@ -4,6 +4,9 @@ using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
+/// <summary>Perspective viewpoints; none changes the projection type or follow target.</summary>
+internal enum SceneCameraPreset3D { Front, Side, Diagonal, High }
+
 /// <summary>Optional authored world-space perspective camera; absent setting retains fit-all framing.</summary>
 internal readonly record struct SceneCamera3D(Vector3 Eye, Vector3 Target, float Fov, float Near, float Far, Guid? FollowId=null,bool HorizontalFollow=false,float SmoothSeconds=0)
 {
@@ -71,6 +74,32 @@ internal readonly record struct SceneCamera3D(Vector3 Eye, Vector3 Target, float
         delta=Vector3.Clamp(delta,min,max);
         var moved=this with { Eye=Eye+delta,Target=Target+delta };
         return moved.IsValid?moved:this;
+    }
+
+    /// <summary>Reorient the view at its existing distance and target, retaining FOV, clip planes and follow settings.
+    /// No camera is returned if the resulting position would violate the authored coordinate bounds.</summary>
+    internal SceneCamera3D? WithPreset(SceneCameraPreset3D preset)
+    {
+        if(!IsValid)return null;
+        var offset=preset switch
+        {
+            SceneCameraPreset3D.Front=>Vector3.UnitZ,
+            SceneCameraPreset3D.Side=>Vector3.UnitX,
+            SceneCameraPreset3D.Diagonal=>new Vector3(1,1,1),
+            SceneCameraPreset3D.High=>new Vector3(0,5.671282f,1), // 80 degrees, not a singular vertical Y-up view.
+            _=>Vector3.Zero
+        };
+        if(offset==Vector3.Zero)return null;
+        var candidate=this with {Eye=Target+Vector3.Normalize(offset)*Vector3.Distance(Eye,Target)};
+        return candidate.IsValid?candidate:null;
+    }
+
+    /// <summary>Move the look-at target to an authored point while keeping the camera's relative pose.</summary>
+    internal SceneCamera3D? CenterOn(Vector3 target)
+    {
+        if(!IsValid||!Bounded(target))return null;
+        var candidate=this with{Eye=target+(Eye-Target),Target=target};
+        return candidate.IsValid?candidate:null;
     }
 
     /// <summary>Rotate normalized world-axis keyboard input into the authored camera's horizontal forward/right basis.
