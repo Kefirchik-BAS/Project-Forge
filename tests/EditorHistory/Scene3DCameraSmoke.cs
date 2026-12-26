@@ -293,6 +293,42 @@ public partial class MainWindow
             Math.Abs(elevation.Value-SceneMeshBatch.DefaultElevation)>.001||
             Math.Abs(Distance(canvas.ViewCamera())-Distance(initialView))>.001f)
             throw new Exception("Free view fit/reset");
+        // Focusing is transient, uses the selected geometry size, and cannot override the game camera.
+        var focus=Find<Button>(dialog,"Scene3DFocusSelection");
+        if(!focus.IsEnabled)throw new Exception("Selected visible object cannot be framed");
+        orbit.Value=90;elevation.Value=60;zoom.Value=2;
+        Click(dialog,"Scene3DFocusSelection");
+        var selectedView=canvas.ViewCamera();
+        if(canvas.FocusRadius is null||Vector3.Distance(new(selectedView.TargetX,selectedView.TargetY,selectedView.TargetZ),cube.Position)>.001f||
+            zoom.Value!=1||orbit.Value!=90||elevation.Value!=60||
+            !canvas.Items.SequenceEqual([cube])||Find<Button>(dialog,"Scene3DUndo").IsEnabled)
+            throw new Exception("Focus changed scene, history or orbit");
+        toggle.IsChecked=true;
+        if(focus.IsEnabled||!canvas.ViewCamera().Equals(p.Native()))throw new Exception("Focus overrode game camera");
+        toggle.IsChecked=false;
+        if(canvas.FocusRadius is null)throw new Exception("Game view erased focus");
+        Click(dialog,"Scene3DFit");
+        if(canvas.FocusRadius is not null||canvas.FocusCenter is not null||canvas.Pan!=Vector3.Zero||
+            Math.Abs(Distance(canvas.ViewCamera())-Distance(initialView))>.001f)
+            throw new Exception("Fit did not restore whole scene");
+        var wide=cube with{Id=Guid.NewGuid(),Position=new(90,0,90),Scale=new(10)};
+        var distant=cube with{Id=Guid.NewGuid(),Position=new(-90,0,-90),Scale=new(.1f)};
+        var invisible=cube with{Id=Guid.NewGuid(),RenderHidden=true};
+        var disabledFocus=cube with{Id=Guid.NewGuid(),Enabled=false};
+        var focusCanvas=new Scene3DCanvas{Items=[wide,distant,invisible,disabledFocus],Selected=distant.Id};
+        focusCanvas.Measure(new Size(800,600));focusCanvas.Arrange(new Rect(0,0,800,600));
+        var all=focusCanvas.ViewCamera();
+        if(!focusCanvas.FocusSelected())throw new Exception("Distant small object not frameable");
+        var small=focusCanvas.ViewCamera();
+        if(Vector3.Distance(new(small.TargetX,small.TargetY,small.TargetZ),distant.Position)>.001f||
+            Distance(small)>=Distance(all)/10||small.FarPlane<=Distance(small))
+            throw new Exception("Focus did not use distant object geometry");
+        foreach(var noFocus in new Guid?[]{invisible.Id,disabledFocus.Id,null})
+        {
+            focusCanvas.Selected=noFocus;
+            if(focusCanvas.CanFocusSelected||focusCanvas.FocusSelected()||!focusCanvas.ViewCamera().Equals(small))
+                throw new Exception("Invisible selection changed editor framing");
+        }
         var move=Find<CheckBox>(dialog,"Scene3DMoveXZ");
         var snap=Find<ComboBox>(dialog,"Scene3DMoveSnap");
         var dragProjection=new SceneProjection3D(canvas.ViewCamera(),canvas.Bounds.Width,canvas.Bounds.Height);
