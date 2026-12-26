@@ -104,10 +104,8 @@ internal sealed class ObjectLayerEditorWindow : Window
         var rect = BoundsFor(Layer);
         Outline(rect, Brushes.DeepSkyBlue, true);
         _values.Text = Layer == _colliderIndex && _box is { } b
-            ? $"X {b.OffsetX:F1}   Y {b.OffsetY:F1}
-W {b.Width:F1}   H {b.Height:F1}"
-            : $"X {_pose.Value.PositionX:F1}   Y {_pose.Value.PositionY:F1}
-Scale {_pose.Value.ScaleX:F2} × {_pose.Value.ScaleY:F2}";
+            ? $"X {b.OffsetX:F1}   Y {b.OffsetY:F1} | W {b.Width:F1}   H {b.Height:F1}"
+            : $"X {_pose.Value.PositionX:F1}   Y {_pose.Value.PositionY:F1} | Scale {_pose.Value.ScaleX:F2} × {_pose.Value.ScaleY:F2}";
     }
 
     /// <summary>Draw an outline and optional handles using hit-test-independent visuals.</summary>
