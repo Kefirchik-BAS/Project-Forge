@@ -859,8 +859,16 @@ public partial class MainWindow
             var paletteSearch = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "GraphPaletteSearch");
             category.SelectedIndex = 4; paletteSearch.Text = "set_tint"; await Task.Delay(50);
             var palette = dialog.GetVisualDescendants().OfType<ComboBox>().Single(b => b.Name == "GraphPaletteType");
+            // The broad suffix now intentionally finds both sprite color and light tint. Stable full IDs distinguish them.
+            if (palette.Items.Count != 2 || !palette.Items.Cast<object>().Select(item=>item.ToString()).ToHashSet().SetEquals(
+                new[]{EditorLocalization.Get("GraphSetTint"),EditorLocalization.Get("GraphSetLightTint")}))
+                throw new Exception("Tint palette/search must distinguish sprite and light");
+            paletteSearch.Text = GraphNodeTypes.SetLightTint; await Task.Delay(50);
+            if (palette.Items.Count != 1 || palette.SelectedItem?.ToString() != EditorLocalization.Get("GraphSetLightTint"))
+                throw new Exception("Light tint exact identifier search");
+            paletteSearch.Text = GraphNodeTypes.SetTint; await Task.Delay(50);
             if (palette.Items.Count != 1 || palette.SelectedItem?.ToString() != EditorLocalization.Get("GraphSetTint"))
-                throw new Exception("Tint palette/search");
+                throw new Exception("Sprite tint exact identifier search");
             var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "FindGraphNodeText");
             search.Text = color.ToString("D"); await Task.Delay(80);
             Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(80);

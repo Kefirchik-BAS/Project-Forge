@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 
 public sealed partial class ProjectService
 {
-    /// <summary>Builds a dusk variant of the editable crystal garden, with player lantern, rotating spotlight and switchable scene lights.</summary>
+    /// <summary>Builds a dusk variant of the editable crystal garden, with player lantern, rotating spotlight, switchable scene lights and graph-driven light presets.</summary>
     private async Task BuildNightGardenExampleAsync(ForgeProjectManifest project)
     {
         await BuildGardenExampleAsync(project);
@@ -48,8 +48,10 @@ public sealed partial class ProjectService
             OffsetY = 68, Background = "#514B5B" };
         var coneButton = start with { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightConeToggle"),
             OffsetY = 120, Background = "#755D38" };
+        var profileButton = start with { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightProfileToggle"),
+            OffsetY = 172, Background = "#625084" };
         var hud = SceneHud.Read(scene);
-        scene = SceneHud.Write(scene, hud with { Buttons = [start, stop, coneButton],
+        scene = SceneHud.Write(scene, hud with { Buttons = [start, stop, coneButton, profileButton],
             Texts = hud.Texts.Select((t, i) => i == 0 ? t with { Text = scene.Name } :
                 i == 2 ? t with { Text = EditorLocalization.Get("NightGardenHint") } : t).ToArray() });
 
@@ -102,6 +104,37 @@ public sealed partial class ProjectService
         draft.Connect(wide, "true", narrow); draft.Connect(wide, "false", circular);
         draft.Connect(narrow, "out", applyCone); draft.Connect(circular, "out", applyCone);
         draft.Connect(applyCone, "out", coneEnd);
+
+        // A second independent graph route changes radius, RGB and tint, not the cone, pose or light visibility.
+        // The HUD shows the same radius variable consumed by the radius command; the profile can be switched while hidden.
+        var radius = draft.AddVariable(EditorLocalization.Get("NightRadiusStatus"), 195);
+        var keyProfile = draft.AddNode(GraphNodeTypes.KeyDown, 0, 1290);
+        draft.SetProperties(keyProfile, "J", null, 0);
+        var clickProfile = draft.AddNode(GraphNodeTypes.UiClick, 0, 1450);
+        draft.SetProperties(clickProfile, "", profileButton.Id, 0);
+        var isWide = draft.AddNode(GraphNodeTypes.BranchIntGe, 270, 1370);
+        draft.SetProperties(isWide, "", radius, 280);
+        draft.Connect(keyProfile, "out", isWide); draft.Connect(clickProfile, "out", isWide);
+        var applyRadius = draft.AddNode(GraphNodeTypes.SetLightRadius, 1370, 1370);
+        draft.SetProperties(applyRadius, "", left.Id, 195, operandVariable: radius);
+        var profileEnd = draft.AddNode(GraphNodeTypes.End, 1640, 1370);
+        draft.Connect(applyRadius, "out", profileEnd);
+
+        // Branches are ordinary editable visual-logic nodes; both converge on the graph-owned radius.
+        void Profile(bool wideProfile, int y)
+        {
+            var setRadius = draft.AddNode(GraphNodeTypes.SetInt, 550, y);
+            draft.SetProperties(setRadius, "", radius, wideProfile ? 280 : 195);
+            var setColor = draft.AddNode(GraphNodeTypes.SetLightColor, 830, y);
+            draft.SetProperties(setColor, "", left.Id, wideProfile ? 0x805CE8 : 0xFFC17A);
+            var setTint = draft.AddNode(GraphNodeTypes.SetLightTint, 1100, y);
+            draft.SetProperties(setTint, "", left.Id, wideProfile ? 70 : 25);
+            draft.Connect(isWide, wideProfile ? "false" : "true", setRadius);
+            draft.Connect(setRadius, "out", setColor); draft.Connect(setColor, "out", setTint);
+            draft.Connect(setTint, "out", applyRadius);
+        }
+        Profile(false, 1270);
+        Profile(true, 1470);
         hud = SceneHud.Read(scene);
         scene = SceneHud.Write(scene, hud with
         {
@@ -110,7 +143,10 @@ public sealed partial class ProjectService
                 FontSize = 18, Color = "#E8F0DE", Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = status } })
                 .Append(new HudText { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightConeStatus") + ": ",
                     Anchor = HudAnchor.TopLeft, OffsetX = 16, OffsetY = 140, Width = 300, Height = 36,
-                    FontSize = 18, Color = "#FFDC9D", Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = angle } }).ToArray()
+                    FontSize = 18, Color = "#FFDC9D", Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = angle } })
+                .Append(new HudText { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightRadiusStatus") + ": ",
+                    Anchor = HudAnchor.TopLeft, OffsetX = 16, OffsetY = 180, Width = 300, Height = 36,
+                    FontSize = 18, Color = "#DBCCFF", Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = radius } }).ToArray()
         });
         await SaveSceneAsync(project, scene);
         await SaveSceneGraphAsync(project, scene, draft.Document, null);

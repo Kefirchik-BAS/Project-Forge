@@ -1534,6 +1534,44 @@ internal static class VisualLogicSmoke
             Reject(() => program.Instantiate(maxSteps:3).Start(), "GRAPH_BUDGET");
         }
 
+
+        // All remaining light parameters share strict target, operand and atomic step contracts.
+        foreach (var (type, key, kind, low, high, normal) in new[]
+        {
+            (GraphNodeTypes.SetLightRadius, "radius", GraphGameCommandKind.SetLightRadius, 16, 2000, 174),
+            (GraphNodeTypes.SetLightColor, "rgb", GraphGameCommandKind.SetLightColor, 0, 0xFFFFFF, 0x4C8AD2),
+            (GraphNodeTypes.SetLightTint, "percent", GraphGameCommandKind.SetLightTint, 0, 100, 37)
+        })
+        {
+            var property = Node(type, ("entity_id", bodyId), (key, normal));
+            var propertyGraph = graph with { Nodes = [start, property, end], Events = [Entry(start)],
+                Connections = [Connect(start, "out", property), Connect(property, "out", end)] };
+            var command = GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(propertyGraph)),
+                sceneEntities: bodySet, sceneLights: bodySet).Instantiate().Start().Commands.Single();
+            if (command.Kind != kind || command.EntityId != bodyId || command.Value != normal)
+                throw new Exception("Light property constant");
+            Reject(() => GraphCompiler.Compile(propertyGraph, sceneEntities: bodySet, sceneLights: new HashSet<Guid>()), "GRAPH_REFERENCE");
+            foreach (int bad in new[] { int.MinValue, low-1, high+1, int.MaxValue })
+                Reject(() => GraphCompiler.Compile(propertyGraph with { Nodes = [start,
+                    Node(type, ("entity_id", bodyId), (key, bad)) with { Id = property.Id }, end] }), "GRAPH_TYPE");
+            Reject(() => GraphCompiler.Compile(propertyGraph with { Nodes = [start,
+                Node(type, ("entity_id", bodyId), ("unknown", normal)) with { Id = property.Id }, end] }), "GRAPH_PROPERTY");
+            Reject(() => GraphCompiler.Compile(propertyGraph with { Nodes = [start,
+                Node(type, ("entity_id", bodyId), (key, normal), ("operand_variable_id", variable)) with { Id = property.Id }, end] }), "GRAPH_PROPERTY");
+            foreach (var (value, expected) in new[] { (int.MinValue, low), (low, low), (normal, normal), (high, high), (int.MaxValue, high) })
+            {
+                var setLightProperty = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", value));
+                var dynamicProperty = Node(type, ("entity_id", bodyId), ("operand_variable_id", variable));
+                var program = GraphCompiler.Compile(graph with { Nodes = [start, setLightProperty, dynamicProperty, end], Events = [Entry(start)],
+                    Connections = [Connect(start, "out", setLightProperty), Connect(setLightProperty, "out", dynamicProperty), Connect(dynamicProperty, "out", end)] },
+                    sceneEntities: bodySet, sceneLights: bodySet);
+                var result = program.Instantiate().Start().Commands.Single();
+                if (result.Kind != kind || result.EntityId != bodyId || result.Value != expected)
+                    throw new Exception("Light property variable clamp");
+                Reject(() => program.Instantiate(maxSteps:3).Start(), "GRAPH_BUDGET");
+            }
+        }
+
         var session = new GraphSessionState();
         GraphDocument SessionWriter(string key, int value)
         {
