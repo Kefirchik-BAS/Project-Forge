@@ -1508,6 +1508,32 @@ internal static class VisualLogicSmoke
             Reject(() => program.Instantiate(maxSteps: 3).Start(), "GRAPH_BUDGET");
         }
 
+        // Cone accepts the same strictly scene-local sources, but degrees have their own bounds.
+        var cone = Node(GraphNodeTypes.SetLightCone, ("entity_id", bodyId), ("degrees", 90));
+        var coneGraph = graph with { Nodes = [start, cone, end], Events = [Entry(start)],
+            Connections = [Connect(start, "out", cone), Connect(cone, "out", end)] };
+        if (GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(coneGraph)), sceneEntities: bodySet, sceneLights: bodySet)
+            .Instantiate().Start().Commands.Single() is not { Kind: GraphGameCommandKind.SetLightCone, EntityId: var coneTarget, Value: 90 } ||
+            coneTarget != bodyId) throw new Exception("Light cone constant");
+        Reject(() => GraphCompiler.Compile(coneGraph, sceneEntities: bodySet, sceneLights: new HashSet<Guid>()), "GRAPH_REFERENCE");
+        foreach (int bad in new[] { int.MinValue, 9, 361, int.MaxValue })
+            Reject(() => GraphCompiler.Compile(coneGraph with { Nodes = [start,
+                Node(GraphNodeTypes.SetLightCone, ("entity_id", bodyId), ("degrees", bad)) with { Id = cone.Id }, end] }), "GRAPH_TYPE");
+        Reject(() => GraphCompiler.Compile(coneGraph with { Nodes = [start,
+            Node(GraphNodeTypes.SetLightCone, ("entity_id", bodyId), ("percent", 90)) with { Id = cone.Id }, end] }), "GRAPH_PROPERTY");
+        Reject(() => GraphCompiler.Compile(coneGraph with { Nodes = [start,
+            Node(GraphNodeTypes.SetLightCone, ("entity_id", bodyId), ("degrees", 90), ("operand_variable_id", variable)) with { Id = cone.Id }, end] }), "GRAPH_PROPERTY");
+        foreach(var (value, expected) in new[] { (int.MinValue, 10), (10, 10), (125, 125), (360, 360), (int.MaxValue, 360) })
+        {
+            var setCone = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", value));
+            var variableCone = Node(GraphNodeTypes.SetLightCone, ("entity_id", bodyId), ("operand_variable_id", variable));
+            var program = GraphCompiler.Compile(graph with { Nodes = [start, setCone, variableCone, end], Events = [Entry(start)],
+                Connections = [Connect(start, "out", setCone), Connect(setCone, "out", variableCone), Connect(variableCone, "out", end)] },
+                sceneEntities: bodySet, sceneLights: bodySet);
+            if(program.Instantiate().Start().Commands.Single().Value != expected) throw new Exception("Light cone variable clamp");
+            Reject(() => program.Instantiate(maxSteps:3).Start(), "GRAPH_BUDGET");
+        }
+
         var session = new GraphSessionState();
         GraphDocument SessionWriter(string key, int value)
         {

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -25,6 +26,9 @@ public partial class MainWindow
             throw new Exception("Night garden posts do not share one tinted asset");
         var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Night garden graph missing");
         var status = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("NightLightsStatus")).Id;
+        var angle = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("NightConeStatus")).Id;
+        if(graph.Document.Nodes.Count(n => n.NodeTypeId == GraphNodeTypes.SetLightCone) != 1)
+            throw new Exception("Night garden cone graph missing");
         var hud = SceneHud.Read(scene);
         if (!SceneDepthSort.Read(scene) || SceneLighting2D.Ambient(scene) != 22 ||
             scene.Entities.Count(e => SceneLighting2D.Read(e).HasValue) != 4 ||
@@ -33,7 +37,7 @@ public partial class MainWindow
             SceneLighting2D.Read(left) is not { Rgb: 0xFFC17A, ConeDegrees: 100 } ||
             SceneDecorBehaviour.Read(left) != new SceneDecorBehaviour("rotate", 45, 0) ||
             SceneLighting2D.Read(right) is not { Rgb: 0x7FCBFF, ConeDegrees: 360 } || SceneDecorBehaviour.Read(right).HasValue ||
-            hud.Buttons.Length != 2 || !_projectService.ListPrefabFiles(project).Any(f => f.StartsWith("NightLamp", StringComparison.Ordinal)))
+            hud.Buttons.Length != 3 || !_projectService.ListPrefabFiles(project).Any(f => f.StartsWith("NightLamp", StringComparison.Ordinal)))
             throw new Exception("Night garden scene content");
         var prefab = _projectService.ListPrefabFiles(project).Single(name => name.StartsWith("NightLamp", StringComparison.Ordinal));
         var instance = await _projectService.InstantiatePrefabAsync(project, prefab);
@@ -63,10 +67,11 @@ public partial class MainWindow
                 preview.Render(world.CaptureSnapshot());
             }
             int Value() => world.InspectLogic()!.Variables.Single(v => v.Id == status).Value;
+            int Angle() => world.InspectLogic()!.Variables.Single(v => v.Id == angle).Value;
             LightSource2D[] Lights() => world.CaptureLights(world.CaptureSnapshot());
             int[] Tints() => posts.Select(post => world.CaptureSnapshot().Single(e => e.Id == post.Id).Presentation!.Value.TintRgb).ToArray();
             Step(1);
-            if (Value() != 1 || Lights().Length != 4 || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.CaptureShadowCasters(world.CaptureSnapshot()).Length != 2 ||
+            if (Value() != 1 || Angle() != 100 || Lights().Length != 4 || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.CaptureShadowCasters(world.CaptureSnapshot()).Length != 2 ||
                 !preview.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay")))
                 throw new Exception("Night garden lights did not start");
             await Task.Delay(100);
@@ -90,6 +95,18 @@ public partial class MainWindow
                 throw new Exception("Night spotlight did not sweep the actual light mask");
             await Task.Delay(100);
             CaptureTestWindow(preview, "night-garden-spotlight-swept");
+            // Toggle via physical key, then restore from the real HUD button. The underlying rotation keeps running.
+            if(!world.SetGraphKey("H",true)) throw new Exception("Night cone key not bound");
+            Step(1); world.SetGraphKey("H",false);
+            if(Angle()!=360 || Lights().Any(light=>light.Settings.ConeDegrees!=360) ||
+               Lights().Any(light=>light.RotationDegrees!=0) ||
+               !preview.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible && t.Text==EditorLocalization.Get("NightConeStatus")+": 360"))
+                throw new Exception("Night garden radial toggle or HUD");
+            var coneButton = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == hud.Buttons[2].Id);
+            coneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(1);
+            if(Angle()!=100 || Math.Abs(Spot().RotationDegrees - world.CaptureSnapshot().Single(e=>e.Id==left.Id).Transform.RotationDegrees)>.001 ||
+               !preview.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible && t.Text==EditorLocalization.Get("NightConeStatus")+": 100"))
+                throw new Exception("Night garden cone restore from HUD");
             var stop = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == hud.Buttons[1].Id);
             stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Step(1);
@@ -97,6 +114,10 @@ public partial class MainWindow
                 throw new Exception("Night garden lamp masking");
             await Task.Delay(100);
             CaptureTestWindow(preview, "night-garden-lamps-off");
+            // The cone graph is valid even while the lamp is hidden and never shows the lamp itself.
+            coneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(1);
+            if(Angle()!=360 || Value()!=0 || Lights().Length!=2)
+                throw new Exception("Night cone changed hidden light visibility");
             var before = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform;
             world.SetMovementKey(3, true); Step(15); world.SetMovementKey(3, false);
             var after = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform;
@@ -104,7 +125,7 @@ public partial class MainWindow
                 throw new Exception("Player lantern did not follow live pose");
             if (!world.SetGraphKey("F", true)) throw new Exception("Night light key not bound");
             Step(1);
-            if (Value() != 1 || Lights().Length != 4 || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.InspectLogic()?.Error is not null ||
+            if (Value() != 1 || Angle()!=360 || Lights().Length != 4 || Lights().Any(light=>light.Settings.ConeDegrees!=360) || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.InspectLogic()?.Error is not null ||
                 !preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == EditorLocalization.Get("NightLightsStatus") + ": 1"))
                 throw new Exception("Night garden restart key or HUD");
         }
@@ -143,6 +164,13 @@ public partial class MainWindow
             if (!game.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible &&
                 t.Text == EditorLocalization.Get("NightLightsStatus") + ": 0"))
                 throw new Exception("Night garden standalone HUD switch");
+            var mode = game.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == hud.Buttons[2].Id);
+            mode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<40 && !game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible &&
+                t.Text==EditorLocalization.Get("NightConeStatus")+": 360");i++) await Task.Delay(50);
+            if(!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible &&
+                t.Text==EditorLocalization.Get("NightConeStatus")+": 360"))
+                throw new Exception("Night garden standalone cone graph");
             await Task.Delay(100);
             CaptureTestWindow(game, "night-garden-standalone");
         }
@@ -150,6 +178,6 @@ public partial class MainWindow
         if (!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
             originals.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Night garden changed source project or saved scene");
-        Console.WriteLine("Night garden: ambient, four live lights, rotating cone RGBA, moving lantern, graph HUD stop/restart, prefab, export/standalone and source isolation PASS");
+        Console.WriteLine("Night garden: ambient, four live lights, rotating cone RGBA, moving lantern, graph HUD cone/stop/restart, prefab, export/standalone and source isolation PASS");
     }
 }

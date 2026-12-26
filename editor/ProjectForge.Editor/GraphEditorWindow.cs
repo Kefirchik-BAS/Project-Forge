@@ -349,7 +349,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
-        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetMirror => "GraphSetMirror", GraphNodeTypes.SetTint => "GraphSetTint", GraphNodeTypes.SetColor3D => "GraphSetColor3D", GraphNodeTypes.SetVisible3D => "GraphSetVisible3D", GraphNodeTypes.SetVelocity3D => "GraphSetVelocity3D", GraphNodeTypes.SetAngularVelocity3D => "GraphSetAngularVelocity3D", GraphNodeTypes.ApplyImpulse3D => "GraphApplyImpulse3D", GraphNodeTypes.ApplyAngularImpulse3D => "GraphApplyAngularImpulse3D", GraphNodeTypes.ParticleBurst => "GraphParticleBurst", GraphNodeTypes.SetLightIntensity => "GraphSetLightIntensity", GraphNodeTypes.SetAmbientLight => "GraphSetAmbientLight", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
+        GraphNodeTypes.SelectAnimation => "GraphAnimationSelect", GraphNodeTypes.ControlAnimation => "GraphAnimationControl", GraphNodeTypes.SetVisible => "GraphSetVisible", GraphNodeTypes.SetOpacity => "GraphSetOpacity", GraphNodeTypes.SetMirror => "GraphSetMirror", GraphNodeTypes.SetTint => "GraphSetTint", GraphNodeTypes.SetColor3D => "GraphSetColor3D", GraphNodeTypes.SetVisible3D => "GraphSetVisible3D", GraphNodeTypes.SetVelocity3D => "GraphSetVelocity3D", GraphNodeTypes.SetAngularVelocity3D => "GraphSetAngularVelocity3D", GraphNodeTypes.ApplyImpulse3D => "GraphApplyImpulse3D", GraphNodeTypes.ApplyAngularImpulse3D => "GraphApplyAngularImpulse3D", GraphNodeTypes.ParticleBurst => "GraphParticleBurst", GraphNodeTypes.SetLightIntensity => "GraphSetLightIntensity", GraphNodeTypes.SetLightCone => "GraphSetLightCone", GraphNodeTypes.SetAmbientLight => "GraphSetAmbientLight", GraphNodeTypes.SetPosition2D => "GraphSetPosition", GraphNodeTypes.SetRotation2D => "GraphSetRotation", GraphNodeTypes.Translate2D => "GraphTranslate", GraphNodeTypes.Rotate2D => "GraphRotate", GraphNodeTypes.SetScale2D => "GraphSetScale", GraphNodeTypes.SetHudVisible => "GraphSetHudVisible",
         GraphNodeTypes.PlayAudio => "GraphAudioPlay", GraphNodeTypes.StopAudio => "GraphAudioStop", GraphNodeTypes.SetAudioVolume => "GraphAudioGain",
         GraphNodeTypes.ReadGameInt => "GraphReadGame", GraphNodeTypes.ReadTransform2D => "GraphPoseRead", GraphNodeTypes.ReadPosition3D => "GraphPosition3DRead", GraphNodeTypes.ReadPose3D => "GraphPose3DRead", GraphNodeTypes.SetPosition3D => "GraphPosition3DSet", GraphNodeTypes.Translate3D => "GraphTranslate3D", GraphNodeTypes.SetScale3D => "GraphScale3D", GraphNodeTypes.SetRotation3D => "GraphRotation3DSet", GraphNodeTypes.Rotate3D => "GraphRotate3D", GraphNodeTypes.ReadLinearSpeed3D => "GraphReadLinearSpeed3D", GraphNodeTypes.ReadAngularSpeed3D => "GraphReadAngularSpeed3D", GraphNodeTypes.StoreSessionInt => "GraphStoreSession", GraphNodeTypes.LoadSessionInt => "GraphLoadSession", _ => type
     });
@@ -706,11 +706,11 @@ internal sealed partial class GraphEditorWindow : Window
             return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name ?? T("GraphMissing"))
                 + " · " + (SceneGraphDraft.ReadId(node,"operand_variable_id") is Guid colorVariable
                     ? _draft.Document.Variables.FirstOrDefault(v=>v.Id==colorVariable)?.Name ?? T("GraphMissing") : "#"+TintHex(node));
-        if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight)
+        if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetAmbientLight)
             return (node.NodeTypeId == GraphNodeTypes.SetAmbientLight ? "" :
                 (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing")) + " · ") + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid variable
                     ? _draft.Document.Variables.FirstOrDefault(v => v.Id == variable)?.Name ?? T("GraphMissing")
-                    : node.NodeTypeId == GraphNodeTypes.SetMirror ? SceneGraphDraft.ReadValue(node, "mode") : node.NodeTypeId == GraphNodeTypes.SetTint ? "#" + TintHex(node) : node.NodeTypeId == GraphNodeTypes.ParticleBurst ? SceneGraphDraft.ReadValue(node, "count") : SceneGraphDraft.ReadValue(node, "percent") + "%");
+                    : node.NodeTypeId == GraphNodeTypes.SetMirror ? SceneGraphDraft.ReadValue(node, "mode") : node.NodeTypeId == GraphNodeTypes.SetTint ? "#" + TintHex(node) : node.NodeTypeId == GraphNodeTypes.ParticleBurst ? SceneGraphDraft.ReadValue(node, "count") : node.NodeTypeId == GraphNodeTypes.SetLightCone ? SceneGraphDraft.ReadValue(node, "degrees") + "°" : SceneGraphDraft.ReadValue(node, "percent") + "%");
         if (node.NodeTypeId == GraphNodeTypes.SetVisible)
             return (_scene.Entities.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "entity_id"))?.Name ?? T("GraphMissing"))
                 + " · " + T(node.Properties.TryGetValue("visible", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True
@@ -1239,19 +1239,19 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphTintSource")));_inspector.Children.Add(operandChoice);
             _inspector.Children.Add(Label(T("GraphColor3DHelp")));_inspector.Children.Add(input);
         }
-        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight or GraphNodeTypes.FollowCamera)
+        else if (node.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetAmbientLight or GraphNodeTypes.FollowCamera)
         {
             if (node.NodeTypeId != GraphNodeTypes.SetAmbientLight)
             {
                 var choices = _scene.Entities.Where(e => e.Enabled &&
-                    (node.NodeTypeId != GraphNodeTypes.SetLightIntensity || SceneLighting2D.Read(e).HasValue) &&
+                    (node.NodeTypeId is not (GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone) || SceneLighting2D.Read(e).HasValue) &&
                     (node.NodeTypeId != GraphNodeTypes.ParticleBurst || SceneParticleEmitter.Read(e).HasValue))
                     .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
                 var active = SceneGraphDraft.ReadId(node, "entity_id");
                 reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                     HorizontalAlignment = HorizontalAlignment.Stretch };
                 _inspector.Children.Add(Label(T(node.NodeTypeId == GraphNodeTypes.FollowCamera ? "GraphCameraTarget" :
-                    node.NodeTypeId == GraphNodeTypes.SetLightIntensity ? "GraphLightTarget" : node.NodeTypeId == GraphNodeTypes.ParticleBurst ? "GraphParticleTarget" : "GraphVisualTarget")));
+                    node.NodeTypeId is GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone ? "GraphLightTarget" : node.NodeTypeId == GraphNodeTypes.ParticleBurst ? "GraphParticleTarget" : "GraphVisualTarget")));
                 _inspector.Children.Add(reference);
             }
             if (node.NodeTypeId == GraphNodeTypes.SetVisible)
@@ -1261,7 +1261,7 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(visualFlag);
                 _inspector.Children.Add(Label(T("GraphVisualOnly")));
             }
-            else if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetAmbientLight)
+            else if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetAmbientLight)
             {
                 var operands = new[] { new Choice(Guid.Empty, T("GraphOperandConstant")) }
                     .Concat(_draft.Document.Variables.Select(v => new Choice(v.Id, v.Name))).ToArray();
@@ -1269,16 +1269,17 @@ internal sealed partial class GraphEditorWindow : Window
                 bool mirror = node.NodeTypeId == GraphNodeTypes.SetMirror;
                 bool tint = node.NodeTypeId == GraphNodeTypes.SetTint;
                 bool burst = node.NodeTypeId == GraphNodeTypes.ParticleBurst;
-                var percent = tint ? TintHex(node) : SceneGraphDraft.ReadValue(node, mirror ? "mode" : burst ? "count" : "percent");
-                var input = new TextBox { Name = mirror ? "MirrorModeInput" : tint ? "TintRgbInput" : burst ? "ParticleCountInput" : node.NodeTypeId == GraphNodeTypes.SetOpacity ? "OpacityPercentInput" : "LightPercentInput", Text = percent.Length == 0 ? (mirror ? "0" : burst ? "24" : "100") : percent,
+                bool cone = node.NodeTypeId == GraphNodeTypes.SetLightCone;
+                var percent = tint ? TintHex(node) : SceneGraphDraft.ReadValue(node, mirror ? "mode" : burst ? "count" : cone ? "degrees" : "percent");
+                var input = new TextBox { Name = mirror ? "MirrorModeInput" : tint ? "TintRgbInput" : burst ? "ParticleCountInput" : cone ? "LightConeDegreesInput" : node.NodeTypeId == GraphNodeTypes.SetOpacity ? "OpacityPercentInput" : "LightPercentInput", Text = percent.Length == 0 ? (mirror ? "0" : burst ? "24" : cone ? "360" : "100") : percent,
                     IsEnabled = variable == Guid.Empty };
-                operandChoice = new ComboBox { Name = mirror ? "MirrorOperandInput" : tint ? "TintOperandInput" : burst ? "ParticleOperandInput" : node.NodeTypeId == GraphNodeTypes.SetOpacity ? "OpacityOperandInput" : "LightOperandInput", ItemsSource = operands,
+                operandChoice = new ComboBox { Name = mirror ? "MirrorOperandInput" : tint ? "TintOperandInput" : burst ? "ParticleOperandInput" : cone ? "LightConeOperandInput" : node.NodeTypeId == GraphNodeTypes.SetOpacity ? "OpacityOperandInput" : "LightOperandInput", ItemsSource = operands,
                     SelectedIndex = Array.FindIndex(operands, item => item.Id == variable), HorizontalAlignment = HorizontalAlignment.Stretch };
                 operandChoice.SelectionChanged += (sender, _) =>
                     input.IsEnabled = (sender as ComboBox)?.SelectedItem is Choice { Id: var selected } && selected == Guid.Empty;
                 _inspector.Children.Add(Label(T(mirror ? "GraphMirrorSource" : tint ? "GraphTintSource" : burst ? "GraphParticleBurstSource" : node.NodeTypeId == GraphNodeTypes.SetOpacity ? "GraphOpacitySource" : "GraphLightPercentSource")));
                 _inspector.Children.Add(operandChoice);
-                _inspector.Children.Add(Label(T(mirror ? "GraphMirrorHelp" : tint ? "GraphTintHelp" : burst ? "GraphParticleBurstHelp" : node.NodeTypeId == GraphNodeTypes.SetOpacity ? "GraphOpacityHelp" : "GraphLightPercentHelp")));
+                _inspector.Children.Add(Label(T(mirror ? "GraphMirrorHelp" : tint ? "GraphTintHelp" : burst ? "GraphParticleBurstHelp" : cone ? "GraphLightConeHelp" : node.NodeTypeId == GraphNodeTypes.SetOpacity ? "GraphOpacityHelp" : "GraphLightPercentHelp")));
                 number = input;
                 _inspector.Children.Add(input);
             }

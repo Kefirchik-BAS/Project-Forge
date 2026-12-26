@@ -46,12 +46,14 @@ public sealed partial class ProjectService
             Background = "#466443", Color = "#FFFFFF" };
         var stop = start with { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightLightsOff"),
             OffsetY = 68, Background = "#514B5B" };
+        var coneButton = start with { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightConeToggle"),
+            OffsetY = 120, Background = "#755D38" };
         var hud = SceneHud.Read(scene);
-        scene = SceneHud.Write(scene, hud with { Buttons = [start, stop],
+        scene = SceneHud.Write(scene, hud with { Buttons = [start, stop, coneButton],
             Texts = hud.Texts.Select((t, i) => i == 0 ? t with { Text = scene.Name } :
                 i == 2 ? t with { Text = EditorLocalization.Get("NightGardenHint") } : t).ToArray() });
 
-        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: GraphEntities(scene), sceneButtons: GraphButtons(scene));
+        var draft = SceneGraphDraft.Create(scene.Name, [], sceneEntities: GraphEntities(scene), sceneButtons: GraphButtons(scene), sceneLights: GraphLights(scene));
         var message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
         draft.SetProperties(message, EditorLocalization.Get("NightGardenHint"), null, 0);
         var status = draft.AddVariable(EditorLocalization.Get("NightLightsStatus"), 1);
@@ -79,12 +81,36 @@ public sealed partial class ProjectService
         }
         Chain(true, "F", start, 240);
         Chain(false, "G", stop, 530);
+
+        // A single graph-owned angle is both the displayed HUD value and the live cone operand.
+        // H and the button share exactly the same event path; switching does not affect intensity or visibility.
+        var angle = draft.AddVariable(EditorLocalization.Get("NightConeStatus"), 100);
+        var keyCone = draft.AddNode(GraphNodeTypes.KeyDown, 0, 880);
+        draft.SetProperties(keyCone, "H", null, 0);
+        var clickCone = draft.AddNode(GraphNodeTypes.UiClick, 0, 1030);
+        draft.SetProperties(clickCone, "", coneButton.Id, 0);
+        var wide = draft.AddNode(GraphNodeTypes.BranchIntGe, 270, 950);
+        draft.SetProperties(wide, "", angle, 360);
+        var narrow = draft.AddNode(GraphNodeTypes.SetInt, 550, 850);
+        draft.SetProperties(narrow, "", angle, 100);
+        var circular = draft.AddNode(GraphNodeTypes.SetInt, 550, 1050);
+        draft.SetProperties(circular, "", angle, 360);
+        var applyCone = draft.AddNode(GraphNodeTypes.SetLightCone, 830, 950);
+        draft.SetProperties(applyCone, "", left.Id, 100, operandVariable: angle);
+        var coneEnd = draft.AddNode(GraphNodeTypes.End, 1100, 950);
+        draft.Connect(keyCone, "out", wide); draft.Connect(clickCone, "out", wide);
+        draft.Connect(wide, "true", narrow); draft.Connect(wide, "false", circular);
+        draft.Connect(narrow, "out", applyCone); draft.Connect(circular, "out", applyCone);
+        draft.Connect(applyCone, "out", coneEnd);
         hud = SceneHud.Read(scene);
         scene = SceneHud.Write(scene, hud with
         {
             Texts = hud.Texts.Append(new HudText { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightLightsStatus") + ": ",
                 Anchor = HudAnchor.TopLeft, OffsetX = 16, OffsetY = 100, Width = 300, Height = 36,
-                FontSize = 18, Color = "#E8F0DE", Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = status } }).ToArray()
+                FontSize = 18, Color = "#E8F0DE", Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = status } })
+                .Append(new HudText { Id = Guid.NewGuid(), Text = EditorLocalization.Get("NightConeStatus") + ": ",
+                    Anchor = HudAnchor.TopLeft, OffsetX = 16, OffsetY = 140, Width = 300, Height = 36,
+                    FontSize = 18, Color = "#FFDC9D", Binding = new HudBinding { Source = HudValueSource.GraphInt, VariableId = angle } }).ToArray()
         });
         await SaveSceneAsync(project, scene);
         await SaveSceneGraphAsync(project, scene, draft.Document, null);

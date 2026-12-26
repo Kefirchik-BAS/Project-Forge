@@ -110,5 +110,116 @@ public partial class MainWindow
             (await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graphSource?.Digest)
             throw new Exception("Light graph modified authored source");
         Console.WriteLine("Light graph: bounded intensity/ambient, variable timer, inspector undo, copy remap, live mask and source isolation PASS");
+        await VerifyLightConeGraphAsync(root);
+    }
+
+    /// <summary>Edits a cone graph in the real inspector, exercises live radial/directional switching and preserves source state.</summary>
+    private async Task VerifyLightConeGraphAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Граф прожектора");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        var pose = new ForgeTransform2D(10, 20, 90, 1, 1);
+        var settings = new PointLight2D(160, 85, 0xFFE1AA, 20);
+        var lamp = SceneLighting2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+        { Id = Guid.NewGuid(), Name = "Прожектор", Enabled = true }, pose), settings);
+        var plain = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Без света", Enabled = true },
+            new ForgeTransform2D(0, 0, 0, 1, 1));
+        scene = SceneLighting2D.WriteAmbient(scene with { Entities = [lamp, plain] }, 0);
+        await _projectService.SaveSceneAsync(project, scene);
+        var draft = SceneGraphDraft.Create("Прожектор", [], sceneEntities: ProjectService.GraphEntities(scene), sceneLights: ProjectService.GraphLights(scene));
+        var variable = draft.AddVariable("Угол", -100);
+        Guid start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
+        Guid message = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
+        Guid end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
+        Guid open = draft.AddNode(GraphNodeTypes.SetLightCone, 240, 40);
+        if(SceneGraphDraft.ReadId(draft.Document.Nodes.Single(n=>n.Id==open), "entity_id") != lamp.Id ||
+           SceneGraphDraft.ReadValue(draft.Document.Nodes.Single(n=>n.Id==open), "degrees") != "360")
+            throw new Exception("Cone node default target or value");
+        draft.SetProperties(open, "", lamp.Id, 90);
+        draft.Connect(start, "out", open); draft.Connect(open, "out", message);
+        Guid timer = draft.AddNode(GraphNodeTypes.Timer, 0, 260);
+        draft.SetProperties(timer, "", null, 1, repeat: true);
+        Guid add = draft.AddNode(GraphNodeTypes.AddInt, 200, 260);
+        draft.SetProperties(add, "", variable, 140);
+        Guid change = draft.AddNode(GraphNodeTypes.SetLightCone, 440, 260);
+        draft.SetProperties(change, "", lamp.Id, 360, operandVariable: variable);
+        draft.Connect(timer, "out", add); draft.Connect(add, "out", change); draft.Connect(change, "out", end);
+        var document = draft.Document;
+        try { draft.SetProperties(open, "", plain.Id, 90); throw new Exception("Cone accepted non-light"); }
+        catch (InvalidOperationException e) when (e.Message == EditorLocalization.Get("GraphVisualTargetInvalid")) {}
+        foreach(int bad in new[]{9,361})
+        {
+            try { draft.SetProperties(open, "", lamp.Id, bad); throw new Exception("Cone accepted invalid degree"); }
+            catch(InvalidOperationException e) when(e.Message == EditorLocalization.Get("GraphLightConeInvalid")) {}
+        }
+        try { draft.SetProperties(change, "", lamp.Id, 90, operandVariable: Guid.NewGuid()); throw new Exception("Cone accepted missing variable"); }
+        catch(InvalidOperationException e) when(e.Message == EditorLocalization.Get("GraphVariableInvalid")) {}
+        if(!ReferenceEquals(draft.Document, document)) throw new Exception("Invalid cone mutated graph");
+        var asset = await ProjectService.SaveSceneGraphAsync(project, scene, document, null);
+        var graphSource = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+        var dialog = new GraphEditorWindow(project, scene, graphSource);
+        var opened = dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key) => dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == EditorLocalization.Get(key));
+            var search = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "FindGraphNodeText");
+            search.Text = change.ToString("D"); await Task.Delay(100);
+            Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100);
+            ComboBox Operand() => dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="LightConeOperandInput");
+            TextBox Degrees() => dialog.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="LightConeDegreesInput");
+            if(Operand().Items.Count!=2 || Operand().SelectedIndex!=1 || Degrees().IsEnabled)
+                throw new Exception("Cone inspector variable");
+            Operand().SelectedIndex=0; Degrees().Text="9";
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            // Invalid input should not enter Undo history; then apply a legitimate constant.
+            Degrees().Text="45"; Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(Operand().SelectedIndex!=0 || Degrees().Text!="45")throw new Exception("Cone inspector constant");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(60);
+            if(Operand().SelectedIndex!=1 || Degrees().IsEnabled)throw new Exception("Cone inspector undo");
+            dialog.Close(false); await opened;
+        }
+        finally { if(dialog.IsVisible)dialog.Close(false); }
+        var copy = await _projectService.DuplicateSceneAsync(project, Path.GetFileName(scene.SceneFilePath), "Копия прожектора");
+        var copied = await ProjectService.LoadSceneGraphAsync(project, copy);
+        var copyLamp = copy.Entities.Single(e=>e.Name==lamp.Name);
+        if(copied is null || copyLamp.Id==lamp.Id || SceneLighting2D.Read(copyLamp)!=settings ||
+            copied.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SetLightCone).Count()!=2 ||
+            copied.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SetLightCone).Any(n=>SceneGraphDraft.ReadId(n,"entity_id")!=copyLamp.Id))
+            throw new Exception("Cone graph remap");
+        byte[] source = File.ReadAllBytes(scene.SceneFilePath);
+        var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
+        using(var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1, SceneMovementKeys.Default,
+            graph:asset.Compiled,ambientLight:0))
+        {
+            world.SetPaused(true);
+            var view=new Rect(pose.PositionX-320,pose.PositionY-200,640,400);
+            var map=new LightMap2D();
+            byte Alpha(byte[] mask,int x,int y)=>mask[((50+y)*LightMap2D.Width+80+x)*4+3];
+            byte[] Mask(int degrees)
+            {
+                var snapshot=world.CaptureSnapshot();
+                var light=world.CaptureLights(snapshot).Single();
+                if(light.Settings!=(settings with {ConeDegrees=degrees}) ||
+                   light.RotationDegrees!=(degrees==360?0:90) ||
+                   snapshot.Single(e=>e.Id==lamp.Id).Transform!=pose || world.InspectLogic()?.Error is not null)
+                    throw new Exception("Cone graph altered other light fields, pose or failed");
+                return map.Get(view,0,[light])!;
+            }
+            var directional=Mask(90);
+            if(Alpha(directional,10,0)!=255 || Alpha(directional,0,10)>=200)
+                throw new Exception("Cone graph actual directional mask");
+            foreach(int value in new[]{40,180,320,360,360}) { world.Step(); _=Mask(value); }
+            var radial=Mask(360);
+            if(Alpha(radial,10,0)>=200 || Alpha(radial,10,0)!=Alpha(radial,0,10))
+                throw new Exception("Cone graph actual radial mask");
+        }
+        using(var fresh=EngineRuntimeService.StartScene(directory,scene.Entities,null,1,SceneMovementKeys.Default,ambientLight:0))
+            if(fresh.CaptureLights(fresh.CaptureSnapshot()).Single().Settings!=settings)
+                throw new Exception("Cone world state leaked into fresh world");
+        if(!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=graphSource?.Digest)
+            throw new Exception("Cone graph changed authored source");
+        Console.WriteLine("Light cone graph: strict target/degree checks, inspector, undo, clone remap, live mask switch and isolation PASS");
     }
 }
