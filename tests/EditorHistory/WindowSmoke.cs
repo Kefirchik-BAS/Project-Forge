@@ -6696,6 +6696,88 @@ public partial class MainWindow
             throw new Exception("Branch restore did not back up current revision");
     }
 
+    /// <summary>Fold real tree rows, preserve world data, reveal selection and search, and isolate fold flags by scene.</summary>
+    private async Task VerifyHierarchyCollapseAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Hierarchy folds");
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Make(string name, Guid? parent = null) => ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, ParentId = parent }, new ForgeTransform2D(0, 0, 0, 1, 1));
+        var parent = Make("Parent");
+        var child = Make("Child", parent.Id);
+        var grandchild = Make("Grandchild", child.Id);
+        var sibling = Make("Sibling", parent.Id);
+        var other = Make("Other");
+        var original = new[] { parent, child, grandchild, sibling, other };
+        _currentScene = _currentScene! with { Entities = original };
+        RefreshHierarchy(parent.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Folds fixture save");
+        ResetHistory(); RefreshHierarchy(parent.Id);
+        var baseline = _currentScene;
+        _hiddenObjects.Add(grandchild.Id); _fixedObjects.Add(grandchild.Id);
+        HierarchyTreeToggle.IsChecked = true;
+        Guid[] Order() => SceneHierarchyList.Items.Cast<ForgeSceneEntity>().Select(e => e.Id).ToArray();
+        if (!Order().SequenceEqual(new[] { other.Id, parent.Id, sibling.Id, child.Id, grandchild.Id }) ||
+            !HierarchyCollapseActions.IsVisible || !HierarchyCollapseAllButton.IsEnabled || HierarchyExpandAllButton.IsEnabled)
+            throw new Exception("Initial tree fold actions");
+        async Task<Button> Arrow(Guid id)
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (SceneHierarchyList.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Tag is Guid tag && tag == id) is { } b) return b;
+                await Task.Delay(20);
+            }
+            throw new Exception("Tree row arrow not realized: " + id);
+        }
+        RefreshHierarchy(selectionIds: [grandchild.Id, other.Id]);
+        var arrow = await Arrow(parent.Id);
+        if (arrow.Content?.ToString() != "▾") throw new Exception("Expanded arrow");
+        arrow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!_collapsedHierarchyParents.SetEquals(new[] { parent.Id }) ||
+            !Order().SequenceEqual(new[] { other.Id, parent.Id }) ||
+            !SelectedIds().ToHashSet().SetEquals(new[] { parent.Id, other.Id }) ||
+            SceneObjectCountText.Text != EditorLocalization.Format("HierarchyVisibleCount", 2, 5))
+            throw new Exception("Fold did not map selection or hide subtree");
+        arrow = await Arrow(parent.Id);
+        if (arrow.Content?.ToString() != "▸") throw new Exception("Folded arrow stale");
+        arrow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_collapsedHierarchyParents.Count != 0 || Order().Length != 5) throw new Exception("Expand row");
+        RefreshHierarchy(grandchild.Id);
+        HierarchyCollapseAllButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!_collapsedHierarchyParents.SetEquals(new[] { parent.Id, child.Id }) ||
+            !Order().SequenceEqual(new[] { other.Id, parent.Id }) || _selectedEntityId != parent.Id ||
+            HierarchyCollapseAllButton.IsEnabled || !HierarchyExpandAllButton.IsEnabled)
+            throw new Exception("Collapse all selection mapping");
+        SceneHierarchySearch.Text = "Grandchild"; await Task.Delay(30);
+        if (!Order().SequenceEqual(new[] { grandchild.Id }) || !_collapsedHierarchyParents.SetEquals(new[] { parent.Id, child.Id }) ||
+            HierarchyCollapseAllButton.IsEnabled || HierarchyExpandAllButton.IsEnabled)
+            throw new Exception("Search did not ignore folds");
+        SceneHierarchySearch.Text = ""; await Task.Delay(30);
+        if (!Order().SequenceEqual(new[] { other.Id, parent.Id })) throw new Exception("Search cleared fold flags");
+        RefreshHierarchy(grandchild.Id);
+        if (_selectedEntityId != grandchild.Id || _collapsedHierarchyParents.Count != 0 || Order().Length != 5)
+            throw new Exception("Selecting hidden descendant did not reveal ancestors");
+        RefreshHierarchy(parent.Id); ToggleHierarchyCollapse(parent.Id);
+        HierarchyTreeToggle.IsChecked = false;
+        if (HierarchyCollapseActions.IsVisible || !Order().SequenceEqual(original.Reverse().Select(e => e.Id)))
+            throw new Exception("Flat list affected by folds");
+        HierarchyTreeToggle.IsChecked = true;
+        if (!_collapsedHierarchyParents.Contains(parent.Id) || !Order().SequenceEqual(new[] { other.Id, parent.Id }))
+            throw new Exception("Tree mode did not retain folds");
+        if (!SelectHierarchyBranch() || Order().Length != 5 || SelectedIds().Length != 4 ||
+            _collapsedHierarchyParents.Count != 0) throw new Exception("Complete branch selection did not reveal descendants");
+        RefreshHierarchy(parent.Id); HierarchyCollapseAllButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        HierarchyExpandAllButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_collapsedHierarchyParents.Count != 0 || Order().Length != 5 || _selectedEntityId != parent.Id ||
+            !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || !_hiddenObjects.Contains(grandchild.Id) ||
+            !_fixedObjects.Contains(grandchild.Id)) throw new Exception("Folds altered scene, undo or editor visibility");
+        ToggleHierarchyCollapse(parent.Id);
+        if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Another hierarchy scope")) ||
+            _collapsedHierarchyParents.Count != 0 || HierarchyExpandAllButton.IsEnabled)
+            throw new Exception("Folds leaked across scenes");
+        HierarchyTreeToggle.IsChecked = false;
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -8345,6 +8427,7 @@ public partial class MainWindow
             await VerifyHierarchyBranchSelectionAsync(root);
             await VerifyBranchPrefabAsync(root);
             await VerifyBranchPrefabRevisionsAsync(root);
+            await VerifyHierarchyCollapseAsync(root);
             await VerifyPrefabBackupRestoreAsync(root);
             await VerifyPrefabOverrideResetAsync(root);
             await VerifyPrefabBatchRefreshAsync(root);
