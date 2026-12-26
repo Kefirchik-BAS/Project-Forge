@@ -35,6 +35,7 @@ public partial class MainWindow
         _hiddenObjects.Clear();
         _fixedObjects.Clear();
         _history.Clear();
+        ClearSelectionNavigation();
         UpdateHistoryMenu();
     }
 
