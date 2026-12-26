@@ -11,7 +11,7 @@ public partial class MainWindow
         await new LocalAiWindow(scene,new LocalAiClient(),_selectedEntityId,
             applyPosition:proposal=>ApplyLocalAiPosition(project,proposal),
             applyCreate:proposal=>ApplyLocalAiCreate(project,proposal),
-            applyLayout:proposal=>ApplyLocalAiLayout(project,proposal)).ShowDialog(this);
+            applyLayout:proposal=>ApplyLocalAiLayout(project,proposal),endpointPreferences:LocalAiEndpointPreferenceStore.Default).ShowDialog(this);
     }
     /// <summary>Trusted editor-owned Apply boundary: recheck context and protection; one normal undoable in-memory edit.</summary>
     private bool ApplyLocalAiPosition(ForgeProjectManifest project,LocalAiPositionProposal proposal)
