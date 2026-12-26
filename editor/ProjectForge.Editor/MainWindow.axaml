@@ -444,6 +444,7 @@
               <SelectableTextBlock x:Name="LinkedPrefabId" FontSize="10" TextWrapping="Wrap"/>
               <TextBlock x:Name="LinkedPrefabOverrideStatus" FontSize="11" TextWrapping="Wrap"/>
               <Button x:Name="RefreshLinkedPrefabButton" Content="{DynamicResource RefreshLinkedPrefab}" IsEnabled="False" Click="OnRefreshLinkedPrefabClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource LinkedPrefabHelp}"/>
+              <Button x:Name="ResetPrefabOverridesButton" Content="{DynamicResource PrefabResetTitle}" IsEnabled="False" Click="OnResetPrefabOverridesClick" HorizontalAlignment="Stretch"/>
               <Button x:Name="DetachLinkedPrefabButton" Content="{DynamicResource DetachLinkedPrefab}" IsEnabled="False" Click="OnDetachLinkedPrefabClick" HorizontalAlignment="Stretch"/>
             </StackPanel>
           </Border>

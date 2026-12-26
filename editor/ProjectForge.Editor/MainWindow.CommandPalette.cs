@@ -34,6 +34,7 @@ public partial class MainWindow
         if (ReplacePrefabSourceButton.IsEnabled) yield return Tool("ReplacePrefabTitle", "изменить источник шаблон префаб prefab replace source", OnReplacePrefabSourceClick);
         if (InsertLinkedPrefabButton.IsEnabled) yield return Tool("InsertLinkedPrefab", "связанный шаблон префаб prefab linked instance", OnInsertLinkedPrefabClick);
         if (RefreshLinkedPrefabButton.IsEnabled) yield return Tool("RefreshLinkedPrefab", "обновить шаблон prefab refresh inherited", OnRefreshLinkedPrefabClick);
+        if (ResetPrefabOverridesButton.IsEnabled) yield return Tool("PrefabResetTitle", "сброс локальные группы шаблон prefab reset overrides", OnResetPrefabOverridesClick);
         if (DetachLinkedPrefabButton.IsEnabled) yield return Tool("DetachLinkedPrefab", "отвязать шаблон префаб unpack detach prefab", OnDetachLinkedPrefabClick);
         if (PreviousSelectionMenu.IsEnabled) yield return Tool("PreviousSelection", "назад история выделения previous selection back", OnPreviousSelectionClick);
         if (NextSelectionMenu.IsEnabled) yield return Tool("NextSelection", "вперёд история выделения next selection forward", OnNextSelectionClick);

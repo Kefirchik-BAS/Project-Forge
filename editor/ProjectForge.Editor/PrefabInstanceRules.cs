@@ -16,6 +16,12 @@ public sealed record ForgePrefabInstance
 /// <summary>A completed refresh plan, including the groups that remain local.</summary>
 internal sealed record PrefabRefreshResult(ForgeSceneEntity Entity, string SourceName, int Updated, int Overrides);
 
+/// <summary>One local override and the types/values it would replace from the current source.</summary>
+internal sealed record PrefabLocalGroup(string Key, string[] Added, string[] Removed, string[] Changed)
+{
+    internal bool ValuesMatch => Added.Length == 0 && Removed.Length == 0 && Changed.Length == 0;
+}
+
 /// <summary>Three-way group comparison: authoring metadata only; the engine always sees materialized components.</summary>
 internal static class PrefabInstanceRules
 {
@@ -130,6 +136,55 @@ internal static class PrefabInstanceRules
             PrefabInstance = link with { Baseline = newBaseline }
         };
         return new(result, source.Name, updated, overrides);
+    }
+
+    /// <summary>Describe only groups changed locally since their last source baseline, including local removals.</summary>
+    internal static PrefabLocalGroup[] InspectLocalOverrides(ForgeSceneEntity entity, ForgePrefabManifest source)
+    {
+        var link = entity.PrefabInstance ?? throw new InvalidDataException("Object has no prefab link.");
+        Validate(link);
+        if (source.PrefabId != link.PrefabId) throw new InvalidDataException("Prefab source UUID changed.");
+        var result = new List<PrefabLocalGroup>();
+        foreach (var group in Groups)
+        {
+            var current = Components(entity, group.Types);
+            if (Fingerprint(current) == link.Baseline[group.Key]) continue;
+            var old = current.ToDictionary(c => c.TypeId, StringComparer.Ordinal);
+            var latest = Components(source.Root, group.Types).ToDictionary(c => c.TypeId, StringComparer.Ordinal);
+            result.Add(new(group.Key,
+                latest.Keys.Except(old.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+                old.Keys.Except(latest.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+                old.Keys.Intersect(latest.Keys, StringComparer.Ordinal).Where(key =>
+                    Fingerprint([old[key]]) != Fingerprint([latest[key]])).Order(StringComparer.Ordinal).ToArray()));
+        }
+        return result.ToArray();
+    }
+
+    /// <summary>Explicitly return checked local groups to the latest source; leave all other values and baselines intact.</summary>
+    internal static ForgeSceneEntity ResetLocalOverrides(ForgeSceneEntity entity, ForgePrefabManifest source,
+        IReadOnlySet<string> selected)
+    {
+        var link = entity.PrefabInstance ?? throw new InvalidDataException("Object has no prefab link.");
+        Validate(link);
+        if (source.PrefabId != link.PrefabId) throw new InvalidDataException("Prefab source UUID changed.");
+        if (selected.Count == 0) return entity;
+        var local = InspectLocalOverrides(entity, source).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
+        if (!selected.All(local.Contains)) throw new InvalidDataException("Select only locally modified prefab groups.");
+        var baseline = new Dictionary<string, string>(link.Baseline, StringComparer.Ordinal);
+        var components = entity.Components.ToList();
+        bool changed = false;
+        foreach (var group in Groups.Where(group => selected.Contains(group.Key)))
+        {
+            var latest = Components(source.Root, group.Types);
+            string signature = Fingerprint(latest);
+            baseline[group.Key] = signature;
+            if (Fingerprint(Components(entity, group.Types)) == signature) continue;
+            components.RemoveAll(c => group.Types.Contains(c.TypeId, StringComparer.Ordinal));
+            components.AddRange(latest);
+            changed = true;
+        }
+        return entity with { Components = changed ? components.ToArray() : entity.Components,
+            PrefabInstance = link with { Baseline = baseline } };
     }
 
     /// <summary>Detach without removing components or changing any scene identity.</summary>

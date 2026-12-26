@@ -176,8 +176,11 @@ public partial class MainWindow
         LinkedPrefabPanel.IsVisible = entity?.PrefabInstance is not null;
         bool editable = entity?.PrefabInstance is not null && !_fixedObjects.Contains(entity.Id);
         RefreshLinkedPrefabButton.IsEnabled = DetachLinkedPrefabButton.IsEnabled = editable;
+        ResetPrefabOverridesButton.IsEnabled = false;
         if (entity?.PrefabInstance is not { } link) return;
         LinkedPrefabId.Text = link.PrefabId.ToString("D");
-        LinkedPrefabOverrideStatus.Text = EditorLocalization.Format("LinkedPrefabOverrides", PrefabInstanceRules.CountOverrides(entity));
+        int overrides = PrefabInstanceRules.CountOverrides(entity);
+        LinkedPrefabOverrideStatus.Text = EditorLocalization.Format("LinkedPrefabOverrides", overrides);
+        ResetPrefabOverridesButton.IsEnabled = editable && overrides > 0;
     }
 }
