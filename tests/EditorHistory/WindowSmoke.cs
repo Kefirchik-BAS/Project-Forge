@@ -4811,6 +4811,80 @@ public partial class MainWindow
         RefreshHierarchy(copy);
     }
 
+    /// <summary>Verify the real favorite editor, intersecting filters, optional cards and unchanged scene/history.</summary>
+    private async Task VerifyInspectorFavoritesAsync()
+    {
+        var scene = _currentScene;
+        var selection = _selectedEntityId;
+        var dirty = HasChanges;
+        var previous = InspectorWorkspacePreferences.FavoriteSections.Where(_openedParameters.IsFavorite).ToArray();
+        var previousToggle = InspectorFavoritesOnly.IsChecked;
+        var previousSearch = InspectorSearch.Text;
+        Border Card(string key) => InspectorScrollViewer.GetLogicalDescendants().OfType<Border>().Single(c => c.Child is Expander section && Equals(section.Tag, key));
+        static T Find<T>(Window window, string name) where T : Control => window.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
+        void Only(bool active)
+        {
+            InspectorFavoritesOnly.IsChecked = active;
+            OnInspectorFavoritesOnlyClick(this, new RoutedEventArgs());
+        }
+        try
+        {
+            var cardKeys = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
+                .Select(card => card.Child).OfType<Expander>().Select(section => section.Tag).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            if (!cardKeys.SetEquals(InspectorWorkspacePreferences.FavoriteSections)) throw new Exception("Favorite section catalog mismatch");
+            InspectorSearch.Text = "";
+            _openedParameters.SetFavorites([]);
+            Only(true);
+            if (!InspectorSearchStatus.IsVisible || InspectorSearchStatus.Text != EditorLocalization.Get("InspectorFavoritesEmpty") || Card("HeadingObject").IsVisible)
+                throw new Exception("Empty favorites filter");
+            var cancel = BuildInspectorFavoritesDialog();
+            cancel.Show();
+            Find<CheckBox>(cancel, "Favorite_HeadingTransform").IsChecked = true;
+            Find<Button>(cancel, "InspectorFavoritesCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_openedParameters.IsFavorite("HeadingTransform")) throw new Exception("Cancelled favorites changed preferences");
+            var dialog = BuildInspectorFavoritesDialog();
+            dialog.Show();
+            Find<CheckBox>(dialog, "Favorite_HeadingTransform").IsChecked = true;
+            Find<CheckBox>(dialog, "Favorite_LightHeading").IsChecked = true;
+            Find<Button>(dialog, "InspectorFavoritesSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!Card("HeadingTransform").IsVisible || Card("HeadingObject").IsVisible || Card("LightHeading").IsVisible ||
+                !AddParameter.IsEnabled || !InspectorScrollViewer.ContextMenu!.Items.OfType<MenuItem>()
+                    .Any(item => Equals(item.Header, EditorLocalization.Get("LightHeading"))))
+                throw new Exception("Favorites do not filter configured and optional sections");
+            InspectorSearch.Text = "HeadingObject";
+            await Task.Delay(60);
+            if (!InspectorSearchStatus.IsVisible || Card("HeadingObject").IsVisible || Card("HeadingTransform").IsVisible || AddParameter.IsEnabled)
+                throw new Exception("Favorites/search intersection");
+            InspectorSearch.Text = "LightHeading";
+            await Task.Delay(60);
+            if (!InspectorSearchStatus.IsVisible || !AddParameter.IsEnabled || Card("LightHeading").IsVisible)
+                throw new Exception("Favorite optional section search");
+            ClearInspectorSearch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (!Card("HeadingTransform").IsVisible || Card("HeadingObject").IsVisible)
+                throw new Exception("Clear search must keep favorites mode");
+            Only(false);
+            if (!Card("HeadingObject").IsVisible || !Card("HeadingTransform").IsVisible || Card("LightHeading").IsVisible)
+                throw new Exception("Turning off favorites must restore all active sections");
+            var clear = BuildInspectorFavoritesDialog();
+            clear.Show();
+            if (Find<CheckBox>(clear, "Favorite_HeadingTransform").IsChecked != true)
+                throw new Exception("Favorite selection was not retained");
+            Find<Button>(clear, "InspectorFavoritesClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Find<Button>(clear, "InspectorFavoritesCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!_openedParameters.IsFavorite("HeadingTransform")) throw new Exception("Clear without save changed favorites");
+            if (!ReferenceEquals(scene, _currentScene) || selection != _selectedEntityId || dirty != HasChanges)
+                throw new Exception("Favorites changed scene/history");
+        }
+        finally
+        {
+            _openedParameters.SetFavorites(previous);
+            InspectorSearch.Text = previousSearch;
+            InspectorFavoritesOnly.IsChecked = previousToggle;
+            OnInspectorFavoritesOnlyClick(this, new RoutedEventArgs());
+        }
+    }
+
     /// <summary>Exercise real settings controls, both dock positions, splitter sizes, focus, cancellation and profile restoration.</summary>
     private async Task VerifyWorkspaceDockingAsync()
     {
@@ -6232,6 +6306,7 @@ public partial class MainWindow
             resetMenu.Close();
             await Task.Delay(60);
             if (lightCard.IsVisible) throw new Exception("Inspector reset failed");
+            await VerifyInspectorFavoritesAsync();
             var transformCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
                 .Single(border => border.Child is Expander { Tag: "HeadingTransform" });
             var objectCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()

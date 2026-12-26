@@ -25,6 +25,7 @@ public partial class MainWindow
     private readonly Dictionary<Expander, bool> _inspectorSearchExpansions = new();
     private string _lastInspectorQuery = "";
     private InspectorObjectKey? _lastInspectorSearchObject;
+    private bool _lastInspectorFavoritesOnly;
 
     /// <summary>Read labels (not editable field values) for case-insensitive section-level search.</summary>
     private static bool InspectorSectionMatches(Expander section, string key, string[] terms)
@@ -44,6 +45,54 @@ public partial class MainWindow
     private void OnInspectorSearchChanged(object? sender, TextChangedEventArgs args) =>
         RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
 
+    /// <summary>Combine favorites-only mode with the existing search; selection and fields remain untouched.</summary>
+    private void OnInspectorFavoritesOnlyClick(object? sender, RoutedEventArgs args) =>
+        RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
+
+    /// <summary>Offer stable section names in a local preferences dialog.</summary>
+    private async void OnInspectorFavoritesConfigureClick(object? sender, RoutedEventArgs args)
+    {
+        if (_currentProject is null) return;
+        await BuildInspectorFavoritesDialog().ShowDialog(this);
+    }
+
+    /// <summary>Choose favorites together; cancel or close without applying preserves the previous set.</summary>
+    private Window BuildInspectorFavoritesDialog()
+    {
+        string T(string key) => EditorLocalization.Get(key);
+        var dialog = new Window { Title = T("InspectorFavoritesConfigure"), Width = 390, Height = 535,
+            MinWidth = 315, MinHeight = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var root = new Grid { Margin = new Thickness(12), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8 };
+        root.Children.Add(new TextBlock { Text = T("InspectorFavoritesHint"), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        var options = new StackPanel { Spacing = 3 };
+        var boxes = InspectorWorkspacePreferences.FavoriteSections.Select(key => new CheckBox
+        {
+            Content = T(key), Tag = key, IsChecked = _openedParameters.IsFavorite(key), Name = "Favorite_" + key
+        }).ToArray();
+        foreach (var box in boxes) options.Children.Add(box);
+        var scroll = new ScrollViewer { Content = options };
+        Grid.SetRow(scroll, 1); root.Children.Add(scroll);
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        var clear = new Button { Content = T("InspectorFavoritesClear"), Name = "InspectorFavoritesClear", Margin = new Thickness(0,0,6,0) };
+        var apply = new Button { Content = T("ButtonSave"), Name = "InspectorFavoritesSave", IsDefault = true, Margin = new Thickness(0,0,6,0) };
+        var close = new Button { Content = T("WorkspaceProfileClose"), Name = "InspectorFavoritesCancel", IsCancel = true };
+        actions.Children.Add(clear); actions.Children.Add(apply); actions.Children.Add(close);
+        Grid.SetRow(actions, 2); root.Children.Add(actions); dialog.Content = root;
+        clear.Click += (_, _) => { foreach (var box in boxes) box.IsChecked = false; };
+        close.Click += (_, _) => dialog.Close();
+        apply.Click += (_, _) =>
+        {
+            if (_openedParameters.SetFavorites(boxes.Where(box => box.IsChecked == true).Select(box => (string)box.Tag!)))
+            {
+                _lastInspectorQuery = ""; // A newly visible matching section should expand like a new search.
+                SaveInspectorWorkspace();
+            }
+            RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
+            dialog.Close();
+        };
+        return dialog;
+    }
+
     /// <summary>Return to the normal inspector and restore expansion states from before the filter.</summary>
     private void OnClearInspectorSearch(object? sender, RoutedEventArgs args) => InspectorSearch.Text = "";
 
@@ -54,8 +103,12 @@ public partial class MainWindow
         var identity = InspectorIdentity(entity?.Id);
         string query = InspectorSearch.Text?.Trim() ?? "";
         bool searching = query.Length != 0 && identity is not null;
+        bool favoritesOnly = InspectorFavoritesOnly.IsChecked == true && identity is not null;
+        InspectorFavoritesOnly.IsEnabled = entity is not null;
+        InspectorFavoritesConfigure.IsEnabled = _currentProject is not null;
         string[] terms = searching ? query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
-        bool newSearch = searching && (query != _lastInspectorQuery || identity != _lastInspectorSearchObject);
+        bool newSearch = searching && (query != _lastInspectorQuery || identity != _lastInspectorSearchObject ||
+            favoritesOnly != _lastInspectorFavoritesOnly);
         if (!searching)
         {
             foreach (var saved in _inspectorSearchExpansions) saved.Key.IsExpanded = saved.Value;
@@ -63,6 +116,7 @@ public partial class MainWindow
         }
         _lastInspectorQuery = searching ? query : "";
         _lastInspectorSearchObject = searching ? identity : null;
+        _lastInspectorFavoritesOnly = favoritesOnly;
         InspectorSearch.IsEnabled = entity is not null;
         ClearInspectorSearch.IsEnabled = query.Length != 0;
         int visibleMatches = 0;
@@ -85,7 +139,7 @@ public partial class MainWindow
                 _ => true
             };
             used |= identity is { } objectKey && _openedParameters.IsRevealed(objectKey, key);
-            bool matches = InspectorSectionMatches(section, key, terms);
+            bool matches = (!favoritesOnly || _openedParameters.IsFavorite(key)) && InspectorSectionMatches(section, key, terms);
             card.IsVisible = used && matches;
             if (card.IsVisible) visibleMatches++;
             if (searching)
@@ -113,8 +167,9 @@ public partial class MainWindow
             menu.Items.Add(option);
         }
         var canAdd = menu.Items.Count > 0;
-        InspectorSearchStatus.IsVisible = searching && visibleMatches == 0;
-        InspectorSearchStatus.Text = EditorLocalization.Get(canAdd ? "InspectorSearchAddMatch" : "InspectorSearchNoMatch");
+        InspectorSearchStatus.IsVisible = (searching || favoritesOnly) && visibleMatches == 0;
+        InspectorSearchStatus.Text = EditorLocalization.Get(favoritesOnly && !InspectorWorkspacePreferences.FavoriteSections.Any(_openedParameters.IsFavorite)
+            ? "InspectorFavoritesEmpty" : canAdd ? "InspectorSearchAddMatch" : favoritesOnly ? "InspectorFavoritesNoMatch" : "InspectorSearchNoMatch");
         if (identity is { } selected && _openedParameters.HasOverrides(selected))
         {
             if (canAdd) menu.Items.Add(new Separator());
