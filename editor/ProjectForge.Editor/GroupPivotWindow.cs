@@ -18,21 +18,21 @@ internal sealed class GroupPivotWindow : Window
     private static readonly string[] Names = ["ShiftX", "ShiftY", "Angle", "Scale"];
 
     /// <summary>Show the actual center and four optional delta/factor fields with neutral defaults.</summary>
-    internal GroupPivotWindow(GroupTransformTarget[] targets)
+    internal GroupPivotWindow(GroupTransformTarget[] targets, (double X, double Y)? center = null)
     {
         _targets = targets;
-        _center = GroupPivotTransform.Center(targets.Select(t => t.Pose).ToArray());
+        _center = center ?? GroupPivotTransform.Center(targets.Select(t => t.Pose).ToArray());
         string T(string key) => EditorLocalization.Get(key);
-        Title = T("GroupPivotTitle"); Width = 480; MinWidth = 460;
+        Title = T(center.HasValue ? "HierarchyTransformTitle" : "GroupPivotTitle"); Width = 480; MinWidth = 460;
         SizeToContent = SizeToContent.Height; CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Margin = new Thickness(18), Spacing = 10 };
         panel.Children.Add(new TextBlock { Text = EditorLocalization.Format("GroupTransformCount", targets.Length),
             FontWeight = FontWeight.SemiBold });
         panel.Children.Add(new TextBlock { Name = "GroupPivotCenter",
-            Text = EditorLocalization.Format("GroupPivotCenter", _center.X.ToString("R", CultureInfo.InvariantCulture),
+            Text = EditorLocalization.Format(center.HasValue ? "HierarchyTransformCenter" : "GroupPivotCenter", _center.X.ToString("R", CultureInfo.InvariantCulture),
                 _center.Y.ToString("R", CultureInfo.InvariantCulture)), TextWrapping = TextWrapping.Wrap });
-        panel.Children.Add(new TextBlock { Text = T("GroupPivotHelp"), TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = T(center.HasValue ? "HierarchyTransformHelp" : "GroupPivotHelp"), TextWrapping = TextWrapping.Wrap });
         _inputs = Names.Select((name, i) => new TextBox { Name = "GroupPivot" + name, PlaceholderText = i == 3 ? "1" : "0" }).ToArray();
         for (int i = 0; i < _inputs.Length; i++)
         {
