@@ -18,7 +18,7 @@ internal sealed class PreviewSpriteVisualPool
 
     /// <summary>Refresh dynamic geometry and appearance without recreating a stable marker or image.</summary>
     internal Border Update(Guid id, Bitmap? bitmap, TileSourceRect? region, string fallback,
-        SceneSpritePresentation appearance, double width, double height, double rotation, Point center)
+        SceneSpritePresentation appearance, double width, double height, double rotation, Point center, bool hasMaterial = false)
     {
         _used.Add(id);
         if (!_entries.TryGetValue(id, out var entry))
@@ -71,6 +71,16 @@ internal sealed class PreviewSpriteVisualPool
                 marker.BorderThickness = new Thickness(1);
                 marker.CornerRadius = new CornerRadius(3);
             }
+            if (hasMaterial)
+            {
+                if (entry.FallbackTint != appearance.TintRgb || marker.Background == MissingBackground)
+                {
+                    int rgb = appearance.TintRgb;
+                    marker.Background = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+                    entry.FallbackTint = rgb;
+                }
+            }
+            else marker.Background = MissingBackground;
             label.Text = fallback;
             label.MaxWidth = Math.Max(64, width - 6);
             entry.Bitmap = null;
@@ -101,7 +111,7 @@ internal sealed class PreviewSpriteVisualPool
         internal readonly Border Marker;
         internal Bitmap? Bitmap;
         internal TileSourceRect? Region;
-        internal int MirrorFlags = -1, BlendMode = -1;
+        internal int MirrorFlags = -1, BlendMode = -1, FallbackTint = -1;
         /// <summary>Create one marker and rotation transform for the entity lifetime in this pool.</summary>
         internal Entry(Guid id) => Marker = new Border
         {

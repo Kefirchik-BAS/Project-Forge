@@ -140,8 +140,8 @@ internal sealed partial class RuntimePreviewWindow
                     Texture = TextureFor(image is null ? "" : item.SpriteAssetPath!, image),
                     X = (float)position.X, Y = (float)position.Y,
                     Width = (float)(size.Width * t.ScaleX), Height = (float)(size.Height * t.ScaleY),
-                    Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = image is null ? 0u : (uint)appearance.MirrorFlags | (appearance.IsAdditive ? 4u : 0u),
-                    Rgba = image is not null ? appearance.Rgba : (item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
+                    Degrees = (float)t.RotationDegrees, Layer = appearance.RenderLayer, Flags = image is null ? (item.HasMaterial && appearance.IsAdditive ? 4u : 0u) : (uint)appearance.MirrorFlags | (appearance.IsAdditive ? 4u : 0u),
+                    Rgba = image is not null || item.HasMaterial ? appearance.Rgba : (item.SpriteAssetPath is null ? 0x28617E00u : 0xC8565600u) | appearance.AlphaByte
                 },image is null?null:item.Region,image?.PixelSize??default);
             }
             foreach (var particle in ParticlesForView(visible, count + map.Visible(visible, true).Count() + (lightPixels is null ? 0 : 1)))

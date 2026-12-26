@@ -74,6 +74,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
     // Scene presentation state, initialized from the authored settings; graph changes are session-local.
     private readonly Dictionary<Guid, SceneSpritePresentation> _presentations = new();
+    private readonly HashSet<Guid> _materialEntities = new();
     private readonly Dictionary<Guid, TileSourceRect> _spriteRegions=new();
 
     /// <summary>
@@ -186,6 +187,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 InitializeLight(sceneEntity);
                 if(SceneSpriteAnimation.Read(sceneEntity) is null&&SceneSpriteRegion.Read(sceneEntity) is {} region) _spriteRegions.Add(sceneEntity.Id,region);
                 if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);
+                if (SceneMaterials.Read(sceneEntity).HasValue) _materialEntities.Add(sceneEntity.Id);
             }
             AttachDistanceJoints(allEntities);
         }
@@ -532,7 +534,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 snapshot.SpriteAssetPath != path || snapshot.Visible != visible ||
                 snapshot.Presentation != presentation || snapshot.Region != region)
             {
-                snapshot = new RuntimeEntitySnapshot(pair.Key, pose, path, pair.Name, visible, presentation, region);
+                snapshot = new RuntimeEntitySnapshot(pair.Key, pose, path, pair.Name, visible, presentation, region, _materialEntities.Contains(pair.Key));
                 _snapshotCache[pair.Value] = snapshot;
             }
             if (snapshots is null && (previous is null || index >= previous.Count || !ReferenceEquals(previous[index], snapshot)))
@@ -1024,7 +1026,7 @@ internal static partial class ForgeNative
 /// <summary>
 /// Immutable scene object state read back from the native ECS World for runtime presentation.
 /// </summary>
-internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true, SceneSpritePresentation? Presentation = null, TileSourceRect? Region = null);
+internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true, SceneSpritePresentation? Presentation = null, TileSourceRect? Region = null, bool HasMaterial = false);
 
 /// <summary>Immutable runtime frame, owning a list that is never exposed or modified after publication.</summary>
 internal sealed class RuntimeSnapshotFrame(List<RuntimeEntitySnapshot> items) : IReadOnlyList<RuntimeEntitySnapshot>

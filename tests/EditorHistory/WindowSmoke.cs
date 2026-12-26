@@ -5191,9 +5191,32 @@ public partial class MainWindow
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Picker changed scene or history");
     }
 
+    /// <summary>Check shared material assignment, reference persistence and independent edits.</summary>
+    private static void VerifyMaterials(ForgeSceneManifest scene)
+    {
+        var entity = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Material test" };
+        var material = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Glass", Tint = "#82CFE8", Opacity = 45 };
+        var assigned = SceneMaterials.Assign(entity, material);
+        if (SceneMaterials.Read(assigned) != material.Id ||
+            SceneSpritePresentation.Read(assigned) is not { TintRgb: 0x82CFE8, OpacityPercent: 45 })
+            throw new Exception("Material assignment");
+        var copy = JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.Serialize(assigned))!;
+        if (SceneMaterials.Read(copy) != material.Id) throw new Exception("Material reference serialization");
+        var updated = material with { Tint = "#FF8038", Opacity = 80, Blend = 1 };
+        var resolved = SceneMaterials.Resolve(scene with { Entities = [copy] }, [updated]).Entities.Single();
+        if (SceneSpritePresentation.Read(resolved) is not { TintRgb: 0xFF8038, OpacityPercent: 80, BlendMode: 1 } ||
+            SceneMaterials.Read(resolved) != material.Id || SceneMaterials.Read(SceneMaterials.Detach(resolved)).HasValue)
+            throw new Exception("Shared material update and detach");
+        bool rejected = false;
+        try { SceneMaterials.Validate([material, material]); }
+        catch (InvalidDataException) { rejected = true; }
+        if (!rejected) throw new Exception("Duplicate material identity");
+    }
+
     /// <summary>Checks bounded appearance settings, editor rendering, history, persistence and prefab copying.</summary>
     private async Task VerifySpritePresentationAuthoringAsync(string asset, ForgeSceneManifest baseline)
     {
+        VerifyMaterials(baseline);
         var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
         var appearance = new SceneSpritePresentation(50, 50, 0, 20);
         if (appearance.Opacity != 0.5 || appearance.AlphaByte != 128 ||
