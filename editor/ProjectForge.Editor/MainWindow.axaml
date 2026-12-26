@@ -26,6 +26,7 @@
           <MenuItem Header="{DynamicResource SpriteAudit}" Click="OnSpriteAuditClick"/>
           <MenuItem Header="{DynamicResource AudioAudit}" Click="OnAudioAuditClick"/>
           <MenuItem Header="{DynamicResource MeshAudit}" Click="OnMeshAuditClick"/>
+          <MenuItem Header="{DynamicResource MaterialAudit}" Click="OnMaterialAuditClick"/>
           <MenuItem Header="{DynamicResource ProjectInspect}" Click="OnProjectInspectClick"/>
           <MenuItem x:Name="LocalAiAssistantMenu" Header="{DynamicResource LocalAiTitle}" Click="OnLocalAiClick"/>
           <MenuItem Header="{DynamicResource ExportGame}" Click="OnExportGame"/>
