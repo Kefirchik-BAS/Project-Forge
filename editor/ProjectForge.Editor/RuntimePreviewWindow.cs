@@ -322,6 +322,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Reflects editor pause state in the preview without creating a second timer.</summary>
     internal void SetPlaybackState(bool paused)
     {
+        if (paused) _metrics.Frame(_runtimeService.Hud, true);
         _paused = paused;
         _saveCheckpoint.Content = EditorLocalization.Get("GameSaveCheckpoint");
         _loadCheckpoint.Content = EditorLocalization.Get("GameLoadCheckpoint");
@@ -631,41 +632,39 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     private void DrawGrid()
     {
-        const double worldSpacing = 80;
-        var spacing = worldSpacing * _cameraZoom;
-        var width = _canvas.Bounds.Width;
-        var height = _canvas.Bounds.Height;
-        var originX = width / 2 + _cameraOffset.X;
-        var originY = height / 2 + _cameraOffset.Y;
-        var firstX = originX - Math.Ceiling(originX / spacing) * spacing;
-        var firstY = originY - Math.Ceiling(originY / spacing) * spacing;
-        var minorStroke = new SolidColorBrush(Color.Parse("#303543"));
-        var axisStroke = new SolidColorBrush(Color.Parse("#586172"));
-        for (var x = firstX; x <= width; x += spacing)
+        _gridLayer.Width = _canvas.Bounds.Width;
+        _gridLayer.Height = _canvas.Bounds.Height;
+        _gridLayer.SetView(_cameraOffset.X, _cameraOffset.Y, _cameraZoom);
+        _canvas.Children.Add(_gridLayer);
+    }
+
+    private readonly PreviewGridLayer _gridLayer = new() { IsHitTestVisible = false };
+
+    /// <summary>Draw the entire grid in one retained visual without allocating controls per line.</summary>
+    private sealed class PreviewGridLayer : Control
+    {
+        private readonly Pen _minor = new(new SolidColorBrush(Color.Parse("#303543")), 1);
+        private readonly Pen _axis = new(new SolidColorBrush(Color.Parse("#586172")), 1.5);
+        private double _x, _y, _zoom = 1;
+
+        /// <summary>Invalidate only when the camera moves or zooms.</summary>
+        internal void SetView(double x, double y, double zoom)
         {
-            if (x < 0) continue;
-            var isAxis = Math.Abs(x - originX) < 0.5;
-            _canvas.Children.Add(new Avalonia.Controls.Shapes.Line
-            {
-                StartPoint = new Point(x, 0),
-                EndPoint = new Point(x, height),
-                Stroke = isAxis ? axisStroke : minorStroke,
-                StrokeThickness = isAxis ? 1.5 : 1,
-                IsHitTestVisible = false
-            });
+            if ((_x, _y, _zoom) == (x, y, zoom)) return;
+            (_x, _y, _zoom) = (x, y, zoom);
+            InvalidateVisual();
         }
-        for (var y = firstY; y <= height; y += spacing)
+
+        /// <summary>Align grid axes to the same camera origin as sprites.</summary>
+        public override void Render(DrawingContext context)
         {
-            if (y < 0) continue;
-            var isAxis = Math.Abs(y - originY) < 0.5;
-            _canvas.Children.Add(new Avalonia.Controls.Shapes.Line
-            {
-                StartPoint = new Point(0, y),
-                EndPoint = new Point(width, y),
-                Stroke = isAxis ? axisStroke : minorStroke,
-                StrokeThickness = isAxis ? 1.5 : 1,
-                IsHitTestVisible = false
-            });
+            double w = Bounds.Width, h = Bounds.Height, spacing = 80 * _zoom;
+            double ox = w / 2 + _x, oy = h / 2 + _y;
+            if (!(spacing > 0)) return;
+            for (double x = ox - Math.Floor(ox / spacing) * spacing; x <= w; x += spacing)
+                context.DrawLine(Math.Abs(x - ox) < .5 ? _axis : _minor, new Point(x, 0), new Point(x, h));
+            for (double y = oy - Math.Floor(oy / spacing) * spacing; y <= h; y += spacing)
+                context.DrawLine(Math.Abs(y - oy) < .5 ? _axis : _minor, new Point(0, y), new Point(w, y));
         }
     }
 

@@ -46,10 +46,7 @@ public partial class MainWindow
         _runtimeFrameCount = 0;
         _runtimeFixedStepCount = 0;
         _runtimePaused = false;
-        _runtimeTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(16)
-        };
+        _runtimeTimer = new PreviewFrameClock(_runtimePreview);
         _runtimeTimer.Tick += OnRuntimeTick;
         _runtimeTimer.Start();
 
