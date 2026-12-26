@@ -33,6 +33,7 @@ public partial class MainWindow
         if (GroupPivotMenu.IsEnabled) yield return Tool("GroupPivotTitle", "группа центр поворот масштаб group pivot rotate scale", OnGroupPivotClick);
         if (GroupAppearanceMenu.IsEnabled) yield return Tool("GroupAppearanceTitle", "группа внешний вид цвет прозрачность спрайт материал group appearance tint opacity material", OnGroupAppearanceClick);
         if (GroupMaterialsMenu.IsEnabled) yield return Tool("GroupMaterialsTitle", "группа назначение отвязка материалы group assign detach material", OnGroupMaterialsClick);
+        if (GroupPhysicsMenu.IsEnabled) yield return Tool("GroupPhysicsTitle", "группа коллизия фильтр физика плотность трение group physics collider collision filter density friction", OnGroupPhysicsClick);
         if (GroupEnableMenu.IsEnabled) yield return Tool("GroupEnableTitle", "группа активировать включить runtime group enable active", OnGroupEnableClick);
         if (GroupDisableMenu.IsEnabled) yield return Tool("GroupDisableTitle", "группа деактивировать выключить runtime group disable inactive", OnGroupDisableClick);
         if (SceneArchiveButton.IsEnabled)

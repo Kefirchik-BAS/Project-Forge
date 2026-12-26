@@ -7,14 +7,18 @@ public partial class MainWindow
 {
     /// <summary>Apply a validated partial appearance plan to the same group as a single undoable scene edit.</summary>
     private async void OnGroupAppearanceClick(object? sender, RoutedEventArgs args) =>
-        await EditGroupAppearanceAsync((entities, _) => new GroupAppearanceWindow(entities), "GroupAppearanceTitle", "GroupAppearanceApplied");
+        await EditGroupEntityPlanAsync((entities, _) => new GroupAppearanceWindow(entities), "GroupAppearanceTitle", "GroupAppearanceApplied");
 
     /// <summary>Assign or detach an existing material for the selected group without editing its library.</summary>
     private async void OnGroupMaterialsClick(object? sender, RoutedEventArgs args) =>
-        await EditGroupAppearanceAsync((entities, project) => new GroupMaterialsWindow(entities, project.Materials), "GroupMaterialsTitle", "GroupMaterialsApplied");
+        await EditGroupEntityPlanAsync((entities, project) => new GroupMaterialsWindow(entities, project.Materials), "GroupMaterialsTitle", "GroupMaterialsApplied");
+
+    /// <summary>Edit filters and existing dynamic-body properties, never generating colliders for other objects.</summary>
+    private async void OnGroupPhysicsClick(object? sender, RoutedEventArgs args) =>
+        await EditGroupEntityPlanAsync((entities, _) => new GroupPhysicsWindow(entities), "GroupPhysicsTitle", "GroupPhysicsApplied");
 
     /// <summary>Commit a private entity plan only if the project, scene and complete group are unchanged.</summary>
-    private async Task EditGroupAppearanceAsync(Func<ForgeSceneEntity[], ForgeProjectManifest, Window> buildDialog, string titleKey, string appliedKey)
+    private async Task EditGroupEntityPlanAsync(Func<ForgeSceneEntity[], ForgeProjectManifest, Window> buildDialog, string titleKey, string appliedKey)
     {
         if (!TryGroupEditTargets(out var project, out var scene, out var selected)) return;
         var selectedIds = selected.Select(e => e.Id).ToHashSet();
@@ -31,7 +35,7 @@ public partial class MainWindow
         {
             SetStatus(EditorLocalization.Get("GroupTransformStale")); return;
         }
-        if (changes.Count == 0) { SetStatus(EditorLocalization.Get("GroupAppearanceUnchanged")); return; }
+        if (changes.Count == 0) { SetStatus(EditorLocalization.Get("GroupEntityUnchanged")); return; }
         var modified = scene.Entities.Select(e => changes.TryGetValue(e.Id, out var next) ? next : e).ToArray();
         RememberScene();
         _currentScene = scene with { Entities = modified };
