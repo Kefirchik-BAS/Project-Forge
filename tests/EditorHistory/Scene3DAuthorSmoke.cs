@@ -721,7 +721,7 @@ public partial class MainWindow
         var copied=ScenePrimitives3D.Read(clone);
         if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
             throw new Exception("3D copy identities");
-        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=12,items=Array.Empty<object>() }),
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=int.MaxValue,items=Array.Empty<object>() }),
             JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
         {
             try
