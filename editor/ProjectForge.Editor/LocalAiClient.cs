@@ -182,10 +182,11 @@ internal sealed class LocalAiClient : IDisposable
             LocalAiRequestKind.Create2D when LocalAiCreateDraft.ValidContext(context)=>LocalAiCreateDraft.SystemPrompt,
             LocalAiRequestKind.Layout2D when LocalAiLayoutDraft.ValidContext(context)=>LocalAiLayoutDraft.SystemPrompt,
             LocalAiRequestKind.Create3D when LocalAiCreate3DDraft.ValidContext(context)=>LocalAiCreate3DDraft.SystemPrompt,
+            LocalAiRequestKind.Layout3D when LocalAiLayout3DDraft.ValidContext(context)=>LocalAiLayout3DDraft.SystemPrompt,
             _=>throw new LocalAiException(LocalAiFailure.InvalidQuestion)
         };
         bool draft=kind!=LocalAiRequestKind.Advice;
-        int maxTokens=kind==LocalAiRequestKind.Layout2D?LocalAiLayoutDraft.MaxAnswerTokens:MaxAnswerTokens;
+        int maxTokens=kind switch{LocalAiRequestKind.Layout2D=>LocalAiLayoutDraft.MaxAnswerTokens,LocalAiRequestKind.Layout3D=>LocalAiLayout3DDraft.MaxAnswerTokens,_=>MaxAnswerTokens};
         if(!IsQuestionValid(question))throw new LocalAiException(LocalAiFailure.InvalidQuestion);
         if(context is not null&&Encoding.UTF8.GetByteCount(context.Json)>LocalAiContext.MaxBytes)
             throw new LocalAiException(LocalAiFailure.Limit);

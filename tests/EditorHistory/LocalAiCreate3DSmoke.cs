@@ -83,4 +83,55 @@ internal static class LocalAiCreate3DSmoke
             throw new Exception("3D create changed unrelated settings");
         return draft;
     }
+    internal const string LayoutReply="""{"schema":"forge.advisor.layout3d.v1","objects":[{"name":"Платформа","kind":"plane","position":[-3,0,2],"scale":[6,1,4],"rgb":123456},{"name":"Колонна","kind":"cylinder","position":[3,2,2],"scale":[1,4,1],"rgb":7846877}]}""";
+
+    /// <summary>Verify strict nested contract, complete capacity/budget, atomic identity and stale replay protection.</summary>
+    internal static LocalAiLayout3DDraft VerifyLayout(ForgeSceneManifest scene)
+    {
+        var context=LocalAiContext.Capture(scene,false);
+        if(!LocalAiLayout3DDraft.TryParse(new(LayoutReply,false),context,out var draft)||draft is null||draft.Objects.Count!=2||
+            draft.Objects[0].Position!=new Vector3(-3,0,2)||draft.Objects[1].Scale!=new Vector3(1,4,1))throw new Exception("3D layout contract");
+        string JsonFor(int n,string kind="cube")=>JsonSerializer.Serialize(new{schema=LocalAiLayout3DDraft.Schema,objects=Enumerable.Range(0,n).Select(i=>new{name="Group "+i,kind,position=new[]{i,0,0},scale=new[]{1,1,1},rgb=123456})});
+        if(!LocalAiLayout3DDraft.TryParse(new(JsonFor(6),false),context,out var six)||six is null||six.Objects.Count!=6)
+            throw new Exception("3D layout upper bound");
+        foreach(string invalid in new[]{JsonFor(1),JsonFor(7),LayoutReply.Replace("Колонна","платформа"),LayoutReply.Replace("cylinder","obj"),
+            LayoutReply.Replace("[1,4,1]","[0,4,1]"),LayoutReply.Replace("[3,2,2]","[101,2,2]"),
+            LayoutReply.Replace("\"kind\":","\"asset\":\"x.obj\",\"kind\":"),LayoutReply.Replace("\"kind\":","\"kind\":\"cube\",\"kind\":"),
+            LayoutReply.Replace("\"objects\":","\"extra\":true,\"objects\":"),LayoutReply+"{}",new string(' ',LocalAiLayout3DDraft.MaxBytes)+LayoutReply})
+            if(LocalAiLayout3DDraft.TryParse(new(invalid,false),context,out _))throw new Exception("3D layout accepted malformed group");
+        if(LocalAiLayout3DDraft.TryParse(new(LayoutReply,true),context,out _)||LocalAiLayout3DDraft.TryParse(new(LayoutReply,false),null,out _)||
+            LocalAiLayout3DDraft.ValidContext(LocalAiContext.Capture(scene,false,graph:LocalAiSmoke.GraphFixture())))throw new Exception("3D layout context gate");
+        var old=ScenePrimitives3D.Read(scene);
+        ForgeSceneManifest Populate(int n,string kind)=>ScenePrimitives3D.Write(scene,Enumerable.Range(0,n).Select(i=>old[0] with{Id=Guid.NewGuid(),Name="Existing "+i,Kind=kind,Enabled=false}).ToArray());
+        var almostFull=Populate(ScenePrimitives3D.Limit-1,"cube");
+        if(LocalAiLayout3DDraft.ValidContext(LocalAiContext.Capture(almostFull,false))||LocalAiLayout3DProposal.Create(almostFull,draft) is not null)
+            throw new Exception("3D layout exceeded object capacity");
+        var nearBudget=Populate(35,"sphere");
+        if(!LocalAiLayout3DDraft.TryParse(new(JsonFor(2,"sphere"),false),context,out var twoSpheres)||twoSpheres is null||
+            LocalAiCreate3DProposal.Create(nearBudget,twoSpheres.Objects[0]) is null||LocalAiLayout3DProposal.Create(nearBudget,twoSpheres) is not null)
+            throw new Exception("3D aggregate built-in triangle budget");
+        var conflicting=scene with{Entities=[scene.Entities[0] with{Name="колонна"},scene.Entities[1]]};
+        if(LocalAiLayout3DProposal.Create(conflicting,draft) is not null)throw new Exception("3D layout allowed partial insertion with conflict");
+        var mesh=old[0] with{Id=Guid.NewGuid(),Name="Mesh",Kind="obj",AssetPath="Assets/Meshes/test.obj",Enabled=false};
+        var imported=ScenePrimitives3D.Write(Populate(18,"sphere"),ScenePrimitives3D.Read(Populate(18,"sphere")).Append(mesh).ToArray());
+        var meshProposal=LocalAiLayout3DProposal.Create(imported,six)??throw new Exception("3D layout imported scene binding");
+        string root=Path.Combine(Path.GetTempPath(),"forge-layout3d-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(Path.Combine(root,"Assets","Meshes"));
+        try
+        {
+            string file=Path.Combine(root,"Assets","Meshes","test.obj");
+            string data="v 0 0 0\nv 1 0 0\nv 0 1 0\n"+string.Concat(Enumerable.Repeat("f 1 2 3\n",ProjectMeshAssets.MaxTriangles));
+            File.WriteAllText(file,data);
+            if(meshProposal.TryPlan(imported,out var unchanged,out var none,root)||!ReferenceEquals(unchanged,imported)||none.Length!=0||File.ReadAllText(file)!=data)
+                throw new Exception("3D layout exceeded real aggregate OBJ budget");
+        }
+        finally{Directory.Delete(root,true);}
+        var proposal=LocalAiLayout3DProposal.Create(scene,draft)??throw new Exception("3D layout binding");
+        if(proposal.TryPlan(scene with{Name="changed"},out _,out _)||!proposal.TryPlan(scene,out var authored,out var ids)||ids.Distinct().Count()!=2||
+            !ReferenceEquals(authored.Entities,scene.Entities)||proposal.TryPlan(authored,out _,out _))throw new Exception("3D layout atomic plan or replay");
+        var items=ScenePrimitives3D.Read(authored);
+        if(items.Length!=old.Length+2||!items.Take(old.Length).SequenceEqual(old)||!items.TakeLast(2).SequenceEqual(draft.Objects.Select((d,j)=>d.Primitive(ids[j]))))
+            throw new Exception("3D layout geometry or unrelated changes");
+        return draft;
+    }
+
 }

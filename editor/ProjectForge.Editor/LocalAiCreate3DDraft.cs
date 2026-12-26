@@ -15,18 +15,21 @@ internal readonly record struct LocalAiCreate3DDraft(string Name,string Kind,Vec
         InRange(Position,-100,100)&&InRange(Scale,.05f,20)&&Rgb is >=0 and <=0xFFFFFF;
 
     /// <summary>Only a non-graph active-scene context with room for a new 3D object qualifies.</summary>
-    internal static bool ValidContext(LocalAiContext? context)
+    internal static bool ValidContext(LocalAiContext? context)=>TrySceneCount(context,out int n)&&n<ScenePrimitives3D.Limit;
+
+    /// <summary>Read the bounded count from an exact active-scene context, never a graph.</summary>
+    internal static bool TrySceneCount(LocalAiContext? context,out int n)
     {
-        if(context is null)return false;
+        n=0;if(context is null)return false;
         using var document=JsonDocument.Parse(context.Json);
         var root=document.RootElement;
         return root.TryGetProperty("schema",out var version)&&version.ValueKind==JsonValueKind.String&&
             (version.GetString() is "forge.advisor.scene.v1" or "forge.advisor.scene.v2")&&
             root.TryGetProperty("objects3d",out var count)&&count.ValueKind==JsonValueKind.Number&&
-            count.TryGetInt32(out int n)&&n>=0&&n<ScenePrimitives3D.Limit;
+            count.TryGetInt32(out n)&&n>=0&&n<=ScenePrimitives3D.Limit;
     }
 
-    /// <summary>Require exactly six fields; vector components must remain finite and within bounds before conversion.</summary>
+    /// <summary>Require the complete single-object envelope and reuse the strict nested-object validator.</summary>
     internal static bool TryParse(LocalAiReply reply,LocalAiContext? context,out LocalAiCreate3DDraft draft)
     {
         draft=default;
@@ -34,29 +37,38 @@ internal readonly record struct LocalAiCreate3DDraft(string Name,string Kind,Vec
         try
         {
             using var document=JsonDocument.Parse(reply.Text,new JsonDocumentOptions{MaxDepth=3});
-            if(document.RootElement.ValueKind!=JsonValueKind.Object)return false;
-            var fields=new HashSet<string>(StringComparer.Ordinal);string? name=null,kind=null;Vector3 position=default,scale=default;int rgb=-1;
-            foreach(var field in document.RootElement.EnumerateObject())
-            {
-                if(!fields.Add(field.Name))return false;
-                switch(field.Name)
-                {
-                    case "schema" when field.Value.ValueKind==JsonValueKind.String&&field.Value.GetString()==Schema:break;
-                    case "name" when field.Value.ValueKind==JsonValueKind.String:name=field.Value.GetString();break;
-                    case "kind" when field.Value.ValueKind==JsonValueKind.String:kind=field.Value.GetString();break;
-                    case "position" when Vector(field.Value,-100,100,out position):break;
-                    case "scale" when Vector(field.Value,.05,20,out scale):break;
-                    case "rgb" when field.Value.ValueKind==JsonValueKind.Number&&field.Value.TryGetInt32(out rgb):break;
-                    default:return false;
-                }
-            }
-            if(fields.Count!=6)return false;
-            var value=new LocalAiCreate3DDraft(name??"",kind??"",position,scale,rgb);
-            if(!value.Valid)return false;
-            draft=value;return true;
+            return TryReadObject(document.RootElement,true,out draft);
         }
         catch(JsonException){return false;}
     }
+
+    /// <summary>Require exactly the known fields, with the schema only in a single-object envelope.</summary>
+    internal static bool TryReadObject(JsonElement item,bool includeSchema,out LocalAiCreate3DDraft draft)
+    {
+        draft=default;if(item.ValueKind!=JsonValueKind.Object)return false;
+        var fields=new HashSet<string>(StringComparer.Ordinal);string? name=null,kind=null;Vector3 position=default,scale=default;int rgb=-1;
+        foreach(var field in item.EnumerateObject())
+        {
+            if(!fields.Add(field.Name))return false;
+            switch(field.Name)
+            {
+                case "schema" when includeSchema&&field.Value.ValueKind==JsonValueKind.String&&field.Value.GetString()==Schema:break;
+                case "name" when field.Value.ValueKind==JsonValueKind.String:name=field.Value.GetString();break;
+                case "kind" when field.Value.ValueKind==JsonValueKind.String:kind=field.Value.GetString();break;
+                case "position" when Vector(field.Value,-100,100,out position):break;
+                case "scale" when Vector(field.Value,.05,20,out scale):break;
+                case "rgb" when field.Value.ValueKind==JsonValueKind.Number&&field.Value.TryGetInt32(out rgb):break;
+                default:return false;
+            }
+        }
+        if(fields.Count!=(includeSchema?6:5))return false;
+        var value=new LocalAiCreate3DDraft(name??"",kind??"",position,scale,rgb);
+        if(!value.Valid)return false;
+        draft=value;return true;
+    }
+
+    /// <summary>Convert only checked geometry to the standard built-in form; IDs are host-owned or transient preview IDs.</summary>
+    internal ScenePrimitive3D Primitive(Guid id)=>new(id,Name,true,Kind,Position,Vector3.Zero,Scale,Rgb);
 
     /// <summary>Reject overflowing, out-of-range or nonnumeric triples without rounding invalid values into range.</summary>
     private static bool Vector(JsonElement value,double min,double max,out Vector3 vector)
@@ -84,19 +96,33 @@ internal sealed class LocalAiCreate3DProposal
 
     /// <summary>Bind only to a valid exact scene with free capacity and a unique proposed name.</summary>
     internal static LocalAiCreate3DProposal? Create(ForgeSceneManifest scene,LocalAiCreate3DDraft draft)=>
-        TryRead(scene,draft,out _,out _)?new(scene,draft):null;
+        CanInsert(scene,[draft])?new(scene,draft):null;
 
-    /// <summary>Recheck every constraint, mint a host ID, and author one regular serialized primitive without changing 2D objects.</summary>
+    /// <summary>Recheck every constraint and mint a host ID without changing 2D objects.</summary>
     internal bool TryPlan(ForgeSceneManifest current,out ForgeSceneManifest result,out Guid id,string? projectDirectory=null)
     {
         result=current;id=Guid.Empty;
-        if(!ReferenceEquals(current,_snapshot)||!TryRead(current,Draft,out var items,out var reserved))return false;
-        Guid next=Guid.NewGuid();if(!reserved.Add(next))return false;
-        var primitive=new ScenePrimitive3D(next,Draft.Name,true,Draft.Kind,Draft.Position,Vector3.Zero,Draft.Scale,Draft.Rgb);
-        if(!primitive.IsValid)return false;
-        var all=items.Append(primitive).ToArray();
+        if(!ReferenceEquals(current,_snapshot)||!TryBuild(current,[Draft],out result,out var ids,projectDirectory))return false;
+        id=ids[0];return true;
+    }
+
+    /// <summary>Bind a complete group without reading any files; exact OBJ budget is validated only after confirmation.</summary>
+    internal static bool CanInsert(ForgeSceneManifest scene,IReadOnlyList<LocalAiCreate3DDraft> drafts)=>TryRead(scene,drafts,out _,out _);
+
+    /// <summary>Validate all geometry and host IDs before returning one new scene; no partial mutation on any failure.</summary>
+    internal static bool TryBuild(ForgeSceneManifest current,IReadOnlyList<LocalAiCreate3DDraft> drafts,out ForgeSceneManifest result,out Guid[] ids,string? projectDirectory=null)
+    {
+        result=current;ids=[];
+        if(!TryRead(current,drafts,out var items,out var reserved))return false;
+        var additions=new ScenePrimitive3D[drafts.Count];var nextIds=new Guid[drafts.Count];
+        for(int i=0;i<drafts.Count;i++)
+        {
+            Guid next=Guid.NewGuid();if(!reserved.Add(next))return false;
+            var primitive=drafts[i].Primitive(next);if(!primitive.IsValid)return false;
+            additions[i]=primitive;nextIds[i]=next;
+        }
+        var all=items.Concat(additions).ToArray();
         // The trusted authoring host, never the model, may validate already-referenced local OBJ geometry.
-        // The built-in budget can be checked without any file access. Missing or redirected assets fail closed.
         if(all.Any(p=>p.AssetPath is not null))
         {
             if(string.IsNullOrEmpty(projectDirectory))return false;
@@ -104,24 +130,23 @@ internal sealed class LocalAiCreate3DProposal
             catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
             {return false;}
         }
-        result=ScenePrimitives3D.Write(current,all);id=next;return true;
+        result=ScenePrimitives3D.Write(current,all);ids=nextIds;return true;
     }
 
-    /// <summary>Read existing geometry with the real authoring validator. Reject malformed or duplicate identities and names conflicting across dimensions.</summary>
-    private static bool TryRead(ForgeSceneManifest scene,LocalAiCreate3DDraft draft,out ScenePrimitive3D[] items,out HashSet<Guid> reserved)
+    /// <summary>Reject malformed identities, duplicate draft names, conflicting scene names, and complete built-in triangle overflow.</summary>
+    private static bool TryRead(ForgeSceneManifest scene,IReadOnlyList<LocalAiCreate3DDraft> drafts,out ScenePrimitive3D[] items,out HashSet<Guid> reserved)
     {
         items=[];reserved=[];
-        if(!draft.Valid||scene.Entities is null||scene.Entities.Length>LocalAiCreateDraft.MaxEntities)return false;
+        if(drafts.Count is <1 or >LocalAiLayout3DDraft.MaxObjects||scene.Entities is null||scene.Entities.Length>LocalAiCreateDraft.MaxEntities)return false;
+        var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var draft in drafts)if(!draft.Valid||!names.Add(draft.Name))return false;
         try{items=ScenePrimitives3D.Read(scene);}
         catch(InvalidDataException){return false;}
-        if(items.Length>=ScenePrimitives3D.Limit)return false;
+        if(items.Length+drafts.Count>ScenePrimitives3D.Limit)return false;
         foreach(var entity in scene.Entities)
-            if(entity is null||entity.Id==Guid.Empty||!reserved.Add(entity.Id)||string.Equals(entity.Name?.Trim(),draft.Name,StringComparison.OrdinalIgnoreCase))return false;
+            if(entity is null||entity.Id==Guid.Empty||!reserved.Add(entity.Id)||names.Contains(entity.Name?.Trim()??""))return false;
         foreach(var primitive in items)
-            if(primitive.Id==Guid.Empty||!reserved.Add(primitive.Id)||string.Equals(primitive.Name.Trim(),draft.Name,StringComparison.OrdinalIgnoreCase))return false;
-        // Count all existing built-in shapes, including disabled ones. OBJ geometry is validated against the
-        // real complete budget at confirmation by the host, with its known project root.
-        var candidate=new ScenePrimitive3D(Guid.Empty,draft.Name,true,draft.Kind,draft.Position,Vector3.Zero,draft.Scale,draft.Rgb);
-        return ProjectMeshAssets.WithinBudget(items.Append(candidate),new Dictionary<string,ObjTriangle[]>());
+            if(primitive.Id==Guid.Empty||!reserved.Add(primitive.Id)||names.Contains(primitive.Name.Trim()))return false;
+        return ProjectMeshAssets.WithinBudget(items.Concat(drafts.Select(d=>d.Primitive(Guid.Empty))),new Dictionary<string,ObjTriangle[]>());
     }
 }
