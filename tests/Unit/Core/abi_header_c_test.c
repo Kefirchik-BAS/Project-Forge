@@ -115,6 +115,14 @@ int main(void)
     _Static_assert(sizeof(ForgePhysics3DSegmentHit)==48, "Physics3D hit ABI");
     _Static_assert(sizeof(ForgePhysics3DGroundQuery)==24, "Physics3D ground query ABI");
     _Static_assert(sizeof(ForgePhysics3DGroundHit)==48, "Physics3D ground hit ABI");
+    ForgePhysics3DBodyDesc sensor = {0};
+    sensor.struct_size = (uint32_t)sizeof(sensor);
+    ForgePhysics3DFilterDesc filter = {(uint32_t)sizeof(filter), 0, 255, 0};
+    const ForgeResult sensor_result = Forge_AttachPhysicsSensor3D(0, 0, 0, &sensor, &filter);
+    if (sensor_result != FORGE_INVALID_ARGUMENT && sensor_result != FORGE_UNSUPPORTED) return 8;
+    uint32_t sensor_count = 73;
+    const ForgeResult sensor_query = Forge_GetPhysicsBody3DSensorContacts(0, 0, 0, FORGE_CONTACT3D_ACTIVE, NULL, 0, &sensor_count);
+    if ((sensor_query != FORGE_INVALID_HANDLE && sensor_query != FORGE_UNSUPPORTED) || sensor_count != 73) return 9;
     ForgeApiVersion version = {0};
     version.struct_size = (uint32_t)sizeof(version);
     if (Forge_GetApiVersion(&version) != FORGE_OK)
@@ -122,7 +130,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 27 ||
+    if (version.abi_major != 1 || version.abi_minor != 28 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;
