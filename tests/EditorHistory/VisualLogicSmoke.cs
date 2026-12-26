@@ -1560,10 +1560,10 @@ internal static class VisualLogicSmoke
                 Node(type, ("entity_id", bodyId), (key, normal), ("operand_variable_id", variable)) with { Id = property.Id }, end] }), "GRAPH_PROPERTY");
             foreach (var (value, expected) in new[] { (int.MinValue, low), (low, low), (normal, normal), (high, high), (int.MaxValue, high) })
             {
-                var set = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", value));
+                var setLightProperty = Node(GraphNodeTypes.SetInt, ("variable_id", variable), ("value", value));
                 var dynamicProperty = Node(type, ("entity_id", bodyId), ("operand_variable_id", variable));
-                var program = GraphCompiler.Compile(graph with { Nodes = [start, set, dynamicProperty, end], Events = [Entry(start)],
-                    Connections = [Connect(start, "out", set), Connect(set, "out", dynamicProperty), Connect(dynamicProperty, "out", end)] },
+                var program = GraphCompiler.Compile(graph with { Nodes = [start, setLightProperty, dynamicProperty, end], Events = [Entry(start)],
+                    Connections = [Connect(start, "out", setLightProperty), Connect(setLightProperty, "out", dynamicProperty), Connect(dynamicProperty, "out", end)] },
                     sceneEntities: bodySet, sceneLights: bodySet);
                 var result = program.Instantiate().Start().Commands.Single();
                 if (result.Kind != kind || result.EntityId != bodyId || result.Value != expected)
