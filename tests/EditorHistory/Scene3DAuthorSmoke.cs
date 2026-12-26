@@ -61,6 +61,104 @@ public partial class MainWindow
         finally{dialog.Close();}
     }
 
+    /// <summary>Create an authored row through the actual modal, checking atomic cancellation, coordinates, names, budget, identity and save snapshot.</summary>
+    private static async Task VerifyScene3DArrayAsync()
+    {
+        if(new Scene3DArrayRequest(128,Vector3.UnitX).TryPositions(Vector3.Zero,128,out _)||
+            new Scene3DArrayRequest(1,Vector3.Zero).TryPositions(Vector3.Zero,2,out _)||
+            new Scene3DArrayRequest(1,new(float.NaN,0,0)).TryPositions(Vector3.Zero,2,out _)||
+            new Scene3DArrayRequest(1,new(1e-10f,0,0)).TryPositions(new(99,0,0),2,out _)||
+            new Scene3DArrayRequest(2,Vector3.UnitX).TryPositions(new(99,0,0),2,out _)||
+            !new Scene3DArrayRequest(1,Vector3.UnitX).TryPositions(new(99,0,0),1,out var edge)||edge.Single().X!=100||
+            !new Scene3DArrayRequest(2,new(.1f,0,0)).TryPositions(new(99.8f,0,0),2,out var decimalEdge)||decimalEdge[^1].X!=100)
+            throw new Exception("3D array position or count bounds");
+        string root=Path.Combine(Path.GetTempPath(),"forge-3d-array-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root,"Assets","Meshes"));string file=Path.Combine(root,"Assets","Meshes","row.obj");
+        const string data="v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";File.WriteAllText(file,data);
+        var baseline=LocalAiSmoke.Fixture();
+        baseline=baseline with{Entities=[baseline.Entities[0] with{Name="РЯД (3)"},baseline.Entities[1]]};
+        var source=ScenePrimitives3D.Read(baseline)[0] with{Name="Ряд",Kind="obj",AssetPath="Assets/Meshes/row.obj",
+            Position=new(2,3,4),Rotation=new(0,20,0),Scale=new(1,2,1),Rgb=0x789ABC,AngularVelocity=Vector3.Zero,ControlSpeed=0,Character=null,Body=null};
+        source=source with{Body=SceneBody3D.DefaultFor(source)};
+        var occupied=source with{Id=Guid.NewGuid(),Name="ряд (2)",Position=new(-2,3,4),Enabled=false};
+        var controlled=source with{Id=Guid.NewGuid(),Name="Управляемый",Kind="cube",AssetPath=null,Body=null,ControlSpeed=2};
+        var original=new[]{source,occupied,controlled};
+        var scene=ScenePrimitives3D.Write(baseline,original);
+        var host=new Window();host.Show();
+        var dialog=new Scene3DWindow(scene,root);
+        var finished=dialog.ShowDialog<ForgeSceneManifest?>(host);
+        T Find<T>(Window window,string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(Window window,string name)=>Find<Button>(window,name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task Wait(Func<bool> ready,string error)
+        {
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            while(!ready()&&timer.Elapsed<TimeSpan.FromSeconds(4))await Task.Delay(20);
+            if(!ready())throw new Exception(error);
+        }
+        async Task<Scene3DArrayWindow> Open()
+        {
+            Click(dialog,"Scene3DArrayCopies");
+            await Wait(()=>dialog.OwnedWindows.OfType<Scene3DArrayWindow>().Any(x=>x.IsVisible),"3D array modal not visible");
+            return dialog.OwnedWindows.OfType<Scene3DArrayWindow>().Single(x=>x.IsVisible);
+        }
+        try
+        {
+            var canvas=Find<Scene3DCanvas>(dialog,"Scene3DPreview");
+            var list=Find<ListBox>(dialog,"Scene3DObjects");
+            var undo=Find<Button>(dialog,"Scene3DUndo");var array=Find<Button>(dialog,"Scene3DArrayCopies");
+            await Wait(()=>canvas.Selected==source.Id&&array.IsEnabled,"3D array source not ready");
+            var first=await Open();Click(first,"Scene3DArrayCancel");
+            await Wait(()=>!first.IsVisible,"3D array cancel did not close");
+            if(!canvas.Items.SequenceEqual(original)||undo.IsEnabled)throw new Exception("3D array cancel mutated draft or history");
+            var modal=await Open();
+            var count=Find<TextBox>(modal,"Scene3DArrayCount");
+            var x=Find<TextBox>(modal,"Scene3DArrayStepX");var y=Find<TextBox>(modal,"Scene3DArrayStepY");var z=Find<TextBox>(modal,"Scene3DArrayStepZ");
+            var apply=Find<Button>(modal,"Scene3DArrayApply");
+            count.Text="128";await Wait(()=>!apply.IsEnabled,"3D excessive count accepted");
+            count.Text="3";x.Text="200";await Wait(()=>!apply.IsEnabled,"3D out of bounds accepted");
+            x.Text="0";await Wait(()=>!apply.IsEnabled,"3D zero offset accepted");
+            x.Text="2";y.Text="0,5";z.Text="-3";
+            await Wait(()=>apply.IsEnabled&&Find<TextBlock>(modal,"Scene3DArraySummary").Text!.Contains("8"),"3D valid array preview");
+            Click(modal,"Scene3DArrayApply");await Wait(()=>canvas.Items.Length==6,"3D array not applied");
+            var complete=canvas.Items.ToArray();var copies=complete.Skip(3).ToArray();
+            if(complete.Select(p=>p.Id).Distinct().Count()!=6||canvas.Selected!=copies[^1].Id||
+                !complete.Take(3).SequenceEqual(original)||copies.Select(p=>p.Name).SequenceEqual(new[]{"Ряд (4)","Ряд (5)","Ряд (6)"})==false)
+                throw new Exception("3D array ID, names or selection");
+            for(int i=0;i<copies.Length;i++)
+                if(copies[i]!=(source with{Id=copies[i].Id,Name=copies[i].Name,Position=source.Position+new Vector3(2,.5f,-3)*(i+1)}))
+                    throw new Exception("3D array copy altered original properties");
+            if(File.ReadAllText(file)!=data||!ScenePrimitives3D.Read(scene).SequenceEqual(original))
+                throw new Exception("3D array modified original files before Apply");
+            File.Delete(file);
+            if(dialog.CreateArrayCopies(new(1,Vector3.UnitX))||!canvas.Items.SequenceEqual(complete))
+                throw new Exception("3D missing mesh array was not atomic");
+            File.WriteAllText(file,data);
+            Click(dialog,"Scene3DUndo");await Wait(()=>canvas.Items.SequenceEqual(original)&&canvas.Selected==source.Id,"3D array one-step undo");
+            if(undo.IsEnabled)throw new Exception("3D array undo contained extra history entries");
+            Click(dialog,"Scene3DRedo");await Wait(()=>canvas.Items.SequenceEqual(complete),"3D array exact redo");
+            list.SelectedItem=list.Items.OfType<ListBoxItem>().Single(row=>row.Tag is Guid id&&id==controlled.Id);
+            await Wait(()=>canvas.Selected==controlled.Id&&!array.IsEnabled,"3D controlled object array not disabled");
+            if(dialog.CreateArrayCopies(new(1,Vector3.UnitX)))throw new Exception("3D controlled copy accepted");
+            Click(dialog,"Scene3DApply");
+            var result=await finished;
+            if(result is null||!ScenePrimitives3D.Read(result).SequenceEqual(complete)||!ScenePrimitives3D.Read(scene).SequenceEqual(original))
+                throw new Exception("3D array Apply snapshot did not preserve exact copies");
+        }
+        finally{dialog.Close();host.Close();Directory.Delete(root,true);}
+        var sphere=source with{Kind="sphere",AssetPath=null,Body=null,Scale=Vector3.One};
+        var spheres=Enumerable.Range(0,36).Select(i=>sphere with{Id=Guid.NewGuid(),Name="Sphere "+i,Position=new(i,0,0)}).ToArray();
+        var budget=new Scene3DWindow(ScenePrimitives3D.Write(baseline,spheres));budget.Show();
+        try
+        {
+            var canvas=Find<Scene3DCanvas>(budget,"Scene3DPreview");
+            await Wait(()=>canvas.Selected==spheres[0].Id,"3D budget fixture");
+            if(budget.CreateArrayCopies(new(1,new(0,0,2)))||!canvas.Items.SequenceEqual(spheres)||Find<Button>(budget,"Scene3DUndo").IsEnabled)
+                throw new Exception("3D array over budget not atomic");
+        }
+        finally{budget.Close();}
+        Console.WriteLine("3D array: real modal, bounds, names, exact properties, protected controls, atomic asset/budget failures, undo/redo and Apply PASS.");
+    }
+
     /// <summary>Project-only 3D copy and paste across actual scene windows, including exact referenced mesh validation and undo.</summary>
     private static async Task VerifyScene3DClipboardAsync()
     {
