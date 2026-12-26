@@ -5906,6 +5906,124 @@ public partial class MainWindow
             throw new Exception("Batch persistence");
     }
 
+    /// <summary>Check deliberate group reset, exact preview revision, component removal/addition and untouched baselines.</summary>
+    private async Task VerifyPrefabOverrideResetAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Reset local prefab groups");
+        await ShowProjectAsync(project);
+        var pose = new ForgeTransform2D(21, 34, 0, 1, 1);
+        var box = new SceneBox2D(37, 24, Layer: 2);
+        var visual = SceneSpritePresentation.Default with { TintRgb = 0x112233, OpacityPercent = 80 };
+        var decor = new SceneDecorBehaviour("rotate", 20, 0);
+        var source = decor.Write(visual.Write(SceneBox2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Source object" }, pose), box)));
+        string file = await _projectService.CreatePrefabAsync(project, "Reset source", source);
+        string path = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Prefabs", file);
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, WriteIndented = true };
+        var manifest = JsonSerializer.Deserialize<ForgePrefabManifest>(await File.ReadAllTextAsync(path), options)!;
+        RefreshPrefabs(file);
+        if (!await InsertPrefabAsync(true)) throw new Exception("Reset fixture insert");
+        Guid target = _selectedEntityId!.Value;
+        if (ResetPrefabOverridesButton.IsEnabled || await ResetPrefabOverridesAsync()) throw new Exception("No override reset enabled");
+        if (!await InsertPrefabAsync(true)) throw new Exception("Second reset fixture insert");
+        Guid other = _selectedEntityId!.Value;
+        var localVisual = visual with { TintRgb = 0xAABBCC, OpacityPercent = 35 };
+        var localPose = new ForgeTransform2D(-56, 20, -22, 1.5, 0.75);
+        var light = new PointLight2D(180, 90, 0x123456, 25);
+        _currentScene = _currentScene! with { Entities = _currentScene.Entities.Select(e => e.Id == target ?
+            SceneLighting2D.Write(SceneDecorBehaviour.Remove(localVisual.Write(ForgeSceneTransform2D.Write(e, localPose))), light)
+                with { Name = "Local target", Enabled = false } : e).ToArray() };
+        RefreshHierarchy(target);
+        if (!await SaveCurrentAsync()) throw new Exception("Reset fixture save");
+        ResetHistory(); RefreshHierarchy(target);
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        var originalEntity = Entity(target);
+        var before = _currentScene;
+        if (!ResetPrefabOverridesButton.IsEnabled || PrefabInstanceRules.CountOverrides(originalEntity) != 3)
+            throw new Exception("Local override reset not offered");
+        var nextBox = box with { Width = 90 };
+        var nextDecor = decor with { Rate = 50 };
+        var latestRoot = SceneLighting2D.Write(nextDecor.Write(SceneBox2D.Write(manifest.Root, nextBox)), light);
+        latestRoot = latestRoot with { Components = latestRoot.Components.Where(c => c.TypeId != SceneSpritePresentation.TypeId).ToArray() };
+        var latest = manifest with { Root = latestRoot };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(latest, options));
+        var exact = await File.ReadAllBytesAsync(path);
+        OnViewStateClick(LockButton, new RoutedEventArgs());
+        if (ResetPrefabOverridesButton.IsEnabled || await ResetPrefabOverridesAsync()) throw new Exception("Locked reset offered");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+
+        async Task<PrefabOverrideResetWindow> Open()
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<PrefabOverrideResetWindow>().FirstOrDefault(w => w.IsVisible) is { } w) return w;
+                await Task.Delay(20);
+            }
+            throw new Exception("Reset group preview unavailable");
+        }
+        T Find<T>(PrefabOverrideResetWindow dialog, string name) where T : Control =>
+            dialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        void Click(PrefabOverrideResetWindow dialog, string name) =>
+            Find<Button>(dialog, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Check(PrefabOverrideResetWindow dialog, string key) => Find<CheckBox>(dialog, "PrefabReset_" + key).IsChecked = true;
+        var pending = ResetPrefabOverridesAsync(); var preview = await Open();
+        var checks = preview.GetLogicalDescendants().OfType<CheckBox>().ToArray();
+        if (checks.Length != 3 || checks.Any(check => check.IsChecked == true) || Find<Button>(preview, "PrefabResetApply").IsEnabled ||
+            !Find<SelectableTextBlock>(preview, "PrefabResetDetails_visual").Text!.Contains(SceneSpritePresentation.TypeId) ||
+            !Find<SelectableTextBlock>(preview, "PrefabResetDetails_decoration").Text!.Contains(SceneDecorBehaviour.TypeId) ||
+            Find<SelectableTextBlock>(preview, "PrefabResetDetails_lighting").Text != EditorLocalization.Get("PrefabResetValuesMatch"))
+            throw new Exception("Selective reset preview does not reflect exact overrides");
+        Click(preview, "PrefabResetCancel");
+        if (await pending || !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Reset cancel wrote scene");
+        pending = ResetPrefabOverridesAsync(); preview = await Open(); Check(preview, "decoration");
+        await File.AppendAllTextAsync(path, "\n"); Click(preview, "PrefabResetApply");
+        if (await pending || !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Stale reset revision committed");
+        await File.WriteAllBytesAsync(path, exact);
+        pending = ResetPrefabOverridesAsync(); preview = await Open(); Check(preview, "decoration");
+        RefreshHierarchy(other); Click(preview, "PrefabResetApply");
+        if (await pending || !ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Stale reset selection committed");
+        string absent = path + ".absent"; File.Move(path, absent); RefreshHierarchy(target);
+        if (await ResetPrefabOverridesAsync() || !ReferenceEquals(before, _currentScene))
+            throw new Exception("Missing reset source wrote scene");
+        File.Move(absent, path);
+
+        pending = ResetPrefabOverridesAsync(); preview = await Open(); Check(preview, "decoration"); Check(preview, "lighting");
+        Click(preview, "PrefabResetApply");
+        if (!await pending || SceneDecorBehaviour.Read(Entity(target)) != nextDecor ||
+            SceneLighting2D.Read(Entity(target)) != light || SceneSpritePresentation.Read(Entity(target)) != localVisual ||
+            SceneBox2D.Read(Entity(target)) != box || PrefabInstanceRules.CountOverrides(Entity(target)) != 1 ||
+            Entity(target).PrefabInstance!.Baseline["physics"] != originalEntity.PrefabInstance!.Baseline["physics"] ||
+            Entity(target).PrefabInstance!.Baseline["visual"] != originalEntity.PrefabInstance!.Baseline["visual"] ||
+            Entity(target).Name != "Local target" || Entity(target).Enabled || ForgeSceneTransform2D.Read(Entity(target)) != localPose ||
+            PrefabInstanceRules.CountOverrides(Entity(other)) != 0 || !(await File.ReadAllBytesAsync(path)).SequenceEqual(exact))
+            throw new Exception("Selective reset changed untouched group, identity or source");
+        var reset = _currentScene;
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled || PrefabInstanceRules.CountOverrides(Entity(target)) != 3)
+            throw new Exception("Selective reset undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(reset, _currentScene) || PrefabInstanceRules.CountOverrides(Entity(target)) != 1)
+            throw new Exception("Selective reset redo");
+
+        pending = ResetPrefabOverridesAsync(); preview = await Open(); Check(preview, "visual"); Click(preview, "PrefabResetApply");
+        if (!await pending || Entity(target).Components.Any(c => c.TypeId == SceneSpritePresentation.TypeId) ||
+            PrefabInstanceRules.CountOverrides(Entity(target)) != 0 || ResetPrefabOverridesButton.IsEnabled ||
+            SceneBox2D.Read(Entity(target)) != box)
+            throw new Exception("Explicit source removal was not restored");
+        if (!await RefreshLinkedPrefabAsync() || SceneBox2D.Read(Entity(target)) != nextBox ||
+            ForgeSceneTransform2D.Read(Entity(target)) != localPose || PrefabInstanceRules.CountOverrides(Entity(target)) != 0)
+            throw new Exception("Reset group did not resume normal inheritance");
+        if (!await SaveCurrentAsync()) throw new Exception("Reset save");
+        await ShowProjectAsync(project); RefreshHierarchy(target);
+        if (PrefabInstanceRules.CountOverrides(Entity(target)) != 0 || SceneDecorBehaviour.Read(Entity(target)) != nextDecor ||
+            SceneLighting2D.Read(Entity(target)) != light || SceneBox2D.Read(Entity(target)) != nextBox ||
+            Entity(target).Components.Any(c => c.TypeId == SceneSpritePresentation.TypeId) || ResetPrefabOverridesButton.IsEnabled)
+            throw new Exception("Reset inherited state not persisted");
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -7550,6 +7668,7 @@ public partial class MainWindow
             await VerifyGroupPhysicsAsync(root);
             await VerifyPinnedInspectorAsync(root);
             await VerifySelectionNavigationAsync(root);
+            await VerifyPrefabOverrideResetAsync(root);
             await VerifyPrefabBatchRefreshAsync(root);
             await VerifyPrefabSourceReplacementAsync(root);
             await VerifyLinkedPrefabAsync(root);
