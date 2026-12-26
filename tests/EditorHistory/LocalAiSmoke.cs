@@ -7,6 +7,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -35,6 +36,8 @@ internal static class LocalAiSmoke
     {
         var scene=Fixture();
         VerifyFocus(scene);
+        var graph=GraphFixture();
+        VerifyGraphContext(scene,graph);
         var context=LocalAiContext.Capture(scene,false);
         var named=LocalAiContext.Capture(scene,true);
         foreach(var value in new[]{context.Json,named.Json})
@@ -110,6 +113,7 @@ internal static class LocalAiSmoke
             if(handler.Gets+handler.Posts!=before)throw new Exception("Cancelled discovery performed I/O");
         }
         await VerifyModalAsync(scene);
+        await VerifyGraphModalAsync(scene,graph);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
     }
@@ -151,6 +155,93 @@ internal static class LocalAiSmoke
         using(var json=JsonDocument.Parse(invalid.Json))
             if(json.RootElement.GetProperty("focus").GetProperty("transform").EnumerateObject().Any()||invalid.Json.Contains("SECRET"))
                 throw new Exception("Advisor focus malformed numeric data");
+    }
+
+    /// <summary>Real graph draft with secret-bearing fields that must never appear in the model preview.</summary>
+    internal static GraphDocument GraphFixture()
+    {
+        var draft=SceneGraphDraft.Create("SECRET_GRAPH_NAME",[]);
+        draft.AddVariable("SECRET_VARIABLE",987654321);
+        var graph=draft.Document;
+        return graph with{Nodes=graph.Nodes.Select(n=>n.NodeTypeId==GraphNodeTypes.Message?n with
+        {Properties=new(){["text"]=JsonSerializer.SerializeToElement("SECRET_MESSAGE C:/PRIVATE/script.cs")}}:n).ToArray(),
+            Metadata=JsonSerializer.SerializeToElement(new{secret="SECRET_METADATA"})};
+    }
+
+    /// <summary>Verify graph draft privacy, selected ordinal, catalog edges, malformed endpoint handling and truncation.</summary>
+    private static void VerifyGraphContext(ForgeSceneManifest scene,GraphDocument graph)
+    {
+        var selected=graph.Nodes[1].Id;
+        var choice=LocalAiContext.FocusChoices(scene,null).Single(x=>x.Is3D);
+        var context=LocalAiContext.Capture(scene,true,choice,graph,selected);
+        if(context.Json.Contains("SECRET")||context.Json.Contains("PRIVATE")||context.Json.Contains("987654321")||
+            context.Json.Contains(graph.GraphId.ToString())||graph.Nodes.Any(n=>context.Json.Contains(n.Id.ToString()))||
+            Encoding.UTF8.GetByteCount(context.Json)>LocalAiContext.MaxBytes)
+            throw new Exception("Advisor graph exposed private payload or exceeded combined scope");
+        using(var json=JsonDocument.Parse(context.Json))
+        {
+            var root=json.RootElement;var g=root.GetProperty("graph");var sample=g.GetProperty("sample_nodes");var arcs=g.GetProperty("sample_links");
+            if(root.GetProperty("schema").GetString()!="forge.advisor.scene.v3"||root.GetProperty("focus").GetProperty("dimension").GetString()!="3d"||
+                g.GetProperty("nodes").GetInt32()!=3||g.GetProperty("variables").GetInt32()!=1||g.GetProperty("selected_node").GetInt32()!=2||
+                sample[0].GetProperty("n").GetInt32()!=2||sample[0].GetProperty("kind").GetString()!="flow.message"||
+                arcs.GetArrayLength()!=2||g.GetProperty("truncated").GetBoolean()||g.GetProperty("unresolved_or_unscanned_links").GetInt32()!=0)
+                throw new Exception("Advisor graph catalog topology");
+        }
+        var invalid=graph with{Nodes=graph.Nodes.Append(graph.Nodes[1]).Append(graph.Nodes[2] with{Id=Guid.NewGuid(),NodeTypeId="SECRET_UNKNOWN_NODE"}).ToArray(),
+            Connections=graph.Connections.Append(graph.Connections[0] with{Id=Guid.NewGuid(),FromPortId="SECRET_UNKNOWN_PORT"})
+                .Append(graph.Connections[0] with{Id=Guid.NewGuid(),ToNodeId=Guid.NewGuid()}).ToArray()};
+        var bad=LocalAiGraphContext.Capture(invalid,selected);
+        if(bad.GetRawText().Contains("SECRET")||bad.GetProperty("ambiguous_nodes").GetInt32()!=2||
+            bad.GetProperty("unknown_nodes").GetInt32()!=1||bad.GetProperty("unresolved_or_unscanned_links").GetInt32()!=4||
+            !bad.GetProperty("selected_omitted").GetBoolean()||bad.GetProperty("sample_links").GetArrayLength()!=0)
+            throw new Exception("Advisor malformed graph interpreted as valid flow");
+        var many=Enumerable.Range(0,300).Select(i=>graph.Nodes[0] with{Id=Guid.NewGuid()}).ToArray();
+        var crowded=graph with{Nodes=many,Connections=Enumerable.Range(0,600).Select(i=>new GraphConnection{
+            Id=Guid.NewGuid(),FromNodeId=many[i%300].Id,FromPortId="out",ToNodeId=many[(i+1)%300].Id,ToPortId="in"}).ToArray()};
+        var bounded=LocalAiGraphContext.Capture(crowded,many[255].Id);
+        if(!bounded.GetProperty("truncated").GetBoolean()||bounded.GetProperty("scanned_nodes").GetInt32()!=256||
+            bounded.GetProperty("scanned_connections").GetInt32()!=512||bounded.GetProperty("selected_node").GetInt32()!=256||
+            bounded.GetProperty("sample_nodes")[0].GetProperty("n").GetInt32()!=256||
+            Encoding.UTF8.GetByteCount(bounded.GetRawText())>LocalAiGraphContext.MaxBytes)
+            throw new Exception("Advisor graph sampling/selected-node limit");
+        if(!LocalAiGraphContext.Capture(crowded,many[299].Id).GetProperty("selected_omitted").GetBoolean())
+            throw new Exception("Advisor graph out-of-budget selected node");
+        if(graph.Nodes[1].Properties["text"].GetString()!="SECRET_MESSAGE C:/PRIVATE/script.cs")
+            throw new Exception("Advisor graph mutated source");
+    }
+
+    /// <summary>Exercise graph opt-in and exact preview through the actual modal using an offline server fixture.</summary>
+    private static async Task VerifyGraphModalAsync(ForgeSceneManifest scene,GraphDocument graph)
+    {
+        var handler=new FixtureHandler();var window=new LocalAiWindow(scene,new LocalAiClient(handler),
+            graphSnapshot:graph,selectedGraphNode:graph.Nodes[1].Id);
+        window.Show();await WaitUntil(()=>window.IsVisible,"Advisor graph modal");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var toggle=Find<CheckBox>("LocalAiGraphEnabled");var preview=Find<TextBox>("LocalAiContextPreview");
+            if(!toggle.IsVisible||toggle.IsChecked==true||preview.Text?.Contains("\"graph\"")==true||handler.Gets!=0)
+                throw new Exception("Advisor graph not opt-in");
+            toggle.IsChecked=true;
+            await WaitUntil(()=>preview.Text?.Contains("\"graph\"")==true,"Graph preview included");
+            if(preview.Text!.Contains("SECRET"))throw new Exception("Graph preview disclosed private property");
+            string expected=preview.Text;
+            Click("LocalAiConnect");
+            Find<TextBox>("LocalAiQuestion").Text="Что улучшить?";
+            await WaitUntil(()=>Find<Button>("LocalAiSend").IsEnabled,"Graph request ready");
+            Click("LocalAiSend");
+            await WaitUntil(()=>Find<TextBox>("LocalAiAnswer").Text=="Добавьте освещение.","Graph advisor answer");
+            VerifyRequest(handler.LastBody!,expected);
+            Find<CheckBox>("LocalAiContextEnabled").IsChecked=false;
+            await WaitUntil(()=>!toggle.IsEnabled&&preview.Text==EditorLocalization.Get("LocalAiContextOff"),"Graph context off");
+            Click("LocalAiSend");
+            await WaitUntil(()=>handler.Posts==2&&Find<Button>("LocalAiSend").IsEnabled,"Graph opted out reply");
+            using(var body=JsonDocument.Parse(handler.LastBody!))
+                if(body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!="Что улучшить?")
+                    throw new Exception("Graph data sent despite context opt-out");
+        }
+        finally{window.Close();}
     }
 
     /// <summary>Native Ollama fixtures verify that no project data is sent until all local-only proofs pass.</summary>
@@ -447,6 +538,25 @@ public partial class MainWindow
             for(int i=0;i<50&&!OwnedWindows.OfType<LocalAiWindow>().Any();i++)await Task.Delay(20);
             var modal=OwnedWindows.OfType<LocalAiWindow>().Single();
             modal.Close();
+            // The production graph toolbar receives the unsaved in-memory draft, without saving a graph file.
+            var graphWindow=new GraphEditorWindow(project,_currentScene!,null);
+            graphWindow.Show();
+            try
+            {
+                var button=graphWindow.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="GraphLocalAiButton");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for(int i=0;i<50&&!graphWindow.OwnedWindows.OfType<LocalAiWindow>().Any();i++)await Task.Delay(20);
+                var graphModal=graphWindow.OwnedWindows.OfType<LocalAiWindow>().Single();
+                var toggle=graphModal.GetVisualDescendants().OfType<CheckBox>().Single(x=>x.Name=="LocalAiGraphEnabled");
+                if(!toggle.IsVisible||toggle.IsChecked==true)throw new Exception("Graph toolbar advisor opt-in");
+                toggle.IsChecked=true;
+                var preview=graphModal.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="LocalAiContextPreview");
+                if(preview.Text?.Contains("\"event.start\"")!=true)throw new Exception("Graph toolbar did not capture current draft");
+                graphModal.Close();
+            }
+            finally{graphWindow.Close();}
+            if(File.Exists(Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,ProjectService.SceneGraphRelative(_currentScene!.SceneId))))
+                throw new Exception("Advisor graph toolbar saved a draft");
             await LocalAiSmoke.RunAsync();
         }
         finally{_currentProject=oldProject;_currentScene=oldScene;}

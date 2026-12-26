@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -44,12 +45,14 @@ internal sealed class LocalAiContext
     }
 
     /// <summary>Build a snapshot of the active in-memory scene only. Labels and detailed object focus are opt-in.</summary>
-    internal static LocalAiContext Capture(ForgeSceneManifest scene,bool includeLabels,LocalAiFocusChoice? focus=null)
+    internal static LocalAiContext Capture(ForgeSceneManifest scene,bool includeLabels,LocalAiFocusChoice? focus=null,
+        GraphDocument? graph=null,Guid? selectedGraphNode=null)
     {
         var entities=scene.Entities??[];
         var primitives=ScenePrimitives3D.Read(scene);
         var sampled=entities.Take(EntityScanLimit).Where(e=>e is not null).ToArray();
         object? focused=focus is null?null:Focus(focus,sampled,primitives,includeLabels);
+        JsonElement? graphSummary=graph is null?null:LocalAiGraphContext.Capture(graph,selectedGraphNode);
         var counts=new SortedDictionary<string,int>(StringComparer.Ordinal);
         bool incomplete=sampled.Length!=entities.Length;
         var entityDetails=new List<object>();
@@ -77,8 +80,9 @@ internal sealed class LocalAiContext
         bool camera3d=SceneCamera3D.Read(scene).HasValue;
         string Serialize()=>JsonSerializer.Serialize(new
         {
-            schema=focused is null?"forge.advisor.scene.v1":"forge.advisor.scene.v2",
-            scope="active in-memory scene; no file contents",focus=focused,
+            schema=graphSummary.HasValue?"forge.advisor.scene.v3":focused is null?"forge.advisor.scene.v1":"forge.advisor.scene.v2",
+            scope=graphSummary.HasValue?"active in-memory scene and graph draft; no file contents":"active in-memory scene; no file contents",
+            focus=focused,graph=graphSummary,
             name=includeLabels?Label(scene.Name):null,
             entities2d=entities.Length,scanned2d=sampled.Length,enabled2d,
             components2d=counts,

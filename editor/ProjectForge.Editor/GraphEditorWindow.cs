@@ -139,6 +139,10 @@ internal sealed partial class GraphEditorWindow : Window
                 _armed = null; Refresh(); if (_selected is Guid id) FocusNode(id);
             });
         }));
+        var advisor=MakeButton("LocalAiGraphButton",ShowLocalAdvisorAsync);
+        advisor.Name="GraphLocalAiButton";
+        ToolTip.SetTip(advisor,T("LocalAiGraphHelp"));
+        toolbar.Children.Add(advisor);
         var advanced = new WrapPanel { Orientation = Orientation.Horizontal, IsVisible = false };
         var showTools = MakeButton("GraphMoreTools", () => { advanced.IsVisible = !advanced.IsVisible; });
         toolbar.Children.Add(showTools);
@@ -290,6 +294,13 @@ internal sealed partial class GraphEditorWindow : Window
         Refresh();
         if (attachTrigger is Guid trigger)
             TryEdit(() => { var entry = _draft.AttachTriggerScript(trigger, scriptRecipe); Refresh(); FocusNode(entry); });
+    }
+
+    /// <summary>Show the local advisor using only the current scene and immutable draft; never save, compile or execute the graph.</summary>
+    private async void ShowLocalAdvisorAsync()
+    {
+        if(_saving)return;
+        await new LocalAiWindow(_scene,new LocalAiClient(),graphSnapshot:_draft.Document,selectedGraphNode:_selected).ShowDialog(this);
     }
 
     private static string T(string key) => EditorLocalization.Get(key);
