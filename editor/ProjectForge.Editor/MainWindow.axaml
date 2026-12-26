@@ -362,6 +362,11 @@
       <ScrollViewer x:Name="InspectorScrollViewer" Grid.Column="4" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,12,10,12">
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/><Button Grid.Column="1" Content="?" Tag="HeadingInspector" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpTitle}"/></Grid>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+            <TextBox x:Name="InspectorSearch" PlaceholderText="{DynamicResource InspectorSearchLabel}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}" ToolTip.Tip="{DynamicResource InspectorSearchHint}" MaxLength="120" IsEnabled="False"/>
+            <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><PathIcon Width="12" Height="12" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
+          </Grid>
+          <TextBlock x:Name="InspectorSearchStatus" IsVisible="False" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
           <Button x:Name="EditObjectLayersButton" Content="{DynamicResource EditObjectLayers}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnEditObjectLayersButton"/>
           <Button x:Name="AttachVisualScript" Content="{DynamicResource AttachScript}" Click="OnAttachVisualScriptClick" ToolTip.Tip="{DynamicResource ScriptHelp}"/>
           <Button x:Name="AddParameter" Content="{DynamicResource AddParameterLabel}" HorizontalAlignment="Stretch" Click="OnAddParameterClick" IsEnabled="False"/>

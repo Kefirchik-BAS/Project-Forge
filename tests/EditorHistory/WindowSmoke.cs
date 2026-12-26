@@ -5969,6 +5969,32 @@ public partial class MainWindow
             resetMenu.Close();
             await Task.Delay(60);
             if (lightCard.IsVisible) throw new Exception("Inspector reset failed");
+            var transformCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
+                .Single(border => border.Child is Expander { Tag: "HeadingTransform" });
+            var objectCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
+                .Single(border => border.Child is Expander { Tag: "HeadingObject" });
+            var transformSection = (Expander)transformCard.Child!;
+            transformSection.IsExpanded = false;
+            InspectorSearch.Text = EditorLocalization.Get("HeadingTransform").ToLowerInvariant();
+            await Task.Delay(60);
+            if (!transformCard.IsVisible || !transformSection.IsExpanded || objectCard.IsVisible)
+                throw new Exception("Inspector search did not filter and expand the matching section");
+            InspectorSearch.Text = EditorLocalization.Get("LightHeading");
+            await Task.Delay(60);
+            if (lightCard.IsVisible || !InspectorSearchStatus.IsVisible ||
+                !InspectorScrollViewer.ContextMenu!.Items.OfType<MenuItem>()
+                    .Any(item => Equals(item.Header, EditorLocalization.Get("LightHeading"))))
+                throw new Exception("Inspector search did not offer optional matching section");
+            InspectorSearch.Text = "zz-no-such-property-012345";
+            await Task.Delay(60);
+            if (!InspectorSearchStatus.IsVisible || AddParameter.IsEnabled)
+                throw new Exception("Inspector zero-result state");
+            ClearInspectorSearch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (!string.IsNullOrEmpty(InspectorSearch.Text) || InspectorSearchStatus.IsVisible || transformSection.IsExpanded ||
+                !transformCard.IsVisible || !objectCard.IsVisible || lightCard.IsVisible)
+                throw new Exception("Inspector clear did not restore original visibility and expansion");
+            transformSection.IsExpanded = true;
             if (!ReferenceEquals(beforeSearch, _currentScene)) throw new Exception("Parameter menu modified scene");
             MoveHistory(false);
             if (_selectedEntityId != original || !RedoMenu.IsEnabled) throw new Exception("Undo");
