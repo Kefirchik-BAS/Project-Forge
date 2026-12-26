@@ -66,6 +66,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private SceneCamera3D? _sceneCamera, _authoredSceneCamera;
     private SceneLighting3D? _sceneLighting;
     private System.Numerics.Vector3 _cameraFollowOrigin;
+    private bool _cameraFollowTracking;
     private Scene3DCanvas? _scene3DPreview;
 
     private bool _scene3DConfigured;
@@ -98,25 +99,50 @@ internal sealed partial class RuntimePreviewWindow : Window
         _cameraFollowOrigin = _authoredSceneCamera?.FollowId is Guid follow
             ? items.Single(p=>p.Id==follow).Position : default;
         _scene3DConfigured = true;
-        RebuildScene3D(_runtimeService.CaptureScene3D());
+        _cameraFollowTracking=false;
+        var current=_runtimeService.CaptureScene3D();
+        RefreshFollowCamera3D(current,0);
+        RebuildScene3D(current);
     }
 
     /// <summary>Rebuild the shared native/software geometry only when a runtime pose actually changes.</summary>
-    private void RefreshScene3D()
+    private void RefreshScene3D(double elapsed)
     {
         if (!_scene3DConfigured) return;
         var current = _runtimeService.CaptureScene3D();
-        if (!ReferenceEquals(current, _renderedScene3D)) RebuildScene3D(current);
+        bool changed=!ReferenceEquals(current,_renderedScene3D);
+        var oldCamera=_sceneCamera;
+        if(changed||(_cameraFollowTracking&&elapsed>0&&_authoredSceneCamera is {SmoothSeconds:>0}))
+            RefreshFollowCamera3D(current,elapsed);
+        if (changed) RebuildScene3D(current);
+        else if (oldCamera!=_sceneCamera&&_scene3DPreview is not null)
+        {
+            _scene3DPreview.Camera=_sceneCamera;
+            _scene3DPreview.InvalidateVisual();
+        }
+    }
+
+    /// <summary>Advance the camera even when meshes are unchanged; scene changes and unavailable targets reset tracking.</summary>
+    private void RefreshFollowCamera3D(ScenePrimitive3D[] items,double elapsed)
+    {
+        if (_authoredSceneCamera is { } camera && camera.FollowId is Guid follow &&
+            items.FirstOrDefault(p=>p.Id==follow) is { Enabled:true } target)
+        {
+            _sceneCamera=camera.TrackDisplacement(target.Position-_cameraFollowOrigin,
+                _cameraFollowTracking?_sceneCamera:null,elapsed);
+            _cameraFollowTracking=true;
+        }
+        else
+        {
+            _sceneCamera=_authoredSceneCamera;
+            _cameraFollowTracking=false;
+        }
     }
 
     /// <summary>Keep the software 3D layer beneath the dynamic 2D canvas and reuse unchanged geometry.</summary>
     private void RebuildScene3D(ScenePrimitive3D[] items)
     {
         _renderedScene3D = items;
-        _sceneCamera=_authoredSceneCamera;
-        if (_authoredSceneCamera is { } camera && camera.FollowId is Guid follow &&
-            items.FirstOrDefault(p=>p.Id==follow) is { Enabled:true } target)
-            _sceneCamera=camera.FollowDisplacement(target.Position-_cameraFollowOrigin);
         _sceneMesh = (_sceneMeshPoseCache ?? throw new InvalidOperationException("Unconfigured 3D mesh cache.")).Build(items);
         if (!_sceneMesh.HasGeometry) _sceneMesh = null;
         if (_sceneMesh is null && _scene3DPreview is not null)
@@ -419,7 +445,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0, bool frameTick = false, long frameTimestamp = 0)
     {
-        RefreshScene3D();
+        RefreshScene3D(cameraSeconds);
         RefreshLogicDebugger();
         RefreshScriptDebugger();
         _authoredHud.SetDocument(_runtimeService.Hud);

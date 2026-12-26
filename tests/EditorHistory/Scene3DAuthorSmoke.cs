@@ -641,7 +641,7 @@ public partial class MainWindow
             throw new Exception("Character course template");
         var exampleGraph=await ProjectService.LoadSceneGraphAsync(example,exampleScene)??throw new Exception("Character course support graph");
         var examplePlayer=ScenePrimitives3D.Read(exampleScene).Single(p=>p.Character.HasValue);
-        if(SceneCamera3D.Read(exampleScene) is not {HorizontalFollow:true} follow||follow.FollowId!=examplePlayer.Id)
+        if(SceneCamera3D.Read(exampleScene) is not {HorizontalFollow:true,SmoothSeconds:.18f} follow||follow.FollowId!=examplePlayer.Id)
             throw new Exception("Character camera preset");
         if(examplePlayer.Character is not {Acceleration:24,Braking:36}||
             ((JsonElement)exampleScene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=9)
@@ -721,7 +721,7 @@ public partial class MainWindow
             if(authored[0].Character!=SceneCharacter3D.Default||
                 ((JsonElement)_currentScene!.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=8)
                 throw new Exception("Character v8 authoring");
-            var tracking=new SceneCamera3D(new(5,6,9),new(0,1,0),52,.1f,80,player.Id,HorizontalFollow:true);
+            var tracking=new SceneCamera3D(new(5,6,9),new(0,1,0),52,.1f,80,player.Id,HorizontalFollow:true,SmoothSeconds:.2f);
             _currentScene=SceneCamera3D.Write(_currentScene!,tracking);
             await _projectService.SaveSceneAsync(project,_currentScene!);
             if(!ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual(authored))
@@ -791,10 +791,20 @@ public partial class MainWindow
                 view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
                 if(!previewRuntime.TryReadScene3DBody(id,out var actual)||actual.Position.X<.5f)
                     throw new Exception("F5 character key path");
+                var cameraCanvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+                var before=cameraCanvas.Camera!.Value;
                 view.Render(previewRuntime.CaptureSnapshot());
-                var liveCamera=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Camera;
-                if(liveCamera!=tracking.FollowDisplacement(actual.Position-authored[0].Position))
-                    throw new Exception("F5 horizontal camera did not follow actual character");
+                if(cameraCanvas.Camera!=before)throw new Exception("F5 manual redraw advanced camera");
+                var mesh=cameraCanvas.PreparedMesh;
+                view.Render(previewRuntime.CaptureSnapshot(),.2);
+                var desired=tracking.FollowDisplacement(actual.Position-authored[0].Position);
+                var liveCamera=cameraCanvas.Camera!.Value;
+                if(Vector3.Distance(liveCamera.Eye,Vector3.Lerp(before.Eye,desired.Eye,.5f))>.0001f||
+                    liveCamera.Eye.Y!=tracking.Eye.Y||!ReferenceEquals(mesh,cameraCanvas.PreparedMesh))
+                    throw new Exception("F5 camera did not advance without a mesh change");
+                view.Render(previewRuntime.CaptureSnapshot(),.2);
+                if(Vector3.Distance(cameraCanvas.Camera!.Value.Eye,desired.Eye)>=Vector3.Distance(liveCamera.Eye,desired.Eye))
+                    throw new Exception("F5 camera did not converge while target stationary");
                 previewRuntime.SetJumpKey(true);previewRuntime.SetJumpKey(false);
                 for(int j=0;j<20;j++)previewRuntime.Update(1.0/60);
                 view.Render(previewRuntime.CaptureSnapshot());
@@ -823,8 +833,10 @@ public partial class MainWindow
                 if(!gameCanvas.Items.Any(p=>p.Id==player.Id&&p.Position.X>.35f&&p.Character==SceneCharacter3D.Default))
                     throw new Exception("Exported game character key path");
                 var gamePlayer=gameCanvas.Items.Single(p=>p.Id==player.Id);
-                if(gameCanvas.Camera!=tracking.FollowDisplacement(gamePlayer.Position-authored[0].Position))
-                    throw new Exception("Exported game horizontal follow camera");
+                var targetCamera=tracking.FollowDisplacement(gamePlayer.Position-authored[0].Position);
+                if(gameCanvas.Camera is not { } actualCamera||actualCamera.Eye.X<=tracking.Eye.X||
+                    actualCamera.Eye.X>targetCamera.Eye.X+.0001f||actualCamera.Eye.Y!=tracking.Eye.Y||actualCamera.Target.Y!=tracking.Target.Y)
+                    throw new Exception("Exported game smooth horizontal follow camera");
             }
             finally{game.Close();}
         }

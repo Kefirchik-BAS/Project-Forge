@@ -1305,6 +1305,7 @@ internal static class EditorLocalization
             ["Scene3DCameraNear"] = ("Ближняя плоскость", "Near plane"),
             ["Scene3DCameraFar"] = ("Дальняя плоскость", "Far plane"),
             ["Scene3DCameraFit"] = ("Взять текущий вписанный вид", "Use current fitted view"),
+            ["Scene3DCameraSmooth"] = ("Плавность: время полусближения (с, 0–5; 0 = сразу)", "Smoothing: half-life (s, 0–5; 0 = instant)"),
             ["Scene3DCameraHorizontalFollow"] = ("Следовать только по XZ (высота фиксирована)", "Follow horizontally (fixed height)"),
             ["Scene3DCameraFollow"] = ("Следовать за объектом", "Follow object"),
             ["Scene3DCameraNoFollow"] = ("Без привязки", "No target"),
