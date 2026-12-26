@@ -54,7 +54,7 @@ public partial class MainWindow
     {
         if (!_layoutOpen || _dragEntityId.HasValue || _marquee is not null) return;
         var commands = PaletteCommands().ToArray();
-        var search = new TextBox { Watermark = EditorLocalization.Get("PaletteHint") };
+        var search = new TextBox { PlaceholderText = EditorLocalization.Get("PaletteHint") };
         var results = new ListBox();
         var empty = new TextBlock { Text = EditorLocalization.Get("PaletteEmpty"), Margin = new Thickness(10) };
         var body = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto") };
