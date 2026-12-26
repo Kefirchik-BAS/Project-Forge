@@ -181,6 +181,7 @@ internal sealed class LocalAiClient : IDisposable
         string prompt=kind switch
         {
             LocalAiRequestKind.Advice=>SystemMessage,
+            LocalAiRequestKind.Move3D when LocalAiMove3DDraft.TryOrigin(context,out _)=>LocalAiMove3DDraft.SystemPrompt,
             LocalAiRequestKind.Move2D when LocalAiMoveDraft.TryOrigin(context,out _,out _)=>LocalAiMoveDraft.SystemPrompt,
             LocalAiRequestKind.Create2D when LocalAiCreateDraft.ValidContext(context)=>LocalAiCreateDraft.SystemPrompt,
             LocalAiRequestKind.Layout2D when LocalAiLayoutDraft.ValidContext(context)=>LocalAiLayoutDraft.SystemPrompt,

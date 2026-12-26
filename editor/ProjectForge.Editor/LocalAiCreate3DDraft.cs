@@ -71,7 +71,7 @@ internal readonly record struct LocalAiCreate3DDraft(string Name,string Kind,Vec
     internal ScenePrimitive3D Primitive(Guid id)=>new(id,Name,true,Kind,Position,Vector3.Zero,Scale,Rgb);
 
     /// <summary>Reject overflowing, out-of-range or nonnumeric triples without rounding invalid values into range.</summary>
-    private static bool Vector(JsonElement value,double min,double max,out Vector3 vector)
+    internal static bool Vector(JsonElement value,double min,double max,out Vector3 vector)
     {
         vector=default;
         if(value.ValueKind!=JsonValueKind.Array||value.GetArrayLength()!=3)return false;

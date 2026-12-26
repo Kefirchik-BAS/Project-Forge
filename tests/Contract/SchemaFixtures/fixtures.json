@@ -8109,6 +8109,130 @@
       "layer": "schema",
       "expected": "fail",
       "instance": null
+    },
+    {
+      "id": "advisor-move3d-valid",
+      "schema": "docs/AI/schemas/advisor-move3d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.move3d.v1",
+        "position": [
+          1.25,
+          2,
+          -3
+        ]
+      }
+    },
+    {
+      "id": "advisor-move3d-boundary",
+      "schema": "docs/AI/schemas/advisor-move3d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.move3d.v1",
+        "position": [
+          -100,
+          100,
+          0
+        ]
+      }
+    },
+    {
+      "id": "advisor-move3d-over",
+      "schema": "docs/AI/schemas/advisor-move3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move3d.v1",
+        "position": [
+          100.001,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "id": "advisor-move3d-axis",
+      "schema": "docs/AI/schemas/advisor-move3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move3d.v1",
+        "position": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "advisor-move3d-string",
+      "schema": "docs/AI/schemas/advisor-move3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move3d.v1",
+        "position": [
+          1,
+          2,
+          "3"
+        ]
+      }
+    },
+    {
+      "id": "advisor-move3d-target",
+      "schema": "docs/AI/schemas/advisor-move3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move3d.v1",
+        "position": [
+          1,
+          2,
+          3
+        ],
+        "id": "target"
+      }
+    },
+    {
+      "id": "advisor-move3d-rotation",
+      "schema": "docs/AI/schemas/advisor-move3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move3d.v1",
+        "position": [
+          1,
+          2,
+          3
+        ],
+        "rotation": [
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "advisor-move3d-version",
+      "schema": "docs/AI/schemas/advisor-move3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move3d.v2",
+        "position": [
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "advisor-move3d-refusal",
+      "schema": "docs/AI/schemas/advisor-move3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": null
     }
   ]
 }
