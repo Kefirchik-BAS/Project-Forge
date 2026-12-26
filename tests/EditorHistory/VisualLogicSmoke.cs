@@ -91,6 +91,14 @@ internal static class VisualLogicSmoke
         { Last=id;Angular=angular;speed=value;return available; }
     }
 
+    /// <summary>Portable independent 3D pose reader with explicit availability.</summary>
+    private sealed class Position3DReader(bool available,GraphPosition3DSample position):IGraphPosition3DReader
+    {
+        internal Guid Last;
+        public bool TryReadPosition3D(Guid id,out GraphPosition3DSample sample)
+        {Last=id;sample=position;return available;}
+    }
+
     /// <summary>Portable pose source with controlled availability and captured identity.</summary>
     private sealed class TransformReader(bool available,GraphTransformSample pose):IGraphTransformReader
     {
@@ -408,6 +416,34 @@ internal static class VisualLogicSmoke
             Reject(()=>GraphCompiler.Compile(numericGraph,sceneObjects3D:new HashSet<Guid>{from},dynamicBodies3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
             Reject(()=>GraphCompiler.Compile(numericGraph with{Nodes=[start,readSpatialSpeed with{Properties=new(readSpatialSpeed.Properties)
                 {["variable_id"]=JsonSerializer.SerializeToElement(Guid.NewGuid())}},end]}),"GRAPH_REFERENCE");
+        }
+
+        // Position is signed, independent of body ownership, and rolls back earlier writes if the native read fails.
+        foreach(var (axis,expected) in new[]{("position_x",-13),("position_y",0),("position_z",25)})
+        {
+            var positionNode=Node(GraphNodeTypes.ReadPosition3D,("object_3d_id",from),("variable_id",variable),("source",axis));
+            var positionGraph=speedConditionGraph with {GraphId=Guid.NewGuid(),Nodes=[start,set,positionNode,end],
+                Connections=[Connect(start,"out",set),Connect(set,"out",positionNode),Connect(positionNode,"out",end)]};
+            var program=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(positionGraph)),sceneEntities:new HashSet<Guid>(),sceneObjects3D:new HashSet<Guid>{from},dynamicBodies3D:new HashSet<Guid>());
+            var positionReader=new Position3DReader(true,new(-1.25,0,2.5));var instance3D=program.Instantiate();
+            instance3D.Start(new GraphGameSnapshot(100,0,0){Position3DReader=positionReader});
+            if(instance3D.ReadInt(variable)!=expected||positionReader.Last!=from)throw new Exception("Signed 3D position read");
+            foreach(var bad in new[]{new Position3DReader(false,default),new Position3DReader(true,new(double.NaN,0,0)),
+                new Position3DReader(true,new(double.MaxValue,double.MaxValue,double.MaxValue)),
+                new Position3DReader(true,new(-214748364.9,-214748364.9,-214748364.9))})
+            {
+                var fault=program.Instantiate();
+                try{fault.Start(new GraphGameSnapshot(100,0,0){Position3DReader=bad});throw new Exception("Invalid 3D read succeeded");}
+                catch(GraphDiagnosticException exception) when(exception.Code=="GRAPH_TRANSFORM"&&exception.NodeId==positionNode.Id){}
+                if(fault.ReadInt(variable)!=10)throw new Exception("Failed 3D read committed prior nodes");
+            }
+            var positionUnavailable=program.Instantiate();
+            Reject(()=>positionUnavailable.Start(new GraphGameSnapshot(100,0,0){TransformReader=new TransformReader(true,new(9,8,7,1,1))}),"GRAPH_TRANSFORM");
+            if(positionUnavailable.ReadInt(variable)!=10)throw new Exception("2D fallback allowed for 3D position read");
+            Reject(()=>GraphCompiler.Compile(positionGraph,sceneEntities:new HashSet<Guid>{from},sceneObjects3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+            foreach(var (key,badValue,error) in new (string,object,string)[]{("source","scale_x","GRAPH_TYPE"),("source",3,"GRAPH_TYPE"),
+                ("variable_id",Guid.NewGuid(),"GRAPH_REFERENCE"),("extra",1,"GRAPH_PROPERTY")})
+                Reject(()=>GraphCompiler.Compile(positionGraph with{Nodes=[start,set,positionNode with{Properties=new(positionNode.Properties){[key]=JsonSerializer.SerializeToElement(badValue)}},end]}),error);
         }
 
         // A complete count is committed only with the event; an unavailable sphere is not a false branch.

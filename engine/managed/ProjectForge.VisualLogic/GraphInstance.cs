@@ -142,6 +142,28 @@ public interface IGraphTransformReader
     bool TryReadTransform(Guid entity,out GraphTransformSample sample);
 }
 
+/// <summary>Committed world position in metres, independent of the 2D entity namespace and physics backend.</summary>
+public readonly record struct GraphPosition3DSample(double X,double Y,double Z)
+{
+    /// <summary>Round the selected coordinate to signed tenths of a metre, rejecting invalid or overflowing poses.</summary>
+    internal bool TryReadInt(string? source,out int result)
+    {
+        result=0;
+        if(!double.IsFinite(X)||!double.IsFinite(Y)||!double.IsFinite(Z))return false;
+        double raw=source switch {"position_x"=>X,"position_y"=>Y,"position_z"=>Z,_=>double.NaN};
+        double rounded=Math.Round(raw*10,MidpointRounding.AwayFromZero);
+        if(!double.IsFinite(rounded)||rounded<int.MinValue||rounded>int.MaxValue)return false;
+        result=(int)rounded;return true;
+    }
+}
+
+/// <summary>Read-only native spatial position provider; no authored fallback.</summary>
+public interface IGraphPosition3DReader
+{
+    /// <summary>False for missing, disabled or unavailable native objects.</summary>
+    bool TryReadPosition3D(Guid objectId,out GraphPosition3DSample sample);
+}
+
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
 public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
@@ -170,6 +192,9 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 
     /// <summary>Optional committed live pose reader, independent of the physics backend.</summary>
     public IGraphTransformReader? TransformReader { get; init; }
+
+    /// <summary>Optional live native 3D position provider, including nonphysical objects.</summary>
+    public IGraphPosition3DReader? Position3DReader { get; init; }
 
     /// <summary>Retain the original three-counter constructor for callers of the earlier graph surface.</summary>
     public GraphGameSnapshot(int health, int collected, int goal) : this(health, collected, goal, 100, false) { }
@@ -416,6 +441,15 @@ public sealed class GraphInstance
                         if(!double.IsFinite(rounded) || rounded>int.MaxValue)
                             throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D body speed outside Int32 range.");
                         values[instruction.Slot]=(int)rounded;
+                        break;
+                    }
+                    case Op.ReadPosition3D:
+                    {
+                        if(game?.Position3DReader is not { } spatial ||
+                            !spatial.TryReadPosition3D(instruction.Target,out var position) ||
+                            !position.TryReadInt(instruction.Message,out int coordinate))
+                            throw new GraphDiagnosticException("GRAPH_TRANSFORM",_graph.GraphId,instruction.Node,"Live 3D position unavailable or outside Int32 range.");
+                        values[instruction.Slot]=coordinate;
                         break;
                     }
                     case Op.ReadTransform2D:
