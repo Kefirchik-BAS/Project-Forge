@@ -77,7 +77,11 @@ public partial class MainWindow
                 foreach (var member in SceneHierarchy2D.Subtree(scene.Entities, entity.Id)) ValidatePrefabAssets(project, member);
                 file = await _projectService.CreateBranchPrefabAsync(project, name, scene.Entities, entity.Id);
             }
-            else file = await _projectService.CreatePrefabAsync(project, name, entity);
+            else
+            {
+                ValidatePrefabMaterial(project, entity);
+                file = await _projectService.CreatePrefabAsync(project, name, entity);
+            }
             RefreshPrefabs(file);
             PrefabNameInput.Text = "";
             SetStatus(EditorLocalization.Get(branch ? "PrefabBranchSaved" : "PrefabSaved"));
@@ -129,15 +133,23 @@ public partial class MainWindow
         finally { IsEnabled = true; _switching = false; RefreshPrefabReplacementAction(); }
     }
 
-    /// <summary>Verify the same project-local sprite and atlas dependencies used by normal insertion.</summary>
+    /// <summary>Verify project-local sprite, material and atlas dependencies before any template edit is published.</summary>
     private void ValidatePrefabAssets(ForgeProjectManifest project, ForgeSceneEntity entity)
     {
+        ValidatePrefabMaterial(project, entity);
         if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } path &&
             (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null))
             throw new InvalidDataException("Prefab sprite is unavailable.");
         SceneSpriteRegion.ValidateAssets(Path.GetDirectoryName(project.ProjectFilePath)!, [entity]);
         if (SceneAnimationLibrary.AllFrames(entity).Any(frame => !IsUsableSpriteAsset(frame)))
             throw new InvalidDataException("A prefab animation frame is unavailable.");
+    }
+
+    /// <summary>Validate the stable project-local material ID without changing the saved fallback appearance.</summary>
+    private static void ValidatePrefabMaterial(ForgeProjectManifest project, ForgeSceneEntity entity)
+    {
+        if (SceneMaterials.Read(entity) is Guid material && !project.Materials.Any(m => m.Id == material))
+            throw new InvalidDataException(EditorLocalization.Get("PrefabMaterialMissing"));
     }
 
     /// <summary>Resolve the exact selected linked object, excluding editing transitions and editor locks.</summary>
