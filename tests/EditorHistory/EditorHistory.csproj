@@ -22,6 +22,7 @@
     <Compile Remove="Ray3DLabSmoke.cs" />
     <Compile Remove="Contact3DLabSmoke.cs" />
     <Compile Remove="Scene3DCameraSmoke.cs" />
+    <Compile Remove="LocalAiSmoke.cs" />
     <Compile Remove="Scene3DMeshSmoke.cs" />
     <Compile Remove="Lab3DSmoke.cs" />
     <Compile Remove="Physics3DLabSmoke.cs" />

@@ -7,6 +7,8 @@
 
 Каталог фиксирует минимальные права и execution boundary каждого AI tool. Название инструмента или prompt не предоставляет разрешение. Authoritative Tool Broker в Editor/Project Intelligence проверяет schema, permission, project scope and current snapshot before dispatch.
 
+**AI-LOCAL-01/02:** первый [текстовый консультант](Local-Advisor.md) не вызывает ни одного инструмента этого каталога. Сводка строится доверенным UI из ограниченного снимка текущей сцены, tool/function output отклоняется. Версионированный broker и permission tiers остаются обязательными для следующего этапа с реальными действиями.
+
 ## 2. Permission tiers
 
 | Tier | Разрешённое поведение | Ограничения |
