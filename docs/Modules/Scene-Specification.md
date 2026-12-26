@@ -98,6 +98,12 @@ This slice deliberately does not inherit parent transforms in runtime. The edito
 - Applying overrides is transactional and preserves the source prefab asset.
 - Unpacking a prefab is an explicit command with undo/recovery support.
 
+### Independent branch prefab v2
+
+The same project-local prefab catalog supports an independent branch snapshot of 2–256 entities. The root is detached from any parent outside the selected branch; every other parent points inside the branch. Preserve original stored layer order with `root_index` and ordered `children` (all non-root records, including indirect descendants). Validate a single rooted, acyclic, bounded tree, supported components, scene-wide constraints and internal distance joints. Reject linked instances and external joint targets rather than discarding them. Source-save and insertion each allocate fresh UUIDs and remap internal parents/joints; source-save does not modify the scene, insertion validates all assets and the entire combined scene before a single undoable append. Snapshots are materialized world poses, not runtime transform inheritance.
+
+V1 remains byte-compatible as the single-object format, including its linked-instance, replacement and backup workflows. Reject v2 at those single-object entry points rather than silently truncating the branch. Project sprite audit, source inspection, template-project cloning and scene-archive portal checks enumerate every prefab entity, including inactive descendants. No nested linked source lifecycle or automatic updates are introduced by this slice.
+
 ### SCENE-07 — first editor template slice
 
 The desktop editor supports a deliberately limited version-one .forgePrefab:
