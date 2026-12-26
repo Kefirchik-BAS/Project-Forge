@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 
 public sealed partial class ProjectService
 {
-    /// <summary>Builds a dusk variant of the editable crystal garden, with player lantern and switchable scene lights.</summary>
+    /// <summary>Builds a dusk variant of the editable crystal garden, with player lantern, rotating spotlight and switchable scene lights.</summary>
     private async Task BuildNightGardenExampleAsync(ForgeProjectManifest project)
     {
         await BuildGardenExampleAsync(project);
@@ -27,7 +27,10 @@ public sealed partial class ProjectService
                 Id = Guid.NewGuid(), Name = EditorLocalization.Get("NightPost"), Enabled = true
             }, new ForgeTransform2D(x, 12, 0, .48, .48)), "Assets/Sprites/beacon.png"));
 
-        var left = Lamp("NightWarmLamp", -80, new PointLight2D(195, 86, 0xFFC17A, 25));
+        // The warm source sweeps clockwise; the cool source remains circular for comparison.
+        // This is a regular authorable decoration behaviour, independent of physics and the post sprite.
+        var left = new SceneDecorBehaviour("rotate", 45, 0).Write(
+            Lamp("NightWarmLamp", -80, new PointLight2D(195, 86, 0xFFC17A, 25, 100)));
         var right = Lamp("NightCoolLamp", 80, new PointLight2D(195, 86, 0x7FCBFF, 30));
         var posts = new[] { Post(-80), Post(80) };
         scene = SceneLighting2D.WriteAmbient(scene with

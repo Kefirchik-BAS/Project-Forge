@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -7,7 +8,7 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Checks an independent playable dusk project, four real sources, graph/HUD control and moving lantern.</summary>
+    /// <summary>Checks an independent playable dusk project, four real sources, rotating spotlight, graph/HUD control and export.</summary>
     private async Task VerifyNightGardenAsync(DirectoryInfo root)
     {
         string template = Path.GetFullPath("samples/2D-Demo");
@@ -29,7 +30,9 @@ public partial class MainWindow
             scene.Entities.Count(e => SceneLighting2D.Read(e).HasValue) != 4 ||
             scene.Entities.Count(e => SceneShadow2D.Read(e).HasValue) != 2 ||
             SceneLighting2D.Read(player) is not { Radius: 155, Intensity: 100 } ||
-            SceneLighting2D.Read(left) is not { Rgb: 0xFFC17A } || SceneLighting2D.Read(right) is not { Rgb: 0x7FCBFF } ||
+            SceneLighting2D.Read(left) is not { Rgb: 0xFFC17A, ConeDegrees: 100 } ||
+            SceneDecorBehaviour.Read(left) != new SceneDecorBehaviour("rotate", 45, 0) ||
+            SceneLighting2D.Read(right) is not { Rgb: 0x7FCBFF, ConeDegrees: 360 } || SceneDecorBehaviour.Read(right).HasValue ||
             hud.Buttons.Length != 2 || !_projectService.ListPrefabFiles(project).Any(f => f.StartsWith("NightLamp", StringComparison.Ordinal)))
             throw new Exception("Night garden scene content");
         var prefab = _projectService.ListPrefabFiles(project).Single(name => name.StartsWith("NightLamp", StringComparison.Ordinal));
@@ -37,7 +40,9 @@ public partial class MainWindow
         var treePrefab = _projectService.ListPrefabFiles(project).Single(name => name.StartsWith("NightTree", StringComparison.Ordinal));
         if (SceneShadow2D.Read(await _projectService.InstantiatePrefabAsync(project, treePrefab)) != new ShadowBox2D(22, 38, 0, 32))
             throw new Exception("Night garden shadow tree prefab");
-        if (instance.Id == left.Id || SceneLighting2D.Read(instance) != SceneLighting2D.Read(left))
+        if (instance.Id == left.Id || SceneLighting2D.Read(instance) != SceneLighting2D.Read(left) ||
+            SceneDecorBehaviour.Read(instance) != SceneDecorBehaviour.Read(left) ||
+            ForgeSceneTransform2D.Read(instance) != ForgeSceneTransform2D.Read(left))
             throw new Exception("Night garden light prefab lost its settings");
         byte[] source = File.ReadAllBytes(scene.SceneFilePath);
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -66,6 +71,25 @@ public partial class MainWindow
                 throw new Exception("Night garden lights did not start");
             await Task.Delay(100);
             CaptureTestWindow(preview, "night-garden-lamps-on");
+            // Isolate the warm light's contribution: its 90° turn exchanges two equally distant samples.
+            LightSource2D Spot() => Lights().Single(light => light.Settings.ConeDegrees == 100);
+            var firstSpot = Spot();
+            var view = new Rect(firstSpot.X - 320, firstSpot.Y - 200, 640, 400);
+            var lightMap = new LightMap2D();
+            byte Alpha(byte[] mask, int x, int y) => mask[((50 + y) * LightMap2D.Width + 80 + x) * 4 + 3];
+            byte[] initialMask = lightMap.Get(view, 0, [firstSpot])!;
+            if (Alpha(initialMask, 10, 0) >= 200 || Alpha(initialMask, 0, 10) != 255)
+                throw new Exception("Night spotlight initial orientation");
+            Step(120);
+            var swept = Spot();
+            var secondMask = lightMap.Get(view, 0, [swept])!;
+            if (Math.Abs(swept.RotationDegrees - firstSpot.RotationDegrees - 90) > .01 ||
+                swept.X != firstSpot.X || swept.Y != firstSpot.Y ||
+                Alpha(secondMask, 10, 0) != 255 || Alpha(secondMask, 0, 10) >= 200 ||
+                Lights().Where(light => light.Settings.ConeDegrees == 360).Any(light => light.RotationDegrees != 0))
+                throw new Exception("Night spotlight did not sweep the actual light mask");
+            await Task.Delay(100);
+            CaptureTestWindow(preview, "night-garden-spotlight-swept");
             var stop = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == hud.Buttons[1].Id);
             stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Step(1);
@@ -85,7 +109,25 @@ public partial class MainWindow
                 throw new Exception("Night garden restart key or HUD");
         }
         finally { preview.Close(); world.Dispose(); }
-        var game = RuntimePreviewWindow.OpenGame(project.ProjectFilePath, Path.Combine(root.FullName, "NightGardenSaves"));
+        // Exercise the real export service, then open its exported project through the standalone runtime.
+        string fixture = Path.Combine(root.FullName, "Night garden runtime fixture");
+        string output = Path.Combine(root.FullName, "Night garden export");
+        Directory.CreateDirectory(Path.Combine(fixture, "Engine"));
+        Directory.CreateDirectory(Path.Combine(fixture, "Editor"));
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(fixture, "Project Forge.exe"), "fixture");
+        File.WriteAllText(Path.Combine(fixture, "Engine", "forge_abi.dll"), "fixture");
+        File.WriteAllText(Path.Combine(fixture, "Engine", "runtime-files.txt"), "");
+        string exe = await ProjectService.ExportGameAsync(fixture, output, project, scene);
+        var exported = await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!, "Data", "Project.forgeproj"));
+        var exportedScene = await _projectService.LoadMainSceneAsync(exported);
+        var exportedSpot = exportedScene.Entities.Single(e => e.Id == left.Id);
+        if (SceneLighting2D.Read(exportedSpot) != SceneLighting2D.Read(left) ||
+            SceneDecorBehaviour.Read(exportedSpot) != SceneDecorBehaviour.Read(left) ||
+            ForgeSceneTransform2D.Read(exportedSpot) != ForgeSceneTransform2D.Read(left) ||
+            (await ProjectService.ReadSceneGraphSourceAsync(exported, exportedScene))?.Digest != graph.Digest)
+            throw new Exception("Night garden exported spotlight or graph changed");
+        var game = RuntimePreviewWindow.OpenGame(exported.ProjectFilePath, Path.Combine(root.FullName, "NightGardenSaves"));
         try
         {
             game.Show();
@@ -108,6 +150,6 @@ public partial class MainWindow
         if (!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
             originals.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Night garden changed source project or saved scene");
-        Console.WriteLine("Night garden: ambient, four live lights, moving lantern, graph HUD stop/restart, prefab, standalone and source isolation PASS");
+        Console.WriteLine("Night garden: ambient, four live lights, rotating cone RGBA, moving lantern, graph HUD stop/restart, prefab, export/standalone and source isolation PASS");
     }
 }
