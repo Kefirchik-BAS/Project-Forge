@@ -30,6 +30,7 @@ public partial class MainWindow
         yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
         yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
         if (GroupTransformMenu.IsEnabled) yield return Tool("GroupTransformTitle", "группа множественная правка transform group edit", OnGroupTransformClick);
+        if (GroupPivotMenu.IsEnabled) yield return Tool("GroupPivotTitle", "группа центр поворот масштаб group pivot rotate scale", OnGroupPivotClick);
         if (SceneArchiveButton.IsEnabled)
             yield return Tool("SceneArchive", "архив сцен scene archive", OnSceneArchiveClick);
         yield return Tool("WorkspaceSettings", "панели настройки panels settings", OnWorkspaceSettingsClick);
