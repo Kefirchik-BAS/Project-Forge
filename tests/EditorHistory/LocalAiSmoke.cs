@@ -112,6 +112,7 @@ internal static class LocalAiSmoke
             catch(OperationCanceledException){}
             if(handler.Gets+handler.Posts!=before)throw new Exception("Cancelled discovery performed I/O");
         }
+        await VerifyContextLimitAsync(scene);
         await VerifyEndpointPreferencesAsync(scene);
         await VerifyModalAsync(scene);
         await VerifyGraphModalAsync(scene,graph);
@@ -123,6 +124,49 @@ internal static class LocalAiSmoke
         await VerifyLayout3DDraftAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
+    }
+
+    /// <summary>Structured llama.cpp context limit and exact byte budget: only trusted numbers, no raw error text or automatic retry.</summary>
+    private static async Task VerifyContextLimitAsync(ForgeSceneManifest scene)
+    {
+        const string known="""{"error":{"code":400,"type":"exceed_context_size_error","message":"PRIVATE CANARY echoed prompt","n_prompt_tokens":8217,"n_ctx":8192}}""";
+        var handler=new FixtureHandler{PostHttpStatus=HttpStatusCode.BadRequest,Answer=known};var context=LocalAiContext.Capture(scene,false);
+        using(var client=new LocalAiClient(handler))
+        {
+            var model=await client.DiscoverAsync(8080,CancellationToken.None);int posts=handler.Posts;
+            try{await client.AskAsync(model,"Вопрос",context,CancellationToken.None);throw new Exception("Expected context limit");}
+            catch(LocalAiException error) when(error.Failure==LocalAiFailure.ContextTooLong)
+            {if(error.PromptTokens!=8217||error.ContextTokens!=8192||error.Message.Contains("CANARY")||handler.Posts!=posts+1)throw new Exception("Context limit fields or retry");}
+            handler.Answer=known.Replace("8217","-1");
+            try{await client.AskAsync(model,"Вопрос",context,CancellationToken.None);throw new Exception("Expected context limit with no counts");}
+            catch(LocalAiException error) when(error.Failure==LocalAiFailure.ContextTooLong)
+            {if(error.PromptTokens!=0||error.ContextTokens!=0)throw new Exception("Untrusted context counts");}
+            foreach(string invalid in new[]{known.Replace("exceed_context_size_error","unknown"),"{bad",new string('x',9000),"[]"})
+            {handler.Answer=invalid;await Expect(LocalAiFailure.HttpStatus,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));}
+            handler.Answer=known;handler.PostHttpStatus=HttpStatusCode.InternalServerError;
+            await Expect(LocalAiFailure.HttpStatus,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+        }
+        var fixture=new FixtureHandler{PostHttpStatus=HttpStatusCode.BadRequest,Answer=known};
+        var window=new LocalAiWindow(scene,new LocalAiClient(fixture));window.Show();await WaitUntil(()=>window.IsVisible,"Context limit modal");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var preview=Find<TextBox>("LocalAiContextPreview");var budget=Find<TextBlock>("LocalAiContextBudget");
+            if(budget.Text!=EditorLocalization.Format("LocalAiContextBudget",Encoding.UTF8.GetByteCount(preview.Text!),LocalAiContext.MaxBytes))throw new Exception("Context byte budget is not exact");
+            Click("LocalAiConnect");Find<TextBox>("LocalAiQuestion").Text="Вопрос";await WaitUntil(()=>Find<Button>("LocalAiSend").IsEnabled,"Context limit ready");
+            Click("LocalAiSend");string expected=EditorLocalization.Format("LocalAiContextTooLongCounts",8217,8192);
+            await WaitUntil(()=>Find<TextBlock>("LocalAiStatus").Text==expected,"Context limit numbers displayed");
+            if(fixture.Posts!=1||Find<TextBox>("LocalAiAnswer").Text?.Contains("CANARY")==true||expected.Contains("CANARY")||!Find<Button>("LocalAiSend").IsEnabled)
+                throw new Exception("Context error exposed body, retried or disconnected");
+            Find<CheckBox>("LocalAiContextEnabled").IsChecked=false;
+            if(budget.Text!=EditorLocalization.Format("LocalAiContextBudget",0,LocalAiContext.MaxBytes))throw new Exception("Context disabled budget");
+            fixture.PostHttpStatus=null;fixture.Answer=AnswerJson;Click("LocalAiSend");
+            await WaitUntil(()=>Find<TextBox>("LocalAiAnswer").Text=="Добавьте освещение.","Context shorter manual retry");
+            using var retry=JsonDocument.Parse(fixture.LastBody!);
+            if(fixture.Posts!=2||retry.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!="Вопрос")throw new Exception("Context retry leaked scene or extra request");
+        }
+        finally{window.Close();}
     }
 
     /// <summary>Only explicit verified endpoint saves persist; reopening or resetting never touches the transport or private context.</summary>
@@ -1024,6 +1068,7 @@ internal static class LocalAiSmoke
         internal int Gets,Posts;
         internal bool BlockPost,CancelledPost;
         internal HttpStatusCode HttpStatus=HttpStatusCode.OK;
+        internal HttpStatusCode? PostHttpStatus;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
         {
             if(request.RequestUri?.Host!="127.0.0.1"||request.RequestUri.Scheme!="http")
@@ -1042,9 +1087,9 @@ internal static class LocalAiSmoke
                 try{await Task.Delay(Timeout.Infinite,cancellationToken);}
                 catch(OperationCanceledException){CancelledPost=true;throw;}
             }
-            return Response(Answer);
+            return Response(Answer,PostHttpStatus);
         }
-        private HttpResponseMessage Response(string value)=>new(HttpStatus)
+        private HttpResponseMessage Response(string value,HttpStatusCode? status=null)=>new(status??HttpStatus)
         {Content=new StringContent(value,Encoding.UTF8,"application/json")};
     }
 }

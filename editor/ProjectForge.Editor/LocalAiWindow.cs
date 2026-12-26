@@ -43,6 +43,7 @@ internal sealed class LocalAiWindow : Window
     private readonly TextBox _answer=new(){Name="LocalAiAnswer",IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=100};
     private readonly TextBlock _status=new(){Name="LocalAiStatus",TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _budget=new(){Name="LocalAiQuestionBudget"};
+    private readonly TextBlock _contextBudget=new(){Name="LocalAiContextBudget",TextWrapping=TextWrapping.Wrap};
     private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"},_apply=new(){Name="LocalAiApplyPosition"},_create=new(){Name="LocalAiCreateDraft"},_layout=new(){Name="LocalAiLayoutDraft"},_rememberEndpoint=new(){Name="LocalAiRememberEndpoint"},_resetEndpoint=new(){Name="LocalAiResetEndpoint"},_layoutMap=new(){Name="LocalAiLayoutMap"},_create3D=new(){Name="LocalAiCreate3DDraft"},_create3DVisual=new(){Name="LocalAiCreate3DVisual"},_layout3D=new(){Name="LocalAiLayout3DDraft"};
     private LocalAiModel? _model;
     private LocalAiProvider _selectedProvider=LocalAiProvider.LlamaCpp;
@@ -86,7 +87,7 @@ internal sealed class LocalAiWindow : Window
         var toolbar=new WrapPanel {Children={_provider,Label("127.0.0.1 :"),_port,_connect}};
         var contextOptions=new WrapPanel {Children={_contextEnabled,_labels,_graphEnabled,Label(T("LocalAiFocusLabel")),_focus}};
         var heading=new StackPanel {Spacing=7,Children={
-            Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel,_rememberEndpoint,_resetEndpoint}},contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
+            Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel,_rememberEndpoint,_resetEndpoint}},contextOptions,Label(T("LocalAiPreviewLabel")),_contextBudget,_preview,
             new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question}};
         // The growing settings area must scroll on smaller displays; keep all actions, cancellation and answer outside it.
         var options=new ScrollViewer{Name="LocalAiOptions",Content=heading,
@@ -157,6 +158,7 @@ internal sealed class LocalAiWindow : Window
             catch(InvalidDataException){_preview.Text=T("LocalAiContextInvalid");}
         }
         else _preview.Text=T("LocalAiContextOff");
+        _contextBudget.Text=EditorLocalization.Format("LocalAiContextBudget",_context is null?0:Encoding.UTF8.GetByteCount(_context.Json),LocalAiContext.MaxBytes);
         RefreshControls();
     }
 
@@ -416,8 +418,12 @@ internal sealed class LocalAiWindow : Window
     private void DisposeClient(){if(_disposed)return;_disposed=true;_client.Dispose();}
 
     /// <summary>Map transport and protocol failures to actionable, non-sensitive localized text.</summary>
-    private static string Describe(LocalAiException error)=>error.Failure==LocalAiFailure.HttpStatus
-        ?EditorLocalization.Format("LocalAiHttpStatus",error.Status):T("LocalAiError"+error.Failure);
+    private static string Describe(LocalAiException error)=>error.Failure switch
+    {
+        LocalAiFailure.HttpStatus=>EditorLocalization.Format("LocalAiHttpStatus",error.Status),
+        LocalAiFailure.ContextTooLong when error.PromptTokens>0&&error.ContextTokens>0=>EditorLocalization.Format("LocalAiContextTooLongCounts",error.PromptTokens,error.ContextTokens),
+        _=>T("LocalAiError"+error.Failure)
+    };
     private static string T(string key)=>EditorLocalization.Get(key);
     private static TextBlock Label(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
 }
