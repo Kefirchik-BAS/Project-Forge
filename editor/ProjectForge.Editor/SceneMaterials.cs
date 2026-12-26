@@ -1,9 +1,18 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ProjectForge.Editor;
 
-/// <summary>A reusable project-local 2D appearance. Object transforms and collision remain independent.</summary>
+/// <summary>Optional authoring preset for existing dynamic 2D colliders, in the same units as SceneBox2D.</summary>
+public sealed record ForgeMaterialPhysics([property: JsonRequired] double Density, [property: JsonRequired] double Friction, [property: JsonRequired] double Bounce)
+{
+    internal static ForgeMaterialPhysics Default => new(1, 0.4, 0);
+    internal bool IsValid => double.IsFinite(Density) && Density is >= 0.01 and <= 1000 &&
+        double.IsFinite(Friction) && Friction is >= 0 and <= 10 && double.IsFinite(Bounce) && Bounce is >= 0 and <= 1;
+}
+
+/// <summary>A reusable project-local 2D appearance and optional explicit dynamic-body preset.</summary>
 public sealed record ForgeMaterial
 {
     public Guid Id { get; init; }
@@ -11,6 +20,7 @@ public sealed record ForgeMaterial
     public string Tint { get; init; } = "#FFFFFF";
     public int Opacity { get; init; } = 100;
     public int Blend { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ForgeMaterialPhysics? Physics { get; init; }
 }
 
 /// <summary>Validates, assigns and resolves shared material references on scene objects.</summary>
@@ -20,12 +30,14 @@ internal static class SceneMaterials
     internal const int Limit = 128;
 
     /// <summary>Built-in starting points are copied with a fresh identity when added.</summary>
-    internal static (string Key, string Tint, int Opacity, int Blend)[] Templates =>
+    internal static (string Key, string Tint, int Opacity, int Blend, ForgeMaterialPhysics? Physics)[] Templates =>
     [
-        ("MaterialDefault", "#FFFFFF", 100, 0), ("MaterialWood", "#C58B55", 100, 0),
-        ("MaterialStone", "#919AA6", 100, 0), ("MaterialMetal", "#B6C8D9", 100, 0),
-        ("MaterialGlass", "#82CFE8", 45, 0), ("MaterialFire", "#FF8038", 85, 1),
-        ("MaterialWater", "#428ED6", 70, 0), ("MaterialGlow", "#81F6C8", 80, 1)
+        ("MaterialDefault", "#FFFFFF", 100, 0, ForgeMaterialPhysics.Default),
+        ("MaterialWood", "#C58B55", 100, 0, new(0.7, 0.6, 0.1)),
+        ("MaterialStone", "#919AA6", 100, 0, new(2.5, 0.8, 0.05)),
+        ("MaterialMetal", "#B6C8D9", 100, 0, new(7.8, 0.35, 0.2)),
+        ("MaterialGlass", "#82CFE8", 45, 0, new(2.5, 0.2, 0.05)),
+        ("MaterialFire", "#FF8038", 85, 1, null), ("MaterialWater", "#428ED6", 70, 0, null), ("MaterialGlow", "#81F6C8", 80, 1, null)
     ];
 
     /// <summary>Reject malformed or duplicate library entries before saving or loading.</summary>
@@ -34,7 +46,7 @@ internal static class SceneMaterials
         if (materials is null || materials.Length > Limit || materials.Any(m => m is null ||
             m.Id == Guid.Empty || string.IsNullOrWhiteSpace(m.Name) || m.Name.Length > 80 || m.Name.Any(char.IsControl) ||
             !SceneSpritePresentation.TryParseTint(m.Tint, out _) || m.Tint.Length != 7 || m.Tint[0] != '#' ||
-            m.Opacity is < 0 or > 100 || m.Blend is < 0 or > 1) ||
+            m.Opacity is < 0 or > 100 || m.Blend is < 0 or > 1 || m.Physics is { IsValid: false }) ||
             materials.Select(m => m.Id).Distinct().Count() != materials.Length)
             throw new InvalidDataException("Invalid 2D material library.");
     }
@@ -69,9 +81,42 @@ internal static class SceneMaterials
             new ForgeSceneComponent { TypeId = TypeId, Data = new() { ["id"] = material.Id.ToString("D", CultureInfo.InvariantCulture) } }).ToArray() };
     }
 
+    /// <summary>Explicitly copy density, friction and restitution onto an existing dynamic body; never assign visuals or create a collider.</summary>
+    internal static ForgeSceneEntity ApplyPhysics(ForgeSceneEntity entity, ForgeMaterial material)
+    {
+        Validate([material]);
+        if (material.Physics is not { } preset || SceneBox2D.Read(entity) is not { Dynamic: true, IsTrigger: false } shape)
+            throw new InvalidDataException("A physical material preset requires an existing dynamic 2D body.");
+        var updated = shape with { Density = preset.Density, Friction = preset.Friction, Bounce = preset.Bounce };
+        return updated == shape ? entity : SceneBox2D.Write(entity, updated);
+    }
+
     /// <summary>Detach the shared reference while retaining the last appearance.</summary>
     internal static ForgeSceneEntity Detach(ForgeSceneEntity entity) =>
         entity with { Components = entity.Components.Where(c => c.TypeId != TypeId).ToArray() };
+
+    /// <summary>Resolve one material cache without touching other presentation values; optionally reject missing referenced materials before prefab insertion.</summary>
+    internal static ForgeSceneEntity ResolveEntity(ForgeSceneEntity entity, IReadOnlyDictionary<Guid, ForgeMaterial> lookup, bool requireKnown = false)
+    {
+        if (Read(entity) is not Guid id) return entity;
+        if (!lookup.TryGetValue(id, out var material))
+        {
+            if (requireKnown) throw new InvalidDataException("Prefab material is unavailable: " + id);
+            return entity;
+        }
+        var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
+        SceneSpritePresentation.TryParseTint(material.Tint, out int tint);
+        if (appearance.TintRgb == tint && appearance.OpacityPercent == material.Opacity && appearance.BlendMode == material.Blend)
+            return entity;
+        return Assign(entity, material);
+    }
+
+    /// <summary>Materialize the latest project appearance for a reusable object, never guessing an unknown UUID.</summary>
+    internal static ForgeSceneEntity ResolvePrefabEntity(ForgeSceneEntity entity, ForgeMaterial[] materials)
+    {
+        Validate(materials);
+        return ResolveEntity(entity, materials.ToDictionary(m => m.Id), requireKnown: true);
+    }
 
     /// <summary>Refresh cached appearance from the library, leaving unknown references intact.</summary>
     internal static ForgeSceneManifest Resolve(ForgeSceneManifest scene, ForgeMaterial[] materials)
@@ -81,13 +126,9 @@ internal static class SceneMaterials
         bool changed = false;
         var entities = scene.Entities.Select(entity =>
         {
-            if (Read(entity) is not Guid id || !lookup.TryGetValue(id, out var material)) return entity;
-            var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
-            SceneSpritePresentation.TryParseTint(material.Tint, out int tint);
-            if (appearance.TintRgb == tint && appearance.OpacityPercent == material.Opacity && appearance.BlendMode == material.Blend)
-                return entity;
-            changed = true;
-            return Assign(entity, material);
+            var resolved = ResolveEntity(entity, lookup);
+            changed |= !ReferenceEquals(entity, resolved);
+            return resolved;
         }).ToArray();
         return changed ? scene with { Entities = entities } : scene;
     }
