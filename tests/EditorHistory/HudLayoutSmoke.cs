@@ -14,6 +14,17 @@ internal static class HudLayoutSmoke
         if (reference.Length != 3 || reference[0].X != 788 || reference[0].Y != 20 ||
             reference[1].X != 380 || reference[1].Y != 265 || reference[2].X != 800 || reference[2].Y != 0)
             throw new Exception("HUD anchors or edge clamp");
+        var rotated = document with { Texts = [item with { Rotation = 42.5 }] };
+        HudLayout.Validate(rotated);
+        var rotationRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(rotated));
+        if (rotationRoundTrip?.Texts.Single().Rotation != 42.5) throw new Exception("HUD rotation serialization");
+        foreach (double angle in new[] { -181d, 181d, double.NaN, double.PositiveInfinity })
+        {
+            bool rejected = false;
+            try { HudLayout.Validate(document with { Texts = [item with { Rotation = angle }] }); }
+            catch (InvalidDataException) { rejected = true; }
+            if (!rejected) throw new Exception("HUD invalid rotation accepted");
+        }
         var large = HudLayout.Arrange(document, 1920, 1080);
         if (large[0].X != 1576 || large[0].Width != 320 || large[0].FontSize != 40)
             throw new Exception("HUD resolution scale");

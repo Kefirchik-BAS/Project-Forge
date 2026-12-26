@@ -65,33 +65,39 @@
           <MenuItem x:Name="GridLock" Click="OnGridOption"/>
           <MenuItem x:Name="GridVisibility" Click="OnGridOption"/>
         </MenuItem>
-        <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="{DynamicResource ResetPanels}" Click="OnResetPanels"/><Separator/><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
+        <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="{DynamicResource WorkspaceSettings}" Click="OnWorkspaceSettingsClick"/><MenuItem Header="{DynamicResource WorkspaceProfiles}" Click="OnWorkspaceProfilesClick"/><Separator/><MenuItem Header="{DynamicResource ResetPanels}" Click="OnResetPanels"/><Separator/><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
       </Menu></DockPanel>
     </Border>
 
     <Border x:Name="ToolbarBorder" Grid.Row="1" Background="#222837" Padding="10,7" BorderBrush="#363D50" BorderThickness="0,0,0,1">
       <StackPanel Spacing="6">
       <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button Content="{DynamicResource ButtonNew}" Click="OnNewProjectClick" />
-        <Button Content="{DynamicResource ButtonOpen}" Click="OnOpenProjectClick" />
-        <Button Content="{DynamicResource ButtonSave}" Click="OnSaveProjectClick" />
-        <Button Content="{DynamicResource ButtonImport}" Click="OnImportSpriteClick" />
+        <Button Click="OnNewProjectClick"  ToolTip.Tip="{DynamicResource HintNew}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M4,2 H15 L20,7 V22 H4 Z M14,2 V8 H20 M8,14 H16 M12,10 V18"/><TextBlock Text="{DynamicResource ButtonNew}" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button Click="OnOpenProjectClick"  ToolTip.Tip="{DynamicResource HintOpen}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M2,6 H9 L12,9 H21 L18,20 H2 Z"/><TextBlock Text="{DynamicResource ButtonOpen}" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button Click="OnSaveProjectClick"  ToolTip.Tip="{DynamicResource HintSave}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M3,3 H18 L21,6 V21 H3 Z M7,3 V10 H17 V3 M7,21 V14 H17 V21"/><TextBlock Text="{DynamicResource ButtonSave}" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button Click="OnImportSpriteClick"  ToolTip.Tip="{DynamicResource HintImport}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M12,3 V15 M7,10 L12,15 17,10 M3,16 V21 H21 V16"/><TextBlock Text="{DynamicResource ButtonImport}" VerticalAlignment="Center"/></StackPanel></Button>
         <Border Width="1" Background="#425263" Margin="6,2" />
-        <Button Classes="primary" x:Name="RunPreviewButton" Content="{DynamicResource ButtonRun}" IsEnabled="False" Click="OnRunClick" />
-        <Button x:Name="PauseRuntimeButton" Content="{DynamicResource ButtonPause}" IsEnabled="False" Click="OnPauseRuntimeClick" />
-        <Button x:Name="StepRuntimeButton" Content="{DynamicResource ButtonStep}" IsEnabled="False" Click="OnStepRuntimeClick" />
-        <Button x:Name="StopRuntimeButton" Content="{DynamicResource ButtonStop}" IsEnabled="False" Click="OnStopClick" />
+        <Button Classes="primary" x:Name="RunPreviewButton" Content="{DynamicResource ButtonRun}" IsEnabled="False" Click="OnRunClick" ToolTip.Tip="{DynamicResource HintRun}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M6,3 L21,12 6,21 Z"/><TextBlock Text="{Binding}" VerticalAlignment="Center"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
+        <Button x:Name="PauseRuntimeButton" Content="{DynamicResource ButtonPause}" IsEnabled="False" Click="OnPauseRuntimeClick" ToolTip.Tip="{DynamicResource HintPause}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M7,4 H10 V20 H7 Z M14,4 H17 V20 H14 Z"/><TextBlock Text="{Binding}" VerticalAlignment="Center"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
+        <Button x:Name="StepRuntimeButton" Content="{DynamicResource ButtonStep}" IsEnabled="False" Click="OnStepRuntimeClick" ToolTip.Tip="{DynamicResource HintStep}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M3,4 L16,12 3,20 Z M19,4 V20"/><TextBlock Text="{Binding}" VerticalAlignment="Center"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
+        <Button x:Name="StopRuntimeButton" Content="{DynamicResource ButtonStop}" IsEnabled="False" Click="OnStopClick" ToolTip.Tip="{DynamicResource HintStop}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M5,5 H19 V19 H5 Z"/><TextBlock Text="{Binding}" VerticalAlignment="Center"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
       </StackPanel>
       <WrapPanel x:Name="WorkspaceTools">
+          <Button Margin="0,0,6,2" Click="OnFocusSceneClick" ToolTip.Tip="{DynamicResource FocusSceneTip}" AutomationProperties.Name="{DynamicResource FocusSceneTip}">
+            <Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="2" Data="M2,9 V2 H9 M15,2 H22 V9 M22,15 V22 H15 M9,22 H2 V15"/>
+          </Button>
           <Button Margin="0,0,6,2" HorizontalContentAlignment="Left" Click="OnMechanicsClick" ToolTip.Tip="{DynamicResource MechanicsHelp}">
             <StackPanel Orientation="Horizontal" Spacing="8"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M12,2 L15,7 21,7 18,12 21,17 15,17 12,22 9,17 3,17 6,12 3,7 9,7 Z"/><TextBlock Text="{DynamicResource MechanicsTitle}"/></StackPanel>
           </Button>
-          <Button Content="{DynamicResource GraphEditor}" Margin="0,0,6,2" Click="OnSceneGraphClick"/>
+          <Button Margin="0,0,6,2" Click="OnSceneGraphClick"  ToolTip.Tip="{DynamicResource HintGraph}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M3,3 H9 V9 H3 Z M15,15 H21 V21 H15 Z M9,6 H17 V15"/><TextBlock Text="{DynamicResource GraphEditor}" VerticalAlignment="Center"/></StackPanel></Button>
           <Button Margin="0,0,6,2" HorizontalContentAlignment="Left" Click="OnCodeEditorClick" ToolTip.Tip="{DynamicResource CodeHelp}">
             <StackPanel Orientation="Horizontal" Spacing="8"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M8,5 L2,12 8,19 M16,5 L22,12 16,19 M14,3 L10,21"/><TextBlock Text="{DynamicResource CodeTitle}"/></StackPanel>
           </Button>
-          <Button Content="{DynamicResource HudEditor}" Margin="0,0,6,2" Click="OnSceneHudClick"/>
-          <Button x:Name="SceneArchiveButton" Content="{DynamicResource SceneArchive}" Margin="0,0,6,2" Click="OnSceneArchiveClick"/>
+          <Button Margin="0,0,6,2" Click="OnSceneHudClick"  ToolTip.Tip="{DynamicResource HintHud}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M2,4 H22 V20 H2 Z M5,8 H11 M5,12 H9 M15,16 H19"/><TextBlock Text="{DynamicResource HudEditor}" VerticalAlignment="Center"/></StackPanel></Button>
+          <Button Margin="0,0,6,2" Click="OnMaterialsClick" ToolTip.Tip="{DynamicResource MaterialHelp}">
+            <StackPanel Orientation="Horizontal" Spacing="6"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M12,2 L22,8 12,14 2,8 Z M2,12 L12,18 22,12 M2,16 L12,22 22,16"/><TextBlock Text="{DynamicResource MaterialsTitle}" VerticalAlignment="Center"/></StackPanel>
+          </Button>
+          <Button x:Name="SceneArchiveButton" Content="{DynamicResource SceneArchive}" Margin="0,0,6,2" Click="OnSceneArchiveClick" ToolTip.Tip="{DynamicResource HintArchive}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M3,5 H21 V9 H3 Z M5,9 V21 H19 V9 M9,13 H15"/><TextBlock Text="{Binding}" VerticalAlignment="Center"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
       </WrapPanel>
       </StackPanel>
     </Border>
@@ -114,7 +120,7 @@
                 <DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxLines="1"/></DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
-            <Button Grid.Column="1" ToolTip.Tip="{DynamicResource ButtonOpen}" AutomationProperties.Name="{DynamicResource ButtonOpen}" Padding="8,5" Click="OnOpenSceneClick">
+            <Button Grid.Column="1" AutomationProperties.Name="{DynamicResource ButtonOpen}" Padding="8,5" Click="OnOpenSceneClick" ToolTip.Tip="{DynamicResource HintOpen}">
               <PathIcon Width="16" Height="16" Data="M2,4 L9,4 11,6 21,6 21,9 19,9 19,8 4,8 4,16 7,10 24,10 19,20 2,20 Z"/>
             </Button>
           </Grid>
@@ -138,8 +144,8 @@
           <Expander Header="{DynamicResource HeadingHierarchy}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
             <TextBlock  HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
           <StackPanel Orientation="Horizontal" Spacing="6">
-            <Button Content="{DynamicResource ButtonAdd}" Padding="8,5" Click="OnAddObjectClick" />
-            <Button Content="{DynamicResource ButtonDelete}" Padding="8,5" Click="OnDeleteObjectClick" />
+            <Button Padding="8,5" Click="OnAddObjectClick"  ToolTip.Tip="{DynamicResource ButtonAdd}" ><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M12,3 V21 M3,12 H21"/><TextBlock Text="{DynamicResource ButtonAdd}" VerticalAlignment="Center"/></StackPanel></Button>
+            <Button Padding="8,5" Click="OnDeleteObjectClick"  ToolTip.Tip="{DynamicResource ButtonDelete}" ><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M4,6 H20 M8,6 V3 H16 V6 M6,6 L8,21 H16 L18,6 M10,10 V17 M14,10 V17"/><TextBlock Text="{DynamicResource ButtonDelete}" VerticalAlignment="Center"/></StackPanel></Button>
           </StackPanel>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
             <Button x:Name="RaiseLayer" Content="{DynamicResource LayerUp}" IsEnabled="False" HorizontalAlignment="Stretch" Padding="5,4" Click="OnLayerClick"/>
@@ -299,7 +305,7 @@
                           <ComboBoxItem x:Name="Template3DSensorLabOption" Content="{DynamicResource Template3DSensorLab}"/>
                         </ComboBox>
                         <Button Classes="primary" Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnNewProjectClick"/>
-                        <Button Content="{DynamicResource ButtonOpenProject}" HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick"/>
+                        <Button HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick" ToolTip.Tip="{DynamicResource ButtonOpenProject}" ><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M2,6 H9 L12,9 H21 L18,20 H2 Z"/><TextBlock Text="{DynamicResource ButtonOpenProject}" VerticalAlignment="Center"/></StackPanel></Button>
                         <StackPanel x:Name="GpuCheckButton" IsVisible="False" Spacing="6">
                   <Button x:Name="StartGpuCheck" Content="{DynamicResource CheckGpu}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnGpuCheckClick"/>
                   <TextBlock Text="{DynamicResource CheckGpuHint}" TextWrapping="Wrap" Foreground="#AFC6DB" FontSize="12"/>
@@ -316,9 +322,9 @@
                         <ListBox Grid.Row="1" x:Name="RecentProjectsList" MinHeight="92" MaxHeight="212" Background="#2D313D" BorderThickness="0" DoubleTapped="OnRecentProjectDoubleClick"/>
                         <TextBlock Grid.Row="1" x:Name="RecentEmpty" Foreground="#B6BDCB" Text="{DynamicResource RecentEmptyHint}" TextWrapping="Wrap" Margin="14" VerticalAlignment="Center" IsHitTestVisible="False"/>
                         <WrapPanel Grid.Row="2">
-                          <Button Content="{DynamicResource ButtonOpen}" Click="OnOpenRecentProjectClick" Margin="0,2,6,2"/>
-                          <Button Content="{DynamicResource ButtonRemoveRecent}" Click="OnRemoveRecentProjectClick" Margin="0,2,6,2"/>
-                          <Button Content="{DynamicResource ButtonDelete}" Foreground="#FFB69E" Click="OnDeleteRecentProjectClick" Margin="0,2"/>
+                          <Button Click="OnOpenRecentProjectClick" Margin="0,2,6,2"  ToolTip.Tip="{DynamicResource HintOpen}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M2,6 H9 L12,9 H21 L18,20 H2 Z"/><TextBlock Text="{DynamicResource ButtonOpen}" VerticalAlignment="Center"/></StackPanel></Button>
+                          <Button Click="OnRemoveRecentProjectClick" Margin="0,2,6,2" ToolTip.Tip="{DynamicResource ButtonRemoveRecent}" ><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M4,6 H20 M8,6 V3 H16 V6 M6,6 L8,21 H16 L18,6 M10,10 V17 M14,10 V17"/><TextBlock Text="{DynamicResource ButtonRemoveRecent}" VerticalAlignment="Center"/></StackPanel></Button>
+                          <Button Foreground="#FFB69E" Click="OnDeleteRecentProjectClick" Margin="0,2" ToolTip.Tip="{DynamicResource ButtonDelete}" ><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M4,6 H20 M8,6 V3 H16 V6 M6,6 L8,21 H16 L18,6 M10,10 V17 M14,10 V17"/><TextBlock Text="{DynamicResource ButtonDelete}" VerticalAlignment="Center"/></StackPanel></Button>
                         </WrapPanel>
                       </Grid>
                     </Border>
@@ -359,6 +365,12 @@
       <ScrollViewer x:Name="InspectorScrollViewer" Grid.Column="4" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,12,10,12">
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/><Button Grid.Column="1" Content="?" Tag="HeadingInspector" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpTitle}"/></Grid>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+            <TextBox x:Name="InspectorSearch" PlaceholderText="{DynamicResource InspectorSearchLabel}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}" ToolTip.Tip="{DynamicResource InspectorSearchHint}" MaxLength="120" IsEnabled="False"/>
+            <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><PathIcon Width="12" Height="12" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
+          </Grid>
+          <TextBlock x:Name="InspectorSearchStatus" IsVisible="False" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
+          <Button x:Name="EditObjectLayersButton" Content="{DynamicResource EditObjectLayers}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnEditObjectLayersButton"/>
           <Button x:Name="AttachVisualScript" Content="{DynamicResource AttachScript}" Click="OnAttachVisualScriptClick" ToolTip.Tip="{DynamicResource ScriptHelp}"/>
           <Button x:Name="AddParameter" Content="{DynamicResource AddParameterLabel}" HorizontalAlignment="Stretch" Click="OnAddParameterClick" IsEnabled="False"/>
           <Border Classes="card" Padding="12"><Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingObject" ToolTip.Tip="{DynamicResource HelpHeadingObject}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M3,5 L19,5 19,19 3,19 Z M6,9 L16,9 M6,13 L14,13"/><TextBlock Text="{DynamicResource HeadingObject}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingObject" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingObject}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
@@ -368,6 +380,13 @@
           <Button x:Name="ApplyObjectNameButton" Content="{DynamicResource ButtonApplyName}" IsEnabled="False" Click="OnApplyObjectNameClick" />
           <TextBlock x:Name="SelectedObjectIdText" Text="{DynamicResource NothingSelected}" FontSize="10" Foreground="#B3BAC9" TextWrapping="Wrap" />
           </StackPanel></Expander></Border>
+          <Border Classes="card" Padding="8">
+            <StackPanel Spacing="5">
+              <TextBlock Text="{DynamicResource MaterialsTitle}" FontWeight="SemiBold"/>
+              <TextBlock x:Name="MaterialCurrent" Text="{DynamicResource MaterialUnassigned}" TextWrapping="Wrap"/>
+              <Button x:Name="MaterialOpenInspector" Content="{DynamicResource MaterialsTitle}" Click="OnMaterialsClick" ToolTip.Tip="{DynamicResource MaterialHelp}"/>
+            </StackPanel>
+          </Border>
           <Border Classes="card" Padding="6"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="SpritePresentationHeading" ToolTip.Tip="{DynamicResource HelpSpritePresentationHeading}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M3,4 L21,4 21,20 3,20 Z M5,17 L10,10 14,15 18,11 21,17"/><TextBlock Text="{DynamicResource SpritePresentationHeading}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="SpritePresentationHeading" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpSpritePresentationHeading}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header>
             <StackPanel Spacing="6">
               <TextBlock Text="{DynamicResource SpritePresentationHelp}" FontSize="11" TextWrapping="Wrap"/>

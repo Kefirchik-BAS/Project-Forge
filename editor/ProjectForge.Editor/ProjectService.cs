@@ -249,6 +249,7 @@ public sealed partial class ProjectService
     /// </summary>
     private static void ValidateManifest(ForgeProjectManifest project)
     {
+        SceneMaterials.Validate(project.Materials);
         if (project.Format != "forge-project" ||
             project.SchemaVersion != 1 ||
             project.ProjectId == Guid.Empty ||
@@ -316,6 +317,7 @@ public sealed partial class ProjectService
             _ = SceneSpriteAnimation.Read(entity);
             _ = SceneDecorBehaviour.Read(entity);
             _ = SceneSpritePresentation.Read(entity);
+            _ = SceneMaterials.Read(entity);
             _ = SceneSpriteRegion.Read(entity);
             var transform = ForgeSceneTransform2D.Read(entity);
             if (!double.IsFinite(transform.PositionX) ||
@@ -396,6 +398,8 @@ public sealed record ForgeProjectManifest
     public ForgeScriptingSettings Scripting { get; init; } = new();
     /// <summary>Gets the configured build profiles.</summary>
     public string[] BuildProfiles { get; init; } = ["Windows-Desktop"];
+    /// <summary>Shared, editable 2D appearance materials, embedded in the project manifest.</summary>
+    public ForgeMaterial[] Materials { get; init; } = [];
     /// <summary>Gets the absolute path of this manifest; this editor-only field is not serialized.</summary>
     [JsonIgnore]
     public string ProjectFilePath { get; init; } = "";

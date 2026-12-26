@@ -68,6 +68,17 @@ internal sealed class HudPreviewCanvas : Canvas
         Redraw();
     }
 
+    /// <summary>Apply authored rotation about each element's center in both editor and game previews.</summary>
+    private void AddPlaced(Control control, HudText item, HudPlacement placement)
+    {
+        if (item.Rotation != 0)
+        {
+            control.RenderTransformOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative);
+            control.RenderTransform = new RotateTransform(item.Rotation);
+        }
+        SetLeft(control, placement.X); SetTop(control, placement.Y); Children.Add(control);
+    }
+
     /// <summary>Draws the renderer-neutral layout without world-camera transforms.</summary>
     private void Redraw()
     {
@@ -91,7 +102,7 @@ internal sealed class HudPreviewCanvas : Canvas
                     Source = bitmap, Tag = picture.Id, Width = placement.Width, Height = placement.Height,
                     Stretch = picture.Stretch ? Stretch.Fill : Stretch.Uniform, IsHitTestVisible = false
                 };
-                SetLeft(image, placement.X); SetTop(image, placement.Y); Children.Add(image);
+                AddPlaced(image, item, placement);
                 continue;
             }
             if (item is HudButton button)
@@ -105,7 +116,7 @@ internal sealed class HudPreviewCanvas : Canvas
                     VerticalContentAlignment = VerticalAlignment.Center, IsHitTestVisible = Activated is not null
                 };
                 control.Click += (_, _) => Activated?.Invoke(button.Id);
-                SetLeft(control, placement.X); SetTop(control, placement.Y); Children.Add(control);
+                AddPlaced(control, item, placement);
                 continue;
             }
             if (item is HudMeter meter)
@@ -127,7 +138,7 @@ internal sealed class HudPreviewCanvas : Canvas
                 var grid = new Grid { Tag = meter.Id, Width = placement.Width, Height = placement.Height, ClipToBounds = true, IsHitTestVisible = false };
                 grid.Children.Add(bar); grid.Children.Add(meterLabel);
                 _boundLabels.Add(new BoundLabel(meter, meterLabel, bar));
-                SetLeft(grid, placement.X); SetTop(grid, placement.Y); Children.Add(grid);
+                AddPlaced(grid, item, placement);
                 continue;
             }
             bool diagnostic = item.Binding is { } binding && HudLayout.IsDiagnosticSource(binding.Source);
@@ -145,9 +156,7 @@ internal sealed class HudPreviewCanvas : Canvas
                 }
             };
             if (item.Binding is not null && box.Child is TextBlock label) _boundLabels.Add(new BoundLabel(item, label));
-            SetLeft(box, placement.X);
-            SetTop(box, placement.Y);
-            Children.Add(box);
+            AddPlaced(box, item, placement);
         }
         RefreshValues();
         RefreshVisibility();

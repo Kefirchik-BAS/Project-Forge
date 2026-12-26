@@ -1,5 +1,6 @@
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using Avalonia.LogicalTree;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
@@ -3519,6 +3520,22 @@ public partial class MainWindow
             catch (InvalidOperationException) { }
             if (!ReferenceEquals(recipeDraft.Document, inserted)) throw new Exception("Invalid recipe changed graph");
         }
+        var appearance = new GraphWorkspacePreferences
+        {
+            NodeStyles = new() { [GraphNodeTypes.BranchIntGe] = new(420, 260, "rectangle") }
+        };
+        if (appearance.Style(GraphNodeTypes.BranchIntGe).Width != 420 ||
+            new GraphWorkspacePreferences.NodeAppearance(1, double.NaN, "unknown").Valid)
+            throw new Exception("Graph node appearance validation");
+        var nodeId = Guid.NewGuid();
+        var individual = new GraphWorkspacePreferences
+        {
+            NodeStyles = new() { [GraphNodeTypes.BranchIntGe] = new(420, 260, "rectangle") },
+            NodeOverrides = new() { [nodeId] = new(320, 220) }
+        };
+        if (individual.Style(GraphNodeTypes.BranchIntGe, nodeId).Width != 320 ||
+            individual.Style(GraphNodeTypes.BranchIntGe, Guid.NewGuid()).Width != 420)
+            throw new Exception("Individual graph node size");
         var branchLayout = new GraphWorkspacePreferences
         {
             PortLayouts = new() { [GraphNodeTypes.BranchIntGe] = ["in:top", "false:bottom", "true:bottom"] }
@@ -5175,9 +5192,32 @@ public partial class MainWindow
         if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Picker changed scene or history");
     }
 
+    /// <summary>Check shared material assignment, reference persistence and independent edits.</summary>
+    private static void VerifyMaterials(ForgeSceneManifest scene)
+    {
+        var entity = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Material test" };
+        var material = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Glass", Tint = "#82CFE8", Opacity = 45 };
+        var assigned = SceneMaterials.Assign(entity, material);
+        if (SceneMaterials.Read(assigned) != material.Id ||
+            SceneSpritePresentation.Read(assigned) is not { TintRgb: 0x82CFE8, OpacityPercent: 45 })
+            throw new Exception("Material assignment");
+        var copy = JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.Serialize(assigned))!;
+        if (SceneMaterials.Read(copy) != material.Id) throw new Exception("Material reference serialization");
+        var updated = material with { Tint = "#FF8038", Opacity = 80, Blend = 1 };
+        var resolved = SceneMaterials.Resolve(scene with { Entities = [copy] }, [updated]).Entities.Single();
+        if (SceneSpritePresentation.Read(resolved) is not { TintRgb: 0xFF8038, OpacityPercent: 80, BlendMode: 1 } ||
+            SceneMaterials.Read(resolved) != material.Id || SceneMaterials.Read(SceneMaterials.Detach(resolved)).HasValue)
+            throw new Exception("Shared material update and detach");
+        bool rejected = false;
+        try { SceneMaterials.Validate([material, material]); }
+        catch (InvalidDataException) { rejected = true; }
+        if (!rejected) throw new Exception("Duplicate material identity");
+    }
+
     /// <summary>Checks bounded appearance settings, editor rendering, history, persistence and prefab copying.</summary>
     private async Task VerifySpritePresentationAuthoringAsync(string asset, ForgeSceneManifest baseline)
     {
+        VerifyMaterials(baseline);
         var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
         var appearance = new SceneSpritePresentation(50, 50, 0, 20);
         if (appearance.Opacity != 0.5 || appearance.AlphaByte != 128 ||
@@ -5370,6 +5410,13 @@ public partial class MainWindow
             {
                 if (!world.DepthSortEnabled || world.DrawOrder(world.CaptureSnapshot()).Last().Id != lower.Id)
                     throw new Exception("Initial runtime depth order");
+                var frame = world.CaptureSnapshot();
+                var reversed = new RuntimeSnapshotFrame(frame.OrderBy(item => item.Id == lower.Id ? 0 : 1).ToList());
+                var sorted = world.DrawOrder(reversed);
+                if (sorted.Last().Id != lower.Id || !ReferenceEquals(sorted, world.DrawOrder(reversed)))
+                    throw new Exception("Immutable depth order cache");
+                var newFrame = new RuntimeSnapshotFrame(frame.ToList());
+                if (ReferenceEquals(sorted, world.DrawOrder(newFrame))) throw new Exception("Stale depth order cache");
                 world.SetPaused(true);
                 world.SetPreviewFocus(true);
                 world.SetMovementKey(2, true);
@@ -5862,6 +5909,39 @@ public partial class MainWindow
             if (SceneCanvas.Bounds.Width >= oldWidth || SceneCanvas.Bounds.Height >= oldHeight)
                 throw new Exception("Viewport did not resize");
             CaptureEditorView("resized");
+            var savedPanels = CapturePanels();
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            if (LeftGrip.IsVisible || RightGrip.IsVisible || OutputGrip.IsVisible || columns[0].Width.Value != 0)
+                throw new Exception("Scene focus did not hide panes");
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            if (CapturePanels() != savedPanels || !InspectorScrollViewer.IsVisible || !OutputPanelBorder.IsVisible)
+                throw new Exception("Scene focus did not restore panes");
+            var panelSceneBefore = _currentScene;
+            var alternatePanels = savedPanels with { Hierarchy = false, Output = false, Step = 32, Snap = true, Visible = false };
+            // The real profile dialog captures the current layout, then recalls it from another layout.
+            ApplyPanelProfile(alternatePanels);
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            var profileDialog = BuildWorkspaceProfilesDialog();
+            profileDialog.Show();
+            await Task.Delay(60);
+            var profileName = profileDialog.GetLogicalDescendants().OfType<TextBox>()
+                .Single(control => control.Name == "WorkspaceProfileName");
+            Button ProfileButton(string name) => profileDialog.GetLogicalDescendants().OfType<Button>()
+                .Single(control => control.Name == name);
+            profileName.Text = "Smoke";
+            await Task.Delay(30);
+            ProfileButton("WorkspaceProfileCreate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_workspaceProfiles.Items.Single().Layout != alternatePanels)
+                throw new Exception("Workspace profile creation did not preserve F11 layout");
+            ApplyPanelProfile(savedPanels);
+            ProfileButton("WorkspaceProfileApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (LeftGrip.IsVisible || OutputGrip.IsVisible || !RightGrip.IsVisible || _focusScene ||
+                _gridStep != 32 || !_snapAlways || _showGrid || CapturePanels() != alternatePanels ||
+                !ReferenceEquals(panelSceneBefore, _currentScene)) throw new Exception("Workspace profile apply");
+            ApplyPanelProfile(savedPanels);
+            if (!_workspaceProfiles.TryRemove("Smoke") || CapturePanels() != savedPanels)
+                throw new Exception("Workspace profile restore");
             OnResetPanels(this, new RoutedEventArgs());
             await Task.Delay(150);
             if (columns[0].Width.Value != 235 || columns[4].Width.Value != 270 || rows[2].Height.Value != 175)
@@ -5895,6 +5975,59 @@ public partial class MainWindow
                 parameters.Close();
                 await Task.Delay(60);
             }
+            // Exercise the real parameter menu, including selection isolation and reset, without editing scene data.
+            var lightCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
+                .Single(border => border.Child is Expander { Tag: "LightHeading" });
+            if (lightCard.IsVisible) throw new Exception("Unused light card visible by default");
+            AddParameter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            var lightMenu = InspectorScrollViewer.ContextMenu ?? throw new Exception("Inspector menu missing");
+            var revealLight = lightMenu.Items.OfType<MenuItem>()
+                .Single(item => Equals(item.Header, EditorLocalization.Get("LightHeading")));
+            revealLight.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            lightMenu.Close();
+            await Task.Delay(60);
+            if (!lightCard.IsVisible) throw new Exception("Inspector reveal failed");
+            RefreshHierarchy(original);
+            await Task.Delay(60);
+            if (lightCard.IsVisible) throw new Exception("Inspector reveal leaked to another object");
+            RefreshHierarchy(copyId);
+            await Task.Delay(60);
+            if (!lightCard.IsVisible) throw new Exception("Inspector reveal was lost on selection change");
+            AddParameter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            var resetMenu = InspectorScrollViewer.ContextMenu ?? throw new Exception("Inspector reset menu missing");
+            resetMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, EditorLocalization.Get("InspectorResetReveals")))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            resetMenu.Close();
+            await Task.Delay(60);
+            if (lightCard.IsVisible) throw new Exception("Inspector reset failed");
+            var transformCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
+                .Single(border => border.Child is Expander { Tag: "HeadingTransform" });
+            var objectCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
+                .Single(border => border.Child is Expander { Tag: "HeadingObject" });
+            var transformSection = (Expander)transformCard.Child!;
+            transformSection.IsExpanded = false;
+            InspectorSearch.Text = EditorLocalization.Get("HeadingTransform").ToLowerInvariant();
+            await Task.Delay(60);
+            if (!transformCard.IsVisible || !transformSection.IsExpanded || objectCard.IsVisible)
+                throw new Exception("Inspector search did not filter and expand the matching section");
+            InspectorSearch.Text = EditorLocalization.Get("LightHeading");
+            await Task.Delay(60);
+            if (lightCard.IsVisible || !InspectorSearchStatus.IsVisible ||
+                !InspectorScrollViewer.ContextMenu!.Items.OfType<MenuItem>()
+                    .Any(item => Equals(item.Header, EditorLocalization.Get("LightHeading"))))
+                throw new Exception("Inspector search did not offer optional matching section");
+            InspectorSearch.Text = "zz-no-such-property-012345";
+            await Task.Delay(60);
+            if (!InspectorSearchStatus.IsVisible || AddParameter.IsEnabled)
+                throw new Exception("Inspector zero-result state");
+            ClearInspectorSearch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (!string.IsNullOrEmpty(InspectorSearch.Text) || InspectorSearchStatus.IsVisible || transformSection.IsExpanded ||
+                !transformCard.IsVisible || !objectCard.IsVisible || lightCard.IsVisible)
+                throw new Exception("Inspector clear did not restore original visibility and expansion");
+            transformSection.IsExpanded = true;
             if (!ReferenceEquals(beforeSearch, _currentScene)) throw new Exception("Parameter menu modified scene");
             MoveHistory(false);
             if (_selectedEntityId != original || !RedoMenu.IsEnabled) throw new Exception("Undo");

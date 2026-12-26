@@ -73,7 +73,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Opened += (_, _) => RefreshInspectorHints();
+        Opened += (_, _) => { RefreshInspectorHints(); RefreshEditorHints(); };
         // Keep the composition overlay independent from scene input and history.
         CamAspect.SelectionChanged += (_, _) => DrawCameraGuide();
         foreach (var field in new[] { CameraZoomInput, CamX, CamY, CamWidth, CamHeight, CamHalfLife,
@@ -96,6 +96,7 @@ public partial class MainWindow : Window
         WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;
         WelcomeLanguageSelector.SelectionChanged += OnLanguageSelectionChanged;
         SceneHierarchySearch.TextChanged += OnHierarchySearchChanged;
+        InspectorSearch.TextChanged += OnInspectorSearchChanged;
         SpriteAssetsList.SelectionChanged += OnSpriteAssetSelectionChanged;
         SpriteAssetSearch.TextChanged += OnSpriteAssetSearchChanged;
         AnimationFrameList.SelectionChanged += OnAnimationFrameSelectionChanged;
@@ -307,7 +308,7 @@ public partial class MainWindow : Window
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
     /// <summary>Applies and persists a language choice independently of the active project.</summary>
-    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshBuildBadge(); RefreshInspectorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(selectionIds: SelectedIds()); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
+    private void ApplyLanguage(string language) { EditorPreferences.SaveLanguage(language); EditorLocalization.Apply(language); RefreshBuildBadge(); RefreshInspectorHints(); RefreshEditorHints(); RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId)); RefreshGridMenu(); _changingLanguage = true; WelcomeLanguageSelector.SelectedIndex = language == "en" ? 1 : 0; _changingLanguage = false; if (ProjectNameInput.Text is "My First Game" or "Моя первая игра" or "") ProjectNameInput.Text = EditorLocalization.Get("DefaultProjectName"); if (_runtimeService is not null) PauseRuntimeButton.Content = EditorLocalization.Get(_runtimePaused ? "ButtonResume" : "ButtonPause"); _runtimePreview?.ApplyLanguage(); RefreshHierarchy(selectionIds: SelectedIds()); ApplySpriteFilter((SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath); }
     /// <summary>Shows only the project launcher until a project is opened.</summary>
     private void SetProjectOpenState(bool open)
     {
@@ -1422,6 +1423,14 @@ public partial class MainWindow : Window
                 Child = CreateSceneMarkerContent(entity)
             };
 
+            if (SceneMaterials.Read(entity).HasValue && marker.Child is not Image)
+            {
+                var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
+                marker.Background = new SolidColorBrush(Color.FromRgb((byte)(appearance.TintRgb >> 16),
+                    (byte)(appearance.TintRgb >> 8), (byte)appearance.TintRgb));
+                marker.Opacity = entity.Enabled ? appearance.Opacity : appearance.Opacity * .55;
+            }
+
             // Additive images must blend with the scene, not an opaque editor selection fill.
             if (marker.Child is Image && SceneSpritePresentation.Read(entity)?.IsAdditive == true)
                 marker.Background = Brushes.Transparent;
@@ -1544,6 +1553,12 @@ public partial class MainWindow : Window
         if (e.Source is TextBox) return;
         if (_currentScene is not null && !_dragEntityId.HasValue && HandleEditShortcut(e))
         {
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F11 && e.KeyModifiers == KeyModifiers.None && _layoutOpen)
+        {
+            OnFocusSceneClick(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }

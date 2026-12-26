@@ -37,10 +37,16 @@ internal sealed partial class EngineRuntimeService : IDisposable
     internal SceneTileMap TileMap { get; private set; } = SceneTileMap.Empty;
     internal bool DepthSortEnabled { get; private set; }
 
+    private RuntimeSnapshotFrame? _sortedSource;
+    private RuntimeEntitySnapshot[]? _sortedFrame;
+    private bool _sortedDepth;
+
     /// <summary>Shared stable back-to-front order; already ordered lists avoid a sort and its temporary buffers.</summary>
     internal IEnumerable<RuntimeEntitySnapshot> DrawOrder(IReadOnlyList<RuntimeEntitySnapshot> snapshots)
     {
         bool depthSort = DepthSortEnabled;
+        if (snapshots is RuntimeSnapshotFrame frame && ReferenceEquals(frame, _sortedSource) &&
+            _sortedFrame is not null && _sortedDepth == depthSort) return _sortedFrame;
         int priorLayer = int.MinValue;
         double priorDepth = double.NaN;
         for (int i = 0; i < snapshots.Count; i++)
@@ -50,8 +56,16 @@ internal sealed partial class EngineRuntimeService : IDisposable
             int layer = appearance.RenderLayer;
             double depth = depthSort ? appearance.Depth(item.Transform) : 0;
             if (layer < priorLayer || (layer == priorLayer && depth.CompareTo(priorDepth) < 0))
-                return snapshots.OrderBy(value => value.Presentation?.RenderLayer ?? 0)
+            {
+                var sorted = snapshots.OrderBy(value => value.Presentation?.RenderLayer ?? 0)
                     .ThenBy(value => depthSort ? (value.Presentation ?? SceneSpritePresentation.Default).Depth(value.Transform) : 0);
+                if (snapshots is not RuntimeSnapshotFrame immutable) return sorted;
+                // Only world-owned immutable frames may be cached. A new frame or depth setting invalidates it.
+                _sortedFrame = sorted.ToArray();
+                _sortedSource = immutable;
+                _sortedDepth = depthSort;
+                return _sortedFrame;
+            }
             priorLayer = layer;
             priorDepth = depth;
         }
@@ -60,6 +74,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
     // Scene presentation state, initialized from the authored settings; graph changes are session-local.
     private readonly Dictionary<Guid, SceneSpritePresentation> _presentations = new();
+    private readonly HashSet<Guid> _materialEntities = new();
     private readonly Dictionary<Guid, TileSourceRect> _spriteRegions=new();
 
     /// <summary>
@@ -172,6 +187,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 InitializeLight(sceneEntity);
                 if(SceneSpriteAnimation.Read(sceneEntity) is null&&SceneSpriteRegion.Read(sceneEntity) is {} region) _spriteRegions.Add(sceneEntity.Id,region);
                 if (SceneSpritePresentation.Read(sceneEntity) is { } presentation) _presentations.Add(sceneEntity.Id, presentation);
+                if (SceneMaterials.Read(sceneEntity).HasValue) _materialEntities.Add(sceneEntity.Id);
             }
             AttachDistanceJoints(allEntities);
         }
@@ -518,7 +534,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 snapshot.SpriteAssetPath != path || snapshot.Visible != visible ||
                 snapshot.Presentation != presentation || snapshot.Region != region)
             {
-                snapshot = new RuntimeEntitySnapshot(pair.Key, pose, path, pair.Name, visible, presentation, region);
+                snapshot = new RuntimeEntitySnapshot(pair.Key, pose, path, pair.Name, visible, presentation, region, _materialEntities.Contains(pair.Key));
                 _snapshotCache[pair.Value] = snapshot;
             }
             if (snapshots is null && (previous is null || index >= previous.Count || !ReferenceEquals(previous[index], snapshot)))
@@ -622,6 +638,8 @@ internal sealed partial class EngineRuntimeService : IDisposable
         _snapshotCache.Clear();
         _spritePathCache.Clear();
         _snapshotFrame = null;
+        _sortedSource = null;
+        _sortedFrame = null;
         if (_rendererActive && _engine != 0)
         {
             // Engine shutdown also owns renderer teardown if the native child host is closing concurrently.
@@ -1008,7 +1026,7 @@ internal static partial class ForgeNative
 /// <summary>
 /// Immutable scene object state read back from the native ECS World for runtime presentation.
 /// </summary>
-internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true, SceneSpritePresentation? Presentation = null, TileSourceRect? Region = null);
+internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true, SceneSpritePresentation? Presentation = null, TileSourceRect? Region = null, bool HasMaterial = false);
 
 /// <summary>Immutable runtime frame, owning a list that is never exposed or modified after publication.</summary>
 internal sealed class RuntimeSnapshotFrame(List<RuntimeEntitySnapshot> items) : IReadOnlyList<RuntimeEntitySnapshot>

@@ -58,8 +58,8 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Loads and validates a direct scene file. Startup identity is validated at catalog level.</summary>
-    public Task<ForgeSceneManifest> LoadSceneAsync(ForgeProjectManifest project, string fileName) =>
-        ReadSceneManifestFileAsync(ScenePath(project, fileName));
+    public async Task<ForgeSceneManifest> LoadSceneAsync(ForgeProjectManifest project, string fileName) =>
+        SceneMaterials.Resolve(await ReadSceneManifestFileAsync(ScenePath(project, fileName)), project.Materials);
 
     /// <summary>Read a previously validated path, optionally with a strict archive-size bound.</summary>
     private static async Task<ForgeSceneManifest> ReadSceneManifestFileAsync(string path, long? maxBytes = null)

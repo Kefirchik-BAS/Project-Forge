@@ -757,7 +757,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         string fallback = bitmap is not null ? "" : tintUnavailable ? EditorLocalization.Get("SpriteTintUnavailable") :
             entity.SpriteAssetPath is null ? entity.Name : EditorLocalization.Get("PreviewMissingSprite");
         var marker = _spriteVisuals.Update(entity.Id, bitmap, entity.Region, fallback, appearance,
-            width, height, transform.RotationDegrees, center);
+            width, height, transform.RotationDegrees, center, entity.HasMaterial);
         _visualFrame.Add(marker);
     }
 
@@ -792,6 +792,12 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// </summary>
     private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (e.GetCurrentPoint(_canvas).Properties.IsRightButtonPressed && !_gameMode && !IsNativeRendererVisible)
+        {
+            ShowPreviewMenu(e.GetPosition(_canvas));
+            e.Handled = true;
+            return;
+        }
         if (!e.GetCurrentPoint(_canvas).Properties.IsMiddleButtonPressed) return;
         ReleaseFollowCamera();
         _isPanning = true;

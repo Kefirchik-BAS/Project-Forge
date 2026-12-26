@@ -1,0 +1,94 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace ProjectForge.Editor;
+
+/// <summary>A reusable project-local 2D appearance. Object transforms and collision remain independent.</summary>
+public sealed record ForgeMaterial
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = "";
+    public string Tint { get; init; } = "#FFFFFF";
+    public int Opacity { get; init; } = 100;
+    public int Blend { get; init; }
+}
+
+/// <summary>Validates, assigns and resolves shared material references on scene objects.</summary>
+internal static class SceneMaterials
+{
+    internal const string TypeId = "forge.material2d";
+    internal const int Limit = 128;
+
+    /// <summary>Built-in starting points are copied with a fresh identity when added.</summary>
+    internal static (string Key, string Tint, int Opacity, int Blend)[] Templates =>
+    [
+        ("MaterialDefault", "#FFFFFF", 100, 0), ("MaterialWood", "#C58B55", 100, 0),
+        ("MaterialStone", "#919AA6", 100, 0), ("MaterialMetal", "#B6C8D9", 100, 0),
+        ("MaterialGlass", "#82CFE8", 45, 0), ("MaterialFire", "#FF8038", 85, 1),
+        ("MaterialWater", "#428ED6", 70, 0), ("MaterialGlow", "#81F6C8", 80, 1)
+    ];
+
+    /// <summary>Reject malformed or duplicate library entries before saving or loading.</summary>
+    internal static void Validate(ForgeMaterial[] materials)
+    {
+        if (materials is null || materials.Length > Limit || materials.Any(m => m is null ||
+            m.Id == Guid.Empty || string.IsNullOrWhiteSpace(m.Name) || m.Name.Length > 80 || m.Name.Any(char.IsControl) ||
+            !SceneSpritePresentation.TryParseTint(m.Tint, out _) || m.Tint.Length != 7 || m.Tint[0] != '#' ||
+            m.Opacity is < 0 or > 100 || m.Blend is < 0 or > 1) ||
+            materials.Select(m => m.Id).Distinct().Count() != materials.Length)
+            throw new InvalidDataException("Invalid 2D material library.");
+    }
+
+    /// <summary>Read the stable material ID, accepting both authored and deserialized values.</summary>
+    internal static Guid? Read(ForgeSceneEntity entity)
+    {
+        var component = entity.Components.FirstOrDefault(c => c.TypeId == TypeId);
+        if (component is null) return null;
+        if (component.SchemaVersion != 1 || component.Data.Count != 1 ||
+            !component.Data.TryGetValue("id", out var raw)) throw new InvalidDataException("Invalid material reference.");
+        string? value = raw switch
+        {
+            string s => s,
+            Guid id => id.ToString("D"),
+            JsonElement { ValueKind: JsonValueKind.String } j => j.GetString(),
+            _ => null
+        };
+        return Guid.TryParseExact(value, "D", out var parsed) && parsed != Guid.Empty
+            ? parsed : throw new InvalidDataException("Invalid material identity.");
+    }
+
+    /// <summary>Apply appearance without replacing unrelated sprite presentation settings.</summary>
+    internal static ForgeSceneEntity Assign(ForgeSceneEntity entity, ForgeMaterial material)
+    {
+        Validate([material]);
+        SceneSpritePresentation.TryParseTint(material.Tint, out int tint);
+        var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
+        var updated = (appearance with { TintRgb = tint, OpacityPercent = material.Opacity, BlendMode = material.Blend }).Write(entity);
+        if (Read(updated) == material.Id) return updated;
+        return updated with { Components = updated.Components.Where(c => c.TypeId != TypeId).Append(
+            new ForgeSceneComponent { TypeId = TypeId, Data = new() { ["id"] = material.Id.ToString("D", CultureInfo.InvariantCulture) } }).ToArray() };
+    }
+
+    /// <summary>Detach the shared reference while retaining the last appearance.</summary>
+    internal static ForgeSceneEntity Detach(ForgeSceneEntity entity) =>
+        entity with { Components = entity.Components.Where(c => c.TypeId != TypeId).ToArray() };
+
+    /// <summary>Refresh cached appearance from the library, leaving unknown references intact.</summary>
+    internal static ForgeSceneManifest Resolve(ForgeSceneManifest scene, ForgeMaterial[] materials)
+    {
+        Validate(materials);
+        var lookup = materials.ToDictionary(m => m.Id);
+        bool changed = false;
+        var entities = scene.Entities.Select(entity =>
+        {
+            if (Read(entity) is not Guid id || !lookup.TryGetValue(id, out var material)) return entity;
+            var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
+            SceneSpritePresentation.TryParseTint(material.Tint, out int tint);
+            if (appearance.TintRgb == tint && appearance.OpacityPercent == material.Opacity && appearance.BlendMode == material.Blend)
+                return entity;
+            changed = true;
+            return Assign(entity, material);
+        }).ToArray();
+        return changed ? scene with { Entities = entities } : scene;
+    }
+}
