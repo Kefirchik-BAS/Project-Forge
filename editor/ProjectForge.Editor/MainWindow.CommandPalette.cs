@@ -31,6 +31,8 @@ public partial class MainWindow
         yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
         if (GroupTransformMenu.IsEnabled) yield return Tool("GroupTransformTitle", "группа множественная правка transform group edit", OnGroupTransformClick);
         if (GroupPivotMenu.IsEnabled) yield return Tool("GroupPivotTitle", "группа центр поворот масштаб group pivot rotate scale", OnGroupPivotClick);
+        if (GroupAppearanceMenu.IsEnabled) yield return Tool("GroupAppearanceTitle", "группа внешний вид цвет прозрачность спрайт материал group appearance tint opacity material", OnGroupAppearanceClick);
+        if (GroupMaterialsMenu.IsEnabled) yield return Tool("GroupMaterialsTitle", "группа назначение отвязка материалы group assign detach material", OnGroupMaterialsClick);
         if (SceneArchiveButton.IsEnabled)
             yield return Tool("SceneArchive", "архив сцен scene archive", OnSceneArchiveClick);
         yield return Tool("WorkspaceSettings", "панели настройки panels settings", OnWorkspaceSettingsClick);
