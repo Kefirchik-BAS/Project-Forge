@@ -190,7 +190,10 @@
             <CheckBox x:Name="HierarchyTreeToggle" Content="{DynamicResource HierarchyTreeMode}" IsChecked="False" IsCheckedChanged="OnHierarchyTreeModeChanged" ToolTip.Tip="{DynamicResource HierarchyTreeHelp}"/>
             <Button x:Name="ChangeHierarchyParentButton" Grid.Column="1" Content="{DynamicResource HierarchyParentTitle}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnChangeHierarchyParentClick"/>
           </Grid>
-          <Button x:Name="HierarchyTransformButton" Content="{DynamicResource HierarchyTransformTitle}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyTransformClick" ToolTip.Tip="{DynamicResource HierarchyTransformHelp}"/>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+            <Button x:Name="HierarchySelectBranchButton" Content="{DynamicResource HierarchySelectBranch}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchySelectBranchClick" ToolTip.Tip="{DynamicResource HierarchySelectBranchHelp}"/>
+            <Button x:Name="HierarchyTransformButton" Grid.Column="1" Content="{DynamicResource HierarchyTransformShort}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnHierarchyTransformClick" ToolTip.Tip="{DynamicResource HierarchyTransformHelp}"/>
+          </Grid>
           <ListBox x:Name="SceneHierarchyList" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
