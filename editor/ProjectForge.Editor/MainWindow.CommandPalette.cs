@@ -29,6 +29,7 @@ public partial class MainWindow
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
         yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
         yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
+        if (SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick);
         if (HierarchySelectBranchButton.IsEnabled) yield return Tool("HierarchySelectBranch", "выделить ветвь потомки select branch subtree", OnHierarchySelectBranchClick);
         if (HierarchyTransformButton.IsEnabled) yield return Tool("HierarchyTransformTitle", "иерархия ветвь потомки поворот масштаб subtree transform branch pivot", OnHierarchyTransformClick);
         if (ChangeHierarchyParentButton.IsEnabled) yield return Tool("HierarchyParentTitle", "иерархия родитель объект reparent hierarchy organize", OnChangeHierarchyParentClick);
