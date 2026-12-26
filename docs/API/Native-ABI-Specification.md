@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.26.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.27.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -322,3 +322,8 @@ Shape code 4 defines a local Y-axis capsule for both attach entrypoints. Radius 
 ### Native Physics3D persistent pair snapshots (ABI 1.26)
 
 `Forge_GetPhysicsBody3DContacts(engine, world, entity, contact_set, buffer, capacity, required_count)` is additive. Set values `FORGE_CONTACT3D_ACTIVE` (0), `FORGE_CONTACT3D_BEGAN` (1) and `FORGE_CONTACT3D_ENDED` (2) expose sorted unique live counterpart handles. The Jolt listener records pairs observed during a successful fixed solve; previously confirmed pairs are retained while both participants are inactive (static bodies are inactive). An awake solve without a pair publishes separation. These are symmetric persistent solver pairs, not exact geometric overlap; speculative contacts are possible. Began/Ended describe only the latest completed fixed tick, do not consume state and are empty before the first tick. Structural detach/destruction immediately removes both partners from every set without emitting stale handles. The ABI 1.21 last-step cache query retains its old meaning. Capacity <=256; null with zero capacity supported, shortage updates only required_count, other failures preserve outputs. Invalid set/world/body, or failure of the solver, returns an error. Jolt OFF preserves the symbol and returns UNSUPPORTED.
+
+
+### Native Physics3D collision filters (ABI 1.27)
+
+`Forge_AttachPhysicsBody3DFiltered` extends the atomic constrained attach with a separate align-4, 16-byte `ForgePhysics3DFilterDesc` (struct_size, collision_layer, collision_mask, reserved; four uint32 values). Layer indices 0–7 and masks 0–255 are validated before attachment, reserved must be zero, and both motion and filter pointers are required. Invalid descriptors leave the entity unattached. Rotation locks and all existing body/motion validation remain unchanged. Older attach entrypoints continue using category 0 and mask 255; default scenes are unaffected. A zero mask prevents physical contact, not geometric inspection. Ground-support queries respect mutual categories; segment/sphere inspection retains static/dynamic masks. Jolt-disabled builds return FORGE_UNSUPPORTED without reading any supplied descriptor. No existing structure or symbol changes.
