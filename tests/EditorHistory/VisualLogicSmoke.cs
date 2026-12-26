@@ -446,6 +446,34 @@ internal static class VisualLogicSmoke
                 Reject(()=>GraphCompiler.Compile(positionGraph with{Nodes=[start,set,positionNode with{Properties=new(positionNode.Properties){[key]=JsonSerializer.SerializeToElement(badValue)}},end]}),error);
         }
 
+        // A spatial position command is bounded, separate from 2D and never claims a solver target.
+        var positionCommand=Node(GraphNodeTypes.SetPosition3D,("object_3d_id",from),("x_tenths",-1000),("y_tenths",0),("z_tenths",1000));
+        var positionCommandGraph=speedConditionGraph with {GraphId=Guid.NewGuid(),Nodes=[start,positionCommand,end],
+            Connections=[Connect(start,"out",positionCommand),Connect(positionCommand,"out",end)]};
+        var positionCommandSet=new HashSet<Guid>{from};
+        var spatialCommandProgram=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(positionCommandGraph)),sceneEntities:new HashSet<Guid>(),
+            sceneObjects3D:positionCommandSet,positionTargets3D:positionCommandSet);
+        var spatialCommand=spatialCommandProgram.Instantiate().Start().Commands.Single();
+        if(spatialCommand is not {Kind:GraphGameCommandKind.SetPosition3D,Value:-1000,SecondaryValue:0,TertiaryValue:1000}||spatialCommand.EntityId!=from)
+            throw new Exception("3D position command dispatch");
+        foreach(var wrongAxis in new[]{"x_tenths","y_tenths","z_tenths"})
+        {
+            foreach(int outside in new[]{-1001,1001})
+                Reject(()=>GraphCompiler.Compile(positionCommandGraph with {Nodes=[start,positionCommand with {Properties=new(positionCommand.Properties)
+                    {[wrongAxis]=JsonSerializer.SerializeToElement(outside)}},end]}),"GRAPH_TYPE");
+        }
+        Reject(()=>GraphCompiler.Compile(positionCommandGraph,sceneObjects3D:positionCommandSet,positionTargets3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(positionCommandGraph,sceneObjects3D:positionCommandSet,positionTargets3D:positionCommandSet,physicalBodies3D:positionCommandSet),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(positionCommandGraph,sceneEntities:positionCommandSet,sceneObjects3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(positionCommandGraph with{Nodes=[start,positionCommand with{Properties=new(positionCommand.Properties)
+            {["unexpected"]=JsonSerializer.SerializeToElement(1)}},end]}),"GRAPH_PROPERTY");
+        var positionRollback=Node(GraphNodeTypes.ReadPosition3D,("object_3d_id",from),("variable_id",variable),("source","position_x"));
+        var positionRollbackGraph=positionCommandGraph with {Nodes=[start,set,positionCommand,positionRollback,end],
+            Connections=[Connect(start,"out",set),Connect(set,"out",positionCommand),Connect(positionCommand,"out",positionRollback),Connect(positionRollback,"out",end)]};
+        var positionRollbackInstance=GraphCompiler.Compile(positionRollbackGraph).Instantiate();
+        Reject(()=>positionRollbackInstance.Start(),"GRAPH_TRANSFORM");
+        if(positionRollbackInstance.ReadInt(variable)!=10)throw new Exception("Failed event committed before 3D position command");
+
         // A complete count is committed only with the event; an unavailable sphere is not a false branch.
         var sphereRead=Node(GraphNodeTypes.ReadSphereCount3D,("object_3d_id",from),("mask",2),("radius_tenths",11),("variable_id",variable));
         var sphereBranch=Node(GraphNodeTypes.BranchSphere3D,("object_3d_id",from),("mask",2),("radius_tenths",11));

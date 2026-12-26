@@ -18,12 +18,16 @@ public sealed partial class MainWindow
         demoted.ExceptWith(ProjectService.GraphDynamicBodies3D(result));
         var detached=ProjectService.GraphPhysicalBodies3D(scene);
         detached.ExceptWith(ProjectService.GraphPhysicalBodies3D(result));
-        if ((removed.Count != 0 || demoted.Count != 0 || detached.Count != 0) && _currentProject is { } project)
+        var positionOwned=ProjectService.GraphPositionTargets3D(scene);
+        positionOwned.ExceptWith(ProjectService.GraphPositionTargets3D(result));
+        if ((removed.Count != 0 || demoted.Count != 0 || detached.Count != 0 || positionOwned.Count!=0) && _currentProject is { } project)
         {
             try
             {
                 var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
                 if (!ReferenceEquals(scene, _currentScene) || !ReferenceEquals(project, _currentProject)) return;
+                if(source is not null&&ProjectService.GraphPositionReferences3D(source.Document).Overlaps(positionOwned))
+                {SetStatus(EditorLocalization.Get("GraphPosition3DReferenced"));return;}
                 if(source is not null&&ProjectService.GraphContactReferences3D(source.Document).Overlaps(detached))
                 { SetStatus(EditorLocalization.Get("GraphContact3DReferenced")); return; }
                 if (source is not null && ProjectService.GraphMotionReferences3D(source.Document).Overlaps(demoted))
