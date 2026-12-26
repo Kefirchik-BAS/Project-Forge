@@ -505,3 +505,7 @@ if (World.TryRaycast3D(query, out var hit) && hit.HasHit)
 ### SDK-28 — постоянные контакты 3D
 
 `IWorld.TryGetContacts3D(Scene3DObjectId objectId, Physics3DContactSet set, Span<Scene3DObjectId> destination, out int requiredCount)` (ABI 1.26+) читает Active, Began или Ended. Сохранённая подтверждённая пара не исчезает при сне обоих участников; разделение определяется дальнейшим успешным решением Jolt. События представляют снимки последнего завершённого fixed tick (не очередь и не callbacks); повторное чтение не потребляет данные. Уничтожение/замена мира удаляет старые связи. Данные не являются точной геометрической областью. UUID только живой 3D-сцены; проверки режима, потока, lifetime, границ и уникальности до записи. При малом Span false и нужный размер, при прочих ошибках false/0, без записи. Старый ABI и OFF недоступны; метод ABI 1.21 не меняется.
+
+### SDK-29 — статические 3D-триггеры
+
+`IWorld.TryGetSensorContacts3D(Scene3DObjectId objectId, Physics3DContactSet set, Span<Scene3DObjectId> destination, out int requiredCount)` (ABI 1.28+) читает отдельные пары триггера и dynamic-участника. Можно передать UUID любого участника. Active/Began/Ended непотребляемы, сон не создаёт выход, уничтожение очищает связь. Успешный пустой снимок отличим от недоступного backend. Поток, lifetime, режим, UUID и полная выборка проверяются до записи. Малый Span: false и нужный размер; иная ошибка false/0; буфер не меняется. Старые `TryGetContacts3D` и `TryGetLastStepContacts3D` возвращают только solid-контакты.

@@ -80,6 +80,13 @@ public interface ISceneContacts3DReader
     bool TryReadContacts3D(Scene3DObjectId objectId,Physics3DContactSet set,out Scene3DObjectId[] objects);
 }
 
+/// <summary>Optional host adapter for distinct non-solid 3D trigger pairs.</summary>
+public interface ISceneSensorContacts3DReader
+{
+    /// <summary>Return unique live sensor counterpart UUIDs or an empty completed snapshot.</summary>
+    bool TryReadSensorContacts3D(Scene3DObjectId objectId,Physics3DContactSet set,out Scene3DObjectId[] objects);
+}
+
 /// <summary>Optional host adapter for immutable live native 3D physics body samples.</summary>
 public interface IScenePhysics3DReader
 {
@@ -354,6 +361,20 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
             if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||owner._world.WorldId!=Id||
                 objectId.Value==Guid.Empty||set is not (Physics3DContactSet.Active or Physics3DContactSet.Began or Physics3DContactSet.Ended)||owner._world is not ISceneContacts3DReader reader||
                 !reader.TryReadContacts3D(objectId,set,out var ids)||ids is null||ids.Length>255)return false;
+            var seen=new HashSet<Scene3DObjectId>();
+            foreach(var id in ids)if(id.Value==Guid.Empty||id==objectId||!seen.Add(id))return false;
+            requiredCount=ids.Length;
+            if(destination.Length<requiredCount)return false;
+            ids.AsSpan().CopyTo(destination);return true;
+        }
+
+        /// <summary>Validate world lifetime and the full sensor snapshot before any caller-owned write.</summary>
+        public bool TryGetSensorContacts3D(Scene3DObjectId objectId,Physics3DContactSet set,Span<Scene3DObjectId> destination,out int requiredCount)
+        {
+            requiredCount=0;
+            if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||owner._world.WorldId!=Id||
+                objectId.Value==Guid.Empty||set is not (Physics3DContactSet.Active or Physics3DContactSet.Began or Physics3DContactSet.Ended)||owner._world is not ISceneSensorContacts3DReader reader||
+                !reader.TryReadSensorContacts3D(objectId,set,out var ids)||ids is null||ids.Length>255)return false;
             var seen=new HashSet<Scene3DObjectId>();
             foreach(var id in ids)if(id.Value==Guid.Empty||id==objectId||!seen.Add(id))return false;
             requiredCount=ids.Length;
