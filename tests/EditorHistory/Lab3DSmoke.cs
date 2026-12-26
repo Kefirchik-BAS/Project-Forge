@@ -219,13 +219,15 @@ public partial class MainWindow
             var hud=SceneHud.Read(scene);
             var phase=hud.Texts.Single(t=>t.Text.StartsWith(EditorLocalization.Get("GraphDecorPhase"))).Binding!;
             var measured=hud.Texts.Single(t=>t.Text.StartsWith(EditorLocalization.Get("GraphDecor3DMeasured"))).Binding!;
+            var yaw=hud.Texts.Single(t=>t.Text.StartsWith(EditorLocalization.Get("GraphDecor3DYaw"))).Binding!;
+            var scale=hud.Texts.Single(t=>t.Text.StartsWith(EditorLocalization.Get("GraphDecor3DScale"))).Binding!;
             string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
             byte[] original=File.ReadAllBytes(scene.SceneFilePath);
             if(items.Length!=7||items.Any(p=>p.Body.HasValue||p.ControlSpeed!=0||p.AssetPath is not null)||
                 items.Select(p=>p.Id).Intersect(ScenePrimitives3D.Read(other).Select(p=>p.Id)).Any()||
-                graph.Document.GraphId==otherGraph.Document.GraphId||hud.Buttons.Length!=1||hud.Texts.Length!=4||
-                !ProjectService.GraphPositionReferences3D(graph.Document).SetEquals([slider.Id])||
-                !ProjectService.GraphReferences3D(graph.Document).SetEquals([slider.Id])||scene.Entities.Length!=0||
+                graph.Document.GraphId==otherGraph.Document.GraphId||hud.Buttons.Length!=1||hud.Texts.Length!=6||
+                !ProjectService.GraphPositionReferences3D(graph.Document).SetEquals([slider.Id,spinner.Id])||
+                !ProjectService.GraphReferences3D(graph.Document).SetEquals([slider.Id,spinner.Id])||scene.Entities.Length!=0||
                 !File.Exists(Path.Combine(directory,"README.md")))
                 throw new Exception("3D decor template identity, graph or HUD");
             using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:graph.Compiled,hud:hud,scene3D:items,camera3D:SceneCamera3D.Read(scene)))
@@ -234,21 +236,24 @@ public partial class MainWindow
                 world.SetPaused(true);world.SetPreviewFocus(true);
                 ScenePrimitive3D Slider()=>world.CaptureScene3D().Single(p=>p.Id==slider.Id);
                 void Run(int steps){for(int i=0;i<steps;i++)world.Step();}
-                void Position(float x,int expectedPhase,int before)
+                void Position(float x,int expectedPhase,int before,int size,int beforeSize)
                 {
+                    var turning=world.CaptureScene3D().Single(p=>p.Id==spinner.Id);
+                    int liveYaw=(int)Math.Round((double)turning.Rotation.Y,MidpointRounding.AwayFromZero);
                     if(Vector3.Distance(Slider().Position,new(x,1.3f,0))>1e-4f||
-                        Slider().Scale!=slider.Scale||world.ReadHudValue(phase)!=expectedPhase||
-                        world.ReadHudValue(measured)!=before||world.InspectLogic()?.Error is not null)
-                        throw new Exception("3D decor live position/HUD mismatch");
+                        Slider().Scale!=slider.Scale||turning.Scale!=new Vector3(size/100f,1.1f,size/100f)||
+                        world.ReadHudValue(phase)!=expectedPhase||world.ReadHudValue(measured)!=before||
+                        world.ReadHudValue(scale)!=beforeSize||world.ReadHudValue(yaw)!=liveYaw||world.InspectLogic()?.Error is not null)
+                        throw new Exception("3D decor live position, pulse or HUD mismatch");
                 }
-                Position(-2.4f,0,-24);Run(144);Position(2.4f,48,23);
+                Position(-2.4f,0,-24,70,70);Run(144);Position(2.4f,48,23,118,117);
                 if(Slider().Rotation==slider.Rotation||world.CaptureScene3D().Single(p=>p.Id==spinner.Id).Rotation==spinner.Rotation)
                     throw new Exception("3D decor graph replaced independent rotation");
-                Run(144);Position(-2.4f,0,-23);Run(15);Position(-1.9f,5,-20);
+                Run(144);Position(-2.4f,0,-23,70,71);Run(15);Position(-1.9f,5,-20,75,74);
                 if(!world.SetGraphKey("R",true))throw new Exception("3D decor reset key");Run(1);
-                Position(-2.4f,0,-24);world.SetGraphKey("R",false);Run(2);Position(-2.3f,1,-24);
+                Position(-2.4f,0,-24,70,70);world.SetGraphKey("R",false);Run(2);Position(-2.3f,1,-24,71,70);
                 if(!world.QueueHudClick(hud.Buttons.Single().Id))throw new Exception("3D decor reset button");Run(1);
-                Position(-2.4f,0,-24);
+                Position(-2.4f,0,-24,70,70);
             }
             string package=Path.Combine(root,"fixture"),output=Path.Combine(root,"export");
             Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
@@ -272,15 +277,18 @@ public partial class MainWindow
                     var canvas=game.GetVisualDescendants().OfType<Scene3DCanvas>().SingleOrDefault();
                     if(canvas is not null&&canvas.Items.Any(p=>p.Id==slider.Id&&p.Position.X>slider.Position.X+.1f))break;
                 }
-                var rendered=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.Single(p=>p.Id==slider.Id);
+                var renderedItems=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items;
+                var rendered=renderedItems.Single(p=>p.Id==slider.Id);
+                var renderedSpinner=renderedItems.Single(p=>p.Id==spinner.Id);
                 if(rendered.Position.X<=slider.Position.X+.1f||rendered.Position.Y!=slider.Position.Y||
+                    renderedSpinner.Scale.X<=spinner.Scale.X||renderedSpinner.Scale.Y!=spinner.Scale.Y||
                     !game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==scene.Name))
                     throw new Exception("Exported 3D decor did not animate and show HUD");
             }
             finally{game.Close();}
             if(!original.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=graph.Digest)
                 throw new Exception("3D decor changed authoring files");
-            Console.WriteLine("3D graph decoration: complete cycle, independent rotation, real HUD, R/button reset and standalone export PASS.");
+            Console.WriteLine("3D graph decoration: complete motion/scale cycle, independent rotation, four live HUD counters, R/button reset and standalone export PASS.");
         }
         finally{Directory.Delete(root,true);}
     }
