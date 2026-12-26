@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/advisor-layout2d.schema.json",
+  "title": "Project Forge local advisor small 2D layout draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "objects"
+  ],
+  "properties": {
+    "schema": {
+      "const": "forge.advisor.layout2d.v1"
+    },
+    "objects": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "advisor-create2d.schema.json#/$defs/entry"
+      }
+    }
+  }
+}

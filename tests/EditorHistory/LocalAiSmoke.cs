@@ -117,6 +117,7 @@ internal static class LocalAiSmoke
         await VerifyMoveDraftAsync(scene);
         await VerifyPositionApplyAsync(scene);
         await VerifyCreateDraftAsync(scene);
+        await VerifyLayoutDraftAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
     }
@@ -440,6 +441,77 @@ internal static class LocalAiSmoke
         int before=ollama.Chats;
         await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(model,"Создай зону",null,CancellationToken.None,LocalAiRequestKind.Create2D));
         if(ollama.Chats!=before)throw new Exception("Create transmitted without context");
+    }
+
+    /// <summary>Bounded group proposal shares strict object validation and only applies the whole batch after explicit confirmation.</summary>
+    private static async Task VerifyLayoutDraftAsync(ForgeSceneManifest scene)
+    {
+        var context=LocalAiContext.Capture(scene,false);
+        const string valid="""{"schema":"forge.advisor.layout2d.v1","objects":[{"name":"Стена","kind":"solid","x":0,"y":0,"width":128,"height":16},{"name":"Зона","kind":"trigger","x":0,"y":64,"width":64,"height":32}]}""";
+        if(!LocalAiLayoutDraft.TryParse(new(valid,false),context,out var draft)||draft is null||draft.Objects.Count!=2||draft.Objects[0].Kind!=LocalAiObjectKind.Solid||draft.Objects[1].Kind!=LocalAiObjectKind.Trigger)
+            throw new Exception("Layout draft parsing");
+        string JsonFor(int n)=>JsonSerializer.Serialize(new{schema=LocalAiLayoutDraft.Schema,objects=Enumerable.Range(0,n).Select(i=>new{name="Объект "+i,kind="empty",x=i,y=0})});
+        foreach(string invalid in new[]{"null",valid+"{}","```json\n"+valid+"\n```",valid.Replace("layout2d.v1","layout2d.v2"),
+            valid.Replace("Зона","стена"),valid.Replace("Зона","../other"),valid.Replace("128","513"),valid.Replace("\"kind\":\"trigger\"","\"kind\":\"trigger\",\"schema\":\"forge.advisor.create2d.v1\""),
+            valid.Replace("\"objects\":[","\"objects\":[],\"objects\":["),valid.Replace("\"x\":0","\"x\":0,\"id\":\"other\""),JsonFor(1),JsonFor(7),new string(' ',2049)+valid})
+            if(LocalAiLayoutDraft.TryParse(new(invalid,false),context,out _))throw new Exception("Layout allowed malformed group or partial acceptance");
+        if(!LocalAiLayoutDraft.TryParse(new(JsonFor(6),false),context,out _)||LocalAiLayoutDraft.TryParse(new(valid,true),context,out _)||
+            LocalAiLayoutDraft.TryParse(new(valid,false),null,out _)||LocalAiLayoutDraft.ValidContext(LocalAiContext.Capture(scene,false,graph:GraphFixture()))||
+            LocalAiLayoutDraft.ValidContext(LocalAiContext.Capture(scene with{Entities=Enumerable.Repeat(scene.Entities[0],2047).ToArray()},false))||
+            LocalAiLayoutDraft.TryParse(new(JsonFor(6),false),LocalAiContext.Capture(scene with{Entities=Enumerable.Repeat(scene.Entities[0],2044).ToArray()},false),out _))
+            throw new Exception("Layout capacity or context");
+        var proposal=LocalAiLayoutProposal.Create(scene,draft)??throw new Exception("Layout host binding");
+        var conflict=scene with{Entities=scene.Entities.Append(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="зона"}).ToArray()};
+        if(LocalAiLayoutProposal.Create(conflict,draft) is not null||proposal.TryPlan(conflict,out _,out _)||
+            proposal.TryPlan(scene with{Name="changed"},out _,out _))throw new Exception("Layout accepted stale or conflicting scene");
+        if(!proposal.TryPlan(scene,out var plan,out var ids)||ids.Length!=2||ids[0]==ids[1]||plan.Entities.Length!=scene.Entities.Length+2||
+            SceneBox2D.Read(plan.Entities[^2]) is not {IsTrigger:false,Dynamic:false,Width:128,Height:16}||
+            SceneBox2D.Read(plan.Entities[^1]) is not {IsTrigger:true,Dynamic:false,TriggerAction:0}||
+            plan.Entities[^1].Id!=ids[1]||!ReferenceEquals(plan.Entities[0],scene.Entities[0])||proposal.TryPlan(plan,out _,out _))
+            throw new Exception("Layout atomic plan or replay");
+        var handler=new FixtureHandler{Answer=JsonSerializer.Serialize(new{choices=new[]{new{finish_reason="stop",message=new{role="assistant",content=valid}}}})};
+        int applies=0;ForgeSceneManifest current=scene;
+        var window=new LocalAiWindow(scene,new LocalAiClient(handler),applyLayout:p=>
+        {applies++;if(!p.TryPlan(current,out var result,out _))return false;current=result;return true;});
+        window.Show();await WaitUntil(()=>window.IsVisible,"Layout window");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var apply=Find<Button>("LocalAiApplyPosition");var layout=Find<Button>("LocalAiLayoutDraft");
+            if(!layout.IsVisible||apply.IsEnabled)throw new Exception("Layout initial state");
+            Click("LocalAiConnect");Find<TextBox>("LocalAiQuestion").Text="Создай стену и зону";
+            await WaitUntil(()=>layout.IsEnabled,"Layout ready");
+            Click("LocalAiLayoutDraft");await WaitUntil(()=>apply.IsEnabled,"Layout confirmation ready");
+            string preview=Find<TextBox>("LocalAiAnswer").Text!;
+            if(applies!=0||!ReferenceEquals(current,scene)||!preview.Contains("Стена")||!preview.Contains("Зона")||
+                (apply.Content as string)!=EditorLocalization.Get("LocalAiApplyLayout"))throw new Exception("Layout preview or premature apply");
+            using(var body=JsonDocument.Parse(handler.LastBody!))
+            {
+                var root=body.RootElement;
+                if(root.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiLayoutDraft.SystemPrompt||
+                    root.GetProperty("max_tokens").GetInt32()!=LocalAiLayoutDraft.MaxAnswerTokens||root.TryGetProperty("tools",out _))throw new Exception("Layout request scope");
+            }
+            var include=Find<CheckBox>("LocalAiContextEnabled");include.IsChecked=false;
+            await WaitUntil(()=>!layout.IsEnabled&&!apply.IsEnabled&&string.IsNullOrEmpty(Find<TextBox>("LocalAiAnswer").Text),"Layout obsolete preview cleared");
+            include.IsChecked=true;await WaitUntil(()=>layout.IsEnabled,"Layout restored");
+            Click("LocalAiLayoutDraft");await WaitUntil(()=>apply.IsEnabled,"Layout preview again");
+            Click("LocalAiApplyPosition");await WaitUntil(()=>!window.IsVisible,"Layout confirmed");
+            if(applies!=1||current.Entities.Length!=scene.Entities.Length+2)throw new Exception("Layout callback did not apply exactly one group");
+        }
+        finally{window.Close();}
+        var ollama=new OllamaFixture{Answer=JsonSerializer.Serialize(new{model="qwen3.5:9b",done=true,done_reason="stop",message=new{role="assistant",content=valid}})};
+        using var native=new LocalAiClient(ollama);
+        var model=(await native.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None)).Single(x=>x.Id=="qwen3.5:9b");
+        var reply=await native.AskAsync(model,"Создай планировку",context,CancellationToken.None,LocalAiRequestKind.Layout2D);
+        if(!LocalAiLayoutDraft.TryParse(reply,context,out var result)||result is null||!result.Objects.SequenceEqual(draft.Objects))throw new Exception("Ollama layout draft");
+        using var request=JsonDocument.Parse(ollama.LastBody!);
+        if(request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiLayoutDraft.SystemPrompt||
+            request.RootElement.GetProperty("options").GetProperty("num_predict").GetInt32()!=LocalAiLayoutDraft.MaxAnswerTokens||request.RootElement.TryGetProperty("tools",out _))
+            throw new Exception("Ollama layout request scope");
+        int before=ollama.Chats;
+        await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(model,"Создай планировку",null,CancellationToken.None,LocalAiRequestKind.Layout2D));
+        if(ollama.Chats!=before)throw new Exception("Layout transmitted without context");
     }
 
     /// <summary>Native Ollama fixtures verify that no project data is sent until all local-only proofs pass.</summary>
@@ -794,6 +866,18 @@ public partial class MainWindow
             if(!ReferenceEquals(host._currentScene,afterPosition)||!host._history.CanRedo)throw new Exception("Create Undo");
             host.MoveHistory(true);
             if(host._currentScene!.Entities[^1].Id!=added||host._history.CanRedo)throw new Exception("Create Redo retains identity");
+            var afterCreate=host._currentScene!;
+            const string layoutJson="""{"schema":"forge.advisor.layout2d.v1","objects":[{"name":"Стена A","kind":"solid","x":0,"y":0,"width":128,"height":16},{"name":"Зона B","kind":"trigger","x":0,"y":64,"width":64,"height":32}]}""";
+            if(!LocalAiLayoutDraft.TryParse(new(layoutJson,false),LocalAiContext.Capture(afterCreate,false),out var layoutDraft))throw new Exception("Layout test parse");
+            var layout=LocalAiLayoutProposal.Create(afterCreate,layoutDraft!)!;
+            if(!host.ApplyLocalAiLayout(project,layout)||host._currentScene!.Entities.Length!=afterCreate.Entities.Length+2||host.ApplyLocalAiLayout(project,layout))
+                throw new Exception("Trusted layout apply or replay");
+            var layoutIds=host._currentScene.Entities.TakeLast(2).Select(e=>e.Id).ToArray();
+            host.MoveHistory(false);
+            if(!ReferenceEquals(host._currentScene,afterCreate)||!host._history.CanRedo)throw new Exception("Layout single Undo");
+            host.MoveHistory(true);
+            if(!host._currentScene!.Entities.TakeLast(2).Select(e=>e.Id).SequenceEqual(layoutIds)||host._history.CanRedo)
+                throw new Exception("Layout stable Redo");
         }
         finally{host._currentProject=null;host._currentScene=null;host.Close();}
     }
