@@ -533,6 +533,23 @@ internal static class LocalAiSmoke
         const string valid="""{"schema":"forge.advisor.layout2d.v1","objects":[{"name":"Стена","kind":"solid","x":0,"y":0,"width":128,"height":16},{"name":"Зона","kind":"trigger","x":0,"y":64,"width":64,"height":32}]}""";
         if(!LocalAiLayoutDraft.TryParse(new(valid,false),context,out var draft)||draft is null||draft.Objects.Count!=2||draft.Objects[0].Kind!=LocalAiObjectKind.Solid||draft.Objects[1].Kind!=LocalAiObjectKind.Trigger)
             throw new Exception("Layout draft parsing");
+        var projection=new LocalAiLayoutProjection(draft);
+        var wall=projection.Bounds(draft.Objects[0]);var zone=projection.Bounds(draft.Objects[1]);
+        if(wall.Width/wall.Height!=8||Math.Abs(zone.Width/zone.Height-2)>1e-8||
+            Math.Abs((zone.Center.Y-wall.Center.Y)/projection.Scale-64)>1e-8||
+            Math.Abs(wall.Center.X-zone.Center.X)>1e-8)
+            throw new Exception("Layout diagram distorted sizes or axes");
+        const string far="""{"schema":"forge.advisor.layout2d.v1","objects":[{"name":"A","kind":"empty","x":-10000,"y":10000},{"name":"B","kind":"solid","x":10000,"y":-10000,"width":512,"height":512}]}""";
+        if(!LocalAiLayoutDraft.TryParse(new(far,false),context,out var distant)||distant is null)
+            throw new Exception("Layout distant fixture");
+        var fitted=new LocalAiLayoutProjection(distant);
+        foreach(var value in distant.Objects)
+        {
+            var b=fitted.Bounds(value);
+            if(!double.IsFinite(fitted.Scale)||fitted.Scale<=0||b.Left<LocalAiLayoutProjection.Padding-1e-8||b.Top<LocalAiLayoutProjection.Padding-1e-8||
+                b.Right>LocalAiLayoutProjection.Width-LocalAiLayoutProjection.Padding+1e-8||b.Bottom>LocalAiLayoutProjection.Height-LocalAiLayoutProjection.Padding+1e-8)
+                throw new Exception("Layout diagram clipped a distant collider");
+        }
         string JsonFor(int n)=>JsonSerializer.Serialize(new{schema=LocalAiLayoutDraft.Schema,objects=Enumerable.Range(0,n).Select(i=>new{name="Объект "+i,kind="empty",x=i,y=0})});
         foreach(string invalid in new[]{"null",valid+"{}","```json\n"+valid+"\n```",valid.Replace("layout2d.v1","layout2d.v2"),
             valid.Replace("Зона","стена"),valid.Replace("Зона","../other"),valid.Replace("128","513"),valid.Replace("\"kind\":\"trigger\"","\"kind\":\"trigger\",\"schema\":\"forge.advisor.create2d.v1\""),
@@ -562,7 +579,8 @@ internal static class LocalAiSmoke
         try
         {
             var apply=Find<Button>("LocalAiApplyPosition");var layout=Find<Button>("LocalAiLayoutDraft");
-            if(!layout.IsVisible||apply.IsEnabled)throw new Exception("Layout initial state");
+            var map=Find<Button>("LocalAiLayoutMap");
+            if(!layout.IsVisible||apply.IsEnabled||map.IsVisible)throw new Exception("Layout initial state");
             Click("LocalAiConnect");Find<TextBox>("LocalAiQuestion").Text="Создай стену и зону";
             await WaitUntil(()=>layout.IsEnabled,"Layout ready");
             Click("LocalAiLayoutDraft");await WaitUntil(()=>apply.IsEnabled,"Layout confirmation ready");
@@ -575,8 +593,23 @@ internal static class LocalAiSmoke
                 if(root.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiLayoutDraft.SystemPrompt||
                     root.GetProperty("max_tokens").GetInt32()!=LocalAiLayoutDraft.MaxAnswerTokens||root.TryGetProperty("tools",out _))throw new Exception("Layout request scope");
             }
+            if(!map.IsVisible||!map.IsEnabled)throw new Exception("Layout map unavailable for checked draft");
+            int requests=handler.Gets+handler.Posts;
+            Click("LocalAiLayoutMap");
+            await WaitUntil(()=>window.OwnedWindows.OfType<LocalAiLayoutPreviewWindow>().Any(),"Layout diagram opened");
+            var diagram=window.OwnedWindows.OfType<LocalAiLayoutPreviewWindow>().Single();
+            try
+            {
+                var canvas=diagram.GetVisualDescendants().OfType<Canvas>().Single(x=>x.Name=="LocalAiLayoutCanvas");
+                var shapes=canvas.Children.OfType<Border>().ToArray();
+                var legend=diagram.GetVisualDescendants().OfType<TextBlock>().Where(x=>x.Name?.StartsWith("LocalAiLayoutLegend")==true).ToArray();
+                if(shapes.Length!=4||legend.Length!=2||!legend[0].Text!.Contains("Стена")||!legend[1].Text!.Contains("Зона")||
+                    Math.Abs(shapes[0].Width-wall.Width)>1e-8||handler.Gets+handler.Posts!=requests||applies!=0||!ReferenceEquals(current,scene))
+                    throw new Exception("Layout diagram data or unexpected side effect");
+            }
+            finally{diagram.Close();}
             var include=Find<CheckBox>("LocalAiContextEnabled");include.IsChecked=false;
-            await WaitUntil(()=>!layout.IsEnabled&&!apply.IsEnabled&&string.IsNullOrEmpty(Find<TextBox>("LocalAiAnswer").Text),"Layout obsolete preview cleared");
+            await WaitUntil(()=>!layout.IsEnabled&&!apply.IsEnabled&&!map.IsVisible&&string.IsNullOrEmpty(Find<TextBox>("LocalAiAnswer").Text),"Layout obsolete preview cleared");
             include.IsChecked=true;await WaitUntil(()=>layout.IsEnabled,"Layout restored");
             Click("LocalAiLayoutDraft");await WaitUntil(()=>apply.IsEnabled,"Layout preview again");
             Click("LocalAiApplyPosition");await WaitUntil(()=>!window.IsVisible,"Layout confirmed");
