@@ -98,6 +98,7 @@ public partial class MainWindow
         _layoutOpen = open;
         _focusScene = false;
         ArrangePanels();
+        RefreshWorkspaceProfileMenu();
     }
 
     /// <summary>Collapse the pane and splitter together so the scene receives all free space.</summary>

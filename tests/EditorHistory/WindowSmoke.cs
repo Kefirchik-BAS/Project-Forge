@@ -5940,8 +5940,23 @@ public partial class MainWindow
                 _gridStep != 32 || !_snapAlways || _showGrid || CapturePanels() != alternatePanels ||
                 !ReferenceEquals(panelSceneBefore, _currentScene)) throw new Exception("Workspace profile apply");
             ApplyPanelProfile(savedPanels);
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            var quickProfile = QuickWorkspaceProfilesMenu.Items.OfType<MenuItem>()
+                .Single(item => item.Tag is WorkspaceLayoutProfile);
+            quickProfile.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if (CapturePanels() != alternatePanels || _focusScene ||
+                !ReferenceEquals(panelSceneBefore, _currentScene))
+                throw new Exception("Quick workspace menu apply");
+            ApplyPanelProfile(savedPanels);
             if (!_workspaceProfiles.TryRemove("Smoke") || CapturePanels() != savedPanels)
                 throw new Exception("Workspace profile restore");
+            RefreshWorkspaceProfileMenu();
+            if (QuickWorkspaceProfilesMenu.Items.OfType<MenuItem>().Any(item => item.Tag is WorkspaceLayoutProfile) ||
+                !QuickWorkspaceProfilesMenu.Items.OfType<MenuItem>().Any(item => !item.IsEnabled))
+                throw new Exception("Quick workspace menu empty state");
+            quickProfile.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if (CapturePanels() != savedPanels)
+                throw new Exception("Removed workspace profile must not apply");
             OnResetPanels(this, new RoutedEventArgs());
             await Task.Delay(150);
             if (columns[0].Width.Value != 235 || columns[4].Width.Value != 270 || rows[2].Height.Value != 175)
