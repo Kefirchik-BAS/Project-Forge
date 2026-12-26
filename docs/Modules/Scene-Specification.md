@@ -125,6 +125,18 @@ the materialized components are sufficient when the template is absent.
 Property-level override editing, linked hierarchies and variants remain future
 work; a group-level override intentionally preserves the coupled group.
 
+### Batch refresh of linked prefab instances
+
+The editor can refresh selected links or all unlocked links in the active scene.
+Independent and locked objects are excluded and counted in the preview. Resolve
+all requested UUIDs in one bounded catalog scan per phase, preserving a byte
+revision signature for each source. Plan each target with the same three-way rule,
+validate the whole candidate and asset references, then show per-instance counts.
+Confirmation re-resolves the exact revisions and verifies the unchanged scene,
+selection and lock scope; a missing, ambiguous or changed source aborts the whole
+operation. Apply all changed snapshots with one scene undo, keeping the previous
+selection and unrelated objects. A no-op creates no undo transaction.
+
 ### Explicit prefab source replacement
 
 An independent standalone, unlocked 2D object may replace the explicitly

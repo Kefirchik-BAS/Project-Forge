@@ -113,14 +113,20 @@ public sealed partial class ProjectService
         return PrefabInstanceRules.Instantiate(resolved);
     }
 
-    /// <summary>Resolve by UUID rather than filename, refusing duplicate or missing sources and bounding the scan.</summary>
-    private async Task<ForgePrefabManifest> ResolvePrefabAsync(ForgeProjectManifest project, Guid prefabId)
+    /// <summary>Resolve a single source by UUID rather than filename.</summary>
+    private async Task<ForgePrefabManifest> ResolvePrefabAsync(ForgeProjectManifest project, Guid prefabId) =>
+        (await ResolvePrefabSourcesAsync(project, new HashSet<Guid> { prefabId }).ConfigureAwait(false))[prefabId].Manifest;
+
+    /// <summary>Scan the bounded catalog only once, resolving all requested UUIDs without ambiguous matches.</summary>
+    private async Task<Dictionary<Guid, PrefabSource>> ResolvePrefabSourcesAsync(ForgeProjectManifest project,
+        IReadOnlySet<Guid> prefabIds)
     {
+        if (prefabIds.Count == 0) return [];
         var files = ListPrefabFiles(project);
         if (files.Length > 4096) throw new InvalidDataException("Prefab catalog exceeds the scan limit.");
         var folder = PrefabDirectory(project, false);
         long total = 0;
-        ForgePrefabManifest? match = null;
+        var matches = new Dictionary<Guid, PrefabSource>();
         foreach (string file in files)
         {
             long length = new FileInfo(Path.Combine(folder, file)).Length;
@@ -129,11 +135,13 @@ public sealed partial class ProjectService
             var candidate = await ReadPrefabSourceAsync(project, file).ConfigureAwait(false);
             total += candidate.Bytes.LongLength - length;
             if (total > 16 * 1024 * 1024) throw new InvalidDataException("Prefab catalog exceeds the scan limit.");
-            if (candidate.Manifest.PrefabId != prefabId) continue;
-            if (match is not null) throw new InvalidDataException("Duplicate prefab source UUID.");
-            match = candidate.Manifest;
+            if (!prefabIds.Contains(candidate.Manifest.PrefabId)) continue;
+            if (!matches.TryAdd(candidate.Manifest.PrefabId, candidate))
+                throw new InvalidDataException("Duplicate prefab source UUID: " + candidate.Manifest.PrefabId);
         }
-        return match ?? throw new InvalidDataException("Linked prefab source is missing.");
+        foreach (Guid missing in prefabIds.Where(id => !matches.ContainsKey(id)))
+            throw new InvalidDataException("Linked prefab source is missing: " + missing);
+        return matches;
     }
 
     /// <summary>Plan a refresh of the current object from its uniquely resolved prefab source.</summary>
