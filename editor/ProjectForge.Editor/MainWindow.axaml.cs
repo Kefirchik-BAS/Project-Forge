@@ -1531,6 +1531,12 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (_layoutOpen && e.Key == Key.P && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+        {
+            e.Handled = true;
+            OnPaletteClick(this, new RoutedEventArgs());
+            return;
+        }
         var control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         if (control && e.Key == Key.S)
         {

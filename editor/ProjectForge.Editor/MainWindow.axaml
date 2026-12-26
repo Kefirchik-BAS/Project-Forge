@@ -31,6 +31,7 @@
           <MenuItem Header="{DynamicResource MenuExit}" Click="OnExitClick" />
         </MenuItem>
         <MenuItem Header="{DynamicResource MenuEdit}">
+          <MenuItem Header="{DynamicResource PaletteTitle}" Click="OnPaletteClick"/>
           <MenuItem x:Name="UndoMenu" IsEnabled="False" Header="{DynamicResource MenuUndo}" Click="OnEditClick" />
           <MenuItem x:Name="RedoMenu" IsEnabled="False" Header="{DynamicResource MenuRedo}" Click="OnEditClick" />
           <Separator />

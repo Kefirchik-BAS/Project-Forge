@@ -5941,6 +5941,17 @@ public partial class MainWindow
                 !ReferenceEquals(panelSceneBefore, _currentScene)) throw new Exception("Workspace profile apply");
             ApplyPanelProfile(savedPanels);
             OnFocusSceneClick(this, new RoutedEventArgs());
+            var paletteEntries = PaletteCommands().ToArray();
+            if (FilterPalette(paletteEntries, "  ГРАФ   logic ").Length != 1 ||
+                FilterPalette(paletteEntries, "hud Интерфейс").Length != 1 ||
+                FilterPalette(paletteEntries, "no-such-tool-125").Length != 0 ||
+                FilterPalette(paletteEntries, " ").Length != paletteEntries.Length)
+                throw new Exception("Workspace command filter");
+            FilterPalette(paletteEntries, "profile smoke").Single().Execute();
+            if (_focusScene || CapturePanels() != alternatePanels || !ReferenceEquals(panelSceneBefore, _currentScene))
+                throw new Exception("Command palette profile application");
+            ApplyPanelProfile(savedPanels);
+            OnFocusSceneClick(this, new RoutedEventArgs());
             var quickProfile = QuickWorkspaceProfilesMenu.Items.OfType<MenuItem>()
                 .Single(item => item.Tag is WorkspaceLayoutProfile);
             quickProfile.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
