@@ -61,6 +61,86 @@ public partial class MainWindow
         finally{dialog.Close();}
     }
 
+    /// <summary>Project-only 3D copy and paste across actual scene windows, including exact referenced mesh validation and undo.</summary>
+    private static async Task VerifyScene3DClipboardAsync()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"forge-3d-clipboard-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root,"Assets","Meshes"));string file=Path.Combine(root,"Assets","Meshes","test.obj");
+        const string data="v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";File.WriteAllText(file,data);
+        var projectId=Guid.NewGuid();var clipboard=new Scene3DClipboard();
+        var scene=LocalAiSmoke.Fixture();
+        var source=ScenePrimitives3D.Read(scene)[0] with{Name="Кристалл",Kind="obj",AssetPath="Assets/Meshes/test.obj",Position=new(2,3,4),Rotation=new(0,20,0)};
+        source=source with{Body=SceneBody3D.DefaultFor(source)};
+        scene=ScenePrimitives3D.Write(scene,[source]);
+        var destination=ScenePrimitives3D.Write(scene with{SceneId=Guid.NewGuid()},[]);
+        async Task Wait(Func<bool> ready,string error)
+        {
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            while(!ready()&&timer.Elapsed<TimeSpan.FromSeconds(4))await Task.Delay(20);
+            if(!ready())throw new Exception(error);
+        }
+        T Find<T>(Scene3DWindow window,string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Key(Control origin,Avalonia.Input.Key key,Avalonia.Input.KeyModifiers modifiers=Avalonia.Input.KeyModifiers.Control)
+            =>origin.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=key,KeyModifiers=modifiers});
+        void Click(Scene3DWindow window,string name)=>Find<Button>(window,name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var first=new Scene3DWindow(scene,root,clipboard,projectId);first.Show();
+            try
+            {
+                var canvas=Find<Scene3DCanvas>(first,"Scene3DPreview");
+                await Wait(()=>canvas.Selected==source.Id&&canvas.Bounds.Width>0,"3D clipboard source not ready");
+                Key(Find<ListBox>(first,"Scene3DObjects"),Avalonia.Input.Key.C);
+                if(!clipboard.TryRead(projectId,out var owner,out var snapshot)||owner!=scene.SceneId||snapshot!=source||
+                    clipboard.TryRead(Guid.NewGuid(),out _,out _)||Find<Button>(first,"Scene3DUndo").IsEnabled)
+                    throw new Exception("3D copy buffer scope, snapshot or history");
+                Key(canvas,Avalonia.Input.Key.V);await Wait(()=>canvas.Items.Length==2,"3D same scene paste");
+                var same=canvas.Items[^1];
+                if(same.Id==source.Id||same.Position!=new Vector3(3,3,4)||same.Name!="Кристалл (2)"||same.AssetPath!=source.AssetPath||same.Body!=source.Body)
+                    throw new Exception("3D same scene copy changed geometry");
+                Click(first,"Scene3DUndo");await Wait(()=>canvas.Items.Length==1,"3D same scene paste undo");
+            }
+            finally{first.Close();}
+            var foreign=new Scene3DWindow(destination,root,clipboard,Guid.NewGuid());foreign.Show();
+            try
+            {
+                if(Find<Button>(foreign,"Scene3DPasteBuffer").IsEnabled)throw new Exception("3D clipboard crossed project");
+            }
+            finally{foreign.Close();}
+            File.Delete(file);
+            var second=new Scene3DWindow(destination,root,clipboard,projectId);second.Show();
+            try
+            {
+                var canvas=Find<Scene3DCanvas>(second,"Scene3DPreview");
+                var paste=Find<Button>(second,"Scene3DPasteBuffer");var status=Find<TextBlock>(second,"Scene3DClipboardStatus");
+                await Wait(()=>paste.IsEnabled,"3D clipboard destination not ready");
+                Click(second,"Scene3DPasteBuffer");
+                if(canvas.Items.Length!=0||Find<Button>(second,"Scene3DUndo").IsEnabled||status.Text!=EditorLocalization.Get("Scene3DBufferRejected"))
+                    throw new Exception("Missing mesh paste was not atomic");
+                File.WriteAllText(file,data);
+                Click(second,"Scene3DPasteBuffer");await Wait(()=>canvas.Items.Length==1,"3D cross scene paste");
+                var item=canvas.Items[0];
+                if(item.Id==source.Id||item!=(source with{Id=item.Id})||File.ReadAllText(file)!=data||
+                    ScenePrimitives3D.Read(destination).Length!=0||ScenePrimitives3D.Read(scene).Single()!=source)
+                    throw new Exception("Cross scene paste lost properties, identity, resource or isolation");
+                Click(second,"Scene3DUndo");await Wait(()=>canvas.Items.Length==0,"3D cross scene undo");
+                Click(second,"Scene3DRedo");await Wait(()=>canvas.Items.Length==1&&canvas.Items[0]==item,"3D cross scene redo");
+            }
+            finally{second.Close();}
+            clipboard.Clear();
+            if(clipboard.TryRead(projectId,out _,out _))throw new Exception("3D clipboard clear");
+            var host=new MainWindow();
+            try
+            {
+                if(!host._scene3DClipboard.Store(projectId,scene.SceneId,source))throw new Exception("Host buffer store");
+                host.ClearObjectClipboard();
+                if(host._scene3DClipboard.TryRead(projectId,out _,out _))throw new Exception("Host project switch retained 3D buffer");
+            }
+            finally{host.Close();}
+        }
+        finally{Directory.Delete(root,true);}
+    }
+
     /// <summary>Verify closed procedural geometry, exact scene budget, editor actions and save/reopen.</summary>
     private async Task VerifyScene3DBuiltInShapesAsync(DirectoryInfo root)
     {

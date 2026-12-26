@@ -45,6 +45,10 @@ internal sealed class Scene3DWindow : Window
     private SceneCamera3D? _camera;
     private SceneLighting3D? _lighting;
     private readonly string _projectDirectory;
+    private readonly Scene3DClipboard _clipboard;
+    private readonly Guid _clipboardProject;
+    private readonly Button _copyToBuffer=new(){Name="Scene3DCopyBuffer"},_pasteBuffer=new(){Name="Scene3DPasteBuffer"};
+    private readonly TextBlock _clipboardStatus=new(){Name="Scene3DClipboardStatus",TextWrapping=TextWrapping.Wrap};
     private readonly Dictionary<string,ObjTriangle[]> _meshAssets=new(StringComparer.Ordinal);
     private readonly TextBlock _assetStatus=new() { TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Orange };
     private readonly TextBlock _meshPath=new(){Name="Scene3DMeshPath",TextWrapping=TextWrapping.Wrap};
@@ -66,8 +70,9 @@ internal sealed class Scene3DWindow : Window
 
 
     /// <summary>Populate draft, primitive toolbar, orbitable preview and live transform inspector.</summary>
-    internal Scene3DWindow(ForgeSceneManifest scene,string? projectDirectory=null)
+    internal Scene3DWindow(ForgeSceneManifest scene,string? projectDirectory=null,Scene3DClipboard? clipboard=null,Guid? projectId=null)
     {
+        _clipboard=clipboard??new();_clipboardProject=projectId??Guid.NewGuid();
         _source=scene;_draft=ScenePrimitives3D.Read(scene).ToList();_camera=SceneCamera3D.Read(scene);_canvas.Camera=_camera;_lighting=SceneLighting3D.Read(scene);_canvas.Lighting=_lighting;
         _projectDirectory=projectDirectory??Path.GetDirectoryName(Path.GetDirectoryName(scene.SceneFilePath))??"";
         foreach(var asset in _draft.Select(p=>p.AssetPath).OfType<string>().Distinct(StringComparer.Ordinal))
@@ -117,7 +122,10 @@ internal sealed class Scene3DWindow : Window
         _undoDraft.Content=T("GraphUndo");_redoDraft.Content=T("GraphRedo");
         ToolTip.SetTip(_undoDraft,T("Scene3DUndoHelp")+" (Ctrl+Z)");
         ToolTip.SetTip(_redoDraft,T("Scene3DRedoHelp")+" (Ctrl+Y)");
-        var buttons=new WrapPanel { Children={cube,plane,sphere,cylinder,import,library,copy,remove,_undoDraft,_redoDraft} };
+        _copyToBuffer.Content=T("Scene3DCopyBuffer");_pasteBuffer.Content=T("Scene3DPasteBuffer");
+        ToolTip.SetTip(_copyToBuffer,T("Scene3DCopyBufferHelp"));ToolTip.SetTip(_pasteBuffer,T("Scene3DPasteBufferHelp"));
+        _copyToBuffer.Click+=(_,_)=>CopyToBuffer();_pasteBuffer.Click+=(_,_)=>PasteBuffer();
+        var buttons=new WrapPanel { Children={cube,plane,sphere,cylinder,import,library,copy,remove,_undoDraft,_redoDraft,_copyToBuffer,_pasteBuffer} };
         _enabled.Content=T("CheckEnabled");
         _fields.Children.Add(Label(T("LabelName")));_fields.Children.Add(_name);_fields.Children.Add(_enabled);
         _replaceMesh.Content=T("Scene3DReplaceMesh");
@@ -185,7 +193,7 @@ internal sealed class Scene3DWindow : Window
         clearSearch.Click+=(_,_)=>_search.Text="";
         var searchRow=new Grid {ColumnDefinitions=new("*,Auto"),ColumnSpacing=4};
         searchRow.Children.Add(_search);Grid.SetColumn(clearSearch,1);searchRow.Children.Add(clearSearch);
-        var left=new StackPanel { Spacing=8,Children={buttons,_assetStatus,searchRow,_count,_list,_fields} };
+        var left=new StackPanel { Spacing=8,Children={buttons,_assetStatus,_clipboardStatus,searchRow,_count,_list,_fields} };
         var orbit=new Slider { Name="Scene3DOrbit",Minimum=-180,Maximum=180,Value=30,Width=125 };
         var elevation=new Slider {Name="Scene3DElevation",Minimum=-85,Maximum=85,Value=SceneMeshBatch.DefaultElevation,Width=125};
         var zoom=new Slider {Name="Scene3DZoom",Minimum=.5,Maximum=2.5,Value=1,Width=125};
@@ -270,6 +278,14 @@ internal sealed class Scene3DWindow : Window
             if(e.KeyModifiers==KeyModifiers.Control&&e.Key==Key.D)
             {
                 EndNavigation();Duplicate();e.Handled=true;
+            }
+            else if(e.KeyModifiers==KeyModifiers.Control&&e.Key==Key.C)
+            {
+                EndNavigation();CopyToBuffer();e.Handled=true;
+            }
+            else if(e.KeyModifiers==KeyModifiers.Control&&e.Key==Key.V)
+            {
+                EndNavigation();PasteBuffer();e.Handled=true;
             }
             else if(e.KeyModifiers==KeyModifiers.None&&e.Key==Key.Delete)
             {
@@ -438,6 +454,9 @@ internal sealed class Scene3DWindow : Window
     {
         _undoDraft.IsEnabled=_draftUndo.Count>0||(!_apply.IsEnabled&&SelectedDraftIndex()>=0);
         _redoDraft.IsEnabled=_draftRedo.Count>0;
+        _copyToBuffer.IsEnabled=!_importing&&_apply.IsEnabled&&SelectedDraftIndex()>=0;
+        _pasteBuffer.IsEnabled=!_importing&&_apply.IsEnabled&&_draft.Count<ScenePrimitives3D.Limit&&
+            _clipboard.TryRead(_clipboardProject,out _,out _);
     }
 
     /// <summary>Read the selected world plane; unknown selection defaults to XZ.</summary>
@@ -535,9 +554,10 @@ internal sealed class Scene3DWindow : Window
     }
 
     /// <summary>Choose a distinct name across both dimensions, trimming safely to the authoring limit.</summary>
-    private string CopyName(string original)
+    private string CopyName(string original,bool preserveOriginal=false)
     {
         var occupied=_draft.Select(p=>p.Name).Concat(_source.Entities.Select(e=>e.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if(preserveOriginal&&!occupied.Contains(original))return original;
         for(int i=2;i<=occupied.Count+2;i++)
         {
             string suffix=" ("+i.ToString(CultureInfo.InvariantCulture)+")";
@@ -557,6 +577,37 @@ internal sealed class Scene3DWindow : Window
         var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Name=CopyName(p.Name),Position=p.Position with { X=p.Position.X<=99?p.Position.X+1:p.Position.X-1 } });
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
         RecordDraft(before);RefreshList(_draft.Count-1);
+    }
+
+    /// <summary>Capture the selected authored object, even across modal/scene changes; no scene mutation.</summary>
+    private void CopyToBuffer()
+    {
+        int i=SelectedDraftIndex();
+        if(_importing||i<0||!CommitFields())return;
+        if(_clipboard.Store(_clipboardProject,_source.SceneId,_draft[i]))
+        {_clipboardStatus.Text=T("Scene3DBufferCopied");RefreshHistoryButtons();}
+    }
+
+    /// <summary>Insert one new project-local instance. Verify the complete mesh budget before any draft/history update.</summary>
+    private void PasteBuffer()
+    {
+        if(_importing||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
+        if(!_clipboard.TryRead(_clipboardProject,out var sceneId,out var source))
+        {_clipboardStatus.Text=T("Scene3DBufferEmpty");return;}
+        bool sameScene=sceneId==_source.SceneId;
+        var id=Guid.NewGuid();
+        if(_draft.Any(p=>p.Id==id)||_source.Entities.Any(e=>e.Id==id))return;
+        var position=sameScene?source.Position with{X=source.Position.X<=99?source.Position.X+1:source.Position.X-1}:source.Position;
+        var item=source with{Id=id,Name=CopyName(source.Name,!sameScene),Position=position};
+        if(!item.IsValid)return;
+        Dictionary<string,ObjTriangle[]> assets;
+        try{assets=ProjectMeshAssets.Load(_projectDirectory,_draft.Append(item));}
+        catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {_clipboardStatus.Text=T("Scene3DBufferRejected");return;}
+        var before=CaptureDraft();
+        foreach(var asset in assets)_meshAssets[asset.Key]=asset.Value;
+        _draft.Add(item);RecordDraft(before);RefreshList(_draft.Count-1);
+        _clipboardStatus.Text=T("Scene3DBufferPasted");
     }
 
     /// <summary>Import a selected OBJ, then add a scene-local instance without editing its original bytes.</summary>
