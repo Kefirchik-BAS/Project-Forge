@@ -434,7 +434,9 @@ internal sealed partial class RuntimePreviewWindow : Window
         _retry.IsVisible = _runtimeService.GameEnded;
         _retry.Content = EditorLocalization.Get(_runtimeService.RetryCheckpoint is null ? "GameRetry" : "GameCheckpointRetry");
         RefreshGameSaveControls();
-        _lastSnapshot = entities.ToArray();
+        // Native frames are immutable; copy only caller-owned synthetic lists, not our own camera redraws.
+        if (!ReferenceEquals(_lastSnapshot, entities))
+            _lastSnapshot = entities is RuntimeSnapshotFrame ? entities : entities.ToArray();
         UpdateFollowCamera(cameraSeconds);
         BeginLightFrame();
         if (IsNativeRendererVisible)

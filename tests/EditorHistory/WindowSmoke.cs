@@ -5491,9 +5491,10 @@ public partial class MainWindow
             {
                 var first = world.CaptureSnapshot();
                 var stable = world.CaptureSnapshot();
-                if (ReferenceEquals(first, stable) || first.Count != 3 || !first.Zip(stable).All(pair => ReferenceEquals(pair.First, pair.Second)) ||
+                if (!ReferenceEquals(first, stable) || first is IList<RuntimeEntitySnapshot> || first.Count != 3 ||
+                    !ReferenceEquals(world.DrawOrder(first), first) ||
                     first[0].SpriteAssetPath != asset || first[0].Region != left || first[1].SpriteAssetPath is not null)
-                    throw new Exception("Unchanged ECS snapshot identity or independent collection");
+                    throw new Exception("Unchanged ECS frame identity, immutable collection or ordered fast path");
                 world.SetPaused(true);
                 world.Step();
                 var second = world.CaptureSnapshot();
@@ -5511,7 +5512,7 @@ public partial class MainWindow
                     second[0].SpriteAssetPath != nextAsset || second[0].Region != left || first[1].Transform != ForgeTransform2D.Default)
                     throw new Exception("Changed region/movement or immutable previous snapshot");
                 var again = world.CaptureSnapshot();
-                if (!third.Zip(again).All(pair => ReferenceEquals(pair.First, pair.Second)))
+                if (!ReferenceEquals(third, again) || ReferenceEquals(first, third) || ReferenceEquals(second, third))
                     throw new Exception("Stable changed state was not reused");
             }
             // Same authored UUIDs in a new native world must be read anew, not share a previous world's cache.
@@ -5520,6 +5521,17 @@ public partial class MainWindow
                 var state = fresh.CaptureSnapshot();
                 if (state[0].SpriteAssetPath != asset || state[0].Region != left || state[1].Transform != ForgeTransform2D.Default)
                     throw new Exception("Snapshot cache leaked across worlds");
+                RuntimeEntitySnapshot[] unsorted = [state[0] with { Presentation = new SceneSpritePresentation(100, 0, 0, 2) }, state[1], state[2]];
+                if (!fresh.DrawOrder(unsorted).Select(item => item.Id).SequenceEqual([player.Id, stationary.Id, animated.Id]))
+                    throw new Exception("Unsorted frame lost stable layer ordering");
+            }
+            using (var depth = EngineRuntimeService.StartScene(directory, entities, player, 100, "WASD", depthSort: true))
+            {
+                var source = depth.CaptureSnapshot();
+                RuntimeEntitySnapshot[] unsorted = [source[0] with { Transform = source[0].Transform with { PositionY = 20 } }, source[1], source[2]];
+                var sorted = depth.DrawOrder(unsorted).ToArray();
+                if (!sorted.Select(item => item.Id).SequenceEqual([player.Id, stationary.Id, animated.Id]) ||
+                    !ReferenceEquals(depth.DrawOrder(sorted), sorted)) throw new Exception("Depth sort stable order/fast path");
             }
             // Measure actual allocated managed bytes after warmup; no timing-sensitive CI threshold.
             var crowd = Enumerable.Range(0, 128).Select(index => ForgeSceneSprite2D.Write(
@@ -5531,8 +5543,8 @@ public partial class MainWindow
             IReadOnlyList<RuntimeEntitySnapshot>? latest = null;
             for (int i = 0; i < 100; i++) latest = batch.CaptureSnapshot();
             long perFrame = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
-            if (latest is null || !original.Zip(latest).All(pair => ReferenceEquals(pair.First, pair.Second)))
-                throw new Exception("Static batch allocated new snapshot records");
+            if (!ReferenceEquals(original, latest) || !ReferenceEquals(batch.DrawOrder(original), original))
+                throw new Exception("Static batch allocated a new frame or sorted an already ordered frame");
             Console.WriteLine($"ECS snapshot cache: 128 static entities, {perFrame} managed bytes per capture; UTF-8/region/pose/old frame/world isolation PASS");
         }
         finally { File.Delete(nextFile); }

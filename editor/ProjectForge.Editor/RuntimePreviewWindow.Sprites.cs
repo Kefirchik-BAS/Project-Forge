@@ -82,14 +82,22 @@ internal sealed partial class RuntimePreviewWindow
         try
         {
             if (_gpuMeshDemo is not null) { RenderMeshDiagnostic(seconds); return; }
-            if (_lastSnapshot.Count(_runtimeService.ShouldDrawRuntimeSprite) > _commands.Length)
-                throw new InvalidOperationException("GPU preview limit exceeded (4096 sprites).");
-            int count = 0;
+            int count = 0, drawables = 0;
             var center = CameraCenter;
-            var map=_runtimeService.TileMap;
-            bool mirrored=map.HasMirrored||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Presentation?.IsMirrored==true);
-            bool additive=_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Presentation?.IsAdditive==true);
-            bool regions=map.HasRegions||mirrored||additive||_lastSnapshot.Any(item=>_runtimeService.ShouldDrawRuntimeSprite(item)&&item.Region.HasValue);
+            var map = _runtimeService.TileMap;
+            // One classification pass, with exactly the same visibility predicate and feature flags as submission.
+            bool mirrored = map.HasMirrored, additive = false, regions = map.HasRegions;
+            for (int i = 0; i < _lastSnapshot.Count; i++)
+            {
+                var item = _lastSnapshot[i];
+                if (!_runtimeService.ShouldDrawRuntimeSprite(item)) continue;
+                if (++drawables > _commands.Length)
+                    throw new InvalidOperationException("GPU preview limit exceeded (4096 sprites).");
+                mirrored |= item.Presentation?.IsMirrored == true;
+                additive |= item.Presentation?.IsAdditive == true;
+                regions |= item.Region.HasValue;
+            }
+            regions |= mirrored || additive;
             var view=_viewportGrid.Bounds;
             var visible=new Rect(center.X-view.Width/(2*CameraZoom),center.Y-view.Height/(2*CameraZoom),view.Width/CameraZoom,view.Height/CameraZoom);
             if (visible.Width <= 0 || visible.Height <= 0) return;

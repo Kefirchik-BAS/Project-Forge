@@ -30,16 +30,33 @@ internal sealed partial class EngineRuntimeService : IDisposable
     private readonly List<(Guid Key, ulong Value, string Name)> _entityHandles = new();
     // Bounded by this World's fixed entity catalog; immutable entries never escape as writable state.
     private readonly Dictionary<ulong, RuntimeEntitySnapshot> _snapshotCache = new();
+    private RuntimeSnapshotFrame? _snapshotFrame;
     private readonly Dictionary<ulong, (byte[] Bytes, string? Path)> _spritePathCache = new();
     private static readonly uint Transform2DSize = (uint)Marshal.SizeOf<ForgeAbiTransform2D>();
     public int ActiveObjectCount => _entityHandles.Count + NativeScene3DCount;
     internal SceneTileMap TileMap { get; private set; } = SceneTileMap.Empty;
     internal bool DepthSortEnabled { get; private set; }
 
-    /// <summary>Shared stable back-to-front order uses current ECS positions in both preview backends.</summary>
-    internal IEnumerable<RuntimeEntitySnapshot> DrawOrder(IEnumerable<RuntimeEntitySnapshot> snapshots) =>
-        snapshots.OrderBy(item => item.Presentation?.RenderLayer ?? 0)
-            .ThenBy(item => DepthSortEnabled ? (item.Presentation ?? SceneSpritePresentation.Default).Depth(item.Transform) : 0);
+    /// <summary>Shared stable back-to-front order; already ordered lists avoid a sort and its temporary buffers.</summary>
+    internal IEnumerable<RuntimeEntitySnapshot> DrawOrder(IReadOnlyList<RuntimeEntitySnapshot> snapshots)
+    {
+        bool depthSort = DepthSortEnabled;
+        int priorLayer = int.MinValue;
+        double priorDepth = double.NaN;
+        for (int i = 0; i < snapshots.Count; i++)
+        {
+            var item = snapshots[i];
+            var appearance = item.Presentation ?? SceneSpritePresentation.Default;
+            int layer = appearance.RenderLayer;
+            double depth = depthSort ? appearance.Depth(item.Transform) : 0;
+            if (layer < priorLayer || (layer == priorLayer && depth.CompareTo(priorDepth) < 0))
+                return snapshots.OrderBy(value => value.Presentation?.RenderLayer ?? 0)
+                    .ThenBy(value => depthSort ? (value.Presentation ?? SceneSpritePresentation.Default).Depth(value.Transform) : 0);
+            priorLayer = layer;
+            priorDepth = depth;
+        }
+        return snapshots;
+    }
 
     // Scene presentation state, initialized from the authored settings; graph changes are session-local.
     private readonly Dictionary<Guid, SceneSpritePresentation> _presentations = new();
@@ -476,7 +493,10 @@ internal sealed partial class EngineRuntimeService : IDisposable
     public IReadOnlyList<RuntimeEntitySnapshot> CaptureSnapshot()
     {
         ThrowIfDisposed();
-        var snapshots = new List<RuntimeEntitySnapshot>(_entityHandles.Count);
+        // Preserve the last immutable frame until the first actual difference. A changed frame owns a new list.
+        var previous = _snapshotFrame;
+        List<RuntimeEntitySnapshot>? snapshots = null;
+        int index = 0;
         foreach (var pair in _entityHandles)
         {
             if (IsConsumedPickup(pair.Key)) continue;
@@ -492,7 +512,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             TileSourceRect? region = _spriteAnimations.TryGetValue(pair.Value, out var cursor) ? cursor.CurrentRegion :
                 _spriteRegions.TryGetValue(pair.Key, out var staticRegion) ? staticRegion : null;
             // Every capture still reads the native ABI and current runtime presentation. Reuse an immutable
-            // record only when every mutable field matches; the returned list belongs only to this capture.
+            // record only when every mutable field matches; no previous frame is modified.
             if (!_snapshotCache.TryGetValue(pair.Value, out var snapshot) || snapshot.Transform != pose ||
                 snapshot.SpriteAssetPath != path || snapshot.Visible != visible ||
                 snapshot.Presentation != presentation || snapshot.Region != region)
@@ -500,10 +520,22 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 snapshot = new RuntimeEntitySnapshot(pair.Key, pose, path, pair.Name, visible, presentation, region);
                 _snapshotCache[pair.Value] = snapshot;
             }
-            snapshots.Add(snapshot);
+            if (snapshots is null && (previous is null || index >= previous.Count || !ReferenceEquals(previous[index], snapshot)))
+            {
+                snapshots = new List<RuntimeEntitySnapshot>(_entityHandles.Count);
+                for (int i = 0; i < index; i++) snapshots.Add(previous![i]);
+            }
+            snapshots?.Add(snapshot);
+            index++;
         }
-
-        return snapshots;
+        if (snapshots is null)
+        {
+            if (previous is not null && previous.Count == index) return previous;
+            // A trailing consumed entity (or a new empty world) changes the length only.
+            snapshots = new List<RuntimeEntitySnapshot>(index);
+            for (int i = 0; i < index; i++) snapshots.Add(previous![i]);
+        }
+        return _snapshotFrame = new RuntimeSnapshotFrame(snapshots);
     }
 
     /// <summary>
@@ -587,6 +619,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         _behaviourRuntime?.Dispose();
         _snapshotCache.Clear();
         _spritePathCache.Clear();
+        _snapshotFrame = null;
         if (_rendererActive && _engine != 0)
         {
             // Engine shutdown also owns renderer teardown if the native child host is closing concurrently.
@@ -974,6 +1007,15 @@ internal static partial class ForgeNative
 /// Immutable scene object state read back from the native ECS World for runtime presentation.
 /// </summary>
 internal sealed record RuntimeEntitySnapshot(Guid Id, ForgeTransform2D Transform, string? SpriteAssetPath, string Name, bool Visible = true, SceneSpritePresentation? Presentation = null, TileSourceRect? Region = null);
+
+/// <summary>Immutable runtime frame, owning a list that is never exposed or modified after publication.</summary>
+internal sealed class RuntimeSnapshotFrame(List<RuntimeEntitySnapshot> items) : IReadOnlyList<RuntimeEntitySnapshot>
+{
+    public int Count => items.Count;
+    public RuntimeEntitySnapshot this[int index] => items[index];
+    public IEnumerator<RuntimeEntitySnapshot> GetEnumerator() => items.GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
 
 
 /// <summary>Native ABI 1.3 sprite command with a 40-byte stride.</summary>
