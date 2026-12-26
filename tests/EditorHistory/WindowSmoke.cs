@@ -3532,12 +3532,12 @@ public partial class MainWindow
         foreach (int recipe in new[] { 0, 1, 2 })
         {
             var script = SceneGraphDraft.Create("Скрипт", [trigger]);
-            var before = script.Document;
+            var originalScript = script.Document;
             var entry = script.AttachTriggerScript(trigger, recipe);
             script.Compile();
             if (script.AttachTriggerScript(trigger, recipe) != entry) throw new Exception("Duplicate script entry");
             script.Undo(false);
-            if (!ReferenceEquals(script.Document, before)) throw new Exception("Script attachment undo");
+            if (!ReferenceEquals(script.Document, originalScript)) throw new Exception("Script attachment undo");
         }
         foreach (var behaviour in new[] { new SceneDecorBehaviour("patrol", 70, 120), new SceneDecorBehaviour("chase", 90, 180) })
         {
