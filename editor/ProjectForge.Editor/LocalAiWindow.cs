@@ -14,6 +14,7 @@ internal sealed class LocalAiWindow : Window
 {
     private readonly ForgeSceneManifest _scene;
     private readonly LocalAiClient _client;
+    private readonly LocalAiEndpointPreferenceStore? _endpointPreferences;
     private readonly GraphDocument? _graphSnapshot;
     private readonly Guid? _selectedGraphNode;
     private readonly Func<LocalAiPositionProposal,bool>? _applyPosition;
@@ -35,7 +36,7 @@ internal sealed class LocalAiWindow : Window
     private readonly TextBox _answer=new(){Name="LocalAiAnswer",IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=100};
     private readonly TextBlock _status=new(){Name="LocalAiStatus",TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _budget=new(){Name="LocalAiQuestionBudget"};
-    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"},_apply=new(){Name="LocalAiApplyPosition"},_create=new(){Name="LocalAiCreateDraft"},_layout=new(){Name="LocalAiLayoutDraft"};
+    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"},_apply=new(){Name="LocalAiApplyPosition"},_create=new(){Name="LocalAiCreateDraft"},_layout=new(){Name="LocalAiLayoutDraft"},_rememberEndpoint=new(){Name="LocalAiRememberEndpoint"},_resetEndpoint=new(){Name="LocalAiResetEndpoint"};
     private LocalAiModel? _model;
     private LocalAiProvider _selectedProvider=LocalAiProvider.LlamaCpp;
     private LocalAiContext? _context;
@@ -44,9 +45,12 @@ internal sealed class LocalAiWindow : Window
 
     /// <summary>Present explicit connection, context preview, question, plain-text answer and cancellation controls.</summary>
     internal LocalAiWindow(ForgeSceneManifest scene,LocalAiClient client,Guid? selected2D=null,
-        GraphDocument? graphSnapshot=null,Guid? selectedGraphNode=null,Func<LocalAiPositionProposal,bool>? applyPosition=null,Func<LocalAiCreateProposal,bool>? applyCreate=null,Func<LocalAiLayoutProposal,bool>? applyLayout=null)
+        GraphDocument? graphSnapshot=null,Guid? selectedGraphNode=null,Func<LocalAiPositionProposal,bool>? applyPosition=null,Func<LocalAiCreateProposal,bool>? applyCreate=null,Func<LocalAiLayoutProposal,bool>? applyLayout=null,LocalAiEndpointPreferenceStore? endpointPreferences=null)
     {
-        _scene=scene;_client=client;_graphSnapshot=graphSnapshot;_selectedGraphNode=selectedGraphNode;_applyPosition=graphSnapshot is null?applyPosition:null;_applyCreate=graphSnapshot is null?applyCreate:null;_applyLayout=graphSnapshot is null?applyLayout:null;
+        _scene=scene;_client=client;_graphSnapshot=graphSnapshot;_selectedGraphNode=selectedGraphNode;_applyPosition=graphSnapshot is null?applyPosition:null;_applyCreate=graphSnapshot is null?applyCreate:null;_applyLayout=graphSnapshot is null?applyLayout:null;_endpointPreferences=endpointPreferences;
+        var saved=endpointPreferences?.Load()??LocalAiEndpointPreferences.Default;
+        _selectedProvider=saved.Provider;_provider.SelectedIndex=saved.Provider==LocalAiProvider.Ollama?1:0;
+        _port.Text=saved.Port.ToString(CultureInfo.InvariantCulture);
         Title=T("LocalAiTitle");Width=850;Height=780;MinWidth=550;MinHeight=650;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         if(OperatingSystem.IsWindows())FontFamily=new FontFamily("Segoe UI");
@@ -63,12 +67,15 @@ internal sealed class LocalAiWindow : Window
         _layout.IsVisible=graphSnapshot is null;_layout.Content=T("LocalAiLayoutDraft");ToolTip.SetTip(_layout,T("LocalAiLayoutDraftHelp"));
         _apply.IsVisible=_applyPosition is not null||_applyCreate is not null||_applyLayout is not null;_apply.Content=T("LocalAiApplyPosition");
         ToolTip.SetTip(_apply,T("LocalAiApplyPositionHelp"));
+        _rememberEndpoint.Content=T("LocalAiRememberEndpoint");_resetEndpoint.Content=T("LocalAiResetEndpoint");
+        _rememberEndpoint.IsVisible=_resetEndpoint.IsVisible=endpointPreferences is not null;
+        ToolTip.SetTip(_rememberEndpoint,T("LocalAiRememberEndpointHelp"));ToolTip.SetTip(_resetEndpoint,T("LocalAiResetEndpointHelp"));
         _question.PlaceholderText=T("LocalAiQuestionHint");
         var close=new Button {Name="LocalAiClose",Content=T("InspectClose")};
         var toolbar=new WrapPanel {Children={_provider,Label("127.0.0.1 :"),_port,_connect,_cancel,close}};
         var contextOptions=new WrapPanel {Children={_contextEnabled,_labels,_graphEnabled,Label(T("LocalAiFocusLabel")),_focus}};
         var heading=new StackPanel {Spacing=7,Children={
-            Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel}},contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
+            Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel,_rememberEndpoint,_resetEndpoint}},contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
             new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_move,_create,_layout,_apply,_status}},Label(T("LocalAiAnswerLabel"))}};
         var body=new DockPanel{Margin=new Thickness(14),LastChildFill=true};
         DockPanel.SetDock(heading,Dock.Top);body.Children.Add(heading);body.Children.Add(_answer);
@@ -100,6 +107,8 @@ internal sealed class LocalAiWindow : Window
         _focus.SelectionChanged+=(_,_)=>RefreshContext();
         _graphEnabled.IsCheckedChanged+=(_,_)=>RefreshContext();
         _connect.Click+=async(_,_)=>await ConnectAsync();
+        _rememberEndpoint.Click+=(_,_)=>RememberEndpoint();
+        _resetEndpoint.Click+=(_,_)=>ResetEndpoint();
         _send.Click+=async(_,_)=>await AskAsync();
         _move.Click+=async(_,_)=>await AskAsync(LocalAiRequestKind.Move2D);
         _create.Click+=async(_,_)=>await AskAsync(LocalAiRequestKind.Create2D);
@@ -142,6 +151,9 @@ internal sealed class LocalAiWindow : Window
         _focus.IsEnabled=idle&&_contextEnabled.IsChecked==true&&_focus.ItemCount>1;
         _graphEnabled.IsEnabled=idle&&_contextEnabled.IsChecked==true&&_graphSnapshot is not null;
         _connect.IsEnabled=idle&&ReadPort(out _);
+        _rememberEndpoint.IsEnabled=idle&&_endpointPreferences is not null&&ReadPort(out int savedPort)&&
+            _model?.Port==savedPort&&_model.Provider==_selectedProvider;
+        _resetEndpoint.IsEnabled=idle&&_endpointPreferences is not null;
         _send.IsEnabled=idle&&ReadPort(out int port)&&_model?.Port==port&&
             _model.Provider==_selectedProvider&&LocalAiClient.IsQuestionValid(_question.Text)&&(_contextEnabled.IsChecked!=true||_context is not null);
         _move.IsEnabled=_send.IsEnabled&&_graphSnapshot is null&&LocalAiMoveDraft.TryOrigin(_context,out _,out _);
@@ -152,6 +164,24 @@ internal sealed class LocalAiWindow : Window
         _apply.Content=T(layoutReady?"LocalAiApplyLayout":createReady?"LocalAiApplyCreate":"LocalAiApplyPosition");
         ToolTip.SetTip(_apply,T(layoutReady?"LocalAiApplyLayoutHelp":createReady?"LocalAiApplyCreateHelp":"LocalAiApplyPositionHelp"));
         _cancel.IsEnabled=!idle&&!_closed&&_active?.IsCancellationRequested==false;
+    }
+
+    /// <summary>Remember only an explicitly verified endpoint after the user presses the preference button.</summary>
+    private void RememberEndpoint()
+    {
+        if(_closed||_active is not null||_endpointPreferences is null||_model is not { } model||
+            !ReadPort(out int port)||model.Port!=port||model.Provider!=_selectedProvider)return;
+        _status.Text=T(_endpointPreferences.TrySave(new(_selectedProvider,port))?"LocalAiEndpointSaved":"LocalAiEndpointSaveFailed");
+    }
+
+    /// <summary>Explicitly return to default provider and port while forgetting every discovered identity. Never connect automatically.</summary>
+    private void ResetEndpoint()
+    {
+        if(_closed||_active is not null||_endpointPreferences is null)return;
+        if(!_endpointPreferences.TrySave(LocalAiEndpointPreferences.Default)){_status.Text=T("LocalAiEndpointSaveFailed");return;}
+        ClearModels();_provider.SelectedIndex=0;_selectedProvider=LocalAiProvider.LlamaCpp;
+        _port.Text=LocalAiEndpointPreferences.Default.Port.ToString(CultureInfo.InvariantCulture);
+        _status.Text=T("LocalAiEndpointReset");RefreshControls();
     }
 
     /// <summary>Forget all model identities when the endpoint/provider changes or revalidation fails.</summary>

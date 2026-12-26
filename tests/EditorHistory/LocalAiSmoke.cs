@@ -112,6 +112,7 @@ internal static class LocalAiSmoke
             catch(OperationCanceledException){}
             if(handler.Gets+handler.Posts!=before)throw new Exception("Cancelled discovery performed I/O");
         }
+        await VerifyEndpointPreferencesAsync(scene);
         await VerifyModalAsync(scene);
         await VerifyGraphModalAsync(scene,graph);
         await VerifyMoveDraftAsync(scene);
@@ -120,6 +121,88 @@ internal static class LocalAiSmoke
         await VerifyLayoutDraftAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
+    }
+
+    /// <summary>Only explicit verified endpoint saves persist; reopening or resetting never touches the transport or private context.</summary>
+    private static async Task VerifyEndpointPreferencesAsync(ForgeSceneManifest scene)
+    {
+        var dir=Path.Combine(Path.GetTempPath(),"forge-ai-endpoint-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string path=Path.Combine(dir,"endpoint.json");
+            var store=new LocalAiEndpointPreferenceStore(path);
+            var defaultValue=LocalAiEndpointPreferences.Default;
+            var ollama=new LocalAiEndpointPreferences(LocalAiProvider.Ollama,11434);
+            var alternate=new LocalAiEndpointPreferences(LocalAiProvider.LlamaCpp,18080);
+            if(store.Load()!=defaultValue||!store.TrySave(ollama)||store.Load()!=ollama)
+                throw new Exception("Local AI endpoint preference round trip");
+            using(var doc=JsonDocument.Parse(File.ReadAllBytes(path)))
+                if(doc.RootElement.EnumerateObject().Count()!=3||
+                    doc.RootElement.GetProperty("provider").GetString()!="ollama"||
+                    doc.RootElement.GetProperty("port").GetInt32()!=11434)
+                    throw new Exception("Local AI preference includes non-endpoint data");
+            if(store.TrySave(new((LocalAiProvider)42,8080))||store.TrySave(new(LocalAiProvider.Ollama,0))||store.Load()!=ollama)
+                throw new Exception("Invalid endpoint overwrite");
+            foreach(string malformed in new[]{
+                "{broken",
+                """{"schema":"forge.local-ai.endpoint.v1","provider":"ollama","port":11434,"model":"SECRET"}""",
+                """{"schema":"forge.local-ai.endpoint.v1","provider":"ollama","provider":"llama.cpp","port":11434}""",
+                """{"schema":"forge.local-ai.endpoint.v1","provider":"remote","port":11434}""",
+                """{"schema":"forge.local-ai.endpoint.v1","provider":"ollama","port":65536}""",
+                """{"schema":"unknown","provider":"ollama","port":11434}""",
+                """{"schema":"forge.local-ai.endpoint.v1","provider":"ollama","port":"11434"}""",
+                new string('x',LocalAiEndpointPreferenceStore.MaxBytes+1)})
+            {
+                File.WriteAllText(path,malformed);
+                if(store.Load()!=defaultValue)throw new Exception("Unsafe endpoint accepted");
+            }
+            if(!store.TrySave(alternate)||new LocalAiEndpointPreferenceStore(dir).TrySave(defaultValue))
+                throw new Exception("Endpoint persistence failure handling");
+
+            var handler=new FixtureHandler();
+            var window=new LocalAiWindow(scene,new LocalAiClient(handler),endpointPreferences:store);
+            window.Show();await WaitUntil(()=>window.IsVisible,"Remembered endpoint window");
+            T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            try
+            {
+                if(handler.Gets!=0||handler.Posts!=0||Find<ComboBox>("LocalAiProvider").SelectedIndex!=0||
+                    Find<TextBox>("LocalAiPort").Text!="18080"||Find<ComboBox>("LocalAiModels").ItemCount!=0||
+                    Find<Button>("LocalAiSend").IsEnabled||Find<Button>("LocalAiRememberEndpoint").IsEnabled||
+                    Find<CheckBox>("LocalAiLabels").IsChecked==true||!string.IsNullOrEmpty(Find<TextBox>("LocalAiQuestion").Text))
+                    throw new Exception("Remembered endpoint auto-connected or restored private state");
+                // The fixture expects port 8080; changing the input alone must not save it.
+                Find<TextBox>("LocalAiPort").Text="8080";
+                if(store.Load()!=alternate)throw new Exception("Endpoint changed without explicit save");
+                Click("LocalAiConnect");
+                await WaitUntil(()=>Find<Button>("LocalAiRememberEndpoint").IsEnabled,"Verified endpoint remember button");
+                if(store.Load()!=alternate)throw new Exception("Discovery silently wrote endpoint");
+                Click("LocalAiRememberEndpoint");
+                if(store.Load()!=defaultValue||handler.Gets!=1||handler.Posts!=0)
+                    throw new Exception("Explicit endpoint save");
+            }
+            finally{window.Close();}
+
+            if(!store.TrySave(ollama))throw new Exception("Ollama preference setup");
+            var graphHandler=new FixtureHandler();
+            window=new LocalAiWindow(scene,new LocalAiClient(graphHandler),graphSnapshot:GraphFixture(),endpointPreferences:store);
+            window.Show();await WaitUntil(()=>window.IsVisible,"Remembered graph endpoint window");
+            try
+            {
+                if(graphHandler.Gets!=0||graphHandler.Posts!=0||Find<ComboBox>("LocalAiProvider").SelectedIndex!=1||
+                    Find<TextBox>("LocalAiPort").Text!="11434"||Find<ComboBox>("LocalAiModels").ItemCount!=0||
+                    Find<Button>("LocalAiRememberEndpoint").IsEnabled||Find<CheckBox>("LocalAiGraphEnabled").IsChecked==true||
+                    Find<CheckBox>("LocalAiLabels").IsChecked==true||Find<CheckBox>("LocalAiContextEnabled").IsChecked!=true)
+                    throw new Exception("Graph remembered endpoint privacy");
+                Click("LocalAiResetEndpoint");
+                if(store.Load()!=defaultValue||Find<ComboBox>("LocalAiProvider").SelectedIndex!=0||
+                    Find<TextBox>("LocalAiPort").Text!="8080"||graphHandler.Gets!=0||graphHandler.Posts!=0)
+                    throw new Exception("Reset endpoint performed network access or left stale identity");
+            }
+            finally{window.Close();}
+        }
+        finally{Directory.Delete(dir,true);}
     }
 
     /// <summary>Focus retains explicit numeric facts even when ordinary samples are trimmed; hidden IDs and private values stay absent.</summary>

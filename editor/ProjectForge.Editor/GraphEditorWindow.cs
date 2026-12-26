@@ -300,7 +300,7 @@ internal sealed partial class GraphEditorWindow : Window
     private async void ShowLocalAdvisorAsync()
     {
         if(_saving)return;
-        await new LocalAiWindow(_scene,new LocalAiClient(),graphSnapshot:_draft.Document,selectedGraphNode:_selected).ShowDialog(this);
+        await new LocalAiWindow(_scene,new LocalAiClient(),graphSnapshot:_draft.Document,selectedGraphNode:_selected,endpointPreferences:LocalAiEndpointPreferenceStore.Default).ShowDialog(this);
     }
 
     private static string T(string key) => EditorLocalization.Get(key);
