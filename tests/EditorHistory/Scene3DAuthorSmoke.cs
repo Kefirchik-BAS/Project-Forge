@@ -86,6 +86,14 @@ public partial class MainWindow
             if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Zero cylinder radius accepted");
             radius.Text="0.5";await Task.Delay(40);
             if(!Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Valid cylinder edit rejected");
+            bodyMode.SelectedIndex=7;await Task.Delay(40);
+            if(canvas.Items[1].Body is not {Shape:"capsule",Motion:"static"})throw new Exception("Static capsule inspector mode");
+            bodyMode.SelectedIndex=8;await Task.Delay(40);
+            if(canvas.Items[1].Body is not {Shape:"capsule",Motion:"dynamic"})throw new Exception("Dynamic capsule inspector mode");
+            radius.Text="0";await Task.Delay(40);
+            if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Zero capsule radius accepted");
+            radius.Text="0.5";await Task.Delay(40);
+            if(!Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Valid capsule edit rejected");
             bodyMode.SelectedIndex=0;await Task.Delay(40);
             Click("Scene3DApply");await Task.Delay(100);
             if(!ScenePrimitives3D.Read(_currentScene!).SequenceEqual(added))throw new Exception("Applied primitive draft");
@@ -108,8 +116,36 @@ public partial class MainWindow
             var physicalReopened=await _projectService.LoadMainSceneAsync(project);
             if(ScenePrimitives3D.Read(physicalReopened).Single()!=physical)
                 throw new Exception("Cylinder scene persistence");
+            var capsule=physical with {Body=physical.Body!.Value with {Shape="capsule"}};
+            var capsuleWire=SceneColliderWire3D.Segments(capsule).SelectMany(e=>new[]{e.A,e.B}).ToArray();
+            if(capsuleWire.Length!=200||Vector3.Distance(capsuleWire.Aggregate(Vector3.Max)-capsuleWire.Aggregate(Vector3.Min),new(2,6,2))>.001f)
+                throw new Exception("Capsule wire includes spherical cap radii independent of visual scale");
+            var rotatedWire=SceneColliderWire3D.Segments(capsule with {Rotation=new(0,0,90)}).SelectMany(e=>new[]{e.A,e.B}).ToArray();
+            if(Vector3.Distance(rotatedWire.Aggregate(Vector3.Max)-rotatedWire.Aggregate(Vector3.Min),new(6,2,2))>.001f)
+                throw new Exception("Capsule wire follows rotation");
+            foreach(var authored in new[]{capsule,capsule with {Body=capsule.Body!.Value with {Motion="dynamic",AngularVelocity=new(0,1,0)}}})
+            {
+                await _projectService.SaveSceneAsync(project,ScenePrimitives3D.Write(reopened,[authored]));
+                if(ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).Single()!=authored)
+                    throw new Exception("Capsule scene persistence v5/v6");
+            }
             bool supported=EngineRuntimeService.QueryNativeAbiMinor()>=22 &&
                 Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+            bool capsuleSupported=EngineRuntimeService.QueryNativeAbiMinor()>=23 &&
+                Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+            try
+            {
+                world.ConfigureScene3D([capsule]);
+                if(!capsuleSupported||!world.TryQueryScene3DSegment(new(.8f,4,0),new(.8f,-4,0),1,null,out var rounded)||
+                    rounded.Entity!=capsule.Id||Math.Abs(rounded.Point.Y-2.6f)>.005f)
+                    throw new Exception("Capsule runtime shape");
+            }
+            catch(NotSupportedException ex) when(!capsuleSupported)
+            {
+                if(EngineRuntimeService.QueryNativeAbiMinor() is >=17 and <23 &&
+                    ex.Message!=EditorLocalization.Get("Scene3DPhysicsCapsuleUnavailable"))throw new Exception("Legacy capsule diagnostic",ex);
+                if(!world.CaptureScene3D().SequenceEqual(added))throw new Exception("Capsule rejection mutated current world");
+            }
             try {world.ConfigureScene3D([physical]);}
             catch(NotSupportedException ex) when(!supported)
             {

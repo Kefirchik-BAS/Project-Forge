@@ -16,6 +16,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 
 #include <algorithm>
 #include <atomic>
@@ -112,7 +113,7 @@ bool normalized(Quaternion q) noexcept {
 }
 bool valid(const BodyDescription& d) noexcept {
     if (d.motion!=MotionType::Static && d.motion!=MotionType::Dynamic) return false;
-    if (d.shape!=ShapeType::Box && d.shape!=ShapeType::Sphere && d.shape!=ShapeType::Cylinder) return false;
+    if (d.shape!=ShapeType::Box && d.shape!=ShapeType::Sphere && d.shape!=ShapeType::Cylinder && d.shape!=ShapeType::Capsule) return false;
     if (!bounded(d.position,100.0f) || !bounded(d.velocity,100.0f) || !normalized(d.rotation) ||
         !positive_range(d.density,0.1f,10000.0f) || !positive_range(d.friction,0.0f,1.0f) ||
         !positive_range(d.restitution,0.0f,1.0f) || !positive_range(d.gravity_factor,0.0f,4.0f)) return false;
@@ -121,7 +122,7 @@ bool valid(const BodyDescription& d) noexcept {
     if (d.motion==MotionType::Static && (d.velocity!=Vec3{} || d.angular_velocity!=Vec3{} ||
         d.linear_damping!=0.05f || d.angular_damping!=0.05f)) return false;
     if (d.shape==ShapeType::Sphere) return positive_range(d.radius,0.025f,10.0f);
-    if (d.shape==ShapeType::Cylinder) return positive_range(d.radius,0.025f,10.0f) &&
+    if (d.shape==ShapeType::Cylinder || d.shape==ShapeType::Capsule) return positive_range(d.radius,0.025f,10.0f) &&
         positive_range(d.half_extent.y,0.025f,10.0f);
     return positive_range(d.half_extent.x,0.025f,10.0f) &&
         positive_range(d.half_extent.y,0.025f,10.0f) && positive_range(d.half_extent.z,0.025f,10.0f);
@@ -201,6 +202,13 @@ BodyId World::create(const BodyDescription& description) {
         // Fit the convex margin inside the authored Y half-height and XZ radius.
         const float convex=std::min({0.05f,description.radius*0.25f,description.half_extent.y*0.25f});
         JPH::CylinderShapeSettings settings(description.half_extent.y,description.radius,convex);
+        settings.mDensity=description.density;
+        auto created=settings.Create();
+        if (created.HasError()) return 0;
+        shape=created.Get();
+    } else if (description.shape==ShapeType::Capsule) {
+        // Jolt expects the half-length between spherical cap centres, not the total half-height.
+        JPH::CapsuleShapeSettings settings(description.half_extent.y,description.radius);
         settings.mDensity=description.density;
         auto created=settings.Create();
         if (created.HasError()) return 0;

@@ -138,7 +138,7 @@ internal sealed class Scene3DWindow : Window
             _fields.Children.Add(grid);
         }
         _fields.Children.Add(Label(T("Scene3DControlSpeed")));_fields.Children.Add(_controlSpeed);
-        _bodyMode.ItemsSource=new[]{"Scene3DBodyNone","Scene3DBodyStaticBox","Scene3DBodyDynamicBox","Scene3DBodyStaticSphere","Scene3DBodyDynamicSphere","Scene3DBodyStaticCylinder","Scene3DBodyDynamicCylinder"}.Select(T).ToArray();
+        _bodyMode.ItemsSource=new[]{"Scene3DBodyNone","Scene3DBodyStaticBox","Scene3DBodyDynamicBox","Scene3DBodyStaticSphere","Scene3DBodyDynamicSphere","Scene3DBodyStaticCylinder","Scene3DBodyDynamicCylinder","Scene3DBodyStaticCapsule","Scene3DBodyDynamicCapsule"}.Select(T).ToArray();
         _fields.Children.Add(Label(T("Scene3DBody")));_fields.Children.Add(_bodyMode);
         _bodyFields.Children.Add(Label(T("Scene3DBodyHelp")));
         string[] labels=["Scene3DBodyHalfX","Scene3DBodyHalfY","Scene3DBodyHalfZ","Scene3DBodyRadius",
@@ -625,7 +625,7 @@ internal sealed class Scene3DWindow : Window
             _rgb.Text=p.Rgb.ToString("X6");
             _controlSpeed.Text=p.ControlSpeed.ToString("G9",CultureInfo.InvariantCulture);
             var b=p.Body??SceneBody3D.DefaultFor(p);
-            _bodyMode.SelectedIndex=p.Body is null?0:(b.Shape switch {"box"=>1,"sphere"=>3,_=>5})+(b.Motion=="dynamic"?1:0);
+            _bodyMode.SelectedIndex=p.Body is null?0:(b.Shape switch {"box"=>1,"sphere"=>3,"cylinder"=>5,_=>7})+(b.Motion=="dynamic"?1:0);
             _bodyFields.IsVisible=_bodyMode.SelectedIndex>0;
             float[] body=[b.HalfExtent.X,b.HalfExtent.Y,b.HalfExtent.Z,b.Radius,b.Velocity.X,b.Velocity.Y,b.Velocity.Z,
                 b.Density,b.Friction,b.Restitution,b.GravityFactor,b.AngularVelocity.X,b.AngularVelocity.Y,b.AngularVelocity.Z,b.LinearDamping,b.AngularDamping];
@@ -650,7 +650,7 @@ internal sealed class Scene3DWindow : Window
         {
             var b=new float[16];
             for(int j=0;j<b.Length;j++)valid &= float.TryParse((_bodyNumbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out b[j]);
-            body=new(_bodyMode.SelectedIndex is 1 or 3 or 5?"static":"dynamic",_bodyMode.SelectedIndex switch {<=2=>"box",<=4=>"sphere",_=>"cylinder"},
+            body=new(_bodyMode.SelectedIndex is 1 or 3 or 5 or 7?"static":"dynamic",_bodyMode.SelectedIndex switch {<=2=>"box",<=4=>"sphere",<=6=>"cylinder",_=>"capsule"},
                 new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15]);
         }
         var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,

@@ -994,7 +994,8 @@
           "enum": [
             "box",
             "sphere",
-            "cylinder"
+            "cylinder",
+            "capsule"
           ]
         },
         "half_extent": {
@@ -1275,7 +1276,8 @@
           "enum": [
             "box",
             "sphere",
-            "cylinder"
+            "cylinder",
+            "capsule"
           ]
         },
         "half_extent": {

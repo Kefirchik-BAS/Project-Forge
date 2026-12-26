@@ -9,7 +9,7 @@ internal static class SceneColliderWire3D
     private static readonly (int A,int B)[] Edges=
         [(0,1),(1,3),(3,2),(2,0),(4,5),(5,7),(7,6),(6,4),(0,4),(1,5),(2,6),(3,7)];
 
-    /// <summary>Return world-space box edges, cylinder rings and sides, or three great circles using the same pose order as the mesh.</summary>
+    /// <summary>Return world-space box edges, cylinder rings and sides, capsule rings and hemispheres, or three great circles using the same pose order as the mesh.</summary>
     internal static IEnumerable<(Vector3 A,Vector3 B)> Segments(ScenePrimitive3D item)
     {
         if(!item.Enabled || item.Body is not {IsValid:true} body)yield break;
@@ -38,6 +38,32 @@ internal static class SceneColliderWire3D
             }
             for(int i=0;i<CircleSegments;i+=CircleSegments/4)
                 yield return(Point(i,-body.HalfExtent.Y),Point(i,body.HalfExtent.Y));
+        }
+        else if(body.Shape=="capsule")
+        {
+            // Two equator rings, four straight sides and two meridians per cap.
+            // The authored Y half-extent measures the distance to the cap centre.
+            Vector3 Point(float angle,float y,float radius) => Vector3.Transform(new Vector3(
+                radius*MathF.Cos(angle),y,radius*MathF.Sin(angle)),rotation);
+            float h=body.HalfExtent.Y,r=body.Radius;
+            for(int i=0;i<CircleSegments;i++)
+            {
+                float a=2*MathF.PI*i/CircleSegments,b=2*MathF.PI*(i+1)/CircleSegments;
+                yield return(Point(a,-h,r),Point(b,-h,r));
+                yield return(Point(a,h,r),Point(b,h,r));
+            }
+            for(int i=0;i<4;i++)
+            {
+                float angle=i*MathF.PI/2;
+                yield return(Point(angle,-h,r),Point(angle,h,r));
+                for(int cap=-1;cap<=1;cap+=2)
+                for(int j=0;j<CircleSegments/4;j++)
+                {
+                    float a=2*MathF.PI*j/CircleSegments,b=2*MathF.PI*(j+1)/CircleSegments;
+                    yield return(Point(angle,cap*(h+r*MathF.Sin(a)),r*MathF.Cos(a)),
+                        Point(angle,cap*(h+r*MathF.Sin(b)),r*MathF.Cos(b)));
+                }
+            }
         }
         else
         {

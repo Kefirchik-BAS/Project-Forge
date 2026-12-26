@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.22.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.23.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -306,3 +306,7 @@ Forge_QueryPhysics3DSegment accepts ForgePhysics3DSegmentQuery (40 bytes; size, 
 ### Native Physics3D cylinder (ABI 1.22)
 
 Shape code 3 adds a local Y-axis circular cylinder for both existing attach entrypoints. Only radius and half_y define its pre-scaled dimensions (0.025–10 m each); render scale and unused half_x/half_z do not affect the solver. Existing layouts and entrypoints are unchanged. Jolt uses the convex cylinder for contacts, segment hits and sphere overlap. Disabled builds return FORGE_UNSUPPORTED; clients must require ABI minor 22 before sending code 3.
+
+### Native Physics3D capsule (ABI 1.23)
+
+Shape code 4 defines a local Y-axis capsule for both attach entrypoints. Radius and half_y (distance from origin to cap centre) each range 0.025–10 m; total height is 2 × (half_y + radius). Visual scale and half_x/half_z do not affect native geometry. The existing descriptors and symbols are unchanged. Jolt uses the real capsule for contacts, segment intersections and sphere overlaps; OFF returns UNSUPPORTED. Clients require ABI minor 23 before sending shape 4.

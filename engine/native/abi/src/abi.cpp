@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        22,
+        23,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1458,7 +1458,7 @@ static ForgeResult attach_physics_body3d(
     if (description->struct_size<sizeof(*description)) return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: description is undersized.");
     if (motion && motion->struct_size<sizeof(*motion)) return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: motion description is undersized.");
     if (description->reserved || (description->motion!=FORGE_PHYSICS_STATIC && description->motion!=FORGE_PHYSICS_DYNAMIC)
-        || (description->shape!=FORGE_PHYSICS3D_BOX && description->shape!=FORGE_PHYSICS3D_SPHERE && description->shape!=FORGE_PHYSICS3D_CYLINDER))
+        || (description->shape!=FORGE_PHYSICS3D_BOX && description->shape!=FORGE_PHYSICS3D_SPHERE && description->shape!=FORGE_PHYSICS3D_CYLINDER && description->shape!=FORGE_PHYSICS3D_CAPSULE))
         return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid motion, shape or reserved field.");
     return with_physics3d_world(engine,world,[&](WorldSession& target) {
         const auto found=target.entities.find(entity);
@@ -1473,7 +1473,8 @@ static ForgeResult attach_physics_body3d(
         BodyDescription body;
         body.motion=description->motion==FORGE_PHYSICS_DYNAMIC ? MotionType::Dynamic : MotionType::Static;
         body.shape=description->shape==FORGE_PHYSICS3D_BOX ? ShapeType::Box :
-            description->shape==FORGE_PHYSICS3D_SPHERE ? ShapeType::Sphere : ShapeType::Cylinder;
+            description->shape==FORGE_PHYSICS3D_SPHERE ? ShapeType::Sphere :
+            description->shape==FORGE_PHYSICS3D_CYLINDER ? ShapeType::Cylinder : ShapeType::Capsule;
         body.half_extent={description->half_x,description->half_y,description->half_z};
         body.radius=description->radius;
         body.position={static_cast<float>(t.position_x),static_cast<float>(t.position_y),static_cast<float>(t.position_z)};

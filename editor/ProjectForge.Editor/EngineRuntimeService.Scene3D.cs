@@ -18,6 +18,7 @@ internal sealed partial class EngineRuntimeService
     internal bool SupportsNativeScene3D => NativeAbiMinor() >= 16;
     internal bool SupportsPhysics3DMotion => NativeAbiMinor() >= 18;
     internal bool SupportsPhysics3DCylinder => NativeAbiMinor() >= 22;
+    internal bool SupportsPhysics3DCapsule => NativeAbiMinor() >= 23;
     internal bool HasScene3DMovement => _world3D != 0 && _scene3DSnapshot.Any(p=>p.Enabled && p.ControlSpeed>0);
 
     /// <summary>Stage native poses independently of the 2D World, then replace the previous scene atomically.</summary>
@@ -36,6 +37,8 @@ internal sealed partial class EngineRuntimeService
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsMotionUnavailable"));
         if(snapshot.Any(p=>p.Enabled && p.Body is {Shape:"cylinder"}) && !SupportsPhysics3DCylinder)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsCylinderUnavailable"));
+        if(snapshot.Any(p=>p.Enabled && p.Body is {Shape:"capsule"}) && !SupportsPhysics3DCapsule)
+            throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsCapsuleUnavailable"));
         // Older engines retain the existing static 3D rendering path and never load 1.16 symbols.
         if (!SupportsNativeScene3D || !snapshot.Any(p => p.Enabled))
         {
@@ -434,7 +437,7 @@ internal struct ForgeAbiPhysics3DBodyDesc
     internal static ForgeAbiPhysics3DBodyDesc From(SceneBody3D b) => new()
     {
         StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DBodyDesc>(),
-        Motion=b.Motion=="dynamic"?3u:1u,Shape=b.Shape switch {"sphere"=>2u,"cylinder"=>3u,_=>1u},
+        Motion=b.Motion=="dynamic"?3u:1u,Shape=b.Shape switch {"sphere"=>2u,"cylinder"=>3u,"capsule"=>4u,_=>1u},
         HalfX=b.HalfExtent.X,HalfY=b.HalfExtent.Y,HalfZ=b.HalfExtent.Z,Radius=b.Radius,
         VX=b.Velocity.X,VY=b.Velocity.Y,VZ=b.Velocity.Z,Density=b.Density,
         Friction=b.Friction,Restitution=b.Restitution,GravityFactor=b.GravityFactor
