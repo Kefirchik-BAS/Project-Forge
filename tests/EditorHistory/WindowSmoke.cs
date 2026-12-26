@@ -4326,6 +4326,7 @@ public partial class MainWindow
         await VerifyScene3DBuiltInShapesAsync(root);
         await VerifyScene3DAuthorAsync(root);
         await VerifyScene3DPhysicsAsync(root);
+        await VerifyScene3DCharacterAsync(root);
         await VerifyRay3DGraphAsync(root);
         await VerifyRay3DLabAsync(root);
         await VerifyColor3DGraphAsync(root);

@@ -337,7 +337,7 @@ public partial class MainWindow
         var copied=ScenePrimitives3D.Read(clone);
         if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
             throw new Exception("3D copy identities");
-        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=8,items=Array.Empty<object>() }),
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=9,items=Array.Empty<object>() }),
             JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
         {
             try
@@ -630,6 +630,146 @@ public partial class MainWindow
     }
 
     /// <summary>Test v5 authoring in the real modal, old builds, and actual Jolt ECS preview.</summary>
+    /// <summary>Exercise the one-click character authoring, v8, actual solver motion, jump edge and legacy gates.</summary>
+    private async Task VerifyScene3DCharacterAsync(DirectoryInfo root)
+    {
+        var example=await _projectService.Create3DCharacterLabAsync(root.FullName,"Character course");
+        var exampleScene=await _projectService.LoadMainSceneAsync(example);
+        if(ScenePrimitives3D.Read(exampleScene).Count(p=>p.Character.HasValue)!=1||
+            ScenePrimitives3D.Read(exampleScene).Count(p=>p.Body.HasValue)<8||
+            SceneCamera3D.Read(exampleScene) is null||SceneHud.Read(exampleScene).Texts.Length!=2)
+            throw new Exception("Character course template");
+        var project=await _projectService.CreateAsync(root.FullName,"3D character");
+        var baseline=await _projectService.LoadMainSceneAsync(project);
+        var player=new ScenePrimitive3D(Guid.NewGuid(),"Персонаж",true,"cylinder",new(0,1.05f,0),Vector3.Zero,Vector3.One,0x77EEFF);
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Пол",true,"cube",new(0,-.5f,0),Vector3.Zero,new(16,1,16),0x445566);
+        floor=floor with {Body=SceneBody3D.DefaultFor(floor)};
+        var wall=new ScenePrimitive3D(Guid.NewGuid(),"Стена",true,"cube",new(2,1.5f,0),Vector3.Zero,new(.3f,3,10),0x778899);
+        wall=wall with{Body=SceneBody3D.DefaultFor(wall)};
+        var previousProject=_currentProject;var previousScene=_currentScene;
+        _currentProject=project;_currentScene=ScenePrimitives3D.Write(baseline,[player,floor,wall]);
+        try
+        {
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+            var modal=OwnedWindows.OfType<Scene3DWindow>().Single();
+            T Control<T>(string name) where T:Control=>modal.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            void Click(string name)=>Control<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click("Scene3DCharacterToggle");await Task.Delay(50);
+            var canvas=Control<Scene3DCanvas>("Scene3DPreview");
+            if(canvas.Items[0].Character!=SceneCharacter3D.Default||canvas.Items[0].Body is not{Shape:"capsule",Motion:"dynamic",RotationLocks:5})
+                throw new Exception("Character preset did not create an upright physical capsule");
+            Click("Scene3DUndo");await Task.Delay(50);
+            if(canvas.Items[0]!=player)throw new Exception("Character preset undo");
+            Click("Scene3DRedo");await Task.Delay(50);
+            if(canvas.Items[0].Character!=SceneCharacter3D.Default)throw new Exception("Character preset redo");
+            var walk=Control<TextBox>("Scene3DCharacterWalk");
+            walk.Text="0";await Task.Delay(50);
+            if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid character speed accepted");
+            walk.Text="4";await Task.Delay(50);
+            Click("Scene3DApply");await Task.Delay(80);
+            var authored=ScenePrimitives3D.Read(_currentScene!);
+            if(authored[0].Character!=SceneCharacter3D.Default||
+                ((JsonElement)_currentScene!.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=8)
+                throw new Exception("Character v8 authoring");
+            await _projectService.SaveSceneAsync(project,_currentScene!);
+            if(!ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual(authored))
+                throw new Exception("Character v8 persistence");
+            foreach(var bad in new[]{authored[0] with{Rotation=new(30,0,0)},
+                authored[0] with{Body=authored[0].Body!.Value with{RotationLocks=1}},
+                authored[0] with{Character=new SceneCharacter3D(4,16)}})
+            {
+                try{ScenePrimitives3D.Write(baseline,[bad]);throw new Exception("Invalid character accepted");}
+                catch(InvalidDataException){}
+            }
+            using var runtime=new EngineRuntimeService(Path.GetDirectoryName(project.ProjectFilePath)!,[]);
+            bool supported=EngineRuntimeService.QueryNativeAbiMinor()>=25&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+            try{runtime.ConfigureScene3D(authored);}
+            catch(NotSupportedException) when(!supported)
+            {if(runtime.NativeScene3DCount!=0)throw new Exception("Unavailable character published staged world");return;}
+            if(!supported||!runtime.HasScene3DCharacter||!runtime.CanJump||!runtime.HasScene3DMovement)
+                throw new Exception("Character capability");
+            runtime.SetPreviewFocus(true);
+            var id=new Scene3DObjectId(player.Id);
+            for(int j=0;j<90;j++)runtime.Update(1.0/60);
+            if(!runtime.TryReadScene3DBody(id,out var body)||Math.Abs(body.Position.Y-1)>.07f)
+                throw new Exception("Character did not settle on actual ground");
+            var origin=body.Position;
+            runtime.SetMovementKey(3,true);runtime.SetMovementKey(0,true);
+            runtime.Update(1.0/120);
+            if(!runtime.TryReadScene3DBody(id,out body)||body.Position!=origin)
+                throw new Exception("3D character moved on zero fixed steps");
+            for(int j=0;j<12;j++)runtime.Update(1.0/60);
+            if(!runtime.TryReadScene3DBody(id,out body)||body.Position.X<.25f||body.Position.Z>-.25f||
+                new Vector2(body.Velocity.X,body.Velocity.Z).Length()>4.07f)
+                throw new Exception("Character diagonal movement not normalized");
+            runtime.SetPreviewFocus(false);runtime.Update(1.0/60);
+            if(!runtime.TryReadScene3DBody(id,out body)||Math.Abs(body.Velocity.X)>.05f||Math.Abs(body.Velocity.Z)>.05f)
+                throw new Exception("Character held keys survived focus loss");
+            runtime.SetPreviewFocus(true);runtime.SetJumpKey(true);runtime.SetJumpKey(false);
+            runtime.Update(1.0/240);
+            runtime.Update(1.0/60);
+            if(!runtime.TryReadScene3DBody(id,out body)||body.Velocity.Y<4||body.Position.Y<1.01f)
+                throw new Exception("Character tapped jump did not launch");
+            for(int j=0;j<9;j++)runtime.Update(1.0/60);
+            runtime.SetJumpKey(true);runtime.SetJumpKey(false);
+            if(!runtime.TryReadScene3DBody(id,out body))throw new Exception("Character body unavailable");
+            float rising=body.Velocity.Y;runtime.Update(1.0/60);
+            if(!runtime.TryReadScene3DBody(id,out body)||body.Velocity.Y>=rising)
+                throw new Exception("Airborne double jump");
+            for(int j=0;j<120;j++)runtime.Update(1.0/60);
+            if(!runtime.TryReadScene3DBody(id,out body)||Math.Abs(body.Position.Y-1)>.07f)
+                throw new Exception("Character did not land");
+            runtime.SetMovementKey(3,true);
+            for(int j=0;j<90;j++)runtime.Update(1.0/60);
+            if(!runtime.TryReadScene3DBody(id,out body)||body.Position.X<1.1f||body.Position.X>1.45f)
+                throw new Exception("Character failed physical wall collision");
+            runtime.SetMovementKey(3,false);
+            if(!ScenePrimitives3D.Read(_currentScene!).SequenceEqual(authored))throw new Exception("Live character changed source scene");
+            runtime.Dispose(); // Native Engine allows one active session per process.
+            // Both actual F5 and exported Game use the common input path and the serialized controller.
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            StartPreview(directory,_currentScene!.Entities,false,runtimeScene:_currentScene);
+            try
+            {
+                await Task.Delay(150);
+                var view=_runtimePreview!;var previewRuntime=_runtimeService!;
+                previewRuntime.SetPreviewFocus(true);
+                view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
+                for(int j=0;j<20;j++)previewRuntime.Update(1.0/60);
+                view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
+                if(!previewRuntime.TryReadScene3DBody(id,out var actual)||actual.Position.X<.5f)
+                    throw new Exception("F5 character key path");
+            }
+            finally{StopRuntime();}
+            string fixture=Path.Combine(root.FullName,"character-runtime-fixture"),output=Path.Combine(root.FullName,"character-export");
+            Directory.CreateDirectory(Path.Combine(fixture,"Engine"));Directory.CreateDirectory(Path.Combine(fixture,"Editor"));
+            Directory.CreateDirectory(output);File.WriteAllText(Path.Combine(fixture,"Project Forge.exe"),"fixture");
+            File.WriteAllText(Path.Combine(fixture,"Engine","forge_abi.dll"),"fixture");
+            File.WriteAllText(Path.Combine(fixture,"Engine","runtime-files.txt"),"");
+            File.WriteAllText(Path.Combine(fixture,"jolt.txt"),"MIT test fixture");
+            string exe=await ProjectService.ExportGameAsync(fixture,output,project,_currentScene!);
+            var game=RuntimePreviewWindow.OpenGame(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),
+                Path.Combine(root.FullName,"Character saves"));
+            try
+            {
+                game.Show();
+                for(int j=0;j<80&&!game.GetVisualDescendants().OfType<Scene3DCanvas>().Any();j++)await Task.Delay(50);
+                var gameCanvas=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+                game.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
+                for(int j=0;j<40&&!gameCanvas.Items.Any(p=>p.Id==player.Id&&p.Position.X>.35f);j++)await Task.Delay(50);
+                game.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
+                if(!gameCanvas.Items.Any(p=>p.Id==player.Id&&p.Position.X>.35f&&p.Character==SceneCharacter3D.Default))
+                    throw new Exception("Exported game character key path");
+            }
+            finally{game.Close();}
+        }
+        finally
+        {
+            foreach(var window in OwnedWindows.OfType<Scene3DWindow>().ToArray())window.Close();
+            _currentProject=previousProject;_currentScene=previousScene;
+        }
+    }
+
     private async Task VerifyScene3DPhysicsAsync(DirectoryInfo root)
     {
         var project=await new ProjectService().CreateAsync(root.FullName,"3D physics");
