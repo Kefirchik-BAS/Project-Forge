@@ -29,6 +29,7 @@ public partial class MainWindow
     {
         Title = _currentProject is null ? "Project Forge" :
             $"{(HasChanges ? "* " : "")}{_currentProject.Name} — Project Forge";
+        if (_runningBuild is int build) Title += $" · #{build}";
     }
 
     /// <summary>Marks only the exact snapshot written to disk as saved.</summary>

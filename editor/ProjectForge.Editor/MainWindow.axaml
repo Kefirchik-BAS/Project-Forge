@@ -13,7 +13,7 @@
 
   <Grid RowDefinitions="Auto,Auto,*,Auto">
     <Border x:Name="MenuBarBorder" Grid.Row="0" Background="{StaticResource ForgeTop}" BorderBrush="#363D50" BorderThickness="0,0,0,1">
-      <DockPanel><StackPanel Orientation="Horizontal" Spacing="8" Margin="12,3,18,3"><Image Width="18" Height="18" Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png"/><TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12" Text="PROJECT FORGE"/></StackPanel>
+      <DockPanel><StackPanel Orientation="Horizontal" Spacing="8" Margin="12,3,18,3"><Image Width="18" Height="18" Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png"/><TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12" Text="PROJECT FORGE"/><Ellipse x:Name="MenuLamp" Width="9" Height="9" Fill="#8994AA"/><TextBlock x:Name="MenuBuild" VerticalAlignment="Center"/></StackPanel>
       <Menu Background="Transparent" Foreground="#E8EEF5">
         <MenuItem Header="{DynamicResource MenuFile}">
           <MenuItem Header="{DynamicResource MenuNew}" Click="OnNewProjectClick" />
@@ -226,7 +226,12 @@
                 <Button Classes="nav" Click="OnFocusRecent"><StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Width="15" Height="15" Data="M4,3 H20 V6 H4 Z M4,10 H20 V13 H4 Z M4,17 H20 V20 H4 Z"/><TextBlock Text="{DynamicResource RecentLabel}"/></StackPanel></Button>
               </StackPanel>
               <StackPanel Grid.Row="2" Spacing="8" Margin="7,0">
-                <Button x:Name="UpdateForge" Click="OnUpdateForge" Content="{DynamicResource UpdateForgeButton}" HorizontalAlignment="Stretch"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Ellipse x:Name="BuildLamp" Width="10" Height="10" Fill="#8994AA"/>
+                  <TextBlock x:Name="BuildLabel" FontWeight="SemiBold"/>
+                </StackPanel>
+                <Button x:Name="RetryCheck" IsVisible="False" Click="RetryVersionCheck" Content="{DynamicResource RetryCheckLabel}" HorizontalAlignment="Stretch"/>
+                <Button x:Name="UpdateForge" IsEnabled="False" Click="OnUpdateForge" Content="{DynamicResource UpdateForgeButton}" HorizontalAlignment="Stretch"/>
                 <TextBlock x:Name="UpdateForgeStatus" IsVisible="False" FontSize="12" TextWrapping="Wrap" Foreground="#C3C7D3"/>
                 <TextBlock Text="{DynamicResource LabelLanguage}" Foreground="#C3C7D3"/>
                 <ComboBox x:Name="WelcomeLanguageSelector" HorizontalAlignment="Stretch"><ComboBoxItem Content="Русский" Tag="ru"/><ComboBoxItem Content="English" Tag="en"/></ComboBox>
