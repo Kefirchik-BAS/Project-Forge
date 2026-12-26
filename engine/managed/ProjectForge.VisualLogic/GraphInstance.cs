@@ -54,6 +54,16 @@ public interface IGraphLastContact3DReader
     bool TryReadLastContact3D(in GraphLastContact3DQuery query,out bool contacting);
 }
 
+/// <summary>Two live physical scene objects and a non-consuming persistent contact set (0/1/2).</summary>
+public readonly record struct GraphPersistentContact3DQuery(Guid From,Guid To,int Set);
+
+/// <summary>Optional ABI 1.26 solver pair provider; unavailable does not mean separated.</summary>
+public interface IGraphPersistentContact3DReader
+{
+    /// <summary>Return true only for a completed query of the selected set.</summary>
+    bool TryReadPersistentContact3D(in GraphPersistentContact3DQuery query,out bool contacting);
+}
+
 /// <summary>Actual collider support sweep beneath a live physical object.</summary>
 public readonly record struct GraphGround3DQuery(Guid Source,int DistanceMm,int NormalPercent,int Mask);
 
@@ -204,6 +214,8 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
     /// <summary>Optional spherical overlap provider from the scene's live 3D solver.</summary>
     public IGraphSphere3DReader? Sphere3DReader { get; init; }
     public IGraphLastContact3DReader? LastContact3DReader { get; init; }
+    /// <summary>Persistent pair state and last-tick transitions from the same world.</summary>
+    public IGraphPersistentContact3DReader? PersistentContact3DReader { get; init; }
     public IGraphGround3DReader? Ground3DReader { get; init; }
 
     /// <summary>Optional world-local area provider; unavailable does not mean empty.</summary>
@@ -560,6 +572,13 @@ public sealed class GraphInstance
                         var query=new GraphLastContact3DQuery(instruction.Target,instruction.SecondaryTarget);
                         if(game?.LastContact3DReader is not { } reader||!reader.TryReadLastContact3D(in query,out bool contacting))
                             throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D last-step contacts unavailable.");
+                        index=contacting?instruction.Next:instruction.FalseNext;continue;
+                    }
+                    case Op.BranchPersistentContact3D:
+                    {
+                        var query=new GraphPersistentContact3DQuery(instruction.Target,instruction.SecondaryTarget,instruction.Value);
+                        if(game?.PersistentContact3DReader is not { } reader||!reader.TryReadPersistentContact3D(in query,out bool contacting))
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D persistent contacts unavailable.");
                         index=contacting?instruction.Next:instruction.FalseNext;continue;
                     }
                     case Op.BranchSphere3D:

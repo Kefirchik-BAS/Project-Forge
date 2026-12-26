@@ -39,6 +39,14 @@ internal static class VisualLogicSmoke
         }
     }
 
+    /// <summary>Test-only persistent pair provider preserves the selected snapshot kind.</summary>
+    private sealed class PersistentContact3DReader(bool available,bool contact):IGraphPersistentContact3DReader
+    {
+        internal GraphPersistentContact3DQuery Last;
+        public bool TryReadPersistentContact3D(in GraphPersistentContact3DQuery query,out bool contacting)
+        {Last=query;contacting=contact;return available;}
+    }
+
     /// <summary>Test-only last-step contact provider distinguishing absence from unavailable.</summary>
     private sealed class LastContact3DReader(bool available,bool contact):IGraphLastContact3DReader
     {
@@ -254,6 +262,26 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(contactGraph,sceneObjects3D:rayEntities,physicalBodies3D:new HashSet<Guid>{from}),"GRAPH_REFERENCE");
         Reject(()=>GraphCompiler.Compile(contactGraph with{Nodes=contactGraph.Nodes.Select(n=>n.Id==contact3D.Id?n with{Properties=new(n.Properties)
             {["to_3d_id"]=JsonSerializer.SerializeToElement(from)}}:n).ToArray()}),"GRAPH_REFERENCE");
+        foreach(int setMode in new[]{0,1,2,-1,3})
+        {
+            var persistent=contact3D with{NodeTypeId=GraphNodeTypes.BranchPersistentContact3D,
+                Properties=new(contact3D.Properties){["contact_set"]=JsonSerializer.SerializeToElement(setMode)}};
+            var persistentGraph=contactGraph with{Nodes=contactGraph.Nodes.Select(n=>n.Id==persistent.Id?persistent:n).ToArray()};
+            if(!GraphNodeTypes.ValidPersistentContactSet(setMode))
+            {Reject(()=>GraphCompiler.Compile(persistentGraph,sceneObjects3D:rayEntities,physicalBodies3D:rayEntities),"GRAPH_TYPE");continue;}
+            var program=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(persistentGraph)),sceneObjects3D:rayEntities,physicalBodies3D:rayEntities);
+            foreach(bool present in new[]{true,false})
+            {
+                var provider=new PersistentContact3DReader(true,present);
+                var dispatch=program.Instantiate().Start(new GraphGameSnapshot(100,0,0){PersistentContact3DReader=provider});
+                if(dispatch.Message!=(present?"Собрано":"Ещё один")||provider.Last!=new GraphPersistentContact3DQuery(from,to,setMode))
+                    throw new Exception("Persistent contact graph mode and branch");
+            }
+            var persistentUnavailable=program.Instantiate();
+            Reject(()=>persistentUnavailable.Start(new GraphGameSnapshot(100,0,0){PersistentContact3DReader=new PersistentContact3DReader(false,true)}),"GRAPH_PHYSICS");
+            if(persistentUnavailable.ReadInt(variable)!=10)throw new Exception("Unavailable persistent contact committed transaction");
+            Reject(()=>GraphCompiler.Compile(persistentGraph,sceneObjects3D:rayEntities,physicalBodies3D:new HashSet<Guid>{from}),"GRAPH_REFERENCE");
+        }
         var ground3D=Node(GraphNodeTypes.BranchGround3D,("object_3d_id",from),("mask",3),("distance_mm",120),("normal_percent",65));
         var groundGraph=contactGraph with{GraphId=Guid.NewGuid(),Nodes=[start,set,ground3D,win,keep,end],
             Connections=[Connect(start,"out",set),Connect(set,"out",ground3D),Connect(ground3D,"true",win),
