@@ -5968,6 +5968,52 @@ public partial class MainWindow
             quickProfile.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             if (CapturePanels() != savedPanels)
                 throw new Exception("Removed workspace profile must not apply");
+            // The real keyboard settings window stages changes; conflict and cancel never alter dispatch.
+            var shortcutDialog = BuildWorkspaceShortcutsDialog();
+            shortcutDialog.Show();
+            await Task.Delay(60);
+            ComboBox ShortcutBox(Window window, string name) => window.GetLogicalDescendants().OfType<ComboBox>()
+                .Single(control => control.Name == name);
+            Button ShortcutButton(Window window, string name) => window.GetLogicalDescendants().OfType<Button>()
+                .Single(control => control.Name == name);
+            void SelectShortcut(Window window, string box, string chord)
+            {
+                var control = ShortcutBox(window, box);
+                control.SelectedItem = control.Items.OfType<ShortcutChoice>().Single(c => c.Chord == chord);
+            }
+            SelectShortcut(shortcutDialog, "ShortcutFocusScene", "Ctrl+Shift+P");
+            if (ShortcutButton(shortcutDialog, "ShortcutApply").IsEnabled)
+                throw new Exception("Shortcut dialog allowed conflicting bindings");
+            SelectShortcut(shortcutDialog, "ShortcutFocusScene", "F2");
+            if (!ShortcutButton(shortcutDialog, "ShortcutApply").IsEnabled ||
+                _workspaceShortcuts.Bindings.FocusScene != "F11")
+                throw new Exception("Shortcut dialog must stage changes");
+            ShortcutButton(shortcutDialog, "ShortcutCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_workspaceShortcuts.Bindings.FocusScene != "F11") throw new Exception("Shortcut cancel");
+            shortcutDialog = BuildWorkspaceShortcutsDialog();
+            shortcutDialog.Show();
+            await Task.Delay(60);
+            SelectShortcut(shortcutDialog, "ShortcutFocusScene", "F2");
+            ShortcutButton(shortcutDialog, "ShortcutApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_workspaceShortcuts.Bindings.FocusScene != "F2" ||
+                !(ToolTip.GetTip(FocusSceneButton) as string ?? "").Contains("F2"))
+                throw new Exception("Shortcut apply and tooltip");
+            RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F11 });
+            if (_focusScene) throw new Exception("Old shortcut remained active");
+            InspectorSearch.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F2 });
+            if (_focusScene) throw new Exception("Shortcut intercepted text input");
+            RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F2 });
+            if (!_focusScene) throw new Exception("New key did not focus scene");
+            RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = Key.F2 });
+            if (_focusScene || !ReferenceEquals(panelSceneBefore, _currentScene))
+                throw new Exception("New key did not restore scene");
+            shortcutDialog = BuildWorkspaceShortcutsDialog();
+            shortcutDialog.Show();
+            await Task.Delay(60);
+            ShortcutButton(shortcutDialog, "ShortcutReset").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ShortcutButton(shortcutDialog, "ShortcutApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_workspaceShortcuts.Bindings != new WorkspaceShortcutBindings())
+                throw new Exception("Shortcut reset");
             OnResetPanels(this, new RoutedEventArgs());
             await Task.Delay(150);
             if (columns[0].Width.Value != 235 || columns[4].Width.Value != 270 || rows[2].Height.Value != 175)

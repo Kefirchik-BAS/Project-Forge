@@ -97,7 +97,7 @@ public partial class MainWindow
         // Bind to the same commands as the keyboard and main menu.
         void Add(string key, Action action, bool enabled = true)
         {
-            var item = new MenuItem { Header = EditorLocalization.Get(key), IsEnabled = enabled };
+            var item = new MenuItem { Header = key == "FocusObjectsMenu" ? ShortcutLabel(key, _workspaceShortcuts.Bindings.FocusSelection) : EditorLocalization.Get(key), IsEnabled = enabled };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }

@@ -152,7 +152,6 @@ public partial class MainWindow
         else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.X) CopySelection(true);
         else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.V) PasteSelection(false);
         else if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.V) PasteSelection(true);
-        else if (e.KeyModifiers == KeyModifiers.Shift && e.Key == Key.F) FocusSelection();
         else return false;
         return true;
     }

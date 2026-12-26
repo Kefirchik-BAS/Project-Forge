@@ -30,7 +30,9 @@ public partial class MainWindow
         if (SceneArchiveButton.IsEnabled)
             yield return Tool("SceneArchive", "архив сцен scene archive", OnSceneArchiveClick);
         yield return Tool("WorkspaceSettings", "панели настройки panels settings", OnWorkspaceSettingsClick);
-        yield return Tool("FocusSceneTip", "фокус сцена focus scene f11", OnFocusSceneClick);
+        yield return new PaletteEntry(ShortcutLabel("FocusSceneTip", _workspaceShortcuts.Bindings.FocusScene),
+            "фокус сцена focus scene", () => OnFocusSceneClick(this, new RoutedEventArgs()));
+        yield return Tool("WorkspaceShortcuts", "горячие клавиши shortcuts keyboard", OnWorkspaceShortcutsClick);
         yield return Tool("WorkspaceProfiles", "профили workspace profiles", OnWorkspaceProfilesClick);
         foreach (var profile in _workspaceProfiles.Items)
             yield return new PaletteEntry(EditorLocalization.Get("WorkspaceQuickSwitch") + " › " + profile.Name,
