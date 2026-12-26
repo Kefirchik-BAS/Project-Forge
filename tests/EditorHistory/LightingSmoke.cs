@@ -115,8 +115,9 @@ public partial class MainWindow
             if (world.CaptureLights(moved).Single().X < 25) throw new Exception("Point light did not follow live ECS pose");
             preview.Render(moved);
             await Task.Delay(40);
-            if (!ReferenceEquals(bitmap, preview.GetVisualDescendants().OfType<Image>().Single(i => Equals(i.Tag, "forge.light-overlay")).Source))
-                throw new Exception("Light bitmap was recreated per frame");
+            var movedImage = preview.GetVisualDescendants().OfType<Image>().Single(i => Equals(i.Tag, "forge.light-overlay"));
+            if (!ReferenceEquals(image, movedImage) || !ReferenceEquals(bitmap, movedImage.Source))
+                throw new Exception("Light visual or bitmap was recreated per frame");
             CaptureTestWindow(preview, "light-mask-preview");
         }
         finally { preview.Close(); }

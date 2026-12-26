@@ -82,6 +82,13 @@ public partial class MainWindow
             using var pixels=SKBitmap.Decode(png.ToArray());
             if(pixels.GetPixel(16,16)!=SKColors.Lime||pixels.GetPixel(48,16)!=SKColors.Red)
                 throw new Exception("Atlas Avalonia source-region raster pixels");
+            canvas.SetView(new Point(48,0),1);
+            using var movedRaster=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(64,32));
+            movedRaster.Render(canvas);
+            using var movedPng=new MemoryStream();movedRaster.Save(movedPng,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            using var movedPixels=SKBitmap.Decode(movedPng.ToArray());
+            if(movedPixels.GetPixel(16,16)!=SKColors.Red||movedPixels.GetPixel(48,16).Alpha!=0)
+                throw new Exception("Retained tile view camera update raster pixels");
         }
         if(!crop.TryGetGrid(new PixelSize(8,4),out var grid)||grid!=(2,2,1,0)||
             crop.Step(new PixelSize(8,4),1)!=new TileSourceRect(0,2,4,2)||

@@ -13,7 +13,7 @@ internal sealed class PreviewSpriteVisualPool
     private readonly Dictionary<Guid, Entry> _entries = new();
     private readonly HashSet<Guid> _used = new();
 
-    /// <summary>Called after old frame controls have been detached, before tint cache eviction.</summary>
+    /// <summary>Mark the start of a new frame; matched markers may remain attached.</summary>
     internal void BeginFrame() => _used.Clear();
 
     /// <summary>Refresh dynamic geometry and appearance without recreating a stable marker or image.</summary>
