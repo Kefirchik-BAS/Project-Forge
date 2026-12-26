@@ -164,6 +164,7 @@ bool normalized(Quaternion q) noexcept {
 bool valid(const BodyDescription& d) noexcept {
     if (d.motion!=MotionType::Static && d.motion!=MotionType::Dynamic) return false;
     if(d.collision_layer>7U||d.collision_mask>255U)return false;
+    if(d.sensor&&d.motion!=MotionType::Static)return false;
     if (d.shape!=ShapeType::Box && d.shape!=ShapeType::Sphere && d.shape!=ShapeType::Cylinder && d.shape!=ShapeType::Capsule) return false;
     if (!bounded(d.position,100.0f) || !bounded(d.velocity,100.0f) || !normalized(d.rotation) ||
         !positive_range(d.density,0.1f,10000.0f) || !positive_range(d.friction,0.0f,1.0f) ||
@@ -204,7 +205,7 @@ struct World::Impl {
     ContactObserver contact_observer; // must outlive PhysicsSystem
     ContactRows active_contacts,began_contacts,ended_contacts;
     JPH::PhysicsSystem system;
-    struct Entry { JPH::BodyID backend; MotionType motion; };
+    struct Entry { JPH::BodyID backend; MotionType motion; bool sensor; };
     std::unordered_map<BodyId,Entry> bodies;
     std::uint64_t ticks{};
     bool healthy{true};
@@ -315,6 +316,7 @@ BodyId World::create(const BodyDescription& description) {
     const bool dynamic=description.motion==MotionType::Dynamic;
     JPH::BodyCreationSettings settings(shape,position(description.position),rotation(description.rotation),
         dynamic?JPH::EMotionType::Dynamic:JPH::EMotionType::Static,make_layer(dynamic,description.collision_layer,description.collision_mask));
+    settings.mIsSensor=description.sensor;
     settings.mFriction=description.friction;
     settings.mRestitution=description.restitution;
     settings.mGravityFactor=description.gravity_factor;
@@ -334,7 +336,7 @@ BodyId World::create(const BodyDescription& description) {
     if (backend.IsInvalid()) return 0;
     impl_->forget_contacts(backend);
     try {
-        impl_->bodies.emplace(id,Impl::Entry{backend,description.motion});
+        impl_->bodies.emplace(id,Impl::Entry{backend,description.motion,description.sensor});
     } catch (...) {
         api.RemoveBody(backend);
         api.DestroyBody(backend);
@@ -425,6 +427,7 @@ bool World::query_segment(const SegmentQuery& query, SegmentHit& out) const {
         const auto entry=std::find_if(impl_->bodies.begin(),impl_->bodies.end(),
             [&hit](const auto& item) { return item.second.backend==hit.mBodyID; });
         if (entry==impl_->bodies.end()) return false;
+        if (entry->second.sensor) continue; // existing solid ray queries do not hit triggers
         if (!best || hit.mFraction<result.fraction ||
             (hit.mFraction==result.fraction && entry->first<result.body)) {
             best=&hit;
@@ -451,7 +454,7 @@ bool World::query_ground(const GroundQuery& query, GroundHit& out) const {
     if (!impl_->healthy || !positive_range(query.distance,.005f,2.0f) ||
         !positive_range(query.min_normal_y,.05f,1.0f) || query.mask==0 || (query.mask&~3U)!=0) return false;
     const auto source=impl_->bodies.find(query.source);
-    if (source==impl_->bodies.end()) return false;
+    if (source==impl_->bodies.end()||source->second.sensor) return false;
     const auto& api=impl_->system.GetBodyInterface();
     const auto shape=api.GetShape(source->second.backend);
     if (!shape) return false;
@@ -486,6 +489,7 @@ bool World::query_ground(const GroundQuery& query, GroundHit& out) const {
         const auto entry=std::find_if(impl_->bodies.begin(),impl_->bodies.end(),
             [&hit](const auto& item){return item.second.backend==hit.mBodyID2;});
         if (entry==impl_->bodies.end() || entry==source) return false;
+        if (entry->second.sensor) continue; // a trigger must never act as walkable support
         const auto point=from_position(origin+hit.mContactPointOn2);
         if (!finite(point)) return false;
         if (!result.body || hit.mFraction<result.fraction ||
@@ -530,7 +534,7 @@ bool World::query_sphere_overlap(const SphereOverlapQuery& query, std::vector<Bo
         const auto entry=std::find_if(impl_->bodies.begin(),impl_->bodies.end(),
             [&hit](const auto& item){return item.second.backend==hit.mBodyID2;});
         if (entry==impl_->bodies.end()) return false;
-        result.push_back(entry->first);
+        if (!entry->second.sensor) result.push_back(entry->first);
     }
     std::sort(result.begin(),result.end());
     result.erase(std::unique(result.begin(),result.end()),result.end());
@@ -544,10 +548,10 @@ bool World::last_step_contacts(BodyId id, std::vector<BodyId>& out) const {
     const auto source=impl_->bodies.find(id);
     if (source==impl_->bodies.end()) return false;
     std::vector<BodyId> result;
-    if (impl_->ticks!=0) {
+    if (impl_->ticks!=0&&!source->second.sensor) {
         result.reserve(impl_->bodies.size()-1);
         for (const auto& [other,entry]:impl_->bodies) {
-            if (other==id || (source->second.motion==MotionType::Static && entry.motion==MotionType::Static)) continue;
+            if (other==id||entry.sensor||(source->second.motion==MotionType::Static && entry.motion==MotionType::Static)) continue;
             if (impl_->system.WereBodiesInContact(source->second.backend,entry.backend)) result.push_back(other);
         }
         std::sort(result.begin(),result.end());
@@ -557,6 +561,12 @@ bool World::last_step_contacts(BodyId id, std::vector<BodyId>& out) const {
 }
 // The snapshots are read-only and repeatable throughout a tick; invalid sources/modes leave out untouched.
 bool World::contacts(BodyId id,ContactSet set,std::vector<BodyId>& out) const {
+    return pair_snapshot(id,set,false,out);
+}
+bool World::sensor_contacts(BodyId id,ContactSet set,std::vector<BodyId>& out) const {
+    return pair_snapshot(id,set,true,out);
+}
+bool World::pair_snapshot(BodyId id,ContactSet set,bool sensor_pairs,std::vector<BodyId>& out) const {
     if(!impl_->healthy)return false;
     const auto source=impl_->bodies.find(id);
     if(source==impl_->bodies.end())return false;
@@ -572,7 +582,7 @@ bool World::contacts(BodyId id,ContactSet set,std::vector<BodyId>& out) const {
     std::vector<BodyId> result;
     result.reserve(rows->rows[index].count());
     for(const auto& [other,entry]:impl_->bodies)
-        if(other!=id&&rows->rows[index].test(entry.backend.GetIndex()))result.push_back(other);
+        if(other!=id&&(source->second.sensor||entry.sensor)==sensor_pairs&&rows->rows[index].test(entry.backend.GetIndex()))result.push_back(other);
     std::sort(result.begin(),result.end());
     out=std::move(result);
     return true;
