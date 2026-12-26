@@ -12,13 +12,13 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow : Window
 {
     private const double CardWidth = 210, CardHeight = 142;
-    private double NodeWidth(string type) => _workspace.Style(type).Width;
-    private double NodeHeight(string type)
+    private double NodeWidth(string type, Guid id = default) => _workspace.Style(type, id).Width;
+    private double NodeHeight(string type, Guid id = default)
     {
         var layout = _workspace.Layout(type);
         int rows = Math.Max(layout.Count(p => p.EndsWith(":left", StringComparison.Ordinal)),
             layout.Count(p => p.EndsWith(":right", StringComparison.Ordinal)));
-        return Math.Max(_workspace.Style(type).Height, 100 + 24 * rows);
+        return Math.Max(_workspace.Style(type, id).Height, 100 + 24 * rows);
     }
     private readonly SceneGraphDraft _draft;
     private GraphWorkspacePreferences _workspace = GraphWorkspacePreferences.Load();
@@ -383,8 +383,8 @@ internal sealed partial class GraphEditorWindow : Window
         if (_selected is Guid selected && _draft.Find(selected) is null) _selected = null;
         _originX = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.X).DefaultIfEmpty().Min());
         _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
-        _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + NodeWidth(n.NodeTypeId) + 250).DefaultIfEmpty().Max());
-        _canvas.Height = Math.Max(1000, _draft.Document.Nodes.Select(n => n.Position.Y + _originY + NodeHeight(n.NodeTypeId) + 250).DefaultIfEmpty().Max());
+        _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + NodeWidth(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
+        _canvas.Height = Math.Max(1000, _draft.Document.Nodes.Select(n => n.Position.Y + _originY + NodeHeight(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
         _canvas.Children.Clear(); _cards.Clear(); _lines.Clear();
         foreach (var node in _draft.Document.Nodes) AddCard(node);
         DrawEdges();
@@ -482,14 +482,16 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Renders each node as a card with fixed-position ports and a draggable header.</summary>
     private void AddCard(GraphNode node)
     {
-        var style = _workspace.Style(node.NodeTypeId);
-        double width = style.Width, height = NodeHeight(node.NodeTypeId);
+        var style = _workspace.Style(node.NodeTypeId, node.Id);
+        double width = style.Width, height = NodeHeight(node.NodeTypeId, node.Id);
         var card = new Border
         {
             Width = width, Height = height, CornerRadius = new CornerRadius(style.Shape == "rounded" ? 8 : 0), BorderThickness = new Thickness(2),
             Background = new SolidColorBrush(Color.Parse("#2D3445")), ClipToBounds = true
         };
         var content = new Canvas();
+        content.Width = width - 4;
+        content.Height = height - 4;
         card.Child = content;
         var header = new Border
         {
@@ -554,6 +556,7 @@ internal sealed partial class GraphEditorWindow : Window
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
         Item("GraphDeleteNode", () => { _draft.Remove(node.Id); _selected = null; _armed = null; Refresh(); });
         card.ContextMenu = menu;
+        InstallNodeResize(card, content, node);
         Point start = default; bool dragging = false;
         header.PointerPressed += (_, e) =>
         {
@@ -767,8 +770,8 @@ internal sealed partial class GraphEditorWindow : Window
             var source = _draft.Find(edge.FromNodeId);
             var target = _draft.Find(edge.ToNodeId);
             if (source is null || target is null) continue;
-            var sa = _workspace.Anchor(source.NodeTypeId, edge.FromPortId, NodeWidth(source.NodeTypeId), NodeHeight(source.NodeTypeId));
-            var ta = _workspace.Anchor(target.NodeTypeId, edge.ToPortId, NodeWidth(target.NodeTypeId), NodeHeight(target.NodeTypeId));
+            var sa = _workspace.Anchor(source.NodeTypeId, edge.FromPortId, from.Width, from.Height);
+            var ta = _workspace.Anchor(target.NodeTypeId, edge.ToPortId, to.Width, to.Height);
             var a = new Point(Canvas.GetLeft(from) + sa.X, Canvas.GetTop(from) + sa.Y);
             var b = new Point(Canvas.GetLeft(to) + ta.X, Canvas.GetTop(to) + ta.Y);
             var line = new Line { StartPoint = a, EndPoint = b, StrokeThickness = 2.5,
