@@ -5690,6 +5690,109 @@ public partial class MainWindow
         catch (InvalidDataException) { }
     }
 
+    /// <summary>Verify the actual replacement confirmation, stale revisions, identity preservation and backup bytes.</summary>
+    private async Task VerifyPrefabSourceReplacementAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Replace template source");
+        await ShowProjectAsync(project);
+        var pose = new ForgeTransform2D(15, 20, 0, 1, 1);
+        var box = new SceneBox2D(42, 24, Layer: 2, CollidesWith: 7);
+        var visual = SceneSpritePresentation.Default with { TintRgb = 0x112233, OpacityPercent = 80 };
+        var source = visual.Write(SceneBox2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Before source" }, pose), box));
+        string file = await _projectService.CreatePrefabAsync(project, "Source asset", source);
+        string folder = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Prefabs");
+        string path = Path.Combine(folder, file);
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, WriteIndented = true };
+        byte[] before = await File.ReadAllBytesAsync(path);
+        var original = JsonSerializer.Deserialize<ForgePrefabManifest>(before, options)!;
+        string[] Backups() => Directory.GetFiles(folder, "*.bak");
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        RefreshPrefabs(file);
+        if (!await InsertPrefabAsync()) throw new Exception("Independent insert failed");
+        Guid independent = _selectedEntityId!.Value;
+        if (!ReplacePrefabSourceButton.IsEnabled) throw new Exception("Replacement button not enabled after independent insertion");
+        var noOp = await _projectService.PreparePrefabReplacementAsync(project, file, Entity(independent));
+        if (noOp.Changed) throw new Exception("Identical source plan changed: " + JsonSerializer.Serialize(noOp.After, options));
+        if (!await ReplacePrefabSourceAsync() || !(await File.ReadAllBytesAsync(path)).SequenceEqual(before) || Backups().Length != 0)
+            throw new Exception("Identical source replacement was not a no-op");
+        OnViewStateClick(LockButton, new RoutedEventArgs());
+        if (ReplacePrefabSourceButton.IsEnabled || await ReplacePrefabSourceAsync()) throw new Exception("Locked source target accepted");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        if (!await InsertPrefabAsync(true)) throw new Exception("Linked insert failed");
+        Guid linked = _selectedEntityId!.Value;
+        if (ReplacePrefabSourceButton.IsEnabled || await ReplacePrefabSourceAsync()) throw new Exception("Linked replacement target accepted");
+
+        var nextPose = new ForgeTransform2D(90.125, -23.5, 28, 1.5, 0.75);
+        var nextBox = box with { Width = 84, Layer = 4 };
+        var nextVisual = visual with { TintRgb = 0xAA8844, OpacityPercent = 35 };
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e =>
+            e.Id == independent ? nextVisual.Write(SceneBox2D.Write(ForgeSceneTransform2D.Write(e, nextPose), nextBox))
+                with { Name = "After source", Enabled = false } : e).ToArray() };
+        RefreshHierarchy(independent);
+        if (!await SaveCurrentAsync()) throw new Exception("Replacement fixture save");
+        ResetHistory(); RefreshHierarchy(independent); RefreshPrefabs(file);
+        var scene = _currentScene;
+        async Task<PrefabSourceReplaceWindow> Open()
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<PrefabSourceReplaceWindow>().FirstOrDefault(w => w.IsVisible) is { } dialog) return dialog;
+                await Task.Delay(20);
+            }
+            throw new Exception("Prefab source preview unavailable");
+        }
+        T Find<T>(PrefabSourceReplaceWindow dialog, string name) where T : Control =>
+            dialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        void Click(PrefabSourceReplaceWindow dialog, string name) =>
+            Find<Button>(dialog, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var pending = ReplacePrefabSourceAsync();
+        var preview = await Open();
+        if (!Find<TextBlock>(preview, "ReplacePrefabBeforeDetails").Text!.Contains("Before source") ||
+            !Find<TextBlock>(preview, "ReplacePrefabAfterDetails").Text!.Contains("After source") ||
+            !Find<SelectableTextBlock>(preview, "ReplacePrefabChanges").Text!.Contains("forge.collider2d.box") ||
+            !(await File.ReadAllBytesAsync(path)).SequenceEqual(before))
+            throw new Exception("Replacement preview did not describe the exact untouched source");
+        Click(preview, "ReplacePrefabCancel");
+        if (await pending || Backups().Length != 0 || !ReferenceEquals(scene, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Cancelled replacement wrote data");
+
+        pending = ReplacePrefabSourceAsync(); preview = await Open();
+        await File.AppendAllTextAsync(path, "\n");
+        byte[] stale = await File.ReadAllBytesAsync(path);
+        Click(preview, "ReplacePrefabConfirm");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(stale) || Backups().Length != 0 ||
+            !ReferenceEquals(scene, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Confirmed stale revision overwritten");
+        await File.WriteAllBytesAsync(path, before);
+
+        pending = ReplacePrefabSourceAsync(); preview = await Open();
+        RefreshHierarchy(linked);
+        Click(preview, "ReplacePrefabConfirm");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(before) || Backups().Length != 0)
+            throw new Exception("Changed selection did not invalidate confirmation");
+        RefreshHierarchy(independent);
+        pending = ReplacePrefabSourceAsync(); preview = await Open();
+        Click(preview, "ReplacePrefabConfirm");
+        if (!await pending) throw new Exception("Confirmed source replacement failed");
+        var updated = JsonSerializer.Deserialize<ForgePrefabManifest>(await File.ReadAllBytesAsync(path), options)!;
+        var backups = Backups();
+        if (updated.PrefabId != original.PrefabId || updated.Root.Id != original.Root.Id || updated.Name != original.Name ||
+            updated.Root.Name != "After source" || updated.Root.Enabled || ForgeSceneTransform2D.Read(updated.Root) != nextPose ||
+            SceneBox2D.Read(updated.Root) != nextBox || SceneSpritePresentation.Read(updated.Root) != nextVisual ||
+            backups.Length != 1 || !(await File.ReadAllBytesAsync(backups[0])).SequenceEqual(before) ||
+            Directory.GetFiles(folder, "*.tmp").Length != 0 || PrefabFilesList.Items.Count != 1 ||
+            !ReferenceEquals(scene, _currentScene) || UndoMenu.IsEnabled || _selectedEntityId != independent ||
+            SceneBox2D.Read(Entity(linked)) != box)
+            throw new Exception("Replacement changed identities, scene, catalog or backup");
+        if (!await ReplacePrefabSourceAsync() || Backups().Length != 1) throw new Exception("Repeated source replacement produced a backup");
+        RefreshHierarchy(linked);
+        if (!await RefreshLinkedPrefabAsync() || SceneBox2D.Read(Entity(linked)) != nextBox ||
+            SceneSpritePresentation.Read(Entity(linked)) != nextVisual || Entity(linked).Name != source.Name ||
+            !Entity(linked).Enabled || ForgeSceneTransform2D.Read(Entity(linked)) != pose)
+            throw new Exception("Explicit refresh after source replacement did not inherit expected groups");
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -7334,6 +7437,7 @@ public partial class MainWindow
             await VerifyGroupPhysicsAsync(root);
             await VerifyPinnedInspectorAsync(root);
             await VerifySelectionNavigationAsync(root);
+            await VerifyPrefabSourceReplacementAsync(root);
             await VerifyLinkedPrefabAsync(root);
             await VerifyLinkedPrefabRuntimeAsync();
             await VerifyFloatingResourceBrowserAsync(root);
