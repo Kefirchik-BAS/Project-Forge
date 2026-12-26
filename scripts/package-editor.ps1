@@ -1,5 +1,5 @@
 # Собирает автономный пакет Windows и проверяет запуск через корневой EXE.
-param([switch]$GpuDiagnostics)
+param([switch]$GpuDiagnostics, [switch]$IncludeExamples)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Join-Path $PWD 'out/editor/windows-x64'
@@ -22,8 +22,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Не удалось собрать уведо�
 Get-ChildItem $app -File -Recurse | ForEach-Object {
     [IO.Path]::GetRelativePath($app, $_.FullName)
 } | Set-Content (Join-Path $native.FullName 'runtime-files.txt') -Encoding utf8NoBOM
-# В обычном пакете есть готовый открываемый пример; GPU-диагностика остаётся отдельной.
-if (!$GpuDiagnostics.IsPresent) {
+# В обычном пакете и явно выбранном полном GPU-preview есть проверенные открываемые примеры.
+if (!$GpuDiagnostics.IsPresent -or $IncludeExamples.IsPresent) {
     $examples = New-Item -ItemType Directory -Force -Path (Join-Path $root 'Examples')
     # The robot and camera templates share these assets. Comparing only the files that exist
     # in the source directory would silently accept a removed frame or missing scene.
