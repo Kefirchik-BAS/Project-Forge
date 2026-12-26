@@ -35,6 +35,8 @@
 - editor_workspace (optional);
 - custom metadata.
 
+Необязательное поле `materials`: до 128 записей с уникальным непустым UUID `id`, именем `name` (1–80 символов), RGB `tint` (#RRGGBB), `opacity` (0–100), `blend` (0/1). Старые записи не требуют физики. Необязательный объект `physics` содержит все три конечных числа: `density` 0.01–1000, `friction` 0–10, `bounce` 0–1. Это заготовка редактора, а не физическая ссылка рантайма: по явному действию значения копируются в существующий динамический `forge.collider2d.box`, сохраняя всё остальное. Обычная визуальная связь `forge.material2d` не применяет физику. Схема и семантическая проверка запрещают дубли UUID.
+
 Machine-specific absolute paths запрещены в portable project manifest. Локальные настройки хранятся отдельно в .forge/local/.
 
 ## 3. Scene (.forgeScene)
