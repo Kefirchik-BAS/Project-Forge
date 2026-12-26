@@ -74,6 +74,29 @@ public partial class MainWindow
         }
     }
 
+    private readonly HashSet<Control> _editorHints = [];
+
+    /// <summary>Supply localized hints for editor controls without a dedicated help message.</summary>
+    private void RefreshEditorHints()
+    {
+        foreach (var control in this.GetLogicalDescendants().OfType<Control>())
+        {
+            if (control is not (Button or TextBox or ComboBox or CheckBox or Slider)) continue;
+            if (!_editorHints.Contains(control) && ToolTip.GetTip(control) is not null) continue;
+            string? label = control switch
+            {
+                Button { Content: string value } => value,
+                CheckBox { Content: string value } => value,
+                TextBox box => box.PlaceholderText,
+                _ => null
+            };
+            label ??= Avalonia.Automation.AutomationProperties.GetName(control);
+            if (string.IsNullOrWhiteSpace(label)) continue;
+            ToolTip.SetTip(control, EditorLocalization.Format("HintControl", label));
+            _editorHints.Add(control);
+        }
+    }
+
     /// <summary>Open the reference at the selected inspector section.</summary>
     private async void OnInspectorHelpClick(object? sender, RoutedEventArgs args)
     {

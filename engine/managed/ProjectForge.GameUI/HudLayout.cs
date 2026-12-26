@@ -30,6 +30,8 @@ public record HudText
     [JsonPropertyName("height")] public required double Height { get; init; }
     [JsonPropertyName("font_size")] public required double FontSize { get; init; }
     [JsonPropertyName("color")] public required string Color { get; init; }
+    [JsonPropertyName("rotation")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double Rotation { get; init; }
     [JsonPropertyName("binding")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HudBinding? Binding { get; init; }
 }
@@ -86,7 +88,7 @@ public static class HudLayout
         {
             if (item is null || item.Id == Guid.Empty || !ids.Add(item.Id) ||
                 (item.Binding is null ? string.IsNullOrWhiteSpace(item.Text) : item.Text is null || item.Text.Length > 280) || item.Text.Length > 300 ||
-                !Enum.IsDefined(item.Anchor) || !InRange(item.Width, 32, ReferenceWidth) ||
+                !InRange(item.Rotation, -180, 180) || !Enum.IsDefined(item.Anchor) || !InRange(item.Width, 32, ReferenceWidth) ||
                 !InRange(item.Height, 16, ReferenceHeight) || !InRange(item.FontSize, 10, 64) ||
                 !InRange(item.OffsetX, item.Anchor == HudAnchor.Center ? -ReferenceWidth : 0, ReferenceWidth) ||
                 !InRange(item.OffsetY, item.Anchor == HudAnchor.Center ? -ReferenceHeight : 0, ReferenceHeight) ||
