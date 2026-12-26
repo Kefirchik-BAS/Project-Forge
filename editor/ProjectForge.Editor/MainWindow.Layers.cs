@@ -106,6 +106,15 @@ public partial class MainWindow
             Add("EditObjectLayers", OnEditObjectLayers, SelectedIds().Length == 1 && !SelectedIds().Any(_fixedObjects.Contains));
             Add("MaterialsTitle", () => OnMaterialsClick(this, new RoutedEventArgs()),
                 SelectedIds().Length == 1 && !SelectedIds().Any(_fixedObjects.Contains));
+            if (SelectedIds().Length > 1)
+            {
+                Add("GroupTransformTitle", () => OnGroupTransformClick(this, new RoutedEventArgs()), GroupTransformMenu.IsEnabled);
+                Add("GroupPivotTitle", () => OnGroupPivotClick(this, new RoutedEventArgs()), GroupPivotMenu.IsEnabled);
+                Add("GroupAppearanceTitle", () => OnGroupAppearanceClick(this, new RoutedEventArgs()), GroupAppearanceMenu.IsEnabled);
+                Add("GroupMaterialsTitle", () => OnGroupMaterialsClick(this, new RoutedEventArgs()), GroupMaterialsMenu.IsEnabled);
+                Add("GroupEnableTitle", () => OnGroupEnableClick(this, new RoutedEventArgs()), GroupEnableMenu.IsEnabled);
+                Add("GroupDisableTitle", () => OnGroupDisableClick(this, new RoutedEventArgs()), GroupDisableMenu.IsEnabled);
+            }
             Add("FocusObjectsMenu", FocusSelection);
             Add("MenuDuplicate", DuplicateSelection);
             Add("CopyObjectsMenu", () => CopySelection(false));
