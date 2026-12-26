@@ -31,6 +31,7 @@
           <MenuItem Header="{DynamicResource MenuExit}" Click="OnExitClick" />
         </MenuItem>
         <MenuItem Header="{DynamicResource MenuEdit}">
+          <MenuItem Header="{DynamicResource PaletteTitle}" Click="OnPaletteClick"/>
           <MenuItem x:Name="UndoMenu" IsEnabled="False" Header="{DynamicResource MenuUndo}" Click="OnEditClick" />
           <MenuItem x:Name="RedoMenu" IsEnabled="False" Header="{DynamicResource MenuRedo}" Click="OnEditClick" />
           <Separator />
@@ -65,6 +66,7 @@
           <MenuItem x:Name="GridLock" Click="OnGridOption"/>
           <MenuItem x:Name="GridVisibility" Click="OnGridOption"/>
         </MenuItem>
+        <MenuItem x:Name="QuickWorkspaceProfilesMenu" Header="{DynamicResource WorkspaceQuickSwitch}" IsEnabled="False"/>
         <MenuItem Header="{DynamicResource MenuSettings}"><MenuItem Header="{DynamicResource WorkspaceSettings}" Click="OnWorkspaceSettingsClick"/><MenuItem Header="{DynamicResource WorkspaceProfiles}" Click="OnWorkspaceProfilesClick"/><Separator/><MenuItem Header="{DynamicResource ResetPanels}" Click="OnResetPanels"/><Separator/><MenuItem Header="Русский" Click="OnRussianLanguageClick"/><MenuItem Header="English" Click="OnEnglishLanguageClick"/></MenuItem>
       </Menu></DockPanel>
     </Border>

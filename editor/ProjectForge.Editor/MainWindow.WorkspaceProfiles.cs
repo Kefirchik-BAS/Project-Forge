@@ -9,6 +9,37 @@ public partial class MainWindow
 {
     private readonly WorkspaceLayoutProfiles _workspaceProfiles = WorkspaceLayoutProfiles.LoadDefault();
 
+    /// <summary>Refresh the top-level workspace menu after layout, language or profile changes.</summary>
+    private void RefreshWorkspaceProfileMenu()
+    {
+        if (QuickWorkspaceProfilesMenu is not { } menu) return;
+        menu.IsEnabled = _layoutOpen;
+        menu.Items.Clear();
+        if (!_layoutOpen) return;
+
+        if (_workspaceProfiles.Items.Count == 0)
+            menu.Items.Add(new MenuItem { Header = EditorLocalization.Get("WorkspaceQuickEmpty"), IsEnabled = false });
+        foreach (var profile in _workspaceProfiles.Items)
+        {
+            // A TextBlock renders user-entered names literally, including underscores.
+            var item = new MenuItem { Header = new TextBlock { Text = profile.Name }, Tag = profile };
+            item.Click += OnQuickWorkspaceProfileClick;
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var manage = new MenuItem { Header = EditorLocalization.Get("WorkspaceQuickManage") };
+        manage.Click += OnWorkspaceProfilesClick;
+        menu.Items.Add(manage);
+    }
+
+    /// <summary>Apply a still-current snapshot directly, without modifying its saved settings.</summary>
+    private void OnQuickWorkspaceProfileClick(object? sender, RoutedEventArgs args)
+    {
+        if (sender is MenuItem { Tag: WorkspaceLayoutProfile profile } &&
+            _layoutOpen && _workspaceProfiles.Items.Contains(profile))
+            ApplyPanelProfile(profile.Layout);
+    }
+
     /// <summary>Save and recall named panel/grid snapshots without changing project contents.</summary>
     private async void OnWorkspaceProfilesClick(object? sender, RoutedEventArgs args)
     {
@@ -65,6 +96,7 @@ public partial class MainWindow
         {
             status.Text = T(_workspaceProfiles.TrySave() ? "WorkspaceProfileSaved" : "WorkspaceProfileSaveFailed");
             RefreshList(selected);
+            RefreshWorkspaceProfileMenu();
         }
 
         list.SelectionChanged += (_, _) => RefreshButtons();

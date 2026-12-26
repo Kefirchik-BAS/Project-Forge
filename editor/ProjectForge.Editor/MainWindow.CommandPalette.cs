@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    private sealed record PaletteEntry(string Label, string Keywords, Action Execute)
+    {
+        public override string ToString() => Label;
+    }
+
+    /// <summary>Expose existing tools and local profiles without duplicating their behavior.</summary>
+    private IEnumerable<PaletteEntry> PaletteCommands()
+    {
+        PaletteEntry Tool(string key, string aliases, Action<object?, RoutedEventArgs> handler) =>
+            new(EditorLocalization.Get(key), aliases, () => handler(this, new RoutedEventArgs()));
+
+        yield return Tool("MechanicsTitle", "механики mechanics", OnMechanicsClick);
+        yield return Tool("GraphEditor", "логика граф graph logic", OnSceneGraphClick);
+        yield return Tool("CodeTitle", "код скрипты code scripts c#", OnCodeEditorClick);
+        yield return Tool("HudEditor", "интерфейс игры hud ui", OnSceneHudClick);
+        yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
+        if (SceneArchiveButton.IsEnabled)
+            yield return Tool("SceneArchive", "архив сцен scene archive", OnSceneArchiveClick);
+        yield return Tool("WorkspaceSettings", "панели настройки panels settings", OnWorkspaceSettingsClick);
+        yield return Tool("FocusSceneTip", "фокус сцена focus scene f11", OnFocusSceneClick);
+        yield return Tool("WorkspaceProfiles", "профили workspace profiles", OnWorkspaceProfilesClick);
+        foreach (var profile in _workspaceProfiles.Items)
+            yield return new PaletteEntry(EditorLocalization.Get("WorkspaceQuickSwitch") + " › " + profile.Name,
+                "профиль profile", () =>
+                {
+                    if (_workspaceProfiles.Items.Contains(profile)) ApplyPanelProfile(profile.Layout);
+                });
+    }
+
+    /// <summary>Match every token in any order, including bilingual tool aliases.</summary>
+    private static PaletteEntry[] FilterPalette(IEnumerable<PaletteEntry> commands, string? query)
+    {
+        var words = (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return commands.Where(c => words.All(word =>
+            c.Label.Contains(word, StringComparison.OrdinalIgnoreCase) ||
+            c.Keywords.Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
+    /// <summary>Close the search window before opening any selected modal tool.</summary>
+    private async void OnPaletteClick(object? sender, RoutedEventArgs args)
+    {
+        if (!_layoutOpen || _dragEntityId.HasValue || _marquee is not null) return;
+        var commands = PaletteCommands().ToArray();
+        var search = new TextBox { PlaceholderText = EditorLocalization.Get("PaletteHint") };
+        var results = new ListBox();
+        var empty = new TextBlock { Text = EditorLocalization.Get("PaletteEmpty"), Margin = new Thickness(10) };
+        var body = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        body.Children.Add(search);
+        Grid.SetRow(results, 1);
+        body.Children.Add(results);
+        Grid.SetRow(empty, 1);
+        body.Children.Add(empty);
+        var hint = new TextBlock { Text = EditorLocalization.Get("PaletteKeys"), Margin = new Thickness(0,8,0,0) };
+        Grid.SetRow(hint, 2);
+        body.Children.Add(hint);
+        var window = new Window
+        {
+            Title = EditorLocalization.Get("PaletteTitle"), Content = body,
+            Width = 520, Height = 410, MinWidth = 350, MinHeight = 210,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        void Refresh()
+        {
+            var matches = FilterPalette(commands, search.Text);
+            results.ItemsSource = matches;
+            results.SelectedIndex = matches.Length > 0 ? 0 : -1;
+            empty.IsVisible = matches.Length == 0;
+            results.IsVisible = !empty.IsVisible;
+        }
+
+        void Accept()
+        {
+            if (results.SelectedItem is PaletteEntry selected) window.Close(selected);
+        }
+
+        search.TextChanged += (_, _) => Refresh();
+        search.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Up or Key.Down) || results.ItemCount == 0) return;
+            results.SelectedIndex = Math.Clamp(results.SelectedIndex + (e.Key == Key.Up ? -1 : 1), 0, results.ItemCount - 1);
+            results.ScrollIntoView(results.SelectedIndex);
+            e.Handled = true;
+        };
+        results.DoubleTapped += (_, e) =>
+        {
+            if (e.Source is Control control && control.GetSelfAndVisualAncestors().OfType<ListBoxItem>().Any()) Accept();
+        };
+        window.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) window.Close();
+            else if (e.Key == Key.Enter) Accept();
+            else return;
+            e.Handled = true;
+        };
+        window.Opened += (_, _) => search.Focus();
+        Refresh();
+        var chosen = await window.ShowDialog<PaletteEntry?>(this);
+        if (_layoutOpen) chosen?.Execute();
+    }
+}
