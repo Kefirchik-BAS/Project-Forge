@@ -59,6 +59,10 @@ internal sealed class HudEditorWindow : Window
             new(new HudBinding { Source = HudValueSource.Goal }, T("HudGoalBinding"), 5),
             new(new HudBinding { Source = HudValueSource.PlayerSpeedPercent }, T("HudPlayerSpeedBinding"), 100),
             new(new HudBinding { Source = HudValueSource.PlayerMoving }, T("HudPlayerMovingBinding"), 1),
+            new(new HudBinding { Source = HudValueSource.Fps }, T("GenreFps"), 60),
+            new(new HudBinding { Source = HudValueSource.FrameTime }, T("GenreFrameTime"), 167),
+            new(new HudBinding { Source = HudValueSource.Cpu }, T("GenreCpu"), 12),
+            new(new HudBinding { Source = HudValueSource.Memory }, T("GenreMemory"), 512),
             new(new HudBinding { Source = HudValueSource.SessionInt }, T("HudSessionBinding"), 0)
         };
         foreach (var variable in variables ?? [])

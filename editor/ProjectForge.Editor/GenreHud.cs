@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 /// <summary>Editable genre layouts using ordinary HUD components and runtime bindings.</summary>
 internal static class GenreHud
 {
-    internal static readonly string[] Names = ["Shooter", "Rpg", "Platform", "Race", "Survival", "Adventure"];
+    internal static readonly string[] Names = ["Shooter", "Rpg", "Platform", "Race", "Survival", "Adventure", "Tester"];
 
     /// <summary>Create independent identities for each insertion. No gameplay commands are registered.</summary>
     internal static HudDocument Create(string genre)
@@ -30,6 +30,12 @@ internal static class GenreHud
         var collected = Bind(HudValueSource.Collected);
         switch (genre)
         {
+            case "Tester":
+                Label("Fps", tl, 16, 16, "#87F2CF", Bind(HudValueSource.Fps), 16);
+                Label("FrameTime", tl, 16, 48, "#FFFFFF", Bind(HudValueSource.FrameTime), 16);
+                Label("Cpu", bl, 16, 48, "#87D9FF", Bind(HudValueSource.Cpu), 16);
+                Label("Memory", bl, 16, 16, "#FFFFFF", Bind(HudValueSource.Memory), 16);
+                break;
             case "Shooter":
                 Bar("Health", bl, 22, "#B63345", health);
                 Label("Ammo", br, 22, 22, "#FFD37D", Bind(HudValueSource.SessionInt, "Ammo"), 22);

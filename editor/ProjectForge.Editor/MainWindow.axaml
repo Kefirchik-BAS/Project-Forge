@@ -69,6 +69,7 @@
     </Border>
 
     <Border x:Name="ToolbarBorder" Grid.Row="1" Background="#222837" Padding="10,7" BorderBrush="#363D50" BorderThickness="0,0,0,1">
+      <StackPanel Spacing="6">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <Button Content="{DynamicResource ButtonNew}" Click="OnNewProjectClick" />
         <Button Content="{DynamicResource ButtonOpen}" Click="OnOpenProjectClick" />
@@ -80,6 +81,18 @@
         <Button x:Name="StepRuntimeButton" Content="{DynamicResource ButtonStep}" IsEnabled="False" Click="OnStepRuntimeClick" />
         <Button x:Name="StopRuntimeButton" Content="{DynamicResource ButtonStop}" IsEnabled="False" Click="OnStopClick" />
       </StackPanel>
+      <WrapPanel x:Name="WorkspaceTools">
+          <Button Margin="0,0,6,2" HorizontalContentAlignment="Left" Click="OnMechanicsClick" ToolTip.Tip="{DynamicResource MechanicsHelp}">
+            <StackPanel Orientation="Horizontal" Spacing="8"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M12,2 L15,7 21,7 18,12 21,17 15,17 12,22 9,17 3,17 6,12 3,7 9,7 Z"/><TextBlock Text="{DynamicResource MechanicsTitle}"/></StackPanel>
+          </Button>
+          <Button Content="{DynamicResource GraphEditor}" Margin="0,0,6,2" Click="OnSceneGraphClick"/>
+          <Button Margin="0,0,6,2" HorizontalContentAlignment="Left" Click="OnCodeEditorClick" ToolTip.Tip="{DynamicResource CodeHelp}">
+            <StackPanel Orientation="Horizontal" Spacing="8"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M8,5 L2,12 8,19 M16,5 L22,12 16,19 M14,3 L10,21"/><TextBlock Text="{DynamicResource CodeTitle}"/></StackPanel>
+          </Button>
+          <Button Content="{DynamicResource HudEditor}" Margin="0,0,6,2" Click="OnSceneHudClick"/>
+          <Button x:Name="SceneArchiveButton" Content="{DynamicResource SceneArchive}" Margin="0,0,6,2" Click="OnSceneArchiveClick"/>
+      </WrapPanel>
+      </StackPanel>
     </Border>
 
     <Grid x:Name="EditorLayoutGrid" Grid.Row="2" ColumnDefinitions="235,6,*,6,270" RowDefinitions="*,6,175">
@@ -88,16 +101,12 @@
       <GridSplitter x:Name="OutputGrip" IsVisible="False" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#41485B"/>
       <Border x:Name="ProjectHierarchyPanel" Grid.RowSpan="3" Grid.Column="0" Grid.Row="0" Background="{StaticResource ForgeRail}" Padding="10">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="8" Margin="0,0,5,0">
-          <Border Background="#2B3245" CornerRadius="5" Padding="10,8" BorderBrush="{StaticResource ForgeAccent}" BorderThickness="3,0,0,0">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-              <PathIcon Width="15" Height="15" Foreground="{StaticResource ForgeAccent}" Data="M2,2 H10 V10 H2 Z M13,2 H21 V10 H13 Z M2,13 H10 V21 H2 Z M13,13 H21 V21 H13 Z"/>
-              <TextBlock Text="{DynamicResource HeadingProject}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource ForgeAccent}"/>
-            </StackPanel>
-          </Border>
+          <Expander Header="{DynamicResource HeadingProject}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
           <TextBlock x:Name="ProjectNameText" Text="{DynamicResource NoProjectOpen}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock x:Name="ProjectPathText" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{DynamicResource StartProjectHint}" FontSize="11" Foreground="#B3BAC9" TextWrapping="Wrap" />
+          </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
-          <TextBlock Text="{DynamicResource HeadingScenes}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
+          <Expander Header="{DynamicResource HeadingScenes}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
             <ComboBox x:Name="ProjectScenesList" HorizontalAlignment="Stretch" ToolTip.Tip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{DynamicResource HeadingScenes}">
               <ComboBox.ItemTemplate>
@@ -120,23 +129,13 @@
             <Button Grid.Column="2" Content="⎘" ToolTip.Tip="{DynamicResource DuplicateScene}" AutomationProperties.Name="{DynamicResource DuplicateScene}" Click="OnDuplicateSceneClick" />
           </Grid>
           <Button x:Name="RenameSceneButton" Content="{DynamicResource SceneRename}" ToolTip.Tip="{DynamicResource SceneRenameHelp}" HorizontalAlignment="Stretch" Click="OnRenameSceneClick"/>
-          <Button x:Name="SceneArchiveButton" Content="{DynamicResource SceneArchive}" HorizontalAlignment="Stretch" Click="OnSceneArchiveClick"/>
           <Button Content="{DynamicResource SceneConnections}" HorizontalAlignment="Stretch" Click="OnSceneConnectionsClick"/>
           <Button Content="{DynamicResource SceneEvents}" HorizontalAlignment="Stretch" Click="OnSceneEventsClick"/>
-          <Button Content="{DynamicResource GraphEditor}" HorizontalAlignment="Stretch" Click="OnSceneGraphClick"/>
-          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnMechanicsClick" ToolTip.Tip="{DynamicResource MechanicsHelp}">
-            <StackPanel Orientation="Horizontal" Spacing="8"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M12,2 L15,7 21,7 18,12 21,17 15,17 12,22 9,17 3,17 6,12 3,7 9,7 Z"/><TextBlock Text="{DynamicResource MechanicsTitle}"/></StackPanel>
-          </Button>
-          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnCodeEditorClick" ToolTip.Tip="{DynamicResource CodeHelp}">
-            <StackPanel Orientation="Horizontal" Spacing="8"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M8,5 L2,12 8,19 M16,5 L22,12 16,19 M14,3 L10,21"/><TextBlock Text="{DynamicResource CodeTitle}"/></StackPanel>
-          </Button>
-          <Button Content="{DynamicResource HudEditor}" HorizontalAlignment="Stretch" Click="OnSceneHudClick"/>
           <Button Content="{DynamicResource Scene3D}" HorizontalAlignment="Stretch" Click="OnScene3DClick"/>
+          </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-            <TextBlock Text="{DynamicResource HeadingHierarchy}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
-            <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
-          </Grid>
+          <Expander Header="{DynamicResource HeadingHierarchy}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
+            <TextBlock  HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Button Content="{DynamicResource ButtonAdd}" Padding="8,5" Click="OnAddObjectClick" />
             <Button Content="{DynamicResource ButtonDelete}" Padding="8,5" Click="OnDeleteObjectClick" />
@@ -156,8 +155,9 @@
           </Grid>
           <TextBlock x:Name="LayerState" IsVisible="False" FontSize="11" Foreground="#FFAB74" TextWrapping="Wrap"/>
           <ListBox x:Name="SceneHierarchyList" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
+          </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
-          <TextBlock Text="{DynamicResource HeadingSpriteAssets}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
+          <Expander Header="{DynamicResource HeadingSpriteAssets}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
             <TextBox x:Name="SpriteAssetSearch" Watermark="{DynamicResource SpriteAssetSearch}" AutomationProperties.Name="{DynamicResource SpriteAssetSearch}"/>
             <Button Grid.Column="1" Content="×" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" Click="OnClearSpriteSearchClick"/>
@@ -190,8 +190,9 @@
           <Button x:Name="TileMapButton" Content="{DynamicResource TileMapEditor}" Click="OnTileMapClick" HorizontalAlignment="Stretch"/>
           <CheckBox x:Name="TileForegroundToggle" Content="{DynamicResource TileMapForegroundPreview}" IsChecked="True" Click="OnTileForegroundToggle" FontSize="11"/>
           <CheckBox x:Name="StampColliderInput" Content="{DynamicResource StampStaticCollider}" IsChecked="False" IsEnabled="False" FontSize="11"/>
+          </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
-          <TextBlock Text="{DynamicResource HeadingPrefabs}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
+          <Expander Header="{DynamicResource HeadingPrefabs}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
           <TextBox x:Name="PrefabNameInput" Watermark="{DynamicResource PrefabName}" AutomationProperties.Name="{DynamicResource PrefabName}" />
           <Button x:Name="SavePrefabButton" Content="{DynamicResource SavePrefab}" IsEnabled="False" Click="OnSavePrefabClick" HorizontalAlignment="Stretch" />
           <ComboBox x:Name="PrefabFilesList" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource HeadingPrefabs}" />
@@ -199,9 +200,16 @@
             <Button x:Name="InsertPrefabButton" Content="{DynamicResource InsertPrefab}" IsEnabled="False" Click="OnInsertPrefabClick" HorizontalAlignment="Stretch" />
             <Button Grid.Column="1" Content="↻" ToolTip.Tip="{DynamicResource RefreshPrefabs}" Click="OnRefreshPrefabsClick" />
           </Grid>
+          </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
-          <TextBlock Text="{DynamicResource HeadingFiles}" FontSize="11" FontWeight="Bold" Foreground="#C9CFDD" />
+          <Expander Header="{DynamicResource HeadingFiles}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
           <ListBox x:Name="ProjectFilesList" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" />
+          </StackPanel></Expander>
+          <Border Classes="card" Padding="12"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingSettings" ToolTip.Tip="{DynamicResource HelpHeadingSettings}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M4,6 L20,6 M4,12 L20,12 M4,18 L20,18 M8,3 L8,9 M16,9 L16,15 M10,15 L10,21"/><TextBlock Text="{DynamicResource HeadingSettings}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingSettings" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingSettings}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
+          <TextBlock Text="{DynamicResource ProjectFormat}" FontSize="12" />
+          <TextBlock Text="{DynamicResource ProjectScripting}" FontSize="12" />
+          <TextBlock Text="{DynamicResource ProjectTarget}" FontSize="12" />
+          </StackPanel></Expander></Border>
         </StackPanel></ScrollViewer>
       </Border>
 
@@ -345,7 +353,7 @@
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/><Button Grid.Column="1" Content="?" Tag="HeadingInspector" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpTitle}"/></Grid>
           <Button x:Name="AttachVisualScript" Content="{DynamicResource AttachScript}" Click="OnAttachVisualScriptClick" ToolTip.Tip="{DynamicResource ScriptHelp}"/>
-          <TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" Foreground="#C9CFDD" />
+          <Button x:Name="AddParameter" Content="{DynamicResource AddParameterLabel}" HorizontalAlignment="Stretch" Click="OnAddParameterClick" IsEnabled="False"/>
           <Border Classes="card" Padding="12"><Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingObject" ToolTip.Tip="{DynamicResource HelpHeadingObject}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M3,5 L19,5 19,19 3,19 Z M6,9 L16,9 M6,13 L14,13"/><TextBlock Text="{DynamicResource HeadingObject}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingObject" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingObject}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
           <CheckBox x:Name="ObjectEnabledInput" Content="{DynamicResource CheckEnabled}" IsEnabled="False" IsChecked="True" Click="OnObjectEnabledClick" />
           <TextBlock Text="{DynamicResource LabelName}" FontSize="12" Foreground="#D1D5DF" />
@@ -752,11 +760,6 @@
           <Button x:Name="PreviewAnimation" Content="{DynamicResource AnimationPreview}" IsEnabled="False" Click="OnAnimationPreviewClick"/>
           <Button x:Name="ApplyAnimation" Content="{DynamicResource ApplyAnimation}" IsEnabled="False" Click="OnAnimationClick" />
           <Button x:Name="ClearAnimation" Content="{DynamicResource ClearAnimation}" IsEnabled="False" Click="OnAnimationClick" />
-          </StackPanel></Expander></Border>
-          <Border Classes="card" Padding="12"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingSettings" ToolTip.Tip="{DynamicResource HelpHeadingSettings}"><Expander.Header><StackPanel Orientation="Horizontal" Spacing="8"><PathIcon Width="16" Height="16" Data="M4,6 L20,6 M4,12 L20,12 M4,18 L20,18 M8,3 L8,9 M16,9 L16,15 M10,15 L10,21"/><TextBlock Text="{DynamicResource HeadingSettings}" VerticalAlignment="Center"/><Button Content="?" Padding="5,1" Tag="HeadingSettings" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingSettings}" AutomationProperties.Name="{DynamicResource HelpTitle}"/></StackPanel></Expander.Header><StackPanel Spacing="7">
-          <TextBlock Text="{DynamicResource ProjectFormat}" FontSize="12" />
-          <TextBlock Text="{DynamicResource ProjectScripting}" FontSize="12" />
-          <TextBlock Text="{DynamicResource ProjectTarget}" FontSize="12" />
           </StackPanel></Expander></Border>
         </StackPanel>
       </Border></ScrollViewer>
