@@ -13,7 +13,8 @@ public partial class MainWindow
             applyCreate:proposal=>ApplyLocalAiCreate(project,proposal),
             applyLayout:proposal=>ApplyLocalAiLayout(project,proposal),endpointPreferences:LocalAiEndpointPreferenceStore.Default,
             applyCreate3D:proposal=>ApplyLocalAiCreate3D(project,proposal),
-            applyLayout3D:proposal=>ApplyLocalAiLayout3D(project,proposal)).ShowDialog(this);
+            applyLayout3D:proposal=>ApplyLocalAiLayout3D(project,proposal),
+            applyMove3D:proposal=>ApplyLocalAiMove3D(project,proposal)).ShowDialog(this);
     }
     /// <summary>Trusted editor-owned Apply boundary: recheck context and protection; one normal undoable in-memory edit.</summary>
     private bool ApplyLocalAiPosition(ForgeProjectManifest project,LocalAiPositionProposal proposal)
@@ -25,6 +26,16 @@ public partial class MainWindow
         RefreshHierarchy(proposal.TargetId,preserveFilter:true);
         SetStatus(EditorLocalization.Get("LocalAiAppliedPosition"));
         return true;
+    }
+
+    /// <summary>Confirm one stationary visual 3D position, preserving 2D and all other primitive properties.</summary>
+    private bool ApplyLocalAiMove3D(ForgeProjectManifest project,LocalAiMove3DProposal proposal)
+    {
+        if(!ReferenceEquals(_currentProject,project)||_currentScene is not { } current||_switching||_saving||_confirming||
+            _dragEntityId.HasValue||_isPanning||_marquee is not null||_brushStroke is not null||_runtimeService is not null||
+            !proposal.TryPlan(current,_fixedObjects,_hiddenObjects,out var result))return false;
+        RememberScene();_currentScene=result;RefreshHierarchy(selectionIds:SelectedIds());
+        SetStatus(EditorLocalization.Get("LocalAiAppliedMove3D"));return true;
     }
 
     /// <summary>Trusted host creates one root entity only after explicit confirmation, using normal undo history.</summary>
