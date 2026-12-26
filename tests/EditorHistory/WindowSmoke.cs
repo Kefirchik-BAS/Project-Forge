@@ -1,5 +1,6 @@
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using Avalonia.LogicalTree;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
@@ -5948,6 +5949,33 @@ public partial class MainWindow
                 parameters.Close();
                 await Task.Delay(60);
             }
+            // Exercise the real parameter menu, including selection isolation and reset, without editing scene data.
+            var lightCard = InspectorScrollViewer.GetLogicalDescendants().OfType<Border>()
+                .Single(border => border.Child is Expander { Tag: "LightHeading" });
+            if (lightCard.IsVisible) throw new Exception("Unused light card visible by default");
+            AddParameter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            var lightMenu = InspectorScrollViewer.ContextMenu ?? throw new Exception("Inspector menu missing");
+            var revealLight = lightMenu.Items.OfType<MenuItem>()
+                .Single(item => Equals(item.Header, EditorLocalization.Get("LightHeading")));
+            revealLight.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            lightMenu.Close();
+            await Task.Delay(60);
+            if (!lightCard.IsVisible) throw new Exception("Inspector reveal failed");
+            RefreshHierarchy(original);
+            await Task.Delay(60);
+            if (lightCard.IsVisible) throw new Exception("Inspector reveal leaked to another object");
+            RefreshHierarchy(copyId);
+            await Task.Delay(60);
+            if (!lightCard.IsVisible) throw new Exception("Inspector reveal was lost on selection change");
+            AddParameter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            var resetMenu = InspectorScrollViewer.ContextMenu ?? throw new Exception("Inspector reset menu missing");
+            resetMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, EditorLocalization.Get("InspectorResetReveals")))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            resetMenu.Close();
+            await Task.Delay(60);
+            if (lightCard.IsVisible) throw new Exception("Inspector reset failed");
             if (!ReferenceEquals(beforeSearch, _currentScene)) throw new Exception("Parameter menu modified scene");
             MoveHistory(false);
             if (_selectedEntityId != original || !RedoMenu.IsEnabled) throw new Exception("Undo");
