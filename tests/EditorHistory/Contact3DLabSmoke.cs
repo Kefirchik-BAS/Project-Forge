@@ -10,6 +10,78 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise the independent native sensor SDK on a real passing dynamic body.</summary>
+    private static void VerifySensorSdk3D(DirectoryInfo root)
+    {
+        var zone=new ScenePrimitive3D(Guid.NewGuid(),"Зона",true,"cube",new(0,2,0),Vector3.Zero,new(8,.6f,4),0x9875CF);
+        zone=zone with{Body=SceneBody3D.DefaultFor(zone) with{Sensor=true}};
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Пол",true,"cube",new(0,-.5f,0),Vector3.Zero,new(10,1,10),0x445566);
+        floor=floor with{Body=SceneBody3D.DefaultFor(floor)};
+        var ball=new ScenePrimitive3D(Guid.NewGuid(),"Шар",true,"sphere",new(0,4,0),Vector3.Zero,Vector3.One,0xCC8844);
+        ball=ball with{Body=SceneBody3D.DefaultFor(ball) with{Motion="dynamic",Density=1}};
+        var anchor=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="SDK anchor",Enabled=true},
+            new ForgeTransform2D(0,0,0,1,1));
+        var alias=anchor with{Id=ball.Id};
+        using var runtime=new EngineRuntimeService(root.FullName,[anchor,alias]);
+        var probe=new NativeBehaviourProbe();runtime.AttachTrustedBehaviour(anchor.Id,probe);
+        var world=probe.WorldAccess;
+        var source=new Scene3DObjectId(ball.Id);var target=new Scene3DObjectId(zone.Id);var ground=new Scene3DObjectId(floor.Id);
+        var sentinel=new Scene3DObjectId(Guid.NewGuid());var buffer=new[]{sentinel,sentinel};
+        if(world.TryGetSensorContacts3D(source,Physics3DContactSet.Active,buffer,out int count)||count!=0||buffer[0]!=sentinel)
+            throw new Exception("Sensor SDK before 3D world");
+        bool enabled=EngineRuntimeService.QueryNativeAbiMinor()>=28&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        try{runtime.ConfigureScene3D([ball,zone,floor]);}
+        catch(NotSupportedException) when(!enabled)
+        {
+            if(world.TryGetSensorContacts3D(source,Physics3DContactSet.Began,buffer,out count)||count!=0||buffer[0]!=sentinel)
+                throw new Exception("Unavailable sensor SDK fabricated result");
+            Console.WriteLine("3D sensor SDK: unsupported backend, no buffer write PASS");return;
+        }
+        if(!enabled)throw new Exception("Unexpected trigger support");
+        runtime.SetPaused(true);
+        foreach(var set in Enum.GetValues<Physics3DContactSet>())
+            if(!world.TryGetSensorContacts3D(source,set,buffer,out count)||count!=0||buffer[0]!=sentinel)
+                throw new Exception("Sensor SDK not empty before solve");
+        int Read(Physics3DContactSet set)
+        {
+            buffer[0]=buffer[1]=sentinel;
+            if(!world.TryGetSensorContacts3D(source,set,buffer,out int n)||n>1||buffer[1]!=sentinel||
+                (n==1?buffer[0]!=target:buffer[0]!=sentinel))throw new Exception("Sensor SDK partner mapping/capacity");
+            return n;
+        }
+        int began=0,ended=0;bool active=false;
+        for(int i=0;i<180;i++)
+        {
+            runtime.Step();
+            int entry=Read(Physics3DContactSet.Began),exit=Read(Physics3DContactSet.Ended);
+            began+=entry;ended+=exit;
+            if(entry!=0)
+            {
+                if(Read(Physics3DContactSet.Began)!=1||
+                    world.TryGetSensorContacts3D(source,Physics3DContactSet.Began,Span<Scene3DObjectId>.Empty,out count)||count!=1||
+                    !world.TryGetSensorContacts3D(target,Physics3DContactSet.Began,buffer,out count)||count!=1||buffer[0]!=source)
+                    throw new Exception("Sensor SDK non-consuming symmetric entry");
+            }
+            if(exit!=0&&(!world.TryGetSensorContacts3D(target,Physics3DContactSet.Ended,buffer,out count)||count!=1||buffer[0]!=source))
+                throw new Exception("Sensor SDK symmetric exit");
+            if(Read(Physics3DContactSet.Active)>0)active=true;
+            if(!world.TryGetContacts3D(target,Physics3DContactSet.Active,buffer,out count)||count!=0||
+                !world.TryGetLastStepContacts3D(target,buffer,out count)||count!=0)
+                throw new Exception("Sensor leaked into solid SDK");
+        }
+        if(began!=1||ended!=1||!active||Read(Physics3DContactSet.Active)!=0||
+            !world.TryGetContacts3D(source,Physics3DContactSet.Active,buffer,out count)||count!=1||buffer[0]!=ground)
+            throw new Exception("Sensor SDK did not pass through to solid floor");
+        runtime.ConfigureScene3D([floor]);buffer[0]=buffer[1]=sentinel;
+        if(world.TryGetSensorContacts3D(source,Physics3DContactSet.Active,buffer,out count)||count!=0||buffer[0]!=sentinel||
+            !world.TryGetSensorContacts3D(ground,Physics3DContactSet.Active,buffer,out count)||count!=0||buffer[0]!=sentinel)
+            throw new Exception("Sensor SDK scene replacement leaked previous pairs");
+        runtime.Dispose();
+        if(world.TryGetSensorContacts3D(ground,Physics3DContactSet.Active,buffer,out count)||count!=0||buffer[0]!=sentinel)
+            throw new Exception("Sensor SDK read after disposal");
+        Console.WriteLine("3D sensor SDK: real Jolt Enter/Exit, separate solid contacts, symmetry, capacity and lifetime PASS");
+    }
+
     /// <summary>Exercise ABI 1.26 through the actual editor/SDK bridge, without a renderer or a fake solver.</summary>
     private static void VerifyPersistentContacts3D(DirectoryInfo root)
     {
@@ -493,6 +565,7 @@ public partial class MainWindow
     private async Task VerifyContact3DLabAsync(DirectoryInfo root)
     {
         VerifyPersistentContacts3D(root);
+        VerifySensorSdk3D(root);
         await VerifyPersistentContactGraphEditorAsync(root);
         await VerifyPersistentContactLabAsync(root);
         await VerifyCollisionFilterLabAsync(root);
