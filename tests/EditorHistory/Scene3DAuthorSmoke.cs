@@ -784,7 +784,7 @@ public partial class MainWindow
         var exampleScene=await _projectService.LoadMainSceneAsync(example);
         if(ScenePrimitives3D.Read(exampleScene).Count(p=>p.Character.HasValue)!=1||
             ScenePrimitives3D.Read(exampleScene).Count(p=>p.Body.HasValue)<8||
-            SceneCamera3D.Read(exampleScene) is null||SceneHud.Read(exampleScene).Texts.Length!=3)
+            SceneCamera3D.Read(exampleScene) is null||SceneHud.Read(exampleScene).Texts.Length!=6)
             throw new Exception("Character course template");
         var exampleGraph=await ProjectService.LoadSceneGraphAsync(example,exampleScene)??throw new Exception("Character course support graph");
         var examplePlayer=ScenePrimitives3D.Read(exampleScene).Single(p=>p.Character.HasValue);
@@ -818,14 +818,31 @@ public partial class MainWindow
         if(!ProjectService.GraphContactReferences3D(exampleGraph.Document).SetEquals([examplePlayer.Id])||
             !SceneHud.Read(exampleScene).Texts.Any(t=>t.Binding?.VariableId==supportVariable.Id))
             throw new Exception("Character course support binding");
+        var positionNodes=exampleGraph.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.ReadPosition3D).ToArray();
+        var positionVariables=positionNodes.ToDictionary(n=>SceneGraphDraft.ReadValue(n,"source"),n=>SceneGraphDraft.ReadId(n,"variable_id")!.Value);
+        if(positionVariables.Count!=3||positionNodes.Any(n=>SceneGraphDraft.ReadId(n,"object_3d_id")!=examplePlayer.Id)||
+            positionVariables.Values.Any(id=>!SceneHud.Read(exampleScene).Texts.Any(t=>t.Binding?.VariableId==id)))
+            throw new Exception("Character coordinate HUD graph bindings");
         if(EngineRuntimeService.QueryNativeAbiMinor()>=25&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1")
         {
             using var exampleWorld=EngineRuntimeService.StartScene(Path.GetDirectoryName(example.ProjectFilePath)!,exampleScene.Entities,null,100,"WASD",
                 graph:exampleGraph.Compiled,scene3D:ScenePrimitives3D.Read(exampleScene),camera3D:camera);
             int Support()=>exampleWorld.InspectLogic()!.Variables.Single(v=>v.Name==supportVariable.Name).Value;
+            void VerifyPositionHud()
+            {
+                var pose=exampleWorld.CaptureScene3D().Single(p=>p.Id==examplePlayer.Id).Position;
+                foreach(var (axis,coordinate) in new[]{("position_x",pose.X),("position_y",pose.Y),("position_z",pose.Z)})
+                {
+                    var value=exampleWorld.InspectLogic()!.Variables.Single(v=>v.Id==positionVariables[axis]).Value;
+                    if(Math.Abs(value-Math.Round((double)coordinate*10,MidpointRounding.AwayFromZero))>1)
+                        throw new Exception("Character HUD coordinate did not follow live pose");
+                }
+            }
+            VerifyPositionHud();
             exampleWorld.SetPaused(true);exampleWorld.SetPreviewFocus(true);
             for(int i=0;i<80;i++)exampleWorld.Step();
             if(Support()!=1)throw new Exception("Character lab HUD did not report support");
+            VerifyPositionHud();
             var exampleId=new Scene3DObjectId(examplePlayer.Id);
             exampleWorld.SetMovementKey(0,true);exampleWorld.Step();
             if(!exampleWorld.TryReadScene3DBody(exampleId,out var smooth)||Vector3.Dot(smooth.Velocity,flatForward)<=0||Vector3.Dot(smooth.Velocity,flatForward)>.5f)
@@ -848,6 +865,7 @@ public partial class MainWindow
             exampleWorld.SetJumpKey(true);exampleWorld.SetJumpKey(false);
             for(int i=0;i<20&&Support()!=0;i++)exampleWorld.Step();
             if(Support()!=0)throw new Exception("Character lab HUD did not report jump");
+            VerifyPositionHud();
             // Press while falling, slightly above the real ground probe; the next support consumes this press.
             bool buffered=false;
             for(int i=0;i<150;i++)
