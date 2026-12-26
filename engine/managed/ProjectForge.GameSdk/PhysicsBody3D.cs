@@ -2,6 +2,17 @@ using System.Numerics;
 
 namespace ProjectForge.GameSdk;
 
+/// <summary>Persistent Jolt solver contact state and transitions from the latest completed fixed tick.</summary>
+public enum Physics3DContactSet
+{
+    /// <summary>Confirmed partners, including pairs retained while both participants sleep.</summary>
+    Active = 0,
+    /// <summary>Partners newly confirmed during the last completed tick.</summary>
+    Began = 1,
+    /// <summary>Live partners separated during the last completed tick.</summary>
+    Ended = 2
+}
+
 /// <summary>Motion type of an attached native 3D collider.</summary>
 public enum PhysicsBody3DMotion
 {

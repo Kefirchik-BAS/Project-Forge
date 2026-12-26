@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.25.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.26.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -318,3 +318,7 @@ Shape code 4 defines a local Y-axis capsule for both attach entrypoints. Radius 
 ### Native Physics3D downward support query (ABI 1.25)
 
 `Forge_QueryPhysics3DGround` casts the live source collider along world −Y without stepping or mutating the world. `ForgePhysics3DGroundQuery` (24 bytes) contains struct size, static/dynamic mask (1/2/3), world-owned source entity, distance in metres [.005, 2], and upward unit-normal Y threshold [.05, 1]. `ForgePhysics3DGroundHit` (48 bytes) contains size, hit flag, counterpart entity, fraction [0,1], world contact point on counterpart, upward unit normal and reserved zero. Self excluded; initial contact may give fraction 0. Nearest qualifying support is selected from actual Jolt narrow-phase results, stable tie by body ID. On a completed miss: hit/entity zero, fraction 1, point and normal zero. Invalid, foreign, detached or unavailable handles, malformed sizes and queries return errors without writing output; Jolt-disabled returns UNSUPPORTED. No ABI 1.24 layout changes.
+
+### Native Physics3D persistent pair snapshots (ABI 1.26)
+
+`Forge_GetPhysicsBody3DContacts(engine, world, entity, contact_set, buffer, capacity, required_count)` is additive. Set values `FORGE_CONTACT3D_ACTIVE` (0), `FORGE_CONTACT3D_BEGAN` (1) and `FORGE_CONTACT3D_ENDED` (2) expose sorted unique live counterpart handles. The Jolt listener records pairs observed during a successful fixed solve; previously confirmed pairs are retained while both participants are inactive (static bodies are inactive). An awake solve without a pair publishes separation. These are symmetric persistent solver pairs, not exact geometric overlap; speculative contacts are possible. Began/Ended describe only the latest completed fixed tick, do not consume state and are empty before the first tick. Structural detach/destruction immediately removes both partners from every set without emitting stale handles. The ABI 1.21 last-step cache query retains its old meaning. Capacity <=256; null with zero capacity supported, shortage updates only required_count, other failures preserve outputs. Invalid set/world/body, or failure of the solver, returns an error. Jolt OFF preserves the symbol and returns UNSUPPORTED.

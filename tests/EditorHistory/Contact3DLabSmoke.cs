@@ -3,14 +3,101 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
+using ProjectForge.GameSdk;
 
 namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise ABI 1.26 through the actual editor/SDK bridge, without a renderer or a fake solver.</summary>
+    private static void VerifyPersistentContacts3D(DirectoryInfo root)
+    {
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Пол",true,"cube",new(0,-.5f,0),Vector3.Zero,new(20,1,20),0x445566);
+        floor=floor with {Body=SceneBody3D.DefaultFor(floor)};
+        var ball=new ScenePrimitive3D(Guid.NewGuid(),"Шар",true,"sphere",new(0,2,0),Vector3.Zero,Vector3.One,0xCC8844);
+        ball=ball with {Body=SceneBody3D.DefaultFor(ball) with {Motion="dynamic",Density=1}};
+        var anchor=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="SDK anchor",Enabled=true},
+            new ForgeTransform2D(0,0,0,1,1));
+        var alias=anchor with {Id=ball.Id};
+        using var runtime=new EngineRuntimeService(root.FullName,[anchor,alias]);
+        var probe=new NativeBehaviourProbe();runtime.AttachTrustedBehaviour(anchor.Id,probe);
+        var world=probe.WorldAccess;
+        var source=new Scene3DObjectId(ball.Id);var target=new Scene3DObjectId(floor.Id);
+        var sentinel=new Scene3DObjectId(Guid.NewGuid());var output=new Scene3DObjectId[]{sentinel,sentinel};
+        if(world.TryGetContacts3D(source,Physics3DContactSet.Active,output,out int count)||count!=0||output[0]!=sentinel)
+            throw new Exception("Persistent contacts before world");
+        bool jolt=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        try{runtime.ConfigureScene3D([ball,floor]);}
+        catch(NotSupportedException) when(!jolt)
+        {
+            if(world.TryGetContacts3D(source,Physics3DContactSet.Began,output,out count)||count!=0||output[0]!=sentinel)
+                throw new Exception("OFF persistent contacts fabricated");
+            Console.WriteLine("3D persistent SDK: OFF rejects without writing output PASS");return;
+        }
+        if(!jolt)throw new Exception("Unexpected Jolt backend");
+        if(EngineRuntimeService.QueryNativeAbiMinor()<26)
+        {
+            if(world.TryGetContacts3D(source,Physics3DContactSet.Active,output,out count)||count!=0||output[0]!=sentinel)
+                throw new Exception("Old ABI persistent contacts fabricated");
+            return;
+        }
+        runtime.SetPaused(true);
+        foreach(var set in Enum.GetValues<Physics3DContactSet>())
+            if(!world.TryGetContacts3D(source,set,output,out count)||count!=0||output[0]!=sentinel)
+                throw new Exception("Persistent contacts not empty before solve");
+        int Read(Physics3DContactSet set)
+        {
+            output[0]=output[1]=sentinel;
+            if(!world.TryGetContacts3D(source,set,output,out int n)||n>1||output[1]!=sentinel||
+                (n==1?output[0]!=target:output[0]!=sentinel))throw new Exception("Persistent SDK partner mapping/capacity");
+            return n;
+        }
+        int began=0,ended=0;bool slept=false;
+        for(int i=0;i<360;i++)
+        {
+            runtime.Step();int added=Read(Physics3DContactSet.Began);began+=added;
+            if(added!=0)
+            {
+                if(Read(Physics3DContactSet.Began)!=1||
+                    world.TryGetContacts3D(source,Physics3DContactSet.Began,Span<Scene3DObjectId>.Empty,out count)||count!=1)
+                    throw new Exception("Persistent SDK non-consuming snapshot / capacity");
+                if(!world.TryGetContacts3D(target,Physics3DContactSet.Began,output,out count)||count!=1||output[0]!=source)
+                    throw new Exception("Persistent SDK symmetric begin");
+            }
+            ended+=Read(Physics3DContactSet.Ended);
+            if(i>200)
+            {
+                if(Read(Physics3DContactSet.Active)!=1||
+                    !world.TryGetLastStepContacts3D(source,output,out count))
+                    throw new Exception("Persistent SDK lost sleeping partner");
+                slept|=count==0;
+            }
+        }
+        if(began!=1||ended!=0||!slept||!world.TrySetPhysicsVelocity3D(source,new(0,8,0)))
+            throw new Exception($"Persistent SDK resting state: {began}/{ended}/{slept}");
+        for(int i=0;i<12;i++)
+        {
+            runtime.Step();ended+=Read(Physics3DContactSet.Ended);
+        }
+        if(ended!=1||Read(Physics3DContactSet.Active)!=0)throw new Exception("Persistent SDK one real exit");
+        bool reentered=false;
+        for(int i=0;i<180&&!reentered;i++){runtime.Step();reentered=Read(Physics3DContactSet.Began)==1;}
+        if(!reentered||Read(Physics3DContactSet.Active)!=1)throw new Exception("Persistent SDK second landing");
+        runtime.ConfigureScene3D([floor]);
+        output[0]=sentinel;
+        if(world.TryGetContacts3D(source,Physics3DContactSet.Active,output,out count)||count!=0||output[0]!=sentinel||
+            !world.TryGetContacts3D(target,Physics3DContactSet.Active,output,out count)||count!=0||output[0]!=sentinel)
+            throw new Exception("Persistent SDK scene replacement leaked previous pairs");
+        runtime.Dispose();
+        if(world.TryGetContacts3D(target,Physics3DContactSet.Active,output,out count)||count!=0||output[0]!=sentinel)
+            throw new Exception("Persistent SDK read after disposal");
+        Console.WriteLine("3D persistent SDK: actual Jolt Begin/End, sleep retention, symmetric UUIDs, capacity, re-entry and scene replacement PASS");
+    }
+
     /// <summary>Exercise the last-step contact sample in actual F5 and exported standalone windows.</summary>
     private async Task VerifyContact3DLabAsync(DirectoryInfo root)
     {
+        VerifyPersistentContacts3D(root);
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DContactLabOption"))
             throw new Exception("Contact lab missing from start screen");
         var project=await _projectService.Create3DContactLabAsync(root.FullName,"Лаборатория контактов");

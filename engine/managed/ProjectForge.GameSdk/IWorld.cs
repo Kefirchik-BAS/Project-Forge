@@ -50,6 +50,14 @@ public interface IWorld
     bool TryGetLastStepContacts3D(Scene3DObjectId objectId,Span<Scene3DObjectId> destination,out int requiredCount)
     { requiredCount=0; return false; }
 
+    /// <summary>Read a persistent Jolt contact set on ABI 1.26+. Active survives sleeping pairs;
+    /// Began and Ended are non-consuming transitions from the latest completed fixed tick.
+    /// Empty before the first tick. Structural removal purges dead partners without emitting stale events.
+    /// Insufficient capacity returns false and the required count; other failures return false/count zero.
+    /// No failure writes the destination. Not a geometric overlap query.</summary>
+    bool TryGetContacts3D(Scene3DObjectId objectId,Physics3DContactSet set,Span<Scene3DObjectId> destination,out int requiredCount)
+    { requiredCount=0; return false; }
+
     /// <summary>Read the current solver body's real pose and velocities, including while paused.
     /// Returns false/default for a disabled, unknown, nonphysical or unavailable object.</summary>
     bool TryGetPhysicsBody3D(Scene3DObjectId objectId, out PhysicsBody3DState state) { state=default; return false; }

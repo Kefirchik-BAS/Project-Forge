@@ -524,3 +524,9 @@ Existing `Forge_AttachPhysicsBody3D` and `Forge_AttachPhysicsBody3DWithMotion` a
 ### Physics3D ground support (ABI 1.25)
 
 `Forge_QueryPhysics3DGround(engine, world, query, out_hit)` — read-only closest qualifying support beneath a live attached body, casting its real shape in world −Y, excluding itself. Distance .005–2 m; min normal Y .05–1; static/dynamic mask 1/2/3. Hit includes counterpart handle, cast fraction, point and unit normal. Successful miss = zero handle/point/normal, fraction 1. Errors preserve output, OFF = UNSUPPORTED.
+
+### Physics3D persistent contacts (ABI 1.26)
+
+| Function | Contract |
+|---|---|
+| `Forge_GetPhysicsBody3DContacts` | Read Active (0), Began (1) or Ended (2), latest successful fixed tick; sorted unique live handles; sleep retention, immediate destruction purge; max 256 capacity; Jolt OFF UNSUPPORTED. Does not replace ABI 1.21. |
