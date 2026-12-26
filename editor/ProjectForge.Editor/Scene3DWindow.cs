@@ -840,7 +840,10 @@ internal sealed class Scene3DWindow : Window
     /// <summary>Load the selected valid snapshot and update the canvas selection.</summary>
     private void LoadFields()
     {
-        if(_refreshing)return;_refreshing=true;int i=SelectedDraftIndex();
+        if(_refreshing)return;
+        // A selected snapshot replaces the edit session. Delayed no-op control events must not
+        // close the next text session, but selection/undo/reload always starts a new one.
+        _historyField=null;_refreshing=true;int i=SelectedDraftIndex();
         _fields.IsEnabled=i>=0;
         string? path=i>=0?_draft[i].AssetPath:null;
         _meshPath.IsVisible=_replaceMesh.IsVisible=path is not null;
@@ -947,7 +950,6 @@ internal sealed class Scene3DWindow : Window
     private bool CommitFields(TextBox? editField=null)
     {
         if(_refreshing)return true;
-        if(editField is null)_historyField=null;
         int i=SelectedDraftIndex();if(i<0)return true;
         var values=new float[12];
         bool valid=true;
@@ -1144,6 +1146,8 @@ internal sealed class Scene3DCanvas : Control
         InvalidateVisual();
     }
     internal bool ShowBodies { get; set; }
+    internal bool ShowAuthoredJointWires { get; set; }=true;
+    internal ProjectForge.GameSdk.DistanceJoint3DState? LiveJointProbe {get;set;}
     internal SceneBody3DDiagnostic[] BodyDiagnostics { get; set; }=[];
     internal Scene3DSegmentProbe? SegmentProbe {get;set;}
     internal Scene3DSphereProbe? SphereProbe {get;set;}
@@ -1167,7 +1171,8 @@ internal sealed class Scene3DCanvas : Control
         var faces=ProjectFaces();
         for(int i=0;i<faces.Length;i++)faces[i].Draw(context,faces[i].Id==Selected?SelectedFacePen:null);
         if(ShowGrid && Camera is null)DrawPlacementGrid(context);
-        if(ShowBodies){DrawBodyWire(context);DrawJointWire(context);}
+        if(ShowBodies){DrawBodyWire(context);if(ShowAuthoredJointWires)DrawJointWire(context);}
+        if(LiveJointProbe is { } joint)DrawLiveJointWire(context,joint);
         if(SegmentProbe is { } probe)DrawSegmentProbe(context,probe);
         if(SphereProbe is { } sphere)DrawSphereProbe(context,sphere);
         if(ContactProbe is { } contacts)DrawContactProbe(context,contacts);
@@ -1315,6 +1320,18 @@ internal sealed class Scene3DCanvas : Control
             +Draw(_items.Where(p=>p.Body is {Sensor:true}).SelectMany(SceneColliderWire3D.Segments),Brushes.MediumPurple)
             +Draw(_items.Where(p=>p.Body is {Motion:"dynamic"}).SelectMany(SceneColliderWire3D.Segments),Brushes.Gold);
         VisibleVelocitySegments=Draw(BodyDiagnostics.Where(b=>b.Dynamic).SelectMany(b=>SceneColliderWire3D.VelocitySegments(b.Position,b.Velocity)),Brushes.Magenta);
+    }
+
+    /// <summary>Draw only the actual selected native anchors in runtime diagnostics.</summary>
+    private void DrawLiveJointWire(DrawingContext context,ProjectForge.GameSdk.DistanceJoint3DState joint)
+    {
+        var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
+        if(projection.Segment(joint.WorldAnchorFirst,joint.WorldAnchorSecond) is not { } line)return;
+        var brush=joint.Hertz==0?Brushes.Lime:Brushes.DeepPink;
+        context.DrawLine(new Pen(brush,3),line.A,line.B);
+        context.DrawEllipse(brush,new Pen(Brushes.Black,1),line.A,5,5);
+        context.DrawEllipse(brush,new Pen(Brushes.Black,1),line.B,5,5);
+        VisibleJointSegments++;
     }
 
     /// <summary>Show enabled authored links in collider view, with unscaled COM anchors and distinct mode colours.</summary>

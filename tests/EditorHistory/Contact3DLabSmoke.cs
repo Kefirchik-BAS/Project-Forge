@@ -832,10 +832,12 @@ public partial class MainWindow
             catch(NotSupportedException) when(!supported)
             {Console.WriteLine("3D sensor lab: template, copy, palette and unsupported backend PASS");return;}
             if(!supported)throw new Exception("Sensor template launched without ABI 1.28/Jolt");
-            await Task.Delay(130);
             var view=_runtimePreview!;var world=_runtimeService!;
+            // Freeze before yielding to the dispatcher: a busy CI runner may otherwise advance
+            // beyond the first crossing during the unbounded window-settling delay.
             view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F7});
             if(!_runtimePaused)throw new Exception("Sensor lab F7 did not pause");
+            await Task.Delay(130);
             world.SetPreviewFocus(true);
             void Run(int steps){for(int i=0;i<steps;i++)world.Step();}
             void AssertValues(int[] expected)

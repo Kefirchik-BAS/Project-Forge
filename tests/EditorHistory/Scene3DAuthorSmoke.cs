@@ -729,6 +729,39 @@ public partial class MainWindow
                 if(!world.TryReadAuthoredJoint3D(pin.Id,out _))throw new Exception("F5 failed to create authored joint");
                 for(int i=0;i<45;i++)world.Step();
                 if(!world.TryReadAuthoredJoint3D(pin.Id,out state)||MathF.Abs(state.CurrentLength-2)>.05f)throw new Exception("F5 joint solve");
+                var preview=_runtimePreview!;preview.Render(world.CaptureSnapshot());
+                preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
+                var panel=preview.GetVisualDescendants().OfType<StackPanel>().Single(c=>c.Name=="Physics3DJointPanel");
+                var toggle=preview.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Physics3DJointToggle");
+                var picker=preview.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DJointChoice");
+                var result=preview.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="Physics3DJointResult");
+                var runtimeCanvas=preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+                if(!panel.IsVisible||picker.IsEnabled||runtimeCanvas.LiveJointProbe.HasValue)throw new Exception("F8 joint panel initial state");
+                toggle.IsChecked=true;
+                if(!picker.IsEnabled||picker.Items.OfType<ComboBoxItem>().Single().Tag is not Guid owner||owner!=pin.Id||
+                    runtimeCanvas.LiveJointProbe!=state||result.Text!=EditorLocalization.Format("Physics3DJointResult",EditorLocalization.Get("Scene3DJointRigid"),
+                        state.CurrentLength,state.RestLength,state.CurrentLength-state.RestLength,state.Hertz,state.DampingRatio))
+                    throw new Exception("F8 joint readback or owner UUID");
+                for(int i=0;i<8;i++)world.Step();
+                preview.Render(world.CaptureSnapshot());
+                if(!world.TryReadAuthoredJoint3D(pin.Id,out state)||runtimeCanvas.LiveJointProbe!=state||
+                    !Equals((picker.SelectedItem as ComboBoxItem)?.Tag,pin.Id))throw new Exception("F8 selected joint not updated");
+                using(var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize((int)preview.Bounds.Width,(int)preview.Bounds.Height)))
+                    bitmap.Render(preview);
+                if(runtimeCanvas.VisibleJointSegments!=1||runtimeCanvas.ShowAuthoredJointWires)throw new Exception("F8 not drawing actual anchors");
+                CaptureTestWindow(preview,"3d-joint-f8");
+                preview.SetScene3D(ScenePrimitives3D.Write(baseline,[pin with{Joint=link with{Hertz=3,DampingRatio=.7f}},bob,sensor]));
+                preview.Render(world.CaptureSnapshot());
+                if(toggle.IsChecked==true||runtimeCanvas.LiveJointProbe.HasValue||!string.IsNullOrEmpty(result.Text))throw new Exception("F8 joint leaked across scene replacement");
+                toggle.IsChecked=true;
+                if(runtimeCanvas.LiveJointProbe is not {Hertz:3,DampingRatio:.7f})throw new Exception("F8 spring state missing");
+                preview.SetScene3D(ScenePrimitives3D.Write(baseline,[desired[0],bob with{Enabled=false},sensor]));
+                preview.Render(world.CaptureSnapshot());toggle.IsChecked=true;
+                if(runtimeCanvas.LiveJointProbe.HasValue||result.Text!=EditorLocalization.Get("Physics3DJointDisabled"))
+                    throw new Exception("F8 inactive joint reported a live sample");
+                preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
+                if(panel.IsVisible||runtimeCanvas.LiveJointProbe.HasValue||!string.IsNullOrEmpty(result.Text))
+                    throw new Exception("F8 joint panel stale when closed");
             }
             finally{StopRuntime();}
             string package=Path.Combine(root.FullName,"Joint package"),output=Path.Combine(root.FullName,"Joint export");
@@ -745,7 +778,8 @@ public partial class MainWindow
                 game.Show();var gameCanvas=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
                 bool Solved()=>gameCanvas.Items.Any(p=>p.Id==bob.Id&&MathF.Abs(p.Position.X)>.2f&&MathF.Abs(Vector3.Distance(pin.Position,p.Position)-2)<.06f);
                 for(int i=0;i<100&&!Solved();i++)await Task.Delay(40);
-                if(!Solved())throw new Exception("Standalone joint did not constrain a moving body");
+                if(!Solved()||game.GetVisualDescendants().OfType<StackPanel>().Any(p=>p.Name=="Physics3DJointPanel")||gameCanvas.LiveJointProbe.HasValue)
+                    throw new Exception("Standalone joint solve or leaked editor diagnostic");
             }
             finally{game.Close();}
         }
@@ -754,7 +788,7 @@ public partial class MainWindow
             foreach(var dialog in OwnedWindows.OfType<Scene3DWindow>().ToArray())dialog.Close();
             StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
         }
-        Console.WriteLine("3D authored joints: v14 inspector, wire, undo, UUID remap, staged native, F5 and standalone PASS");
+        Console.WriteLine("3D authored joints: v14 inspector, wire, undo, UUID remap, staged native, F5/F8 and standalone PASS");
     }
 
     /// <summary>Author a static trigger in the real inspector, save strict v13 and verify native/F5/export behaviour.</summary>
@@ -1049,11 +1083,20 @@ public partial class MainWindow
         T Control<T>(string name) where T:Control=>Dialog().GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
         void Click(string name)=>Control<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Click("Scene3DAddCube");
-        var oldName=Control<TextBox>("Scene3DName").Text;
-        var addedId=Control<Scene3DCanvas>("Scene3DPreview").Selected;
-        Control<TextBox>("Scene3DName").Text="Новый";await Task.Delay(30);
-        Control<TextBox>("Scene3DName").Text="Новый объект";
-        await Task.Delay(40);
+        var nameBox=Control<TextBox>("Scene3DName");
+        var oldName=nameBox.Text;
+        var authorCanvas=Control<Scene3DCanvas>("Scene3DPreview");
+        var addedId=authorCanvas.Selected;
+        // Simulate one actual text-focus session and wait for each live draft edit rather than
+        // assuming the Windows dispatcher delivered TextChanged within a fixed sleep.
+        nameBox.Focus();
+        async Task Rename(string value)
+        {
+            nameBox.Text=value;
+            for(int n=0;n<80&&!authorCanvas.Items.Any(p=>p.Id==addedId&&p.Name==value);n++)await Task.Delay(25);
+            if(!authorCanvas.Items.Any(p=>p.Id==addedId&&p.Name==value))throw new Exception("Live text edit was not committed");
+        }
+        await Rename("Новый");await Rename("Новый объект");
         Click("Scene3DUndo");await Task.Delay(30);
         if(Control<TextBox>("Scene3DName").Text!=oldName||Control<Scene3DCanvas>("Scene3DPreview").Selected!=addedId)
             throw new Exception("Local text edit was not coalesced");

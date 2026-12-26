@@ -93,6 +93,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         ResetSegmentInspector();
         ResetSphereInspector();
         ResetContactInspector();
+        ResetJointInspector3D();
         _scene3DAssets = stagedAssets;
         _sceneCamera = _authoredSceneCamera = camera;
         _sceneLighting = scene is null ? null : SceneLighting3D.Read(scene);
@@ -155,7 +156,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         {
             if (_scene3DPreview is null)
             {
-                _scene3DPreview = new Scene3DCanvas { IsHitTestVisible=false,ClipToBounds=true };
+                _scene3DPreview = new Scene3DCanvas { IsHitTestVisible=false,ClipToBounds=true,ShowAuthoredJointWires=false };
                 _viewportGrid.Children.Insert(0,_scene3DPreview);
             }
             _scene3DPreview.Camera = _sceneCamera;
@@ -307,6 +308,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         BuildSegmentInspector(footer);
         BuildSphereInspector(footer);
         BuildContactInspector(footer);
+        BuildJointInspector3D(footer);
         Activated += (_, _) => _runtimeService.SetPreviewFocus(true);
         Deactivated += (_, _) => _runtimeService.SetPreviewFocus(false);
         AddHandler(KeyDownEvent, OnMovementKey, RoutingStrategies.Tunnel);
@@ -327,6 +329,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         LocalizeSegmentInspector();
         LocalizeSphereInspector();
         LocalizeContactInspector();
+        LocalizeJointInspector3D();
         RefreshCameraInspection();
         RefreshLogicDebugger(force: true);
         RefreshScriptDebugger(force: true);
@@ -367,7 +370,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>Normalizes keys only inside this window. Physical codes keep WASD working in Russian layout.</summary>
     private void OnMovementKey(object? sender, KeyEventArgs e)
     {
-        if(IsSegmentInput(e)||IsSphereInput(e)||IsContactInput(e))return;
+        if(IsSegmentInput(e)||IsSphereInput(e)||IsContactInput(e)||IsJointInput3D(e))return;
         bool down = e.RoutedEvent == KeyDownEvent;
         // Pause/end menus own keyboard navigation; paused movement input must not consume their keys.
         // SetPreviewFocus(false) already clears all held game keys when entering pause.
