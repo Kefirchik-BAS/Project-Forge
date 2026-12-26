@@ -1555,6 +1555,12 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (e.Key == Key.F11 && e.KeyModifiers == KeyModifiers.None && _layoutOpen)
+        {
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.F5 && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _runtimeService is not null)
         {
             OnStopClick(this, new RoutedEventArgs());

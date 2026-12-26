@@ -11,10 +11,15 @@ public partial class MainWindow
     private async void OnWorkspaceSettingsClick(object? sender, RoutedEventArgs args)
     {
         string T(string key) => EditorLocalization.Get(key);
-        var dialog = new Window { Title = T("WorkspaceSettings"), Width = 380, Height = 255,
+        var dialog = new Window { Title = T("WorkspaceSettings"), Width = 380, Height = 465,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new StackPanel { Margin = new Thickness(14), Spacing = 8 };
         dialog.Content = body;
+        var hierarchy = new CheckBox { Content = T("PanelHierarchy"), IsChecked = _layout.Hierarchy };
+        var inspector = new CheckBox { Content = T("HeadingInspector"), IsChecked = _layout.Inspector };
+        var output = new CheckBox { Content = T("PanelOutput"), IsChecked = _layout.Output };
+        body.Children.Add(hierarchy); body.Children.Add(inspector); body.Children.Add(output);
+        body.Children.Add(new Separator());
         var grid = new CheckBox { Content = T("WorkspaceGrid"), IsChecked = _showGrid };
         var snap = new CheckBox { Content = T("WorkspaceSnap"), IsChecked = _snapAlways };
         var steps = new[] { 4, 8, 16, 32, 64 };
@@ -30,6 +35,10 @@ public partial class MainWindow
         _showGrid = grid.IsChecked == true;
         _snapAlways = snap.IsChecked == true;
         if (step.SelectedItem is int selected) _gridStep = selected;
+        _layout = CapturePanels() with { Hierarchy = hierarchy.IsChecked == true,
+            Inspector = inspector.IsChecked == true, Output = output.IsChecked == true };
+        _focusScene = false;
+        ArrangePanels();
         RefreshGridMenu();
         RenderSceneGrid();
         SavePanels();
