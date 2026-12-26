@@ -29,6 +29,10 @@ public partial class MainWindow
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
         yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
         yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
+        if (PinCurrentInspectorMenu.IsEnabled) yield return Tool("PinCurrentInspector", "закрепить объект сравнение инспектор pin inspector compare", OnPinCurrentInspectorClick);
+        if (EditPinnedInspectorMenu.IsEnabled) yield return Tool("PinnedTransformTitle", "закреплённый объект трансформация pinned object transform", OnEditPinnedInspectorClick);
+        if (FindPinnedInspectorMenu.IsEnabled) yield return Tool("FindPinnedInspector", "найти закреплённый объект find pinned object", OnFindPinnedInspectorClick);
+        if (ClearPinnedInspectorMenu.IsEnabled) yield return Tool("ClearPinnedInspector", "снять закрепление unpin inspector", OnClearPinnedInspectorClick);
         if (GroupTransformMenu.IsEnabled) yield return Tool("GroupTransformTitle", "группа множественная правка transform group edit", OnGroupTransformClick);
         if (GroupPivotMenu.IsEnabled) yield return Tool("GroupPivotTitle", "группа центр поворот масштаб group pivot rotate scale", OnGroupPivotClick);
         if (GroupAppearanceMenu.IsEnabled) yield return Tool("GroupAppearanceTitle", "группа внешний вид цвет прозрачность спрайт материал group appearance tint opacity material", OnGroupAppearanceClick);

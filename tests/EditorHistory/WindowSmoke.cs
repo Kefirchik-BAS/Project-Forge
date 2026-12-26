@@ -5325,6 +5325,139 @@ public partial class MainWindow
             throw new Exception("Group physics save and reopen");
     }
 
+    /// <summary>Exercise pinned UUID scope, independent edits, live comparison, deletion/undo, locks and scene switching.</summary>
+    private async Task VerifyPinnedInspectorAsync(DirectoryInfo root)
+    {
+        var material = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Pinned material", Tint = "#123456", Opacity = 70 };
+        var project = (await _projectService.CreateAsync(root.FullName, "Pinned inspector")) with { Materials = [material] };
+        await _projectService.SaveAsync(project); await ShowProjectAsync(project);
+        OnAddObjectClick(this, new RoutedEventArgs()); var a = _selectedEntityId!.Value;
+        OnAddObjectClick(this, new RoutedEventArgs()); var b = _selectedEntityId!.Value;
+        var poseA = new ForgeTransform2D(12.3456789, -9.87654321, 17.25, 1.25, 0.75);
+        var poseB = new ForgeTransform2D(-90, 40, -30, 2, 1);
+        var box = new SceneBox2D(46, 22, Layer: 3, CollidesWith: 5);
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e =>
+            e.Id == a ? SceneBox2D.Write(SceneMaterials.Assign(ForgeSceneTransform2D.Write(e, poseA), material), box) with { Name = "Pinned A" } :
+            ForgeSceneTransform2D.Write(e, poseB) with { Name = "Selected B" }).ToArray() };
+        RefreshHierarchy(a);
+        if (!await SaveCurrentAsync()) throw new Exception("Pinned fixture save");
+        ResetHistory(); RefreshHierarchy(a);
+        var baseline = _currentScene!;
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        ForgeTransform2D Pose(Guid id) => ForgeSceneTransform2D.Read(Entity(id));
+        if (!PinCurrentInspectorButton.IsEnabled || PinnedInspectorPanel.IsVisible) throw new Exception("Pinned inspector initial state");
+        PinCurrentInspectorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!PinnedInspectorPanel.IsVisible || PinCurrentInspectorButton.IsEnabled || PinnedInspectorId.Text != a.ToString("D") ||
+            PinnedInspectorName.Text != "Pinned A" || !PinnedInspectorDetails.Text!.Contains("12.3456789") ||
+            !PinnedInspectorDetails.Text.Contains(material.Name) || !PinnedInspectorDetails.Text.Contains("00000101") ||
+            !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Pinned overview UUID, authored data or history");
+        string pinnedBefore = PinnedInspectorDetails.Text!;
+        RefreshHierarchy(b);
+        if (_selectedEntityId != b || SelectedObjectNameInput.Text != "Selected B" || PinnedInspectorId.Text != a.ToString("D") ||
+            PinnedInspectorDetails.Text != pinnedBefore || !PinCurrentInspectorButton.IsEnabled || !EditPinnedInspectorMenu.IsEnabled)
+            throw new Exception("Pinned overview must coexist with ordinary inspector");
+        async Task WaitFor(Func<bool> ready, string error)
+        {
+            for (int i = 0; i < 100; i++) { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        async Task<GroupTransformWindow> Open()
+        {
+            EditPinnedInspectorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => OwnedWindows.OfType<GroupTransformWindow>().Any(w => w.IsVisible), "Pinned transform dialog unavailable");
+            return OwnedWindows.OfType<GroupTransformWindow>().Single(w => w.IsVisible);
+        }
+        T Find<T>(GroupTransformWindow dialog, string name) where T : Control =>
+            dialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Apply(GroupTransformWindow dialog)
+        {
+            var action = Find<Button>(dialog, "GroupTransformApply");
+            await WaitFor(() => action.IsEnabled, "Pinned transform apply disabled");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => !dialog.IsVisible && !_confirming, "Pinned transform dialog did not finish");
+        }
+        var dialog = await Open();
+        var input = Find<TextBox>(dialog, "GroupTransformPositionX");
+        if (dialog.Title != EditorLocalization.Get("PinnedTransformTitle") ||
+            !input.PlaceholderText!.Contains("12.3456789"))
+            throw new Exception("Pinned transform dialog is not for the pin");
+        input.Text = "+=20/2";
+        Find<TextBox>(dialog, "GroupTransformScaleY").Text = "0";
+        var apply = Find<Button>(dialog, "GroupTransformApply");
+        await WaitFor(() => apply.IsEnabled, "Pinned invalid apply disabled");
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !string.IsNullOrWhiteSpace(Find<TextBlock>(dialog, "GroupTransformError").Text), "Pinned invalid transform accepted");
+        if (!ReferenceEquals(baseline, _currentScene) || !dialog.IsVisible || UndoMenu.IsEnabled)
+            throw new Exception("Pinned invalid transform changed scene");
+        Find<TextBox>(dialog, "GroupTransformScaleY").Text = "";
+        await Apply(dialog);
+        var expected = poseA with { PositionX = poseA.PositionX + 10 };
+        var changed = _currentScene!;
+        if (Pose(a) != expected || Pose(b) != poseB || _selectedEntityId != b || SceneBox2D.Read(Entity(a)) != box ||
+            SceneMaterials.Read(Entity(a)) != material.Id || PinnedInspectorId.Text != a.ToString("D") ||
+            PinnedInspectorDetails.Text == pinnedBefore || SelectedObjectNameInput.Text != "Selected B")
+            throw new Exception("Independent pinned transform, summary or ordinary target");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || PinnedInspectorDetails.Text != pinnedBefore || UndoMenu.IsEnabled)
+            throw new Exception("Pinned undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Pinned redo");
+        dialog = await Open();
+        Find<TextBox>(dialog, "GroupTransformPositionX").Text = "+=0";
+        await Apply(dialog);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Pinned no-op");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene)) throw new Exception("Pinned no-op history");
+        MoveHistory(true);
+        RefreshHierarchy(a); OnViewStateClick(LockButton, new RoutedEventArgs()); RefreshHierarchy(b);
+        if (EditPinnedInspectorButton.IsEnabled || EditPinnedInspectorMenu.IsEnabled || !FindPinnedInspectorButton.IsEnabled)
+            throw new Exception("Pinned transform ignores pinned object's lock");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        if (!EditPinnedInspectorButton.IsEnabled) throw new Exception("Pinned unlock");
+        // A changed pin during the modal operation must never write the former target.
+        dialog = await Open(); Find<TextBox>(dialog, "GroupTransformPositionY").Text = "100";
+        ClearPinnedInspector();
+        await Apply(dialog);
+        if (!ReferenceEquals(changed, _currentScene) || PinnedInspectorPanel.IsVisible)
+            throw new Exception("Stale pinned dialog wrote scene");
+        RefreshHierarchy(a); PinCurrentInspectorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        RefreshHierarchy(b);
+        FindPinnedInspectorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (_selectedEntityId != a || PinnedInspectorId.Text != a.ToString("D"))
+            throw new Exception("Find pinned UUID");
+        SelectedObjectNameInput.Text = "Pinned A renamed";
+        OnApplyObjectNameClick(this, new RoutedEventArgs());
+        RefreshHierarchy(b);
+        if (PinnedInspectorName.Text != "Pinned A renamed" || SelectedObjectNameInput.Text != "Selected B")
+            throw new Exception("Live pinned rename");
+        EditorLocalization.Apply("en"); RenderScene();
+        if (!PinnedInspectorDetails.Text!.Contains("Game state:") || PinnedInspectorName.Text != "Pinned A renamed")
+            throw new Exception("Pinned language refresh");
+        EditorLocalization.Apply("ru"); RenderScene();
+        var beforeDelete = _currentScene;
+        RefreshHierarchy(a); OnDeleteObjectClick(this, new RoutedEventArgs());
+        if (!PinnedInspectorPanel.IsVisible || PinnedInspectorDetails.Text != EditorLocalization.Get("PinnedInspectorMissing") ||
+            FindPinnedInspectorButton.IsEnabled || EditPinnedInspectorButton.IsEnabled || PinnedInspectorId.Text != a.ToString("D"))
+            throw new Exception("Missing pin must not rebind");
+        MoveHistory(false);
+        if (!ReferenceEquals(beforeDelete, _currentScene) || PinnedInspectorName.Text != "Pinned A renamed" ||
+            !FindPinnedInspectorButton.IsEnabled || Pose(a) != expected)
+            throw new Exception("Deleted pin did not recover after undo");
+        RefreshHierarchy(selectionIds: [a, b]);
+        if (PinCurrentInspectorButton.IsEnabled || !PinnedInspectorPanel.IsVisible)
+            throw new Exception("Group selection replaced the pin");
+        RefreshHierarchy(b); ClearPinnedInspectorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (PinnedInspectorPanel.IsVisible || _selectedEntityId != b || !ReferenceEquals(beforeDelete, _currentScene))
+            throw new Exception("Unpin changed selection or scene");
+        PinCurrentInspectorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!await SaveCurrentAsync()) throw new Exception("Pinned save fixture");
+        if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Pinned scope")))
+            throw new Exception("Pinned scene switch");
+        if (PinnedInspectorPanel.IsVisible || EditPinnedInspectorMenu.IsEnabled || _inspectorPin is not null)
+            throw new Exception("Pinned inspector leaked into another scene");
+    }
+
     /// <summary>Exercise real multi-object transform editing with mixed values, atomic validation and a single undo.</summary>
     private async Task VerifyGroupTransformAsync(DirectoryInfo root)
     {
@@ -6952,6 +7085,7 @@ public partial class MainWindow
             await VerifyGroupAppearanceAsync(root);
             await VerifyGroupRuntimeStateAsync(root);
             await VerifyGroupPhysicsAsync(root);
+            await VerifyPinnedInspectorAsync(root);
             await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);

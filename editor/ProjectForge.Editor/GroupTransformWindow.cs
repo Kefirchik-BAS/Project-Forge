@@ -16,17 +16,17 @@ internal sealed class GroupTransformWindow : Window
     private readonly Button _apply = new() { Name = "GroupTransformApply", IsEnabled = false, IsDefault = true };
 
     /// <summary>Display the group's shared or mixed values and independent optional arithmetic fields.</summary>
-    internal GroupTransformWindow(GroupTransformTarget[] targets)
+    internal GroupTransformWindow(GroupTransformTarget[] targets, bool pinned = false)
     {
         _targets = targets;
         string T(string key) => EditorLocalization.Get(key);
-        Title = T("GroupTransformTitle"); Width = 480; MinWidth = 460;
+        Title = T(pinned ? "PinnedTransformTitle" : "GroupTransformTitle"); Width = 480; MinWidth = 460;
         SizeToContent = SizeToContent.Height; CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Margin = new Thickness(18), Spacing = 10 };
-        panel.Children.Add(new TextBlock { Text = EditorLocalization.Format("GroupTransformCount", targets.Length),
+        panel.Children.Add(new TextBlock { Text = pinned ? targets.Single().Name : EditorLocalization.Format("GroupTransformCount", targets.Length),
             FontWeight = FontWeight.SemiBold });
-        panel.Children.Add(new TextBlock { Text = T("GroupTransformHelp"), TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = T(pinned ? "PinnedTransformHelp" : "GroupTransformHelp"), TextWrapping = TextWrapping.Wrap });
         foreach (Field field in Enum.GetValues<Field>())
         {
             string label = T(LabelKey(field));
