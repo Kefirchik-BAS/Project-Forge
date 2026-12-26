@@ -4345,6 +4345,8 @@ public partial class MainWindow
         await VerifyScene3DCameraAsync(root);
         await VerifyObjMeshAsync(root);
         await VerifyLab3DAsync(root);
+        if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DGraphDecorOption"))throw new Exception("3D graph decor start-screen template");
+        await VerifyGraphDecor3DAsync();
         await VerifyHudEditorAsync(root);
         await VerifyGraphEditorAsync(root);
         await VerifyAdventureAsync();
