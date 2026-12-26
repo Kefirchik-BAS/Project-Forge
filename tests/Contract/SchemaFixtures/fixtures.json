@@ -6444,6 +6444,90 @@
         },
         "entities": []
       }
+    },
+    {
+      "id": "advisor-move2d-valid",
+      "schema": "docs/AI/schemas/advisor-move2d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.move2d.v1",
+        "x": 12.5,
+        "y": -3
+      }
+    },
+    {
+      "id": "advisor-move2d-boundary",
+      "schema": "docs/AI/schemas/advisor-move2d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.move2d.v1",
+        "x": 10000,
+        "y": -10000
+      }
+    },
+    {
+      "id": "advisor-move2d-wrong-version",
+      "schema": "docs/AI/schemas/advisor-move2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move2d.v2",
+        "x": 12.5,
+        "y": -3
+      }
+    },
+    {
+      "id": "advisor-move2d-missing-axis",
+      "schema": "docs/AI/schemas/advisor-move2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move2d.v1",
+        "x": 12.5
+      }
+    },
+    {
+      "id": "advisor-move2d-extra-target",
+      "schema": "docs/AI/schemas/advisor-move2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move2d.v1",
+        "x": 12.5,
+        "y": -3,
+        "target": "other"
+      }
+    },
+    {
+      "id": "advisor-move2d-non-numeric",
+      "schema": "docs/AI/schemas/advisor-move2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move2d.v1",
+        "x": "12.5",
+        "y": -3
+      }
+    },
+    {
+      "id": "advisor-move2d-out-of-range",
+      "schema": "docs/AI/schemas/advisor-move2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.move2d.v1",
+        "x": 12.5,
+        "y": -10001
+      }
+    },
+    {
+      "id": "advisor-move2d-refusal",
+      "schema": "docs/AI/schemas/advisor-move2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": null
     }
   ]
 }

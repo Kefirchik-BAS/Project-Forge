@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/advisor-move2d.schema.json",
+  "title": "Project Forge local advisor 2D position draft (preview only)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "x", "y"],
+  "properties": {
+    "schema": {"const": "forge.advisor.move2d.v1"},
+    "x": {"type": "number", "minimum": -10000, "maximum": 10000},
+    "y": {"type": "number", "minimum": -10000, "maximum": 10000}
+  }
+}
