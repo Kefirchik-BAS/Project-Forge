@@ -1,5 +1,8 @@
 namespace ProjectForge.Editor;
 
+/// <summary>Immutable group-edit input with stable identity and exact authored pose.</summary>
+internal sealed record GroupTransformTarget(Guid Id, string Name, ForgeTransform2D Pose);
+
 /// <summary>Shared authored 2D transform limits and field access for single and group inspector edits.</summary>
 internal static class InspectorTransformRules
 {
