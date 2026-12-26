@@ -4812,6 +4812,114 @@ public partial class MainWindow
         RefreshHierarchy(copy);
     }
 
+    /// <summary>Exercise real multi-object transform editing with mixed values, atomic validation and a single undo.</summary>
+    private async Task VerifyGroupTransformAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Group transform tools");
+        await ShowProjectAsync(project);
+        OnAddObjectClick(this, new RoutedEventArgs());
+        Guid a = _selectedEntityId!.Value;
+        OnAddObjectClick(this, new RoutedEventArgs());
+        Guid b = _selectedEntityId!.Value;
+        OnAddObjectClick(this, new RoutedEventArgs());
+        Guid c = _selectedEntityId!.Value;
+        var poseA = new ForgeTransform2D(123.456789, 11.123456, -5, 1, 0.7654321);
+        var poseB = new ForgeTransform2D(-25.234567, 20.987654, 30, 8, 1.234567);
+        var poseC = new ForgeTransform2D(50, -9, 15, 2, 1);
+        var presentation = SceneSpritePresentation.Default with { OpacityPercent = 72 };
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e =>
+            e.Id == a ? ForgeSceneTransform2D.Write(presentation.Write(e), poseA) :
+            e.Id == b ? ForgeSceneTransform2D.Write(e, poseB) :
+            e.Id == c ? ForgeSceneTransform2D.Write(e, poseC) : e).ToArray() };
+        RefreshHierarchy(selectionIds: [a, b]);
+        if (!await SaveCurrentAsync()) throw new Exception("Group transform fixture save");
+        ResetHistory(); RefreshHierarchy(selectionIds: [a, b]);
+        var baseline = _currentScene!;
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        ForgeTransform2D Pose(Guid id) => ForgeSceneTransform2D.Read(Entity(id));
+        var unrelated = Entity(c);
+        async Task WaitFor(Func<bool> ready, string error)
+        {
+            for (int i = 0; i < 100; i++) { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        async Task<GroupTransformWindow> Open()
+        {
+            GroupTransformButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => OwnedWindows.OfType<GroupTransformWindow>().Any(w => w.IsVisible), "Group transform dialog not opened");
+            return OwnedWindows.OfType<GroupTransformWindow>().Single(w => w.IsVisible);
+        }
+        T Find<T>(GroupTransformWindow dialog, string name) where T : Control =>
+            dialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Apply(GroupTransformWindow dialog)
+        {
+            var action = Find<Button>(dialog, "GroupTransformApply");
+            await WaitFor(() => action.IsEnabled, "Group transform apply was not enabled");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => !dialog.IsVisible && !_confirming, "Group transform dialog did not finish");
+        }
+        if (!GroupTransformButton.IsVisible || !GroupTransformButton.IsEnabled || !GroupTransformMenu.IsEnabled)
+            throw new Exception("Group transform action not available");
+        var dialog = await Open();
+        var x = Find<TextBox>(dialog, "GroupTransformPositionX");
+        var scaleX = Find<TextBox>(dialog, "GroupTransformScaleX");
+        var rotation = Find<TextBox>(dialog, "GroupTransformRotation");
+        var apply = Find<Button>(dialog, "GroupTransformApply");
+        if (!string.IsNullOrEmpty(x.Text) || x.PlaceholderText != EditorLocalization.Get("GroupTransformMixed") || apply.IsEnabled)
+            throw new Exception("Mixed values must never be treated as automatically edited fields");
+        x.Text = "+=32";
+        rotation.Text = "90/2";
+        scaleX.Text = "*=2"; // a is valid, b would exceed the maximum scale.
+        await WaitFor(() => apply.IsEnabled, "Group transform apply not enabled");
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !string.IsNullOrWhiteSpace(Find<TextBlock>(dialog, "GroupTransformError").Text), "Invalid group expression had no error");
+        if (!dialog.IsVisible || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Invalid member caused a partial group edit");
+        scaleX.Text = "*=1,1";
+        await Apply(dialog);
+        var expectedA = poseA with { PositionX = poseA.PositionX + 32, RotationDegrees = 45, ScaleX = poseA.ScaleX * 1.1 };
+        var expectedB = poseB with { PositionX = poseB.PositionX + 32, RotationDegrees = 45, ScaleX = poseB.ScaleX * 1.1 };
+        if (Pose(a) != expectedA || Pose(b) != expectedB || Entity(c) != unrelated ||
+            SceneSpritePresentation.Read(Entity(a)) != presentation || !SelectedIds().ToHashSet().SetEquals([a, b]))
+            throw new Exception("Group transform lost precision, unrelated components or selection");
+        var changed = _currentScene;
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || !RedoMenu.IsEnabled)
+            throw new Exception("Group transformation must undo in one step");
+        MoveHistory(true);
+        if (!ReferenceEquals(changed, _currentScene) || Pose(a) != expectedA || Pose(b) != expectedB)
+            throw new Exception("Group transformation redo");
+        // Cancel and an accepted no-op must not create edits or consume the undo stack.
+        dialog = await Open();
+        Find<TextBox>(dialog, "GroupTransformPositionY").Text = "9999";
+        Find<Button>(dialog, "GroupTransformCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !dialog.IsVisible && !_confirming, "Group transform cancel");
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Cancel changed group");
+        dialog = await Open();
+        Find<TextBox>(dialog, "GroupTransformPositionX").Text = "+=0";
+        await Apply(dialog);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Group no-op changed scene");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Group cancel/no-op added history");
+        MoveHistory(true);
+        // Selection changes while a dialog is open must reject a delayed result.
+        dialog = await Open();
+        Find<TextBox>(dialog, "GroupTransformPositionX").Text = "0";
+        RefreshHierarchy(selectionIds: [b, c]);
+        await Apply(dialog);
+        if (!ReferenceEquals(changed, _currentScene)) throw new Exception("Stale group dialog altered a different selection");
+        RefreshHierarchy(a);
+        OnViewStateClick(LockButton, new RoutedEventArgs());
+        RefreshHierarchy(selectionIds: [a, b]);
+        if (!GroupTransformButton.IsVisible || GroupTransformButton.IsEnabled || GroupTransformMenu.IsEnabled ||
+            TryGroupTransformTargets(out _, out _, out _)) throw new Exception("Locked member did not protect the group");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        if (!GroupTransformButton.IsEnabled || !await SaveCurrentAsync()) throw new Exception("Group transform unlock/save");
+        await ShowProjectAsync(project);
+        if (Pose(a) != expectedA || Pose(b) != expectedB || Pose(c) != poseC || GroupTransformButton.IsVisible || GroupTransformMenu.IsEnabled)
+            throw new Exception("Group transform save/reopen or action state");
+    }
+
     /// <summary>Exercise real transform copy/paste/reset menus in isolated scenes, including precision, undo, guards and project boundaries.</summary>
     private async Task VerifyInspectorTransformToolsAsync(DirectoryInfo root)
     {
@@ -6326,6 +6434,7 @@ public partial class MainWindow
             }
             CaptureEditorView("home");
             await VerifyInspectorTransformToolsAsync(root);
+            await VerifyGroupTransformAsync(root);
             await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
