@@ -14,6 +14,7 @@ internal sealed class SceneCamera3DWindow : Window
     private readonly TextBox[] _numbers=Enumerable.Range(0,9).Select(i=>new TextBox { Name="Scene3DCameraNumber"+i }).ToArray();
     private readonly ComboBox _follow=new() { Name="Scene3DCameraFollow" };
     private readonly CheckBox _horizontalFollow=new(){Name="Scene3DCameraHorizontalFollow"};
+    private readonly TextBox _smooth=new(){Name="Scene3DCameraSmooth"};
     private readonly Guid?[] _followIds;
     private readonly StackPanel _fields=new() { Spacing=7 };
     private readonly TextBlock _error=new() { Foreground=Brushes.Orange,TextWrapping=TextWrapping.Wrap };
@@ -49,6 +50,7 @@ internal sealed class SceneCamera3DWindow : Window
         }
         _fields.Children.Add(Label(T("Scene3DCameraFollow")));_fields.Children.Add(_follow);
         _horizontalFollow.Content=T("Scene3DCameraHorizontalFollow");_fields.Children.Add(_horizontalFollow);
+        _fields.Children.Add(Label(T("Scene3DCameraSmooth")));_fields.Children.Add(_smooth);
         var fit=new Button { Name="Scene3DCameraFit",Content=T("Scene3DCameraFit") };
         fit.Click+=(_,_)=>{_refreshing=true;_auto.IsChecked=false;_refreshing=false;Load(fitted);};
         var left=new StackPanel { Spacing=8,Children={_auto,fit,_fields,_error} };
@@ -63,6 +65,7 @@ internal sealed class SceneCamera3DWindow : Window
         _auto.IsCheckedChanged+=(_,_)=>Refresh();
         _follow.SelectionChanged+=(_,_)=>Refresh();
         _horizontalFollow.IsCheckedChanged+=(_,_)=>Refresh();
+        _smooth.TextChanged+=(_,_)=>Refresh();
         foreach(var number in _numbers)number.TextChanged+=(_,_)=>Refresh();
         Load(current??fitted);
     }
@@ -75,6 +78,7 @@ internal sealed class SceneCamera3DWindow : Window
         for(int i=0;i<values.Length;i++)_numbers[i].Text=values[i].ToString("G9",CultureInfo.InvariantCulture);
         _follow.SelectedIndex=Math.Max(0,Array.IndexOf(_followIds,c.FollowId));
         _horizontalFollow.IsChecked=c.HorizontalFollow;
+        _smooth.Text=c.SmoothSeconds.ToString("G9",CultureInfo.InvariantCulture);
         _refreshing=false;Refresh();
     }
 
@@ -85,7 +89,9 @@ internal sealed class SceneCamera3DWindow : Window
         var values=new float[9];bool valid=true;
         for(int i=0;i<values.Length;i++)valid&=float.TryParse((_numbers[i].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out values[i]);
         Guid? follow=_follow.SelectedIndex>=0?_followIds[_follow.SelectedIndex]:null;
-        var candidate=new SceneCamera3D(new(values[0],values[1],values[2]),new(values[3],values[4],values[5]),values[6],values[7],values[8],follow,follow.HasValue&&_horizontalFollow.IsChecked==true);
+        float smoothing=0;
+        if(follow.HasValue)valid&=float.TryParse((_smooth.Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out smoothing);
+        var candidate=new SceneCamera3D(new(values[0],values[1],values[2]),new(values[3],values[4],values[5]),values[6],values[7],values[8],follow,follow.HasValue&&_horizontalFollow.IsChecked==true,smoothing);
         if(!valid||!candidate.IsValid)return false;
         camera=candidate;return true;
     }
@@ -94,7 +100,7 @@ internal sealed class SceneCamera3DWindow : Window
     private void Refresh()
     {
         if(_refreshing)return;_fields.IsEnabled=_auto.IsChecked!=true;
-        _horizontalFollow.IsEnabled=_follow.SelectedIndex>0;
+        _horizontalFollow.IsEnabled=_smooth.IsEnabled=_follow.SelectedIndex>0;
         bool valid=TryRead(out var value);_apply.IsEnabled=valid;_error.Text=valid?"":T("Scene3DCameraInvalid");
         if(valid){_preview.Camera=value;_preview.InvalidateVisual();}
     }

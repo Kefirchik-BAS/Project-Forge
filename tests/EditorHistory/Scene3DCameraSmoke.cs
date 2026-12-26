@@ -235,7 +235,7 @@ public partial class MainWindow
             SceneCamera3D.Read(SceneCamera3D.Write(authored,null)) is not null)
             throw new Exception("Camera default/explicit roundtrip");
         foreach(var invalid in new[]{p with { Eye=Vector3.Zero },p with { Eye=new(0,5,0) },p with { Fov=1 },
-            p with { Far=.5f },p with { Eye=new(float.NaN,0,0) },p with { FollowId=Guid.Empty },p with { FollowId=Guid.NewGuid() },p with {HorizontalFollow=true}})
+            p with { Far=.5f },p with { Eye=new(float.NaN,0,0) },p with { FollowId=Guid.Empty },p with { FollowId=Guid.NewGuid() },p with {HorizontalFollow=true},p with{SmoothSeconds=.2f},p with{SmoothSeconds=float.NaN}})
         {
             try{SceneCamera3D.Write(baseline,invalid);throw new Exception("Invalid perspective camera accepted");}
             catch(InvalidDataException){}
@@ -368,8 +368,28 @@ public partial class MainWindow
         Find<TextBox>(camera,"Scene3DCameraNumber6").Text="75";await Task.Delay(60);
         Find<ComboBox>(camera,"Scene3DCameraFollow").SelectedIndex=1;
         Find<CheckBox>(camera,"Scene3DCameraHorizontalFollow").IsChecked=true;
-        var draft=p with { Fov=75,FollowId=cube.Id,HorizontalFollow=true };
-        var fullFollow=draft with{HorizontalFollow=false};
+        var instant=p with { Fov=75,FollowId=cube.Id,HorizontalFollow=true };
+        var instantScene=SceneCamera3D.Write(ScenePrimitives3D.Write(baseline,[cube]),instant);
+        if(SceneCamera3D.Read(instantScene)!=instant||((JsonElement)instantScene.Settings[SceneCamera3D.Key]!).GetProperty("version").GetInt32()!=3)
+            throw new Exception("Legacy horizontal follow changed");
+        Find<TextBox>(camera,"Scene3DCameraSmooth").Text="6";await Task.Delay(40);
+        if(Find<Button>(camera,"Scene3DCameraApply").IsEnabled)throw new Exception("Invalid camera smoothing accepted");
+        Find<TextBox>(camera,"Scene3DCameraSmooth").Text="0,5";await Task.Delay(40);
+        var draft=instant with{SmoothSeconds=.5f};
+        var smoothScene=SceneCamera3D.Write(ScenePrimitives3D.Write(baseline,[cube]),draft);
+        if(SceneCamera3D.Read(smoothScene)!=draft||((JsonElement)smoothScene.Settings[SceneCamera3D.Key]!).GetProperty("version").GetInt32()!=4)
+            throw new Exception("Smooth camera v4 roundtrip");
+        var delta=new Vector3(4,9,-2);
+        var half=draft.TrackDisplacement(delta,draft,.5);
+        var two=draft.TrackDisplacement(delta,draft.TrackDisplacement(delta,draft,.25),.25);
+        if(Vector3.Distance(half.Eye,draft.Eye+new Vector3(2,0,-1))>.0001f||
+            Vector3.Distance(half.Eye,two.Eye)>.0001f||Vector3.Distance(half.Target,two.Target)>.0001f||
+            draft.TrackDisplacement(delta,half,0)!=half||draft.TrackDisplacement(delta,null,0)!=draft.FollowDisplacement(delta))
+            throw new Exception("Camera smoothing half-life or redraw semantics");
+        var smoothAll=draft with{HorizontalFollow=false};
+        if(Math.Abs(smoothAll.TrackDisplacement(delta,smoothAll,.5).Eye.Y-smoothAll.Eye.Y-4.5f)>.0001f)
+            throw new Exception("Full axis camera smoothing");
+        var fullFollow=instant with{HorizontalFollow=false};
         var legacy=SceneCamera3D.Write(ScenePrimitives3D.Write(baseline,[cube]),fullFollow);
         if(SceneCamera3D.Read(legacy)!=fullFollow||
             ((JsonElement)legacy.Settings[SceneCamera3D.Key]!).GetProperty("version").GetInt32()!=2||
@@ -441,9 +461,9 @@ public partial class MainWindow
         if(restoredDraft.Items.Single().Id!=cube.Id||restoredDraft.Camera?.FollowId!=cube.Id)
             throw new Exception("Local delete undo did not restore camera target");
         Click(removal,"Scene3DRedo");await Task.Delay(40);
-        if(restoredDraft.Items.Length!=0||restoredDraft.Camera?.FollowId is not null||restoredDraft.Camera?.HorizontalFollow==true)throw new Exception("Local delete redo camera target");
+        if(restoredDraft.Items.Length!=0||restoredDraft.Camera?.FollowId is not null||restoredDraft.Camera?.HorizontalFollow==true||restoredDraft.Camera?.SmoothSeconds!=0)throw new Exception("Local delete redo camera target");
         Click(removal,"Scene3DApply");await Task.Delay(100);
-        if(ScenePrimitives3D.Read(_currentScene!).Length!=0||SceneCamera3D.Read(_currentScene!)?.FollowId is not null||SceneCamera3D.Read(_currentScene!)?.HorizontalFollow==true)
+        if(ScenePrimitives3D.Read(_currentScene!).Length!=0||SceneCamera3D.Read(_currentScene!)?.FollowId is not null||SceneCamera3D.Read(_currentScene!)?.HorizontalFollow==true||SceneCamera3D.Read(_currentScene!)?.SmoothSeconds!=0)
             throw new Exception("Removing followed 3D object did not clear camera reference");
         MoveHistory(false);if(!ReferenceEquals(beforeRemove,_currentScene))throw new Exception("Follow removal undo");
         var beforeLight=_currentScene;

@@ -28,7 +28,7 @@ public sealed partial class ProjectService
             Box("Physics3DLabBox",new(3,.45f,-2),new(.9f),0xB9AFE5,true)
         };
         scene=ScenePrimitives3D.Write(scene with{Name=EditorLocalization.Get("Template3DCharacterLab")},items);
-        scene=SceneCamera3D.Write(scene,new SceneCamera3D(new(10,11,14),new(0,0,0),52,.1f,80,player.Id,HorizontalFollow:true));
+        scene=SceneCamera3D.Write(scene,new SceneCamera3D(new(10,11,14),new(0,0,0),52,.1f,80,player.Id,HorizontalFollow:true,SmoothSeconds:.18f));
         // Bind a visible HUD value to the same actual support query used by the controller.
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneObjects3D:GraphObjects3D(scene),
             physicalBodies3D:GraphPhysicalBodies3D(scene));
