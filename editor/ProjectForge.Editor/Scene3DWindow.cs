@@ -48,6 +48,7 @@ internal sealed class Scene3DWindow : Window
     private readonly Scene3DClipboard _clipboard;
     private readonly Guid _clipboardProject;
     private readonly Button _copyToBuffer=new(){Name="Scene3DCopyBuffer"},_pasteBuffer=new(){Name="Scene3DPasteBuffer"};
+    private readonly Button _arrayCopies=new(){Name="Scene3DArrayCopies",Margin=new Thickness(0,0,4,4)};
     private readonly TextBlock _clipboardStatus=new(){Name="Scene3DClipboardStatus",TextWrapping=TextWrapping.Wrap};
     private readonly Dictionary<string,ObjTriangle[]> _meshAssets=new(StringComparer.Ordinal);
     private readonly TextBlock _assetStatus=new() { TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Orange };
@@ -88,6 +89,8 @@ internal sealed class Scene3DWindow : Window
         var remove=Button("ButtonDelete","Scene3DDelete");remove.Click+=(_,_)=>RemoveSelected();
         var copy=Button("Scene3DCopy","Scene3DCopy");copy.Click+=(_,_)=>Duplicate();
         ToolTip.SetTip(copy,T("Scene3DCopyShortcut"));ToolTip.SetTip(remove,T("Scene3DDeleteShortcut"));
+        _arrayCopies.Content=T("Scene3DArrayCopies");ToolTip.SetTip(_arrayCopies,T("Scene3DArrayHelp"));
+        _arrayCopies.Click+=async(_,_)=>await OpenArrayCopiesAsync();
         var import=Button("Scene3DImportObj","Scene3DImportObj");
         import.Click+=async(_,_)=>
         {
@@ -125,7 +128,7 @@ internal sealed class Scene3DWindow : Window
         _copyToBuffer.Content=T("Scene3DCopyBuffer");_pasteBuffer.Content=T("Scene3DPasteBuffer");
         ToolTip.SetTip(_copyToBuffer,T("Scene3DCopyBufferHelp"));ToolTip.SetTip(_pasteBuffer,T("Scene3DPasteBufferHelp"));
         _copyToBuffer.Click+=(_,_)=>CopyToBuffer();_pasteBuffer.Click+=(_,_)=>PasteBuffer();
-        var buttons=new WrapPanel { Children={cube,plane,sphere,cylinder,import,library,copy,remove,_undoDraft,_redoDraft,_copyToBuffer,_pasteBuffer} };
+        var buttons=new WrapPanel { Children={cube,plane,sphere,cylinder,import,library,copy,_arrayCopies,remove,_undoDraft,_redoDraft,_copyToBuffer,_pasteBuffer} };
         _enabled.Content=T("CheckEnabled");
         _fields.Children.Add(Label(T("LabelName")));_fields.Children.Add(_name);_fields.Children.Add(_enabled);
         _replaceMesh.Content=T("Scene3DReplaceMesh");
@@ -454,7 +457,10 @@ internal sealed class Scene3DWindow : Window
     {
         _undoDraft.IsEnabled=_draftUndo.Count>0||(!_apply.IsEnabled&&SelectedDraftIndex()>=0);
         _redoDraft.IsEnabled=_draftRedo.Count>0;
-        _copyToBuffer.IsEnabled=!_importing&&_apply.IsEnabled&&SelectedDraftIndex()>=0;
+        int index=SelectedDraftIndex();
+        _copyToBuffer.IsEnabled=!_importing&&_apply.IsEnabled&&index>=0;
+        _arrayCopies.IsEnabled=!_importing&&_apply.IsEnabled&&index>=0&&_draft.Count<ScenePrimitives3D.Limit&&
+            CanArrayCopy(_draft[index]);
         _pasteBuffer.IsEnabled=!_importing&&_apply.IsEnabled&&_draft.Count<ScenePrimitives3D.Limit&&
             _clipboard.TryRead(_clipboardProject,out _,out _);
     }
@@ -557,6 +563,12 @@ internal sealed class Scene3DWindow : Window
     private string CopyName(string original,bool preserveOriginal=false)
     {
         var occupied=_draft.Select(p=>p.Name).Concat(_source.Entities.Select(e=>e.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return UniqueCopyName(original,occupied,preserveOriginal);
+    }
+
+    /// <summary>Choose distinct, UTF-16-safe names against a caller's entire pending batch.</summary>
+    private static string UniqueCopyName(string original,HashSet<string> occupied,bool preserveOriginal=false)
+    {
         if(preserveOriginal&&!occupied.Contains(original))return original;
         for(int i=2;i<=occupied.Count+2;i++)
         {
@@ -577,6 +589,52 @@ internal sealed class Scene3DWindow : Window
         var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Name=CopyName(p.Name),Position=p.Position with { X=p.Position.X<=99?p.Position.X+1:p.Position.X-1 } });
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
         RecordDraft(before);RefreshList(_draft.Count-1);
+    }
+
+    /// <summary>Array copies are not new input-controlled characters; ordinary geometry retains its material and physical body.</summary>
+    private static bool CanArrayCopy(ScenePrimitive3D item)=>item.Character is null&&item.ControlSpeed==0;
+
+    /// <summary>Collect a validated row of additional copies without editing the authoring draft while the dialog is open.</summary>
+    private async Task OpenArrayCopiesAsync()
+    {
+        int i=SelectedDraftIndex();
+        if(_importing||i<0||!CommitFields()||!CanArrayCopy(_draft[i])||_draft.Count>=ScenePrimitives3D.Limit)return;
+        var source=_draft[i];
+        var request=await new Scene3DArrayWindow(source,ScenePrimitives3D.Limit-_draft.Count)
+            .ShowDialog<Scene3DArrayRequest?>(this);
+        if(request is not { } row||!IsVisible||_selectedId!=source.Id)return;
+        CreateArrayCopies(row);
+    }
+
+    /// <summary>Validate the complete array including fresh mesh reads before applying one undoable draft operation.</summary>
+    internal bool CreateArrayCopies(Scene3DArrayRequest request)
+    {
+        int i=SelectedDraftIndex();
+        if(_importing||i<0||!CommitFields()||!CanArrayCopy(_draft[i]))return false;
+        var source=_draft[i];
+        if(!request.TryPositions(source.Position,ScenePrimitives3D.Limit-_draft.Count,out var positions))
+        { _assetStatus.Text=T("Scene3DArrayInvalid");return false; }
+        var names=_draft.Select(p=>p.Name).Concat(_source.Entities.Select(e=>e.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids=_draft.Select(p=>p.Id).Concat(_source.Entities.Select(e=>e.Id)).ToHashSet();
+        var copies=new List<ScenePrimitive3D>(positions.Length);
+        foreach(var position in positions)
+        {
+            Guid id;
+            do{id=Guid.NewGuid();}while(!ids.Add(id));
+            string name=UniqueCopyName(source.Name,names);names.Add(name);
+            var copy=source with{Id=id,Name=name,Position=position,RenderHidden=false};
+            if(!copy.IsValid)return false;
+            copies.Add(copy);
+        }
+        Dictionary<string,ObjTriangle[]> assets;
+        try{assets=ProjectMeshAssets.Load(_projectDirectory,_draft.Concat(copies));}
+        catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { _assetStatus.Text=T("Scene3DArrayRejected");return false; }
+        var before=CaptureDraft();
+        foreach(var asset in assets)_meshAssets[asset.Key]=asset.Value;
+        _draft.AddRange(copies);RecordDraft(before);RefreshList(_draft.Count-1);
+        _assetStatus.Text=string.Format(T("Scene3DArrayCreated"),copies.Count);
+        return true;
     }
 
     /// <summary>Capture the selected authored object, even across modal/scene changes; no scene mutation.</summary>
