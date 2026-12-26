@@ -13,7 +13,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetLightCone, GraphNodeTypes.SetLightRadius, GraphNodeTypes.SetLightColor, GraphNodeTypes.SetLightTint, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.ReadPose3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.SetScale3D, GraphNodeTypes.SetRotation3D, GraphNodeTypes.Rotate3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
-        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
+        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
     private readonly HashSet<Guid> _triggers;
     private readonly HashSet<Guid> _sceneTargets;
@@ -143,7 +143,7 @@ internal sealed class SceneGraphDraft
     internal static bool IsContactEvent(string type) => GraphNodeTypes.IsPairEvent(type);
     internal static bool IsKeyEvent(string type) => type is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
     internal static bool IsMovementEvent(string type) => type is GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop;
-    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick || IsMovementEvent(type) || IsTrigger(type) || IsContactEvent(type) || IsKeyEvent(type);
+    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.UiClick || IsMovementEvent(type) || IsTrigger(type) || IsContactEvent(type) || GraphNodeTypes.IsContactEvent3D(type) || IsKeyEvent(type);
     internal static Guid? ReadId(GraphNode node, string key) =>
         node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
     internal static string ReadValue(GraphNode node, string key) =>
@@ -156,6 +156,14 @@ internal sealed class SceneGraphDraft
         return Document.Nodes.Any(node => node.Id != except && node.NodeTypeId == type &&
             ReadId(node, "entity_id") is Guid a && ReadId(node, "other_entity_id") is Guid b &&
             GraphContactPair.Create(a, b, GraphNodeTypes.IsSensorEvent(type)) == pair);
+    }
+
+    /// <summary>Reject an event of the same type for the reversed 3D pair, independently of 2D.</summary>
+    private bool ContactPairUsed3D(string type,Guid first,Guid second,Guid? except=null)
+    {
+        var pair=GraphContactPair.Create(first,second);
+        return Document.Nodes.Any(node=>node.Id!=except&&node.NodeTypeId==type&&
+            ReadId(node,"from_3d_id") is Guid a&&ReadId(node,"to_3d_id") is Guid b&&GraphContactPair.Create(a,b)==pair);
     }
 
     /// <summary>Creates a node with its exact version-one ports and an event entry when appropriate.</summary>
@@ -251,6 +259,16 @@ internal sealed class SceneGraphDraft
             properties["mask"]=JsonSerializer.SerializeToElement(3);
             properties["distance_mm"]=JsonSerializer.SerializeToElement(120);
             properties["normal_percent"]=JsonSerializer.SerializeToElement(65);
+        }
+        else if(GraphNodeTypes.IsContactEvent3D(type))
+        {
+            var ids=_physicalBodies3D.OrderBy(id=>id).ToArray();
+            var candidate=(from first in ids from second in ids where first.CompareTo(second)<0&&!ContactPairUsed3D(type,first,second)
+                select (first,second)).FirstOrDefault();
+            if(candidate.first==Guid.Empty||candidate.second==Guid.Empty)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphContactEvent3DInvalid"));
+            properties["from_3d_id"]=JsonSerializer.SerializeToElement(candidate.first);
+            properties["to_3d_id"]=JsonSerializer.SerializeToElement(candidate.second);
         }
         else if(type is GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D)
         {
@@ -572,6 +590,14 @@ internal sealed class SceneGraphDraft
             properties["mask"]=JsonSerializer.SerializeToElement(value);
             properties["distance_mm"]=JsonSerializer.SerializeToElement(secondaryValue);
             properties["normal_percent"]=JsonSerializer.SerializeToElement(tertiaryValue);
+        }
+        else if(GraphNodeTypes.IsContactEvent3D(node.NodeTypeId))
+        {
+            if(reference is not Guid first||otherEntity is not Guid second||first==second||!_physicalBodies3D.Contains(first)||
+                !_physicalBodies3D.Contains(second)||ContactPairUsed3D(node.NodeTypeId,first,second,id))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphContactEvent3DInvalid"));
+            properties["from_3d_id"]=JsonSerializer.SerializeToElement(first);
+            properties["to_3d_id"]=JsonSerializer.SerializeToElement(second);
         }
         else if(node.NodeTypeId is GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D)
         {

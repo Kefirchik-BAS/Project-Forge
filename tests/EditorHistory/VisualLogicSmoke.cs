@@ -1124,6 +1124,32 @@ internal static class VisualLogicSmoke
             Events = contacts.Events.Append(Entry(reversed)).ToArray(), Connections = contacts.Connections.Append(Connect(reversed, "out", end)).ToArray() },
             dynamicBodies: solidContacts, solidBodies: solidContacts), "GRAPH_EVENT");
 
+        // A 3D pair with identical UUID values is still a different native namespace.
+        var enter3D=Node(GraphNodeTypes.ContactEnter3D,("from_3d_id",actorId),("to_3d_id",supportId));
+        var exit3D=Node(GraphNodeTypes.ContactExit3D,("from_3d_id",actorId),("to_3d_id",supportId));
+        var contacts3D=contacts with {Nodes=contacts.Nodes.Concat(new[]{enter3D,exit3D}).ToArray(),
+            Events=contacts.Events.Concat(new[]{Entry(enter3D),Entry(exit3D)}).ToArray(),
+            Connections=contacts.Connections.Concat(new[]{Connect(enter3D,"out",idleMessage),Connect(exit3D,"out",movingMessage)}).ToArray()};
+        var compiledContactEvent3D=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(contacts3D)),sceneEntities:solidContacts,
+            dynamicBodies:dynamicContacts,solidBodies:solidContacts,sceneObjects3D:solidContacts,physicalBodies3D:solidContacts);
+        var contactEventInstance3D=compiledContactEvent3D.Instantiate();contactEventInstance3D.Start();
+        if(!compiledContactEvent3D.ContactPairs.SequenceEqual([pair])||!compiledContactEvent3D.ContactPairs3D.SequenceEqual([pair])||
+            !contactEventInstance3D.HasContactEvent3D(new(supportId,actorId),true)||
+            contactEventInstance3D.HasContactEvent3D(pair with {Sensor=true},true)||
+            contactEventInstance3D.ContactChanged3D(new(supportId,actorId),true,256).Message!="Покой"||
+            contactEventInstance3D.ContactChanged3D(pair,false,256).Message!="Движение"||
+            contactEventInstance3D.ContactChanged(pair,true,256).Message!="Движение")
+            throw new Exception("3D contact event canonical identity or 2D isolation");
+        Reject(()=>contactEventInstance3D.ContactChanged3D(pair,true,1),"GRAPH_BUDGET");
+        Reject(()=>GraphCompiler.Compile(contacts3D,sceneObjects3D:solidContacts,physicalBodies3D:dynamicContacts),"GRAPH_REFERENCE");
+        var self3D=enter3D with {Properties=new(enter3D.Properties){["to_3d_id"]=JsonSerializer.SerializeToElement(actorId)}};
+        Reject(()=>GraphCompiler.Compile(contacts3D with {Nodes=contacts3D.Nodes.Select(n=>n.Id==enter3D.Id?self3D:n).ToArray()}),"GRAPH_REFERENCE");
+        var bad3D=enter3D with {Properties=new(enter3D.Properties){["entity_id"]=JsonSerializer.SerializeToElement(actorId)}};
+        Reject(()=>GraphCompiler.Compile(contacts3D with {Nodes=contacts3D.Nodes.Select(n=>n.Id==enter3D.Id?bad3D:n).ToArray()}),"GRAPH_PROPERTY");
+        var reversed3D=Node(GraphNodeTypes.ContactEnter3D,("from_3d_id",supportId),("to_3d_id",actorId));
+        Reject(()=>GraphCompiler.Compile(contacts3D with {Nodes=contacts3D.Nodes.Append(reversed3D).ToArray(),
+            Events=contacts3D.Events.Append(Entry(reversed3D)).ToArray(),Connections=contacts3D.Connections.Append(Connect(reversed3D,"out",end)).ToArray()}),"GRAPH_EVENT");
+
         var sensorId = Guid.NewGuid();
         var sensorEnter = Node(GraphNodeTypes.SensorEnter, ("entity_id", sensorId), ("other_entity_id", actorId));
         var sensorExit = Node(GraphNodeTypes.SensorExit, ("entity_id", sensorId), ("other_entity_id", actorId));
