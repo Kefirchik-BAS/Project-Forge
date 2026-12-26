@@ -37,9 +37,17 @@ public sealed partial class ProjectService
             plan.Before.Name != plan.After.Name || plan.ReplacementBytes.Length > MaxPrefabBytes ||
             !JsonSerializer.SerializeToUtf8Bytes(plan.After, PrefabJsonOptions).AsSpan().SequenceEqual(plan.ReplacementBytes))
             throw new InvalidDataException("Prefab replacement changed source identity.");
-        _ = await ResolvePrefabAsync(project, plan.Before.PrefabId).ConfigureAwait(false);
-        var source = await ReadPrefabSourceAsync(project, plan.FileName).ConfigureAwait(false);
-        if (source.Manifest.PrefabId != plan.Before.PrefabId || !source.Bytes.AsSpan().SequenceEqual(plan.ExpectedBytes))
+        return await WritePrefabRevisionAsync(project, plan.FileName, plan.Before.PrefabId,
+            plan.ExpectedBytes, plan.ReplacementBytes).ConfigureAwait(false);
+    }
+
+    /// <summary>Stage authorized revision bytes beside the source, revalidate, then replace atomically with a fresh backup.</summary>
+    private async Task<string> WritePrefabRevisionAsync(ForgeProjectManifest project, string fileName, Guid prefabId,
+        byte[] expected, byte[] replacement, Func<Task>? revalidateCandidate = null)
+    {
+        _ = await ResolvePrefabAsync(project, prefabId).ConfigureAwait(false);
+        var source = await ReadPrefabSourceAsync(project, fileName).ConfigureAwait(false);
+        if (source.Manifest.PrefabId != prefabId || !source.Bytes.AsSpan().SequenceEqual(expected))
             throw new InvalidDataException("Prefab changed after confirmation was prepared.");
         // Stage in the same folder, then recheck the complete old revision before the atomic replacement.
         string suffix = Guid.NewGuid().ToString("N");
@@ -51,13 +59,14 @@ public sealed partial class ProjectService
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 ownsTemporary = true;
-                await stream.WriteAsync(plan.ReplacementBytes).ConfigureAwait(false);
+                await stream.WriteAsync(replacement).ConfigureAwait(false);
                 await stream.FlushAsync().ConfigureAwait(false);
                 stream.Flush(flushToDisk: true);
             }
-            var latest = await ReadPrefabSourceAsync(project, plan.FileName).ConfigureAwait(false);
+            if (revalidateCandidate is not null) await revalidateCandidate().ConfigureAwait(false);
+            var latest = await ReadPrefabSourceAsync(project, fileName).ConfigureAwait(false);
             if (!string.Equals(source.Path, latest.Path, StringComparison.Ordinal) ||
-                !latest.Bytes.AsSpan().SequenceEqual(plan.ExpectedBytes))
+                !latest.Bytes.AsSpan().SequenceEqual(expected))
                 throw new InvalidDataException("Prefab changed while preparing replacement.");
             if (File.Exists(backup) || Directory.Exists(backup)) throw new IOException("Prefab backup path already exists.");
             File.Replace(temporary, latest.Path, backup);
