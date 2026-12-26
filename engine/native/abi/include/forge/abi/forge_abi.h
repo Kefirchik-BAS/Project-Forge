@@ -388,6 +388,20 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBody3DLastStepContacts(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
 
+/// @brief ABI 1.26 persistent solver contacts and transitions of the last successful fixed step.
+/// 0 active, 1 began, 2 ended. Inactive body pairs keep their last confirmed contact until wake.
+/// Destruction/detach invalidates pairs immediately, with no dangling counterpart events.
+/// Repeated queries do not consume transitions; no steps or failures modify caller output except
+/// insufficient capacity, which writes only required_count. Before the first step, all sets are empty.
+typedef enum ForgePhysics3DContactSet {
+    FORGE_CONTACT3D_ACTIVE = 0,
+    FORGE_CONTACT3D_BEGAN = 1,
+    FORGE_CONTACT3D_ENDED = 2
+} ForgePhysics3DContactSet;
+FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBody3DContacts(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, uint32_t contact_set,
+    ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
+
 /// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
 FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,

@@ -5,7 +5,7 @@ using ProjectForge.ManagedRuntime;
 /// <summary>Portable SDK lifecycle contract using a test-only identity provider; no external assemblies loaded.</summary>
 internal static class BehaviourRuntimeSmoke
 {
-    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
+    private sealed class TestLifetime : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
         internal readonly Dictionary<EntityId, uint> Generations = new();
@@ -39,6 +39,12 @@ internal static class BehaviourRuntimeSmoke
         internal Scene3DObjectId LastContact3DSource;
         public bool TryReadLastStepContacts3D(Scene3DObjectId objectId,out Scene3DObjectId[] objects)
         {LastContact3DReads++;LastContact3DSource=objectId;objects=LastContact3DIds??[];return LastContact3DIds is not null;}
+        internal Scene3DObjectId[]? PersistentContact3DIds;
+        internal int PersistentContact3DReads;
+        internal Scene3DObjectId PersistentContact3DSource;
+        internal Physics3DContactSet LastContactSet;
+        public bool TryReadContacts3D(Scene3DObjectId objectId,Physics3DContactSet set,out Scene3DObjectId[] objects)
+        {PersistentContact3DReads++;PersistentContact3DSource=objectId;LastContactSet=set;objects=PersistentContact3DIds??[];return PersistentContact3DIds is not null;}
         internal Scene3DObjectId[]? Sphere3DIds;
         internal SphereOverlap3DQuery LastSphere3D;
         internal int Sphere3DReads;
@@ -555,6 +561,48 @@ internal static class BehaviourRuntimeSmoke
             throw new Exception("Disposed 3D contact view");
     }
 
+    /// <summary>Verify bounded complete 3D contacts, caller-buffer atomicity, identity and lifetime isolation.</summary>
+    private static void VerifyPersistentContacts3D()
+    {
+        var world=new TestLifetime();var anchor=new EntityId(Guid.NewGuid());world.Generations[anchor]=1;
+        using var runtime=new BehaviourRuntime(world);var probe=new Probe([]);runtime.Attach(anchor,1,probe);
+        var view=probe.WorldAccess;
+        var source=new Scene3DObjectId(Guid.NewGuid());var a=new Scene3DObjectId(Guid.NewGuid());var b=new Scene3DObjectId(Guid.NewGuid());
+        var sentinel=new Scene3DObjectId(Guid.NewGuid());var output=new Scene3DObjectId[]{sentinel,sentinel,sentinel};
+        if(view.TryGetContacts3D(source,Physics3DContactSet.Began,output,out int count)||count!=0||output[0]!=sentinel)
+            throw new Exception("Unavailable 3D contact snapshot");
+        world.PersistentContact3DIds=[];
+        if(!view.TryGetContacts3D(source,Physics3DContactSet.Began,output,out count)||count!=0||output[0]!=sentinel)
+            throw new Exception("Empty 3D contact snapshot");
+        world.PersistentContact3DIds=[a,b];
+        if(view.TryGetContacts3D(source,Physics3DContactSet.Began,output.AsSpan(0,1),out count)||count!=2||output[0]!=sentinel||
+            !view.TryGetContacts3D(source,Physics3DContactSet.Began,output,out count)||count!=2||output[0]!=a||output[1]!=b||
+            output[2]!=sentinel||world.PersistentContact3DSource!=source||view.TryGetEntity(new EntityId(a.Value),out _))
+            throw new Exception("3D contact complete atomic copy/identity");
+        if(world.LastContactSet!=Physics3DContactSet.Began||
+            !view.TryGetContacts3D(source,Physics3DContactSet.Ended,output,out count)||world.LastContactSet!=Physics3DContactSet.Ended||
+            !view.TryGetContacts3D(source,Physics3DContactSet.Active,output,out count)||world.LastContactSet!=Physics3DContactSet.Active)
+            throw new Exception("3D contact set selection");
+        int reads=world.PersistentContact3DReads;
+        if(view.TryGetContacts3D(default,Physics3DContactSet.Active,output,out count)||count!=0||world.PersistentContact3DReads!=reads)
+            throw new Exception("Empty contact source delegated");
+        if(view.TryGetContacts3D(source,(Physics3DContactSet)3,output,out count)||count!=0||world.PersistentContact3DReads!=reads)
+            throw new Exception("Invalid contact set delegated");
+        foreach(var malformed in new Scene3DObjectId[][]{[a,a],[a,default],[a,source],
+            Enumerable.Range(0,256).Select(_=>new Scene3DObjectId(Guid.NewGuid())).ToArray()})
+        {
+            world.PersistentContact3DIds=malformed;
+            if(view.TryGetContacts3D(source,Physics3DContactSet.Began,output,out count)||count!=0||output[0]!=a)
+                throw new Exception("Malformed 3D contacts published");
+        }
+        world.PersistentContact3DIds=[b];
+        bool wrongThread=true;var thread=new Thread(()=>wrongThread=view.TryGetContacts3D(source,Physics3DContactSet.Began,output,out _));
+        thread.Start();thread.Join();if(wrongThread)throw new Exception("Cross-thread 3D contacts");
+        runtime.Dispose();
+        if(view.TryGetContacts3D(source,Physics3DContactSet.Began,output,out count)||count!=0||output[0]!=a)
+            throw new Exception("Disposed 3D contact view");
+    }
+
     /// <summary>Validate exact body samples, bounds, static/foreign targets, thread and disposal before dispatch.</summary>
     private static void VerifyPhysicsBody3D()
     {
@@ -773,6 +821,7 @@ internal static class BehaviourRuntimeSmoke
         VerifyRaycast3D();
         VerifySphereOverlap3D();
         VerifyLastStepContacts3D();
+        VerifyPersistentContacts3D();
         VerifyPhysicsBody3D();
         VerifyArea();
         VerifyDistanceJoint();

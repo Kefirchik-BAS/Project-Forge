@@ -23,6 +23,8 @@ struct Quaternion {
 };
 enum class MotionType { Static, Dynamic };
 enum class ShapeType { Box, Sphere, Cylinder, Capsule };
+// Persistent solver-pair state and non-consuming transitions of the latest completed tick.
+enum class ContactSet { Active, Began, Ended };
 
 struct BodyDescription {
     MotionType motion{MotionType::Static};
@@ -117,6 +119,10 @@ public:
     // This is a solver snapshot, not geometric overlap or persistent enter/exit state.
     // Invalid/stale/foreign body or backend failure leaves the output unchanged.
     bool last_step_contacts(BodyId id, std::vector<BodyId>& out) const;
+    // Sorted unique live solver partners. The last confirmed pair is retained while both participants
+    // are inactive; wake and a successful solve determine separation. Structural destruction purges
+    // all sets immediately without publishing a stale counterpart. Empty before first step.
+    bool contacts(BodyId id, ContactSet set, std::vector<BodyId>& out) const;
     // Exactly one 1/60 s solve. A backend failure is sticky: no further states or mutations are published.
     bool step();
 

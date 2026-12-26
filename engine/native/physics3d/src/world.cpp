@@ -10,6 +10,7 @@
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
@@ -20,6 +21,8 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 
 #include <algorithm>
+#include <array>
+#include <bitset>
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
@@ -93,6 +96,38 @@ public:
     }
 };
 
+// One bit per possible live backend index, with symmetric rows. Fixed-size, no allocations or
+// references to backend objects in callbacks. Indices are cleared when an ID is destroyed/reused.
+struct ContactRows {
+    std::array<std::bitset<max_bodies>,max_bodies> rows{};
+    void clear() noexcept { for(auto& row:rows) row.reset(); }
+    void erase(std::size_t index) noexcept {
+        rows[index].reset();
+        for(auto& row:rows) row.reset(index);
+    }
+    void mark(std::size_t a,std::size_t b) noexcept {
+        rows[a].set(b); rows[b].set(a);
+    }
+};
+
+// PhysicsSystem currently uses JobSystemSingleThreaded; callbacks therefore never race for rows.
+// A future worker pool must replace this with an atomic/worker-local collection before enabling it.
+class ContactObserver final : public JPH::ContactListener {
+public:
+    ContactRows observed;
+    bool valid{true};
+    void reset() noexcept { observed.clear(); valid=true; }
+    void record(const JPH::Body& a,const JPH::Body& b) noexcept {
+        const auto first=a.GetID().GetIndex(), second=b.GetID().GetIndex();
+        if(first>=max_bodies||second>=max_bodies||first==second){valid=false;return;}
+        observed.mark(first,second);
+    }
+    void OnContactAdded(const JPH::Body& a,const JPH::Body& b,const JPH::ContactManifold&,JPH::ContactSettings&) override { record(a,b); }
+    void OnContactPersisted(const JPH::Body& a,const JPH::Body& b,const JPH::ContactManifold&,JPH::ContactSettings&) override { record(a,b); }
+    // Removed is deliberately not dereferenced: Jolt may already have destroyed a body and also
+    // removes cached manifolds when bodies sleep. Derive pair deltas only after successful Update.
+};
+
 std::atomic<BodyId> next_id{1};
 // Do not wrap: zero is an explicit exhaustion/failure sentinel.
 BodyId allocate_id() noexcept {
@@ -151,6 +186,8 @@ struct World::Impl {
     BroadFilter broad_filter;
     JPH::TempAllocatorImplWithMallocFallback temporary{8U*1024U*1024U};
     JPH::JobSystemSingleThreaded jobs{JPH::cMaxPhysicsJobs};
+    ContactObserver contact_observer; // must outlive PhysicsSystem
+    ContactRows active_contacts,began_contacts,ended_contacts;
     JPH::PhysicsSystem system;
     struct Entry { JPH::BodyID backend; MotionType motion; };
     std::unordered_map<BodyId,Entry> bodies;
@@ -160,14 +197,49 @@ struct World::Impl {
     explicit Impl(Vec3 gravity) {
         system.Init(static_cast<JPH::uint>(max_bodies),0,16384,16384,layers,broad_filter,pair_filter);
         system.SetGravity(vector(gravity));
+        system.SetContactListener(&contact_observer);
         bodies.reserve(max_bodies);
     }
     ~Impl() {
+        system.SetContactListener(nullptr);
         auto& api=system.GetBodyInterface();
         for (const auto& pair:bodies) {
             api.RemoveBody(pair.second.backend);
             api.DestroyBody(pair.second.backend);
         }
+    }
+
+    // Forget a structural removal immediately. No transition may refer to a dead/reused backend slot.
+    void forget_contacts(JPH::BodyID backend) noexcept {
+        const auto index=backend.GetIndex();
+        if(index>=max_bodies)return;
+        active_contacts.erase(index); began_contacts.erase(index); ended_contacts.erase(index);
+        contact_observer.observed.erase(index);
+    }
+
+    // Only successful physics ticks publish state. Keep the last confirmed pair when both bodies
+    // are inactive (static bodies never become active); unlike the raw Jolt contact cache, sleep
+    // does not generate an exit. While awake, callbacks re-establish or end it on the next solve.
+    // These are solver pairs, not continuous geometric overlap or user callbacks inside Jolt.
+    bool publish_contacts() noexcept {
+        if(!contact_observer.valid)return false;
+        std::bitset<max_bodies> live,inactive;
+        const auto& api=system.GetBodyInterface();
+        for(const auto& [id,entry]:bodies) {
+            (void)id;
+            const auto index=entry.backend.GetIndex();
+            if(index>=max_bodies||live.test(index))return false;
+            live.set(index);
+            if(!api.IsActive(entry.backend))inactive.set(index);
+        }
+        for(std::size_t i=0;i<max_bodies;++i) {
+            auto next=live.test(i)?contact_observer.observed.rows[i]&live:std::bitset<max_bodies>{};
+            if(inactive.test(i))next|=active_contacts.rows[i]&inactive;
+            began_contacts.rows[i]=next&~active_contacts.rows[i];
+            ended_contacts.rows[i]=active_contacts.rows[i]&~next;
+            active_contacts.rows[i]=next;
+        }
+        return true;
     }
 
     // Snapshot one live solver body without exposing backend handles.
@@ -245,6 +317,7 @@ BodyId World::create(const BodyDescription& description) {
     if (id==0) return 0;
     const auto backend=api.CreateAndAddBody(settings,dynamic?JPH::EActivation::Activate:JPH::EActivation::DontActivate);
     if (backend.IsInvalid()) return 0;
+    impl_->forget_contacts(backend);
     try {
         impl_->bodies.emplace(id,Impl::Entry{backend,description.motion});
     } catch (...) {
@@ -258,6 +331,7 @@ bool World::destroy(BodyId id) {
     const auto entry=impl_->bodies.find(id);
     if (entry==impl_->bodies.end()) return false;
     auto& api=impl_->system.GetBodyInterface();
+    impl_->forget_contacts(entry->second.backend);
     api.RemoveBody(entry->second.backend);
     api.DestroyBody(entry->second.backend);
     impl_->bodies.erase(entry);
@@ -465,13 +539,37 @@ bool World::last_step_contacts(BodyId id, std::vector<BodyId>& out) const {
     out=std::move(result);
     return true;
 }
+// The snapshots are read-only and repeatable throughout a tick; invalid sources/modes leave out untouched.
+bool World::contacts(BodyId id,ContactSet set,std::vector<BodyId>& out) const {
+    if(!impl_->healthy)return false;
+    const auto source=impl_->bodies.find(id);
+    if(source==impl_->bodies.end())return false;
+    const ContactRows* rows=nullptr;
+    switch(set) {
+        case ContactSet::Active: rows=&impl_->active_contacts;break;
+        case ContactSet::Began: rows=&impl_->began_contacts;break;
+        case ContactSet::Ended: rows=&impl_->ended_contacts;break;
+        default:return false;
+    }
+    const auto index=source->second.backend.GetIndex();
+    if(index>=max_bodies)return false;
+    std::vector<BodyId> result;
+    result.reserve(rows->rows[index].count());
+    for(const auto& [other,entry]:impl_->bodies)
+        if(other!=id&&rows->rows[index].test(entry.backend.GetIndex()))result.push_back(other);
+    std::sort(result.begin(),result.end());
+    out=std::move(result);
+    return true;
+}
+
 bool World::step() {
     if (!impl_->healthy || impl_->ticks==std::numeric_limits<std::uint64_t>::max()) return false;
+    impl_->contact_observer.reset();
     const auto result=impl_->system.Update(fixed_delta,1,&impl_->temporary,&impl_->jobs);
     if (result!=JPH::EPhysicsUpdateError::None ||
         std::any_of(impl_->bodies.begin(),impl_->bodies.end(),[this](const auto& pair) {
             return !Impl::valid_state(impl_->read(pair.second));
-        })) {
+        }) || !impl_->publish_contacts()) {
         impl_->healthy=false;
         return false;
     }
