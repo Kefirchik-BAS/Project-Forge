@@ -1,0 +1,138 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Editor-only association with a stable project prefab ID and the last observed source groups.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ForgePrefabInstance
+{
+    [JsonRequired] public int SchemaVersion { get; init; } = 1;
+    [JsonRequired] public Guid PrefabId { get; init; }
+    [JsonRequired] public Dictionary<string, string> Baseline { get; init; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>A completed refresh plan, including the groups that remain local.</summary>
+internal sealed record PrefabRefreshResult(ForgeSceneEntity Entity, string SourceName, int Updated, int Overrides);
+
+/// <summary>Three-way group comparison: authoring metadata only; the engine always sees materialized components.</summary>
+internal static class PrefabInstanceRules
+{
+    // Coupled visual parts must update together, or a sprite/atlas/animation/material could become inconsistent.
+    private static readonly (string Key, string[] Types)[] Groups =
+    [
+        ("visual", ["forge.sprite2d", SceneSpriteRegion.TypeId, SceneSpritePresentation.TypeId, SceneSpriteAnimation.TypeId, SceneMaterials.TypeId]),
+        ("physics", [SceneBox2D.TypeId]),
+        ("decoration", [SceneDecorBehaviour.TypeId]),
+        ("particles", [SceneParticleEmitter.TypeId]),
+        ("lighting", [SceneLighting2D.TypeId, SceneShadow2D.TypeId])
+    ];
+
+    /// <summary>Validate all required signatures and reject ambiguous or future metadata versions.</summary>
+    internal static void Validate(ForgePrefabInstance? instance)
+    {
+        if (instance is null) return;
+        if (instance.SchemaVersion != 1 || instance.PrefabId == Guid.Empty || instance.Baseline is null ||
+            instance.Baseline.Count != Groups.Length ||
+            Groups.Any(group => !instance.Baseline.TryGetValue(group.Key, out var hash) ||
+                hash is null || hash.Length != 64 || hash.Any(c => c is not (>= '0' and <= '9' or >= 'a' and <= 'f'))))
+            throw new InvalidDataException("Invalid linked prefab instance metadata.");
+    }
+
+    /// <summary>Return the given group's components in a stable order independent of document ordering.</summary>
+    private static ForgeSceneComponent[] Components(ForgeSceneEntity entity, string[] types) =>
+        entity.Components.Where(c => types.Contains(c.TypeId, StringComparer.Ordinal))
+            .OrderBy(c => c.TypeId, StringComparer.Ordinal).ToArray();
+
+    /// <summary>Normalize object key order recursively while keeping array order and exact JSON numeric representation.</summary>
+    private static void Canonical(Utf8JsonWriter writer, JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in value.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(property.Name);
+                    Canonical(writer, property.Value);
+                }
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in value.EnumerateArray()) Canonical(writer, item);
+                writer.WriteEndArray();
+                break;
+            default:
+                value.WriteTo(writer);
+                break;
+        }
+    }
+
+    /// <summary>Hash a complete group including component type/version and all values, even when it is absent.</summary>
+    private static string Fingerprint(ForgeSceneComponent[] components)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+            Canonical(writer, JsonSerializer.SerializeToElement(components));
+        return Convert.ToHexStringLower(SHA256.HashData(buffer.ToArray()));
+    }
+
+    /// <summary>Capture all supported groups from the actual source, including empty groups.</summary>
+    private static Dictionary<string, string> Baseline(ForgeSceneEntity source) =>
+        Groups.ToDictionary(g => g.Key, g => Fingerprint(Components(source, g.Types)), StringComparer.Ordinal);
+
+    /// <summary>Create an ordinary authored object with an optional persistent link; identity and pose remain scene-local.</summary>
+    internal static ForgeSceneEntity Instantiate(ForgePrefabManifest source) =>
+        source.Root with
+        {
+            Id = Guid.NewGuid(), ParentId = null,
+            PrefabInstance = new() { PrefabId = source.PrefabId, Baseline = Baseline(source.Root) }
+        };
+
+    /// <summary>Compare current values to the last source; report the number of locally changed groups.</summary>
+    internal static int CountOverrides(ForgeSceneEntity entity)
+    {
+        if (entity.PrefabInstance is not { } link) return 0;
+        Validate(link);
+        return Groups.Count(group => Fingerprint(Components(entity, group.Types)) != link.Baseline[group.Key]);
+    }
+
+    /// <summary>Apply source changes to inherited groups only, preserving local pose, identity, activity, links and unrelated components.</summary>
+    internal static PrefabRefreshResult Refresh(ForgeSceneEntity entity, ForgePrefabManifest source)
+    {
+        var link = entity.PrefabInstance ?? throw new InvalidDataException("Object has no prefab link.");
+        Validate(link);
+        if (source.PrefabId != link.PrefabId) throw new InvalidDataException("Prefab source UUID changed.");
+        var next = entity.Components.ToList();
+        var newBaseline = Baseline(source.Root);
+        int updated = 0, overrides = 0;
+        bool baselineChanged = false;
+        foreach (var group in Groups)
+        {
+            var current = Fingerprint(Components(entity, group.Types));
+            string previous = link.Baseline[group.Key], latest = newBaseline[group.Key];
+            if (previous != latest) baselineChanged = true;
+            if (current != previous)
+            {
+                if (current != latest) overrides++;
+                continue;
+            }
+            if (current == latest) continue;
+            next.RemoveAll(c => group.Types.Contains(c.TypeId, StringComparer.Ordinal));
+            next.AddRange(Components(source.Root, group.Types));
+            updated++;
+        }
+        var result = !baselineChanged && updated == 0 ? entity : entity with
+        {
+            Components = updated == 0 ? entity.Components : next.ToArray(),
+            PrefabInstance = link with { Baseline = newBaseline }
+        };
+        return new(result, source.Name, updated, overrides);
+    }
+
+    /// <summary>Detach without removing components or changing any scene identity.</summary>
+    internal static ForgeSceneEntity Detach(ForgeSceneEntity entity) =>
+        entity.PrefabInstance is null ? entity : entity with { PrefabInstance = null };
+}
