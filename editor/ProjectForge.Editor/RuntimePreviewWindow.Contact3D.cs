@@ -14,6 +14,7 @@ internal sealed partial class RuntimePreviewWindow
     private readonly ComboBox _contactBody=new(){Name="Physics3DContactBody",MinWidth=180,MaxWidth=340};
     private readonly TextBlock _contactResult=new(){Name="Physics3DContactResult",TextWrapping=TextWrapping.Wrap,FontSize=12};
     private readonly TextBlock _groundResult=new(){Name="Physics3DGroundResult",TextWrapping=TextWrapping.Wrap,FontSize=12};
+    private readonly TextBlock _characterJumpResult=new(){Name="Physics3DCharacterJumpResult",TextWrapping=TextWrapping.Wrap,FontSize=12,IsVisible=false};
     private (Guid Id,string Name)[] _contactChoices=[];
     private bool _contactReady,_contactUpdating;
 
@@ -27,7 +28,7 @@ internal sealed partial class RuntimePreviewWindow
             control.VerticalAlignment=Avalonia.Layout.VerticalAlignment.Center;
             row.Children.Add(control);
         }
-        _contactPanel.Children.Add(row);_contactPanel.Children.Add(_contactResult);_contactPanel.Children.Add(_groundResult);footer.Children.Add(_contactPanel);
+        _contactPanel.Children.Add(row);_contactPanel.Children.Add(_contactResult);_contactPanel.Children.Add(_groundResult);_contactPanel.Children.Add(_characterJumpResult);footer.Children.Add(_contactPanel);
         _contactToggle.IsCheckedChanged+=(_,_)=>RefreshContactInspector();
         _contactBody.SelectionChanged+=(_,_)=>{if(!_contactUpdating)RefreshContactInspector();};
         _contactPanel.GotFocus+=(_,_)=>_runtimeService.SetPreviewFocus(false);
@@ -57,7 +58,7 @@ internal sealed partial class RuntimePreviewWindow
     {
         _contactUpdating=true;
         _contactToggle.IsChecked=false;_contactChoices=[];_contactBody.ItemsSource=null;
-        _contactPanel.IsVisible=false;_contactResult.Text=_groundResult.Text="";
+        _contactPanel.IsVisible=false;_contactResult.Text=_groundResult.Text=_characterJumpResult.Text="";_characterJumpResult.IsVisible=false;
         if(_scene3DPreview is not null){_scene3DPreview.ContactProbe=null;_scene3DPreview.GroundProbe=null;}
         _contactUpdating=false;
     }
@@ -71,7 +72,7 @@ internal sealed partial class RuntimePreviewWindow
         if(_scene3DPreview is not null){_scene3DPreview.ContactProbe=null;_scene3DPreview.GroundProbe=null;}
         if(!_contactPanel.IsVisible||_contactToggle.IsChecked!=true)
         {
-            _contactBody.IsEnabled=false;_contactResult.Text=_groundResult.Text="";
+            _contactBody.IsEnabled=false;_contactResult.Text=_groundResult.Text=_characterJumpResult.Text="";_characterJumpResult.IsVisible=false;
             if(previous.HasValue||previousGround.HasValue)_scene3DPreview?.InvalidateVisual();
             return;
         }
@@ -103,6 +104,7 @@ internal sealed partial class RuntimePreviewWindow
                 EditorLocalization.Format("Physics3DContactHits",ids.Length,names);
         }
         RefreshGroundSupport();
+        RefreshCharacterJumpTiming();
         _scene3DPreview?.InvalidateVisual();
     }
 
@@ -119,6 +121,24 @@ internal sealed partial class RuntimePreviewWindow
         if(name.Length>36)name=name[..36]+"…";
         _groundResult.Text=EditorLocalization.Format("Physics3DGroundHit",name,ground.Fraction*query.Distance,ground.Normal.Y);
         _scene3DPreview!.GroundProbe=ground;
+    }
+
+    /// <summary>Show real buffered input and edge grace for characters only, using fixed ticks rather than wall time.</summary>
+    private void RefreshCharacterJumpTiming()
+    {
+        if((_contactBody.SelectedItem as ComboBoxItem)?.Tag is Guid id&&
+            _runtimeService.TryReadScene3DCharacterJump(new Scene3DObjectId(id),out var status))
+        {
+            _characterJumpResult.IsVisible=true;
+            _characterJumpResult.Text=EditorLocalization.Format("Physics3DCharacterJumpTiming",
+                status.BufferMs,status.BufferTicks,status.CoyoteMs,status.CoyoteTicks,
+                EditorLocalization.Get(status.PressQueued?"Physics3DCharacterJumpQueued":"Physics3DCharacterJumpNotQueued"));
+        }
+        else
+        {
+            _characterJumpResult.IsVisible=false;
+            _characterJumpResult.Text="";
+        }
     }
 
     /// <summary>Keep the diagnostic controls' keyboard navigation out of game input.</summary>
