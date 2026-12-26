@@ -14,7 +14,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneGroundProbe3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -120,6 +120,13 @@ internal sealed partial class EngineRuntimeService
             if (hit.Entity is Guid id)
                 sample = new(true, new Scene3DObjectId(id), hit.Fraction, hit.Point, hit.Normal);
             return true;
+        }
+
+        /// <summary>Query only the separate live 3D solver owned by this runtime.</summary>
+        public bool TryReadGroundProbe3D(in GroundProbe3DQuery query,out GroundProbe3DHit hit)
+        {
+            hit=default;
+            return !owner._disposed&&owner._world!=0&&owner.TryQueryScene3DGround(in query,out hit);
         }
 
         /// <summary>Read the spherical overlap from the separate 3D native world, never the 2D entity map.</summary>

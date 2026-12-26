@@ -709,6 +709,9 @@ public partial class MainWindow
             if(sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out int overlapCount)||overlapCount!=0||
                 overlapOutput[0]!=overlapSentinel)throw new Exception("SDK overlap before world");
             var body3D=new Scene3DObjectId(cube.Id);
+            var supportQuery=new GroundProbe3DQuery(body3D,.15f,.5f,Raycast3DMask.Static);
+            if(sdkWorld.TryProbeGround3D(supportQuery,out var support)||support!=default)
+                throw new Exception("SDK ground query before 3D world");
             var contactOutput=new Scene3DObjectId[]{overlapSentinel,overlapSentinel};
             if(sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out int contactCount)||contactCount!=0||contactOutput[0]!=overlapSentinel)
                 throw new Exception("SDK contacts before 3D world");
@@ -776,6 +779,14 @@ public partial class MainWindow
             // The SDK exposes actual solver state and native commands, not the authoring mirror.
             runtime.SetPaused(true);
             var floor3D=new Scene3DObjectId(floor.Id);
+            bool groundSupported=EngineRuntimeService.QueryNativeAbiMinor()>=25;
+            if(System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiPhysics3DGroundQuery>()!=24||
+                System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiPhysics3DGroundHit>()!=48||
+                sdkWorld.TryProbeGround3D(supportQuery,out support)!=groundSupported||support!=default||
+                sdkWorld.TryProbeGround3D(supportQuery with{Distance=0},out support)||support!=default||
+                sdkWorld.TryProbeGround3D(supportQuery with{Source=new(disabled.Id)},out support)||support!=default||
+                sdkWorld.TryProbeGround3D(supportQuery with{Source=new(sdkAnchor.Id)},out support)||support!=default)
+                throw new Exception("SDK ground query capability/airborne/invalid/disabled/2D source");
             bool contactsSupported=EngineRuntimeService.QueryNativeAbiMinor()>=21;
             if(sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount)!=contactsSupported||
                 contactCount!=0||contactOutput[0]!=overlapSentinel||
@@ -842,17 +853,23 @@ public partial class MainWindow
             if(overlapSupported && (!sdkWorld.TryOverlapSphere3D(new(new(0,4,0),.1f,Raycast3DMask.Dynamic),overlapOutput,out overlapCount)||
                 overlapCount!=0||!sdkWorld.TryOverlapSphere3D(new(landed.Position,.1f,Raycast3DMask.Dynamic),overlapOutput,out overlapCount)||
                 overlapCount!=1||overlapOutput[0]!=body3D))throw new Exception("SDK sphere did not observe live moved geometry");
+            if(groundSupported&&(!sdkWorld.TryProbeGround3D(supportQuery,out support)||!support.HasHit||
+                support.Object!=floor3D||support.Normal.Y<.99f||Math.Abs(support.Point.Y)>.005f||
+                !sdkWorld.TryProbeGround3D(supportQuery with{Mask=Raycast3DMask.Dynamic},out support)||support!=default))
+                throw new Exception("SDK ground probe did not see live resting sphere or apply mask");
             runtime.ConfigureScene3D([]);
             if(runtime.NativeScene3DCount!=0||sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
                 sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TrySetPhysicsVelocity3D(body3D,Vector3.One)||
                 sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0||
-                sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount)||contactCount!=0)
+                sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount)||contactCount!=0||
+                sdkWorld.TryProbeGround3D(supportQuery,out support)||support!=default)
                 throw new Exception("Physics3D world did not clear");
             runtime.Dispose();
             if(sdkWorld.TryRaycast3D(sdkQuery,out absent3D)||absent3D!=default||
                 sdkWorld.TryGetPhysicsBody3D(body3D,out missingBody)||missingBody!=default||sdkWorld.TryApplyPhysicsAngularImpulse3D(body3D,Vector3.One)||
                 sdkWorld.TryOverlapSphere3D(overlapQuery,overlapOutput,out overlapCount)||overlapCount!=0||
-                sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount)||contactCount!=0)
+                sdkWorld.TryGetLastStepContacts3D(body3D,contactOutput,out contactCount)||contactCount!=0||
+                sdkWorld.TryProbeGround3D(supportQuery,out support)||support!=default)
                 throw new Exception("Disposed SDK 3D world");
             await VerifyContactInspectorAsync(directory,_currentScene!,floor.Id,cube.Id,contactsSupported);
             await VerifyContactGraphAsync(project,_currentScene!,floor.Id,cube.Id,contactsSupported);

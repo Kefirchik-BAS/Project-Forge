@@ -520,3 +520,7 @@ Existing `Forge_AttachPhysicsBody3D` and `Forge_AttachPhysicsBody3DWithMotion` a
 ### Physics3D rotation locks (ABI 1.24)
 
 `Forge_AttachPhysicsBody3DConstrained` adds explicit rotation-lock mask 0–7 to the existing body and motion descriptors. Bits `FORGE_PHYSICS3D_LOCK_ROTATION_X`, `_Y`, `_Z` constrain world angular axes in Jolt; translation remains unconstrained. Requires ABI 1.24; existing entrypoints do not lock axes.
+
+### Physics3D ground support (ABI 1.25)
+
+`Forge_QueryPhysics3DGround(engine, world, query, out_hit)` — read-only closest qualifying support beneath a live attached body, casting its real shape in world −Y, excluding itself. Distance .005–2 m; min normal Y .05–1; static/dynamic mask 1/2/3. Hit includes counterpart handle, cast fraction, point and unit normal. Successful miss = zero handle/point/normal, fraction 1. Errors preserve output, OFF = UNSUPPORTED.

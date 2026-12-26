@@ -348,6 +348,24 @@ FORGE_API ForgeResult FORGE_CALL Forge_QueryPhysics3DSegment(
     ForgeEngineHandle engine, ForgeWorldHandle world,
     const ForgePhysics3DSegmentQuery* query, ForgePhysics3DSegmentHit* out_hit);
 
+/// @brief ABI 1.25 downward sweep of the actual attached collider, excluding itself.
+typedef struct ForgePhysics3DGroundQuery {
+    uint32_t struct_size, mask;
+    ForgeEntityHandle source_entity;
+    float distance, min_normal_y;
+} ForgePhysics3DGroundQuery;
+typedef struct ForgePhysics3DGroundHit {
+    uint32_t struct_size, hit;
+    ForgeEntityHandle entity;
+    float fraction, point_x, point_y, point_z, normal_x, normal_y, normal_z;
+    uint32_t reserved;
+} ForgePhysics3DGroundHit;
+/// @brief Read-only nearest upward-facing support, distance .005–2m, min_normal_y .05–1.
+/// A completed miss returns hit/entity=0, fraction=1, zero point and normal. No failure writes output.
+FORGE_API ForgeResult FORGE_CALL Forge_QueryPhysics3DGround(
+    ForgeEngineHandle engine, ForgeWorldHandle world,
+    const ForgePhysics3DGroundQuery* query, ForgePhysics3DGroundHit* out_hit);
+
 /// @brief ABI 1.20 spherical overlap query, metres; mask 1 static, 2 dynamic.
 typedef struct ForgePhysics3DSphereQuery {
     uint32_t struct_size, mask;

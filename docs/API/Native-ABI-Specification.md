@@ -11,7 +11,7 @@ ABI предназначен для контролируемого вызова 
 
 ## 2. ABI versioning
 
-- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.24.
+- ABI version: MAJOR.MINOR. Current implemented additive surface: 1.25.
 - Engine Host публикует ABI version при старте.
 - Managed bootstrap запрашивает ApiInfo до любого другого вызова.
 - Несовпадающий MAJOR — отказ загрузки.
@@ -314,3 +314,7 @@ Shape code 4 defines a local Y-axis capsule for both attach entrypoints. Radius 
 ### Native Physics3D rotation locks (ABI 1.24)
 
 `Forge_AttachPhysicsBody3DConstrained(engine, world, entity, description, motion, rotation_locks)` uses the existing body and motion descriptors without layout changes. Mask bits 1/2/4 lock world angular X/Y/Z; all translations remain free; zero behaves like the 1.18 entrypoint. Unknown bits, nonzero mask on a static body and nonzero initial angular speed along a locked axis are invalid. Jolt constrains angular velocity and torque during actual solve; existing angular velocity/impulse commands may have their locked components suppressed. This constrains world angular motion, not arbitrary Euler angles. The initial orientation is preserved, so an initially upright capsule with X/Z locked may yaw but not tip. Optional OFF returns UNSUPPORTED.
+
+### Native Physics3D downward support query (ABI 1.25)
+
+`Forge_QueryPhysics3DGround` casts the live source collider along world −Y without stepping or mutating the world. `ForgePhysics3DGroundQuery` (24 bytes) contains struct size, static/dynamic mask (1/2/3), world-owned source entity, distance in metres [.005, 2], and upward unit-normal Y threshold [.05, 1]. `ForgePhysics3DGroundHit` (48 bytes) contains size, hit flag, counterpart entity, fraction [0,1], world contact point on counterpart, upward unit normal and reserved zero. Self excluded; initial contact may give fraction 0. Nearest qualifying support is selected from actual Jolt narrow-phase results, stable tie by body ID. On a completed miss: hit/entity zero, fraction 1, point and normal zero. Invalid, foreign, detached or unavailable handles, malformed sizes and queries return errors without writing output; Jolt-disabled returns UNSUPPORTED. No ABI 1.24 layout changes.

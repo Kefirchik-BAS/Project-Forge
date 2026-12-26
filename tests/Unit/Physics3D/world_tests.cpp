@@ -284,6 +284,51 @@ int main() {
     upright=locked_world.state(walker_id);
     require(upright&&near(upright->position.y,1,.08f)&&near(upright->rotation.x,0,.001f)&&near(upright->rotation.z,0,.001f)&&
         std::abs(upright->velocity.y)<.2f,"locked capsule remains upright after ground contact");
+    // Sweep the actual live capsule downward, excluding its own collider.
+    GroundHit resting_support;
+    require(locked_world.query_ground({walker_id,.15f,.5f,1},resting_support)&&resting_support.body&&
+        resting_support.normal.y>.95f&&resting_support.fraction<.8f,"resting_support capsule support");
+    World probe({0,0,0});
+    const auto probe_floor=probe.create(ground());
+    walker.position={0,1.05f,0};const auto probe_body=probe.create(walker);
+    GroundHit support;
+    require(probe_floor&&probe_body&&probe.query_ground({probe_body,.1f,.5f,1},support)&&
+        support.body==probe_floor&&near(support.fraction,.5f,.03f)&&near(support.normal.y,1,.005f)&&
+        near(support.point.y,0,.005f)&&probe.tick()==0,"capsule support sweep geometry");
+    const auto previous_support=support;
+    require(!probe.query_ground({probe_body,0,.5f,1},support)&&support.body==previous_support.body&&
+        !probe.query_ground({probe_body,.1f,.5f,4},support)&&support.body==previous_support.body&&
+        !probe.query_ground({walker_id,.1f,.5f,1},support)&&support.body==previous_support.body,"invalid queries leave result intact");
+    require(probe.query_ground({probe_body,.02f,.5f,1},support)&&!support.body&&support.fraction==1&&
+        support.normal==Vec3{}&&support.point==Vec3{},"short sweep misses");
+    require(probe.query_ground({probe_body,.1f,.5f,2},support)&&!support.body,"static body mask");
+    World ledge({0,0,0});
+    auto edge=ground();edge.position={.4f,-.5f,0};edge.half_extent={.15f,.5f,1};
+    const auto edge_id=ledge.create(edge);const auto edge_body=ledge.create(walker);
+    SegmentHit center;
+    require(ledge.query_segment({{0,.5f,0},{0,-.5f,0},1,0},center)&&!center.body,
+        "center ray misses offset ledge");
+    require(ledge.query_ground({edge_body,.4f,.5f,1},support)&&support.body==edge_id&&support.normal.y>.5f,
+        "capsule footprint detects offset ledge");
+    World wall_only({0,0,0});
+    auto side=ground();side.position={.75f,1,0};side.half_extent={.25f,2,2};
+    require(wall_only.create(side)!=0,"side wall");
+    const auto wall_body=wall_only.create(walker);
+    require(wall_only.query_ground({wall_body,.2f,.5f,1},support)&&!support.body,"wall is not ground");
+    World slope_probe({0,0,0});
+    auto ramp=ground();ramp.position={0,-.5f,0};ramp.half_extent={3,.5f,3};
+    // Thirty-degree ramp: upward normal cosine is about .866.
+    ramp.rotation={0,0,std::sin(3.14159265f/12),std::cos(3.14159265f/12)};
+    const auto ramp_id=slope_probe.create(ramp);
+    walker.position={0,1.3f,0};const auto ramp_body=slope_probe.create(walker);
+    require(slope_probe.query_ground({ramp_body,.6f,.7f,1},support)&&support.body==ramp_id&&
+        near(support.normal.y,.866f,.03f),"gentle slope passes threshold");
+    require(slope_probe.query_ground({ramp_body,.6f,.95f,1},support)&&!support.body,"steep slope threshold rejection");
+    World moving_platform({0,0,0});auto platform=ground();platform.motion=MotionType::Dynamic;
+    const auto platform_id=moving_platform.create(platform);walker.position={0,1.05f,0};
+    const auto platform_walker=moving_platform.create(walker);
+    require(moving_platform.query_ground({platform_walker,.1f,.5f,2},support)&&support.body==platform_id,
+        "moving platform counts under dynamic mask");
     World fixed_rotation({0,0,0});
     auto fixed_body=walker;fixed_body.position={0,0,0};fixed_body.rotation_locks=7;
     auto fixed_id=fixed_rotation.create(fixed_body);

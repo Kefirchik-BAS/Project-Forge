@@ -52,6 +52,13 @@ public interface ISceneRaycast3DReader
     bool TryReadRaycast3D(in Raycast3DQuery query, out Raycast3DHit sample);
 }
 
+/// <summary>Optional host adapter for the current collider's actual downward support sweep.</summary>
+public interface ISceneGroundProbe3DReader
+{
+    /// <summary>Return an immutable support result; a completed miss is default.</summary>
+    bool TryReadGroundProbe3D(in GroundProbe3DQuery query,out GroundProbe3DHit hit);
+}
+
 /// <summary>Optional host adapter to a bounded complete live 3D geometric overlap snapshot.</summary>
 public interface ISceneSphereOverlap3DReader
 {
@@ -292,6 +299,16 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 return false;
             hit = sample;
             return true;
+        }
+
+        /// <summary>Validate the owning world, thread and immutable ground result before publishing.</summary>
+        public bool TryProbeGround3D(in GroundProbe3DQuery query,out GroundProbe3DHit hit)
+        {
+            hit=default;
+            if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||owner._world.WorldId!=Id||
+                !query.IsValid||owner._world is not ISceneGroundProbe3DReader reader||
+                !reader.TryReadGroundProbe3D(in query,out var sample)||!sample.IsValidFor(in query))return false;
+            hit=sample;return true;
         }
 
         /// <summary>Validate the owner, query and complete bounded 3D result before copying into the caller's span.</summary>

@@ -63,6 +63,19 @@ struct SegmentHit {
     Vec3 normal{}; // zero when starting inside a solid or when no hit
 };
 
+// Downward sweep of a live attached convex collider, automatically excluding that body.
+// A support normal must have world Y >= min_normal_y. Distances are in metres.
+struct GroundQuery {
+    BodyId source{};
+    float distance{0.1f}, min_normal_y{0.5f};
+    std::uint32_t mask{3};
+};
+struct GroundHit {
+    BodyId body{};
+    float fraction{1};
+    Vec3 point{}, normal{}; // actual counterpart point and upward-facing unit normal
+};
+
 // Sphere overlap in scene metres. Same static/dynamic mask and optional owned ignored body.
 struct SphereOverlapQuery {
     Vec3 center{};
@@ -93,6 +106,8 @@ public:
     // Read-only nearest segment contact; tie breaks by process-unique body ID. No hit is a successful query.
     // On invalid input or backend failure the caller-owned output is unchanged.
     bool query_segment(const SegmentQuery& query, SegmentHit& out) const;
+    // Read-only nearest walkable support via the body's actual shape; no hit is success.
+    bool query_ground(const GroundQuery& query, GroundHit& out) const;
     // Sorted unique IDs of live solids intersecting the sphere; empty is successful.
     // Read-only geometric overlap, including sleeping bodies; not a solver contact event.
     // On invalid input or backend failure the caller-owned output is unchanged.
