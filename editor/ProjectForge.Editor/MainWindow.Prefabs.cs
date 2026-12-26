@@ -40,7 +40,8 @@ public partial class MainWindow
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or JsonException)
             { Log(error.Message); }
         InsertPrefabButton.IsEnabled = selected;
-        InsertLinkedPrefabButton.IsEnabled = RestorePrefabBackupButton.IsEnabled = _selectedPrefabVersion == 1;
+        InsertLinkedPrefabButton.IsEnabled = _selectedPrefabVersion == 1;
+        RestorePrefabBackupButton.IsEnabled = _selectedPrefabVersion is 1 or 2;
         PrefabKindText.IsVisible = selected;
         PrefabKindText.Text = EditorLocalization.Get(_selectedPrefabVersion switch
         { 1 => "PrefabSingleKind", 2 => "PrefabBranchKind", _ => "PrefabUnknownKind" });

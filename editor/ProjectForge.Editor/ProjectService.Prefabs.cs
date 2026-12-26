@@ -68,21 +68,40 @@ public sealed partial class ProjectService
     internal async Task<string> CreateBranchPrefabAsync(ForgeProjectManifest project, string name,
         ForgeSceneEntity[] scene, Guid rootId)
     {
+        var candidate = CaptureBranchPrefab(name, scene, rootId);
+        return await PublishNewPrefabAsync(project, RemapBranchPrefab(candidate)).ConfigureAwait(false);
+    }
+
+    /// <summary>Validate the selected branch before any remapping, rejecting external joint targets and linked metadata.</summary>
+    private static ForgePrefabManifest CaptureBranchPrefab(string name, ForgeSceneEntity[] scene, Guid rootId)
+    {
         var branch = SceneHierarchy2D.Subtree(scene, rootId);
         if (branch.Length is < 2 or > MaxPrefabBranchEntities || branch.Any(entity => entity.PrefabInstance is not null))
             throw new InvalidDataException(EditorLocalization.Get("PrefabBranchInvalid"));
         int rootIndex = Array.FindIndex(branch, entity => entity.Id == rootId);
         branch[rootIndex] = branch[rootIndex] with { ParentId = null };
-        // Validate first: external joint targets and unsupported components must never be silently lost.
         var candidate = new ForgePrefabManifest { SchemaVersion = 2, PrefabId = Guid.NewGuid(), Name = name.Trim(),
             Root = branch[rootIndex], Children = branch.Where((_, index) => index != rootIndex).ToArray(), RootIndex = rootIndex };
         ValidatePrefab(candidate);
-        var remapped = RemapPrefabEntities(branch);
-        return await PublishNewPrefabAsync(project, candidate with
-        {
-            Root = remapped[rootIndex], Children = remapped.Where((_, index) => index != rootIndex).ToArray()
-        }).ConfigureAwait(false);
+        return candidate;
     }
+
+    /// <summary>Remap the complete branch as one plan while keeping its explicit storage order.</summary>
+    private static ForgePrefabManifest RemapBranchPrefab(ForgePrefabManifest candidate, Guid? retainedRoot = null, bool canonical = false)
+    {
+        var members = candidate.OrderedEntities();
+        var ids = members.Select((entity, index) => (entity.Id, Next: canonical ?
+            new Guid(index + 1, 0, 0, new byte[8]) : entity.Id == candidate.Root.Id && retainedRoot.HasValue ?
+            retainedRoot.Value : Guid.NewGuid())).ToDictionary(pair => pair.Id, pair => pair.Next);
+        var remapped = RemapPrefabEntities(members, ids);
+        int rootIndex = candidate.RootIndex!.Value;
+        return candidate with { Root = remapped[rootIndex], Children = remapped.Where((_, index) => index != rootIndex).ToArray() };
+    }
+
+    /// <summary>Compare the ordered graph independent of temporary scene UUIDs using canonical per-slot internal identities.</summary>
+    private static bool SameBranchContent(ForgePrefabManifest first, ForgePrefabManifest second) =>
+        JsonElement.DeepEquals(JsonSerializer.SerializeToElement(RemapBranchPrefab(first, canonical: true), PrefabJsonOptions),
+            JsonSerializer.SerializeToElement(RemapBranchPrefab(second, canonical: true), PrefabJsonOptions));
 
     /// <summary>Publish exact validated bytes as a new project-local asset without overwriting an existing file.</summary>
     private async Task<string> PublishNewPrefabAsync(ForgeProjectManifest project, ForgePrefabManifest prefab)
@@ -119,13 +138,16 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Allocate a fresh UUID for every record; remap internal parent and distance-joint identities.</summary>
-    private static ForgeSceneEntity[] RemapPrefabEntities(ForgeSceneEntity[] entities)
+    private static ForgeSceneEntity[] RemapPrefabEntities(ForgeSceneEntity[] entities, IReadOnlyDictionary<Guid, Guid>? mapping = null)
     {
-        var ids = entities.ToDictionary(entity => entity.Id, _ => Guid.NewGuid());
-        return entities.Select(entity => SceneDistanceJoint2D.RemapCopy(entity with
+        var ids = mapping ?? entities.ToDictionary(entity => entity.Id, _ => Guid.NewGuid());
+        return entities.Select(entity =>
         {
-            Id = ids[entity.Id], ParentId = entity.ParentId is Guid p ? ids[p] : null
-        }, ids)).ToArray();
+            // Read against the old owner UUID before remapping; canonical IDs may overlap original UUIDs.
+            var joint = SceneDistanceJoint2D.Read(entity);
+            var copy = entity with { Id = ids[entity.Id], ParentId = entity.ParentId is Guid p ? ids[p] : null };
+            return joint is { } value ? SceneDistanceJoint2D.Write(copy, value with { Target = ids[value.Target] }) : copy;
+        }).ToArray();
     }
 
     /// <summary>Read all validated source records in stored order, with their original asset-local UUIDs.</summary>
@@ -148,7 +170,7 @@ public sealed partial class ProjectService
         return prefab.Root with { Id = Guid.NewGuid(), ParentId = null };
     }
 
-    /// <summary>Version-two branches are independent copies; single-object linked/replacement APIs cannot consume them.</summary>
+    /// <summary>Version-two branches are independent copies; single-object linked APIs cannot consume them.</summary>
     internal static void RequireSinglePrefab(ForgePrefabManifest prefab)
     {
         if (prefab.SchemaVersion != 1) throw new InvalidDataException(EditorLocalization.Get("PrefabBranchIndependentOnly"));
