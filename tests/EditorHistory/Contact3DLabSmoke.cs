@@ -705,6 +705,156 @@ public partial class MainWindow
         Console.WriteLine("3D collision filter lab: three real contacts, both rejection directions, edited mask, export and standalone PASS");
     }
 
+    /// <summary>Verify the independent trigger lab, its event palette, real F5 HUD, filter edit and standalone relaunch.</summary>
+    private async Task VerifySensorLabAsync(DirectoryInfo root)
+    {
+        if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DSensorLabOption"))
+            throw new Exception("Sensor lab missing from start screen");
+        var project=await _projectService.Create3DSensorLabAsync(root.FullName,"Триггеры · лаборатория");
+        var duplicate=await _projectService.Create3DSensorLabAsync(root.FullName,"Триггеры · второй проект");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var other=await _projectService.LoadMainSceneAsync(duplicate);
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Sensor lab graph");
+        var otherGraph=await ProjectService.LoadSceneGraphAsync(duplicate,other)??throw new Exception("Sensor lab duplicate graph");
+        var items=ScenePrimitives3D.Read(scene);
+        var trigger=items.Single(p=>p.Body is {Sensor:true});
+        var floor=items.Single(p=>p.Body is {Motion:"static",Sensor:false});
+        var visitor=items.Single(p=>p.Body is {Motion:"dynamic",CollisionLayer:2});
+        var filtered=items.Single(p=>p.Body is {Motion:"dynamic",CollisionLayer:1});
+        var marker=items.Single(p=>p.Body is null&&p.Position.Z>1.8f);
+        var hud=SceneHud.Read(scene);var labels=hud.Texts.Where(t=>t.Binding is not null).ToArray();
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        if(items.Length!=8||labels.Length!=5||hud.Buttons.Length!=1||graph.Compiled.ContactPairs3D.Length!=4||
+            graph.Compiled.ContactPairs3D.Count(p=>p.Sensor)!=2||graph.Compiled.ContactPairs.Length!=0||
+            graph.Document.GraphId==otherGraph.Document.GraphId||
+            items.Select(p=>p.Id).Intersect(ScenePrimitives3D.Read(other).Select(p=>p.Id)).Any()||
+            !ProjectService.GraphContactReferences3D(graph.Document).SetEquals([trigger.Id,floor.Id,visitor.Id,filtered.Id])||
+            !trigger.Body!.Value.HasMutualCollisionFilter(visitor.Body!.Value)||trigger.Body.Value.HasMutualCollisionFilter(filtered.Body!.Value)||
+            !File.ReadAllText(Path.Combine(directory,"README.md")).Contains("ABI 1.28"))
+            throw new Exception("Sensor lab independent template, pair rules, HUD or instructions");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Другие триггеры");
+        var copiedGraph=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Sensor lab copied graph");
+        var copiedItems=ScenePrimitives3D.Read(copy);
+        if(copiedGraph.Compiled.ContactPairs3D.Length!=4||copiedGraph.Compiled.ContactPairs3D.Count(p=>p.Sensor)!=2||
+            !ProjectService.GraphContactReferences3D(copiedGraph.Document).SetEquals(ProjectService.GraphPhysicalBodies3D(copy))||
+            !copiedItems.Select(p=>p.Body).SequenceEqual(items.Select(p=>p.Body))||copiedItems.Select(p=>p.Id).Intersect(items.Select(p=>p.Id)).Any())
+            throw new Exception("Sensor copy dropped filter, kind or remapped graph identity incorrectly");
+        var entry=graph.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.SensorEnter3D);
+        var graphDialog=new GraphEditorWindow(project,scene,await ProjectService.ReadSceneGraphSourceAsync(project,scene));var opened=graphDialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            var category=graphDialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GraphPaletteCategory");
+            var palette=graphDialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GraphPaletteType");
+            category.SelectedIndex=1;
+            graphDialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="GraphPaletteSearch").Text=GraphNodeTypes.SensorEnter3D;
+            await Task.Delay(50);
+            if(palette.Items.Count!=1||palette.SelectedItem?.ToString()!=EditorLocalization.Get("GraphSensorEnter3D"))
+                throw new Exception("Sensor event palette category");
+            graphDialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="FindGraphNodeText").Text=entry.Id.ToString("D");
+            await Task.Delay(40);
+            graphDialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(60);
+            if(graphDialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DFromInput").Items.Count!=4||
+                graphDialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DToInput").Items.Count!=3||
+                graphDialog.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="PersistentContact3DSetInput"))
+                throw new Exception("Sensor event inspector physical endpoints");
+        }
+        finally{graphDialog.Close(false);await opened;}
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        bool supported=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1"&&EngineRuntimeService.QueryNativeAbiMinor()>=28;
+        int[] first=[0,1,1,0,2],second=[0,3,3,0,3],third=[0,5,5,0,4];
+        int[] Read(EngineRuntimeService world)=>labels.Select(t=>world.ReadHudValue(t.Binding!)??-1).ToArray();
+        try
+        {
+            _currentProject=project;_currentScene=scene;
+            try{StartRuntimeLevel(scene,[scene],null,new Dictionary<Guid,SceneGraphAsset>{{scene.SceneId,graph}});}
+            catch(NotSupportedException) when(!supported)
+            {Console.WriteLine("3D sensor lab: template, copy, palette and unsupported backend PASS");return;}
+            if(!supported)throw new Exception("Sensor template launched without ABI 1.28/Jolt");
+            await Task.Delay(130);
+            var view=_runtimePreview!;var world=_runtimeService!;
+            view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F7});
+            if(!_runtimePaused)throw new Exception("Sensor lab F7 did not pause");
+            world.SetPreviewFocus(true);
+            void Run(int steps){for(int i=0;i<steps;i++)world.Step();}
+            void AssertValues(int[] expected)
+            {
+                if(!Read(world).SequenceEqual(expected)||world.InspectLogic()?.Error is not null||
+                    !world.CaptureScene3D().Single(p=>p.Id==trigger.Id).RenderHidden||
+                    world.CaptureScene3D().Single(p=>p.Id==marker.Id).Rgb!=(expected[0]==1?0x68C69B:0x9875CF))
+                    throw new Exception("Sensor lab HUD/tint: "+string.Join("/",Read(world)));
+                view.Render(world.CaptureSnapshot());
+                foreach(var (label,v) in labels.Zip(expected))
+                    if(!view.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==ProjectForge.GameUI.HudLayout.DisplayText(label,v)))
+                        throw new Exception("Sensor lab visible HUD value");
+            }
+            // Pressing J while separated must not alter the falling body.
+            if(!world.SetGraphKey("J",true))throw new Exception("Sensor lab launch key");
+            Run(1);world.SetGraphKey("J",false);Run(1);
+            AssertValues([0,0,0,0,0]);
+            for(int i=0;i<100&&Read(world)[0]!=1;i++)Run(1);
+            AssertValues([1,1,0,0,0]);
+            view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F8});
+            view.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Physics3DContactToggle").IsChecked=true;
+            var picker=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DContactBody");
+            picker.SelectedItem=picker.Items.OfType<ComboBoxItem>().Single(i=>Equals(i.Tag,trigger.Id));
+            var mode=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DContactMode");mode.SelectedIndex=4;
+            var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+            if(canvas.ContactProbe is not{Mode:4} overlap||!overlap.Hits.SequenceEqual([visitor.Id]))
+                throw new Exception("Hidden 3D trigger F8 active pair");
+            CaptureTestWindow(view,"3d-sensor-lab-overlap");
+            Run(360);AssertValues(first);
+            if(!world.TryQueryScene3DContacts(new(floor.Id),Physics3DContactSet.Active,out var floorContacts)||
+                !floorContacts.Select(p=>p.Value).ToHashSet().SetEquals([visitor.Id,filtered.Id])||
+                !world.TryQueryScene3DSensorContacts(new(trigger.Id),Physics3DContactSet.Active,out var none)||none.Length!=0)
+                throw new Exception("Sensor lab did not reach actual solid floor");
+            if(!world.SetGraphKey("J",true))throw new Exception("Sensor lab key relaunch");
+            Run(1);world.SetGraphKey("J",false);Run(360);AssertValues(second);
+            var button=view.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Tag,hud.Buttons.Single().Id));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Run(361);AssertValues(third);
+            CaptureTestWindow(view,"3d-sensor-lab-relaunch");
+        }
+        finally{StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();}
+        // Editing only the gold category must produce a true previously excluded entry, without changing its floor physics.
+        var edited=items.Select(p=>p.Id==filtered.Id?p with{Body=p.Body!.Value with{CollisionLayer=2}}:p).ToArray();
+        using(var modified=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:graph.Compiled,hud:hud,scene3D:edited))
+        {
+            modified.SetPaused(true);for(int i=0;i<360;i++)modified.Step();
+            if(!Read(modified).SequenceEqual(new[]{0,1,1,1,2})||modified.InspectLogic()?.Error is not null)
+                throw new Exception("Sensor lab category edit did not admit actual gold entry");
+        }
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=graph.Digest||
+            !ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual(items))
+            throw new Exception("Sensor lab runtime experiment modified authored project");
+        string package=Path.Combine(root.FullName,"Sensor lab package"),output=Path.Combine(root.FullName,"Sensor lab export");
+        Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+        string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
+        var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
+        var exportedScene=await _projectService.LoadMainSceneAsync(exported);
+        var exportedGraph=await ProjectService.LoadSceneGraphAsync(exported,exportedScene);
+        if(exportedGraph?.Digest!=graph.Digest||!ScenePrimitives3D.Read(exportedScene).SequenceEqual(items)||
+            !SceneHud.Read(exportedScene).Texts.SequenceEqual(hud.Texts))
+            throw new Exception("Sensor lab export changed authored scene, graph or HUD");
+        var game=RuntimePreviewWindow.OpenGame(exported.ProjectFilePath,Path.Combine(root.FullName,"Sensor lab saves"));
+        try
+        {
+            game.Show();
+            bool AllVisible(int[] expected)=>labels.Zip(expected).All(pair=>game.GetVisualDescendants().OfType<TextBlock>()
+                .Any(t=>t.Text==ProjectForge.GameUI.HudLayout.DisplayText(pair.First,pair.Second)));
+            for(int i=0;i<100&&!AllVisible(first);i++)await Task.Delay(50);
+            if(!AllVisible(first)||game.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="Physics3DContactToggle"))
+                throw new Exception("Sensor standalone HUD or leaked diagnostic");
+            game.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Tag,hud.Buttons.Single().Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&!AllVisible(second);i++)await Task.Delay(50);
+            if(!AllVisible(second))throw new Exception("Sensor standalone relaunch did not produce two new crossings");
+        }
+        finally{game.Close();}
+        Console.WriteLine("3D sensor lab: template, palette, F5/F8, key/button relaunch, category edit and standalone PASS");
+    }
+
     /// <summary>Exercise the last-step contact sample in actual F5 and exported standalone windows.</summary>
     private async Task VerifyContact3DLabAsync(DirectoryInfo root)
     {
@@ -714,6 +864,7 @@ public partial class MainWindow
         await VerifySensorContactGraphEditorAsync(root);
         await VerifyPersistentContactLabAsync(root);
         await VerifyCollisionFilterLabAsync(root);
+        await VerifySensorLabAsync(root);
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DContactLabOption"))
             throw new Exception("Contact lab missing from start screen");
         var project=await _projectService.Create3DContactLabAsync(root.FullName,"Лаборатория контактов");
