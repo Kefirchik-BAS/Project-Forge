@@ -130,13 +130,17 @@ internal sealed class HudPreviewCanvas : Canvas
                 SetLeft(grid, placement.X); SetTop(grid, placement.Y); Children.Add(grid);
                 continue;
             }
+            bool diagnostic = item.Binding?.Source is HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory;
             var box = new Border
             {
                 Tag = item.Id, IsHitTestVisible = false,
                 Width = placement.Width, Height = placement.Height, ClipToBounds = true,
+                Background = diagnostic ? new SolidColorBrush(Color.Parse("#DB101925")) : null,
+                Padding = new Thickness(diagnostic ? placement.FontSize * .45 : 0, 0),
                 Child = new TextBlock
                 {
                     Text = HudLayout.DisplayText(item, null), FontSize = Math.Max(1, placement.FontSize), Foreground = new SolidColorBrush(Color.Parse(item.Color)),
+                    VerticalAlignment = diagnostic ? Avalonia.Layout.VerticalAlignment.Center : Avalonia.Layout.VerticalAlignment.Top,
                     TextAlignment = alignment, TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false
                 }
             };

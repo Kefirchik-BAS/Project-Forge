@@ -93,6 +93,7 @@ public partial class MainWindow
         if (next == SceneCamera.Read(_currentScene)) return;
         RememberScene();
         _currentScene = next.Write(_currentScene);
+        RefreshParameterMenu(_currentScene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
         RefreshCamera();
         RenderScene();
         SetStatus(EditorLocalization.Get("CameraUpdated"));

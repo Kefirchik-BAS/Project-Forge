@@ -139,6 +139,7 @@ internal sealed partial class RuntimePreviewWindow : Window
             _headerText.Text=EditorLocalization.Get(_sceneMesh is null?"RuntimePreviewHeader":"RuntimePreviewHybrid");
     }
 
+    private readonly PreviewMetrics _metrics = new();
     private readonly HudPreviewCanvas _authoredHud = new();
     private readonly NativeRenderSurfaceHost? _nativeHost;
     private bool _nativeRendererActive;
@@ -224,7 +225,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _viewportGrid = new Grid();
         _viewportGrid.Children.Add(_canvas);
         _authoredHud.ReadImage = GetBitmap;
-        _authoredHud.ReadValue = binding => _runtimeService.ReadHudValue(binding);
+        _authoredHud.ReadValue = binding => _metrics.Read(binding.Source) ?? _runtimeService.ReadHudValue(binding);
         _authoredHud.IsElementVisible = id => _runtimeService.IsHudVisible(id);
         _authoredHud.Activated = id => { if (!(_gameMode && _paused)) _runtimeService.QueueHudClick(id); };
         _viewportGrid.Children.Add(_authoredHud);
@@ -413,6 +414,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshLogicDebugger();
         RefreshScriptDebugger();
         _authoredHud.SetDocument(_runtimeService.Hud);
+        _metrics.Frame(_runtimeService.Hud, _paused || IsNativeRendererVisible);
         _authoredHud.RefreshValues();
         _authoredHud.RefreshVisibility();
         _authoredHud.IsVisible = _nativeHost?.IsVisible != true;

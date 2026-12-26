@@ -3920,6 +3920,12 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(projectDirectory, "Assets", "Sprites"));
         const string imageAsset = "Assets/Sprites/hud.png";
         File.WriteAllBytes(Path.Combine(projectDirectory, imageAsset), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"));
+        var tester = GenreHud.Create("Tester");
+        var diagnostics = HudLayout.Arrange(tester, 960, 540);
+        if (diagnostics.Length != 4 || diagnostics.Any(d => d.X != 16) ||
+            !diagnostics.Select(d => d.Y).Order().SequenceEqual(new double[] { 16, 48, 460, 492 }) ||
+            !HudLayout.DisplayText(tester.Texts[1], 167).EndsWith("16.7", StringComparison.Ordinal))
+            throw new Exception("Tester HUD anchors or frame time");
         foreach (var genreName in GenreHud.Names)
         {
             var genre = GenreHud.Create(genreName);

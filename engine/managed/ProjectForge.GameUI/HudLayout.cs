@@ -6,7 +6,7 @@ namespace ProjectForge.GameUI;
 public enum HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
 /// <summary>Supported read-only integer sources, independent of graph or renderer implementation.</summary>
-public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving }
+public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving, Fps, FrameTime, Cpu, Memory }
 
 /// <summary>Optional prefix binding: GraphInt takes a local UUID; SessionInt takes a literal shared key.</summary>
 public sealed record HudBinding
@@ -104,7 +104,8 @@ public static class HudLayout
         HudValueSource.GraphInt => binding.VariableId is Guid id && id != Guid.Empty && binding.SessionKey is null,
         HudValueSource.SessionInt => binding.VariableId is null && binding.SessionKey is { Length: > 0 and <= 48 } key &&
             key.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.'),
-        HudValueSource.Health or HudValueSource.Collected or HudValueSource.Goal or HudValueSource.PlayerSpeedPercent or HudValueSource.PlayerMoving => binding.VariableId is null && binding.SessionKey is null,
+        HudValueSource.Health or HudValueSource.Collected or HudValueSource.Goal or HudValueSource.PlayerSpeedPercent or HudValueSource.PlayerMoving or
+        HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory => binding.VariableId is null && binding.SessionKey is null,
         _ => false
     };
 
@@ -121,7 +122,9 @@ public static class HudLayout
 
     /// <summary>Formats the latest integer value with a literal prefix; no expression or template evaluation.</summary>
     public static string DisplayText(HudText item, int? value) => item.Binding is null ? item.Text :
-        item.Text + (value?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—");
+        item.Text + (value is not int number ? "—" : item.Binding.Source == HudValueSource.FrameTime
+            ? (number / 10.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+            : number.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>Clamps the current integer to the meter's normalized range without integer overflow.</summary>
     public static double MeterFraction(HudMeter meter, int? value) => value is int number && meter.Minimum < meter.Maximum

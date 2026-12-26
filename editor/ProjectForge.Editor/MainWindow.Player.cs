@@ -101,6 +101,7 @@ public partial class MainWindow
         if (next == ScenePlayer.Read(_currentScene)) return;
         RememberScene();
         _currentScene = next.Write(_currentScene);
+        RefreshParameterMenu(_currentScene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
         RefreshPlayer();
         RefreshDecorBehaviour(_currentScene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
         SetStatus(EditorLocalization.Get("PlayerUpdated"));
