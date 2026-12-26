@@ -1,0 +1,41 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Apply a validated partial appearance plan to the same group as a single undoable scene edit.</summary>
+    private async void OnGroupAppearanceClick(object? sender, RoutedEventArgs args) =>
+        await EditGroupAppearanceAsync((entities, _) => new GroupAppearanceWindow(entities), "GroupAppearanceTitle", "GroupAppearanceApplied");
+
+    /// <summary>Assign or detach an existing material for the selected group without editing its library.</summary>
+    private async void OnGroupMaterialsClick(object? sender, RoutedEventArgs args) =>
+        await EditGroupAppearanceAsync((entities, project) => new GroupMaterialsWindow(entities, project.Materials), "GroupMaterialsTitle", "GroupMaterialsApplied");
+
+    /// <summary>Commit a private entity plan only if the project, scene and complete group are unchanged.</summary>
+    private async Task EditGroupAppearanceAsync(Func<ForgeSceneEntity[], ForgeProjectManifest, Window> buildDialog, string titleKey, string appliedKey)
+    {
+        if (!TryGroupEditTargets(out var project, out var scene, out var selected)) return;
+        var selectedIds = selected.Select(e => e.Id).ToHashSet();
+        Dictionary<Guid, ForgeSceneEntity>? changes;
+        _confirming = true;
+        try { changes = await buildDialog(selected, project).ShowDialog<Dictionary<Guid, ForgeSceneEntity>?>(this); }
+        catch (Exception error) { ReportError(EditorLocalization.Get(titleKey), error); return; }
+        finally { _confirming = false; }
+        if (changes is null) return;
+        if (!TryGroupEditTargets(out var currentProject, out var currentScene, out var currentSelected) ||
+            !ReferenceEquals(project, currentProject) || !ReferenceEquals(scene, currentScene) ||
+            !selectedIds.SetEquals(currentSelected.Select(e => e.Id)) ||
+            changes.Any(pair => !selectedIds.Contains(pair.Key) || pair.Value.Id != pair.Key))
+        {
+            SetStatus(EditorLocalization.Get("GroupTransformStale")); return;
+        }
+        if (changes.Count == 0) { SetStatus(EditorLocalization.Get("GroupAppearanceUnchanged")); return; }
+        var modified = scene.Entities.Select(e => changes.TryGetValue(e.Id, out var next) ? next : e).ToArray();
+        RememberScene();
+        _currentScene = scene with { Entities = modified };
+        RefreshHierarchy(selectionIds: selectedIds.ToArray());
+        SetStatus(EditorLocalization.Format(appliedKey, changes.Count));
+    }
+}
