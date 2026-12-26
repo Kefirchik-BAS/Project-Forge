@@ -132,7 +132,7 @@ internal sealed class SceneGraphDraft
     /// <summary>Removes an unused declaration; existing node references must be reassigned first.</summary>
     internal void RemoveVariable(Guid id)
     {
-        if (Document.Nodes.Any(n => ReadId(n, "variable_id") == id || ReadId(n, "operand_variable_id") == id || ReadId(n, "secondary_operand_variable_id") == id))
+        if (Document.Nodes.Any(n => ReadId(n, "variable_id") == id || ReadId(n, "operand_variable_id") == id || ReadId(n, "secondary_operand_variable_id") == id || ReadId(n, "tertiary_operand_variable_id") == id))
             throw new InvalidOperationException(EditorLocalization.Get("GraphVariableUsed"));
         if (Document.Variables.Any(v => v.Id == id))
             Change(Document with { Variables = Document.Variables.Where(v => v.Id != id).ToArray() });
@@ -473,7 +473,7 @@ internal sealed class SceneGraphDraft
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
-    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false, Guid? secondaryOperandVariable = null, int tertiaryValue = 0)
+    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false, Guid? secondaryOperandVariable = null, int tertiaryValue = 0, Guid? tertiaryOperandVariable = null)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         var properties = new Dictionary<string, JsonElement>();
@@ -696,12 +696,20 @@ internal sealed class SceneGraphDraft
             if(reference is not Guid target||!_positionTargets3D.Contains(target))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphPosition3DTargetInvalid"));
             bool relative=node.NodeTypeId==GraphNodeTypes.Translate3D;
-            if(relative?!GraphNodeTypes.ValidTranslation3D(value,secondaryValue,tertiaryValue):!GraphNodeTypes.ValidPosition3D(value,secondaryValue,tertiaryValue))
+            if(new[]{operandVariable,secondaryOperandVariable,tertiaryOperandVariable}.Any(v=>v.HasValue&&!Document.Variables.Any(d=>d.Id==v.Value)))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            if(!GraphNodeTypes.ValidPosition3DConstants(relative,operandVariable.HasValue?null:value,
+                secondaryOperandVariable.HasValue?null:secondaryValue,tertiaryOperandVariable.HasValue?null:tertiaryValue))
                 throw new InvalidOperationException(EditorLocalization.Get(relative?"GraphTranslate3DRangeInvalid":"GraphPosition3DRangeInvalid"));
             properties["object_3d_id"]=JsonSerializer.SerializeToElement(target);
-            properties["x_tenths"]=JsonSerializer.SerializeToElement(value);
-            properties["y_tenths"]=JsonSerializer.SerializeToElement(secondaryValue);
-            properties["z_tenths"]=JsonSerializer.SerializeToElement(tertiaryValue);
+            void Axis(string constantKey,string variableKey,int constant,Guid? variable)
+            {
+                if(variable is Guid local)properties[variableKey]=JsonSerializer.SerializeToElement(local);
+                else properties[constantKey]=JsonSerializer.SerializeToElement(constant);
+            }
+            Axis("x_tenths","operand_variable_id",value,operandVariable);
+            Axis("y_tenths","secondary_operand_variable_id",secondaryValue,secondaryOperandVariable);
+            Axis("z_tenths","tertiary_operand_variable_id",tertiaryValue,tertiaryOperandVariable);
         }
         else if (GraphNodeTypes.IsMotion3D(node.NodeTypeId))
         {
