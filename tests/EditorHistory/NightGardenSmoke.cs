@@ -27,6 +27,11 @@ public partial class MainWindow
         var graph = await ProjectService.LoadSceneGraphAsync(project, scene) ?? throw new Exception("Night garden graph missing");
         var status = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("NightLightsStatus")).Id;
         var angle = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("NightConeStatus")).Id;
+        var radius = graph.Document.Variables.Single(v => v.Name == EditorLocalization.Get("NightRadiusStatus")).Id;
+        if(graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetLightRadius)!=1 ||
+           graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetLightColor)!=2 ||
+           graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.SetLightTint)!=2)
+            throw new Exception("Night garden light preset graph missing");
         if(graph.Document.Nodes.Count(n => n.NodeTypeId == GraphNodeTypes.SetLightCone) != 1)
             throw new Exception("Night garden cone graph missing");
         var hud = SceneHud.Read(scene);
@@ -37,7 +42,7 @@ public partial class MainWindow
             SceneLighting2D.Read(left) is not { Rgb: 0xFFC17A, ConeDegrees: 100 } ||
             SceneDecorBehaviour.Read(left) != new SceneDecorBehaviour("rotate", 45, 0) ||
             SceneLighting2D.Read(right) is not { Rgb: 0x7FCBFF, ConeDegrees: 360 } || SceneDecorBehaviour.Read(right).HasValue ||
-            hud.Buttons.Length != 3 || !_projectService.ListPrefabFiles(project).Any(f => f.StartsWith("NightLamp", StringComparison.Ordinal)))
+            hud.Buttons.Length != 4 || !_projectService.ListPrefabFiles(project).Any(f => f.StartsWith("NightLamp", StringComparison.Ordinal)))
             throw new Exception("Night garden scene content");
         var prefab = _projectService.ListPrefabFiles(project).Single(name => name.StartsWith("NightLamp", StringComparison.Ordinal));
         var instance = await _projectService.InstantiatePrefabAsync(project, prefab);
@@ -68,10 +73,14 @@ public partial class MainWindow
             }
             int Value() => world.InspectLogic()!.Variables.Single(v => v.Id == status).Value;
             int Angle() => world.InspectLogic()!.Variables.Single(v => v.Id == angle).Value;
+            int Radius() => world.InspectLogic()!.Variables.Single(v => v.Id == radius).Value;
+            bool RadiusHud(int value) => preview.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible && t.Text==EditorLocalization.Get("NightRadiusStatus")+": "+value);
+            var lampPose=ForgeSceneTransform2D.Read(left);
+            LightSource2D Warm() => Lights().Single(light=>light.X==lampPose.PositionX && light.Y==lampPose.PositionY);
             LightSource2D[] Lights() => world.CaptureLights(world.CaptureSnapshot());
             int[] Tints() => posts.Select(post => world.CaptureSnapshot().Single(e => e.Id == post.Id).Presentation!.Value.TintRgb).ToArray();
             Step(1);
-            if (Value() != 1 || Angle() != 100 || Lights().Length != 4 || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.CaptureShadowCasters(world.CaptureSnapshot()).Length != 2 ||
+            if (Value() != 1 || Angle() != 100 || Radius()!=195 || !RadiusHud(195) || Lights().Length != 4 || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.CaptureShadowCasters(world.CaptureSnapshot()).Length != 2 ||
                 !preview.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay")))
                 throw new Exception("Night garden lights did not start");
             await Task.Delay(100);
@@ -102,6 +111,24 @@ public partial class MainWindow
                Lights().Any(light=>light.RotationDegrees!=0) ||
                !preview.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible && t.Text==EditorLocalization.Get("NightConeStatus")+": 360"))
                 throw new Exception("Night garden radial toggle or HUD");
+            // Test the profile while radial so equal world samples prove radius and RGB/tint pixel changes.
+            var profileButton=preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag && tag==hud.Buttons[3].Id);
+            var normal=Warm();var baselineOthers=Lights().Where(l=>l.X!=normal.X || l.Y!=normal.Y).ToArray();
+            var warmMask=lightMap.Get(view,0,[normal])!;
+            if(!world.SetGraphKey("J",true))throw new Exception("Night profile key not bound");
+            Step(1);world.SetGraphKey("J",false);
+            var violet=Warm();var violetMask=lightMap.Get(view,0,[violet])!;
+            int center=(50*LightMap2D.Width+80)*4;
+            if(Radius()!=280||!RadiusHud(280)||Angle()!=360||Value()!=1||
+               violet.Settings!=(normal.Settings with {Radius=280,Rgb=0x805CE8,Tint=70})||
+               violet.RotationDegrees!=0||!baselineOthers.SequenceEqual(Lights().Where(l=>l.X!=normal.X||l.Y!=normal.Y))||
+               warmMask[center]<=warmMask[center+2]||violetMask[center]>=violetMask[center+2]||
+               Alpha(warmMask,55,0)!=255||Alpha(violetMask,55,0)>=255)
+                throw new Exception("Night garden profile did not alter actual RGBA or changed independent fields");
+            await Task.Delay(100);CaptureTestWindow(preview,"night-garden-violet-profile");
+            profileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Step(1);
+            if(Radius()!=195||!RadiusHud(195)||Warm().Settings!=normal.Settings||Angle()!=360||Value()!=1)
+                throw new Exception("Night garden warm profile restore");
             var coneButton = preview.GetVisualDescendants().OfType<Button>().Single(b => b.Tag is Guid tag && tag == hud.Buttons[2].Id);
             coneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(1);
             if(Angle()!=100 || Math.Abs(Spot().RotationDegrees - world.CaptureSnapshot().Single(e=>e.Id==left.Id).Transform.RotationDegrees)>.001 ||
@@ -118,6 +145,10 @@ public partial class MainWindow
             coneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Step(1);
             if(Angle()!=360 || Value()!=0 || Lights().Length!=2)
                 throw new Exception("Night cone changed hidden light visibility");
+            profileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Step(1);
+            if(Radius()!=280||!RadiusHud(280)||Angle()!=360||Value()!=0||Lights().Length!=2||
+               !Tints().SequenceEqual(new[]{0x505050,0x505050}))
+                throw new Exception("Night profile changed hidden light visibility");
             var before = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform;
             world.SetMovementKey(3, true); Step(15); world.SetMovementKey(3, false);
             var after = world.CaptureSnapshot().Single(e => e.Id == player.Id).Transform;
@@ -125,7 +156,8 @@ public partial class MainWindow
                 throw new Exception("Player lantern did not follow live pose");
             if (!world.SetGraphKey("F", true)) throw new Exception("Night light key not bound");
             Step(1);
-            if (Value() != 1 || Angle()!=360 || Lights().Length != 4 || Lights().Any(light=>light.Settings.ConeDegrees!=360) || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.InspectLogic()?.Error is not null ||
+            if (Value() != 1 || Angle()!=360 || Radius()!=280 || !RadiusHud(280) ||
+                Warm().Settings is not {Radius:280,Rgb:0x805CE8,Tint:70,Intensity:86,ConeDegrees:360} || Lights().Length != 4 || Lights().Any(light=>light.Settings.ConeDegrees!=360) || !Tints().SequenceEqual(new[] { 0xFFD49A, 0x9ACBFF }) || world.InspectLogic()?.Error is not null ||
                 !preview.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsVisible && t.Text == EditorLocalization.Get("NightLightsStatus") + ": 1"))
                 throw new Exception("Night garden restart key or HUD");
         }
@@ -171,6 +203,17 @@ public partial class MainWindow
             if(!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible &&
                 t.Text==EditorLocalization.Get("NightConeStatus")+": 360"))
                 throw new Exception("Night garden standalone cone graph");
+            var profile=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag && tag==hud.Buttons[3].Id);
+            profile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<40&&!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==EditorLocalization.Get("NightRadiusStatus")+": 280");i++)
+                await Task.Delay(50);
+            if(!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==EditorLocalization.Get("NightRadiusStatus")+": 280"))
+                throw new Exception("Night garden standalone profile graph");
+            var turnOn=game.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid tag && tag==hud.Buttons[0].Id);
+            turnOn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<40&&!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==EditorLocalization.Get("NightLightsStatus")+": 1");i++)await Task.Delay(50);
+            if(!game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==EditorLocalization.Get("NightLightsStatus")+": 1"))
+                throw new Exception("Night garden standalone profile restart");
             await Task.Delay(100);
             CaptureTestWindow(game, "night-garden-standalone");
         }
@@ -178,6 +221,6 @@ public partial class MainWindow
         if (!source.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)) ||
             originals.Any(pair => !pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
             throw new Exception("Night garden changed source project or saved scene");
-        Console.WriteLine("Night garden: ambient, four live lights, rotating cone RGBA, moving lantern, graph HUD cone/stop/restart, prefab, export/standalone and source isolation PASS");
+        Console.WriteLine("Night garden: ambient, four live lights, rotating cone RGBA, moving lantern, graph HUD cone/profile/stop/restart, prefab, export/standalone and source isolation PASS");
     }
 }
