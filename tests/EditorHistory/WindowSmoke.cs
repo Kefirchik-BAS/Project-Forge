@@ -5916,6 +5916,32 @@ public partial class MainWindow
             OnFocusSceneClick(this, new RoutedEventArgs());
             if (CapturePanels() != savedPanels || !InspectorScrollViewer.IsVisible || !OutputPanelBorder.IsVisible)
                 throw new Exception("Scene focus did not restore panes");
+            var panelSceneBefore = _currentScene;
+            var alternatePanels = savedPanels with { Hierarchy = false, Output = false, Step = 32, Snap = true, Visible = false };
+            // The real profile dialog captures the current layout, then recalls it from another layout.
+            ApplyPanelProfile(alternatePanels);
+            OnFocusSceneClick(this, new RoutedEventArgs());
+            var profileDialog = BuildWorkspaceProfilesDialog();
+            profileDialog.Show();
+            await Task.Delay(60);
+            var profileName = profileDialog.GetLogicalDescendants().OfType<TextBox>()
+                .Single(control => control.Name == "WorkspaceProfileName");
+            Button ProfileButton(string name) => profileDialog.GetLogicalDescendants().OfType<Button>()
+                .Single(control => control.Name == name);
+            profileName.Text = "Smoke";
+            await Task.Delay(30);
+            ProfileButton("WorkspaceProfileCreate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_workspaceProfiles.Items.Single().Layout != alternatePanels)
+                throw new Exception("Workspace profile creation did not preserve F11 layout");
+            ApplyPanelProfile(savedPanels);
+            ProfileButton("WorkspaceProfileApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if (LeftGrip.IsVisible || OutputGrip.IsVisible || !RightGrip.IsVisible || _focusScene ||
+                _gridStep != 32 || !_snapAlways || _showGrid || CapturePanels() != alternatePanels ||
+                !ReferenceEquals(panelSceneBefore, _currentScene)) throw new Exception("Workspace profile apply");
+            ApplyPanelProfile(savedPanels);
+            if (!_workspaceProfiles.TryRemove("Smoke") || CapturePanels() != savedPanels)
+                throw new Exception("Workspace profile restore");
             OnResetPanels(this, new RoutedEventArgs());
             await Task.Delay(150);
             if (columns[0].Width.Value != 235 || columns[4].Width.Value != 270 || rows[2].Height.Value != 175)

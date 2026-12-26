@@ -8,8 +8,6 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    private sealed record PanelSizes(double Left = 235, double Right = 270, double Bottom = 175, int Step = 16, bool Snap = false, bool Visible = true,
-        bool Hierarchy = true, bool Inspector = true, bool Output = true);
     private PanelSizes _layout = new();
     private bool _focusScene, _layoutOpen;
 
@@ -45,7 +43,7 @@ public partial class MainWindow
         try
         {
             if (File.Exists(LayoutPath))
-                return JsonSerializer.Deserialize<PanelSizes>(File.ReadAllText(LayoutPath)) ?? new();
+                return JsonSerializer.Deserialize<PanelSizes>(File.ReadAllText(LayoutPath))?.Normalized() ?? new();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
 #endif
@@ -65,6 +63,23 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log(ex.Message); }
 #endif
+    }
+
+    /// <summary>Apply a local workspace snapshot, exit temporary F11 focus and preserve the scene and history.</summary>
+    private void ApplyPanelProfile(PanelSizes sizes)
+    {
+        if (!_layoutOpen) return;
+        sizes = sizes.Normalized();
+        if ((_stampMode || _brushMode) && _gridStep != sizes.Step) CancelSpritePlacement();
+        _layout = sizes;
+        _gridStep = sizes.Step;
+        _snapAlways = sizes.Snap;
+        _showGrid = sizes.Visible;
+        _focusScene = false;
+        ArrangePanels();
+        RefreshGridMenu();
+        RenderSceneGrid();
+        SavePanels();
     }
 
     /// <summary>Reserves room for the scene even at the minimum supported window size.</summary>
