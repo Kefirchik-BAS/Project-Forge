@@ -116,6 +116,8 @@ public partial class MainWindow
                 Add("GroupEnableTitle", () => OnGroupEnableClick(this, new RoutedEventArgs()), GroupEnableMenu.IsEnabled);
                 Add("GroupDisableTitle", () => OnGroupDisableClick(this, new RoutedEventArgs()), GroupDisableMenu.IsEnabled);
             }
+            Add("HierarchySelectParent", () => OnHierarchySelectParentClick(this, new RoutedEventArgs()), HierarchySelectParentButton.IsEnabled);
+            Add("HierarchySelectChildren", () => OnHierarchySelectChildrenClick(this, new RoutedEventArgs()), HierarchySelectChildrenButton.IsEnabled);
             Add("HierarchySelectBranch", () => OnHierarchySelectBranchClick(this, new RoutedEventArgs()), HierarchySelectBranchButton.IsEnabled);
             Add("HierarchyTransformTitle", () => OnHierarchyTransformClick(this, new RoutedEventArgs()), HierarchyTransformButton.IsEnabled);
             Add("HierarchyParentTitle", () => OnChangeHierarchyParentClick(this, new RoutedEventArgs()), ChangeHierarchyParentButton.IsEnabled);
