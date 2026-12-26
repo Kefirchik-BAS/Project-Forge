@@ -484,6 +484,17 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                     // Only the live cone changes; CaptureLights uses actual ECS rotation for a directional cone.
                     _pointLights[coneTarget] = coneLight with { ConeDegrees = Math.Clamp(command.Value, 10, 360) };
                     break;
+                case GraphGameCommandKind.SetLightRadius or GraphGameCommandKind.SetLightColor or GraphGameCommandKind.SetLightTint when command.EntityId is Guid propertyTarget:
+                    if (!_pointLights.TryGetValue(propertyTarget, out var propertyLight))
+                        throw new GraphDiagnosticException("GRAPH_LIGHT", _logic?.GraphId ?? Guid.Empty, null, "Point light target unavailable.");
+                    // Only the requested live light property is changed. Other authored/runtime fields are retained.
+                    _pointLights[propertyTarget] = command.Kind switch
+                    {
+                        GraphGameCommandKind.SetLightRadius => propertyLight with { Radius = Math.Clamp(command.Value, 16, 2000) },
+                        GraphGameCommandKind.SetLightColor => propertyLight with { Rgb = Math.Clamp(command.Value, 0, GraphNodeTypes.MaxSpriteTint) },
+                        _ => propertyLight with { Tint = Math.Clamp(command.Value, 0, 100) }
+                    };
+                    break;
                 case GraphGameCommandKind.SetVisible when command.EntityId is Guid entityId:
                     // Rendering only: ECS identity, camera target, physics and trigger state are unchanged.
                     if (command.Visible) _hiddenVisuals.Remove(entityId);
