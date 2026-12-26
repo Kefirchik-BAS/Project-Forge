@@ -119,6 +119,7 @@ internal static class LocalAiSmoke
         await VerifyPositionApplyAsync(scene);
         await VerifyCreateDraftAsync(scene);
         await VerifyLayoutDraftAsync(scene);
+        await VerifyCreate3DDraftAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
     }
@@ -308,7 +309,7 @@ internal static class LocalAiSmoke
         try
         {
             var toggle=Find<CheckBox>("LocalAiGraphEnabled");var preview=Find<TextBox>("LocalAiContextPreview");
-            if(!toggle.IsVisible||toggle.IsChecked==true||preview.Text?.Contains("\"graph\"")==true||handler.Gets!=0)
+            if(!toggle.IsVisible||toggle.IsChecked==true||preview.Text?.Contains("\"graph\"")==true||handler.Gets!=0||Find<Button>("LocalAiCreate3DDraft").IsVisible)
                 throw new Exception("Advisor graph not opt-in");
             toggle.IsChecked=true;
             await WaitUntil(()=>preview.Text?.Contains("\"graph\"")==true,"Graph preview included");
@@ -628,6 +629,55 @@ internal static class LocalAiSmoke
         int before=ollama.Chats;
         await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(model,"Создай планировку",null,CancellationToken.None,LocalAiRequestKind.Layout2D));
         if(ollama.Chats!=before)throw new Exception("Layout transmitted without context");
+    }
+
+    /// <summary>Both local API fixed modes and a real modal confirm exactly one validated visual primitive; no context means no request.</summary>
+    private static async Task VerifyCreate3DDraftAsync(ForgeSceneManifest scene)
+    {
+        var draft=LocalAiCreate3DSmoke.Verify(scene);
+        string valid=LocalAiCreate3DSmoke.ValidReply;
+        var handler=new FixtureHandler{Answer=JsonSerializer.Serialize(new{choices=new[]{new{finish_reason="stop",message=new{role="assistant",content=valid}}}})};
+        int applies=0;ForgeSceneManifest current=scene;
+        var window=new LocalAiWindow(scene,new LocalAiClient(handler),applyCreate3D:p=>
+        {applies++;if(!p.TryPlan(current,out var result,out _))return false;current=result;return true;});
+        window.Show();await WaitUntil(()=>window.IsVisible,"3D draft modal");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var create=Find<Button>("LocalAiCreate3DDraft");var apply=Find<Button>("LocalAiApplyPosition");
+            if(!create.IsVisible||create.IsEnabled||apply.IsEnabled||handler.Gets+handler.Posts!=0)throw new Exception("3D create initial state");
+            Click("LocalAiConnect");Find<TextBox>("LocalAiQuestion").Text="Создай цветной куб";
+            await WaitUntil(()=>create.IsEnabled,"3D draft ready");
+            Click("LocalAiCreate3DDraft");await WaitUntil(()=>apply.IsEnabled,"3D draft checked");
+            string preview=Find<TextBox>("LocalAiAnswer").Text!;
+            if(!preview.Contains(draft.Name)||!preview.Contains("#"+draft.Rgb.ToString("X6"))||applies!=0||!ReferenceEquals(current,scene)||
+                (apply.Content as string)!=EditorLocalization.Get("LocalAiApplyCreate3D")||Find<Button>("LocalAiLayoutMap").IsVisible)
+                throw new Exception("3D create preview or premature apply");
+            using(var doc=JsonDocument.Parse(handler.LastBody!))
+                if(doc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiCreate3DDraft.SystemPrompt||
+                    doc.RootElement.TryGetProperty("tools",out _))throw new Exception("3D create model request scope");
+            Find<CheckBox>("LocalAiContextEnabled").IsChecked=false;
+            await WaitUntil(()=>!create.IsEnabled&&!apply.IsEnabled&&string.IsNullOrEmpty(Find<TextBox>("LocalAiAnswer").Text),"3D draft context invalidation");
+            Find<CheckBox>("LocalAiContextEnabled").IsChecked=true;await WaitUntil(()=>create.IsEnabled,"3D draft enabled again");
+            Click("LocalAiCreate3DDraft");await WaitUntil(()=>apply.IsEnabled,"3D draft again");
+            Click("LocalAiApplyPosition");await WaitUntil(()=>!window.IsVisible,"3D draft confirmed");
+            if(applies!=1||ScenePrimitives3D.Read(current).Length!=ScenePrimitives3D.Read(scene).Length+1||
+                !ReferenceEquals(current.Entities,scene.Entities))throw new Exception("3D create callback changed 2D or failed");
+        }
+        finally{window.Close();}
+        var ollama=new OllamaFixture{Answer=JsonSerializer.Serialize(new{model="qwen3.5:9b",done=true,done_reason="stop",message=new{role="assistant",content=valid}})};
+        using var native=new LocalAiClient(ollama);
+        var model=(await native.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None)).Single(x=>x.Id=="qwen3.5:9b");
+        var context=LocalAiContext.Capture(scene,false);
+        var reply=await native.AskAsync(model,"Создай куб",context,CancellationToken.None,LocalAiRequestKind.Create3D);
+        if(!LocalAiCreate3DDraft.TryParse(reply,context,out var other)||other!=draft)throw new Exception("Ollama 3D draft");
+        using var request=JsonDocument.Parse(ollama.LastBody!);
+        if(request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiCreate3DDraft.SystemPrompt||
+            request.RootElement.TryGetProperty("tools",out _))throw new Exception("Ollama 3D request scope");
+        int before=ollama.Chats;
+        await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(model,"Создай куб",null,CancellationToken.None,LocalAiRequestKind.Create3D));
+        if(ollama.Chats!=before)throw new Exception("3D draft transmitted without context");
     }
 
     /// <summary>Native Ollama fixtures verify that no project data is sent until all local-only proofs pass.</summary>
@@ -1006,6 +1056,18 @@ public partial class MainWindow
             host.MoveHistory(true);
             if(!host._currentScene!.Entities.TakeLast(2).Select(e=>e.Id).SequenceEqual(layoutIds)||host._history.CanRedo)
                 throw new Exception("Layout stable Redo");
+            var afterLayout=host._currentScene!;
+            var draft3d=LocalAiCreate3DSmoke.Verify(afterLayout);
+            var proposal3d=LocalAiCreate3DProposal.Create(afterLayout,draft3d)!;
+            if(!host.ApplyLocalAiCreate3D(project,proposal3d)||host.ApplyLocalAiCreate3D(project,proposal3d)||
+                !ReferenceEquals(host._currentScene!.Entities,afterLayout.Entities))
+                throw new Exception("Trusted 3D insertion host or replay");
+            var id3d=ScenePrimitives3D.Read(host._currentScene!)[^1].Id;
+            host.MoveHistory(false);
+            if(!ReferenceEquals(host._currentScene,afterLayout)||!host._history.CanRedo)throw new Exception("3D create single Undo");
+            host.MoveHistory(true);
+            if(ScenePrimitives3D.Read(host._currentScene!)[^1].Id!=id3d||host._history.CanRedo)
+                throw new Exception("3D create stable Redo");
         }
         finally{host._currentProject=null;host._currentScene=null;host.Close();}
     }

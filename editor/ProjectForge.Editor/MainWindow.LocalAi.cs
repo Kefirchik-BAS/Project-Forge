@@ -11,7 +11,8 @@ public partial class MainWindow
         await new LocalAiWindow(scene,new LocalAiClient(),_selectedEntityId,
             applyPosition:proposal=>ApplyLocalAiPosition(project,proposal),
             applyCreate:proposal=>ApplyLocalAiCreate(project,proposal),
-            applyLayout:proposal=>ApplyLocalAiLayout(project,proposal),endpointPreferences:LocalAiEndpointPreferenceStore.Default).ShowDialog(this);
+            applyLayout:proposal=>ApplyLocalAiLayout(project,proposal),endpointPreferences:LocalAiEndpointPreferenceStore.Default,
+            applyCreate3D:proposal=>ApplyLocalAiCreate3D(project,proposal)).ShowDialog(this);
     }
     /// <summary>Trusted editor-owned Apply boundary: recheck context and protection; one normal undoable in-memory edit.</summary>
     private bool ApplyLocalAiPosition(ForgeProjectManifest project,LocalAiPositionProposal proposal)
@@ -46,6 +47,17 @@ public partial class MainWindow
         RememberScene();_currentScene=result;
         RefreshHierarchy(selectionIds:ids);
         SetStatus(EditorLocalization.Get("LocalAiAppliedLayout"));
+        return true;
+    }
+
+    /// <summary>Insert one visual primitive using the ordinary scene history; preserve selected 2D objects and reject a running preview.</summary>
+    private bool ApplyLocalAiCreate3D(ForgeProjectManifest project,LocalAiCreate3DProposal proposal)
+    {
+        if(!ReferenceEquals(_currentProject,project)||_currentScene is not { } current||_switching||_saving||_confirming||
+            _dragEntityId.HasValue||_isPanning||_marquee is not null||_brushStroke is not null||_runtimeService is not null||
+            !proposal.TryPlan(current,out var result,out _,Path.GetDirectoryName(project.ProjectFilePath)))return false;
+        RememberScene();_currentScene=result;RefreshHierarchy(selectionIds:SelectedIds());
+        SetStatus(EditorLocalization.Get("LocalAiCreated3D"));
         return true;
     }
 

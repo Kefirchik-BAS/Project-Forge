@@ -7146,6 +7146,302 @@
       "layer": "schema",
       "expected": "fail",
       "instance": null
+    },
+    {
+      "id": "advisor-create3d-cube",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "cube",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877
+      }
+    },
+    {
+      "id": "advisor-create3d-plane",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "plane",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877
+      }
+    },
+    {
+      "id": "advisor-create3d-sphere",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "sphere",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877
+      }
+    },
+    {
+      "id": "advisor-create3d-cylinder",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "cylinder",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877
+      }
+    },
+    {
+      "id": "advisor-create3d-wrong-kind",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "obj",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877
+      }
+    },
+    {
+      "id": "advisor-create3d-path",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "cube",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877,
+        "asset": "x.obj"
+      }
+    },
+    {
+      "id": "advisor-create3d-too-large",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "cube",
+        "position": [
+          100.001,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877
+      }
+    },
+    {
+      "id": "advisor-create3d-scale-underflow",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "cube",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          0.049,
+          1,
+          1
+        ],
+        "rgb": 7846877
+      }
+    },
+    {
+      "id": "advisor-create3d-wrong-vector-length",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "cube",
+        "position": [
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877
+      }
+    },
+    {
+      "id": "advisor-create3d-fractional-rgb",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "cube",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 1.5
+      }
+    },
+    {
+      "id": "advisor-create3d-rgb-overflow",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "cube",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 16777216
+      }
+    },
+    {
+      "id": "advisor-create3d-bad-name",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "../mesh",
+        "kind": "cube",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877
+      }
+    },
+    {
+      "id": "advisor-create3d-physics",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create3d.v1",
+        "name": "Куб",
+        "kind": "cube",
+        "position": [
+          1.25,
+          2,
+          -3
+        ],
+        "scale": [
+          1,
+          2,
+          3
+        ],
+        "rgb": 7846877,
+        "body": {
+          "motion": "dynamic"
+        }
+      }
+    },
+    {
+      "id": "advisor-create3d-refusal",
+      "schema": "docs/AI/schemas/advisor-create3d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": null
     }
   ]
 }

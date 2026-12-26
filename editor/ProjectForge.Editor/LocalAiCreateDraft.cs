@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace ProjectForge.Editor;
 
 /// <summary>Fixed local model request modes. Model messages cannot select a mode or acquire tools.</summary>
-internal enum LocalAiRequestKind { Advice, Move2D, Create2D, Layout2D }
+internal enum LocalAiRequestKind { Advice, Move2D, Create2D, Layout2D, Create3D }
 internal enum LocalAiObjectKind { Empty, Solid, Trigger }
 
 /// <summary>Strict single-root 2D entity proposal. No model-supplied ID, parent, resource, path or executable fields.</summary>
@@ -82,7 +82,7 @@ internal readonly record struct LocalAiCreateDraft(string Name,LocalAiObjectKind
     });
     private static bool LetterOrDigit(char c)=>c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= 'А' and <= 'Я' or >= 'а' and <= 'я' or 'Ё' or 'ё' or >= '0' and <= '9';
     /// <summary>Restrict generated labels to short normal RU/EN text, not markup, paths, controls or bidi formatting.</summary>
-    private static bool ValidName(string? name)=>name is { Length:>=1 and <=40 }&&LetterOrDigit(name[0])&&
+    internal static bool ValidName(string? name)=>name is { Length:>=1 and <=40 }&&LetterOrDigit(name[0])&&
         name[^1]!=' '&&name.All(c=>LetterOrDigit(c)||c is ' ' or '_' or '-');
     private static bool Position(double n)=>double.IsFinite(n)&&Math.Abs(n)<=LocalAiMoveDraft.Limit;
     private static bool Dimension(double n)=>double.IsFinite(n)&&n>=1&&n<=512;
