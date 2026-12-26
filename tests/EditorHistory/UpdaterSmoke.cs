@@ -74,6 +74,10 @@ internal static class UpdaterSmoke
     /// <summary>Two successive installs, repeat, downgrade, damaged package recovery and atomic rejection preserve the original installation.</summary>
     public static async Task RunAsync()
     {
+        var probe = new ReleaseHandler(149, Archive(149));
+        using (var client = new HttpClient(probe))
+            if ((await ForgeUpdater.ReadReleaseAsync(client)).Version != 149 || probe.Downloads != 0)
+                throw new Exception("Startup should read metadata only");
         string root = Path.Combine(Path.GetTempPath(), "forge-update-" + Guid.NewGuid().ToString("N"), "Исходная сборка");
         Directory.CreateDirectory(root);
         try

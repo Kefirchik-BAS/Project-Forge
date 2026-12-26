@@ -3920,6 +3920,14 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.Combine(projectDirectory, "Assets", "Sprites"));
         const string imageAsset = "Assets/Sprites/hud.png";
         File.WriteAllBytes(Path.Combine(projectDirectory, imageAsset), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"));
+        foreach (var genreName in GenreHud.Names)
+        {
+            var genre = GenreHud.Create(genreName);
+            var pair = GenreHud.Append(genre, GenreHud.Create(genreName));
+            if (pair.Meters.Length != genre.Meters.Length * 2 || pair.Texts.Length != genre.Texts.Length * 2 ||
+                pair.Buttons.Length != genre.Buttons.Length * 2 || !pair.Buttons.Take(genre.Buttons.Length).SequenceEqual(genre.Buttons))
+                throw new Exception("HUD template identity or element loss");
+        }
         var dialog = new HudEditorWindow(previous, projectDirectory: projectDirectory);
         var opened = dialog.ShowDialog<HudDocument?>(this);
         try

@@ -62,28 +62,50 @@ internal static class ForgeUpdater
         await InstallFromReleaseAsync(Package.FullName, client, progress);
     }
 
-    /// <summary>Install from the fixed repository; the supplied HTTP transport enables deterministic offline tests.</summary>
-    internal static async Task InstallFromReleaseAsync(string runningPackage, HttpClient client, IProgress<ForgeUpdateProgress> progress)
+    /// <summary>Read the running package marker without preventing startup on a damaged installation.</summary>
+    internal static int? RunningBuild()
     {
-        if (!TryReadVersion(runningPackage, out int current)) throw new InvalidDataException("forge-build.txt");
-        string updates = Path.Combine(ResolveRoot(runningPackage), "Updates");
+        try { return TryReadVersion(Package.FullName, out int build) ? build : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Query metadata only. Startup never downloads or activates a package.</summary>
+    internal static async Task<int> LatestAsync()
+    {
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 1024 * 1024 };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("ProjectForge-Editor/1.0");
+        return (await ReadReleaseAsync(client)).Version;
+    }
+
+    /// <summary>Validate the same tag and Windows asset for both checking and installation.</summary>
+    internal static async Task<(int Version, string Tag, long Size, string Digest)> ReadReleaseAsync(HttpClient client)
+    {
         using var release = JsonDocument.Parse(await client.GetByteArrayAsync($"https://api.github.com/repos/{Repo}/releases/latest"));
         var data = release.RootElement;
         string tag = data.GetProperty("tag_name").GetString()!;
         const string prefix = "forge-win-";
         if (!tag.StartsWith(prefix, StringComparison.Ordinal) || !int.TryParse(tag[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out int version)
             || version <= 0 || tag != prefix + version.ToString(CultureInfo.InvariantCulture)) throw new InvalidDataException();
-        if (version <= current)
-        {
-            progress.Report(new(ForgeUpdateStage.Current, current));
-            return;
-        }
         var asset = data.GetProperty("assets").EnumerateArray().Single(a => a.GetProperty("name").GetString() == Asset);
         long size = asset.GetProperty("size").GetInt64();
         string digest = asset.GetProperty("digest").GetString()!;
         if (size is < 1 or > 536870912 || digest is not { Length: 71 } || !digest.StartsWith("sha256:", StringComparison.Ordinal)
             || !digest[7..].All(Uri.IsHexDigit))
             throw new InvalidDataException();
+        return (version, tag, size, digest);
+    }
+
+    /// <summary>Install from the fixed repository; the supplied HTTP transport enables deterministic offline tests.</summary>
+    internal static async Task InstallFromReleaseAsync(string runningPackage, HttpClient client, IProgress<ForgeUpdateProgress> progress)
+    {
+        if (!TryReadVersion(runningPackage, out int current)) throw new InvalidDataException("forge-build.txt");
+        string updates = Path.Combine(ResolveRoot(runningPackage), "Updates");
+        var (version, tag, size, digest) = await ReadReleaseAsync(client);
+        if (version <= current)
+        {
+            progress.Report(new(ForgeUpdateStage.Current, current));
+            return;
+        }
         Directory.CreateDirectory(updates);
         if ((File.GetAttributes(updates) & FileAttributes.ReparsePoint) != 0) throw new IOException();
         using var gate = new FileStream(Path.Combine(updates, "install.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);

@@ -83,6 +83,7 @@ internal sealed class HudEditorWindow : Window
         var listPanel = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 6 };
         listPanel.Children.Add(_list);
         var listButtons = new WrapPanel();
+        listButtons.Children.Add(Button("GenreTemplates", PickGenre));
         listButtons.Children.Add(Button("HudAdd", Add));
         listButtons.Children.Add(Button("HudAddButton", AddButton));
         listButtons.Children.Add(Button("HudAddMeter", AddMeter));
@@ -128,6 +129,55 @@ internal sealed class HudEditorWindow : Window
         Content = grid;
         _list.SelectionChanged += (_, _) => { if (!_refreshing) LoadSelection(); };
         Refresh(0);
+    }
+
+    /// <summary>Preview the merged layout before adding editable elements to the draft.</summary>
+    private async void PickGenre()
+    {
+        if (!Apply()) return;
+        var dialog = new Window { Title = T("GenreTemplates"), Width = 780, Height = 555,
+            MinWidth = 520, MinHeight = 400, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var grid = new Grid { Margin = new Thickness(14), RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 10 };
+        var picker = new ComboBox { ItemsSource = GenreHud.Names.Select(n => T("Genre" + n)).ToArray(), HorizontalAlignment = HorizontalAlignment.Stretch };
+        grid.Children.Add(picker);
+        var preview = new HudPreviewCanvas { ReadImage = _preview.ReadImage, ReadValue = binding => binding.Source switch
+        {
+            HudValueSource.Health => 78, HudValueSource.Goal => 12, HudValueSource.Collected => 4,
+            HudValueSource.PlayerSpeedPercent => 130, HudValueSource.SessionInt => binding.SessionKey switch
+            { "Ammo" => 24, "Level" => 6, "Lap" => 2, _ => 65 }, _ => _preview.ReadValue?.Invoke(binding)
+        } };
+        var frame = new Border { Background = new SolidColorBrush(Color.Parse("#161F30")), ClipToBounds = true, Child = preview };
+        Grid.SetRow(frame, 1); grid.Children.Add(frame);
+        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        Grid.SetRow(hint, 2); grid.Children.Add(hint);
+        HudDocument? candidate = null;
+        var add = Button("GenreInsert", () => dialog.Close(candidate));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { add, Button("Cancel", () => dialog.Close()) } };
+        Grid.SetRow(actions, 3); grid.Children.Add(actions);
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex < 0) return;
+            var extra = GenreHud.Create(GenreHud.Names[picker.SelectedIndex]);
+            try
+            {
+                candidate = GenreHud.Append(_draft, extra);
+                preview.SetDocument(candidate);
+                var keys = extra.Texts.Concat(extra.Meters).Select(t => t.Binding?.SessionKey).OfType<string>();
+                hint.Text = T("GenreHint") + " " + string.Join(", ", keys);
+                add.IsEnabled = true;
+            }
+            catch (InvalidDataException)
+            {
+                candidate = null; add.IsEnabled = false; preview.SetDocument(_draft); hint.Text = T("GenreLimit");
+            }
+        };
+        dialog.Content = grid; picker.SelectedIndex = 0;
+        if (await dialog.ShowDialog<HudDocument?>(this) is not { } result) return;
+        int first = _draft.Texts.Length;
+        if (result.Texts.Length == first) first += _draft.Images.Length + _draft.Meters.Length;
+        _draft = result;
+        Refresh(first);
     }
 
     /// <summary>Looks up the current editor language without changing authored text.</summary>
