@@ -46,6 +46,7 @@
           <MenuItem x:Name="SelectVisibleMenu" Header="{DynamicResource SelectVisibleMenu}" Click="OnEditClick"/>
           <Separator/>
           <MenuItem x:Name="GroupTransformMenu" Header="{DynamicResource GroupTransformTitle}" IsEnabled="False" Click="OnGroupTransformClick"/>
+          <MenuItem x:Name="GroupPivotMenu" Header="{DynamicResource GroupPivotTitle}" IsEnabled="False" Click="OnGroupPivotClick"/>
           <MenuItem x:Name="ArrangeRow" Header="{DynamicResource ArrangeRow}" Click="OnArrangeClick"/>
           <MenuItem x:Name="ArrangeColumn" Header="{DynamicResource ArrangeColumn}" Click="OnArrangeClick"/>
           <MenuItem x:Name="SpaceX" Header="{DynamicResource SpaceX}" Click="OnArrangeClick"/>
@@ -381,6 +382,7 @@
             <Button x:Name="InspectorFavoritesConfigure" Grid.Column="1" Content="⋯" Padding="8,4" ToolTip.Tip="{DynamicResource InspectorFavoritesConfigure}" AutomationProperties.Name="{DynamicResource InspectorFavoritesConfigure}" IsEnabled="False" Click="OnInspectorFavoritesConfigureClick"/>
           </Grid>
           <Button x:Name="GroupTransformButton" Content="{DynamicResource GroupTransformTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupTransformClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupTransformHelp}"/>
+          <Button x:Name="GroupPivotButton" Content="{DynamicResource GroupPivotTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPivotClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupPivotHelp}"/>
           <TextBlock x:Name="InspectorSearchStatus" IsVisible="False" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
           <Button x:Name="EditObjectLayersButton" Content="{DynamicResource EditObjectLayers}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnEditObjectLayersButton"/>
           <Button x:Name="AttachVisualScript" Content="{DynamicResource AttachScript}" Click="OnAttachVisualScriptClick" ToolTip.Tip="{DynamicResource ScriptHelp}"/>
