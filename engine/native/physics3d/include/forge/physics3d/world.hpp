@@ -44,6 +44,7 @@ struct BodyDescription {
     std::uint32_t rotation_locks{}; // bit 0/1/2 locks world angular X/Y/Z; translation stays free
     std::uint32_t collision_layer{}; // one category index, 0..7
     std::uint32_t collision_mask{255}; // mutually accepted category bits, 0..255
+    bool sensor{}; // static trigger volume, non-solid; no response or ground support
 };
 
 struct BodyState {
@@ -107,10 +108,10 @@ public:
     bool apply_impulse(BodyId id, Vec3 impulse);
     bool set_angular_velocity(BodyId id, Vec3 radians_per_second);
     bool apply_angular_impulse(BodyId id, Vec3 impulse);
-    // Read-only nearest segment contact; tie breaks by process-unique body ID. No hit is a successful query.
+    // Read-only nearest solid segment contact, excluding sensors; tie breaks by body ID. No hit is success.
     // On invalid input or backend failure the caller-owned output is unchanged.
     bool query_segment(const SegmentQuery& query, SegmentHit& out) const;
-    // Read-only nearest walkable support via the body's actual shape; no hit is success.
+    // Read-only nearest solid walkable support via the body's actual shape; sensors never support.
     bool query_ground(const GroundQuery& query, GroundHit& out) const;
     // Sorted unique IDs of live solids intersecting the sphere; empty is successful.
     // Read-only geometric overlap, including sleeping bodies; not a solver contact event.
@@ -121,14 +122,19 @@ public:
     // This is a solver snapshot, not geometric overlap or persistent enter/exit state.
     // Invalid/stale/foreign body or backend failure leaves the output unchanged.
     bool last_step_contacts(BodyId id, std::vector<BodyId>& out) const;
-    // Sorted unique live solver partners. The last confirmed pair is retained while both participants
+    // Sorted unique live solid solver partners. The last confirmed pair is retained while both participants
     // are inactive; wake and a successful solve determine separation. Structural destruction purges
     // all sets immediately without publishing a stale counterpart. Empty before first step.
     bool contacts(BodyId id, ContactSet set, std::vector<BodyId>& out) const;
+    // Separate non-solid sensor/dynamic pairs; same tick and sleep semantics as contacts.
+    // Any live source can query its sensor partners; static solids have none.
+    bool sensor_contacts(BodyId id, ContactSet set, std::vector<BodyId>& out) const;
     // Exactly one 1/60 s solve. A backend failure is sticky: no further states or mutations are published.
     bool step();
 
 private:
+    // Shared symmetric pair cache, separated by the immutable body sensor flag.
+    bool pair_snapshot(BodyId id, ContactSet set, bool sensor_pairs, std::vector<BodyId>& out) const;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
