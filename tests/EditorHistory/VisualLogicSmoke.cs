@@ -47,6 +47,14 @@ internal static class VisualLogicSmoke
         {Last=query;contacting=contact;return available;}
     }
 
+    /// <summary>Portable support provider preserving unavailable versus miss.</summary>
+    private sealed class Ground3DReader(bool available,bool support):IGraphGround3DReader
+    {
+        internal GraphGround3DQuery Last;
+        public bool TryReadGround3D(in GraphGround3DQuery query,out bool supported)
+        {Last=query;supported=support;return available;}
+    }
+
     /// <summary>Portable independent spherical overlap provider with bounded count and explicit availability.</summary>
     private sealed class Sphere3DReader(bool available,int count) : IGraphSphere3DReader
     {
@@ -230,6 +238,25 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(contactGraph,sceneObjects3D:rayEntities,physicalBodies3D:new HashSet<Guid>{from}),"GRAPH_REFERENCE");
         Reject(()=>GraphCompiler.Compile(contactGraph with{Nodes=contactGraph.Nodes.Select(n=>n.Id==contact3D.Id?n with{Properties=new(n.Properties)
             {["to_3d_id"]=JsonSerializer.SerializeToElement(from)}}:n).ToArray()}),"GRAPH_REFERENCE");
+        var ground3D=Node(GraphNodeTypes.BranchGround3D,("object_3d_id",from),("mask",3),("distance_mm",120),("normal_percent",65));
+        var groundGraph=contactGraph with{GraphId=Guid.NewGuid(),Nodes=[start,set,ground3D,win,keep,end],
+            Connections=[Connect(start,"out",set),Connect(set,"out",ground3D),Connect(ground3D,"true",win),
+                Connect(ground3D,"false",keep),Connect(win,"out",end),Connect(keep,"out",end)]};
+        var groundProgram=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(groundGraph)),sceneObjects3D:rayEntities,physicalBodies3D:rayEntities);
+        foreach(bool supported in new[]{true,false})
+        {
+            var provider=new Ground3DReader(true,supported);
+            var dispatch=groundProgram.Instantiate().Start(new GraphGameSnapshot(100,0,0){Ground3DReader=provider});
+            if(dispatch.Message!=(supported?"Собрано":"Ещё один")||provider.Last!=new GraphGround3DQuery(from,120,65,3))
+                throw new Exception("Ground support branch");
+        }
+        var unavailableGround=groundProgram.Instantiate();
+        Reject(()=>unavailableGround.Start(new GraphGameSnapshot(100,0,0){Ground3DReader=new Ground3DReader(false,true)}),"GRAPH_PHYSICS");
+        if(unavailableGround.ReadInt(variable)!=10)throw new Exception("Unavailable support committed variables");
+        Reject(()=>GraphCompiler.Compile(groundGraph,sceneObjects3D:rayEntities,physicalBodies3D:new HashSet<Guid>{to}),"GRAPH_REFERENCE");
+        foreach(var (key,value) in new[]{("mask",0),("distance_mm",4),("distance_mm",2001),("normal_percent",4),("normal_percent",101)})
+            Reject(()=>GraphCompiler.Compile(groundGraph with{Nodes=groundGraph.Nodes.Select(n=>n.Id==ground3D.Id?n with
+                {Properties=new(n.Properties){[key]=JsonSerializer.SerializeToElement(value)}}:n).ToArray()}),"GRAPH_TYPE");
         var unavailable3D=compiled3D.Instantiate();
         Reject(() => unavailable3D.Start(new GraphGameSnapshot(100,0,0) {RayReader=hitReader}), "GRAPH_PHYSICS");
         Reject(() => unavailable3D.Start(new GraphGameSnapshot(100,0,0) {Ray3DReader=new Ray3DReader(false,true)}), "GRAPH_PHYSICS");

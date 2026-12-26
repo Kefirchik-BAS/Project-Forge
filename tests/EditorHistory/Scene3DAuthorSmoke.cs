@@ -1013,6 +1013,7 @@ public partial class MainWindow
                 throw new Exception("Disposed SDK 3D world");
             await VerifyContactInspectorAsync(directory,_currentScene!,floor.Id,cube.Id,contactsSupported);
             await VerifyContactGraphAsync(project,_currentScene!,floor.Id,cube.Id,contactsSupported);
+            await VerifyGroundGraphAsync(project,_currentScene!,cube.Id,groundSupported);
             var game=RuntimePreviewWindow.OpenGame(Path.Combine(exportRoot,"Data","Project.forgeproj"),Path.Combine(root.FullName,"Jolt saves"));
             try
             {
@@ -1085,6 +1086,61 @@ public partial class MainWindow
         world.SetPaused(true);bool hit=false;
         for(int i=0;i<150&&!hit;i++){world.Step();hit=world.LogicStatus=="Контакт есть";}
         if(!hit)throw new Exception("Last-contact graph real Jolt true branch");
+    }
+
+    /// <summary>Exercise the persisted support condition with the real live collider, including unavailable ABI.</summary>
+    private async Task VerifyGroundGraphAsync(ForgeProjectManifest project,ForgeSceneManifest scene,Guid cube,bool supported)
+    {
+        var draft=SceneGraphDraft.Create("Опора 3D",[],sceneObjects3D:ProjectService.GraphObjects3D(scene),
+            physicalBodies3D:ProjectService.GraphPhysicalBodies3D(scene));
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var yes=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var branch=draft.AddNode(GraphNodeTypes.BranchGround3D,260,200);
+        var no=draft.AddNode(GraphNodeTypes.Message,520,260);var timer=draft.AddNode(GraphNodeTypes.Timer,40,220);
+        draft.SetProperties(branch,"",cube,1,secondaryValue:120,tertiaryValue:65);
+        draft.SetProperties(yes,"Есть опора",null,0);draft.SetProperties(no,"Нет опоры",null,0);
+        draft.SetProperties(timer,"",null,1,repeat:true);
+        draft.Disconnect(start,"out");draft.Connect(start,"out",branch);draft.Connect(timer,"out",branch);
+        draft.Connect(branch,"true",yes);draft.Connect(branch,"false",no);draft.Connect(no,"out",end);
+        var saved=draft.Document;
+        try{draft.SetProperties(branch,"",cube,1,secondaryValue:4,tertiaryValue:65);throw new Exception("Invalid support accepted");}
+        catch(InvalidOperationException e) when(e.Message==EditorLocalization.Get("GraphGround3DInvalid")){}
+        if(!ReferenceEquals(saved,draft.Document)||!ProjectService.GraphContactReferences3D(saved).SetEquals([cube])||
+            !ProjectService.GraphReferences3D(saved).SetEquals([cube]))throw new Exception("Ground graph reference/invalid mutation");
+        var prior=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+        var asset=await ProjectService.SaveSceneGraphAsync(project,scene,saved,prior?.Digest);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Ground graph source");
+        var dialog=new GraphEditorWindow(project,scene,source);var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=branch.ToString("D");
+            await Task.Delay(45);dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            var bodies=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Ground3DSourceInput");
+            if(bodies.Items.Count!=2||!bodies.SelectedItem!.ToString()!.Contains("Падающий куб")||
+                dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Ground3DDistanceInput").Text!="120"||
+                dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Ground3DNormalInput").Text!="65")
+                throw new Exception("Ground graph inspector values");
+        }
+        finally{dialog.Close(false);await opened;}
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия опоры");
+        var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Ground graph copy");
+        var copiedId=ScenePrimitives3D.Read(copy).Single(p=>p.Enabled&&p.Name=="Падающий куб").Id;
+        if(copiedId==cube||!ProjectService.GraphContactReferences3D(copied.Document).SetEquals([copiedId]))
+            throw new Exception("Ground graph copy UUID");
+        using var world=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities,null,100,"WASD",
+            graph:asset.Compiled,scene3D:ScenePrimitives3D.Read(scene));
+        if(!supported)
+        {if(world.InspectLogic()?.Error?.Contains("GRAPH_PHYSICS")!=true)throw new Exception("Unavailable ground graph did not diagnose");return;}
+        if(world.LogicStatus!="Нет опоры")throw new Exception("Initial ground graph false branch");
+        world.SetPaused(true);bool hit=false;
+        for(int i=0;i<150&&!hit;i++){world.Step();hit=world.LogicStatus=="Есть опора";}
+        if(!hit)throw new Exception("Ground graph real Jolt true branch");
+        var live=(IGraphGround3DReader)world;
+        if(!live.TryReadGround3D(new GraphGround3DQuery(cube,120,65,2),out var dynamicSupport)||dynamicSupport)
+            throw new Exception("Ground graph dynamic-only filter");
     }
 
     /// <summary>Exercise the editor-only contact picker and real paused Jolt output, including old ABI and reset.</summary>

@@ -333,7 +333,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
         GraphNodeTypes.BranchIntLe => "GraphBranchLe", GraphNodeTypes.BranchIntLt => "GraphBranchLt",
         GraphNodeTypes.BranchIntEq => "GraphBranchEq", GraphNodeTypes.BranchIntNe => "GraphBranchNe",
-        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchRay3D => "GraphRay3DCondition", GraphNodeTypes.BranchLastContact3D => "GraphContact3DCondition", GraphNodeTypes.BranchSphere3D => "GraphSphere3DCondition", GraphNodeTypes.ReadSphereCount3D => "GraphSphere3DRead", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BranchLinearSpeed3D => "GraphLinearSpeed3DCondition", GraphNodeTypes.BranchAngularSpeed3D => "GraphAngularSpeed3DCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity", GraphNodeTypes.SetAngularVelocity2D => "GraphAngularVelocity", GraphNodeTypes.ApplyAngularImpulse2D => "GraphAngularImpulse",
+        GraphNodeTypes.BranchRay2D => "GraphRayCondition", GraphNodeTypes.BranchRay3D => "GraphRay3DCondition", GraphNodeTypes.BranchLastContact3D => "GraphContact3DCondition", GraphNodeTypes.BranchGround3D => "GraphGround3DCondition", GraphNodeTypes.BranchSphere3D => "GraphSphere3DCondition", GraphNodeTypes.ReadSphereCount3D => "GraphSphere3DRead", GraphNodeTypes.BranchArea2D => "GraphAreaCondition", GraphNodeTypes.BranchJointLength2D => "GraphJointLengthCondition", GraphNodeTypes.BranchBodySpeed2D => "GraphBodySpeedCondition", GraphNodeTypes.BranchLinearSpeed3D => "GraphLinearSpeed3DCondition", GraphNodeTypes.BranchAngularSpeed3D => "GraphAngularSpeed3DCondition", GraphNodeTypes.BreakJoint2D => "GraphBreakJoint", GraphNodeTypes.CreateJoint2D => "GraphCreateJoint", GraphNodeTypes.End => "GraphEnd", GraphNodeTypes.ChangeHealth => "GraphHealth", GraphNodeTypes.PlayerSpeed => "GraphPlayerSpeed", GraphNodeTypes.ApplyImpulse2D => "GraphImpulse", GraphNodeTypes.SetVelocity2D => "GraphVelocity", GraphNodeTypes.SetAngularVelocity2D => "GraphAngularVelocity", GraphNodeTypes.ApplyAngularImpulse2D => "GraphAngularImpulse",
         GraphNodeTypes.Win => "GraphWin", GraphNodeTypes.Lose => "GraphLose", GraphNodeTypes.ChangeScene => "GraphChangeScene",
         GraphNodeTypes.FollowCamera => "GraphCameraFollow", GraphNodeTypes.ZoomCamera => "GraphCameraZoom",
         GraphNodeTypes.ResetCamera => "GraphCameraReset",
@@ -622,6 +622,9 @@ internal sealed partial class GraphEditorWindow : Window
             return (objects.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "from_3d_id")).Name ?? T("GraphMissing"))
                 + " → " + (objects.FirstOrDefault(e => e.Id == SceneGraphDraft.ReadId(node, "to_3d_id")).Name ?? T("GraphMissing"));
         }
+        if (node.NodeTypeId==GraphNodeTypes.BranchGround3D)
+            return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name??T("GraphMissing"))
+                + " · ≤ "+SceneGraphDraft.ReadValue(node,"distance_mm")+" mm · Ny ≥ "+SceneGraphDraft.ReadValue(node,"normal_percent")+"%";
         if (GraphNodeTypes.IsSphere3D(node.NodeTypeId))
         {
             string label=(ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name??T("GraphMissing"))
@@ -940,6 +943,23 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(Label(T("GraphRay3DMask"))); _inspector.Children.Add(ray3DMaskChoice);
             }
             _inspector.Children.Add(Label(T(contact?"GraphContact3DHelp":"GraphRay3DHelp")));
+        }
+        else if (node.NodeTypeId==GraphNodeTypes.BranchGround3D)
+        {
+            var choices=ScenePrimitives3D.Read(_scene).Where(e=>e.Enabled&&e.Body.HasValue)
+                .Select(e=>new Choice(e.Id,e.Name+" ("+e.Id.ToString("N")[..8]+")")).ToArray();
+            reference=new ComboBox{Name="Ground3DSourceInput",ItemsSource=choices,
+                SelectedIndex=Array.FindIndex(choices,c=>c.Id==SceneGraphDraft.ReadId(node,"object_3d_id")),HorizontalAlignment=HorizontalAlignment.Stretch};
+            secondaryNumber=new TextBox{Name="Ground3DDistanceInput",Text=SceneGraphDraft.ReadValue(node,"distance_mm")};
+            tertiaryNumber=new TextBox{Name="Ground3DNormalInput",Text=SceneGraphDraft.ReadValue(node,"normal_percent")};
+            ray3DMaskChoice=new ComboBox{Name="Ground3DMaskInput",
+                ItemsSource=new[]{T("GraphRay3DMaskStatic"),T("GraphRay3DMaskDynamic"),T("GraphRay3DMaskBoth")},
+                SelectedIndex=int.TryParse(SceneGraphDraft.ReadValue(node,"mask"),out int mask)&&GraphNodeTypes.ValidRay3DMask(mask)?mask-1:-1};
+            _inspector.Children.Add(Label(T("GraphGround3DSource")));_inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphGround3DDistance")));_inspector.Children.Add(secondaryNumber);
+            _inspector.Children.Add(Label(T("GraphGround3DNormal")));_inspector.Children.Add(tertiaryNumber);
+            _inspector.Children.Add(Label(T("GraphRay3DMask")));_inspector.Children.Add(ray3DMaskChoice);
+            _inspector.Children.Add(Label(T("GraphGround3DHelp")));
         }
         else if (GraphNodeTypes.IsSphere3D(node.NodeTypeId))
         {

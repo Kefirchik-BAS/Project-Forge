@@ -9,7 +9,7 @@ namespace ProjectForge.Editor;
 internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, GraphTraceNode[] Trace,
     GraphVariableValue[] Variables, string? Message, string? Error, string? Key = null, Guid? OtherEntityId = null);
 
-internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader
+internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -59,7 +59,7 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
 
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
-        { RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, Sphere3DReader = _world3D != 0 ? this : null, LastContact3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, BodySpeed3DReader = _world3D != 0 ? this : null, TransformReader = this };
+        { RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, Sphere3DReader = _world3D != 0 ? this : null, LastContact3DReader = _world3D != 0 ? this : null, Ground3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, BodySpeed3DReader = _world3D != 0 ? this : null, TransformReader = this };
 
     /// <summary>Read any existing native object pose, without taking ownership away from physics, input or scripts.</summary>
     bool IGraphTransformReader.TryReadTransform(Guid entity,out GraphTransformSample sample)
@@ -101,6 +101,17 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
             return false;
         hit = result.Entity.HasValue;
         return true;
+    }
+
+    /// <summary>Read actual support at the current solver pose, rather than a centre ray or stale contact.</summary>
+    bool IGraphGround3DReader.TryReadGround3D(in GraphGround3DQuery query,out bool supported)
+    {
+        supported=false;
+        if(_disposed||!GraphNodeTypes.ValidGround3D(query.DistanceMm,query.NormalPercent,query.Mask))return false;
+        var probe=new GroundProbe3DQuery(new Scene3DObjectId(query.Source),query.DistanceMm/1000f,
+            query.NormalPercent/100f,(Raycast3DMask)query.Mask);
+        if(!TryQueryScene3DGround(in probe,out var hit))return false;
+        supported=hit.HasHit;return true;
     }
 
     /// <summary>Check two physical 3D UUIDs against the last completed native solver contact snapshot.</summary>

@@ -58,10 +58,10 @@ public sealed partial class ProjectService
     internal static HashSet<Guid> GraphPhysicalBodies3D(ForgeSceneManifest scene) =>
         ScenePrimitives3D.Read(scene).Where(p=>p.Enabled&&p.Body.HasValue).Select(p=>p.Id).ToHashSet();
 
-    /// <summary>Physical endpoints must not lose their body while referenced by a contact condition.</summary>
+    /// <summary>Physical endpoints must not lose their body while referenced by a contact or support condition.</summary>
     internal static HashSet<Guid> GraphContactReferences3D(GraphDocument graph) =>
-        (graph.Nodes??[]).Where(n=>n is not null&&n.Properties is not null&&n.NodeTypeId==GraphNodeTypes.BranchLastContact3D)
-            .SelectMany(n=>new[]{SceneGraphDraft.ReadId(n,"from_3d_id"),SceneGraphDraft.ReadId(n,"to_3d_id")}).OfType<Guid>().ToHashSet();
+        (graph.Nodes??[]).Where(n=>n is not null&&n.Properties is not null&&(n.NodeTypeId is GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchGround3D))
+            .SelectMany(n=>n.NodeTypeId==GraphNodeTypes.BranchGround3D?new[]{SceneGraphDraft.ReadId(n,"object_3d_id")}:new[]{SceneGraphDraft.ReadId(n,"from_3d_id"),SceneGraphDraft.ReadId(n,"to_3d_id")}).OfType<Guid>().ToHashSet();
 
     /// <summary>3D motion nodes require enabled dynamic Jolt authoring records.</summary>
     internal static HashSet<Guid> GraphDynamicBodies3D(ForgeSceneManifest scene) =>
@@ -74,7 +74,7 @@ public sealed partial class ProjectService
 
     /// <summary>Read 3D references independently from 2D entity IDs, including incomplete graph drafts.</summary>
     internal static HashSet<Guid> GraphReferences3D(GraphDocument graph) =>
-        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D || GraphNodeTypes.IsSphere3D(n.NodeTypeId) || GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId)))
+        (graph.Nodes ?? []).Where(n => n is not null && n.Properties is not null && (n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchGround3D or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetVisible3D || GraphNodeTypes.IsSphere3D(n.NodeTypeId) || GraphNodeTypes.IsDynamicBody3DNode(n.NodeTypeId)))
             .SelectMany(n => n.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D
                 ? new[] { SceneGraphDraft.ReadId(n, "from_3d_id"), SceneGraphDraft.ReadId(n, "to_3d_id") }
                 : new[] { SceneGraphDraft.ReadId(n, "object_3d_id") })
