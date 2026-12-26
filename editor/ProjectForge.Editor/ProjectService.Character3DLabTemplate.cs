@@ -29,7 +29,7 @@ public sealed partial class ProjectService
         };
         scene=ScenePrimitives3D.Write(scene with{Name=EditorLocalization.Get("Template3DCharacterLab")},items);
         scene=SceneCamera3D.Write(scene,new SceneCamera3D(new(10,11,14),new(0,0,0),52,.1f,80,player.Id,HorizontalFollow:true,SmoothSeconds:.18f));
-        // Bind a visible HUD value to the same actual support query used by the controller.
+        // Bind the HUD to live native coordinates and the same support query used by the controller.
         var draft=SceneGraphDraft.Create(scene.Name,[],sceneObjects3D:GraphObjects3D(scene),
             physicalBodies3D:GraphPhysicalBodies3D(scene));
         var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
@@ -40,21 +40,38 @@ public sealed partial class ProjectService
         draft.SetProperties(branch,"",player.Id,3,secondaryValue:120,tertiaryValue:65);
         var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);
         draft.SetProperties(timer,"",null,1,repeat:true);
-        draft.Connect(start,"out",branch);draft.Connect(timer,"out",branch);
+        var coordinates=new[]{
+            (Axis:"position_x",Label:"GraphPosition3DX"),
+            (Axis:"position_y",Label:"GraphPosition3DY"),
+            (Axis:"position_z",Label:"GraphPosition3DZ")
+        }.Select((axis,index)=>
+        {
+            var variable=draft.AddVariable(EditorLocalization.Get(axis.Label),0);
+            var node=draft.AddNode(GraphNodeTypes.ReadPosition3D,280+index*250,120);
+            draft.SetProperties(node,axis.Axis,player.Id,0,otherEntity:variable);
+            return (axis.Label,Variable:variable,Node:node);
+        }).ToArray();
+        draft.Connect(start,"out",coordinates[0].Node);draft.Connect(timer,"out",coordinates[0].Node);
+        for(int i=1;i<coordinates.Length;i++)draft.Connect(coordinates[i-1].Node,"out",coordinates[i].Node);
+        draft.Connect(coordinates[^1].Node,"out",branch);
+        draft.Move(branch,1040,120);
         void SupportBranch(string port,int value,int y)
         {
-            var set=draft.AddNode(GraphNodeTypes.SetInt,550,y);
+            var set=draft.AddNode(GraphNodeTypes.SetInt,1300,y);
             draft.SetProperties(set,"",state,value);
             draft.Connect(branch,port,set);draft.Connect(set,"out",end);
         }
         SupportBranch("true",1,65);SupportBranch("false",0,260);
-        draft.Move(end,840,160);
+        draft.Move(end,1580,160);
         scene=SceneHud.Write(scene,new HudDocument{Version=1,Texts=[
             new HudText{Id=Guid.NewGuid(),Text=scene.Name,Anchor=HudAnchor.TopLeft,OffsetX=18,OffsetY=16,
                 Width=480,Height=40,FontSize=24,Color="#DEFAF6"},
             new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("Character3DLabSupport")+": ",Anchor=HudAnchor.TopLeft,
                 OffsetX=18,OffsetY=56,Width=480,Height=36,FontSize=19,Color="#F4E2AC",
                 Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=state}},
+            ..coordinates.Select((coordinate,index)=>new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get(coordinate.Label)+": ",
+                Anchor=HudAnchor.TopLeft,OffsetX=18+index*152,OffsetY=96,Width=150,Height=30,FontSize=17,Color="#C4D7EB",
+                Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=coordinate.Variable}}),
             new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("Scene3DCharacterHelp"),Anchor=HudAnchor.BottomLeft,
                 OffsetX=18,OffsetY=16,Width=740,Height=50,FontSize=17,Color="#C4D7EB"}
         ]});
