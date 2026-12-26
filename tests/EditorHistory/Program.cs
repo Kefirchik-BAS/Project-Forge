@@ -23,6 +23,7 @@ ParticleSmoke.Run();
 VisualLogicSmoke.Run();
 
 HudLayoutSmoke.Run();
+ResourceMetricsSmoke.Run();
 
 await AudioAssetSmoke.RunAsync();
 AudioPlaybackSmoke.Run();

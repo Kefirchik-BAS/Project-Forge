@@ -6,7 +6,7 @@ namespace ProjectForge.GameUI;
 public enum HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
 /// <summary>Supported read-only integer sources, independent of graph or renderer implementation.</summary>
-public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving, Fps, FrameTime, Cpu, Memory }
+public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving, Fps, FrameTime, Cpu, Memory, SystemCpu, SystemMemoryPercent, SystemMemoryUsedMiB }
 
 /// <summary>Optional prefix binding: GraphInt takes a local UUID; SessionInt takes a literal shared key.</summary>
 public sealed record HudBinding
@@ -105,7 +105,8 @@ public static class HudLayout
         HudValueSource.SessionInt => binding.VariableId is null && binding.SessionKey is { Length: > 0 and <= 48 } key &&
             key.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.'),
         HudValueSource.Health or HudValueSource.Collected or HudValueSource.Goal or HudValueSource.PlayerSpeedPercent or HudValueSource.PlayerMoving or
-        HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory => binding.VariableId is null && binding.SessionKey is null,
+        HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory or
+        HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB => binding.VariableId is null && binding.SessionKey is null,
         _ => false
     };
 
@@ -119,6 +120,15 @@ public static class HudLayout
         return path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
             path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>Sources sampled only for authored diagnostics rather than gameplay state.</summary>
+    public static bool IsDiagnosticSource(HudValueSource source) => source is
+        HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory or
+        HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB;
+
+    /// <summary>Sources requiring operating-system-wide resource counters.</summary>
+    public static bool IsSystemResourceSource(HudValueSource source) => source is
+        HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB;
 
     /// <summary>Formats the latest integer value with a literal prefix; no expression or template evaluation.</summary>
     public static string DisplayText(HudText item, int? value) => item.Binding is null ? item.Text :
