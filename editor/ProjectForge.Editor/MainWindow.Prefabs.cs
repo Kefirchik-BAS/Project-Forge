@@ -19,12 +19,12 @@ public partial class MainWindow
         }
         PrefabFilesList.ItemsSource = files;
         PrefabFilesList.SelectedItem = files.FirstOrDefault(file => file == selected);
-        InsertPrefabButton.IsEnabled = PrefabFilesList.SelectedItem is string;
+        InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = PrefabFilesList.SelectedItem is string;
     }
 
     /// <summary>Enables insertion only if a template was selected.</summary>
     private void OnPrefabSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
-        InsertPrefabButton.IsEnabled = PrefabFilesList.SelectedItem is string;
+        InsertPrefabButton.IsEnabled = InsertLinkedPrefabButton.IsEnabled = PrefabFilesList.SelectedItem is string;
 
     /// <summary>Refreshes the project template list without modifying scene history.</summary>
     private void OnRefreshPrefabsClick(object? sender, RoutedEventArgs e) =>
@@ -62,8 +62,11 @@ public partial class MainWindow
     /// <summary>Handles insertion into the active scene.</summary>
     private async void OnInsertPrefabClick(object? sender, RoutedEventArgs e) => await InsertPrefabAsync();
 
+    /// <summary>Explicitly insert a snapshot retaining its source UUID.</summary>
+    private async void OnInsertLinkedPrefabClick(object? sender, RoutedEventArgs e) => await InsertPrefabAsync(true);
+
     /// <summary>Loads a fresh copy first, then appends it with a single undoable scene transaction.</summary>
-    private async Task<bool> InsertPrefabAsync()
+    private async Task<bool> InsertPrefabAsync(bool linked = false)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene ||
             PrefabFilesList.SelectedItem is not string file ||
@@ -72,17 +75,16 @@ public partial class MainWindow
         IsEnabled = false;
         try
         {
-            var entity = await _projectService.InstantiatePrefabAsync(project, file);
-            if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } path &&
-                (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null))
-                throw new InvalidDataException("Prefab sprite is unavailable.");
-            SceneSpriteRegion.ValidateAssets(Path.GetDirectoryName(project.ProjectFilePath)!,[entity]);
-            if (SceneAnimationLibrary.AllFrames(entity).Any(frame => !IsUsableSpriteAsset(frame)))
-                throw new InvalidDataException("A prefab animation frame is unavailable.");
+            var entity = linked ? await _projectService.InstantiateLinkedPrefabAsync(project, file)
+                : await _projectService.InstantiatePrefabAsync(project, file);
+            ValidatePrefabAssets(project, entity);
+            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene)) return false;
+            var entities = scene.Entities.Append(entity).ToArray();
+            if (linked) ProjectService.ValidateLinkedPrefabScene(entities);
             RememberScene();
-            _currentScene = scene with { Entities = scene.Entities.Append(entity).ToArray() };
+            _currentScene = scene with { Entities = entities };
             RefreshHierarchy(entity.Id);
-            SetStatus(EditorLocalization.Get("PrefabInserted"));
+            SetStatus(EditorLocalization.Get(linked ? "LinkedPrefabInserted" : "PrefabInserted"));
             return true;
         }
         catch (Exception error)
@@ -93,8 +95,84 @@ public partial class MainWindow
         finally { IsEnabled = true; _switching = false; }
     }
 
-    /// <summary>Disables template creation for parents and children until hierarchical prefabs are implemented.</summary>
-    private void UpdatePrefabInspector(ForgeSceneEntity? entity) =>
+    /// <summary>Verify the same project-local sprite and atlas dependencies used by normal insertion.</summary>
+    private void ValidatePrefabAssets(ForgeProjectManifest project, ForgeSceneEntity entity)
+    {
+        if (ForgeSceneSprite2D.ReadAssetPath(entity) is { } path &&
+            (!IsUsableSpriteAsset(path) || GetSpriteBitmap(path) is null))
+            throw new InvalidDataException("Prefab sprite is unavailable.");
+        SceneSpriteRegion.ValidateAssets(Path.GetDirectoryName(project.ProjectFilePath)!, [entity]);
+        if (SceneAnimationLibrary.AllFrames(entity).Any(frame => !IsUsableSpriteAsset(frame)))
+            throw new InvalidDataException("A prefab animation frame is unavailable.");
+    }
+
+    /// <summary>Resolve the exact selected linked object, excluding editing transitions and editor locks.</summary>
+    private bool TryLinkedPrefabTarget(out ForgeProjectManifest project, out ForgeSceneManifest scene, out ForgeSceneEntity entity)
+    {
+        project = null!; scene = null!; entity = null!;
+        if (_currentProject is not { } currentProject || _currentScene is not { } currentScene ||
+            _selectedEntityId is not Guid id || _groupSelection.Length > 1 || _fixedObjects.Contains(id) ||
+            _saving || _switching || _confirming || _dragEntityId.HasValue || _marquee is not null ||
+            currentScene.Entities.FirstOrDefault(e => e.Id == id && e.PrefabInstance != null) is not { } current) return false;
+        project = currentProject; scene = currentScene; entity = current;
+        return true;
+    }
+
+    /// <summary>Refresh only inherited component groups from the uniquely resolved source and validate the whole scene before writing.</summary>
+    private async void OnRefreshLinkedPrefabClick(object? sender, RoutedEventArgs args) => await RefreshLinkedPrefabAsync();
+
+    /// <summary>Apply a single undoable refresh; missing or ambiguous sources leave materialized data untouched.</summary>
+    private async Task<bool> RefreshLinkedPrefabAsync()
+    {
+        if (!TryLinkedPrefabTarget(out var project, out var scene, out var entity)) return false;
+        _switching = true; IsEnabled = false;
+        try
+        {
+            var result = await _projectService.RefreshLinkedPrefabAsync(project, entity);
+            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
+                _selectedEntityId != entity.Id || _fixedObjects.Contains(entity.Id)) return false;
+            if (ReferenceEquals(result.Entity, entity))
+            {
+                SetStatus(EditorLocalization.Format("LinkedPrefabUnchanged", result.SourceName, result.Overrides));
+                return true;
+            }
+            ValidatePrefabAssets(project, result.Entity);
+            var entities = scene.Entities.Select(e => e.Id == entity.Id ? result.Entity : e).ToArray();
+            ProjectService.ValidateLinkedPrefabScene(entities);
+            RememberScene();
+            _currentScene = scene with { Entities = entities };
+            RefreshHierarchy(entity.Id, preserveFilter: true);
+            SetStatus(EditorLocalization.Format("LinkedPrefabRefreshed", result.SourceName, result.Updated, result.Overrides));
+            return true;
+        }
+        catch (Exception error)
+        {
+            ReportError(EditorLocalization.Get("LinkedPrefabRefreshFailed"), error);
+            return false;
+        }
+        finally { IsEnabled = true; _switching = false; }
+    }
+
+    /// <summary>Remove just the association, leaving the materialized object and all relationships intact.</summary>
+    private void OnDetachLinkedPrefabClick(object? sender, RoutedEventArgs args)
+    {
+        if (!TryLinkedPrefabTarget(out _, out var scene, out var entity)) return;
+        RememberScene();
+        _currentScene = scene with { Entities = scene.Entities.Select(e => e.Id == entity.Id ? PrefabInstanceRules.Detach(e) : e).ToArray() };
+        RefreshHierarchy(entity.Id, preserveFilter: true);
+        SetStatus(EditorLocalization.Get("LinkedPrefabDetached"));
+    }
+
+    /// <summary>Expose linked source identity and locally changed groups alongside the normal single-object inspector.</summary>
+    private void UpdatePrefabInspector(ForgeSceneEntity? entity)
+    {
         SavePrefabButton.IsEnabled = entity is not null && entity.ParentId is null &&
             _currentScene is not null && !_currentScene.Entities.Any(item => item.ParentId == entity.Id);
+        LinkedPrefabPanel.IsVisible = entity?.PrefabInstance is not null;
+        bool editable = entity?.PrefabInstance is not null && !_fixedObjects.Contains(entity.Id);
+        RefreshLinkedPrefabButton.IsEnabled = DetachLinkedPrefabButton.IsEnabled = editable;
+        if (entity?.PrefabInstance is not { } link) return;
+        LinkedPrefabId.Text = link.PrefabId.ToString("D");
+        LinkedPrefabOverrideStatus.Text = EditorLocalization.Format("LinkedPrefabOverrides", PrefabInstanceRules.CountOverrides(entity));
+    }
 }
