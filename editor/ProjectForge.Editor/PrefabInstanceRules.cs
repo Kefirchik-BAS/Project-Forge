@@ -90,12 +90,15 @@ internal static class PrefabInstanceRules
         Groups.ToDictionary(g => g.Key, g => Fingerprint(Components(source, g.Types)), StringComparer.Ordinal);
 
     /// <summary>Create an ordinary authored object with an optional persistent link; identity and pose remain scene-local.</summary>
-    internal static ForgeSceneEntity Instantiate(ForgePrefabManifest source) =>
-        source.Root with
+    internal static ForgeSceneEntity Instantiate(ForgePrefabManifest source)
+    {
+        ProjectService.RequireSinglePrefab(source);
+        return source.Root with
         {
             Id = Guid.NewGuid(), ParentId = null,
             PrefabInstance = new() { PrefabId = source.PrefabId, Baseline = Baseline(source.Root) }
         };
+    }
 
     /// <summary>Compare current values to the last source; report the number of locally changed groups.</summary>
     internal static int CountOverrides(ForgeSceneEntity entity)
@@ -108,6 +111,7 @@ internal static class PrefabInstanceRules
     /// <summary>Apply source changes to inherited groups only, preserving local pose, identity, activity, links and unrelated components.</summary>
     internal static PrefabRefreshResult Refresh(ForgeSceneEntity entity, ForgePrefabManifest source)
     {
+        ProjectService.RequireSinglePrefab(source);
         var link = entity.PrefabInstance ?? throw new InvalidDataException("Object has no prefab link.");
         Validate(link);
         if (source.PrefabId != link.PrefabId) throw new InvalidDataException("Prefab source UUID changed.");
@@ -141,6 +145,7 @@ internal static class PrefabInstanceRules
     /// <summary>Describe only groups changed locally since their last source baseline, including local removals.</summary>
     internal static PrefabLocalGroup[] InspectLocalOverrides(ForgeSceneEntity entity, ForgePrefabManifest source)
     {
+        ProjectService.RequireSinglePrefab(source);
         var link = entity.PrefabInstance ?? throw new InvalidDataException("Object has no prefab link.");
         Validate(link);
         if (source.PrefabId != link.PrefabId) throw new InvalidDataException("Prefab source UUID changed.");
@@ -164,6 +169,7 @@ internal static class PrefabInstanceRules
     internal static ForgeSceneEntity ResetLocalOverrides(ForgeSceneEntity entity, ForgePrefabManifest source,
         IReadOnlySet<string> selected)
     {
+        ProjectService.RequireSinglePrefab(source);
         var link = entity.PrefabInstance ?? throw new InvalidDataException("Object has no prefab link.");
         Validate(link);
         if (source.PrefabId != link.PrefabId) throw new InvalidDataException("Prefab source UUID changed.");
