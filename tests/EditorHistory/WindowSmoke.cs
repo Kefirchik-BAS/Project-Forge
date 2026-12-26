@@ -6369,6 +6369,53 @@ public partial class MainWindow
         finally { StopRuntime(); }
     }
 
+    /// <summary>Select a complete branch independent of the filter; use existing copy/duplicate plans with remapped internal UUIDs.</summary>
+    private async Task VerifyHierarchyBranchSelectionAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Hierarchy branch selection");
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Make(string name, double x, Guid? parent = null) => ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, ParentId = parent }, new ForgeTransform2D(x, 0, 0, 1, 1));
+        var outer = Make("Outer", 0);
+        var parent = Make("Parent", 10, outer.Id);
+        var child = Make("Child", 20, parent.Id);
+        var grandchild = Make("Grandchild", 30, child.Id);
+        var original = new[] { grandchild, outer, parent, child };
+        _currentScene = _currentScene! with { Entities = original };
+        RefreshHierarchy(parent.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Branch selection fixture save");
+        ResetHistory(); RefreshHierarchy(parent.Id);
+        var before = _currentScene;
+        _hiddenObjects.Add(child.Id); _fixedObjects.Add(grandchild.Id);
+        SceneHierarchySearch.Text = "Parent"; await Task.Delay(30);
+        RefreshHierarchy(parent.Id, preserveFilter: true);
+        if (!HierarchySelectBranchButton.IsEnabled || HierarchyTransformButton.IsEnabled) throw new Exception("Branch selection lock availability");
+        HierarchySelectBranchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var ids = new[] { parent.Id, child.Id, grandchild.Id }.ToHashSet();
+        if (!ids.SetEquals(SelectedIds()) || SceneHierarchySearch.Text != "" || !ReferenceEquals(before, _currentScene) ||
+            UndoMenu.IsEnabled || !_hiddenObjects.Contains(child.Id) || !_fixedObjects.Contains(grandchild.Id) ||
+            GroupTransformButton.IsEnabled || HierarchySelectBranchButton.IsEnabled) throw new Exception("Complete branch selection or lock protection");
+        CopySelection(false); PasteSelection(true);
+        var inserted = _currentScene!.Entities[^3..];
+        if (inserted.Any(e => ids.Contains(e.Id)) || inserted[2].ParentId != inserted[1].Id ||
+            inserted[0].ParentId != inserted[2].Id || inserted[1].ParentId != outer.Id ||
+            inserted.Select(ForgeSceneTransform2D.Read).SequenceEqual(original.Where(e => ids.Contains(e.Id)).Select(ForgeSceneTransform2D.Read)) == false)
+            throw new Exception("Branch clipboard identity, pose or nesting");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || !ids.SetEquals(SelectedIds()) || UndoMenu.IsEnabled)
+            throw new Exception("Branch paste undo");
+        DuplicateSelection();
+        var copies = _currentScene!.Entities[^3..];
+        if (copies.Any(e => ids.Contains(e.Id)) || copies[2].ParentId != copies[1].Id || copies[0].ParentId != copies[2].Id ||
+            copies[1].ParentId != outer.Id || ForgeSceneTransform2D.Read(copies[1]).PositionX - ForgeSceneTransform2D.Read(copies[2]).PositionX != -10)
+            throw new Exception("Branch duplicate did not preserve nesting or relative coordinates");
+        MoveHistory(false);
+        if (!ReferenceEquals(before, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Branch duplicate undo");
+        RefreshHierarchy(grandchild.Id);
+        if (HierarchySelectBranchButton.IsEnabled || SelectHierarchyBranch()) throw new Exception("Leaf offered branch selection");
+        _hiddenObjects.Clear(); _fixedObjects.Clear(); RefreshHierarchy(parent.Id);
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -8015,6 +8062,7 @@ public partial class MainWindow
             await VerifySelectionNavigationAsync(root);
             await VerifyHierarchyOrganizerAsync(root);
             await VerifyHierarchyTransformAsync(root);
+            await VerifyHierarchyBranchSelectionAsync(root);
             await VerifyPrefabBackupRestoreAsync(root);
             await VerifyPrefabOverrideResetAsync(root);
             await VerifyPrefabBatchRefreshAsync(root);

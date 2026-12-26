@@ -87,7 +87,7 @@ null means the scene root. Validate parent chains iteratively, reject missing
 parents, self-parenting, cycles and depth exceeding 128. Whole-tree validation
 also runs during scene load/save; valid previous records require no migration.
 Reparent preserves all components and entity order, and uses one undo transaction.
-This slice deliberately does not inherit parent transforms in runtime.
+This slice deliberately does not inherit parent transforms in runtime. The editor can select the complete branch as a group, clearing an excluding search filter but preserving visibility and locks. Existing copy/duplicate operations allocate fresh UUIDs and remap internal links; same-scene valid external parents are retained. The selection itself never changes scene data or edit history.
 
 ## 7. Prefab rules
 
