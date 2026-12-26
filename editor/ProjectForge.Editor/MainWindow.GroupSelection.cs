@@ -29,6 +29,7 @@ public partial class MainWindow
         UpdateLayerButtons();
         RefreshGroupEditActions();
         RefreshPrefabBatchActions();
+        RefreshHierarchyParentAction();
         UpdateSpriteAssignButton();
         RememberSelectionNavigation(entities);
     }
