@@ -778,6 +778,88 @@ public partial class MainWindow
         finally{Directory.Delete(root,true);}
     }
 
+    /// <summary>Absolute and relative Euler commands compose in the native pose, without taking position or scale.</summary>
+    private static async Task VerifyRotation3DGraphAsync()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"forge-rotation3d-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var service=new ProjectService();var project=await service.CreateAsync(root,"Поворот 3D");
+            var scene=await service.LoadMainSceneAsync(project);
+            var cube=new ScenePrimitive3D(Guid.NewGuid(),"Куб",true,"cube",new(-1.25f,2,3),new(10,-20,30),new(1.5f,.5f,2),0x55AAEE);
+            var control=cube with{Id=Guid.NewGuid(),Name="Управление",ControlSpeed=3};
+            var physical=cube with{Id=Guid.NewGuid(),Name="Коллайдер",Body=SceneBody3D.DefaultFor(cube)};
+            var disabled=cube with{Id=Guid.NewGuid(),Name="Отключён",Enabled=false};
+            scene=ScenePrimitives3D.Write(scene,[cube,control,physical,disabled]);
+            await service.SaveSceneAsync(project,scene);
+            var draft=SceneGraphDraft.Create(scene.Name,[],sceneObjects3D:ProjectService.GraphObjects3D(scene),
+                physicalBodies3D:ProjectService.GraphPhysicalBodies3D(scene),positionTargets3D:ProjectService.GraphPositionTargets3D(scene));
+            var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+            draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+            var value=draft.AddVariable("Угол Z",0);var delta=draft.AddVariable("Сдвиг X",-2);
+            var set=draft.AddNode(GraphNodeTypes.SetRotation3D,260,120);
+            draft.SetProperties(set,"",cube.Id,-3599,secondaryValue:3599,tertiaryValue:0);
+            var rotate=draft.AddNode(GraphNodeTypes.Rotate3D,480,120);
+            draft.SetProperties(rotate,"",cube.Id,0,secondaryValue:5,tertiaryValue:20,operandVariable:delta);
+            var read=draft.AddNode(GraphNodeTypes.ReadPose3D,700,120);
+            draft.SetProperties(read,"rotation_z_degrees",cube.Id,0,otherEntity:value);
+            var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);draft.SetProperties(timer,"",null,1,repeat:true);
+            draft.Connect(start,"out",set);draft.Connect(set,"out",rotate);draft.Connect(rotate,"out",read);draft.Connect(read,"out",end);draft.Connect(timer,"out",read);
+            var saved=draft.Document;
+            foreach(Guid invalid in new[]{control.Id,physical.Id,disabled.Id})
+            {
+                try{draft.SetProperties(set,"",invalid,0);throw new Exception("Owned rotation target accepted");}
+                catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphPosition3DTargetInvalid")){}
+            }
+            try{draft.SetProperties(rotate,"",cube.Id,0);throw new Exception("Zero rotation allowed");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphRotate3DRangeInvalid")){}
+            try{draft.SetProperties(set,"",cube.Id,3601);throw new Exception("Outside angle allowed");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphRotation3DRangeInvalid")){}
+            if(!ReferenceEquals(saved,draft.Document)||!ProjectService.GraphPositionReferences3D(saved).SetEquals([cube.Id])||
+                !ProjectService.GraphReferences3D(saved).SetEquals([cube.Id])||GraphEditorWindow.PaletteCategory(GraphNodeTypes.Rotate3D)!=4)
+                throw new Exception("3D rotation reference protection");
+            var asset=await ProjectService.SaveSceneGraphAsync(project,scene,saved,null);
+            var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Rotation graph source");
+            var dialog=new GraphEditorWindow(project,scene,source);dialog.Show();
+            try
+            {
+                await Task.Delay(150);
+                dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=rotate.ToString("D");
+                await Task.Delay(50);
+                dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(80);
+                if(dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="Position3DXOperandInput").SelectedItem?.ToString()?.Contains("Сдвиг X")!=true||
+                    dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Position3DZInput").Text!="20")
+                    throw new Exception("3D rotation inspector");
+            }
+            finally{dialog.Close();}
+            var copy=await service.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия поворота");
+            var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("3D rotation copy");
+            var copiedId=ScenePrimitives3D.Read(copy).Single(p=>p.Name==cube.Name).Id;
+            if(copiedId==cube.Id||!ProjectService.GraphPositionReferences3D(copied.Document).SetEquals([copiedId])||
+                SceneGraphDraft.ReadId(copied.Document.Nodes.Single(n=>n.Id==rotate),"operand_variable_id")!=delta)
+                throw new Exception("3D rotation copied references");
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube,control,disabled]))
+            {
+                if(!world.SupportsNativeScene3D){if(world.InspectLogic()?.Error?.Contains("GRAPH_TRANSFORM")!=true)throw new Exception("Legacy rotation unavailable");return;}
+                int Value()=>world.InspectLogic()!.Variables.Single(v=>v.Id==value).Value;
+                var turned=world.CaptureScene3D().Single(p=>p.Id==cube.Id);
+                if(Vector3.Distance(turned.Rotation,new(-.1f,.4f,2))>1e-4f||turned.Position!=cube.Position||turned.Scale!=cube.Scale||Value()!=30)
+                    throw new Exception("3D rotation native composition, fractional wrapping or deferred read");
+                world.SetPaused(true);world.Step();
+                if(Value()!=2||world.InspectLogic()?.Error is not null)throw new Exception("3D rotation did not become visible next event");
+            }
+            using(var owned=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube with{ControlSpeed=1}]))
+                if(owned.InspectLogic()?.Error?.Contains("GRAPH_TRANSFORM")!=true||owned.CaptureScene3D().Single().Rotation!=cube.Rotation)
+                    throw new Exception("Rotation transferred control-owned pose");
+            Console.WriteLine("3D rotation graph: signed sequential Euler deltas, live deferred read, UI/ownership/remap PASS.");
+        }
+        finally{Directory.Delete(root,true);}
+    }
+
     /// <summary>Absolute live 3D position preserves native rotation/scale, respects ownership and is deferred to the event boundary.</summary>
     private static async Task VerifyPosition3DSetGraphAsync()
     {

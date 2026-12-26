@@ -578,6 +578,23 @@ internal static class VisualLogicSmoke
         Reject(()=>GraphCompiler.Compile(SpatialChain(spatialScale with{Properties=new(spatialScale.Properties)
             {["x_percent"]=JsonSerializer.SerializeToElement(100)}})),"GRAPH_PROPERTY");
 
+        // Free Euler rotations use independent tenths of degrees and never claim a physical target.
+        var angleSet=Node(GraphNodeTypes.SetRotation3D,("object_3d_id",from),("x_tenths",-3599),("y_tenths",3599),("z_tenths",0));
+        var angleDelta=Node(GraphNodeTypes.Rotate3D,("object_3d_id",from),("operand_variable_id",variable),
+            ("secondary_operand_variable_id",spatialY),("tertiary_operand_variable_id",spatialZ));
+        var angleZero=Node(GraphNodeTypes.SetInt,("variable_id",variable),("value",0));
+        var rotationGraph=SpatialChain(angleSet,writePositionX,writePositionY,writePositionZ,angleDelta,angleZero,zeroPositionY,zeroPositionZ,angleDelta with{Id=Guid.NewGuid()});
+        var rotationCommands=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(rotationGraph)),positionTargets3D:positionCommandSet)
+            .Instantiate().Start().Commands;
+        if(rotationCommands.Length!=2||rotationCommands[0] is not {Kind:GraphGameCommandKind.SetRotation3D,Value:-3599,SecondaryValue:3599,TertiaryValue:0}||
+            rotationCommands[1] is not {Kind:GraphGameCommandKind.Rotate3D,Value:3600,SecondaryValue:-20,TertiaryValue:-3600})
+            throw new Exception("3D rotation command bounds or zero skip");
+        Reject(()=>GraphCompiler.Compile(SpatialChain(angleSet),physicalBodies3D:positionCommandSet),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(SpatialChain(angleSet),positionTargets3D:new HashSet<Guid>()),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(SpatialChain(angleSet with{Properties=new(angleSet.Properties){["z_tenths"]=JsonSerializer.SerializeToElement(3601)}})),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(SpatialChain(Node(GraphNodeTypes.Rotate3D,("object_3d_id",from),("x_tenths",0),("y_tenths",0),("z_tenths",0)))),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(SpatialChain(angleDelta with{Properties=new(angleDelta.Properties){["x_tenths"]=JsonSerializer.SerializeToElement(1)}})),"GRAPH_PROPERTY");
+
         // A complete count is committed only with the event; an unavailable sphere is not a false branch.
         var sphereRead=Node(GraphNodeTypes.ReadSphereCount3D,("object_3d_id",from),("mask",2),("radius_tenths",11),("variable_id",variable));
         var sphereBranch=Node(GraphNodeTypes.BranchSphere3D,("object_3d_id",from),("mask",2),("radius_tenths",11));
