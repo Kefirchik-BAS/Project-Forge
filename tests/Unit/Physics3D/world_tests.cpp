@@ -55,6 +55,40 @@ int main() {
         std::abs(resting_sphere->velocity.y)<0.1f,"sphere stopped on floor");
     require(world.state(floor)->position==ground().position && world.tick()==270,"static body and exact tick count");
 
+    // Eight collision categories and a two-way filter are independent of motion-type queries.
+    World filtered;
+    auto filtered_floor=ground();filtered_floor.collision_layer=7;filtered_floor.collision_mask=1U<<2;
+    const auto accepted_floor=filtered.create(filtered_floor);
+    auto allowed_desc=box({-3,1.05f,0});allowed_desc.collision_layer=2;allowed_desc.collision_mask=1U<<7;
+    const auto allowed=filtered.create(allowed_desc);
+    auto blocked_desc=allowed_desc;blocked_desc.position={0,1.05f,0};blocked_desc.collision_mask=0;
+    const auto blocked=filtered.create(blocked_desc);
+    auto reverse_desc=allowed_desc;reverse_desc.position={3,1.05f,0};reverse_desc.collision_layer=1;
+    const auto reverse_blocked=filtered.create(reverse_desc);
+    require(accepted_floor&&allowed&&blocked&&reverse_blocked,"valid boundary category and zero mask");
+    GroundHit allowed_support,blocked_support;
+    require(filtered.query_ground({allowed,.7f,.5f,1},allowed_support)&&allowed_support.body==accepted_floor,
+        "mutually accepted floor supports body");
+    require(filtered.query_ground({blocked,.7f,.5f,1},blocked_support)&&!blocked_support.body&&
+        filtered.query_ground({reverse_blocked,.7f,.5f,1},blocked_support)&&!blocked_support.body,
+        "support cannot use a mutually excluded solid");
+    SegmentHit spatial;
+    require(filtered.query_segment({{0,3,0},{0,-2,0},2,0},spatial)&&spatial.body==blocked,
+        "motion-filtered spatial ray still sees excluded collider");
+    std::vector<BodyId> overlap;
+    require(filtered.query_sphere_overlap({{0,1.05f,0},.2f,2,0},overlap)&&overlap==std::vector<BodyId>{blocked},
+        "spatial overlap is independent of physical category masks");
+    advance(filtered,90);
+    require(near(filtered.state(allowed)->position.y,.5f,.07f)&&filtered.state(blocked)->position.y<-1&&
+        filtered.state(reverse_blocked)->position.y<-1,"only mutual category acceptance collides");
+    std::vector<BodyId> filtered_pairs;
+    require(filtered.contacts(accepted_floor,ContactSet::Active,filtered_pairs)&&filtered_pairs==std::vector<BodyId>{allowed},
+        "persistent contacts exclude both directions of blocked pairs");
+    auto invalid_layer=allowed_desc;invalid_layer.collision_layer=8;
+    require(!filtered.create(invalid_layer),"invalid category rejected");
+    invalid_layer=allowed_desc;invalid_layer.collision_mask=256;
+    require(!filtered.create(invalid_layer),"invalid category mask rejected");
+
     // Contacts refer to the last completed Jolt solve, not a geometric overlap or durable sleep pair.
     World contact_world;
     const auto contact_floor=contact_world.create(ground());
