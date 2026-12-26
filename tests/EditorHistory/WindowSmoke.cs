@@ -5793,6 +5793,119 @@ public partial class MainWindow
             throw new Exception("Explicit refresh after source replacement did not inherit expected groups");
     }
 
+    /// <summary>Verify shared-source batch planning, actual preview, stale revisions, whole-scene scope and one undo.</summary>
+    private async Task VerifyPrefabBatchRefreshAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Batch templates");
+        await ShowProjectAsync(project);
+        var visual = SceneSpritePresentation.Default with { TintRgb = 0x123456 };
+        var box = new SceneBox2D(24, 30, Layer: 2);
+        var source = visual.Write(SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = "Batch source object" }, new ForgeTransform2D(30, 40, 0, 1, 1)), box));
+        string first = await _projectService.CreatePrefabAsync(project, "Batch source A", source);
+        string second = await _projectService.CreatePrefabAsync(project, "Batch source B", source);
+        string folder = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Prefabs");
+        string pathA = Path.Combine(folder, first), pathB = Path.Combine(folder, second);
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, WriteIndented = true };
+        var manifestA = JsonSerializer.Deserialize<ForgePrefabManifest>(await File.ReadAllTextAsync(pathA), options)!;
+        var manifestB = JsonSerializer.Deserialize<ForgePrefabManifest>(await File.ReadAllTextAsync(pathB), options)!;
+        async Task<Guid> Insert(string file, bool linked)
+        {
+            RefreshPrefabs(file);
+            if (!await InsertPrefabAsync(linked)) throw new Exception("Batch fixture insertion");
+            return _selectedEntityId!.Value;
+        }
+        var a = await Insert(first, true); var b = await Insert(first, true); var locked = await Insert(first, true);
+        var d = await Insert(second, true); var independent = await Insert(first, false);
+        var localVisual = visual with { TintRgb = 0xCCDD11 };
+        var localPose = new ForgeTransform2D(-56, 20, -12, 1.25, 0.75);
+        _currentScene = _currentScene! with { Entities = _currentScene.Entities.Select(e => e.Id == b ?
+            localVisual.Write(ForgeSceneTransform2D.Write(e, localPose)) with { Name = "Local B", Enabled = false } : e).ToArray() };
+        Guid[] selected = [a, b, locked, independent];
+        RefreshHierarchy(selectionIds: selected);
+        if (!await SaveCurrentAsync()) throw new Exception("Batch fixture save");
+        ResetHistory(); RefreshHierarchy(locked); OnViewStateClick(LockButton, new RoutedEventArgs());
+        if (!_fixedObjects.Contains(locked)) throw new Exception("Batch fixture lock");
+        RefreshHierarchy(selectionIds: selected);
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        var nextVisual = visual with { TintRgb = 0x00FFAA };
+        var nextBox = box with { Width = 60 };
+        await File.WriteAllTextAsync(pathA, JsonSerializer.Serialize(manifestA with
+            { Root = nextVisual.Write(SceneBox2D.Write(manifestA.Root, nextBox)) }, options));
+        await File.WriteAllTextAsync(pathB, JsonSerializer.Serialize(manifestB with
+            { Root = SceneBox2D.Write(manifestB.Root, box with { Height = 74 }) }, options));
+        var scene = _currentScene;
+        if (!RefreshSelectedPrefabsButton.IsEnabled || !RefreshScenePrefabsButton.IsEnabled)
+            throw new Exception("Batch actions unavailable");
+        async Task<PrefabBatchRefreshWindow> Open()
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<PrefabBatchRefreshWindow>().FirstOrDefault(w => w.IsVisible) is { } w) return w;
+                await Task.Delay(20);
+            }
+            throw new Exception("Batch preview unavailable");
+        }
+        T Find<T>(PrefabBatchRefreshWindow dialog, string name) where T : Control =>
+            dialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        void Click(PrefabBatchRefreshWindow dialog, string name) =>
+            Find<Button>(dialog, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var work = RefreshPrefabBatchAsync(false); var preview = await Open();
+        var summary = Find<TextBlock>(preview, "PrefabBatchSummary").Text;
+        if (summary != EditorLocalization.Format("PrefabBatchSummary", 2, 2, 3, 1, 1, 1) ||
+            Find<ListBox>(preview, "PrefabBatchRows").Items.Count != 2 || !ReferenceEquals(scene, _currentScene))
+            throw new Exception("Batch preview counts or writes are wrong: " + summary);
+        Click(preview, "PrefabBatchCancel");
+        if (await work || !ReferenceEquals(scene, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Batch cancel changed scene");
+
+        work = RefreshPrefabBatchAsync(false); preview = await Open();
+        await File.AppendAllTextAsync(pathA, "\n");
+        Click(preview, "PrefabBatchApply");
+        if (await work || !ReferenceEquals(scene, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Batch stale source wrote scene");
+
+        work = RefreshPrefabBatchAsync(false); preview = await Open();
+        RefreshHierarchy(a);
+        Click(preview, "PrefabBatchApply");
+        if (await work || !ReferenceEquals(scene, _currentScene) || UndoMenu.IsEnabled)
+            throw new Exception("Batch stale selection wrote scene");
+        RefreshHierarchy(selectionIds: selected);
+        work = RefreshPrefabBatchAsync(false); preview = await Open();
+        Click(preview, "PrefabBatchApply");
+        if (!await work || !SelectedIds().ToHashSet().SetEquals(selected) ||
+            SceneBox2D.Read(Entity(a)) != nextBox || SceneSpritePresentation.Read(Entity(a)) != nextVisual ||
+            SceneBox2D.Read(Entity(b)) != nextBox || SceneSpritePresentation.Read(Entity(b)) != localVisual ||
+            Entity(b).Name != "Local B" || Entity(b).Enabled || ForgeSceneTransform2D.Read(Entity(b)) != localPose ||
+            SceneBox2D.Read(Entity(locked)) != box || SceneBox2D.Read(Entity(independent)) != box || SceneBox2D.Read(Entity(d)) != box)
+            throw new Exception("Batch selected refresh, scope or override failed");
+        var selectedScene = _currentScene;
+        MoveHistory(false);
+        if (!ReferenceEquals(scene, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Batch undo not exactly one");
+        MoveHistory(true);
+        if (!ReferenceEquals(selectedScene, _currentScene)) throw new Exception("Batch redo");
+        RefreshHierarchy(selectionIds: selected);
+        if (!await RefreshPrefabBatchAsync(false) || !ReferenceEquals(selectedScene, _currentScene))
+            throw new Exception("Batch no-op created a transaction");
+
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        string absent = pathB + ".absent"; File.Move(pathB, absent);
+        if (await RefreshPrefabBatchAsync(true) || !ReferenceEquals(selectedScene, _currentScene))
+            throw new Exception("Missing source produced partial batch write");
+        File.Move(absent, pathB);
+        RefreshHierarchy(d); work = RefreshPrefabBatchAsync(true); preview = await Open();
+        if (Find<ListBox>(preview, "PrefabBatchRows").Items.Count != 4) throw new Exception("Entire scene scope omitted links");
+        Click(preview, "PrefabBatchApply");
+        if (!await work || _selectedEntityId != d || SceneBox2D.Read(Entity(locked)) != nextBox ||
+            SceneBox2D.Read(Entity(d)) != (box with { Height = 74 }) || SceneBox2D.Read(Entity(independent)) != box)
+            throw new Exception("Whole-scene batch refresh");
+        if (!await SaveCurrentAsync()) throw new Exception("Batch save");
+        await ShowProjectAsync(project);
+        if (SceneBox2D.Read(Entity(locked)) != nextBox || SceneBox2D.Read(Entity(d)) != (box with { Height = 74 }) ||
+            SceneSpritePresentation.Read(Entity(b)) != localVisual || PrefabInstanceRules.CountOverrides(Entity(b)) != 1)
+            throw new Exception("Batch persistence");
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -7437,6 +7550,7 @@ public partial class MainWindow
             await VerifyGroupPhysicsAsync(root);
             await VerifyPinnedInspectorAsync(root);
             await VerifySelectionNavigationAsync(root);
+            await VerifyPrefabBatchRefreshAsync(root);
             await VerifyPrefabSourceReplacementAsync(root);
             await VerifyLinkedPrefabAsync(root);
             await VerifyLinkedPrefabRuntimeAsync();
