@@ -462,6 +462,8 @@ internal static class EditorLocalization
             ["GraphGround3DNormal"] = ("Минимальная нормаль Y (5–100%)", "Minimum Y normal (5–100%)"),
             ["GraphGround3DHelp"] = ("Проверяет реальную форму коллайдера вниз. Стены отсекаются по нормали; нет опоры и недоступная физика различаются.", "Sweeps the actual collider downwards. Rejects walls by normal; missing support and unavailable physics are distinct."),
             ["GraphGround3DInvalid"] = ("Выберите включённое физическое тело и допустимые параметры опоры.", "Select an enabled physical body and valid ground parameters."),
+            ["GraphSensorContact3DCondition"] = ("Пересечение 3D-триггера?", "3D trigger overlap?"),
+            ["GraphSensorContact3DHelp"] = ("Jolt ABI 1.28. Выберите триггер и физическое тело; активная пара или вход/выход на последнем тике. Не проверяет твёрдые контакты.", "Jolt ABI 1.28. Choose a trigger and a physical body; active pair or entry/exit on the latest tick. Does not read solid contacts."),
             ["GraphPersistentContact3DCondition"] = ("Постоянный контакт 3D?", "Persistent 3D contact?"),
             ["GraphPersistentContactSet"] = ("Состояние пары", "Pair state"),
             ["GraphPersistentContactActive"] = ("Активен (включая сон)", "Active (including sleep)"),

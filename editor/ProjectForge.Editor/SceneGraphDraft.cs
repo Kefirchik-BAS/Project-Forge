@@ -11,7 +11,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
-        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
+        GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchSensorContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetLightCone, GraphNodeTypes.SetLightRadius, GraphNodeTypes.SetLightColor, GraphNodeTypes.SetLightTint, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.ReadPose3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.SetScale3D, GraphNodeTypes.SetRotation3D, GraphNodeTypes.Rotate3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
@@ -270,13 +270,13 @@ internal sealed class SceneGraphDraft
             properties["from_3d_id"]=JsonSerializer.SerializeToElement(candidate.first);
             properties["to_3d_id"]=JsonSerializer.SerializeToElement(candidate.second);
         }
-        else if(type is GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D)
+        else if(type is GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D or GraphNodeTypes.BranchSensorContact3D)
         {
             var endpoints=_physicalBodies3D.OrderBy(id=>id).Take(2).ToArray();
             if(endpoints.Length!=2)throw new InvalidOperationException(EditorLocalization.Get("GraphContact3DInvalid"));
             properties["from_3d_id"]=JsonSerializer.SerializeToElement(endpoints[0]);
             properties["to_3d_id"]=JsonSerializer.SerializeToElement(endpoints[1]);
-            if(type==GraphNodeTypes.BranchPersistentContact3D)properties["contact_set"]=JsonSerializer.SerializeToElement(0);
+            if(type is GraphNodeTypes.BranchPersistentContact3D or GraphNodeTypes.BranchSensorContact3D)properties["contact_set"]=JsonSerializer.SerializeToElement(0);
         }
         else if (GraphNodeTypes.IsSphere3D(type))
         {
@@ -599,13 +599,13 @@ internal sealed class SceneGraphDraft
             properties["from_3d_id"]=JsonSerializer.SerializeToElement(first);
             properties["to_3d_id"]=JsonSerializer.SerializeToElement(second);
         }
-        else if(node.NodeTypeId is GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D)
+        else if(node.NodeTypeId is GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D or GraphNodeTypes.BranchSensorContact3D)
         {
             if(reference is not Guid from||otherEntity is not Guid to||from==to||!_physicalBodies3D.Contains(from)||!_physicalBodies3D.Contains(to))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphContact3DInvalid"));
             properties["from_3d_id"]=JsonSerializer.SerializeToElement(from);
             properties["to_3d_id"]=JsonSerializer.SerializeToElement(to);
-            if(node.NodeTypeId==GraphNodeTypes.BranchPersistentContact3D)
+            if(node.NodeTypeId is GraphNodeTypes.BranchPersistentContact3D or GraphNodeTypes.BranchSensorContact3D)
             {
                 if(!GraphNodeTypes.ValidPersistentContactSet(value))
                     throw new InvalidOperationException(EditorLocalization.Get("GraphPersistentContact3DInvalid"));

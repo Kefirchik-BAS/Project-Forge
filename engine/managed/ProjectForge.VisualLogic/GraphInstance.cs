@@ -64,6 +64,16 @@ public interface IGraphPersistentContact3DReader
     bool TryReadPersistentContact3D(in GraphPersistentContact3DQuery query,out bool contacting);
 }
 
+/// <summary>Two live physical scene objects and a non-consuming non-solid trigger snapshot (0/1/2).</summary>
+public readonly record struct GraphSensorContact3DQuery(Guid From,Guid To,int Set);
+
+/// <summary>Independent trigger pair provider (ABI 1.28+); unavailable is not a miss.</summary>
+public interface IGraphSensorContact3DReader
+{
+    /// <summary>Return true only for the completed selected sensor set.</summary>
+    bool TryReadSensorContact3D(in GraphSensorContact3DQuery query,out bool contacting);
+}
+
 /// <summary>Actual collider support sweep beneath a live physical object.</summary>
 public readonly record struct GraphGround3DQuery(Guid Source,int DistanceMm,int NormalPercent,int Mask);
 
@@ -216,6 +226,8 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
     public IGraphLastContact3DReader? LastContact3DReader { get; init; }
     /// <summary>Persistent pair state and last-tick transitions from the same world.</summary>
     public IGraphPersistentContact3DReader? PersistentContact3DReader { get; init; }
+    /// <summary>Optional native non-solid trigger reader, never used for ordinary contacts.</summary>
+    public IGraphSensorContact3DReader? SensorContact3DReader { get; init; }
     public IGraphGround3DReader? Ground3DReader { get; init; }
 
     /// <summary>Optional world-local area provider; unavailable does not mean empty.</summary>
@@ -592,6 +604,13 @@ public sealed class GraphInstance
                         var query=new GraphPersistentContact3DQuery(instruction.Target,instruction.SecondaryTarget,instruction.Value);
                         if(game?.PersistentContact3DReader is not { } reader||!reader.TryReadPersistentContact3D(in query,out bool contacting))
                             throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D persistent contacts unavailable.");
+                        index=contacting?instruction.Next:instruction.FalseNext;continue;
+                    }
+                    case Op.BranchSensorContact3D:
+                    {
+                        var query=new GraphSensorContact3DQuery(instruction.Target,instruction.SecondaryTarget,instruction.Value);
+                        if(game?.SensorContact3DReader is not { } reader||!reader.TryReadSensorContact3D(in query,out bool contacting))
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D trigger contacts unavailable.");
                         index=contacting?instruction.Next:instruction.FalseNext;continue;
                     }
                     case Op.BranchSphere3D:
