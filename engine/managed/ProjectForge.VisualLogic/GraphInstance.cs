@@ -164,6 +164,34 @@ public interface IGraphPosition3DReader
     bool TryReadPosition3D(Guid objectId,out GraphPosition3DSample sample);
 }
 
+/// <summary>Native Euler angles in degrees and dimensionless scale, independent of world position.</summary>
+public readonly record struct GraphPose3DSample(double RotationX,double RotationY,double RotationZ,double ScaleX,double ScaleY,double ScaleZ)
+{
+    /// <summary>Round angles to signed degrees or scale to percent; reject invalid and overflowing poses.</summary>
+    internal bool TryReadInt(string? source,out int result)
+    {
+        result=0;
+        if(!double.IsFinite(RotationX)||!double.IsFinite(RotationY)||!double.IsFinite(RotationZ)||
+            !double.IsFinite(ScaleX)||!double.IsFinite(ScaleY)||!double.IsFinite(ScaleZ)||
+            ScaleX<=0||ScaleY<=0||ScaleZ<=0)return false;
+        double raw=source switch
+        {
+            "rotation_x_degrees"=>RotationX,"rotation_y_degrees"=>RotationY,"rotation_z_degrees"=>RotationZ,
+            "scale_x_percent"=>ScaleX*100,"scale_y_percent"=>ScaleY*100,"scale_z_percent"=>ScaleZ*100,_=>double.NaN
+        };
+        double rounded=Math.Round(raw,MidpointRounding.AwayFromZero);
+        if(!double.IsFinite(rounded)||rounded<int.MinValue||rounded>int.MaxValue)return false;
+        result=(int)rounded;return true;
+    }
+}
+
+/// <summary>Read-only native spatial orientation/scale provider with no authored fallback.</summary>
+public interface IGraphPose3DReader
+{
+    /// <summary>Read a live enabled object; false if its native pose is unavailable.</summary>
+    bool TryReadPose3D(Guid objectId,out GraphPose3DSample sample);
+}
+
 /// <summary>Immutable host counters captured at the start of one event, before deferred game commands.</summary>
 public readonly record struct GraphGameSnapshot(int Health, int Collected, int Goal, int SpeedPercent = 100, bool PlayerMoving = false)
 {
@@ -195,6 +223,7 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
 
     /// <summary>Optional live native 3D position provider, including nonphysical objects.</summary>
     public IGraphPosition3DReader? Position3DReader { get; init; }
+    public IGraphPose3DReader? Pose3DReader { get; init; }
 
     /// <summary>Retain the original three-counter constructor for callers of the earlier graph surface.</summary>
     public GraphGameSnapshot(int health, int collected, int goal) : this(health, collected, goal, 100, false) { }
@@ -461,6 +490,15 @@ public sealed class GraphInstance
                             !position.TryReadInt(instruction.Message,out int coordinate))
                             throw new GraphDiagnosticException("GRAPH_TRANSFORM",_graph.GraphId,instruction.Node,"Live 3D position unavailable or outside Int32 range.");
                         values[instruction.Slot]=coordinate;
+                        break;
+                    }
+                    case Op.ReadPose3D:
+                    {
+                        if(game?.Pose3DReader is not { } spatial ||
+                            !spatial.TryReadPose3D(instruction.Target,out var pose) ||
+                            !pose.TryReadInt(instruction.Message,out int value))
+                            throw new GraphDiagnosticException("GRAPH_TRANSFORM",_graph.GraphId,instruction.Node,"Live 3D orientation/scale unavailable or outside Int32 range.");
+                        values[instruction.Slot]=value;
                         break;
                     }
                     case Op.ReadTransform2D:

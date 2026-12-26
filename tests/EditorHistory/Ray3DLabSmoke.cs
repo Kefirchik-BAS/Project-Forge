@@ -682,6 +682,102 @@ public partial class MainWindow
         finally{Directory.Delete(root,true);}
     }
 
+    /// <summary>Read all native spatial angle/scale fields, then observe graph scale only at the next event boundary.</summary>
+    private static async Task VerifyPose3DGraphAsync()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"forge-pose3d-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var service=new ProjectService();var project=await service.CreateAsync(root,"Поворот и масштаб 3D");
+            var scene=await service.LoadMainSceneAsync(project);
+            var cube=new ScenePrimitive3D(Guid.NewGuid(),"Куб",true,"cube",new(-1,2,3),new(-12.5f,25.5f,0),new(1.25f,.5f,2),0x55AAEE,AngularVelocity:new(0,60,0));
+            var disabled=cube with{Id=Guid.NewGuid(),Name="Отключён",Enabled=false};
+            var twoD=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=cube.Id,Name="2D alias",Enabled=true},
+                new ForgeTransform2D(8,3,99,1,1));
+            scene=ScenePrimitives3D.Write(scene with{Entities=[twoD]},[cube,disabled]);
+            await service.SaveSceneAsync(project,scene);
+            var draft=SceneGraphDraft.Create(scene.Name,[],sceneEntities:ProjectService.GraphEntities(scene),
+                sceneObjects3D:ProjectService.GraphObjects3D(scene),positionTargets3D:ProjectService.GraphPositionTargets3D(scene));
+            var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+            draft.Remove(draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+            var scale=draft.AddNode(GraphNodeTypes.SetScale3D,250,120);
+            draft.SetProperties(scale,"",cube.Id,150,secondaryValue:250,tertiaryValue:50);
+            draft.Connect(start,"out",scale);
+            var fields=new[]{"rotation_x_degrees","rotation_y_degrees","rotation_z_degrees","scale_x_percent","scale_y_percent","scale_z_percent"};
+            Guid[] variables=new Guid[6],nodes=new Guid[6];
+            Guid previous=scale;
+            for(int i=0;i<fields.Length;i++)
+            {
+                variables[i]=draft.AddVariable("Поле "+(i+1),0);
+                nodes[i]=draft.AddNode(GraphNodeTypes.ReadPose3D,480+i*220,120);
+                draft.SetProperties(nodes[i],fields[i],cube.Id,0,otherEntity:variables[i]);
+                draft.Connect(previous,"out",nodes[i]);previous=nodes[i];
+            }
+            draft.Connect(previous,"out",end);
+            var timer=draft.AddNode(GraphNodeTypes.Timer,40,300);draft.SetProperties(timer,"",null,1,repeat:true);
+            draft.Connect(timer,"out",nodes[0]);
+            var saved=draft.Document;
+            try{draft.SetProperties(nodes[0],fields[0],disabled.Id,0,otherEntity:variables[0]);throw new Exception("Disabled pose target accepted");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphPose3DInvalid")){}
+            try{draft.RemoveVariable(variables[0]);throw new Exception("Referenced pose variable removed");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphVariableUsed")){}
+            if(!ReferenceEquals(saved,draft.Document)||!ProjectService.GraphReferences3D(saved).SetEquals([cube.Id])||
+                GraphEditorWindow.PaletteCategory(GraphNodeTypes.ReadPose3D)!=4)throw new Exception("3D pose author references");
+            draft.SetProperties(nodes[0],fields[1],cube.Id,0,otherEntity:variables[0]);
+            draft.Undo(false);if(!ReferenceEquals(saved,draft.Document))throw new Exception("3D pose undo");
+            draft.Undo(true);if(SceneGraphDraft.ReadValue(draft.Find(nodes[0])!,"source")!=fields[1])throw new Exception("3D pose redo");
+            draft.Undo(false);
+            var asset=await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+            var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("3D pose graph source");
+            var dialog=new GraphEditorWindow(project,scene,source);dialog.Show();
+            try
+            {
+                await Task.Delay(150);
+                dialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=nodes[5].ToString("D");
+                await Task.Delay(50);
+                dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(80);
+                ComboBox Find(string name)=>dialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name==name);
+                var axes=Find("ReadPosition3DAxisInput");
+                if(axes.Items.Count!=6||axes.SelectedIndex!=5||Find("ReadPosition3DTargetInput").Items.Count!=1||
+                    Find("ReadPosition3DVariableInput").SelectedItem?.ToString()!="Поле 6")throw new Exception("3D pose inspector");
+            }
+            finally{dialog.Close();}
+            var copy=await service.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия позы");
+            var copied=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("3D pose copy");
+            var copiedId=ScenePrimitives3D.Read(copy).Single(p=>p.Name==cube.Name).Id;
+            if(copiedId==cube.Id||!ProjectService.GraphReferences3D(copied.Document).SetEquals([copiedId])||
+                SceneGraphDraft.ReadId(copied.Document.Nodes.Single(n=>n.Id==nodes[5]),"variable_id")!=variables[5])
+                throw new Exception("3D pose copy reference");
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[cube,disabled]))
+            {
+                if(!world.SupportsNativeScene3D)
+                {
+                    if(world.InspectLogic()?.Error?.Contains("GRAPH_TRANSFORM")!=true)throw new Exception("Legacy native pose unavailable");
+                    return;
+                }
+                int[] Values()=>variables.Select(id=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value).ToArray();
+                if(!Values().SequenceEqual(new[]{-13,26,0,125,50,200})||
+                    world.CaptureScene3D().Single(p=>p.Id==cube.Id).Scale!=new Vector3(1.5f,2.5f,.5f))
+                    throw new Exception("3D native pose read before deferred scale");
+                world.SetPaused(true);world.Step();
+                var turned=world.CaptureScene3D().Single(p=>p.Id==cube.Id);
+                int liveYaw=(int)Math.Round((double)turned.Rotation.Y,MidpointRounding.AwayFromZero);
+                if(liveYaw==26||!Values().SequenceEqual(new[]{-13,liveYaw,0,150,250,50})||world.InspectLogic()?.Error is not null||
+                    world.CaptureSnapshot().Single().Transform!=ForgeSceneTransform2D.Read(twoD))
+                    throw new Exception("3D native pose read after scale / 2D isolation");
+            }
+            using(var absent=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:asset.Compiled,scene3D:[disabled]))
+                if(absent.InspectLogic()?.Error?.Contains("GRAPH_TRANSFORM")!=true||absent.InspectLogic()!.Variables.Any(v=>v.Value!=0))
+                    throw new Exception("3D pose unavailable rollback");
+            Console.WriteLine("3D pose graph: six live native fields, deferred scale, editor, remap and rollback PASS.");
+        }
+        finally{Directory.Delete(root,true);}
+    }
+
     /// <summary>Absolute live 3D position preserves native rotation/scale, respects ownership and is deferred to the event boundary.</summary>
     private static async Task VerifyPosition3DSetGraphAsync()
     {
