@@ -166,6 +166,7 @@ public partial class MainWindow : Window
             bool sphereLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 18;
             bool graphDecor3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 21;
             bool characterLab3D = _currentProject is null && ProjectTemplateChoice.SelectedIndex == 20;
+            bool jointLab3D = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem {Name:"Template3DJointLabOption"};
             bool sensorLab3D = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem {Name:"Template3DSensorLabOption"};
             bool collisionFilterLab3D = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem {Name:"Template3DCollisionFilterLabOption"};
             bool persistentContactLab3D = _currentProject is null && ProjectTemplateChoice.SelectedItem is ComboBoxItem {Name:"Template3DPersistentContactLabOption"};
@@ -179,9 +180,11 @@ public partial class MainWindow : Window
                 2 => BundledTemplate("Adventure"),
                 _ => null
             } : null;
-            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && !physicsLab3D && !rayLab3D && !sphereLab3D && !contactLab3D && !persistentContactLab3D && !collisionFilterLab3D && !sensorLab3D && !characterLab3D && !graphDecor3D && template is null)
+            if (_currentProject is null && ProjectTemplateChoice.SelectedIndex > 0 && !lab3D && !physicsLab3D && !rayLab3D && !sphereLab3D && !contactLab3D && !persistentContactLab3D && !collisionFilterLab3D && !sensorLab3D && !jointLab3D && !characterLab3D && !graphDecor3D && template is null)
                 throw new IOException(EditorLocalization.Get("TemplateUnavailable"));
-            var project = await SwitchAsync(() => sensorLab3D
+            var project = await SwitchAsync(() => jointLab3D
+                ? _projectService.Create3DJointLabAsync(parent.Path.LocalPath,projectName)
+                : sensorLab3D
                 ? _projectService.Create3DSensorLabAsync(parent.Path.LocalPath,projectName)
                 : collisionFilterLab3D
                 ? _projectService.Create3DCollisionFilterLabAsync(parent.Path.LocalPath,projectName)

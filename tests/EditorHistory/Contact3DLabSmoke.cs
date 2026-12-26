@@ -917,6 +917,108 @@ public partial class MainWindow
         Console.WriteLine("3D sensor lab: template, palette, F5/F8, key/button relaunch, category edit and standalone PASS");
     }
 
+    /// <summary>Compare two native constraints in an editable template through real keys, HUD, F5 and standalone.</summary>
+    private async Task VerifyJoint3DLabAsync(DirectoryInfo root)
+    {
+        if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DJointLabOption"))
+            throw new Exception("Joint lab missing from start screen");
+        var project=await _projectService.Create3DJointLabAsync(root.FullName,"Лаборатория 3D шарниров");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var items=ScenePrimitives3D.Read(scene);
+        var rigid=items.Single(p=>p.Joint is {Hertz:0});
+        var spring=items.Single(p=>p.Joint is {Hertz:2,DampingRatio:.35f});
+        var rod=items.Single(p=>p.Id==rigid.Joint!.Value.Target);
+        var bob=items.Single(p=>p.Id==spring.Joint!.Value.Target);
+        var hud=SceneHud.Read(scene);
+        var labels=hud.Texts.Where(t=>t.Binding is not null).ToArray();
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Joint template graph missing");
+        if(labels.Length!=3||hud.Buttons.Length!=1||rigid.Joint!.Value.RestLength!=2||spring.Joint!.Value.RestLength!=2||
+            rod.Body is not{Motion:"dynamic"}||bob.Body is not{Motion:"dynamic"}||graph.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.ReadLinearSpeed3D)!=2)
+            throw new Exception("Joint template values");
+        var duplicate=await _projectService.DuplicateSceneAsync(project,"Main.forgeScene","Копия лаборатории шарниров");
+        var copiedItems=ScenePrimitives3D.Read(duplicate);
+        var copiedRigid=copiedItems.Single(p=>p.Joint is {Hertz:0});
+        var copiedSpring=copiedItems.Single(p=>p.Joint is {Hertz:2});
+        var copiedGraph=await ProjectService.LoadSceneGraphAsync(project,duplicate)??throw new Exception("Copied joint graph missing");
+        if(copiedItems.Select(p=>p.Id).Intersect(items.Select(p=>p.Id)).Any()||
+            !copiedGraph.Document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.ReadLinearSpeed3D)
+                .Select(n=>n.Properties["object_3d_id"].GetGuid()).ToHashSet().SetEquals([copiedRigid.Joint!.Value.Target,copiedSpring.Joint!.Value.Target]))
+            throw new Exception("Joint lab scene / graph UUID remap");
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        bool supported=EngineRuntimeService.QueryNativeAbiMinor()>=29&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        int[] Read(EngineRuntimeService world)=>labels.Select(t=>world.ReadHudValue(t.Binding!)??-1).ToArray();
+        try
+        {
+            _currentProject=project;_currentScene=scene;
+            try{StartRuntimeLevel(scene,[scene],null,new Dictionary<Guid,SceneGraphAsset>{{scene.SceneId,graph}});}
+            catch(NotSupportedException) when(!supported)
+            {Console.WriteLine("3D joint lab: template, remap and unavailable Jolt/ABI PASS");return;}
+            if(!supported)throw new Exception("Joint lab launched without ABI 1.29 / Jolt");
+            var view=_runtimePreview!;var world=_runtimeService!;
+            view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F7});
+            if(!_runtimePaused)throw new Exception("Joint lab did not pause");
+            await Task.Delay(100);world.SetPreviewFocus(true);
+            void Run(int steps){for(int i=0;i<steps;i++)world.Step();}
+            Run(120);
+            if(Read(world)[2]!=0||!world.SetGraphKey("J",true))throw new Exception("Joint lab launch key");
+            Run(1);world.SetGraphKey("J",false);
+            float rodError=0,springError=0;int maximumRigidSpeed=0,maximumSpringSpeed=0;
+            for(int i=0;i<120;i++)
+            {
+                Run(1);
+                if(!world.TryReadAuthoredJoint3D(rigid.Id,out var a)||!world.TryReadAuthoredJoint3D(spring.Id,out var b))
+                    throw new Exception("Joint lab lost native samples");
+                rodError=Math.Max(rodError,Math.Abs(a.CurrentLength-a.RestLength));
+                springError=Math.Max(springError,Math.Abs(b.CurrentLength-b.RestLength));
+                int[] values=Read(world);maximumRigidSpeed=Math.Max(maximumRigidSpeed,values[0]);maximumSpringSpeed=Math.Max(maximumSpringSpeed,values[1]);
+            }
+            if(rodError>.07f||springError<.15f||maximumRigidSpeed<10||maximumSpringSpeed<10||Read(world)[2]!=1||world.InspectLogic()?.Error is not null)
+                throw new Exception($"Joint lab comparison: rigid error {rodError}, spring error {springError}, speeds {maximumRigidSpeed}/{maximumSpringSpeed}, launches {Read(world)[2]}");
+            view.Render(world.CaptureSnapshot());
+            var button=view.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Tag,hud.Buttons.Single().Id));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Run(4);
+            if(Read(world)[2]!=2)throw new Exception("Joint lab HUD launch action");
+            view.Render(world.CaptureSnapshot());
+            foreach(var (label,v) in labels.Zip(Read(world)))
+                if(!view.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==ProjectForge.GameUI.HudLayout.DisplayText(label,v)))
+                    throw new Exception("Joint lab visible live HUD values");
+            view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F8});
+            view.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Physics3DJointToggle").IsChecked=true;
+            var picker=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DJointChoice");
+            picker.SelectedItem=picker.Items.OfType<ComboBoxItem>().Single(i=>Equals(i.Tag,spring.Id));
+            var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+            if(canvas.LiveJointProbe is not{Hertz:2,DampingRatio:.35f})throw new Exception("Joint lab F8 spring sample");
+            CaptureTestWindow(view,"3d-joint-lab");
+        }
+        finally{StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();}
+        if(!ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual(items)||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=graph.Digest)
+            throw new Exception("Joint lab runtime modified authored project");
+        string package=Path.Combine(root.FullName,"Joint lab package"),output=Path.Combine(root.FullName,"Joint lab export");
+        Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+        string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
+        var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
+        var exportedScene=await _projectService.LoadMainSceneAsync(exported);
+        if(!ScenePrimitives3D.Read(exportedScene).SequenceEqual(items)||(await ProjectService.LoadSceneGraphAsync(exported,exportedScene))?.Digest!=graph.Digest)
+            throw new Exception("Joint lab export changed authored scene or graph");
+        var game=RuntimePreviewWindow.OpenGame(exported.ProjectFilePath,Path.Combine(root.FullName,"Joint lab saves"));
+        try
+        {
+            game.Show();
+            bool Count(int expected)=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==ProjectForge.GameUI.HudLayout.DisplayText(labels[2],expected));
+            for(int i=0;i<80&&!Count(0);i++)await Task.Delay(25);
+            if(!Count(0))throw new Exception("Joint lab standalone initial HUD");
+            game.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Tag,hud.Buttons.Single().Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&!Count(1);i++)await Task.Delay(25);
+            if(!Count(1)||game.GetVisualDescendants().OfType<StackPanel>().Any(p=>p.Name=="Physics3DJointPanel"))
+                throw new Exception("Joint lab standalone launch or leaked diagnosis");
+        }
+        finally{game.Close();}
+        Console.WriteLine("3D joint lab: editable template, rigid versus spring, native HUD/key/button, F5/F8, copy and standalone PASS");
+    }
+
     /// <summary>Exercise the last-step contact sample in actual F5 and exported standalone windows.</summary>
     private async Task VerifyContact3DLabAsync(DirectoryInfo root)
     {
@@ -928,6 +1030,7 @@ public partial class MainWindow
         await VerifyPersistentContactLabAsync(root);
         await VerifyCollisionFilterLabAsync(root);
         await VerifySensorLabAsync(root);
+        await VerifyJoint3DLabAsync(root);
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DContactLabOption"))
             throw new Exception("Contact lab missing from start screen");
         var project=await _projectService.Create3DContactLabAsync(root.FullName,"Лаборатория контактов");

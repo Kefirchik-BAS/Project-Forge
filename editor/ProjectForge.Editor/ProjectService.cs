@@ -65,7 +65,11 @@ public sealed partial class ProjectService
     internal Task<ForgeProjectManifest> Create3DSensorLabAsync(string parentDirectory,string projectName)=>
         CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.Sensor3D);
 
-    private enum BuiltInProjectKind { Empty, Geometry3D, Physics3D, Ray3D, Sphere3D, Contact3D, Character3D, GraphDecor3D, PersistentContact3D, CollisionFilter3D, Sensor3D }
+    /// <summary>Create an editable rigid-distance and spring sample with a local visual graph.</summary>
+    internal Task<ForgeProjectManifest> Create3DJointLabAsync(string parentDirectory,string projectName)=>
+        CreateCoreAsync(parentDirectory,projectName,BuiltInProjectKind.Joint3D);
+
+    private enum BuiltInProjectKind { Empty, Geometry3D, Physics3D, Ray3D, Sphere3D, Contact3D, Character3D, GraphDecor3D, PersistentContact3D, CollisionFilter3D, Sensor3D, Joint3D }
 
     /// <summary>Stage an independent built-in project before publishing its directory.</summary>
     private async Task<ForgeProjectManifest> CreateCoreAsync(string parentDirectory, string projectName, BuiltInProjectKind kind)
@@ -121,6 +125,7 @@ public sealed partial class ProjectService
                 BuiltInProjectKind.Contact3D => await Build3DContactLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.PersistentContact3D => await Build3DPersistentContactLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.CollisionFilter3D => await Build3DCollisionFilterLabAsync(stagingDirectory,project,scene),
+                BuiltInProjectKind.Joint3D => await Build3DJointLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Sensor3D => await Build3DSensorLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Character3D => await Build3DCharacterLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.GraphDecor3D => await Build3DGraphDecorAsync(stagingDirectory,project,scene),
