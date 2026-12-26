@@ -33,9 +33,24 @@
 
 namespace forge::physics3d {
 namespace {
-constexpr JPH::ObjectLayer static_layer = 0;
-constexpr JPH::ObjectLayer dynamic_layer = 1;
 constexpr JPH::BroadPhaseLayer static_broad{0}, dynamic_broad{1};
+static_assert(std::numeric_limits<JPH::ObjectLayer>::max()>=0x0fffU,"Jolt ObjectLayer must fit category masks");
+// Bit 0 preserves the static/dynamic broadphase partition; bits 1..3 category,
+// bits 4..11 acceptance mask. Broadphase never creates a false-negative category rejection.
+constexpr JPH::ObjectLayer make_layer(bool dynamic,std::uint32_t category,std::uint32_t mask) noexcept {
+    return static_cast<JPH::ObjectLayer>((mask<<4)|(category<<1)|(dynamic?1U:0U));
+}
+constexpr bool valid_layer(JPH::ObjectLayer layer) noexcept {return layer<=0x0fffU;}
+constexpr bool is_dynamic(JPH::ObjectLayer layer) noexcept {return (layer&1U)!=0;}
+constexpr std::uint32_t category_bit(JPH::ObjectLayer layer) noexcept {return 1U<<((layer>>1)&7U);}
+constexpr std::uint32_t accepted_bits(JPH::ObjectLayer layer) noexcept {return (layer>>4)&255U;}
+constexpr bool category_match(JPH::ObjectLayer first,JPH::ObjectLayer second) noexcept {
+    return valid_layer(first)&&valid_layer(second)&&(accepted_bits(first)&category_bit(second))!=0&&
+        (accepted_bits(second)&category_bit(first))!=0;
+}
+constexpr bool query_motion(JPH::ObjectLayer layer,std::uint32_t mask) noexcept {
+    return valid_layer(layer)&&(mask&(is_dynamic(layer)?2U:1U))!=0;
+}
 
 // Retain backend diagnostics without throwing across a Jolt callback.
 void trace(const char* format, ...) noexcept {
@@ -73,7 +88,7 @@ class Layers final : public JPH::BroadPhaseLayerInterface {
 public:
     JPH::uint GetNumBroadPhaseLayers() const override { return 2; }
     JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override {
-        return layer == static_layer ? static_broad : dynamic_broad;
+        return is_dynamic(layer)?dynamic_broad:static_broad;
     }
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
     const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override {
@@ -84,15 +99,14 @@ public:
 class PairFilter final : public JPH::ObjectLayerPairFilter {
 public:
     bool ShouldCollide(JPH::ObjectLayer first, JPH::ObjectLayer second) const override {
-        return first <= dynamic_layer && second <= dynamic_layer &&
-            (first == dynamic_layer || second == dynamic_layer);
+        return (is_dynamic(first)||is_dynamic(second))&&category_match(first,second);
     }
 };
 class BroadFilter final : public JPH::ObjectVsBroadPhaseLayerFilter {
 public:
     bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer broad) const override {
-        return layer <= dynamic_layer && (broad == static_broad || broad == dynamic_broad) &&
-            (layer == dynamic_layer || broad == dynamic_broad);
+        return valid_layer(layer)&&(broad==static_broad||broad==dynamic_broad)&&
+            (is_dynamic(layer)||broad==dynamic_broad);
     }
 };
 
@@ -149,6 +163,7 @@ bool normalized(Quaternion q) noexcept {
 }
 bool valid(const BodyDescription& d) noexcept {
     if (d.motion!=MotionType::Static && d.motion!=MotionType::Dynamic) return false;
+    if(d.collision_layer>7U||d.collision_mask>255U)return false;
     if (d.shape!=ShapeType::Box && d.shape!=ShapeType::Sphere && d.shape!=ShapeType::Cylinder && d.shape!=ShapeType::Capsule) return false;
     if (!bounded(d.position,100.0f) || !bounded(d.velocity,100.0f) || !normalized(d.rotation) ||
         !positive_range(d.density,0.1f,10000.0f) || !positive_range(d.friction,0.0f,1.0f) ||
@@ -299,7 +314,7 @@ BodyId World::create(const BodyDescription& description) {
     }
     const bool dynamic=description.motion==MotionType::Dynamic;
     JPH::BodyCreationSettings settings(shape,position(description.position),rotation(description.rotation),
-        dynamic?JPH::EMotionType::Dynamic:JPH::EMotionType::Static,dynamic?dynamic_layer:static_layer);
+        dynamic?JPH::EMotionType::Dynamic:JPH::EMotionType::Static,make_layer(dynamic,description.collision_layer,description.collision_mask));
     settings.mFriction=description.friction;
     settings.mRestitution=description.restitution;
     settings.mGravityFactor=description.gravity_factor;
@@ -391,7 +406,7 @@ bool World::query_segment(const SegmentQuery& query, SegmentHit& out) const {
     public:
         explicit LayerFilter(std::uint32_t bits):mask(bits) {}
         bool ShouldCollide(JPH::ObjectLayer layer) const override {
-            return layer<=dynamic_layer && (mask&(layer==static_layer?1U:2U))!=0;
+            return query_motion(layer,mask);
         }
     private:
         std::uint32_t mask;
@@ -445,13 +460,14 @@ bool World::query_ground(const GroundQuery& query, GroundHit& out) const {
     const JPH::RShapeCast cast(shape.GetPtr(),JPH::Vec3::sOne(),start,{0,-query.distance,0});
     class LayerFilter final : public JPH::ObjectLayerFilter {
     public:
-        explicit LayerFilter(std::uint32_t bits):mask(bits) {}
+        LayerFilter(std::uint32_t bits,JPH::ObjectLayer source):mask(bits),origin_layer(source) {}
         bool ShouldCollide(JPH::ObjectLayer layer) const override {
-            return layer<=dynamic_layer && (mask&(layer==static_layer?1U:2U))!=0;
+            return query_motion(layer,mask)&&category_match(origin_layer,layer);
         }
     private:
         std::uint32_t mask;
-    } layers(query.mask);
+        JPH::ObjectLayer origin_layer;
+    } layers(query.mask,api.GetObjectLayer(source->second.backend));
     const JPH::IgnoreSingleBodyFilter ignored(source->second.backend);
     JPH::ShapeCastSettings settings;
     settings.mUseShrunkenShapeAndConvexRadius=true;
@@ -493,7 +509,7 @@ bool World::query_sphere_overlap(const SphereOverlapQuery& query, std::vector<Bo
     public:
         explicit LayerFilter(std::uint32_t bits):mask(bits) {}
         bool ShouldCollide(JPH::ObjectLayer layer) const override {
-            return layer<=dynamic_layer && (mask&(layer==static_layer?1U:2U))!=0;
+            return query_motion(layer,mask);
         }
     private:
         std::uint32_t mask;

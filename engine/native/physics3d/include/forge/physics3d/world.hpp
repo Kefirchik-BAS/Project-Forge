@@ -42,6 +42,8 @@ struct BodyDescription {
     float linear_damping{0.05f};
     float angular_damping{0.05f};
     std::uint32_t rotation_locks{}; // bit 0/1/2 locks world angular X/Y/Z; translation stays free
+    std::uint32_t collision_layer{}; // one category index, 0..7
+    std::uint32_t collision_mask{255}; // mutually accepted category bits, 0..255
 };
 
 struct BodyState {
