@@ -54,6 +54,16 @@ public interface IGraphLastContact3DReader
     bool TryReadLastContact3D(in GraphLastContact3DQuery query,out bool contacting);
 }
 
+/// <summary>Actual collider support sweep beneath a live physical object.</summary>
+public readonly record struct GraphGround3DQuery(Guid Source,int DistanceMm,int NormalPercent,int Mask);
+
+/// <summary>Read-only support query; unavailable is not a negative result.</summary>
+public interface IGraphGround3DReader
+{
+    /// <summary>True means completed, supported distinguishes a hit from a miss.</summary>
+    bool TryReadGround3D(in GraphGround3DQuery query,out bool supported);
+}
+
 /// <summary>Sphere centred on a live 3D object; attached source collider is ignored by the host.</summary>
 public readonly record struct GraphSphere3DQuery(Guid Center,int RadiusTenths,int Mask);
 
@@ -144,6 +154,7 @@ public readonly record struct GraphGameSnapshot(int Health, int Collected, int G
     /// <summary>Optional spherical overlap provider from the scene's live 3D solver.</summary>
     public IGraphSphere3DReader? Sphere3DReader { get; init; }
     public IGraphLastContact3DReader? LastContact3DReader { get; init; }
+    public IGraphGround3DReader? Ground3DReader { get; init; }
 
     /// <summary>Optional world-local area provider; unavailable does not mean empty.</summary>
     public IGraphAreaReader? AreaReader { get; init; }
@@ -443,6 +454,13 @@ public sealed class GraphInstance
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "3D segment query unavailable.");
                         index = intersected ? instruction.Next : instruction.FalseNext;
                         continue;
+                    }
+                    case Op.BranchGround3D:
+                    {
+                        var query=new GraphGround3DQuery(instruction.Target,instruction.SecondaryValue,instruction.TertiaryValue,instruction.Value);
+                        if(game?.Ground3DReader is not { } reader||!reader.TryReadGround3D(in query,out bool supported))
+                            throw new GraphDiagnosticException("GRAPH_PHYSICS",_graph.GraphId,instruction.Node,"3D ground support unavailable.");
+                        index=supported?instruction.Next:instruction.FalseNext;continue;
                     }
                     case Op.BranchLastContact3D:
                     {
