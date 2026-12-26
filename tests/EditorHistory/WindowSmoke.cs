@@ -5123,6 +5123,87 @@ public partial class MainWindow
         finally { ApplyPanelProfile(saved); }
     }
 
+    /// <summary>Exercise a real non-modal resource browser: authoring, repeat opens, live refresh, navigation and project isolation.</summary>
+    private async Task VerifyFloatingResourceBrowserAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Floating resource tools");
+        await ShowProjectAsync(project);
+        var originalSceneId = _currentScene!.SceneId;
+        const string asset = "Assets/Sprites/floating-test.png";
+        var file = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, asset);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        using (var input = Avalonia.Platform.AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")))
+        using (var output = File.Create(file)) input.CopyTo(output);
+        async Task WaitFor(Func<bool> ready, string error)
+        {
+            for (int i = 0; i < 100; i++) { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        try
+        {
+            OnFloatingResourceBrowserClick(this, new RoutedEventArgs());
+            var window = _floatingResourceBrowser ?? throw new Exception("Floating catalog was not created");
+            T Find<T>(string name) where T : Control => window.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
+            var list = Find<ListBox>("ResourceResults");
+            var refresh = Find<Button>("ResourceRefresh");
+            var search = Find<TextBox>("ResourceSearch");
+            var open = Find<Button>("ResourceOpen");
+            await WaitFor(() => refresh.IsEnabled && list.Items.Count != 0, "Floating catalog initial refresh");
+            if (!window.IsVisible || window.IsDialog || !IsEnabled) throw new Exception("Floating catalog blocked the main window");
+            OnFloatingResourceBrowserClick(this, new RoutedEventArgs());
+            OnResourceBrowserClick(this, new RoutedEventArgs());
+            if (!ReferenceEquals(window, _floatingResourceBrowser) || OwnedWindows.OfType<ResourceBrowserWindow>().Count() != 1)
+                throw new Exception("Floating catalog duplicate instance");
+            // Another editor action remains available while the catalog is open.
+            int before = _currentScene!.Entities.Length;
+            OnAddObjectClick(this, new RoutedEventArgs());
+            if (_currentScene.Entities.Length != before + 1 || !window.IsVisible) throw new Exception("Authoring blocked by catalog");
+            var selected = _selectedEntityId;
+            var scene = _currentScene;
+            search.Text = "floating-test";
+            await WaitFor(() => list.Items.Count == 1, "Floating catalog sprite search");
+            list.SelectedIndex = 0;
+            await WaitFor(() => open.IsEnabled && Find<Image>("ResourcePreview").Source is not null, "Floating catalog sprite preview");
+            var entry = (ProjectResourceEntry)list.SelectedItem!;
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!window.IsVisible || !ReferenceEquals(window, _floatingResourceBrowser) ||
+                SpriteAssetsList.SelectedItem is not SpriteAssetEntry selectedSprite || selectedSprite.AssetPath != asset ||
+                !ReferenceEquals(scene, _currentScene) || selected != _selectedEntityId)
+                throw new Exception("Floating catalog sprite reveal must not edit or close");
+            // Guard against launching a second tool while a modal window is active.
+            var blocking = new Window { Width = 160, Height = 120, Title = "Resource modal guard" };
+            var modal = blocking.ShowDialog(this);
+            await Task.Delay(30);
+            if (CanUseResources()) throw new Exception("Floating catalog navigation allowed during a modal dialog");
+            blocking.Close();
+            await modal;
+            if (!await SaveCurrentAsync()) throw new Exception("Floating catalog fixture save");
+            if (!await SwitchSceneAsync(() => _projectService.CreateSceneAsync(project, "Floating second scene")))
+                throw new Exception("Floating catalog scene switch");
+            if (!window.IsVisible || _currentScene?.SceneId == originalSceneId) throw new Exception("Floating catalog must survive ordinary scene switching");
+            search.Text = "Floating second scene";
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => refresh.IsEnabled && list.Items.OfType<ProjectResourceEntry>().Any(e => e.Identity == _currentScene?.SceneId),
+                "Floating catalog did not refresh current scene metadata");
+            list.SelectedItem = list.Items.OfType<ProjectResourceEntry>().Single(e => e.Kind == ProjectResourceKind.Scene && e.Identity == _currentScene?.SceneId);
+            await WaitFor(() => open.IsEnabled, "Floating scene navigation unavailable");
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (_floatingResourceBrowser is not null || window.IsVisible) throw new Exception("Floating catalog did not close before scene navigation");
+            OnFloatingResourceBrowserClick(this, new RoutedEventArgs());
+            var replacement = _floatingResourceBrowser ?? throw new Exception("Floating catalog reopen for project transition");
+            await ShowProjectAsync(project);
+            if (_floatingResourceBrowser is not null || replacement.IsVisible) throw new Exception("Floating catalog survived project replacement");
+            ActivateFloatingResourceAsync(window, entry);
+            if (_floatingResourceBrowser is not null) throw new Exception("Stale floating callback reopened catalog");
+            OnFloatingResourceBrowserClick(this, new RoutedEventArgs());
+            var reopened = _floatingResourceBrowser ?? throw new Exception("Floating catalog could not be reopened");
+            if (ReferenceEquals(reopened, window)) throw new Exception("Closed floating instance reused");
+            CloseFloatingResourceBrowser();
+            if (_floatingResourceBrowser is not null || reopened.IsVisible) throw new Exception("Floating catalog did not close");
+        }
+        finally { CloseFloatingResourceBrowser(); }
+    }
+
     /// <summary>Exercise the real unified catalog, search, preview and navigation without authoring edits.</summary>
     private async Task VerifyResourceBrowserAsync(ForgeProjectManifest project, string asset)
     {
@@ -6245,6 +6326,7 @@ public partial class MainWindow
             }
             CaptureEditorView("home");
             await VerifyInspectorTransformToolsAsync(root);
+            await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
             var initial = _currentScene!.Entities.Length;
