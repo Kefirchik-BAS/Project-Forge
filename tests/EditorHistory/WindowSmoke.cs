@@ -5640,6 +5640,16 @@ public partial class MainWindow
             if (!string.IsNullOrEmpty(SceneHierarchySearch.Text) || _selectedEntityId != copyId ||
                 SceneHierarchyList.Items.Count != beforeSearch.Entities.Length || !ReferenceEquals(beforeSearch, _currentScene))
                 throw new Exception("Hierarchy search selection reveal");
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                AddParameter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(60);
+                if (InspectorScrollViewer.ContextMenu is not { IsOpen: true } parameters || parameters.Items.Count == 0)
+                    throw new Exception("Inspector parameter menu failed to open");
+                parameters.Close();
+                await Task.Delay(60);
+            }
+            if (!ReferenceEquals(beforeSearch, _currentScene)) throw new Exception("Parameter menu modified scene");
             MoveHistory(false);
             if (_selectedEntityId != original || !RedoMenu.IsEnabled) throw new Exception("Undo");
             MoveHistory(true);

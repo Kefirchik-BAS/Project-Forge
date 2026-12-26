@@ -27,7 +27,7 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Local save failures remain in the pause menu without breaking gameplay.</summary>
     private static bool IsSaveError(Exception error) => error is IOException or InvalidDataException or
         UnauthorizedAccessException or ArgumentException or NotSupportedException;
-    private DispatcherTimer? _gameTimer;
+    private PreviewFrameClock? _gameTimer;
 
     /// <summary>Load the project before opening a window. Only data loading runs off the UI thread.</summary>
     internal static RuntimePreviewWindow OpenGame(string path, string? saveRoot = null)
@@ -110,7 +110,7 @@ internal sealed partial class RuntimePreviewWindow
         _canvas.PointerPressed -= OnCanvasPointerPressed;
         _canvas.PointerWheelChanged -= OnCanvasPointerWheelChanged;
         var clock = new Stopwatch();
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        var timer = new PreviewFrameClock(this);
         _gameTimer = timer;
         bool failed = false;
         void ReplaceWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session)
