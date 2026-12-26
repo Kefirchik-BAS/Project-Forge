@@ -116,6 +116,7 @@ public partial class MainWindow
                 Add("GroupEnableTitle", () => OnGroupEnableClick(this, new RoutedEventArgs()), GroupEnableMenu.IsEnabled);
                 Add("GroupDisableTitle", () => OnGroupDisableClick(this, new RoutedEventArgs()), GroupDisableMenu.IsEnabled);
             }
+            Add("HierarchyParentTitle", () => OnChangeHierarchyParentClick(this, new RoutedEventArgs()), ChangeHierarchyParentButton.IsEnabled);
             Add("FocusObjectsMenu", FocusSelection);
             Add("MenuDuplicate", DuplicateSelection);
             Add("CopyObjectsMenu", () => CopySelection(false));

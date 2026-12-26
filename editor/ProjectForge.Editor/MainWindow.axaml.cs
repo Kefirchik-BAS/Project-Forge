@@ -1127,7 +1127,7 @@ public partial class MainWindow : Window
                 SceneHierarchySearch.Text = "";
                 query = "";
             }
-            var visible = all.Reverse().Where(entity => MatchesHierarchySearch(entity, query)).ToArray();
+            var visible = OrderedHierarchyEntities(all).Where(entity => MatchesHierarchySearch(entity, query)).ToArray();
             selected = visible.Where(e => requested.Contains(e.Id)).ToArray();
             SceneHierarchyList.ItemsSource = visible;
             SceneHierarchyList.SelectedItems!.Clear();
