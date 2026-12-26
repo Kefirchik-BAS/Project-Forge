@@ -86,7 +86,6 @@ public partial class MainWindow
             string? label = control switch
             {
                 Button { Content: string value } => value,
-                CheckBox { Content: string value } => value,
                 TextBox box => box.PlaceholderText,
                 _ => null
             };
