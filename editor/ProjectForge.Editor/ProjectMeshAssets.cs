@@ -127,11 +127,18 @@ internal static class ProjectMeshAssets
         int count=0;
         foreach(var p in items)
         {
-            count+=p.Kind switch {"cube"=>12,"plane"=>2,"sphere"=>SceneBuiltInMeshes.SphereTriangleCount,"cylinder"=>SceneBuiltInMeshes.CylinderTriangleCount,"obj" when p.AssetPath is { } path&&assets.TryGetValue(path,out var triangles)=>triangles.Length,_=>0};
+            count+=TriangleBudget(p,assets);
             if(count>MaxSceneTriangles)return false;
         }
         return true;
     }
+
+    /// <summary>Upper bound before applying pose; degenerate transformed faces may contribute fewer triangles.</summary>
+    internal static int TriangleBudget(ScenePrimitive3D p,IReadOnlyDictionary<string,ObjTriangle[]> assets)=>p.Kind switch
+    {
+        "cube"=>12,"plane"=>2,"sphere"=>SceneBuiltInMeshes.SphereTriangleCount,"cylinder"=>SceneBuiltInMeshes.CylinderTriangleCount,
+        "obj" when p.AssetPath is { } path&&assets.TryGetValue(path,out var triangles)=>triangles.Length,_=>0
+    };
 
     /// <summary>Parse only positions and triangular/convex quadrilateral faces; other OBJ statements are inert.</summary>
     internal static ObjTriangle[] Parse(byte[] bytes)
