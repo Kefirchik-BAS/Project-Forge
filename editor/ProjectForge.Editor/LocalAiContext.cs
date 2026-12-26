@@ -118,7 +118,8 @@ internal sealed class LocalAiContext
                 position=Vector(p.Position),rotation_degrees=Vector(p.Rotation),scale=Vector(p.Scale),
                 body=p.Body is { } body?new {motion=body.Motion,shape=body.Shape,half_extent=Vector(body.HalfExtent),
                     radius=Round(body.Radius),density=Round(body.Density),friction=Round(body.Friction),
-                    restitution=Round(body.Restitution),gravity=Round(body.GravityFactor)}:null,
+                    restitution=Round(body.Restitution),gravity=Round(body.GravityFactor),
+                    collision_layer=body.CollisionLayer,collision_mask=body.CollisionMask}:null,
                 character=p.Character is { } ch?new {walk_speed=Round(ch.WalkSpeed),jump_speed=Round(ch.JumpSpeed),camera_relative=ch.CameraRelative}:null
             };
         }

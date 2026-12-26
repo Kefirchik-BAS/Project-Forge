@@ -392,12 +392,110 @@ public partial class MainWindow
         Console.WriteLine("3D persistent contact lab: independent projects, actual Jolt sleep/launch/three landings, HUD, exact export and standalone PASS");
     }
 
+    /// <summary>Exercise the category template with real solver events, an editable mask, F5 and standalone export.</summary>
+    private async Task VerifyCollisionFilterLabAsync(DirectoryInfo root)
+    {
+        if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DCollisionFilterLabOption"))
+            throw new Exception("Collision filter lab missing from start screen");
+        var project=await _projectService.Create3DCollisionFilterLabAsync(root.FullName,"Категории · лаборатория");
+        var duplicate=await _projectService.Create3DCollisionFilterLabAsync(root.FullName,"Категории · второй проект");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var other=await _projectService.LoadMainSceneAsync(duplicate);
+        var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Collision filter lab graph");
+        var otherGraph=await ProjectService.LoadSceneGraphAsync(duplicate,other)??throw new Exception("Collision filter lab duplicate graph");
+        var items=ScenePrimitives3D.Read(scene);
+        var balls=items.Where(p=>p.Body is {Motion:"dynamic"}).OrderBy(p=>p.Position.X).ToArray();
+        var pads=items.Where(p=>p.Body is {CollisionLayer:7}).OrderBy(p=>p.Position.X).ToArray();
+        var catcher=items.Single(p=>p.Body is {CollisionLayer:6});
+        var hud=SceneHud.Read(scene);var labels=hud.Texts.Where(t=>t.Binding is not null).ToArray();
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        if(items.Length!=7||balls.Length!=3||pads.Length!=3||labels.Length!=4||graph.Compiled.ContactPairs3D.Length!=5||
+            graph.Document.GraphId==otherGraph.Document.GraphId||
+            items.Select(p=>p.Id).Intersect(ScenePrimitives3D.Read(other).Select(p=>p.Id)).Any()||
+            !ProjectService.GraphContactReferences3D(graph.Document).SetEquals(items.Select(p=>p.Id))||
+            !balls[0].Body!.Value.HasMutualCollisionFilter(pads[0].Body!.Value)||
+            balls[1].Body!.Value.HasMutualCollisionFilter(pads[1].Body!.Value)||
+            balls[2].Body!.Value.HasMutualCollisionFilter(pads[2].Body!.Value)||
+            !File.ReadAllText(Path.Combine(directory,"README.md")).Contains("ABI 1.27"))
+            throw new Exception("Collision filter lab independent template, pair rules, HUD or instructions");
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Другие категории");
+        var copiedGraph=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Collision filter copied graph");
+        var copiedItems=ScenePrimitives3D.Read(copy);
+        if(copiedGraph.Compiled.ContactPairs3D.Length!=5||!ProjectService.GraphContactReferences3D(copiedGraph.Document).SetEquals(copiedItems.Select(p=>p.Id))||
+            !copiedItems.Select(p=>p.Body).SequenceEqual(items.Select(p=>p.Body))||copiedItems.Select(p=>p.Id).Intersect(items.Select(p=>p.Id)).Any())
+            throw new Exception("Copy dropped filter or remapped graph identity incorrectly");
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        bool supported=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1"&&EngineRuntimeService.QueryNativeAbiMinor()>=27;
+        int[] expected=[1,1,1,0];
+        int[] Read(EngineRuntimeService world)=>labels.Select(t=>world.ReadHudValue(t.Binding!)??-1).ToArray();
+        try
+        {
+            _currentProject=project;_currentScene=scene;
+            try{StartRuntimeLevel(scene,[scene],null,new Dictionary<Guid,SceneGraphAsset>{{scene.SceneId,graph}});}
+            catch(NotSupportedException) when(!supported)
+            {Console.WriteLine("3D collision filter lab: template, copy and unsupported native guard PASS");return;}
+            if(!supported)throw new Exception("Filtered template launched without ABI 1.27/Jolt");
+            await Task.Delay(150);
+            var view=_runtimePreview!;var world=_runtimeService!;
+            view.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Key.F7});
+            if(!_runtimePaused)throw new Exception("Collision filter lab F7 did not pause");
+            for(int i=0;i<360;i++)world.Step();
+            if(!Read(world).SequenceEqual(expected)||world.InspectLogic()?.Error is not null||
+                !world.TryQueryScene3DContacts(new(balls[0].Id),Physics3DContactSet.Active,out var contactTop)||contactTop.Length!=1||contactTop[0].Value!=pads[0].Id||
+                !world.TryQueryScene3DContacts(new(catcher.Id),Physics3DContactSet.Active,out var contactBottom)||
+                !contactBottom.Select(p=>p.Value).ToHashSet().SetEquals([balls[1].Id,balls[2].Id])||
+                world.CaptureScene3D().Single(p=>p.Id==pads[0].Id).Rgb!=0x68C69B)
+                throw new Exception("Collision filter lab expected three true events, zero excluded: "+string.Join("/",Read(world)));
+            view.Render(world.CaptureSnapshot());
+            foreach(var (label,v) in labels.Zip(expected))
+                if(!view.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==ProjectForge.GameUI.HudLayout.DisplayText(label,v)))
+                    throw new Exception("Collision filter lab visible result");
+            CaptureTestWindow(view,"3d-collision-filter-lab");
+        }
+        finally{StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();}
+        // A mask edit must change the actual contact event, not only the inspector or HUD label.
+        var edited=items.Select(p=>p.Id==balls[1].Id?p with{Body=p.Body!.Value with{CollisionMask=192}}:p).ToArray();
+        using(var modified=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:graph.Compiled,hud:hud,scene3D:edited))
+        {
+            modified.SetPaused(true);for(int i=0;i<360;i++)modified.Step();
+            if(!Read(modified).SequenceEqual(new[]{1,0,1,1})||modified.InspectLogic()?.Error is not null)
+                throw new Exception("Mask edit did not produce the newly permitted actual contact: "+string.Join("/",Read(modified)));
+        }
+        if(!ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual(items))
+            throw new Exception("Runtime experiment modified the project");
+        string package=Path.Combine(root.FullName,"Filter lab package"),output=Path.Combine(root.FullName,"Filter lab export");
+        Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
+        File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+        File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+        File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+        string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
+        var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
+        var exportedScene=await _projectService.LoadMainSceneAsync(exported);
+        var exportedGraph=await ProjectService.LoadSceneGraphAsync(exported,exportedScene);
+        if(exportedGraph?.Digest!=graph.Digest||!ScenePrimitives3D.Read(exportedScene).SequenceEqual(items))
+            throw new Exception("Collision filter lab export changed the graph or filter");
+        var game=RuntimePreviewWindow.OpenGame(exported.ProjectFilePath,Path.Combine(root.FullName,"Filter lab saves"));
+        try
+        {
+            game.Show();
+            bool AllVisible()=>labels.Zip(expected).All(pair=>game.GetVisualDescendants().OfType<TextBlock>()
+                .Any(t=>t.Text==ProjectForge.GameUI.HudLayout.DisplayText(pair.First,pair.Second)));
+            for(int i=0;i<100&&!AllVisible();i++)await Task.Delay(50);
+            if(!AllVisible()||game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Name=="Physics3DCollisionFilterResult"))
+                throw new Exception("Standalone category HUD or leaked diagnostic");
+        }
+        finally{game.Close();}
+        Console.WriteLine("3D collision filter lab: three real contacts, both rejection directions, edited mask, export and standalone PASS");
+    }
+
     /// <summary>Exercise the last-step contact sample in actual F5 and exported standalone windows.</summary>
     private async Task VerifyContact3DLabAsync(DirectoryInfo root)
     {
         VerifyPersistentContacts3D(root);
         await VerifyPersistentContactGraphEditorAsync(root);
         await VerifyPersistentContactLabAsync(root);
+        await VerifyCollisionFilterLabAsync(root);
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DContactLabOption"))
             throw new Exception("Contact lab missing from start screen");
         var project=await _projectService.Create3DContactLabAsync(root.FullName,"Лаборатория контактов");

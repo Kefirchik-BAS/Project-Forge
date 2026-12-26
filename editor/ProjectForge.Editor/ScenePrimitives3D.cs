@@ -19,6 +19,13 @@ internal readonly record struct SceneBody3D(string Motion,string Shape,Vector3 H
     /// <summary>ABI 1.27 is needed only for a non-default authored collision filter.</summary>
     internal bool HasCollisionFilter => CollisionLayer!=0 || CollisionMask!=255;
 
+    /// <summary>Test category acceptance without treating geometric overlap as a contact.</summary>
+    internal bool AcceptsCollisionCategory(uint category)=>category<8&&(CollisionMask&(1u<<(int)category))!=0;
+
+    /// <summary>Both bodies must accept each other's category. Motion type is checked separately.</summary>
+    internal bool HasMutualCollisionFilter(in SceneBody3D other)=>
+        AcceptsCollisionCategory(other.CollisionLayer)&&other.AcceptsCollisionCategory(CollisionLayer);
+
     internal bool HasMotionExtension => AngularVelocity!=Vector3.Zero || LinearDamping!=.05f || AngularDamping!=.05f;
 
     private static bool InRange(Vector3 v,float lower,float upper) =>
