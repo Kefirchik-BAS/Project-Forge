@@ -337,7 +337,7 @@ public partial class MainWindow
         var copied=ScenePrimitives3D.Read(clone);
         if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
             throw new Exception("3D copy identities");
-        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=11,items=Array.Empty<object>() }),
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=12,items=Array.Empty<object>() }),
             JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
         {
             try
@@ -660,11 +660,26 @@ public partial class MainWindow
         var examplePlayer=ScenePrimitives3D.Read(exampleScene).Single(p=>p.Character.HasValue);
         if(SceneCamera3D.Read(exampleScene) is not {HorizontalFollow:true,SmoothSeconds:.18f} follow||follow.FollowId!=examplePlayer.Id)
             throw new Exception("Character camera preset");
-        if(examplePlayer.Character is not {Acceleration:24,Braking:36,JumpBufferMs:120,CoyoteMs:100}||
-            ((JsonElement)exampleScene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=10)
-            throw new Exception("Smooth character template v10");
+        if(examplePlayer.Character is not {Acceleration:24,Braking:36,JumpBufferMs:120,CoyoteMs:100,CameraRelative:true}||
+            ((JsonElement)exampleScene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=11)
+            throw new Exception("Camera-relative character template v11");
+        var v10Items=ScenePrimitives3D.Read(exampleScene).Select(p=>p.Id==examplePlayer.Id?
+            p with{Character=p.Character!.Value with{CameraRelative=false}}:p).ToArray();
+        var v10Scene=ScenePrimitives3D.Write(exampleScene,v10Items);
+        if(((JsonElement)v10Scene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=10||
+            !ScenePrimitives3D.Read(v10Scene).SequenceEqual(v10Items))throw new Exception("Legacy jump grace v10 changed");
+        var camera=SceneCamera3D.Read(exampleScene)!.Value;
+        var flatForward=Vector3.Normalize(new Vector3(camera.Target.X-camera.Eye.X,0,camera.Target.Z-camera.Eye.Z));
+        var flatRight=Vector3.Cross(flatForward,Vector3.UnitY);
+        var diagonal=Vector3.Normalize(new Vector3(1,0,-1));
+        if(Vector3.Distance(camera.HorizontalMovement(-Vector3.UnitZ),flatForward)>.00001f||
+            Vector3.Distance(camera.HorizontalMovement(Vector3.UnitX),flatRight)>.00001f||
+            Math.Abs(camera.HorizontalMovement(diagonal).Length()-1)>.00001f||
+            camera.HorizontalMovement(Vector3.Zero)!=Vector3.Zero||
+            Vector3.Distance(camera.FollowDisplacement(new(2,3,4)).HorizontalMovement(diagonal),camera.HorizontalMovement(diagonal))>.00001f)
+            throw new Exception("Camera-relative basis");
         var legacyItems=ScenePrimitives3D.Read(exampleScene).Select(p=>p.Id==examplePlayer.Id?
-            p with{Character=p.Character!.Value with{JumpBufferMs=0,CoyoteMs=0}}:p).ToArray();
+            p with{Character=p.Character!.Value with{JumpBufferMs=0,CoyoteMs=0,CameraRelative=false}}:p).ToArray();
         var legacyScene=ScenePrimitives3D.Write(exampleScene,legacyItems);
         if(((JsonElement)legacyScene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=9||
             !ScenePrimitives3D.Read(legacyScene).SequenceEqual(legacyItems))
@@ -676,28 +691,28 @@ public partial class MainWindow
         if(EngineRuntimeService.QueryNativeAbiMinor()>=25&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1")
         {
             using var exampleWorld=EngineRuntimeService.StartScene(Path.GetDirectoryName(example.ProjectFilePath)!,exampleScene.Entities,null,100,"WASD",
-                graph:exampleGraph.Compiled,scene3D:ScenePrimitives3D.Read(exampleScene));
+                graph:exampleGraph.Compiled,scene3D:ScenePrimitives3D.Read(exampleScene),camera3D:camera);
             int Support()=>exampleWorld.InspectLogic()!.Variables.Single(v=>v.Name==supportVariable.Name).Value;
             exampleWorld.SetPaused(true);exampleWorld.SetPreviewFocus(true);
             for(int i=0;i<80;i++)exampleWorld.Step();
             if(Support()!=1)throw new Exception("Character lab HUD did not report support");
             var exampleId=new Scene3DObjectId(examplePlayer.Id);
             exampleWorld.SetMovementKey(0,true);exampleWorld.Step();
-            if(!exampleWorld.TryReadScene3DBody(exampleId,out var smooth)||(-smooth.Velocity.Z)<=0||(-smooth.Velocity.Z)>.5f)
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out var smooth)||Vector3.Dot(smooth.Velocity,flatForward)<=0||Vector3.Dot(smooth.Velocity,flatForward)>.5f)
                 throw new Exception("Character acceleration first fixed step");
             for(int i=0;i<30;i++)exampleWorld.Step();
-            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||(-smooth.Velocity.Z)<3.6f||(-smooth.Velocity.Z)>4.05f)
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||Vector3.Dot(smooth.Velocity,flatForward)<3.6f||Vector3.Dot(smooth.Velocity,flatForward)>4.05f||Math.Abs(Vector3.Dot(smooth.Velocity,flatRight))>.1f)
                 throw new Exception("Character did not accelerate to walk speed");
             exampleWorld.SetMovementKey(0,false);exampleWorld.Step();
-            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||(-smooth.Velocity.Z)<=0||(-smooth.Velocity.Z)>=3.9f)
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||Vector3.Dot(smooth.Velocity,flatForward)<=0||Vector3.Dot(smooth.Velocity,flatForward)>=3.9f)
                 throw new Exception("Character braking first fixed step");
             for(int i=0;i<20;i++)exampleWorld.Step();
-            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||Math.Abs((-smooth.Velocity.Z))>.05f)
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||new Vector2(smooth.Velocity.X,smooth.Velocity.Z).Length()>.05f)
                 throw new Exception("Character did not brake to rest");
             exampleWorld.SetMovementKey(0,true);
             for(int i=0;i<5;i++)exampleWorld.Step();
             exampleWorld.SetPreviewFocus(false);exampleWorld.Step();
-            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||Math.Abs(smooth.Velocity.Z)>.05f)
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||new Vector2(smooth.Velocity.X,smooth.Velocity.Z).Length()>.05f)
                 throw new Exception("Smooth character did not stop on focus loss");
             exampleWorld.SetPreviewFocus(true);
             exampleWorld.SetJumpKey(true);exampleWorld.SetJumpKey(false);
@@ -812,6 +827,14 @@ public partial class MainWindow
             if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid jump buffer accepted");
             buffer.Text="120";coyote.Text="100";await Task.Delay(50);
             if(canvas.Items[0].Character is not {JumpBufferMs:120,CoyoteMs:100})throw new Exception("Jump grace draft fields");
+            var cameraMode=Control<CheckBox>("Scene3DCharacterCameraRelative");
+            cameraMode.IsChecked=true;await Task.Delay(50);
+            if(canvas.Items[0].Character is not {CameraRelative:true})throw new Exception("Camera-relative draft");
+            Click("Scene3DUndo");await Task.Delay(50);
+            if(canvas.Items[0].Character is not {CameraRelative:false})throw new Exception("Camera-relative undo");
+            Click("Scene3DRedo");await Task.Delay(50);
+            if(canvas.Items[0].Character is not {CameraRelative:true})throw new Exception("Camera-relative redo");
+            cameraMode.IsChecked=false;
             buffer.Text="0";coyote.Text="0";acceleration.Text="0";await Task.Delay(50);
             Click("Scene3DApply");await Task.Delay(80);
             var authored=ScenePrimitives3D.Read(_currentScene!);
@@ -875,6 +898,13 @@ public partial class MainWindow
             runtime.SetMovementKey(3,false);
             if(!ScenePrimitives3D.Read(_currentScene!).SequenceEqual(authored))throw new Exception("Live character changed source scene");
             runtime.Dispose(); // Native Engine allows one active session per process.
+            // Preserve the v8 world-axis regression above, then test the v11 authored camera in both real visual entry points.
+            authored[0]=authored[0] with{Character=SceneCharacter3D.Default with{CameraRelative=true}};
+            _currentScene=ScenePrimitives3D.Write(_currentScene!,authored);
+            await _projectService.SaveSceneAsync(project,_currentScene);
+            var reloaded=await _projectService.LoadMainSceneAsync(project);
+            if(((JsonElement)reloaded.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=11||
+                !ScenePrimitives3D.Read(reloaded).SequenceEqual(authored))throw new Exception("Camera-relative persistence");
             // Both actual F5 and exported Game use the common input path and the serialized controller.
             string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
             StartPreview(directory,_currentScene!.Entities,false,runtimeScene:_currentScene);
@@ -886,8 +916,8 @@ public partial class MainWindow
                 view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
                 for(int j=0;j<20;j++)previewRuntime.Update(1.0/60);
                 view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
-                if(!previewRuntime.TryReadScene3DBody(id,out var actual)||actual.Position.X<.5f)
-                    throw new Exception("F5 character key path");
+                if(!previewRuntime.TryReadScene3DBody(id,out var actual)||actual.Position.X<.5f||actual.Position.Z>-.15f)
+                    throw new Exception("F5 camera-relative character key path");
                 var cameraCanvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
                 var before=cameraCanvas.Camera!.Value;
                 view.Render(previewRuntime.CaptureSnapshot());
@@ -942,7 +972,7 @@ public partial class MainWindow
                 game.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
                 for(int j=0;j<40&&!gameCanvas.Items.Any(p=>p.Id==player.Id&&p.Position.X>.35f);j++)await Task.Delay(50);
                 game.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
-                if(!gameCanvas.Items.Any(p=>p.Id==player.Id&&p.Position.X>.35f&&p.Character==SceneCharacter3D.Default))
+                if(!gameCanvas.Items.Any(p=>p.Id==player.Id&&p.Position.X>.35f&&p.Position.Z<-.1f&&p.Character is {CameraRelative:true}))
                     throw new Exception("Exported game character key path");
                 var gamePlayer=gameCanvas.Items.Single(p=>p.Id==player.Id);
                 var targetCamera=tracking.FollowDisplacement(gamePlayer.Position-authored[0].Position);

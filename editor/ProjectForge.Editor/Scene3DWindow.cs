@@ -24,6 +24,7 @@ internal sealed class Scene3DWindow : Window
     private readonly TextBox _controlSpeed = new() { Name="Scene3DControlSpeed" };
     private readonly Button _characterToggle=new(){Name="Scene3DCharacterToggle"};
     private readonly StackPanel _characterFields=new(){Spacing=4};
+    private readonly CheckBox _characterCameraRelative=new(){Name="Scene3DCharacterCameraRelative"};
     private readonly TextBox _characterWalk=new(){Name="Scene3DCharacterWalk"},_characterJump=new(){Name="Scene3DCharacterJump"},
         _characterAcceleration=new(){Name="Scene3DCharacterAcceleration"},_characterBraking=new(){Name="Scene3DCharacterBraking"},
         _characterBuffer=new(){Name="Scene3DCharacterBuffer"},_characterCoyote=new(){Name="Scene3DCharacterCoyote"};
@@ -170,6 +171,10 @@ internal sealed class Scene3DWindow : Window
         _characterFields.Children.Add(Label(T("Scene3DCharacterBraking")));_characterFields.Children.Add(_characterBraking);
         _characterFields.Children.Add(Label(T("Scene3DCharacterBuffer")));_characterFields.Children.Add(_characterBuffer);
         _characterFields.Children.Add(Label(T("Scene3DCharacterCoyote")));_characterFields.Children.Add(_characterCoyote);
+        _characterCameraRelative.Content=T("Scene3DCharacterCameraRelative");
+        _characterFields.Children.Add(_characterCameraRelative);
+        var cameraHelp=Label(T("Scene3DCharacterCameraRelativeHelp"));cameraHelp.TextWrapping=TextWrapping.Wrap;
+        _characterFields.Children.Add(cameraHelp);
         _characterFields.Children.Add(Label(T("Scene3DCharacterHelp")));
         _fields.Children.Add(_characterFields);
         _fields.Children.Add(Label(T("Scene3DRgb")));_fields.Children.Add(_rgb);_fields.Children.Add(_status);
@@ -352,6 +357,7 @@ internal sealed class Scene3DWindow : Window
             field.LostFocus+=(_,_)=>{if(_historyField==field)_historyField=null;};
         }
         _enabled.IsCheckedChanged+=(_,_)=>CommitFields();
+        _characterCameraRelative.IsCheckedChanged+=(_,_)=>CommitFields();
         foreach(var checkbox in _rotationLocks)checkbox.IsCheckedChanged+=(_,_)=>CommitFields();
         _bodyMode.SelectionChanged+=(_,_)=>
         {
@@ -665,6 +671,7 @@ internal sealed class Scene3DWindow : Window
             _characterBraking.Text=character.Braking.ToString("G9",CultureInfo.InvariantCulture);
             _characterBuffer.Text=character.JumpBufferMs.ToString(CultureInfo.InvariantCulture);
             _characterCoyote.Text=character.CoyoteMs.ToString(CultureInfo.InvariantCulture);
+            _characterCameraRelative.IsChecked=character.CameraRelative;
             var b=p.Body??SceneBody3D.DefaultFor(p);
             _bodyMode.SelectedIndex=p.Body is null?0:(b.Shape switch {"box"=>1,"sphere"=>3,"cylinder"=>5,_=>7})+(b.Motion=="dynamic"?1:0);
             UpdateBodyFieldVisibility();
@@ -736,7 +743,7 @@ internal sealed class Scene3DWindow : Window
             valid&=float.TryParse((_characterBraking.Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out float braking);
             valid&=int.TryParse(_characterBuffer.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int buffer);
             valid&=int.TryParse(_characterCoyote.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int coyote);
-            character=new(walk,jump,acceleration,braking,buffer,coyote);
+            character=new(walk,jump,acceleration,braking,buffer,coyote,_characterCameraRelative.IsChecked==true);
         }
         var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,
             Position=new(values[0],values[1],values[2]),Rotation=new(values[3],values[4],values[5]),
