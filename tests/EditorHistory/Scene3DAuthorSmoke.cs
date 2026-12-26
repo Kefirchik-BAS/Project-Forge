@@ -1620,10 +1620,11 @@ public partial class MainWindow
             preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
             T Find<T>(string name) where T:Control=>preview.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
             var toggle=Find<CheckBox>("Physics3DContactToggle");var body=Find<ComboBox>("Physics3DContactBody");
+            var mode=Find<ComboBox>("Physics3DContactMode");
             var result=Find<TextBlock>("Physics3DContactResult");var groundResult=Find<TextBlock>("Physics3DGroundResult");var panel=Find<StackPanel>("Physics3DContactPanel");
             var canvas=preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
             toggle.IsChecked=true;await Task.Delay(50);
-            if(!panel.IsVisible||body.Items.Count!=2)throw new Exception("Contact inspector enabled bodies only");
+            if(!panel.IsVisible||body.Items.Count!=2||mode.Items.Count!=4||mode.SelectedIndex!=0)throw new Exception("Contact inspector enabled bodies only");
             body.SelectedItem=body.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,cube));
             await Task.Delay(50);
             bool groundSupported=EngineRuntimeService.QueryNativeAbiMinor()>=25;
@@ -1661,6 +1662,41 @@ public partial class MainWindow
                 await Task.Delay(30);
                 if(canvas.ContactProbe is not { } reversed||reversed.Source!=floor||!reversed.Hits.SequenceEqual([cube]))
                     throw new Exception("Contact inspector counterpart selection");
+                if(EngineRuntimeService.QueryNativeAbiMinor()>=26)
+                {
+                    body.SelectedItem=body.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,cube));
+                    mode.SelectedIndex=2;
+                    if(canvas.ContactProbe is not {Mode:2} began||!began.Hits.SequenceEqual([floor]))
+                        throw new Exception("Persistent F8 begin snapshot");
+                    mode.SelectedIndex=1;
+                    for(int i=0;i<360;i++)world.Step();
+                    preview.Render(world.CaptureSnapshot());Paint(canvas);
+                    if(canvas.ContactProbe is not {Mode:1} active||!active.Hits.SequenceEqual([floor])||canvas.VisibleContactSegments==0||
+                        !(result.Text??"").Contains(expectedName)||mode.SelectedIndex!=1)
+                        throw new Exception("Persistent F8 lost sleeping pair");
+                    mode.SelectedIndex=0;
+                    if(canvas.ContactProbe is not {Mode:0,Hits.Length:0})throw new Exception("Raw F8 no longer distinguishes sleep");
+                    mode.SelectedIndex=2;
+                    if(canvas.ContactProbe is not {Mode:2,Hits.Length:0})throw new Exception("Persistent F8 repeated begin during sleep");
+                    mode.SelectedIndex=3;
+                    if(!world.TryWriteScene3DBody(new Scene3DObjectId(cube),ProjectForge.ManagedRuntime.ScenePhysics3DCommandKind.Velocity,new(0,8,0)))
+                        throw new Exception("Persistent F8 wake failed");
+                    bool ended=false;
+                    for(int i=0;i<12&&!ended;i++)
+                    {
+                        world.Step();preview.Render(world.CaptureSnapshot());
+                        ended=canvas.ContactProbe is {Mode:3} exited&&exited.Hits.SequenceEqual([floor]);
+                    }
+                    if(!ended)throw new Exception("Persistent F8 did not show real exit");
+                    world.Step();preview.Render(world.CaptureSnapshot());
+                    if(canvas.ContactProbe is not {Mode:3,Hits.Length:0})throw new Exception("Persistent F8 stale exit");
+                }
+            }
+            if(EngineRuntimeService.QueryNativeAbiMinor()<26)
+            {
+                mode.SelectedIndex=1;
+                if(result.Text!=EditorLocalization.Get("Physics3DPersistentContactUnavailable")||canvas.ContactProbe.HasValue)
+                    throw new Exception("Old ABI persistent diagnostics falsely reported a miss");
             }
             preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
             Paint(canvas);
@@ -1668,7 +1704,7 @@ public partial class MainWindow
                 throw new Exception("Contact inspector hidden stale result");
             preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
             preview.SetScene3D(scene);preview.Render(world.CaptureSnapshot());
-            if(toggle.IsChecked==true||result.Text!=""||groundResult.Text!=""||preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single().ContactProbe.HasValue)
+            if(toggle.IsChecked==true||mode.SelectedIndex!=0||result.Text!=""||groundResult.Text!=""||preview.GetVisualDescendants().OfType<Scene3DCanvas>().Single().ContactProbe.HasValue)
                 throw new Exception("Contact inspector scene reset");
         }
         finally{preview.Close();}

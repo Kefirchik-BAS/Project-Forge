@@ -1195,7 +1195,7 @@ internal sealed class Scene3DCanvas : Control
             VisibleContactSegments+=count;
         }
         Draw(_items.Where(p=>p.Id==probe.Source),Brushes.OrangeRed);
-        Draw(_items.Where(p=>hits.Contains(p.Id)),Brushes.Lime);
+        Draw(_items.Where(p=>hits.Contains(p.Id)),probe.Mode==3?Brushes.Violet:Brushes.Lime);
     }
 
     /// <summary>Draw the true support point and unit normal, never a fake center ray.</summary>
