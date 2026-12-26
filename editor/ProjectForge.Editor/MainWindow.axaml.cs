@@ -96,6 +96,7 @@ public partial class MainWindow : Window
         WelcomeLanguageSelector.SelectedIndex = EditorPreferences.LoadLanguage() == "en" ? 1 : 0;
         WelcomeLanguageSelector.SelectionChanged += OnLanguageSelectionChanged;
         SceneHierarchySearch.TextChanged += OnHierarchySearchChanged;
+        InspectorSearch.TextChanged += OnInspectorSearchChanged;
         SpriteAssetsList.SelectionChanged += OnSpriteAssetSelectionChanged;
         SpriteAssetSearch.TextChanged += OnSpriteAssetSearchChanged;
         AnimationFrameList.SelectionChanged += OnAnimationFrameSelectionChanged;
