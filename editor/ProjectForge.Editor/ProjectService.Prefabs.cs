@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace ProjectForge.Editor;
 
-/// <summary>A version-one, single-object prefab. Linked instances and overrides are not yet supported.</summary>
+/// <summary>A version-one, single-object prefab source; linked scene instances keep their metadata separately.</summary>
 public sealed record ForgePrefabManifest
 {
     [JsonRequired] public string Format { get; init; } = "forge-prefab";
@@ -51,7 +51,7 @@ public sealed partial class ProjectService
         var prefab = new ForgePrefabManifest
         {
             PrefabId = Guid.NewGuid(), Name = name,
-            Root = entity with { Id = Guid.NewGuid() }
+            Root = entity with { Id = Guid.NewGuid(), PrefabInstance = null }
         };
         ValidatePrefab(prefab);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(prefab, PrefabJsonOptions);
@@ -74,6 +74,19 @@ public sealed partial class ProjectService
     /// <summary>Loads a bounded, validated snapshot and assigns a fresh scene-local UUID for each insertion.</summary>
     public async Task<ForgeSceneEntity> InstantiatePrefabAsync(ForgeProjectManifest project, string fileName)
     {
+        var prefab = await LoadPrefabAsync(project, fileName).ConfigureAwait(false);
+        return prefab.Root with { Id = Guid.NewGuid(), ParentId = null };
+    }
+
+    private sealed record PrefabSource(string Path, ForgePrefabManifest Manifest, byte[] Bytes);
+
+    /// <summary>Load a direct source without altering its identity.</summary>
+    private async Task<ForgePrefabManifest> LoadPrefabAsync(ForgeProjectManifest project, string fileName) =>
+        (await ReadPrefabSourceAsync(project, fileName).ConfigureAwait(false)).Manifest;
+
+    /// <summary>Read a limited exact byte snapshot; reject growth, redirected entries and unsupported metadata.</summary>
+    private async Task<PrefabSource> ReadPrefabSourceAsync(ForgeProjectManifest project, string fileName)
+    {
         if (string.IsNullOrWhiteSpace(fileName) || fileName != Path.GetFileName(fileName) ||
             fileName.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) >= 0 ||
             !string.Equals(Path.GetExtension(fileName), PrefabExtension, StringComparison.OrdinalIgnoreCase))
@@ -82,18 +95,64 @@ public sealed partial class ProjectService
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("Prefab files must not be symbolic links.");
         await using var stream = File.OpenRead(path);
-        if (stream.Length > MaxPrefabBytes) throw new InvalidDataException("Prefab is too large.");
-        var prefab = await JsonSerializer.DeserializeAsync<ForgePrefabManifest>(stream, PrefabJsonOptions)
+        if (stream.Length is <= 0 or > MaxPrefabBytes) throw new InvalidDataException("Prefab is empty or too large.");
+        var bytes = new byte[(int)stream.Length];
+        await stream.ReadExactlyAsync(bytes).ConfigureAwait(false);
+        if (stream.ReadByte() != -1) throw new InvalidDataException("Prefab changed during the read.");
+        var prefab = JsonSerializer.Deserialize<ForgePrefabManifest>(bytes, PrefabJsonOptions)
             ?? throw new InvalidDataException("Prefab is empty.");
         ValidatePrefab(prefab);
-        return prefab.Root with { Id = Guid.NewGuid(), ParentId = null };
+        return new(path, prefab, bytes);
     }
+
+    /// <summary>Insert a linked snapshot only when its source identity resolves uniquely in the project.</summary>
+    internal async Task<ForgeSceneEntity> InstantiateLinkedPrefabAsync(ForgeProjectManifest project, string fileName)
+    {
+        var source = await LoadPrefabAsync(project, fileName).ConfigureAwait(false);
+        var resolved = await ResolvePrefabAsync(project, source.PrefabId).ConfigureAwait(false);
+        return PrefabInstanceRules.Instantiate(resolved);
+    }
+
+    /// <summary>Resolve by UUID rather than filename, refusing duplicate or missing sources and bounding the scan.</summary>
+    private async Task<ForgePrefabManifest> ResolvePrefabAsync(ForgeProjectManifest project, Guid prefabId)
+    {
+        var files = ListPrefabFiles(project);
+        if (files.Length > 4096) throw new InvalidDataException("Prefab catalog exceeds the scan limit.");
+        var folder = PrefabDirectory(project, false);
+        long total = 0;
+        ForgePrefabManifest? match = null;
+        foreach (string file in files)
+        {
+            long length = new FileInfo(Path.Combine(folder, file)).Length;
+            if (length <= 0 || length > MaxPrefabBytes || (total += length) > 16 * 1024 * 1024)
+                throw new InvalidDataException("Prefab catalog exceeds the scan limit.");
+            var candidate = await ReadPrefabSourceAsync(project, file).ConfigureAwait(false);
+            total += candidate.Bytes.LongLength - length;
+            if (total > 16 * 1024 * 1024) throw new InvalidDataException("Prefab catalog exceeds the scan limit.");
+            if (candidate.Manifest.PrefabId != prefabId) continue;
+            if (match is not null) throw new InvalidDataException("Duplicate prefab source UUID.");
+            match = candidate.Manifest;
+        }
+        return match ?? throw new InvalidDataException("Linked prefab source is missing.");
+    }
+
+    /// <summary>Plan a refresh of the current object from its uniquely resolved prefab source.</summary>
+    internal async Task<PrefabRefreshResult> RefreshLinkedPrefabAsync(ForgeProjectManifest project, ForgeSceneEntity entity)
+    {
+        var link = entity.PrefabInstance ?? throw new InvalidDataException("Object has no prefab link.");
+        PrefabInstanceRules.Validate(link);
+        var source = await ResolvePrefabAsync(project, link.PrefabId).ConfigureAwait(false);
+        return PrefabInstanceRules.Refresh(entity, source);
+    }
+
+    /// <summary>Validate a materialized refresh in its scene, retaining all cross-object constraints.</summary>
+    internal static void ValidateLinkedPrefabScene(ForgeSceneEntity[] entities) => ValidateSceneEntities(entities);
 
     /// <summary>Allows only the implemented standalone 2D component subset.</summary>
     private static void ValidatePrefab(ForgePrefabManifest prefab)
     {
         if (prefab.Format != "forge-prefab" || prefab.SchemaVersion != 1 || prefab.PrefabId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(prefab.Name) || prefab.Root is null || prefab.Root.ParentId.HasValue ||
+            string.IsNullOrWhiteSpace(prefab.Name) || prefab.Root is null || prefab.Root.ParentId.HasValue || prefab.Root.PrefabInstance is not null ||
             prefab.Overrides is not { Length: 0 } || prefab.Dependencies is not { Length: 0 })
             throw new InvalidDataException("Unsupported prefab format, hierarchy, overrides or dependencies.");
         ValidateSceneEntities([prefab.Root]);
