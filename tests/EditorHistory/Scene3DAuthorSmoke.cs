@@ -565,7 +565,21 @@ public partial class MainWindow
                 await Task.Delay(100);
                 var view=_runtimePreview!;var previewWorld=_runtimeService!;
                 previewWorld.SetPaused(true);for(int i=0;i<90;i++)previewWorld.Step();AssertSolved(previewWorld);
-                view.Render(previewWorld.CaptureSnapshot());CaptureTestWindow(view,"3d-collision-filter");
+                view.Render(previewWorld.CaptureSnapshot());
+                view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.F8});
+                var toggle=view.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="Physics3DContactToggle");
+                toggle.IsChecked=true;
+                var choice=view.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Physics3DContactBody");
+                choice.SelectedItem=choice.Items.OfType<ComboBoxItem>().Single(i=>Equals(i.Tag,floor.Id));
+                var text=view.GetVisualDescendants().OfType<TextBlock>().Single(c=>c.Name=="Physics3DCollisionFilterResult");
+                if(text.Text!=EditorLocalization.Format("Physics3DCollisionFilterResult",8,"3",1,2,0))
+                    throw new Exception("F8 category/mask eligibility confused with solver contact count: "+text.Text);
+                choice.SelectedItem=choice.Items.OfType<ComboBoxItem>().Single(i=>Equals(i.Tag,blocked.Id));
+                if(text.Text!=EditorLocalization.Format("Physics3DCollisionFilterResult",3,EditorLocalization.Get("Scene3DBodyCollisionNone"),0,3,0))
+                    throw new Exception("F8 zero-mask explanation");
+                toggle.IsChecked=false;
+                if(!string.IsNullOrEmpty(text.Text))throw new Exception("F8 filter result persisted when dismissed");
+                CaptureTestWindow(view,"3d-collision-filter");
             }
             finally{StopRuntime();}
             string package=Path.Combine(root.FullName,"Collision filter package"),output=Path.Combine(root.FullName,"Collision filter export");

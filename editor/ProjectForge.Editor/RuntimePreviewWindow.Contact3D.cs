@@ -14,6 +14,7 @@ internal sealed partial class RuntimePreviewWindow
     private readonly ComboBox _contactBody=new(){Name="Physics3DContactBody",MinWidth=180,MaxWidth=340};
     private readonly ComboBox _contactMode=new(){Name="Physics3DContactMode",MinWidth=150,MaxWidth=260};
     private readonly TextBlock _contactResult=new(){Name="Physics3DContactResult",TextWrapping=TextWrapping.Wrap,FontSize=12};
+    private readonly TextBlock _filterResult=new(){Name="Physics3DCollisionFilterResult",TextWrapping=TextWrapping.Wrap,FontSize=12};
     private readonly TextBlock _groundResult=new(){Name="Physics3DGroundResult",TextWrapping=TextWrapping.Wrap,FontSize=12};
     private readonly TextBlock _characterJumpResult=new(){Name="Physics3DCharacterJumpResult",TextWrapping=TextWrapping.Wrap,FontSize=12,IsVisible=false};
     private (Guid Id,string Name)[] _contactChoices=[];
@@ -29,7 +30,7 @@ internal sealed partial class RuntimePreviewWindow
             control.VerticalAlignment=Avalonia.Layout.VerticalAlignment.Center;
             row.Children.Add(control);
         }
-        _contactPanel.Children.Add(row);_contactPanel.Children.Add(_contactResult);_contactPanel.Children.Add(_groundResult);_contactPanel.Children.Add(_characterJumpResult);footer.Children.Add(_contactPanel);
+        _contactPanel.Children.Add(row);_contactPanel.Children.Add(_contactResult);_contactPanel.Children.Add(_filterResult);_contactPanel.Children.Add(_groundResult);_contactPanel.Children.Add(_characterJumpResult);footer.Children.Add(_contactPanel);
         _contactToggle.IsCheckedChanged+=(_,_)=>RefreshContactInspector();
         _contactBody.SelectionChanged+=(_,_)=>{if(!_contactUpdating)RefreshContactInspector();};
         _contactMode.SelectionChanged+=(_,_)=>{if(!_contactUpdating)RefreshContactInspector();};
@@ -67,7 +68,7 @@ internal sealed partial class RuntimePreviewWindow
     {
         _contactUpdating=true;
         _contactToggle.IsChecked=false;_contactChoices=[];_contactBody.ItemsSource=null;_contactMode.SelectedIndex=0;
-        _contactPanel.IsVisible=false;_contactResult.Text=_groundResult.Text=_characterJumpResult.Text="";_characterJumpResult.IsVisible=false;
+        _contactPanel.IsVisible=false;_contactResult.Text=_filterResult.Text=_groundResult.Text=_characterJumpResult.Text="";_characterJumpResult.IsVisible=false;
         if(_scene3DPreview is not null){_scene3DPreview.ContactProbe=null;_scene3DPreview.GroundProbe=null;}
         _contactUpdating=false;
     }
@@ -81,7 +82,7 @@ internal sealed partial class RuntimePreviewWindow
         if(_scene3DPreview is not null){_scene3DPreview.ContactProbe=null;_scene3DPreview.GroundProbe=null;}
         if(!_contactPanel.IsVisible||_contactToggle.IsChecked!=true)
         {
-            _contactBody.IsEnabled=_contactMode.IsEnabled=false;_contactResult.Text=_groundResult.Text=_characterJumpResult.Text="";_characterJumpResult.IsVisible=false;
+            _contactBody.IsEnabled=_contactMode.IsEnabled=false;_contactResult.Text=_filterResult.Text=_groundResult.Text=_characterJumpResult.Text="";_characterJumpResult.IsVisible=false;
             if(previous.HasValue||previousGround.HasValue)_scene3DPreview?.InvalidateVisual();
             return;
         }
@@ -114,6 +115,7 @@ internal sealed partial class RuntimePreviewWindow
                 EditorLocalization.Format("Physics3DContactHits",ids.Length,names)):
                 EditorLocalization.Format("Physics3DPersistentContactResult",_contactMode.SelectedItem?.ToString()??"",ids.Length,names);
         }
+        RefreshCollisionFilter();
         RefreshGroundSupport();
         RefreshCharacterJumpTiming();
         _scene3DPreview?.InvalidateVisual();
@@ -125,6 +127,28 @@ internal sealed partial class RuntimePreviewWindow
         hits=[];
         return mode==0?_runtimeService.TryQueryScene3DLastStepContacts(new Scene3DObjectId(id),out hits):
             mode is >=1 and <=3&&_runtimeService.TryQueryScene3DContacts(new Scene3DObjectId(id),(Physics3DContactSet)(mode-1),out hits);
+    }
+
+    /// <summary>Show authored filter eligibility separately from actual native contact snapshots.</summary>
+    private void RefreshCollisionFilter()
+    {
+        if((_contactBody.SelectedItem as ComboBoxItem)?.Tag is not Guid id||
+            _renderedScene3D.FirstOrDefault(p=>p.Id==id).Body is not { } body)
+        {_filterResult.Text="";return;}
+        int allowed=0,blocked=0,staticPairs=0;
+        foreach(var item in _renderedScene3D)
+        {
+            if(item.Id==id||!item.Enabled||item.Body is not { } other)continue;
+            if(body.Motion=="static"&&other.Motion=="static"){staticPairs++;continue;}
+            if(body.HasMutualCollisionFilter(other))allowed++;else blocked++;
+        }
+        string mask=body.CollisionMask switch
+        {
+            0=>EditorLocalization.Get("Scene3DBodyCollisionNone"),
+            255=>EditorLocalization.Get("Scene3DBodyCollisionAll"),
+            _=>string.Join(", ",Enumerable.Range(1,8).Where(i=>body.AcceptsCollisionCategory((uint)(i-1))))
+        };
+        _filterResult.Text=EditorLocalization.Format("Physics3DCollisionFilterResult",body.CollisionLayer+1,mask,allowed,blocked,staticPairs);
     }
 
     /// <summary>Read the selected body's actual support with the same bounded settings as the character controller.</summary>
