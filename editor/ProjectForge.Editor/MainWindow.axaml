@@ -234,6 +234,8 @@
           </Grid>
           <Button x:Name="InsertLinkedPrefabButton" Content="{DynamicResource InsertLinkedPrefab}" IsEnabled="False" Click="OnInsertLinkedPrefabClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource LinkedPrefabHelp}"/>
           <Button x:Name="ReplacePrefabSourceButton" Content="{DynamicResource ReplacePrefabTitle}" IsEnabled="False" Click="OnReplacePrefabSourceClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource ReplacePrefabButtonHint}"/>
+          <Button x:Name="RefreshSelectedPrefabsButton" Content="{DynamicResource PrefabBatchSelected}" IsEnabled="False" Click="OnRefreshSelectedPrefabsClick" HorizontalAlignment="Stretch"/>
+          <Button x:Name="RefreshScenePrefabsButton" Content="{DynamicResource PrefabBatchScene}" IsEnabled="False" Click="OnRefreshScenePrefabsClick" HorizontalAlignment="Stretch"/>
           </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <Expander Header="{DynamicResource HeadingFiles}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
