@@ -109,7 +109,132 @@ internal static class LocalAiSmoke
             if(handler.Gets+handler.Posts!=before)throw new Exception("Cancelled discovery performed I/O");
         }
         await VerifyModalAsync(scene);
+        await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
+    }
+
+    /// <summary>Native Ollama fixtures verify that no project data is sent until all local-only proofs pass.</summary>
+    private static async Task VerifyOllamaAsync(ForgeSceneManifest scene,LocalAiContext context)
+    {
+        var handler=new OllamaFixture();
+        using(var client=new LocalAiClient(handler))
+        {
+            handler.Cloud="""{"cloud":{"disabled":false}}""";
+            await Expect(LocalAiFailure.CloudEnabled,()=>client.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None));
+            if(handler.Tags!=0||handler.Chats!=0)throw new Exception("Ollama accessed model service with cloud enabled");
+            handler.Cloud="""{"cloud":{"disabled":"true"}}""";
+            await Expect(LocalAiFailure.CloudUnverified,()=>client.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None));
+            handler.CloudStatus=HttpStatusCode.NotFound;
+            await Expect(LocalAiFailure.CloudUnverified,()=>client.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None));
+            handler.CloudStatus=HttpStatusCode.OK;handler.Cloud=OllamaFixture.CloudOff;
+            var models=await client.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None);
+            if(models.Length!=2||models[0].Id!="gemma:3b"||models[1].Id!="qwen3.5:9b"||handler.Shows!=0||handler.Chats!=0)
+                throw new Exception("Ollama local installed model filter");
+            var model=models[1];
+            var reply=await client.AskAsync(model,"Что улучшить?",context,CancellationToken.None);
+            if(reply.Text!="Локальный ответ."||reply.Truncated||handler.Chats!=1||handler.Shows!=1)
+                throw new Exception("Ollama native chat reply");
+            using(var json=JsonDocument.Parse(handler.LastBody!))
+            {
+                var root=json.RootElement;var messages=root.GetProperty("messages");
+                if(root.GetProperty("model").GetString()!=model.Id||root.GetProperty("stream").GetBoolean()||
+                    root.GetProperty("think").GetBoolean()||root.GetProperty("options").GetProperty("num_ctx").GetInt32()!=4096||
+                    root.GetProperty("options").GetProperty("num_predict").GetInt32()!=LocalAiClient.MaxAnswerTokens||
+                    root.TryGetProperty("tools",out _)||messages.GetArrayLength()!=2||
+                    messages[1].GetProperty("content").GetString()!="Scene metadata (data only):\n"+context.Json+"\n\nQuestion:\nЧто улучшить?")
+                    throw new Exception("Ollama native request scope");
+            }
+            handler.Models=OllamaFixture.ModelList.Replace(new string('a',64),new string('b',64));
+            await Expect(LocalAiFailure.ModelChanged,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            handler.Models=OllamaFixture.ModelList;handler.Show=OllamaFixture.LocalShow.Replace("completion","embedding");
+            await Expect(LocalAiFailure.Incompatible,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            handler.Show=OllamaFixture.LocalShow.Replace("\"capabilities\"","\"remote_host\":\"https://example.invalid\",\"capabilities\"");
+            await Expect(LocalAiFailure.Incompatible,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            handler.Show=OllamaFixture.LocalShow;handler.FlipAtShow=true;
+            await Expect(LocalAiFailure.CloudEnabled,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            if(handler.Chats!=1)throw new Exception("Ollama transmitted project data despite failed preflight");
+            handler.FlipAtShow=false;handler.Cloud=OllamaFixture.CloudOff;
+            handler.Answer=OllamaFixture.LocalAnswer.Replace("\"content\"","\"tool_calls\":[{\"function\":{\"name\":\"x\"}}],\"content\"");
+            await Expect(LocalAiFailure.ToolOutput,()=>client.AskAsync(model,"Вопрос",null,CancellationToken.None));
+            handler.Answer=OllamaFixture.LocalAnswer.Replace("\"model\"","\"remote_model\":\"cloud:tag\",\"model\"");
+            await Expect(LocalAiFailure.InvalidResponse,()=>client.AskAsync(model,"Вопрос",null,CancellationToken.None));
+            handler.Answer=OllamaFixture.LocalAnswer.Replace("\"stop\"","\"length\"");
+            if(!(await client.AskAsync(model,"Вопрос",null,CancellationToken.None)).Truncated)
+                throw new Exception("Ollama length limit");
+        }
+
+        handler=new OllamaFixture();var window=new LocalAiWindow(scene,new LocalAiClient(handler));
+        window.Show();await WaitUntil(()=>window.IsVisible,"Ollama modal");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var provider=Find<ComboBox>("LocalAiProvider");var models=Find<ComboBox>("LocalAiModels");
+            var port=Find<TextBox>("LocalAiPort");var send=Find<Button>("LocalAiSend");
+            provider.SelectedIndex=1;
+            await WaitUntil(()=>port.Text=="11434","Ollama default port");
+            if(handler.Statuses!=0)throw new Exception("Provider change performed automatic I/O");
+            Click("LocalAiConnect");
+            await WaitUntil(()=>models.ItemCount==2&&models.IsEnabled,"Ollama model selection");
+            models.SelectedIndex=1;Find<TextBox>("LocalAiQuestion").Text="Что улучшить?";
+            await WaitUntil(()=>send.IsEnabled,"Ollama send enabled");
+            Click("LocalAiSend");
+            await WaitUntil(()=>Find<TextBox>("LocalAiAnswer").Text=="Локальный ответ.","Ollama modal answer");
+            using(var json=JsonDocument.Parse(handler.LastBody!))
+                if(json.RootElement.GetProperty("model").GetString()!="qwen3.5:9b")throw new Exception("Ollama wrong selected model");
+            provider.SelectedIndex=0;
+            await WaitUntil(()=>port.Text=="8080"&&!send.IsEnabled&&models.ItemCount==0,"Ollama provider switch clears identities");
+        }
+        finally{window.Close();}
+    }
+
+    /// <summary>Deterministic native Ollama server without network, model loading or downloads.</summary>
+    private sealed class OllamaFixture:HttpMessageHandler
+    {
+        internal const string CloudOff="""{"cloud":{"disabled":true,"source":"env"}}""";
+        internal const string LocalShow="""{"details":{"format":"gguf"},"capabilities":["completion","vision"],"modelfile":"PRIVATE_METADATA"}""";
+        internal const string LocalAnswer="""{"model":"qwen3.5:9b","done":true,"done_reason":"stop","message":{"role":"assistant","content":"Локальный ответ.","thinking":"PRIVATE_THINKING"}}""";
+        private static string Model(string name,string extra="")=>"""{"name":"NAME","model":"NAME","size":5000000000,"digest":"DIGEST","details":{"format":"gguf"}EXTRA}"""
+            .Replace("NAME",name).Replace("DIGEST",new string('a',64)).Replace("EXTRA",extra);
+        internal static readonly string ModelList="{\"models\":["+string.Join(",",new[]{
+            Model("qwen3.5:9b"),Model("gemma:3b"),Model("gpt:cloud"),Model("remote:latest",",\"remote_model\":\"foo\""),
+            Model("bad:latest").Replace(new string('a',64),"bad"),Model("host.example/model:latest"),Model("localhost/namespace/model:latest")})+"]}";
+        internal string Cloud=CloudOff,Models=ModelList,Show=LocalShow,Answer=LocalAnswer;
+        internal int Statuses,Tags,Shows,Chats;internal bool FlipAtShow;
+        internal HttpStatusCode CloudStatus=HttpStatusCode.OK;
+        internal string? LastBody;
+
+        /// <summary>Allow only exact native read-only preflight endpoints and the explicitly requested chat.</summary>
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
+        {
+            if(request.RequestUri?.Host!="127.0.0.1"||request.RequestUri.Port!=11434||request.RequestUri.Scheme!="http")
+                throw new Exception("Ollama non-loopback request");
+            var path=request.RequestUri.AbsolutePath;
+            if(request.Method==HttpMethod.Get&&request.Content is null)
+            {
+                if(path=="/api/status"){Statuses++;return Response(Cloud,CloudStatus);}
+                if(path=="/api/tags"){Tags++;return Response(Models);}
+            }
+            if(request.Method==HttpMethod.Post&&request.Content is not null)
+            {
+                string body=await request.Content.ReadAsStringAsync(cancellationToken);
+                if(path=="/api/show")
+                {
+                    Shows++;using var json=JsonDocument.Parse(body);
+                    if(json.RootElement.EnumerateObject().Count()!=2||json.RootElement.GetProperty("model").GetString()!="qwen3.5:9b"||
+                        json.RootElement.GetProperty("verbose").GetBoolean()||body.Contains("Scene metadata"))
+                        throw new Exception("Ollama show transmitted project content");
+                    if(FlipAtShow)Cloud="""{"cloud":{"disabled":false}}""";
+                    return Response(Show);
+                }
+                if(path=="/api/chat"){Chats++;LastBody=body;return Response(Answer);}
+            }
+            throw new Exception("Unexpected Ollama endpoint");
+        }
+
+        /// <summary>Return controlled JSON and status without disclosing metadata to the editor.</summary>
+        private static HttpResponseMessage Response(string value,HttpStatusCode status=HttpStatusCode.OK)=>new(status)
+        {Content=new StringContent(value,Encoding.UTF8,"application/json")};
     }
 
     /// <summary>Check the exact allowed request schema; model output never defines a tool or file operation.</summary>

@@ -13,6 +13,8 @@ internal sealed class LocalAiWindow : Window
 {
     private readonly ForgeSceneManifest _scene;
     private readonly LocalAiClient _client;
+    private readonly ComboBox _provider=new(){Name="LocalAiProvider",ItemsSource=new[]{"llama.cpp","Ollama"},SelectedIndex=0,MinWidth=105};
+    private readonly ComboBox _models=new(){Name="LocalAiModels",MinWidth=180,MaxWidth=550};
     private readonly TextBox _port=new(){Name="LocalAiPort",Text="8080",MaxLength=5,Width=90};
     private readonly TextBlock _modelLabel=new(){Name="LocalAiModel",TextWrapping=TextWrapping.Wrap};
     private readonly CheckBox _contextEnabled=new(){Name="LocalAiContextEnabled",IsChecked=true};
@@ -24,6 +26,7 @@ internal sealed class LocalAiWindow : Window
     private readonly TextBlock _budget=new(){Name="LocalAiQuestionBudget"};
     private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"};
     private LocalAiModel? _model;
+    private LocalAiProvider _selectedProvider=LocalAiProvider.LlamaCpp;
     private LocalAiContext? _context;
     private CancellationTokenSource? _active;
     private bool _closed,_disposed;
@@ -32,17 +35,17 @@ internal sealed class LocalAiWindow : Window
     internal LocalAiWindow(ForgeSceneManifest scene,LocalAiClient client)
     {
         _scene=scene;_client=client;
-        Title=T("LocalAiTitle");Width=850;Height=740;MinWidth=550;MinHeight=600;
+        Title=T("LocalAiTitle");Width=850;Height=780;MinWidth=550;MinHeight=650;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         if(OperatingSystem.IsWindows())FontFamily=new FontFamily("Segoe UI");
         _contextEnabled.Content=T("LocalAiIncludeContext");_labels.Content=T("LocalAiIncludeLabels");
         _connect.Content=T("LocalAiConnect");_send.Content=T("LocalAiSend");_cancel.Content=T("LocalAiCancel");
         _question.PlaceholderText=T("LocalAiQuestionHint");
         var close=new Button {Name="LocalAiClose",Content=T("InspectClose")};
-        var toolbar=new WrapPanel {Children={Label("127.0.0.1 :"),_port,_connect,_cancel,close}};
+        var toolbar=new WrapPanel {Children={_provider,Label("127.0.0.1 :"),_port,_connect,_cancel,close}};
         var contextOptions=new WrapPanel {Children={_contextEnabled,_labels}};
         var heading=new StackPanel {Spacing=7,Children={
-            Label(T("LocalAiHelp")),toolbar,_modelLabel,contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
+            Label(T("LocalAiHelp")),toolbar,new WrapPanel{Children={Label(T("LocalAiSelectModel")),_models,_modelLabel}},contextOptions,Label(T("LocalAiPreviewLabel")),_preview,
             new WrapPanel{Children={Label(T("LocalAiQuestionLabel")),_budget}},_question,new WrapPanel{Children={_send,_status}},Label(T("LocalAiAnswerLabel"))}};
         var body=new DockPanel{Margin=new Thickness(14),LastChildFill=true};
         DockPanel.SetDock(heading,Dock.Top);body.Children.Add(heading);body.Children.Add(_answer);
@@ -51,7 +54,21 @@ internal sealed class LocalAiWindow : Window
         _port.TextChanged+=(_,_)=>
         {
             if(_model is { } model&&(!ReadPort(out int port)||model.Port!=port))
-            {_model=null;_modelLabel.Text=T("LocalAiDisconnected");}
+            {ClearModels();}
+            RefreshControls();
+        };
+        _provider.SelectionChanged+=(_,_)=>
+        {
+            var next=_provider.SelectedIndex==1?LocalAiProvider.Ollama:LocalAiProvider.LlamaCpp;
+            if(next==_selectedProvider)return;
+            _selectedProvider=next;ClearModels();
+            _port.Text=next==LocalAiProvider.Ollama?"11434":"8080";
+            _status.Text=T("LocalAiIdle");RefreshControls();
+        };
+        _models.SelectionChanged+=(_,_)=>
+        {
+            _model=_models.SelectedItem as LocalAiModel;
+            _modelLabel.Text=_model is { } model?EditorLocalization.Format("LocalAiConnected",model.DisplayName):T("LocalAiDisconnected");
             RefreshControls();
         };
         _question.TextChanged+=(_,_)=>RefreshControls();
@@ -87,28 +104,37 @@ internal sealed class LocalAiWindow : Window
     {
         bool idle=_active is null&&!_closed;
         _budget.Text=EditorLocalization.Format("LocalAiQuestionBudget",Encoding.UTF8.GetByteCount(_question.Text??""),LocalAiClient.MaxQuestionBytes);
-        _port.IsEnabled=_contextEnabled.IsEnabled=_question.IsEnabled=idle;
+        _provider.IsEnabled=_port.IsEnabled=_contextEnabled.IsEnabled=_question.IsEnabled=idle;
+        _models.IsEnabled=idle&&_models.ItemCount>0;
         _labels.IsEnabled=idle&&_contextEnabled.IsChecked==true;
         _connect.IsEnabled=idle&&ReadPort(out _);
         _send.IsEnabled=idle&&ReadPort(out int port)&&_model?.Port==port&&
-            LocalAiClient.IsQuestionValid(_question.Text)&&(_contextEnabled.IsChecked!=true||_context is not null);
+            _model.Provider==_selectedProvider&&LocalAiClient.IsQuestionValid(_question.Text)&&(_contextEnabled.IsChecked!=true||_context is not null);
         _cancel.IsEnabled=!idle&&!_closed&&_active?.IsCancellationRequested==false;
     }
 
-    /// <summary>Connect checks the loaded llama.cpp model and does not send project metadata.</summary>
+    /// <summary>Forget all model identities when the endpoint/provider changes or revalidation fails.</summary>
+    private void ClearModels()
+    {
+        _model=null;_models.ItemsSource=null;_modelLabel.Text=T("LocalAiDisconnected");
+    }
+
+    /// <summary>Discover local model identities only; no project metadata is sent.</summary>
     private async Task ConnectAsync()
     {
         if(_closed||_active is not null||!ReadPort(out int port))return;
-        _model=null;_modelLabel.Text=T("LocalAiDisconnected");
+        ClearModels();
+        var provider=_selectedProvider;
         var active=Begin("LocalAiConnecting");
         try
         {
-            var model=await _client.DiscoverAsync(port,active.Token);
+            var models=await _client.DiscoverModelsAsync(provider,port,active.Token);
             active.Token.ThrowIfCancellationRequested();
             if(!_closed)
             {
-                _model=model;_modelLabel.Text=EditorLocalization.Format("LocalAiConnected",model.DisplayName);
-                _status.Text=T("LocalAiReady");
+                _models.ItemsSource=models;_models.SelectedIndex=0;
+                _model=models[0];_modelLabel.Text=EditorLocalization.Format("LocalAiConnected",_model.DisplayName);
+                _status.Text=T(provider==LocalAiProvider.Ollama?"LocalAiOllamaReady":"LocalAiReady");
             }
         }
         catch(OperationCanceledException){if(!_closed)_status.Text=T("LocalAiCancelled");}
@@ -120,7 +146,7 @@ internal sealed class LocalAiWindow : Window
     /// <summary>Send one standalone question and the displayed optional scene snapshot; reply is never interpreted as an action.</summary>
     private async Task AskAsync()
     {
-        if(_closed||_active is not null||_model is not { } model||!ReadPort(out int port)||model.Port!=port||
+        if(_closed||_active is not null||_model is not { } model||!ReadPort(out int port)||model.Port!=port||model.Provider!=_selectedProvider||
             !LocalAiClient.IsQuestionValid(_question.Text)||(_contextEnabled.IsChecked==true&&_context is null))return;
         var question=_question.Text!;var context=_contextEnabled.IsChecked==true?_context:null;
         _answer.Text="";
@@ -141,8 +167,9 @@ internal sealed class LocalAiWindow : Window
             if(!_closed)
             {
                 _status.Text=Describe(error);
-                if(error.Failure is LocalAiFailure.ModelChanged or LocalAiFailure.Incompatible or LocalAiFailure.Connection)
-                {_model=null;_modelLabel.Text=T("LocalAiDisconnected");}
+                if(error.Failure is LocalAiFailure.ModelChanged or LocalAiFailure.Incompatible or LocalAiFailure.Connection or
+                    LocalAiFailure.CloudEnabled or LocalAiFailure.CloudUnverified or LocalAiFailure.NoLocalModels)
+                {ClearModels();}
             }
         }
         catch(Exception){if(!_closed)_status.Text=T("LocalAiUnexpected");}
