@@ -674,23 +674,23 @@
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
             <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
               <TextBlock Text="{DynamicResource LabelX}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformXInput" Text="0" IsEnabled="False" />
+              <TextBox x:Name="TransformXInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
             </StackPanel>
             <StackPanel Grid.Row="0" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
               <TextBlock Text="{DynamicResource LabelY}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformYInput" Text="0" IsEnabled="False" />
+              <TextBox x:Name="TransformYInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
               <TextBlock Text="{DynamicResource LabelRotation}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformRotationInput" Text="0" IsEnabled="False" />
+              <TextBox x:Name="TransformRotationInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,6" Spacing="3">
               <TextBlock Text="{DynamicResource LabelScaleX}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformScaleXInput" Text="1" IsEnabled="False" />
+              <TextBox x:Name="TransformScaleXInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
             </StackPanel>
             <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,6,6" Spacing="3">
               <TextBlock Text="{DynamicResource LabelScaleY}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformScaleYInput" Text="1" IsEnabled="False" />
+              <TextBox x:Name="TransformScaleYInput" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
             </StackPanel>
           </Grid>
           <Button x:Name="ApplyTransformButton" Content="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
