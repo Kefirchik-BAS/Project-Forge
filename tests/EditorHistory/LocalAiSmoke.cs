@@ -309,7 +309,7 @@ internal static class LocalAiSmoke
         try
         {
             var toggle=Find<CheckBox>("LocalAiGraphEnabled");var preview=Find<TextBox>("LocalAiContextPreview");
-            if(!toggle.IsVisible||toggle.IsChecked==true||preview.Text?.Contains("\"graph\"")==true||handler.Gets!=0||Find<Button>("LocalAiCreate3DDraft").IsVisible)
+            if(!toggle.IsVisible||toggle.IsChecked==true||preview.Text?.Contains("\"graph\"")==true||handler.Gets!=0||Find<Button>("LocalAiCreate3DDraft").IsVisible||Find<Button>("LocalAiCreate3DVisual").IsVisible)
                 throw new Exception("Advisor graph not opt-in");
             toggle.IsChecked=true;
             await WaitUntil(()=>preview.Text?.Contains("\"graph\"")==true,"Graph preview included");
@@ -646,7 +646,8 @@ internal static class LocalAiSmoke
         try
         {
             var create=Find<Button>("LocalAiCreate3DDraft");var apply=Find<Button>("LocalAiApplyPosition");
-            if(!create.IsVisible||create.IsEnabled||apply.IsEnabled||handler.Gets+handler.Posts!=0)throw new Exception("3D create initial state");
+            var visual=Find<Button>("LocalAiCreate3DVisual");
+            if(!create.IsVisible||create.IsEnabled||apply.IsEnabled||visual.IsVisible||handler.Gets+handler.Posts!=0)throw new Exception("3D create initial state");
             Click("LocalAiConnect");Find<TextBox>("LocalAiQuestion").Text="Создай цветной куб";
             await WaitUntil(()=>create.IsEnabled,"3D draft ready");
             Click("LocalAiCreate3DDraft");await WaitUntil(()=>apply.IsEnabled,"3D draft checked");
@@ -657,8 +658,32 @@ internal static class LocalAiSmoke
             using(var doc=JsonDocument.Parse(handler.LastBody!))
                 if(doc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiCreate3DDraft.SystemPrompt||
                     doc.RootElement.TryGetProperty("tools",out _))throw new Exception("3D create model request scope");
+            if(!visual.IsVisible||!visual.IsEnabled)throw new Exception("3D visual preview missing");
+            int requests=handler.Gets+handler.Posts;Click("LocalAiCreate3DVisual");
+            await WaitUntil(()=>window.OwnedWindows.OfType<LocalAiCreate3DPreviewWindow>().Any(),"3D visual preview opened");
+            var view=window.OwnedWindows.OfType<LocalAiCreate3DPreviewWindow>().Single();
+            try
+            {
+                var canvas=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single(x=>x.Name=="LocalAi3DCanvas");
+                await WaitUntil(()=>canvas.Bounds.Width>0&&canvas.Bounds.Height>0,"3D visual canvas arranged");
+                var item=canvas.Items.Single();var mesh=canvas.PreparedMesh;var initialView=canvas.ViewCamera();
+                var details=view.GetVisualDescendants().OfType<TextBlock>().Single(x=>x.Name=="LocalAi3DDetails");
+                if(item.Position!=draft.Position||item.Scale!=draft.Scale||item.Rgb!=draft.Rgb||item.Kind!=draft.Kind||item.AssetPath is not null||
+                    canvas.Assets is not null||mesh is null||mesh.IsEmpty||!details.Text!.Contains("#"+draft.Rgb.ToString("X6"))||
+                    canvas.Pick(new Avalonia.Point(canvas.Bounds.Width/2,canvas.Bounds.Height/2))!=item.Id)
+                    throw new Exception("3D perspective preview geometry or bounds");
+                void ViewClick(string name)=>view.GetVisualDescendants().OfType<Button>().Single(x=>x.Name==name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ViewClick("LocalAi3DRight");var turned=canvas.ViewCamera();
+                if(turned.EyeX==initialView.EyeX||turned.TargetX!=initialView.TargetX||canvas.Items.Single()!=item||!ReferenceEquals(mesh,canvas.PreparedMesh))
+                    throw new Exception("3D orbit modified geometry or failed to turn");
+                ViewClick("LocalAi3DLeft");if(canvas.Angle!=30)throw new Exception("3D orbit did not reverse");
+                ViewClick("LocalAi3DLeft");ViewClick("LocalAi3DReset");
+                if(canvas.Angle!=30||handler.Gets+handler.Posts!=requests||applies!=0||!ReferenceEquals(current,scene))
+                    throw new Exception("3D visual preview changed project or called model");
+            }
+            finally{view.Close();}
             Find<CheckBox>("LocalAiContextEnabled").IsChecked=false;
-            await WaitUntil(()=>!create.IsEnabled&&!apply.IsEnabled&&string.IsNullOrEmpty(Find<TextBox>("LocalAiAnswer").Text),"3D draft context invalidation");
+            await WaitUntil(()=>!create.IsEnabled&&!apply.IsEnabled&&!visual.IsVisible&&string.IsNullOrEmpty(Find<TextBox>("LocalAiAnswer").Text),"3D draft context invalidation");
             Find<CheckBox>("LocalAiContextEnabled").IsChecked=true;await WaitUntil(()=>create.IsEnabled,"3D draft enabled again");
             Click("LocalAiCreate3DDraft");await WaitUntil(()=>apply.IsEnabled,"3D draft again");
             Click("LocalAiApplyPosition");await WaitUntil(()=>!window.IsVisible,"3D draft confirmed");
