@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 
 namespace ProjectForge.Editor;
@@ -8,8 +9,8 @@ public partial class MainWindow
     private void RefreshGroupTransformActions()
     {
         bool group = _currentProject is not null && _groupSelection.Length > 1;
-        GroupTransformButton.IsVisible = group;
-        GroupTransformButton.IsEnabled = GroupTransformMenu.IsEnabled =
+        GroupTransformButton.IsVisible = GroupPivotButton.IsVisible = group;
+        GroupTransformButton.IsEnabled = GroupTransformMenu.IsEnabled = GroupPivotButton.IsEnabled = GroupPivotMenu.IsEnabled =
             group && !_groupSelection.Any(_fixedObjects.Contains);
     }
 
@@ -27,16 +28,24 @@ public partial class MainWindow
         return true;
     }
 
-    /// <summary>Open one dialog for the current group, then commit a complete validated plan as one undoable edit.</summary>
-    private async void OnGroupTransformClick(object? sender, RoutedEventArgs args)
+    /// <summary>Open independent field editing for the current group.</summary>
+    private async void OnGroupTransformClick(object? sender, RoutedEventArgs args) =>
+        await EditGroupTransformAsync(targets => new GroupTransformWindow(targets), "GroupTransformTitle");
+
+    /// <summary>Open the shared-center geometric operation for the current group.</summary>
+    private async void OnGroupPivotClick(object? sender, RoutedEventArgs args) =>
+        await EditGroupTransformAsync(targets => new GroupPivotWindow(targets), "GroupPivotTitle");
+
+    /// <summary>Open a group dialog, then commit a complete validated plan as one undoable edit.</summary>
+    private async Task EditGroupTransformAsync(Func<GroupTransformTarget[], Window> buildDialog, string titleKey)
     {
         if (!TryGroupTransformTargets(out var project, out var scene, out var selected)) return;
         var selectedIds = selected.Select(e => e.Id).ToHashSet();
-        var targets = selected.Select(e => new GroupTransformWindow.Target(e.Id, e.Name, ForgeSceneTransform2D.Read(e))).ToArray();
+        var targets = selected.Select(e => new GroupTransformTarget(e.Id, e.Name, ForgeSceneTransform2D.Read(e))).ToArray();
         Dictionary<Guid, ForgeTransform2D>? changes;
         _confirming = true;
-        try { changes = await new GroupTransformWindow(targets).ShowDialog<Dictionary<Guid, ForgeTransform2D>?>(this); }
-        catch (Exception error) { ReportError(EditorLocalization.Get("GroupTransformTitle"), error); return; }
+        try { changes = await buildDialog(targets).ShowDialog<Dictionary<Guid, ForgeTransform2D>?>(this); }
+        catch (Exception error) { ReportError(EditorLocalization.Get(titleKey), error); return; }
         finally { _confirming = false; }
         if (changes is null) return;
         if (!TryGroupTransformTargets(out var currentProject, out var currentScene, out var currentSelected) ||
