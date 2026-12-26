@@ -705,23 +705,29 @@ internal sealed partial class RuntimePreviewWindow : Window
         var transform = entity.Transform;
         var appearance = entity.Presentation ?? SceneSpritePresentation.Default;
         var position = appearance.Position(transform, CameraCenter);
+        var viewport = _canvas.Bounds.Size;
+        var center = new Point(viewport.Width / 2 + _cameraOffset.X + position.X * _cameraZoom,
+            viewport.Height / 2 + _cameraOffset.Y + position.Y * _cameraZoom);
+        // Software markers are clamped to this maximum regardless of asset, scale, crop or rotation.
+        // A far-off-screen object cannot contribute to the clipped Canvas, so don't decode its image.
+        const double limit = SpritePreviewGeometry.PreviewMarkerLimit;
+        if (!SpritePreviewGeometry.MayIntersectViewport(center, limit, limit, viewport)) return;
         var bitmap = entity.SpriteAssetPath is null ? null : GetBitmap(entity.SpriteAssetPath);
-        var pixels=SceneSpriteRegion.Pixels(bitmap,entity.Region);
-        if(!pixels.HasValue) bitmap=null;
+        var pixels = SceneSpriteRegion.Pixels(bitmap, entity.Region);
+        if (!pixels.HasValue) bitmap = null;
+        var size = SpritePreviewGeometry.BaseSize(pixels);
+        var width = Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, limit);
+        var height = Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, limit);
+        // Recheck with the actual marker dimensions; near-edge rotations and parallax remain conservative.
+        if (!SpritePreviewGeometry.MayIntersectViewport(center, width, height, viewport)) return;
         bool tintUnavailable = false;
         if (bitmap is not null)
         {
             bitmap = _spriteTints.Get(bitmap, appearance.TintRgb);
             tintUnavailable = bitmap is null;
         }
-        var size = SpritePreviewGeometry.BaseSize(pixels);
-        var width = Math.Clamp(size.Width * transform.ScaleX * _cameraZoom, 8, 640);
-        var height = Math.Clamp(size.Height * transform.ScaleY * _cameraZoom, 8, 640);
-
         string fallback = bitmap is not null ? "" : tintUnavailable ? EditorLocalization.Get("SpriteTintUnavailable") :
             entity.SpriteAssetPath is null ? entity.Name : EditorLocalization.Get("PreviewMissingSprite");
-        var center = new Point(_canvas.Bounds.Width / 2 + _cameraOffset.X + position.X * _cameraZoom,
-            _canvas.Bounds.Height / 2 + _cameraOffset.Y + position.Y * _cameraZoom);
         var marker = _spriteVisuals.Update(entity.Id, bitmap, entity.Region, fallback, appearance,
             width, height, transform.RotationDegrees, center);
         _visualFrame.Add(marker);
