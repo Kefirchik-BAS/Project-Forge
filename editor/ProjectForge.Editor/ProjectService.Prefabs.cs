@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace ProjectForge.Editor;
 
-/// <summary>A version-one, single-object prefab source; linked scene instances keep their metadata separately.</summary>
+/// <summary>Version one is a single object; version two adds independent branch snapshots with explicit layer order.</summary>
 public sealed record ForgePrefabManifest
 {
     [JsonRequired] public string Format { get; init; } = "forge-prefab";
@@ -13,12 +13,27 @@ public sealed record ForgePrefabManifest
     [JsonRequired] public ForgeSceneEntity Root { get; init; } = new();
     [JsonRequired] public JsonElement[] Overrides { get; init; } = [];
     public Guid[] Dependencies { get; init; } = [];
+    // Optional only for version two. Omit from version-one bytes to preserve the established wire format.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForgeSceneEntity[]? Children { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RootIndex { get; init; }
+
+    /// <summary>Reconstruct stored layer order after complete document validation.</summary>
+    internal ForgeSceneEntity[] OrderedEntities()
+    {
+        if (SchemaVersion == 1) return [Root];
+        var entities = Children!.ToList();
+        entities.Insert(RootIndex!.Value, Root);
+        return entities.ToArray();
+    }
 }
 
 public sealed partial class ProjectService
 {
     private const string PrefabExtension = ".forgePrefab";
     private const int MaxPrefabBytes = 1024 * 1024;
+    internal const int MaxPrefabBranchEntities = 256;
     private static readonly JsonSerializerOptions PrefabJsonOptions = new(JsonOptions)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
@@ -39,43 +54,121 @@ public sealed partial class ProjectService
     /// <summary>Publishes a new independent prefab snapshot atomically, never overwriting an existing asset.</summary>
     public async Task<string> CreatePrefabAsync(ForgeProjectManifest project, string name, ForgeSceneEntity entity)
     {
-        name = name.Trim();
+        if (entity.ParentId.HasValue)
+            throw new InvalidDataException("Only a standalone object can be saved as a prefab.");
+        var prefab = new ForgePrefabManifest
+        {
+            PrefabId = Guid.NewGuid(), Name = name.Trim(),
+            Root = entity with { Id = Guid.NewGuid(), PrefabInstance = null }
+        };
+        return await PublishNewPrefabAsync(project, prefab).ConfigureAwait(false);
+    }
+
+    /// <summary>Capture one complete independent branch, detaching only its external parent and preserving draw order.</summary>
+    internal async Task<string> CreateBranchPrefabAsync(ForgeProjectManifest project, string name,
+        ForgeSceneEntity[] scene, Guid rootId)
+    {
+        var branch = SceneHierarchy2D.Subtree(scene, rootId);
+        if (branch.Length is < 2 or > MaxPrefabBranchEntities || branch.Any(entity => entity.PrefabInstance is not null))
+            throw new InvalidDataException(EditorLocalization.Get("PrefabBranchInvalid"));
+        int rootIndex = Array.FindIndex(branch, entity => entity.Id == rootId);
+        branch[rootIndex] = branch[rootIndex] with { ParentId = null };
+        // Validate first: external joint targets and unsupported components must never be silently lost.
+        var candidate = new ForgePrefabManifest { SchemaVersion = 2, PrefabId = Guid.NewGuid(), Name = name.Trim(),
+            Root = branch[rootIndex], Children = branch.Where((_, index) => index != rootIndex).ToArray(), RootIndex = rootIndex };
+        ValidatePrefab(candidate);
+        var remapped = RemapPrefabEntities(branch);
+        return await PublishNewPrefabAsync(project, candidate with
+        {
+            Root = remapped[rootIndex], Children = remapped.Where((_, index) => index != rootIndex).ToArray()
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>Publish exact validated bytes as a new project-local asset without overwriting an existing file.</summary>
+    private async Task<string> PublishNewPrefabAsync(ForgeProjectManifest project, ForgePrefabManifest prefab)
+    {
+        string name = prefab.Name;
         ValidateProjectName(name);
         if (name.EndsWith(".", StringComparison.Ordinal) || IsReservedWindowsName(name))
             throw new ArgumentException("Choose a non-reserved prefab name.", nameof(name));
         var fileName = name + PrefabExtension;
         if (ListPrefabFiles(project).Contains(fileName, StringComparer.OrdinalIgnoreCase))
             throw new IOException("A prefab with this name already exists.");
-        if (entity.ParentId.HasValue)
-            throw new InvalidDataException("Only a standalone object can be saved as a prefab.");
-        var prefab = new ForgePrefabManifest
-        {
-            PrefabId = Guid.NewGuid(), Name = name,
-            Root = entity with { Id = Guid.NewGuid(), PrefabInstance = null }
-        };
         ValidatePrefab(prefab);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(prefab, PrefabJsonOptions);
         if (bytes.Length > MaxPrefabBytes) throw new InvalidDataException("Prefab is too large.");
         var path = Path.Combine(PrefabDirectory(project, true), fileName);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool ownsTemporary = false;
         try
         {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                await stream.WriteAsync(bytes);
+            {
+                ownsTemporary = true;
+                await stream.WriteAsync(bytes).ConfigureAwait(false);
+                await stream.FlushAsync().ConfigureAwait(false);
+                stream.Flush(flushToDisk: true);
+            }
             File.Move(temporary, path, false);
         }
         finally
         {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            if (ownsTemporary && File.Exists(temporary)) File.Delete(temporary);
         }
         return fileName;
     }
 
-    /// <summary>Loads a bounded, validated snapshot and assigns a fresh scene-local UUID for each insertion.</summary>
+    /// <summary>Allocate a fresh UUID for every record; remap internal parent and distance-joint identities.</summary>
+    private static ForgeSceneEntity[] RemapPrefabEntities(ForgeSceneEntity[] entities)
+    {
+        var ids = entities.ToDictionary(entity => entity.Id, _ => Guid.NewGuid());
+        return entities.Select(entity => SceneDistanceJoint2D.RemapCopy(entity with
+        {
+            Id = ids[entity.Id], ParentId = entity.ParentId is Guid p ? ids[p] : null
+        }, ids)).ToArray();
+    }
+
+    /// <summary>Read all validated source records in stored order, with their original asset-local UUIDs.</summary>
+    internal async Task<ForgeSceneEntity[]> ReadPrefabEntitiesAsync(ForgeProjectManifest project, string fileName) =>
+        (await LoadPrefabAsync(project, fileName).ConfigureAwait(false)).OrderedEntities();
+
+    /// <summary>Instantiate a complete independent copy, preserving internal links and world-space poses.</summary>
+    internal async Task<ForgeSceneEntity[]> InstantiatePrefabEntitiesAsync(ForgeProjectManifest project, string fileName)
+    {
+        var result = RemapPrefabEntities(await ReadPrefabEntitiesAsync(project, fileName).ConfigureAwait(false));
+        ValidateSceneEntities(result);
+        return result;
+    }
+
+    /// <summary>Legacy one-object API; never silently truncate a version-two branch.</summary>
     public async Task<ForgeSceneEntity> InstantiatePrefabAsync(ForgeProjectManifest project, string fileName)
     {
         var prefab = await LoadPrefabAsync(project, fileName).ConfigureAwait(false);
+        RequireSinglePrefab(prefab);
         return prefab.Root with { Id = Guid.NewGuid(), ParentId = null };
+    }
+
+    /// <summary>Version-two branches are independent copies; single-object linked/replacement APIs cannot consume them.</summary>
+    internal static void RequireSinglePrefab(ForgePrefabManifest prefab)
+    {
+        if (prefab.SchemaVersion != 1) throw new InvalidDataException(EditorLocalization.Get("PrefabBranchIndependentOnly"));
+    }
+
+    /// <summary>Read only the selected direct file's bounded header for UI availability; actions always validate the whole revision.</summary>
+    internal int? ReadPrefabVersion(ForgeProjectManifest project, string fileName)
+    {
+        ValidatePrefabFileName(fileName);
+        string path = Path.Combine(PrefabDirectory(project, false), fileName);
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return null;
+        using var stream = File.OpenRead(path);
+        if (stream.Length is <= 0 or > MaxPrefabBytes) return null;
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) return null;
+        using var document = JsonDocument.Parse(bytes);
+        return document.RootElement.ValueKind == JsonValueKind.Object &&
+            document.RootElement.TryGetProperty("schema_version", out var version) && version.ValueKind == JsonValueKind.Number &&
+            version.TryGetInt32(out int number) && number is 1 or 2 ? number : null;
     }
 
     private sealed record PrefabSource(string Path, ForgePrefabManifest Manifest, byte[] Bytes);
@@ -120,6 +213,7 @@ public sealed partial class ProjectService
     internal async Task<ForgeSceneEntity> InstantiateLinkedPrefabAsync(ForgeProjectManifest project, string fileName)
     {
         var source = await LoadPrefabAsync(project, fileName).ConfigureAwait(false);
+        RequireSinglePrefab(source);
         var resolved = await ResolvePrefabAsync(project, source.PrefabId).ConfigureAwait(false);
         return PrefabInstanceRules.Instantiate(resolved);
     }
@@ -167,16 +261,30 @@ public sealed partial class ProjectService
     /// <summary>Validate a materialized refresh in its scene, retaining all cross-object constraints.</summary>
     internal static void ValidateLinkedPrefabScene(ForgeSceneEntity[] entities) => ValidateSceneEntities(entities);
 
-    /// <summary>Allows only the implemented standalone 2D component subset.</summary>
+    /// <summary>Validate the versioned snapshot, exact tree membership, supported components and bounded size.</summary>
     private static void ValidatePrefab(ForgePrefabManifest prefab)
     {
-        if (prefab.Format != "forge-prefab" || prefab.SchemaVersion != 1 || prefab.PrefabId == Guid.Empty ||
+        if (prefab.Format != "forge-prefab" || prefab.SchemaVersion is not (1 or 2) || prefab.PrefabId == Guid.Empty ||
             string.IsNullOrWhiteSpace(prefab.Name) || prefab.Root is null || prefab.Root.ParentId.HasValue || prefab.Root.PrefabInstance is not null ||
             prefab.Overrides is not { Length: 0 } || prefab.Dependencies is not { Length: 0 })
             throw new InvalidDataException("Unsupported prefab format, hierarchy, overrides or dependencies.");
-        ValidateSceneEntities([prefab.Root]);
-        foreach (var component in prefab.Root.Components)
+        bool branch = prefab.SchemaVersion == 2;
+        if (branch ? prefab.Children is null || prefab.Children.Length is < 1 or >= MaxPrefabBranchEntities ||
+            prefab.RootIndex is null || prefab.RootIndex < 0 || prefab.RootIndex > prefab.Children.Length ||
+            prefab.Children.Any(entity => entity is null || !entity.ParentId.HasValue || entity.PrefabInstance is not null)
+            : prefab.Children is not null || prefab.RootIndex.HasValue)
+            throw new InvalidDataException("Invalid prefab branch data.");
+        var entities = prefab.OrderedEntities();
+        ValidateSceneEntities(entities);
+        foreach (var entity in entities) ValidatePrefabComponents(entity, branch);
+    }
+
+    /// <summary>Allow the established standalone component subset, plus validated internal joints in branch documents.</summary>
+    private static void ValidatePrefabComponents(ForgeSceneEntity entity, bool branch)
+    {
+        foreach (var component in entity.Components)
         {
+            if (branch && component.TypeId == SceneDistanceJoint2D.TypeId) continue;
             if (component.TypeId == SceneSpriteAnimation.TypeId || component.TypeId == SceneBox2D.TypeId || component.TypeId == SceneDecorBehaviour.TypeId || component.TypeId == SceneSpritePresentation.TypeId || component.TypeId == SceneSpriteRegion.TypeId || component.TypeId == SceneParticleEmitter.TypeId || component.TypeId == SceneLighting2D.TypeId || component.TypeId == SceneShadow2D.TypeId) continue; // Validated by ValidateSceneEntities.
             if (component.SchemaVersion != 1 ||
                 component.TypeId is not ("forge.transform2d" or "forge.sprite2d"))
