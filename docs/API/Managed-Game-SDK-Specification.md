@@ -509,3 +509,7 @@ if (World.TryRaycast3D(query, out var hit) && hit.HasHit)
 ### SDK-29 — статические 3D-триггеры
 
 `IWorld.TryGetSensorContacts3D(Scene3DObjectId objectId, Physics3DContactSet set, Span<Scene3DObjectId> destination, out int requiredCount)` (ABI 1.28+) читает отдельные пары триггера и dynamic-участника. Можно передать UUID любого участника. Active/Began/Ended непотребляемы, сон не создаёт выход, уничтожение очищает связь. Успешный пустой снимок отличим от недоступного backend. Поток, lifetime, режим, UUID и полная выборка проверяются до записи. Малый Span: false и нужный размер; иная ошибка false/0; буфер не меняется. Старые `TryGetContacts3D` и `TryGetLastStepContacts3D` возвращают только solid-контакты.
+
+### SDK-30 — временные шарниры расстояния/пружины 3D
+
+`IWorld.TryCreateDistanceJoint3D(in DistanceJoint3DDescription, out DistanceJoint3DHandle)` создаёт временное constraint в текущем Jolt ABI 1.29 world, не меняет исходную сцену. Два `Scene3DObjectId`, локальные COM anchors в метрах ±100, длина .025–200 m, rigid 0 Hz/damping 0 или spring .1–30 Hz/damping 0–1. Только разные solid тела, минимум одно dynamic. `TryReadDistanceJoint3D` возвращает мировой снимок обоих якорей, текущей/заданной длины и Hz/damping, `TryDestroyDistanceJoint3D` снимает только данный constraint. Handle содержит world-local opaque token, не native ID; чужой world view, не runtime thread, замена 3D сцены, disposal, повторное снятие, устаревший ABI и OFF дают false, состояние default. `IsValid` проверяет живой constraint. Авторинг сцены и графовые nodes отдельно.
