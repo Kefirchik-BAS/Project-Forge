@@ -337,7 +337,7 @@ public partial class MainWindow
         var copied=ScenePrimitives3D.Read(clone);
         if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
             throw new Exception("3D copy identities");
-        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=10,items=Array.Empty<object>() }),
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=11,items=Array.Empty<object>() }),
             JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
         {
             try
@@ -633,6 +633,23 @@ public partial class MainWindow
     /// <summary>Exercise the one-click character authoring, v8, actual solver motion, jump edge and legacy gates.</summary>
     private async Task VerifyScene3DCharacterAsync(DirectoryInfo root)
     {
+        // Pure fixed-tick contract: a missed legacy press is not latched; grace is bounded and single-use.
+        var grace=new CharacterJumpGrace3D();
+        if(grace.Advance(true,false,true,0,0)||grace.Advance(false,true,true,0,0))
+            throw new Exception("Legacy missed jump was buffered");
+        if(grace.Advance(true,false,false,100,0)||!grace.HasPending||
+            !grace.Advance(false,true,true,100,0)||grace.Advance(false,true,true,100,0))
+            throw new Exception("Buffered jump did not consume once");
+        grace=default;
+        if(grace.Advance(false,true,true,0,50)||!grace.Advance(true,false,true,0,50)||
+            grace.Advance(true,false,true,0,50))throw new Exception("Coyote jump did not consume once");
+        grace=default;
+        grace.Advance(false,true,true,0,50);
+        for(int i=0;i<3;i++)grace.Advance(false,false,true,0,50);
+        if(grace.Advance(true,false,true,0,50))throw new Exception("Coyote grace did not expire");
+        grace=default;grace.Advance(true,false,false,50,0);
+        for(int i=0;i<3;i++)grace.Advance(false,false,false,50,0);
+        if(grace.HasPending||grace.Advance(false,true,true,50,0))throw new Exception("Jump buffer did not expire");
         var example=await _projectService.Create3DCharacterLabAsync(root.FullName,"Character course");
         var exampleScene=await _projectService.LoadMainSceneAsync(example);
         if(ScenePrimitives3D.Read(exampleScene).Count(p=>p.Character.HasValue)!=1||
@@ -643,9 +660,15 @@ public partial class MainWindow
         var examplePlayer=ScenePrimitives3D.Read(exampleScene).Single(p=>p.Character.HasValue);
         if(SceneCamera3D.Read(exampleScene) is not {HorizontalFollow:true,SmoothSeconds:.18f} follow||follow.FollowId!=examplePlayer.Id)
             throw new Exception("Character camera preset");
-        if(examplePlayer.Character is not {Acceleration:24,Braking:36}||
-            ((JsonElement)exampleScene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=9)
-            throw new Exception("Smooth character template v9");
+        if(examplePlayer.Character is not {Acceleration:24,Braking:36,JumpBufferMs:120,CoyoteMs:100}||
+            ((JsonElement)exampleScene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=10)
+            throw new Exception("Smooth character template v10");
+        var legacyItems=ScenePrimitives3D.Read(exampleScene).Select(p=>p.Id==examplePlayer.Id?
+            p with{Character=p.Character!.Value with{JumpBufferMs=0,CoyoteMs=0}}:p).ToArray();
+        var legacyScene=ScenePrimitives3D.Write(exampleScene,legacyItems);
+        if(((JsonElement)legacyScene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=9||
+            !ScenePrimitives3D.Read(legacyScene).SequenceEqual(legacyItems))
+            throw new Exception("Legacy acceleration v9 changed");
         var supportVariable=exampleGraph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("Character3DLabSupport"));
         if(!ProjectService.GraphContactReferences3D(exampleGraph.Document).SetEquals([examplePlayer.Id])||
             !SceneHud.Read(exampleScene).Texts.Any(t=>t.Binding?.VariableId==supportVariable.Id))
@@ -680,8 +703,61 @@ public partial class MainWindow
             exampleWorld.SetJumpKey(true);exampleWorld.SetJumpKey(false);
             for(int i=0;i<20&&Support()!=0;i++)exampleWorld.Step();
             if(Support()!=0)throw new Exception("Character lab HUD did not report jump");
+            // Press while falling, slightly above the real ground probe; the next support consumes this press.
+            bool buffered=false;
+            for(int i=0;i<150;i++)
+            {
+                if(!exampleWorld.TryReadScene3DBody(exampleId,out var airborne))throw new Exception("Character body unavailable");
+                var probe=new GroundProbe3DQuery(exampleId,.12f,.65f);
+                if(!exampleWorld.TryQueryScene3DGround(in probe,out var support))throw new Exception("Character support unavailable");
+                if(airborne.Velocity.Y<-.5f&&!support.HasHit&&airborne.Position.Y<1.38f)
+                {
+                    exampleWorld.SetJumpKey(true);exampleWorld.SetJumpKey(false);
+                    exampleWorld.Step();
+                    if(!exampleWorld.TryReadScene3DBody(exampleId,out airborne)||airborne.Velocity.Y>0)
+                        throw new Exception("Buffered jump launched before support");
+                    for(int j=0;j<10;j++)
+                    {
+                        exampleWorld.Step();
+                        if(exampleWorld.TryReadScene3DBody(exampleId,out airborne)&&airborne.Velocity.Y>3)
+                        {buffered=true;break;}
+                    }
+                    break;
+                }
+                exampleWorld.Step();
+            }
+            if(!buffered)throw new Exception("Buffered press did not launch after actual support");
             for(int i=0;i<150&&Support()!=1;i++)exampleWorld.Step();
             if(Support()!=1)throw new Exception("Character lab HUD did not report landing");
+        }
+        if(EngineRuntimeService.QueryNativeAbiMinor()>=25&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1")
+        {
+            // A real narrow elevated ledge, followed by a low floor, proves coyote time is not a fake ground hit.
+            var ledge=new ScenePrimitive3D(Guid.NewGuid(),"Ledge",true,"cube",new(0,.5f,0),Vector3.Zero,new(2,1,2),0x445566);
+            ledge=ledge with{Body=SceneBody3D.DefaultFor(ledge)};
+            var lower=new ScenePrimitive3D(Guid.NewGuid(),"Lower floor",true,"cube",new(0,-2.5f,0),Vector3.Zero,new(16,1,16),0x445566);
+            lower=lower with{Body=SceneBody3D.DefaultFor(lower)};
+            var walker=examplePlayer with{Position=new(0,2.05f,0)};
+            using var edgeWorld=new EngineRuntimeService(Path.GetDirectoryName(example.ProjectFilePath)!,[]);
+            edgeWorld.ConfigureScene3D([walker,ledge,lower]);edgeWorld.SetPaused(true);edgeWorld.SetPreviewFocus(true);
+            var walkerId=new Scene3DObjectId(walker.Id);
+            var query=new GroundProbe3DQuery(walkerId,.12f,.65f);
+            for(int i=0;i<60;i++)edgeWorld.Step();
+            if(!edgeWorld.TryQueryScene3DGround(in query,out var ground)||!ground.HasHit)
+                throw new Exception("Coyote lab did not settle on ledge");
+            edgeWorld.SetMovementKey(3,true);
+            bool left=false;
+            for(int i=0;i<90;i++)
+            {
+                edgeWorld.Step();
+                if(!edgeWorld.TryQueryScene3DGround(in query,out ground))throw new Exception("Coyote ground query unavailable");
+                if(!ground.HasHit){left=true;break;}
+            }
+            if(!left)throw new Exception("Coyote lab did not leave ledge");
+            edgeWorld.SetMovementKey(3,false);
+            edgeWorld.SetJumpKey(true);edgeWorld.SetJumpKey(false);edgeWorld.Step();
+            if(!edgeWorld.TryReadScene3DBody(walkerId,out var jumped)||jumped.Velocity.Y<3.5f)
+                throw new Exception("Coyote press did not launch after actual support loss");
         }
         var project=await _projectService.CreateAsync(root.FullName,"3D character");
         var baseline=await _projectService.LoadMainSceneAsync(project);
@@ -715,7 +791,13 @@ public partial class MainWindow
             if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid acceleration accepted");
             acceleration.Text="24";await Task.Delay(50);
             if(canvas.Items[0].Character is not {Acceleration:24})throw new Exception("Acceleration draft field");
-            acceleration.Text="0";await Task.Delay(50);
+            var buffer=Control<TextBox>("Scene3DCharacterBuffer");
+            var coyote=Control<TextBox>("Scene3DCharacterCoyote");
+            buffer.Text="251";await Task.Delay(50);
+            if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid jump buffer accepted");
+            buffer.Text="120";coyote.Text="100";await Task.Delay(50);
+            if(canvas.Items[0].Character is not {JumpBufferMs:120,CoyoteMs:100})throw new Exception("Jump grace draft fields");
+            buffer.Text="0";coyote.Text="0";acceleration.Text="0";await Task.Delay(50);
             Click("Scene3DApply");await Task.Delay(80);
             var authored=ScenePrimitives3D.Read(_currentScene!);
             if(authored[0].Character!=SceneCharacter3D.Default||

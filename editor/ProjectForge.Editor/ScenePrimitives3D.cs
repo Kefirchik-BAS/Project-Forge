@@ -28,12 +28,14 @@ internal readonly record struct SceneBody3D(string Motion,string Shape,Vector3 H
 }
 
 /// <summary>Fixed-tick, solver-owned capsule movement (metres/second). A zero jump speed disables jump.</summary>
-internal readonly record struct SceneCharacter3D(float WalkSpeed,float JumpSpeed,float Acceleration=0,float Braking=0)
+internal readonly record struct SceneCharacter3D(float WalkSpeed,float JumpSpeed,float Acceleration=0,float Braking=0,int JumpBufferMs=0,int CoyoteMs=0)
 {
     internal static SceneCharacter3D Default=>new(4,5);
     internal bool IsValid=>WalkSpeed is >=.1f and <=12&&JumpSpeed is >=0 and <=15&&
-        Acceleration is >=0 and <=100&&Braking is >=0 and <=100;
+        Acceleration is >=0 and <=100&&Braking is >=0 and <=100&&
+        JumpBufferMs is >=0 and <=250&&CoyoteMs is >=0 and <=250;
     internal bool HasAcceleration=>Acceleration>0||Braking>0;
+    internal bool HasJumpGrace=>JumpBufferMs>0||CoyoteMs>0;
 }
 
 /// <summary>A scene-local primitive; angles are degrees, applied X then Y then Z. RenderHidden is a runtime-only override and is never serialized.</summary>
@@ -64,14 +66,14 @@ internal static class ScenePrimitives3D
     internal const string Key = "forge.primitives3d";
     internal const int Limit = 128;
 
-    /// <summary>Read strict v1–v9 JSON, whether just authored or loaded from the project file.</summary>
+    /// <summary>Read strict v1–v10 JSON, whether just authored or loaded from the project file.</summary>
     internal static ScenePrimitive3D[] Read(ForgeSceneManifest scene)
     {
         if (scene.Settings is null || !scene.Settings.TryGetValue(Key,out var raw)) return [];
         try
         {
             if (raw is not JsonElement root || root.ValueKind != JsonValueKind.Object ||
-                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9))
+                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10))
                 throw Invalid();
             int version=root.GetProperty("version").GetInt32();
             bool assets=version>=2;
@@ -129,13 +131,15 @@ internal static class ScenePrimitives3D
     private static SceneCharacter3D? ReadCharacter(JsonElement raw,int version)
     {
         if(raw.ValueKind==JsonValueKind.Null)return null;
-        if(raw.ValueKind!=JsonValueKind.Object||raw.EnumerateObject().Count()!=(version>=9?4:2))throw Invalid();
+        if(raw.ValueKind!=JsonValueKind.Object||raw.EnumerateObject().Count()!=(version>=10?6:version>=9?4:2))throw Invalid();
         return new(raw.GetProperty("walk_speed").GetSingle(),raw.GetProperty("jump_speed").GetSingle(),
-            version>=9?raw.GetProperty("acceleration").GetSingle():0,version>=9?raw.GetProperty("braking").GetSingle():0);
+            version>=9?raw.GetProperty("acceleration").GetSingle():0,version>=9?raw.GetProperty("braking").GetSingle():0,
+            version>=10?raw.GetProperty("jump_buffer_ms").GetInt32():0,version>=10?raw.GetProperty("coyote_ms").GetInt32():0);
     }
 
     /// <summary>Serialize the nullable character component independently of physics dimensions.</summary>
     private static object? WriteCharacter(SceneCharacter3D? value,int version)=>value is { } c?
+        version>=10?(object)new {walk_speed=c.WalkSpeed,jump_speed=c.JumpSpeed,acceleration=c.Acceleration,braking=c.Braking,jump_buffer_ms=c.JumpBufferMs,coyote_ms=c.CoyoteMs}:
         version>=9?(object)new {walk_speed=c.WalkSpeed,jump_speed=c.JumpSpeed,acceleration=c.Acceleration,braking=c.Braking}:
         new {walk_speed=c.WalkSpeed,jump_speed=c.JumpSpeed}:null;
 
@@ -147,7 +151,7 @@ internal static class ScenePrimitives3D
         if (items.Count == 0) settings.Remove(Key);
         else if(items.Any(p=>p.Character.HasValue))
         {
-            int version=items.Any(p=>p.Character is {HasAcceleration:true})?9:8;
+            int version=items.Any(p=>p.Character is {HasJumpGrace:true})?10:items.Any(p=>p.Character is {HasAcceleration:true})?9:8;
             settings[Key]=JsonSerializer.SerializeToElement(new {version,items=items.Select(p=>new
             {
                 id=p.Id,name=p.Name,enabled=p.Enabled,kind=p.Kind,position=Values(p.Position),

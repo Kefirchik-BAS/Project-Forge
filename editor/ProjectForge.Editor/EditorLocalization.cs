@@ -1261,6 +1261,8 @@ internal static class EditorLocalization
             ["Scene3DCharacterWalk"] = ("Скорость ходьбы, м/с (0,1–12)", "Walk speed, m/s (0.1–12)"),
             ["Scene3DCharacterJump"] = ("Скорость прыжка, м/с (0–15)", "Jump speed, m/s (0–15)"),
             ["Scene3DCharacterAcceleration"] = ("Разгон, м/с² (0–100; 0 сразу)", "Acceleration, m/s² (0–100; 0 instant)"),
+            ["Scene3DCharacterBuffer"] = ("Запомнить нажатие прыжка, мс (0–250)", "Jump input buffer, ms (0–250)"),
+            ["Scene3DCharacterCoyote"] = ("Прыжок после схода с края, мс (0–250)", "Jump after leaving an edge, ms (0–250)"),
             ["Scene3DCharacterBraking"] = ("Торможение, м/с² (0–100; 0 сразу)", "Braking, m/s² (0–100; 0 instant)"),
             ["Scene3DCharacterHelp"] = ("WASD / стрелки · пробел. Движение через Jolt, прыжок только с опоры. 0 отключает прыжок.", "WASD / arrows · space. Jolt motion, jump only from support. Zero disables jump."),
             ["Scene3DCharacterInvalid"] = ("Персонажу нужна вертикальная динамическая капсула, блокировки X/Z, положительная гравитация и допустимые скорости.", "Character requires an upright dynamic capsule, X/Z rotation locks, positive gravity and valid speeds."),
