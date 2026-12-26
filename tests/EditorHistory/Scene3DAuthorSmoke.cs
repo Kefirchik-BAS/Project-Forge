@@ -11,6 +11,56 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise real routed shortcuts in the 3D window; text fields, invalid inputs and the game camera stay protected.</summary>
+    private static async Task VerifyScene3DShortcutsAsync()
+    {
+        var scene=LocalAiSmoke.Fixture();
+        var original=ScenePrimitives3D.Read(scene)[0] with{Name="Куб",Position=new(100,0,0),Rotation=new(0,20,0)};
+        var second=original with{Id=Guid.NewGuid(),Name="куб (2)",Position=Vector3.Zero};
+        var disabled=second with{Id=Guid.NewGuid(),Name="Other",Enabled=false};
+        scene=ScenePrimitives3D.Write(scene,[original,second,disabled]);
+        var dialog=new Scene3DWindow(scene);dialog.Show();
+        try
+        {
+            T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            var canvas=Find<Scene3DCanvas>("Scene3DPreview");
+            var list=Find<ListBox>("Scene3DObjects");var search=Find<TextBox>("Scene3DSearch");
+            var scale=Find<TextBox>("Scene3DNumber6");var apply=Find<Button>("Scene3DApply");
+            async Task Wait(Func<bool> ready,string error)
+            {
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                while(!ready()&&timer.Elapsed<TimeSpan.FromSeconds(4))await Task.Delay(20);
+                if(!ready())throw new Exception(error);
+            }
+            void Key(Control origin,Avalonia.Input.Key key,Avalonia.Input.KeyModifiers modifiers=Avalonia.Input.KeyModifiers.None)
+                =>origin.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=key,KeyModifiers=modifiers});
+            await Wait(()=>canvas.Bounds.Width>0&&canvas.Selected==original.Id,"Shortcut fixture not arranged");
+            Key(search,Avalonia.Input.Key.D,Avalonia.Input.KeyModifiers.Control);
+            Key(search,Avalonia.Input.Key.Delete);
+            if(canvas.Items.Length!=3)throw new Exception("Text field triggered object shortcut");
+            Key(list,Avalonia.Input.Key.D,Avalonia.Input.KeyModifiers.Control);
+            await Wait(()=>canvas.Items.Length==4,"3D Ctrl+D did not duplicate");
+            var copy=canvas.Items[^1];
+            if(copy.Id==original.Id||copy.Name!="Куб (3)"||copy.Position!=new Vector3(99,0,0)||
+                copy.Rotation!=original.Rotation||copy.Scale!=original.Scale||canvas.Selected!=copy.Id)
+                throw new Exception($"3D copy identity, name, pose or boundary offset: {copy}, selected={canvas.Selected}, original={original}");
+            Key(canvas,Avalonia.Input.Key.F);
+            await Wait(()=>canvas.FocusCenter is not null,"3D F did not focus");
+            if(canvas.Selected!=copy.Id||canvas.Items.Length!=4||canvas.Camera is not null)throw new Exception("3D focus changed scene or game camera");
+            scale.Text="0";await Wait(()=>!apply.IsEnabled,"Invalid 3D input not detected");
+            Key(canvas,Avalonia.Input.Key.Delete);
+            if(canvas.Items.Length!=4||apply.IsEnabled)throw new Exception("Shortcut discarded invalid inspector input");
+            scale.Text="1";await Wait(()=>apply.IsEnabled,"Valid value not restored");
+            Key(canvas,Avalonia.Input.Key.Delete);await Wait(()=>canvas.Items.Length==3,"3D Delete did not remove selected copy");
+            Key(list,Avalonia.Input.Key.Z,Avalonia.Input.KeyModifiers.Control);
+            await Wait(()=>canvas.Items.Length==4&&canvas.Selected==copy.Id,"3D Ctrl+Z did not restore exact copy");
+            Key(list,Avalonia.Input.Key.Y,Avalonia.Input.KeyModifiers.Control);
+            await Wait(()=>canvas.Items.Length==3,"3D Ctrl+Y did not repeat deletion");
+            if(!ScenePrimitives3D.Read(scene).SequenceEqual(new[]{original,second,disabled}))throw new Exception("Shortcuts modified source scene before Apply");
+        }
+        finally{dialog.Close();}
+    }
+
     /// <summary>Verify closed procedural geometry, exact scene budget, editor actions and save/reopen.</summary>
     private async Task VerifyScene3DBuiltInShapesAsync(DirectoryInfo root)
     {
