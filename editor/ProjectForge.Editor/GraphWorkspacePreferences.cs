@@ -10,6 +10,20 @@ internal sealed record GraphWorkspacePreferences
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProjectForge", "graph-workspace.json");
 
+    public Dictionary<string, NodeAppearance> NodeStyles { get; init; } = new();
+
+    internal sealed record NodeAppearance(double Width = 260, double Height = 190, string Shape = "rounded")
+    {
+        /// <summary>Bound visual dimensions and restrict shapes to supported card outlines.</summary>
+        internal bool Valid => double.IsFinite(Width) && double.IsFinite(Height) &&
+            Width is >= 210 and <= 800 && Height is >= 142 and <= 800 &&
+            Shape is "rounded" or "rectangle";
+    }
+
+    /// <summary>Return a validated visual style for this node type.</summary>
+    internal NodeAppearance Style(string type) =>
+        NodeStyles.TryGetValue(type, out var style) && style is { Valid: true } ? style : new();
+
     public int[] HiddenCategories { get; init; } = [];
     public string[] Favorites { get; init; } = [];
     public Dictionary<string, string[]> PortLayouts { get; init; } = new();
@@ -21,9 +35,11 @@ internal sealed record GraphWorkspacePreferences
         {
             if (!File.Exists(SettingsPath) || new FileInfo(SettingsPath).Length > 65536) return new();
             var value = JsonSerializer.Deserialize<GraphWorkspacePreferences>(File.ReadAllText(SettingsPath));
-            if (value is null || value.HiddenCategories is null || value.Favorites is null || value.PortLayouts is null) return new();
+            if (value is null || value.HiddenCategories is null || value.Favorites is null || value.PortLayouts is null || value.NodeStyles is null) return new();
             return value with
             {
+                NodeStyles = value.NodeStyles.Where(p => SceneGraphDraft.Types.Contains(p.Key) && p.Value is { Valid: true })
+                    .ToDictionary(p => p.Key, p => p.Value),
                 HiddenCategories = value.HiddenCategories.Where(n => n is >= 1 and <= 8).Distinct().ToArray(),
                 Favorites = value.Favorites.Where(SceneGraphDraft.Types.Contains).Distinct().ToArray(),
                 PortLayouts = value.PortLayouts.Where(pair => SceneGraphDraft.Types.Contains(pair.Key) && ValidLayout(pair.Key, pair.Value))
@@ -74,7 +90,8 @@ internal sealed record GraphWorkspacePreferences
         int index = Array.FindIndex(group, parts => parts[0] == id);
         double fraction = (index + 1.0) / (group.Length + 1);
         // Keep the familiar vertical positions for the default two-branch layout.
-        double y = group.Length switch { 1 => 93, 2 => 93 + 31 * index, _ => 80 + 22 * index };
+        double y = height == 142 && group.Length <= 2 ? 93 + 31 * index :
+            78 + (height - 94) * (index + 1.0) / (group.Length + 1);
         return item[1] switch
         {
             "left" => new(0, y), "right" => new(width, y),

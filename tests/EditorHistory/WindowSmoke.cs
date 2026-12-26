@@ -3519,6 +3519,13 @@ public partial class MainWindow
             catch (InvalidOperationException) { }
             if (!ReferenceEquals(recipeDraft.Document, inserted)) throw new Exception("Invalid recipe changed graph");
         }
+        var appearance = new GraphWorkspacePreferences
+        {
+            NodeStyles = new() { [GraphNodeTypes.BranchIntGe] = new(420, 260, "rectangle") }
+        };
+        if (appearance.Style(GraphNodeTypes.BranchIntGe).Width != 420 ||
+            new GraphWorkspacePreferences.NodeAppearance(1, double.NaN, "unknown").Valid)
+            throw new Exception("Graph node appearance validation");
         var branchLayout = new GraphWorkspacePreferences
         {
             PortLayouts = new() { [GraphNodeTypes.BranchIntGe] = ["in:top", "false:bottom", "true:bottom"] }
