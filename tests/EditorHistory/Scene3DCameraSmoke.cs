@@ -363,6 +363,15 @@ public partial class MainWindow
             throw new Exception("Editor grid leaked into game camera view");
         Click(dialog,"Scene3DOpenCamera");await Task.Delay(120);
         var camera=dialog.OwnedWindows.OfType<SceneCamera3DWindow>().Single();
+        var auto=Find<CheckBox>(camera,"Scene3DAutoCamera");
+        auto.IsChecked=true;await Task.Delay(40);
+        Click(camera,"Scene3DCameraPresetHigh");await Task.Delay(50);
+        if(auto.IsChecked==true||Find<Scene3DCanvas>(camera,"Scene3DCameraPreview").Camera is not {IsValid:true,FollowId:null})
+            throw new Exception("Auto-fit did not create an editable preset camera");
+        Click(camera,"Scene3DCameraCancel");await Task.Delay(60);
+        if(Find<Scene3DCanvas>(dialog,"Scene3DPreview").Camera!=p)throw new Exception("Cancelled preset changed parent draft");
+        Click(dialog,"Scene3DOpenCamera");await Task.Delay(100);
+        camera=dialog.OwnedWindows.OfType<SceneCamera3DWindow>().Single();
         Find<TextBox>(camera,"Scene3DCameraNumber6").Text="10";await Task.Delay(60);
         if(Find<Button>(camera,"Scene3DCameraApply").IsEnabled)throw new Exception("Camera dialog accepted invalid FOV");
         Find<TextBox>(camera,"Scene3DCameraNumber6").Text="75";await Task.Delay(60);
@@ -386,6 +395,36 @@ public partial class MainWindow
             Vector3.Distance(half.Eye,two.Eye)>.0001f||Vector3.Distance(half.Target,two.Target)>.0001f||
             draft.TrackDisplacement(delta,half,0)!=half||draft.TrackDisplacement(delta,null,0)!=draft.FollowDisplacement(delta))
             throw new Exception("Camera smoothing half-life or redraw semantics");
+        foreach(var preset in Enum.GetValues<SceneCameraPreset3D>())
+        {
+            var result=draft.WithPreset(preset)??throw new Exception("Valid camera preset rejected");
+            if(result.Target!=draft.Target||(result with{Eye=draft.Eye})!=draft||
+                Math.Abs(Vector3.Distance(result.Eye,result.Target)-Vector3.Distance(draft.Eye,draft.Target))>.0001f)
+                throw new Exception("Camera preset changed target, distance or follow settings");
+            Click(camera,"Scene3DCameraPreset"+preset);await Task.Delay(50);
+            var view=Find<Scene3DCanvas>(camera,"Scene3DCameraPreview").Camera;
+            if(view is not { } actual||Vector3.Distance(actual.Eye,result.Eye)>.0001f||
+                (actual with{Eye=draft.Eye})!=draft)throw new Exception("Camera preset live preview or settings");
+        }
+        var high=draft.WithPreset(SceneCameraPreset3D.High)!.Value;
+        if(Math.Abs(Vector3.Dot(Vector3.Normalize(high.Eye-high.Target),Vector3.UnitY)-MathF.Sin(80*MathF.PI/180))>.0001f)
+            throw new Exception("High camera preset elevation");
+        var edge=draft with{Eye=new(999,0,10),Target=new(999,0,0)};
+        if(edge.WithPreset(SceneCameraPreset3D.Side) is not null||draft.WithPreset((SceneCameraPreset3D)99) is not null)
+            throw new Exception("Out-of-range or unknown camera preset accepted");
+        Click(camera,"Scene3DCameraPresetFront");await Task.Delay(50);
+        Find<TextBox>(camera,"Scene3DCameraNumber2").Text=draft.Eye.Z.ToString("G9",System.Globalization.CultureInfo.InvariantCulture);
+        await Task.Delay(40);
+        var centered=draft.CenterOn(new(2,3,-4))??throw new Exception("Target centering rejected");
+        if(centered.Target!=new Vector3(2,3,-4)||centered.Eye-centered.Target!=draft.Eye-draft.Target||
+            (centered with{Eye=draft.Eye,Target=draft.Target})!=draft||draft.CenterOn(new(1100,0,0)) is not null)
+            throw new Exception("Target centering changed camera settings");
+        Find<TextBox>(camera,"Scene3DCameraNumber3").Text="2";await Task.Delay(40);
+        Click(camera,"Scene3DCameraFocusFollow");await Task.Delay(60);
+        if(Find<Scene3DCanvas>(camera,"Scene3DCameraPreview").Camera is not { } focused||
+            focused.Target!=cube.Position||focused.Eye!=new Vector3(-2,0,5)||focused.FollowId!=cube.Id||focused.SmoothSeconds!=.5f)
+            throw new Exception("Focus follow target did not preserve offset and follow settings");
+        Find<TextBox>(camera,"Scene3DCameraNumber0").Text="0";await Task.Delay(40);
         var smoothAll=draft with{HorizontalFollow=false};
         if(Math.Abs(smoothAll.TrackDisplacement(delta,smoothAll,.5).Eye.Y-smoothAll.Eye.Y-4.5f)>.0001f)
             throw new Exception("Full axis camera smoothing");
