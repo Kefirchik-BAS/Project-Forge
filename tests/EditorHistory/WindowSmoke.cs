@@ -4918,6 +4918,212 @@ public partial class MainWindow
             GroupPivotButton.IsVisible || GroupPivotMenu.IsEnabled) throw new Exception("Group pivot save/reopen");
     }
 
+    /// <summary>Exercise group appearance fields, mixed values, material safeguards and atomic scene history.</summary>
+    private async Task VerifyGroupAppearanceAsync(DirectoryInfo root)
+    {
+        var red = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Red shared", Tint = "#CC4433", Opacity = 70 };
+        var blue = new ForgeMaterial { Id = Guid.NewGuid(), Name = "Blue shared", Tint = "#2233CC", Opacity = 70 };
+        var project = (await _projectService.CreateAsync(root.FullName, "Group appearance tools")) with { Materials = [red, blue] };
+        await _projectService.SaveAsync(project);
+        await ShowProjectAsync(project);
+        var ids = new Guid[4];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            OnAddObjectClick(this, new RoutedEventArgs()); ids[i] = _selectedEntityId!.Value;
+        }
+        var a = ids[0]; var b = ids[1]; var c = ids[2]; var d = ids[3];
+        var group = ids.Take(3).ToArray();
+        var originalA = SceneSpritePresentation.Default with { ParallaxYPercent = 80, RenderLayer = 1, MirrorFlags = 2 };
+        var originalB = SceneSpritePresentation.Default with { OpacityPercent = 25, RenderLayer = 7, SortOffsetY = -7, BlendMode = 1 };
+        var originalC = SceneSpritePresentation.Default with { RenderLayer = -2, MirrorFlags = 1 };
+        var originalD = SceneSpritePresentation.Default with { OpacityPercent = 93, RenderLayer = 42, TintRgb = 0x123456 };
+        var pose = new ForgeTransform2D(0.123456, -8.987654, 30.25, 1.1, 0.9);
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e =>
+            ForgeSceneTransform2D.Write(e.Id == a ? SceneMaterials.Assign(originalA.Write(e), red) :
+                e.Id == b ? originalB.Write(e) : e.Id == c ? SceneMaterials.Assign(originalC.Write(e), blue) : originalD.Write(e), pose)).ToArray() };
+        RefreshHierarchy(selectionIds: group);
+        if (!await SaveCurrentAsync()) throw new Exception("Group appearance fixture save");
+        ResetHistory(); RefreshHierarchy(selectionIds: group);
+        var baseline = _currentScene!;
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        SceneSpritePresentation Appearance(Guid id) => SceneSpritePresentation.Read(Entity(id)) ?? SceneSpritePresentation.Default;
+        var unrelated = Entity(d);
+        async Task WaitFor(Func<bool> ready, string error)
+        {
+            for (int i = 0; i < 100; i++) { if (ready()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        async Task<GroupAppearanceWindow> Open()
+        {
+            GroupAppearanceButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => OwnedWindows.OfType<GroupAppearanceWindow>().Any(w => w.IsVisible), "Group appearance dialog unavailable");
+            return OwnedWindows.OfType<GroupAppearanceWindow>().Single(w => w.IsVisible);
+        }
+        T Find<T>(GroupAppearanceWindow dialog, string name) where T : Control =>
+            dialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Apply(GroupAppearanceWindow dialog)
+        {
+            var action = Find<Button>(dialog, "GroupAppearanceApply");
+            await WaitFor(() => action.IsEnabled, "Group appearance apply disabled");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => !dialog.IsVisible && !_confirming, "Group appearance dialog did not finish");
+        }
+        async Task Reject(GroupAppearanceWindow dialog, ForgeSceneManifest unchanged)
+        {
+            var action = Find<Button>(dialog, "GroupAppearanceApply");
+            await WaitFor(() => action.IsEnabled, "Group appearance apply unavailable");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => !string.IsNullOrWhiteSpace(Find<TextBlock>(dialog, "GroupAppearanceError").Text), "Invalid group appearance was not reported");
+            if (!dialog.IsVisible || !ReferenceEquals(unchanged, _currentScene))
+                throw new Exception("Invalid group appearance applied partially");
+        }
+        if (!GroupAppearanceButton.IsVisible || !GroupAppearanceMenu.IsEnabled) throw new Exception("Group appearance action unavailable");
+        var dialog = await Open();
+        var opacity = Find<TextBox>(dialog, "GroupAppearanceOpacity");
+        var layer = Find<TextBox>(dialog, "GroupAppearanceRenderLayer");
+        var mirrorY = Find<ComboBox>(dialog, "GroupAppearanceMirrorY");
+        if (opacity.PlaceholderText != EditorLocalization.Get("GroupTransformMixed") ||
+            Find<TextBox>(dialog, "GroupAppearanceParallaxX").PlaceholderText != EditorLocalization.Format("GroupTransformCurrent", "100") ||
+            Find<Button>(dialog, "GroupAppearanceApply").IsEnabled)
+            throw new Exception("Group appearance neutral/mixed/common values");
+        opacity.Text = "70";
+        layer.Text = "+=3/2";
+        mirrorY.SelectedIndex = 2;
+        await Reject(dialog, baseline);
+        if (UndoMenu.IsEnabled) throw new Exception("Invalid group appearance added undo");
+        layer.Text = "+=3";
+        await Apply(dialog);
+        var expectedA = originalA with { TintRgb = 0xCC4433, OpacityPercent = 70, RenderLayer = 4 };
+        var expectedB = originalB with { OpacityPercent = 70, RenderLayer = 10, MirrorFlags = 2 };
+        var expectedC = originalC with { TintRgb = 0x2233CC, OpacityPercent = 70, RenderLayer = 1, MirrorFlags = 3 };
+        if (Appearance(a) != expectedA || Appearance(b) != expectedB || Appearance(c) != expectedC ||
+            SceneMaterials.Read(Entity(a)) != red.Id || SceneMaterials.Read(Entity(b)).HasValue ||
+            SceneMaterials.Read(Entity(c)) != blue.Id || Entity(d) != unrelated ||
+            !SelectedIds().ToHashSet().SetEquals(group) || ids.Any(id => ForgeSceneTransform2D.Read(Entity(id)) != pose))
+            throw new Exception("Group appearance partial fields, material links or unrelated transform");
+        var first = _currentScene!;
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled) throw new Exception("Group appearance first undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(first, _currentScene)) throw new Exception("Group appearance first redo");
+        dialog = await Open();
+        var tint = Find<TextBox>(dialog, "GroupAppearanceTint");
+        tint.Text = "#CC4433";
+        await Reject(dialog, first);
+        if (!Find<TextBlock>(dialog, "GroupAppearanceError").Text!.Contains(Entity(c).Name))
+            throw new Exception("Group appearance material guard did not identify affected object");
+        Find<CheckBox>(dialog, "GroupAppearanceDetach").IsChecked = true;
+        await Apply(dialog);
+        expectedB = expectedB with { TintRgb = 0xCC4433 };
+        expectedC = expectedC with { TintRgb = 0xCC4433 };
+        if (Appearance(a) != expectedA || Appearance(b) != expectedB || Appearance(c) != expectedC ||
+            SceneMaterials.Read(Entity(a)) != red.Id || SceneMaterials.Read(Entity(c)).HasValue ||
+            !_currentProject!.Materials.SequenceEqual(project.Materials))
+            throw new Exception("Group appearance must detach only the changed linked object");
+        var final = _currentScene!;
+        MoveHistory(false);
+        if (!ReferenceEquals(first, _currentScene) || SceneMaterials.Read(Entity(c)) != blue.Id) throw new Exception("Group appearance detach undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(final, _currentScene) || SceneMaterials.Read(Entity(c)).HasValue) throw new Exception("Group appearance detach redo");
+        dialog = await Open();
+        Find<TextBox>(dialog, "GroupAppearanceTint").Text = "CC4433";
+        await Apply(dialog);
+        if (!ReferenceEquals(final, _currentScene)) throw new Exception("Group appearance no-op");
+        MoveHistory(false);
+        if (!ReferenceEquals(first, _currentScene)) throw new Exception("Group appearance no-op history");
+        MoveHistory(true);
+        dialog = await Open();
+        Find<TextBox>(dialog, "GroupAppearanceOpacity").Text = "0";
+        Find<Button>(dialog, "GroupAppearanceCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => !dialog.IsVisible && !_confirming, "Group appearance cancel");
+        if (!ReferenceEquals(final, _currentScene)) throw new Exception("Group appearance cancel changed scene");
+        RefreshHierarchy(a); OnViewStateClick(LockButton, new RoutedEventArgs()); RefreshHierarchy(selectionIds: group);
+        if (!GroupAppearanceButton.IsVisible || GroupAppearanceButton.IsEnabled || GroupAppearanceMenu.IsEnabled)
+            throw new Exception("Group appearance lock");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        if (!GroupAppearanceButton.IsEnabled || !await SaveCurrentAsync()) throw new Exception("Group appearance unlock/save");
+        await ShowProjectAsync(project);
+        if (Appearance(a) != expectedA || Appearance(b) != expectedB || Appearance(c) != expectedC ||
+            Appearance(d) != originalD || SceneMaterials.Read(Entity(a)) != red.Id || SceneMaterials.Read(Entity(c)).HasValue ||
+            GroupAppearanceButton.IsVisible || GroupAppearanceMenu.IsEnabled)
+            throw new Exception("Group appearance save/reopen");
+
+        // The separate group picker uses stable existing material IDs and never edits the library.
+        ResetHistory(); RefreshHierarchy(selectionIds: group);
+        var beforeMaterial = _currentScene!;
+        unrelated = Entity(d);
+        async Task<GroupMaterialsWindow> OpenMaterials()
+        {
+            GroupMaterialsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => OwnedWindows.OfType<GroupMaterialsWindow>().Any(w => w.IsVisible), "Group materials dialog unavailable");
+            return OwnedWindows.OfType<GroupMaterialsWindow>().Single(w => w.IsVisible);
+        }
+        T FindMaterial<T>(GroupMaterialsWindow materialDialog, string name) where T : Control =>
+            materialDialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task FinishMaterial(GroupMaterialsWindow materialDialog, string name)
+        {
+            var action = FindMaterial<Button>(materialDialog, name);
+            await WaitFor(() => action.IsEnabled, "Material action disabled");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => !materialDialog.IsVisible && !_confirming, "Material dialog did not finish");
+        }
+        if (!GroupMaterialsButton.IsVisible || !GroupMaterialsMenu.IsEnabled) throw new Exception("Group materials action unavailable");
+        var chooser = await OpenMaterials();
+        var list = FindMaterial<ListBox>(chooser, "GroupMaterialsList");
+        if (list.SelectedItem is not null || FindMaterial<Button>(chooser, "GroupMaterialsAssign").IsEnabled)
+            throw new Exception("Mixed materials must not imply a material choice");
+        list.SelectedItem = list.Items.Cast<object>().Single(item => item.ToString() == blue.Name);
+        await FinishMaterial(chooser, "GroupMaterialsAssign");
+        var matchA = expectedA with { TintRgb = 0x2233CC, OpacityPercent = 70, BlendMode = 0 };
+        var matchB = expectedB with { TintRgb = 0x2233CC, OpacityPercent = 70, BlendMode = 0 };
+        var matchC = expectedC with { TintRgb = 0x2233CC, OpacityPercent = 70, BlendMode = 0 };
+        if (Appearance(a) != matchA || Appearance(b) != matchB || Appearance(c) != matchC ||
+            group.Any(id => SceneMaterials.Read(Entity(id)) != blue.Id) || Entity(d) != unrelated ||
+            ids.Any(id => ForgeSceneTransform2D.Read(Entity(id)) != pose) ||
+            !_currentProject!.Materials.SequenceEqual(project.Materials))
+            throw new Exception("Group material assignment changed unrelated fields/library or wrong IDs");
+        var assigned = _currentScene!;
+        MoveHistory(false);
+        if (!ReferenceEquals(beforeMaterial, _currentScene) || UndoMenu.IsEnabled ||
+            SceneMaterials.Read(Entity(a)) != red.Id || SceneMaterials.Read(Entity(c)).HasValue)
+            throw new Exception("Group material assignment undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(assigned, _currentScene)) throw new Exception("Group material assignment redo");
+        chooser = await OpenMaterials();
+        if (FindMaterial<ListBox>(chooser, "GroupMaterialsList").SelectedItem?.ToString() != blue.Name)
+            throw new Exception("Group materials common selection");
+        await FinishMaterial(chooser, "GroupMaterialsAssign");
+        if (!ReferenceEquals(assigned, _currentScene)) throw new Exception("Group material no-op");
+        MoveHistory(false);
+        if (!ReferenceEquals(beforeMaterial, _currentScene)) throw new Exception("Group material no-op history");
+        MoveHistory(true);
+        chooser = await OpenMaterials();
+        await FinishMaterial(chooser, "GroupMaterialsDetach");
+        var detached = _currentScene!;
+        if (group.Any(id => SceneMaterials.Read(Entity(id)).HasValue) ||
+            Appearance(a) != matchA || Appearance(b) != matchB || Appearance(c) != matchC)
+            throw new Exception("Group material detach lost appearance");
+        MoveHistory(false);
+        if (!ReferenceEquals(assigned, _currentScene) || group.Any(id => SceneMaterials.Read(Entity(id)) != blue.Id))
+            throw new Exception("Group material detach undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(detached, _currentScene)) throw new Exception("Group material detach redo");
+        chooser = await OpenMaterials();
+        if (FindMaterial<Button>(chooser, "GroupMaterialsDetach").IsEnabled)
+            throw new Exception("Group material detach must disable when no links remain");
+        await FinishMaterial(chooser, "GroupMaterialsCancel");
+        if (!ReferenceEquals(detached, _currentScene)) throw new Exception("Group material cancel");
+        RefreshHierarchy(a); OnViewStateClick(LockButton, new RoutedEventArgs()); RefreshHierarchy(selectionIds: group);
+        if (GroupMaterialsButton.IsEnabled || GroupMaterialsMenu.IsEnabled) throw new Exception("Group materials lock");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        if (!await SaveCurrentAsync()) throw new Exception("Group materials save");
+        await ShowProjectAsync(project);
+        if (Appearance(a) != matchA || Appearance(b) != matchB || Appearance(c) != matchC ||
+            group.Any(id => SceneMaterials.Read(Entity(id)).HasValue) ||
+            !_currentProject!.Materials.SequenceEqual(project.Materials))
+            throw new Exception("Group materials save and reopen");
+    }
+
     /// <summary>Exercise real multi-object transform editing with mixed values, atomic validation and a single undo.</summary>
     private async Task VerifyGroupTransformAsync(DirectoryInfo root)
     {
@@ -5018,7 +5224,7 @@ public partial class MainWindow
         OnViewStateClick(LockButton, new RoutedEventArgs());
         RefreshHierarchy(selectionIds: [a, b]);
         if (!GroupTransformButton.IsVisible || GroupTransformButton.IsEnabled || GroupTransformMenu.IsEnabled ||
-            TryGroupTransformTargets(out _, out _, out _)) throw new Exception("Locked member did not protect the group");
+            TryGroupEditTargets(out _, out _, out _)) throw new Exception("Locked member did not protect the group");
         OnViewStateClick(UnlockAll, new RoutedEventArgs());
         if (!GroupTransformButton.IsEnabled || !await SaveCurrentAsync()) throw new Exception("Group transform unlock/save");
         await ShowProjectAsync(project);
@@ -6542,6 +6748,7 @@ public partial class MainWindow
             await VerifyInspectorTransformToolsAsync(root);
             await VerifyGroupTransformAsync(root);
             await VerifyGroupPivotAsync(root);
+            await VerifyGroupAppearanceAsync(root);
             await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);

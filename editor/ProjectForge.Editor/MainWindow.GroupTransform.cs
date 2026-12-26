@@ -6,16 +6,16 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     /// <summary>Make group editing discoverable only with multiple objects selected; a single lock protects the whole group.</summary>
-    private void RefreshGroupTransformActions()
+    private void RefreshGroupEditActions()
     {
         bool group = _currentProject is not null && _groupSelection.Length > 1;
-        GroupTransformButton.IsVisible = GroupPivotButton.IsVisible = group;
-        GroupTransformButton.IsEnabled = GroupTransformMenu.IsEnabled = GroupPivotButton.IsEnabled = GroupPivotMenu.IsEnabled =
+        GroupTransformButton.IsVisible = GroupPivotButton.IsVisible = GroupAppearanceButton.IsVisible = GroupMaterialsButton.IsVisible = group;
+        GroupTransformButton.IsEnabled = GroupTransformMenu.IsEnabled = GroupPivotButton.IsEnabled = GroupPivotMenu.IsEnabled = GroupAppearanceButton.IsEnabled = GroupAppearanceMenu.IsEnabled = GroupMaterialsButton.IsEnabled = GroupMaterialsMenu.IsEnabled =
             group && !_groupSelection.Any(_fixedObjects.Contains);
     }
 
     /// <summary>Resolve the exact current group before opening or applying a dialog.</summary>
-    private bool TryGroupTransformTargets(out ForgeProjectManifest project, out ForgeSceneManifest scene, out ForgeSceneEntity[] entities)
+    private bool TryGroupEditTargets(out ForgeProjectManifest project, out ForgeSceneManifest scene, out ForgeSceneEntity[] entities)
     {
         project = null!; scene = null!; entities = [];
         if (_currentProject is not { } currentProject || _currentScene is not { } currentScene ||
@@ -39,7 +39,7 @@ public partial class MainWindow
     /// <summary>Open a group dialog, then commit a complete validated plan as one undoable edit.</summary>
     private async Task EditGroupTransformAsync(Func<GroupTransformTarget[], Window> buildDialog, string titleKey)
     {
-        if (!TryGroupTransformTargets(out var project, out var scene, out var selected)) return;
+        if (!TryGroupEditTargets(out var project, out var scene, out var selected)) return;
         var selectedIds = selected.Select(e => e.Id).ToHashSet();
         var targets = selected.Select(e => new GroupTransformTarget(e.Id, e.Name, ForgeSceneTransform2D.Read(e))).ToArray();
         Dictionary<Guid, ForgeTransform2D>? changes;
@@ -48,7 +48,7 @@ public partial class MainWindow
         catch (Exception error) { ReportError(EditorLocalization.Get(titleKey), error); return; }
         finally { _confirming = false; }
         if (changes is null) return;
-        if (!TryGroupTransformTargets(out var currentProject, out var currentScene, out var currentSelected) ||
+        if (!TryGroupEditTargets(out var currentProject, out var currentScene, out var currentSelected) ||
             !ReferenceEquals(project, currentProject) || !ReferenceEquals(scene, currentScene) ||
             !selectedIds.SetEquals(currentSelected.Select(e => e.Id)) ||
             changes.Any(pair => !selectedIds.Contains(pair.Key) || !InspectorTransformRules.IsValid(pair.Value)))
