@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        28,
+        29,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1831,6 +1831,93 @@ extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsBody3DSensorContacts(
     });
 #else
     return unsupported_physics3d(engine,world,entity,contact_set,buffer,capacity,required_count);
+#endif
+}
+
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+namespace {
+/// Require the enabled and synchronized solver before any joint command or snapshot.
+template<class Operation>
+ForgeResult with_physics3d_joint_world(ForgeEngineHandle engine, ForgeWorldHandle world, Operation operation) noexcept {
+    return with_physics3d_world(engine,world,[&](WorldSession& target) {
+        if(!target.physics3d||target.physics3d_sync_failed)
+            return physics3d_error(FORGE_INVALID_STATE,"Physics3D: joint solver unavailable.");
+        return operation(target);
+    });
+}
+}
+#endif
+
+/// Bind two live public EntityHandles to one real solver joint, publishing only on success.
+extern "C" ForgeResult FORGE_CALL Forge_CreatePhysicsDistanceJoint3D(
+    ForgeEngineHandle engine,ForgeWorldHandle world,const ForgePhysics3DDistanceJointDesc* description,
+    ForgePhysics3DJointHandle* out_joint) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if(!description||!out_joint)return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: joint description/output required.");
+    if(description->struct_size<sizeof(*description))return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: joint description undersized.");
+    if(description->reserved||description->reserved2||description->first_entity==description->second_entity)
+        return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: reserved field or duplicate joint endpoint.");
+    return with_physics3d_joint_world(engine,world,[&](WorldSession& target) {
+        const auto first=target.entities.find(description->first_entity),second=target.entities.find(description->second_entity);
+        if(first==target.entities.end()||second==target.entities.end()||!target.world->is_alive(first->second)||!target.world->is_alive(second->second))
+            return physics3d_error(FORGE_INVALID_HANDLE,"Physics3D: invalid joint endpoint.");
+        const auto a=target.physics3d_bodies.find(description->first_entity),b=target.physics3d_bodies.find(description->second_entity);
+        if(a==target.physics3d_bodies.end()||b==target.physics3d_bodies.end())
+            return physics3d_error(FORGE_NOT_FOUND,"Physics3D: joint endpoint has no attached body.");
+        if(target.physics3d->distance_joint_count()>=forge::physics3d::max_distance_joints)
+            return physics3d_error(FORGE_RESOURCE_EXHAUSTED,"Physics3D: joint capacity reached.");
+        const forge::physics3d::DistanceJointDescription joint{a->second,b->second,
+            {description->anchor_first_x,description->anchor_first_y,description->anchor_first_z},
+            {description->anchor_second_x,description->anchor_second_y,description->anchor_second_z},
+            description->rest_length,description->hertz,description->damping_ratio};
+        const auto id=target.physics3d->create_distance_joint(joint);
+        if(!id)return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: invalid distance joint.");
+        *out_joint=id;
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,description,out_joint);
+#endif
+}
+
+/// Destroy a joint without changing either endpoint's entity or body attachment.
+extern "C" ForgeResult FORGE_CALL Forge_DestroyPhysicsJoint3D(
+    ForgeEngineHandle engine,ForgeWorldHandle world,ForgePhysics3DJointHandle joint) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    return with_physics3d_joint_world(engine,world,[&](WorldSession& target) {
+        if(!target.physics3d->destroy_joint(joint))return physics3d_error(FORGE_INVALID_HANDLE,"Physics3D: stale or foreign joint.");
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,joint);
+#endif
+}
+
+/// Convert native body IDs to live public handles and publish one complete joint snapshot.
+extern "C" ForgeResult FORGE_CALL Forge_GetPhysicsDistanceJoint3D(
+    ForgeEngineHandle engine,ForgeWorldHandle world,ForgePhysics3DJointHandle joint,ForgePhysics3DDistanceJointState* out_state) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if(!out_state)return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: joint state output required.");
+    if(out_state->struct_size<sizeof(*out_state))return physics3d_error(FORGE_BUFFER_TOO_SMALL,"Physics3D: joint state undersized.");
+    return with_physics3d_joint_world(engine,world,[&](WorldSession& target) {
+        const auto value=target.physics3d->distance_joint_state(joint);
+        if(!value)return physics3d_error(FORGE_INVALID_HANDLE,"Physics3D: stale or foreign joint.");
+        ForgeEntityHandle first{},second{};
+        for(const auto& [entity,body]:target.physics3d_bodies) {
+            if(body==value->first)first=entity;
+            if(body==value->second)second=entity;
+        }
+        if(!first||!second||!target.entities.contains(first)||!target.entities.contains(second)||
+            !target.world->is_alive(target.entities.at(first))||!target.world->is_alive(target.entities.at(second)))
+            return physics3d_error(FORGE_INTERNAL_ERROR,"Physics3D: joint endpoint identity missing.");
+        *out_state=ForgePhysics3DDistanceJointState{sizeof(*out_state),0,first,second,
+            value->world_anchor_first.x,value->world_anchor_first.y,value->world_anchor_first.z,
+            value->world_anchor_second.x,value->world_anchor_second.y,value->world_anchor_second.z,
+            value->rest_length,value->current_length,value->hertz,value->damping_ratio};
+        return FORGE_OK;
+    });
+#else
+    return unsupported_physics3d(engine,world,joint,out_state);
 #endif
 }
 

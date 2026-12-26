@@ -424,6 +424,37 @@ FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsBody3DSensorContacts(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, uint32_t contact_set,
     ForgeEntityHandle* buffer, uint32_t capacity, uint32_t* required_count);
 
+/// ABI 1.29: a world-owned 3D distance joint; opaque handle distinct from Physics2D.
+typedef uint64_t ForgePhysics3DJointHandle;
+typedef struct ForgePhysics3DDistanceJointDesc {
+    uint32_t struct_size, reserved;
+    ForgeEntityHandle first_entity, second_entity;
+    float anchor_first_x, anchor_first_y, anchor_first_z;
+    float anchor_second_x, anchor_second_y, anchor_second_z;
+    float rest_length, hertz, damping_ratio;
+    uint32_t reserved2;
+} ForgePhysics3DDistanceJointDesc;
+typedef struct ForgePhysics3DDistanceJointState {
+    uint32_t struct_size, reserved;
+    ForgeEntityHandle first_entity, second_entity;
+    float world_anchor_first_x, world_anchor_first_y, world_anchor_first_z;
+    float world_anchor_second_x, world_anchor_second_y, world_anchor_second_z;
+    float rest_length, current_length, hertz, damping_ratio;
+} ForgePhysics3DDistanceJointState;
+/// Local COM anchors in metres; rigid if hertz=damping_ratio=0, otherwise a damped spring.
+/// Both live attached solid endpoints must belong to this 3D World; at least one dynamic.
+/// The pair retains its physical filters. Output is written only on successful creation.
+FORGE_API ForgeResult FORGE_CALL Forge_CreatePhysicsDistanceJoint3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, const ForgePhysics3DDistanceJointDesc* description,
+    ForgePhysics3DJointHandle* out_joint);
+/// Release one live joint; endpoint detachment/destruction automatically releases its joints.
+FORGE_API ForgeResult FORGE_CALL Forge_DestroyPhysicsJoint3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgePhysics3DJointHandle joint);
+/// Read current world anchors/length without advancing the simulation. No failure writes the output.
+FORGE_API ForgeResult FORGE_CALL Forge_GetPhysicsDistanceJoint3D(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgePhysics3DJointHandle joint,
+    ForgePhysics3DDistanceJointState* out_state);
+
 /// @brief Adds or replaces an entity's project-relative forge.sprite2d asset reference.
 FORGE_API ForgeResult FORGE_CALL Forge_SetEntitySprite2D(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
