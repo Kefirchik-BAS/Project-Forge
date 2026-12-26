@@ -32,9 +32,114 @@ BodyDescription box(Vec3 position) {
     d.density=1.0f;
     return d;
 }
+// Exercise real Jolt constraints, not merely an authored distance or projected render pose.
+void distance_joints() {
+    World world;
+    BodyDescription fixed;fixed.position={0,5,0};fixed.half_extent={.2f,.2f,.2f};
+    const auto anchor=world.create(fixed);
+    auto bob_desc=box({0,3,0});bob_desc.collision_mask=0;
+    const auto bob=world.create(bob_desc);
+    DistanceJointDescription rigid{anchor,bob,{}, {},2,0,0};
+    const auto rod=world.create_distance_joint(rigid);
+    require(rod&&rod!=anchor&&rod!=bob&&world.distance_joint_count()==1,"rigid distance creation with independent filter");
+    const auto initial=world.distance_joint_state(rod);
+    require(initial&&initial->first==anchor&&initial->second==bob&&near(initial->current_length,2,.001f)&&
+        initial->world_anchor_first==fixed.position&&initial->world_anchor_second==bob_desc.position&&world.tick()==0,
+        "joint snapshot initial world anchors without stepping");
+    require(world.set_velocity(bob,{3,0,0}),"drive pendulum");advance(world,30);
+    const auto swinging=world.distance_joint_state(rod);
+    require(swinging&&near(swinging->current_length,2,.025f)&&std::abs(swinging->world_anchor_second.x)>.3f,
+        "real Jolt rod holds distance while swinging");
+    advance(world,120);
+    require(near(world.distance_joint_state(rod)->current_length,2,.025f),"rigid constraint remains stable");
+    const auto before=world.state(bob)->position.y;
+    require(world.destroy_joint(rod)&&!world.distance_joint_state(rod)&&!world.destroy_joint(rod)&&!world.distance_joint_count(),
+        "explicit removal invalidates joint ID immediately");
+    require(world.set_velocity(bob,{}),"released body reset velocity");advance(world,30);
+    require(world.state(bob)->position.y<before-.8f,"released body falls without the constraint");
+
+    World springs({0,0,0});
+    const auto pin=springs.create(fixed);
+    auto end_desc=bob_desc;end_desc.position={3,5,0};end_desc.linear_damping=0;
+    const auto end=springs.create(end_desc);
+    DistanceJointDescription elastic{pin,end,{}, {},1.5f,3,.65f};
+    const auto spring=springs.create_distance_joint(elastic);
+    require(spring&&spring!=rod&&near(springs.distance_joint_state(spring)->current_length,3,.001f),"spring stretched initially");
+    advance(springs,1);
+    require(springs.distance_joint_state(spring)->current_length>2.7f&&springs.distance_joint_state(spring)->current_length<3,
+        "spring yields gradually instead of snapping like rigid distance");
+    advance(springs,180);
+    require(near(springs.distance_joint_state(spring)->current_length,1.5f,.04f)&&
+        springs.distance_joint_state(spring)->hertz==3&&near(springs.distance_joint_state(spring)->damping_ratio,.65f,.0001f),
+        "damped spring converges to rest length");
+    require(!world.distance_joint_state(spring)&&!world.destroy_joint(spring)&&!springs.distance_joint_state(rod),"foreign joint IDs rejected");
+    require(springs.destroy(pin)&&!springs.distance_joint_count()&&!springs.distance_joint_state(spring)&&springs.state(end),
+        "destroying endpoint removes joint before backend body; survivor remains live");
+    advance(springs,3);
+
+    World rotated({0,0,0});
+    BodyDescription turned=fixed;turned.position={0,0,0};turned.rotation={0,0,.70710678f,.70710678f};
+    const auto a=rotated.create(turned);auto d=bob_desc;d.position={3,1,0};
+    const auto b=rotated.create(d);const auto c=rotated.create(fixed);
+    auto sensor_desc=fixed;sensor_desc.sensor=true;const auto sensor=rotated.create(sensor_desc);
+    DistanceJointDescription offset{a,b,{1,0,0},{.5f,0,0},3.5f,0,0};
+    const auto off=rotated.create_distance_joint(offset);const auto pose=rotated.distance_joint_state(off);
+    require(off&&pose&&near(pose->world_anchor_first.x,0,.001f)&&near(pose->world_anchor_first.y,1,.001f)&&
+        near(pose->world_anchor_second.x,3.5f,.001f)&&near(pose->current_length,3.5f,.001f),"anchors rotate with local COM frame");
+    auto bad=offset;bad.first=b;require(!rotated.create_distance_joint(bad),"self joint fails");
+    bad=offset;bad.first=end;require(!rotated.create_distance_joint(bad),"foreign body fails");
+    bad=offset;bad.first=0;require(!rotated.create_distance_joint(bad),"zero body fails");
+    bad=offset;bad.second=c;require(!rotated.create_distance_joint(bad),"static-static fails");
+    bad=offset;bad.first=sensor;require(!rotated.create_distance_joint(bad),"sensor joint fails");
+    bad=offset;bad.anchor_first.x=std::numeric_limits<float>::quiet_NaN();require(!rotated.create_distance_joint(bad),"NaN anchor fails");
+    bad=offset;bad.anchor_second.z=101;require(!rotated.create_distance_joint(bad),"oversized anchor fails");
+    bad=offset;bad.rest_length=0;require(!rotated.create_distance_joint(bad),"zero rest length fails");
+    bad=offset;bad.rest_length=201;require(!rotated.create_distance_joint(bad),"extreme rest length fails");
+    bad=offset;bad.hertz=31;require(!rotated.create_distance_joint(bad),"spring frequency bound");
+    bad=offset;bad.hertz=.01f;require(!rotated.create_distance_joint(bad),"spring minimum frequency");
+    bad=offset;bad.damping_ratio=.5f;require(!rotated.create_distance_joint(bad),"rigid damping rejected");
+    bad=offset;bad.hertz=3;bad.damping_ratio=1.1f;require(!rotated.create_distance_joint(bad),"spring damping bound");
+    require(rotated.distance_joint_count()==1,"invalid descriptions do not modify world");
+    const auto dynamic_peer=rotated.create(box({5,1,0}));
+    const auto pair=rotated.create_distance_joint({b,dynamic_peer,{}, {},2,0,0});
+    require(pair,"dynamic-dynamic joint");
+    require(rotated.set_velocity(dynamic_peer,{2,0,0}),"dynamic pair drive");advance(rotated,10);
+    require(near(rotated.distance_joint_state(pair)->current_length,2,.04f),"both dynamic body solver constraint");
+    const auto independent=rotated.create_distance_joint({c,dynamic_peer,{}, {},5,0,0});
+    require(independent&&rotated.destroy(b)&&rotated.distance_joint_count()==1&&!rotated.distance_joint_state(off)&&
+        !rotated.distance_joint_state(pair)&&rotated.distance_joint_state(independent),"destroy removes all and only attached joints");
+    bad=offset;require(!rotated.create_distance_joint(bad),"destroyed body cannot create constraint");
+    advance(rotated,10);
+
+    // Adding a constraint to an already sleeping body must activate it. Removal must likewise wake it.
+    World sleeper;
+    const auto floor=sleeper.create(ground());const auto suspended=sleeper.create(box({0,1.5f,0}));
+    const auto ceiling=sleeper.create(fixed);advance(sleeper,400);
+    std::vector<BodyId> contacts;
+    require(sleeper.contacts(suspended,ContactSet::Active,contacts)&&contacts==std::vector<BodyId>{floor},
+        "sleeping dynamic body on solid floor");
+    const auto lift=sleeper.create_distance_joint({ceiling,suspended,{}, {},1,0,0});
+    require(lift,"constraint added to sleeping body");advance(sleeper,400);
+    require(near(sleeper.state(suspended)->position.y,4,.06f)&&
+        sleeper.contacts(suspended,ContactSet::Active,contacts)&&contacts.empty(),"constraint wakes and lifts sleeping body");
+    require(sleeper.destroy_joint(lift),"remove sleeping constraint");advance(sleeper,240);
+    require(near(sleeper.state(suspended)->position.y,.5f,.07f)&&
+        sleeper.contacts(suspended,ContactSet::Active,contacts)&&contacts==std::vector<BodyId>{floor},
+        "constraint removal wakes body; original collision remains in effect");
+
+    // The creation budget is deterministic. A full table does not invalidate existing records.
+    World limited({0,0,0});const auto l=limited.create(fixed),r=limited.create(bob_desc);
+    JointId last{};
+    for(std::size_t n=0;n<max_distance_joints;++n) {last=limited.create_distance_joint({l,r,{}, {},2,0,0});require(last,"bounded joint slot");}
+    require(limited.distance_joint_count()==max_distance_joints&&!limited.create_distance_joint({l,r,{}, {},2,0,0}),"joint capacity rejection");
+    require(limited.destroy_joint(last),"capacity slot released");
+    const auto replacement=limited.create_distance_joint({l,r,{}, {},2,0,0});
+    require(replacement&&replacement!=last&&limited.destroy(r)&&!limited.distance_joint_count(),"joint IDs never reused; complete endpoint cleanup");
+}
 } // namespace
 
 int main() {
+    distance_joints();
     // Drop a box and a sphere onto a real Jolt floor; check the trajectory and resting contact.
     World world;
     const auto floor=world.create(ground());
