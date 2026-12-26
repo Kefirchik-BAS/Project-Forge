@@ -4,6 +4,9 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Open the same object editor from the inspector.</summary>
+    private void OnEditObjectLayersButton(object? sender, Avalonia.Interactivity.RoutedEventArgs args) => OnEditObjectLayers();
+
     /// <summary>Apply a confirmed layer edit as one scene history entry.</summary>
     private async void OnEditObjectLayers()
     {

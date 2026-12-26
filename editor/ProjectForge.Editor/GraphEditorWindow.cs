@@ -385,7 +385,7 @@ internal sealed partial class GraphEditorWindow : Window
         _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
         _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + NodeWidth(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
         _canvas.Height = Math.Max(1000, _draft.Document.Nodes.Select(n => n.Position.Y + _originY + NodeHeight(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
-        _canvas.Children.Clear(); _cards.Clear(); _lines.Clear();
+        _canvas.Children.Clear(); _cards.Clear(); _lines.Clear(); _nodeLayouts.Clear();
         foreach (var node in _draft.Document.Nodes) AddCard(node);
         DrawEdges();
         RefreshInspector();
@@ -483,56 +483,44 @@ internal sealed partial class GraphEditorWindow : Window
     private void AddCard(GraphNode node)
     {
         var style = _workspace.Style(node.NodeTypeId, node.Id);
-        double width = style.Width, height = NodeHeight(node.NodeTypeId, node.Id);
+        var portLayout = _workspace.Layout(node.NodeTypeId);
+        int horizontal = Math.Max(portLayout.Count(p => p.EndsWith(":top", StringComparison.Ordinal)),
+            portLayout.Count(p => p.EndsWith(":bottom", StringComparison.Ordinal)));
+        double width = Math.Max(style.Width, 16 + 48 * horizontal);
+        var layout = MeasureCard(node, width, style.Height);
+        _nodeLayouts[node.Id] = layout;
+        double height = layout.Height;
         var card = new Border
         {
             Width = width, Height = height, CornerRadius = new CornerRadius(style.Shape == "rounded" ? 8 : 0), BorderThickness = new Thickness(2),
             Background = new SolidColorBrush(Color.Parse("#2D3445")), ClipToBounds = true
         };
-        var content = new Canvas();
-        content.Width = width - 4;
-        content.Height = height - 4;
+        var content = new Canvas { Width = width - 4, Height = height - 4 };
         card.Child = content;
         var header = new Border
         {
-            Width = width - 4, Height = 34, Background = new SolidColorBrush(Color.Parse(SceneGraphDraft.IsEvent(node.NodeTypeId) ? "#715441" : "#374D69")),
-            Child = new TextBlock { Text = NodeLabel(node.NodeTypeId), Margin = new Thickness(8, 5), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+            Background = new SolidColorBrush(Color.Parse(SceneGraphDraft.IsEvent(node.NodeTypeId) ? "#715441" : "#374D69")),
+            Child = new TextBlock { Text = NodeLabel(node.NodeTypeId), Margin = new Thickness(4),
+                FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
         };
+        PlaceControl(header, layout.Title);
         content.Children.Add(header);
-        var summary = new TextBlock
-        {
-            Width = width - 20, Height = 35, FontSize = 11, Text = Summary(node),
-            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis
-        };
-        Canvas.SetLeft(summary, 8); Canvas.SetTop(summary, 38); content.Children.Add(summary);
-        var ports = GraphNodeTypes.Ports(node.NodeTypeId);
-        bool hasTop = _workspace.Layout(node.NodeTypeId).Any(p => p.EndsWith(":top", StringComparison.Ordinal));
-        if (hasTop) { header.Height = 27; Canvas.SetTop(header, 24); }
-        if (hasTop) { Canvas.SetTop(summary, 53); summary.Height = 23; }
-        foreach (var port in ports)
+        var summary = new TextBlock { FontSize = 11, Text = Summary(node), TextWrapping = TextWrapping.Wrap };
+        PlaceControl(summary, layout.Summary);
+        content.Children.Add(summary);
+        foreach (var port in GraphNodeTypes.Ports(node.NodeTypeId))
         {
             bool outgoing = port.Direction == "output";
-            var button = new Button { Content = PortLabel(port.Id), Height = 25, Width = 92, FontSize = 11,
-                HorizontalContentAlignment = outgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            var button = new Button
+            {
+                Content = new TextBlock { Text = PortLabel(port.Id), FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center },
+                Padding = new Thickness(3), MinWidth = 0, MinHeight = 0,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
                 Background = port.Id == "false" ? new SolidColorBrush(Color.Parse("#7E454D")) :
-                    new SolidColorBrush(Color.Parse("#3D655E")) };
-            var anchor = _workspace.Anchor(node.NodeTypeId, port.Id, width, height);
-            var side = _workspace.Layout(node.NodeTypeId).Single(p => p.StartsWith(port.Id + ":", StringComparison.Ordinal)).Split(':')[1];
-            if (side is "top" or "bottom")
-            {
-                button.Width = Math.Min(width / Math.Max(1, _workspace.Layout(node.NodeTypeId).Count(p => p.EndsWith(":" + side, StringComparison.Ordinal))), 140); button.Height = 22;
-                button.HorizontalContentAlignment = HorizontalAlignment.Center;
-                Canvas.SetLeft(button, Math.Clamp(anchor.X - button.Width / 2, 0, width - button.Width));
-                Canvas.SetTop(button, side == "top" ? 0 : height - 22);
-            }
-            else
-            {
-                button.Width = Math.Min(160, (width - 8) / 2); button.Height = 22;
-                Canvas.SetLeft(button, side == "right" ? width - button.Width - 2 : 2);
-                Canvas.SetTop(button, anchor.Y - 11);
-                button.HorizontalContentAlignment = side == "right" ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            }
-            button.ClipToBounds = true;
+                    new SolidColorBrush(Color.Parse("#3D655E"))
+            };
+            PlaceControl(button, layout.Ports[port.Id]);
             ToolTip.SetTip(button, PortLabel(port.Id));
             button.Click += (_, _) =>
             {
@@ -770,8 +758,8 @@ internal sealed partial class GraphEditorWindow : Window
             var source = _draft.Find(edge.FromNodeId);
             var target = _draft.Find(edge.ToNodeId);
             if (source is null || target is null) continue;
-            var sa = _workspace.Anchor(source.NodeTypeId, edge.FromPortId, from.Width, from.Height);
-            var ta = _workspace.Anchor(target.NodeTypeId, edge.ToPortId, to.Width, to.Height);
+            var sa = PortAnchor(source.Id, edge.FromPortId, from);
+            var ta = PortAnchor(target.Id, edge.ToPortId, to);
             var a = new Point(Canvas.GetLeft(from) + sa.X, Canvas.GetTop(from) + sa.Y);
             var b = new Point(Canvas.GetLeft(to) + ta.X, Canvas.GetTop(to) + ta.Y);
             var line = new Line { StartPoint = a, EndPoint = b, StrokeThickness = 2.5,

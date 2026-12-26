@@ -9,10 +9,20 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    private readonly Dictionary<(Guid Scene, Guid Entity), HashSet<string>> _openedParameters = new();
+
     /// <summary>Reveal existing components and offer unconfigured sections without mutating scene data.</summary>
     private void RefreshParameterMenu(ForgeSceneEntity? entity)
     {
         var menu = new ContextMenu();
+        HashSet<string>? opened = null;
+        if (entity is not null && _currentScene is { } scene)
+        {
+            var identity = (scene.SceneId, entity.Id);
+            if (!_openedParameters.TryGetValue(identity, out opened))
+                _openedParameters[identity] = opened = new HashSet<string>(StringComparer.Ordinal);
+        }
+        EditObjectLayersButton.IsEnabled = entity is not null && !_fixedObjects.Contains(entity.Id);
         foreach (var card in InspectorScrollViewer.GetLogicalDescendants().OfType<Border>())
         {
             if (card.Child is not Expander { Tag: string key } section) continue;
@@ -30,11 +40,13 @@ public partial class MainWindow
                 "HeadingAnimation" => SceneAnimationLibrary.Read(entity) is not null,
                 _ => true
             };
+            used |= opened?.Contains(key) == true;
             card.IsVisible = used;
             if (used || entity is null) continue;
             var option = new MenuItem { Header = EditorLocalization.Get(key) };
             option.Click += (_, _) =>
             {
+                opened?.Add(key);
                 card.IsVisible = section.IsExpanded = true;
                 option.IsEnabled = false;
                 Dispatcher.UIThread.Post(() => section.BringIntoView(), DispatcherPriority.Loaded);
