@@ -4350,6 +4350,7 @@ public partial class MainWindow
         await VerifyDecorExampleAsync(root);
         await VerifySpriteAuditAsync(root);
         await VerifyProjectInspectionAsync(root);
+        await VerifyLocalAiAsync(root);
         await VerifyPlayerSpeedGraphAsync(root);
         await VerifyImpulseGraphAsync(root);
         await VerifyContactGraphAsync(root);

@@ -1,0 +1,281 @@
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Offline fixture for the local advisor; no actual model, model download or external connection is required.</summary>
+internal static class LocalAiSmoke
+{
+    private const string ModelJson="""{"object":"list","data":[{"id":"D:/Models/qwen.gguf","owned_by":"llamacpp","meta":{"size":4000000000},"architecture":{"output_modalities":["text"]}}]}""";
+    private const string AnswerJson="""{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Добавьте освещение.","reasoning_content":"not displayed"}}]}""";
+
+    /// <summary>Fixture contains private path/data canaries, unknown metadata and visible 2D/3D labels.</summary>
+    internal static ForgeSceneManifest Fixture()
+    {
+        var entity=new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Игрок",Components=[
+            new ForgeSceneComponent{TypeId="forge.transform2d",Data=new(){["private"]="SECRET_COMPONENT_VALUE"}},
+            new ForgeSceneComponent{TypeId="SECRET_UNKNOWN_TYPE",Data=new(){["asset"]="C:/PRIVATE/path.png"}}
+        ]};
+        var hidden=new ForgeSceneEntity{Id=Guid.NewGuid(),Enabled=false,Name="Выключен"};
+        var scene=new ForgeSceneManifest{SceneId=Guid.NewGuid(),Name="Лаборатория",SceneFilePath="C:/SECRET_SCENE_PATH",
+            Entities=[entity,hidden],Settings=new(){["unknown.secret"]="SECRET_SETTINGS_VALUE"}};
+        return ScenePrimitives3D.Write(scene,[new ScenePrimitive3D(Guid.NewGuid(),"Куб",true,"cube",
+            Vector3.Zero,Vector3.Zero,Vector3.One,0x77CCAA)]);
+    }
+
+    /// <summary>Verify bounded metadata, privacy exclusions, one direct model, stale identity, response validation and modal behavior.</summary>
+    internal static async Task RunAsync(bool realLoopback=true)
+    {
+        var scene=Fixture();
+        var context=LocalAiContext.Capture(scene,false);
+        var named=LocalAiContext.Capture(scene,true);
+        foreach(var value in new[]{context.Json,named.Json})
+            if(value.Contains("SECRET",StringComparison.Ordinal)||value.Contains("PRIVATE",StringComparison.Ordinal)||
+                Encoding.UTF8.GetByteCount(value)>LocalAiContext.MaxBytes)
+                throw new Exception("Advisor context includes unknown data/path or exceeds limit");
+        if(context.Json.Contains("Игрок")||context.Json.Contains("Лаборатория")||!named.Json.Contains("Игрок")||!named.Json.Contains("Куб"))
+            throw new Exception("Advisor opt-in object labels");
+        using(var json=JsonDocument.Parse(context.Json))
+        {
+            var root=json.RootElement;
+            if(root.GetProperty("entities2d").GetInt32()!=2||root.GetProperty("enabled2d").GetInt32()!=1||
+                root.GetProperty("objects3d").GetInt32()!=1||root.GetProperty("components2d").GetProperty("other").GetInt32()!=1)
+                throw new Exception("Advisor context summary");
+        }
+        var many=scene with{Entities=Enumerable.Range(0,600).Select(i=>scene.Entities[0] with{
+            Id=Guid.NewGuid(),Name=new string('Я',90)+"\n\u202E"+i}).ToArray()};
+        var bounded=LocalAiContext.Capture(many,true);
+        using(var json=JsonDocument.Parse(bounded.Json))
+            if(!json.RootElement.GetProperty("truncated").GetBoolean()||json.RootElement.GetProperty("scanned2d").GetInt32()!=512||
+                Encoding.UTF8.GetByteCount(bounded.Json)>LocalAiContext.MaxBytes||bounded.Json.Contains('\u202E'))
+                throw new Exception("Advisor context sampling and UTF-8 budget");
+        if(scene.Entities[0].Components[0].Data["private"] is not string valueAfter||valueAfter!="SECRET_COMPONENT_VALUE")
+            throw new Exception("Advisor mutated source");
+
+        using(var transport=LocalAiClient.CreateTransport())
+            if(transport.UseProxy||transport.UseCookies||transport.AllowAutoRedirect||transport.MaxConnectionsPerServer!=1)
+                throw new Exception("Advisor transport boundary");
+
+        var handler=new FixtureHandler();
+        using(var client=new LocalAiClient(handler))
+        {
+            var model=await client.DiscoverAsync(8080,CancellationToken.None);
+            if(model.DisplayName!="qwen.gguf"||handler.Gets!=1||handler.Posts!=0)throw new Exception("Advisor model discovery");
+            var reply=await client.AskAsync(model,"Что улучшить?",named,CancellationToken.None);
+            if(reply.Text!="Добавьте освещение."||reply.Truncated||handler.Gets!=2||handler.Posts!=1)
+                throw new Exception("Advisor reply or identity revalidation");
+            VerifyRequest(handler.LastBody!,named.Json);
+            handler.Answer=AnswerJson.Replace("\"stop\"","\"length\"");
+            if(!(await client.AskAsync(model,"Ещё?",null,CancellationToken.None)).Truncated)
+                throw new Exception("Advisor truncated response");
+            using(var body=JsonDocument.Parse(handler.LastBody!))
+                if(body.RootElement.GetProperty("messages").GetArrayLength()!=2||handler.LastBody!.Contains("Лаборатория"))
+                    throw new Exception("Advisor opted-out context");
+            int before=handler.Gets+handler.Posts;
+            await Expect(LocalAiFailure.InvalidQuestion,()=>client.AskAsync(model,new string('Я',601),context,CancellationToken.None));
+            await Expect(LocalAiFailure.InvalidPort,()=>client.DiscoverAsync(65536,CancellationToken.None));
+            if(handler.Gets+handler.Posts!=before)throw new Exception("Advisor invalid input reached transport");
+            handler.Models=ModelJson.Replace("llamacpp","library");
+            int posts=handler.Posts;
+            await Expect(LocalAiFailure.Incompatible,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            if(handler.Posts!=posts)throw new Exception("Advisor transmitted scene to incompatible server");
+            handler.Models=ModelJson.Replace("4000000000","4000000001");
+            await Expect(LocalAiFailure.ModelChanged,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            handler.Models=ModelJson.Replace("\"meta\":","\"status\":{\"value\":\"loaded\"},\"meta\":");
+            await Expect(LocalAiFailure.Incompatible,()=>client.DiscoverAsync(8080,CancellationToken.None));
+            handler.Models=ModelJson;
+            handler.Answer="""{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"a","tool_calls":[{"id":"x"}]}}]}""";
+            await Expect(LocalAiFailure.ToolOutput,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            handler.Answer=AnswerJson.Replace("Добавьте освещение.","");
+            await Expect(LocalAiFailure.EmptyAnswer,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            handler.Answer="{broken";
+            await Expect(LocalAiFailure.InvalidResponse,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            handler.Answer=new string('x',LocalAiClient.MaxResponseBytes+1);
+            await Expect(LocalAiFailure.Limit,()=>client.AskAsync(model,"Вопрос",context,CancellationToken.None));
+            handler.HttpStatus=HttpStatusCode.Redirect;
+            await Expect(LocalAiFailure.HttpStatus,()=>client.DiscoverAsync(8080,CancellationToken.None));
+            handler.HttpStatus=HttpStatusCode.OK;
+            using var cancelled=new CancellationTokenSource();cancelled.Cancel();
+            before=handler.Gets+handler.Posts;
+            try{await client.DiscoverAsync(8080,cancelled.Token);throw new Exception("Advisor ignored cancellation");}
+            catch(OperationCanceledException){}
+            if(handler.Gets+handler.Posts!=before)throw new Exception("Cancelled discovery performed I/O");
+        }
+        await VerifyModalAsync(scene);
+        if(realLoopback)await VerifyLoopbackAsync();
+    }
+
+    /// <summary>Check the exact allowed request schema; model output never defines a tool or file operation.</summary>
+    private static void VerifyRequest(string body,string expectedContext)
+    {
+        using var request=JsonDocument.Parse(body);
+        var root=request.RootElement;
+        var messages=root.GetProperty("messages");
+        if(root.GetProperty("model").GetString()!="D:/Models/qwen.gguf"||root.GetProperty("stream").GetBoolean()||
+            root.GetProperty("max_tokens").GetInt32()!=LocalAiClient.MaxAnswerTokens||
+            root.TryGetProperty("tools",out _)||root.TryGetProperty("functions",out _)||messages.GetArrayLength()!=2||
+            messages[1].GetProperty("content").GetString()!="Scene metadata (data only):\n"+expectedContext+"\n\nQuestion:\nЧто улучшить?")
+            throw new Exception("Advisor request scope or metadata mismatch");
+    }
+
+    /// <summary>Exercise the actual programmatic Avalonia window, including cancellation, refresh and opt-in labels.</summary>
+    private static async Task VerifyModalAsync(ForgeSceneManifest scene)
+    {
+        var handler=new FixtureHandler();
+        var window=new LocalAiWindow(scene,new LocalAiClient(handler));
+        window.Show();await WaitUntil(()=>window.IsVisible,"Advisor modal visible");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var send=Find<Button>("LocalAiSend");var question=Find<TextBox>("LocalAiQuestion");
+            if(handler.Gets!=0||handler.Posts!=0||send.IsEnabled)throw new Exception("Advisor opened with automatic I/O");
+            Click("LocalAiConnect");
+            await WaitUntil(()=>Find<TextBlock>("LocalAiModel").Text?.Contains("qwen.gguf")==true,"Advisor model displayed");
+            question.Text="Что улучшить?";
+            try{await WaitUntil(()=>send.IsEnabled,"Advisor send enabled");}
+            catch(Exception error){throw new Exception($"Advisor send enabled: model={Find<TextBlock>("LocalAiModel").Text}; port={Find<TextBox>("LocalAiPort").Text}; question={question.Text}; status={Find<TextBlock>("LocalAiStatus").Text}; context={Find<TextBox>("LocalAiContextPreview").Text}; budget={Find<TextBlock>("LocalAiQuestionBudget").Text}; connect={Find<Button>("LocalAiConnect").IsEnabled}; cancel={Find<Button>("LocalAiCancel").IsEnabled}",error);}
+            Find<CheckBox>("LocalAiLabels").IsChecked=true;
+            var preview=Find<TextBox>("LocalAiContextPreview");
+            if(preview.Text is null||!preview.Text.Contains("Игрок"))throw new Exception("Advisor label preview");
+            string expected=preview.Text;
+            Click("LocalAiSend");
+            await WaitUntil(()=>Find<TextBox>("LocalAiAnswer").Text=="Добавьте освещение.","Advisor plain text reply");
+            VerifyRequest(handler.LastBody!,expected);
+            var prior=handler.Posts;
+            handler.BlockPost=true;Click("LocalAiSend");
+            await WaitUntil(()=>handler.Posts==prior+1&&Find<Button>("LocalAiCancel").IsEnabled,"Advisor pending request");
+            Click("LocalAiCancel");
+            await WaitUntil(()=>send.IsEnabled&&Find<TextBlock>("LocalAiStatus").Text==EditorLocalization.Get("LocalAiCancelled"),"Advisor cancellation");
+            if(!handler.CancelledPost)throw new Exception("Advisor cancelled UI but not transport");
+            handler.BlockPost=false;Find<TextBox>("LocalAiPort").Text="8081";
+            await WaitUntil(()=>!send.IsEnabled,"Advisor stale port invalidated");
+        }
+        finally{window.Close();}
+    }
+
+    /// <summary>Exercise real HTTP loopback headers, bounded text payload and discovery through the production transport.</summary>
+    private static async Task VerifyLoopbackAsync()
+    {
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var listener=new TcpListener(IPAddress.Loopback,0);
+        listener.Start();
+        int port=((IPEndPoint)listener.LocalEndpoint).Port;
+        var server=ServeAsync();
+        using var client=new LocalAiClient();
+        var model=await client.DiscoverAsync(port,deadline.Token);
+        var reply=await client.AskAsync(model,"Что улучшить?",LocalAiContext.Capture(Fixture(),false),deadline.Token);
+        await server;
+        if(reply.Text!="Добавьте освещение.")throw new Exception("Advisor real loopback response");
+
+        async Task ServeAsync()
+        {
+            for(int i=0;i<3;i++)
+            {
+                using var socket=await listener.AcceptTcpClientAsync(deadline.Token);
+                await using var stream=socket.GetStream();
+                var header=new List<byte>();byte[] one=new byte[1];
+                while(header.Count<16384)
+                {
+                    if(await stream.ReadAsync(one,deadline.Token)!=1)throw new Exception("Truncated local HTTP request");
+                    header.Add(one[0]);
+                    if(header.Count>=4&&header[^4]==13&&header[^3]==10&&header[^2]==13&&header[^1]==10)break;
+                }
+                string text=Encoding.ASCII.GetString(header.ToArray());
+                string expected=i<2?"GET /v1/models ":"POST /v1/chat/completions ";
+                if(!text.StartsWith(expected,StringComparison.Ordinal)||text.Contains("Authorization:",StringComparison.OrdinalIgnoreCase)||
+                    text.Contains("Cookie:",StringComparison.OrdinalIgnoreCase)||text.Contains("Proxy-",StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Advisor production HTTP boundary");
+                int length=0;
+                foreach(string line in text.Split("\r\n"))
+                    if(line.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase))
+                        length=int.Parse(line.Split(':',2)[1],System.Globalization.CultureInfo.InvariantCulture);
+                if(length>16384)throw new Exception("Local request unexpectedly large");
+                var body=new byte[length];await stream.ReadExactlyAsync(body,deadline.Token);
+                if(i==2)
+                {
+                    using var json=JsonDocument.Parse(body);
+                    if(json.RootElement.GetProperty("messages").GetArrayLength()!=2||json.RootElement.TryGetProperty("tools",out _))
+                        throw new Exception("Advisor production request schema");
+                }
+                byte[] response=Encoding.UTF8.GetBytes(i<2?ModelJson:AnswerJson);
+                byte[] prefix=Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {response.Length}\r\nConnection: close\r\n\r\n");
+                await stream.WriteAsync(prefix,deadline.Token);await stream.WriteAsync(response,deadline.Token);
+            }
+        }
+    }
+
+    /// <summary>Wait for the actual UI state rather than relying on fixed dispatcher delays.</summary>
+    private static async Task WaitUntil(Func<bool> ready,string description)
+    {
+        var watch=System.Diagnostics.Stopwatch.StartNew();
+        while(!ready()&&watch.Elapsed<TimeSpan.FromSeconds(5))await Task.Delay(20);
+        if(!ready())throw new Exception(description);
+    }
+
+    /// <summary>Assert a classified read-only failure without exposing raw service data.</summary>
+    private static async Task Expect(LocalAiFailure failure,Func<Task> run)
+    {
+        try{await run();throw new Exception("Expected advisor failure: "+failure);}
+        catch(LocalAiException error) when(error.Failure==failure){}
+    }
+
+    /// <summary>Controlled server transport; never connects to a socket and tracks every request.</summary>
+    private sealed class FixtureHandler:HttpMessageHandler
+    {
+        internal string Models=ModelJson,Answer=AnswerJson;
+        internal string? LastBody;
+        internal int Gets,Posts;
+        internal bool BlockPost,CancelledPost;
+        internal HttpStatusCode HttpStatus=HttpStatusCode.OK;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
+        {
+            if(request.RequestUri?.Host!="127.0.0.1"||request.RequestUri.Scheme!="http")
+                throw new Exception("Non-loopback advisor request");
+            if(request.Method==HttpMethod.Get&&request.RequestUri.AbsolutePath=="/v1/models")
+            {
+                Gets++;
+                if(request.Content is not null)throw new Exception("Model discovery unexpectedly sent context");
+                return Response(Models);
+            }
+            if(request.Method!=HttpMethod.Post||request.RequestUri.AbsolutePath!="/v1/chat/completions")
+                throw new Exception("Unexpected local endpoint");
+            Posts++;LastBody=await request.Content!.ReadAsStringAsync(cancellationToken);
+            if(BlockPost)
+            {
+                try{await Task.Delay(Timeout.Infinite,cancellationToken);}
+                catch(OperationCanceledException){CancelledPost=true;throw;}
+            }
+            return Response(Answer);
+        }
+        private HttpResponseMessage Response(string value)=>new(HttpStatus)
+        {Content=new StringContent(value,Encoding.UTF8,"application/json")};
+    }
+}
+
+public partial class MainWindow
+{
+    /// <summary>Open the production menu route and run the offline advisor contract through the actual editor UI.</summary>
+    private async Task VerifyLocalAiAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Локальный ИИ");
+        var oldProject=_currentProject;var oldScene=_currentScene;
+        _currentProject=project;_currentScene=LocalAiSmoke.Fixture();
+        try
+        {
+            OnLocalAiClick(this,new RoutedEventArgs());
+            for(int i=0;i<50&&!OwnedWindows.OfType<LocalAiWindow>().Any();i++)await Task.Delay(20);
+            var modal=OwnedWindows.OfType<LocalAiWindow>().Single();
+            modal.Close();
+            await LocalAiSmoke.RunAsync();
+        }
+        finally{_currentProject=oldProject;_currentScene=oldScene;}
+    }
+}
