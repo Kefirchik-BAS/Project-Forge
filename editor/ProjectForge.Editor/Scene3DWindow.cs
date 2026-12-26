@@ -31,6 +31,8 @@ internal sealed class Scene3DWindow : Window
     private readonly ComboBox _bodyMode = new() {Name="Scene3DBodyMode"};
     private readonly StackPanel _bodyFields = new() {Spacing=4};
     private readonly StackPanel _rotationLockFields = new() {Spacing=4};
+    private readonly Button _jointEdit=new(){Name="Scene3DJointEdit"};
+    private readonly TextBlock _jointSummary=new(){Name="Scene3DJointSummary",TextWrapping=TextWrapping.Wrap};
     private readonly CheckBox _sensor=new(){Name="Scene3DBodySensor"};
     private readonly ComboBox _collisionLayer=new(){Name="Scene3DBodyCollisionLayer"};
     private readonly CheckBox[] _collisionMask=Enumerable.Range(0,8).Select(i=>new CheckBox
@@ -195,6 +197,8 @@ internal sealed class Scene3DWindow : Window
         var filterHelp=Label(T("Scene3DBodyCollisionHelp"));filterHelp.TextWrapping=TextWrapping.Wrap;
         _bodyFields.Children.Add(filterHelp);
 
+        _jointEdit.Content=T("Scene3DJointEdit");_jointEdit.Click+=async(_,_)=>await EditJointAsync();
+        _bodyFields.Children.Add(_jointSummary);_bodyFields.Children.Add(_jointEdit);
         _fields.Children.Add(_bodyFields);
         _characterToggle.Click+=(_,_)=>ToggleCharacter();
         _fields.Children.Add(_characterToggle);
@@ -620,7 +624,7 @@ internal sealed class Scene3DWindow : Window
     {
         int i=SelectedDraftIndex();if(i<0||_draft.Count>=ScenePrimitives3D.Limit||!CommitFields())return;
         var before=CaptureDraft();
-        var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Name=CopyName(p.Name),Position=p.Position with { X=p.Position.X<=99?p.Position.X+1:p.Position.X-1 } });
+        var p=_draft[i];_draft.Add(p with { Id=Guid.NewGuid(),Name=CopyName(p.Name),Joint=null,Position=p.Position with { X=p.Position.X<=99?p.Position.X+1:p.Position.X-1 } });
         if(!ProjectMeshAssets.WithinBudget(_draft,_meshAssets)){_draft.RemoveAt(_draft.Count-1);_assetStatus.Text=T("Scene3DMeshBudget");return;}
         RecordDraft(before);RefreshList(_draft.Count-1);
     }
@@ -656,7 +660,7 @@ internal sealed class Scene3DWindow : Window
             Guid id;
             do{id=Guid.NewGuid();}while(!ids.Add(id));
             string name=UniqueCopyName(source.Name,names);names.Add(name);
-            var copy=source with{Id=id,Name=name,Position=position,RenderHidden=false};
+            var copy=source with{Id=id,Name=name,Position=position,RenderHidden=false,Joint=null};
             if(!copy.IsValid)return false;
             copies.Add(copy);
         }
@@ -690,7 +694,7 @@ internal sealed class Scene3DWindow : Window
         var id=Guid.NewGuid();
         if(_draft.Any(p=>p.Id==id)||_source.Entities.Any(e=>e.Id==id))return;
         var position=sameScene?source.Position with{X=source.Position.X<=99?source.Position.X+1:source.Position.X-1}:source.Position;
-        var item=source with{Id=id,Name=CopyName(source.Name,!sameScene),Position=position};
+        var item=source with{Id=id,Name=CopyName(source.Name,!sameScene),Position=position,Joint=null};
         if(!item.IsValid)return;
         Dictionary<string,ObjTriangle[]> assets;
         try{assets=ProjectMeshAssets.Load(_projectDirectory,_draft.Append(item));}
@@ -759,6 +763,7 @@ internal sealed class Scene3DWindow : Window
             if(_canvas.Camera is not null)_canvas.Camera=_camera;
         }
         _draft.RemoveAt(i);
+        ScenePrimitives3D.PruneInvalidJoints(_draft);
         RecordDraft(before);
         var matches=_draft.Where(Matches).ToArray();
         RebuildList(matches.Length==0?null:matches[Math.Clamp(row,0,matches.Length-1)].Id,reveal:false);LoadFields();
@@ -894,6 +899,32 @@ internal sealed class Scene3DWindow : Window
         RecordDraft(before);RefreshList(i);
     }
 
+    /// <summary>Commit a single validated link edit, preserving the selected object and undo snapshot.</summary>
+    private async Task EditJointAsync()
+    {
+        int i=SelectedDraftIndex();
+        if(i<0||_importing||!CommitFields())return;
+        var owner=_draft[i];
+        var result=await new SceneDistanceJoint3DWindow(owner,_draft.ToArray()).ShowDialog<SceneDistanceJoint3DWindow.Result?>(this);
+        if(result is null||!IsVisible||_selectedId!=owner.Id||i>=_draft.Count||_draft[i]!=owner||result.Joint==owner.Joint)return;
+        var proposed=owner with{Joint=result.Joint};
+        if(result.Joint is { } joint&&(!joint.IsValid(owner.Id)||!_draft.Any(target=>joint.CanConnect(owner,target))))return;
+        var before=CaptureDraft();_draft[i]=proposed;RecordDraft(before);RefreshList(i);
+    }
+
+    /// <summary>Explain whether the selected body owns a persistent link and whether it is active.</summary>
+    private void RefreshJointEditor()
+    {
+        int index=SelectedDraftIndex();
+        if(index<0){_jointEdit.IsEnabled=false;_jointSummary.Text="";return;}
+        var owner=_draft[index];
+        _jointEdit.IsEnabled=owner.Body is {Sensor:false}&&_draft.Any(target=>new SceneDistanceJoint3D(target.Id,1).CanConnect(owner,target));
+        if(owner.Joint is not { } joint){_jointSummary.Text=T("Scene3DJointNone");return;}
+        var target=_draft.First(p=>p.Id==joint.Target);
+        _jointSummary.Text=T(joint.Hertz==0?"Scene3DJointRigid":"Scene3DJointSpringLabel")+" · "+target.Name+" · "+
+            joint.RestLength.ToString("G6",CultureInfo.InvariantCulture)+" m"+(owner.Enabled&&target.Enabled?"":" · "+T("JointDisabled"));
+    }
+
     /// <summary>Rotation-lock axes are meaningful only for a dynamic solver body.</summary>
     private void UpdateBodyFieldVisibility()
     {
@@ -956,7 +987,7 @@ internal sealed class Scene3DWindow : Window
         if(candidate!=_draft[i])
         {
             var before=CaptureDraft();
-            _draft[i]=candidate;RecordDraft(before,editField);
+            _draft[i]=candidate;ScenePrimitives3D.PruneInvalidJoints(_draft);RecordDraft(before,editField);
         }
         else RefreshHistoryButtons();
         if(characterRemoved){_characterFields.IsVisible=false;_characterToggle.Content=T("Scene3DCharacterAdd");}
@@ -970,6 +1001,7 @@ internal sealed class Scene3DWindow : Window
     /// <summary>Send an independent snapshot to the software authoring preview.</summary>
     private void RefreshPreview()
     {
+        RefreshJointEditor();
         var missing=_draft.Select(p=>p.AssetPath).OfType<string>().Distinct(StringComparer.Ordinal).Where(a=>!_meshAssets.ContainsKey(a)).ToArray();
         bool budget=ProjectMeshAssets.WithinBudget(_draft,_meshAssets);
         _assetStatus.Text=!budget?T("Scene3DMeshBudget"):missing.Length>0?T("Scene3DMeshMissing")+": "+string.Join(", ",missing):"";
@@ -1122,6 +1154,7 @@ internal sealed class Scene3DCanvas : Control
     internal int VisibleSphereSegments {get;private set;}
     internal int VisibleProbeSegments {get;private set;}
     internal int VisibleBodySegments {get;private set;}
+    internal int VisibleJointSegments {get;private set;}
     internal int VisibleVelocitySegments {get;private set;}
 
 
@@ -1129,12 +1162,12 @@ internal sealed class Scene3DCanvas : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);context.FillRectangle(SceneBackground,new Rect(Bounds.Size));
-        VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleSphereSegments=0;VisibleContactSegments=0;VisibleGroundSegments=0;VisibleGridSegments=0;
+        VisibleBodySegments=0;VisibleJointSegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleSphereSegments=0;VisibleContactSegments=0;VisibleGroundSegments=0;VisibleGridSegments=0;
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||!_mesh.HasGeometry)return;
         var faces=ProjectFaces();
         for(int i=0;i<faces.Length;i++)faces[i].Draw(context,faces[i].Id==Selected?SelectedFacePen:null);
         if(ShowGrid && Camera is null)DrawPlacementGrid(context);
-        if(ShowBodies)DrawBodyWire(context);
+        if(ShowBodies){DrawBodyWire(context);DrawJointWire(context);}
         if(SegmentProbe is { } probe)DrawSegmentProbe(context,probe);
         if(SphereProbe is { } sphere)DrawSphereProbe(context,sphere);
         if(ContactProbe is { } contacts)DrawContactProbe(context,contacts);
@@ -1282,6 +1315,22 @@ internal sealed class Scene3DCanvas : Control
             +Draw(_items.Where(p=>p.Body is {Sensor:true}).SelectMany(SceneColliderWire3D.Segments),Brushes.MediumPurple)
             +Draw(_items.Where(p=>p.Body is {Motion:"dynamic"}).SelectMany(SceneColliderWire3D.Segments),Brushes.Gold);
         VisibleVelocitySegments=Draw(BodyDiagnostics.Where(b=>b.Dynamic).SelectMany(b=>SceneColliderWire3D.VelocitySegments(b.Position,b.Velocity)),Brushes.Magenta);
+    }
+
+    /// <summary>Show enabled authored links in collider view, with unscaled COM anchors and distinct mode colours.</summary>
+    private void DrawJointWire(DrawingContext context)
+    {
+        var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
+        foreach(var owner in _items)
+        {
+            if(!owner.Enabled||owner.Joint is not { } joint)continue;
+            var target=_items.FirstOrDefault(p=>p.Id==joint.Target);
+            if(!target.Enabled||!joint.CanConnect(owner,target))continue;
+            if(projection.Segment(SceneDistanceJoint3D.WorldAnchor(owner,joint.AnchorOwner),SceneDistanceJoint3D.WorldAnchor(target,joint.AnchorTarget)) is not { } line)continue;
+            var brush=joint.Hertz==0?Brushes.Lime:Brushes.DeepPink;
+            context.DrawLine(new Pen(brush,2.4),line.A,line.B);
+            context.DrawEllipse(brush,null,line.A,3,3);context.DrawEllipse(brush,null,line.B,3,3);VisibleJointSegments++;
+        }
     }
 
     /// <summary>Retain one ordered projected frame while mesh, view camera and viewport size are unchanged.</summary>

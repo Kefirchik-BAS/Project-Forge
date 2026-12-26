@@ -147,6 +147,9 @@
         },
         {
           "$ref": "#/$defs/primitives3dV13"
+        },
+        {
+          "$ref": "#/$defs/primitives3dV14"
         }
       ]
     },
@@ -4100,6 +4103,396 @@
               "motion": {
                 "const": "static"
               }
+            }
+          }
+        }
+      ]
+    },
+    "primitives3dV14": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "items"
+      ],
+      "properties": {
+        "version": {
+          "const": 14
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/primitive3dV14"
+          }
+        }
+      }
+    },
+    "primitive3dV14": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "enabled",
+        "kind",
+        "position",
+        "rotation",
+        "scale",
+        "rgb",
+        "asset",
+        "angular_velocity",
+        "control_speed",
+        "body",
+        "character",
+        "joint"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "[^ ]"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "cube",
+            "sphere",
+            "cylinder",
+            "plane",
+            "obj"
+          ]
+        },
+        "position": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          }
+        },
+        "rotation": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          }
+        },
+        "scale": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 20
+          }
+        },
+        "rgb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16777215
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "angular_velocity": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          }
+        },
+        "control_speed": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "body": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/body3dV13"
+            }
+          ]
+        },
+        "character": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "walk_speed",
+                "jump_speed",
+                "acceleration",
+                "braking",
+                "jump_buffer_ms",
+                "coyote_ms",
+                "camera_relative"
+              ],
+              "properties": {
+                "walk_speed": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 12
+                },
+                "jump_speed": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 15
+                },
+                "acceleration": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "braking": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "jump_buffer_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 250
+                },
+                "coyote_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 250
+                },
+                "camera_relative": {
+                  "type": "boolean"
+                }
+              }
+            }
+          ]
+        },
+        "joint": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/distanceJoint3d"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "obj"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "asset": {
+                "type": "string",
+                "maxLength": 114,
+                "pattern": "^Assets/Meshes/[^/\\\\:*?\"<>|]+\\.[oO][bB][jJ]$"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "asset": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "body": {
+                "type": "object"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "angular_velocity": {
+                "const": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "control_speed": {
+                "const": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "character": {
+                "type": "object"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "properties": {
+                  "motion": {
+                    "const": "dynamic"
+                  },
+                  "shape": {
+                    "const": "capsule"
+                  },
+                  "gravity_factor": {
+                    "exclusiveMinimum": 0
+                  },
+                  "rotation_locks": {
+                    "enum": [
+                      5,
+                      7
+                    ]
+                  }
+                }
+              },
+              "rotation": {
+                "prefixItems": [
+                  {
+                    "const": 0
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "const": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "joint": {
+                "type": "object"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "properties": {
+                  "sensor": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "distanceJoint3d": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target",
+        "rest_length",
+        "anchor_owner",
+        "anchor_target",
+        "hertz",
+        "damping_ratio"
+      ],
+      "properties": {
+        "target": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "rest_length": {
+          "type": "number",
+          "minimum": 0.025,
+          "maximum": 200
+        },
+        "anchor_owner": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          }
+        },
+        "anchor_target": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 100
+          }
+        },
+        "hertz": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "damping_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "hertz": {
+              "const": 0
+            },
+            "damping_ratio": {
+              "const": 0
+            }
+          }
+        },
+        {
+          "properties": {
+            "hertz": {
+              "minimum": 0.1
             }
           }
         }

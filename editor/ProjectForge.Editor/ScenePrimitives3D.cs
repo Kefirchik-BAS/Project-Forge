@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using ProjectForge.GameSdk;
 
 namespace ProjectForge.Editor;
 
@@ -48,14 +49,30 @@ internal readonly record struct SceneCharacter3D(float WalkSpeed,float JumpSpeed
     internal bool HasJumpGrace=>JumpBufferMs>0||CoyoteMs>0;
 }
 
+/// <summary>One persistent outgoing rigid distance joint or damped spring, in local centre-of-mass metres.</summary>
+internal readonly record struct SceneDistanceJoint3D(Guid Target,float RestLength,Vector3 AnchorOwner=default,
+    Vector3 AnchorTarget=default,float Hertz=0,float DampingRatio=0)
+{
+    internal DistanceJoint3DDescription Describe(Guid owner)=>new(new(owner),new(Target),RestLength,AnchorOwner,AnchorTarget,Hertz,DampingRatio);
+    internal bool IsValid(Guid owner)=>Describe(owner).IsValid;
+    /// <summary>Convert an unscaled local COM anchor using the same XYZ rotation as the body.</summary>
+    internal static Vector3 WorldAnchor(ScenePrimitive3D item,Vector3 anchor)=>
+        Vector3.Transform(anchor,Matrix4x4.CreateRotationX(item.Rotation.X*MathF.PI/180)*
+            Matrix4x4.CreateRotationY(item.Rotation.Y*MathF.PI/180)*Matrix4x4.CreateRotationZ(item.Rotation.Z*MathF.PI/180))+item.Position;
+    /// <summary>Require two distinct solid bodies with at least one dynamic, even when disabled in the scene.</summary>
+    internal bool CanConnect(ScenePrimitive3D owner,ScenePrimitive3D target)=>owner.Id!=target.Id&&Target==target.Id&&
+        owner.Body is {Sensor:false} a&&target.Body is {Sensor:false} b&&(a.Motion=="dynamic"||b.Motion=="dynamic");
+}
+
 /// <summary>A scene-local primitive; angles are degrees, applied X then Y then Z. RenderHidden is a runtime-only override and is never serialized.</summary>
 internal readonly record struct ScenePrimitive3D(Guid Id, string Name, bool Enabled, string Kind,
-    Vector3 Position, Vector3 Rotation, Vector3 Scale, int Rgb, string? AssetPath=null, Vector3 AngularVelocity=default, float ControlSpeed=0, SceneBody3D? Body=null, bool RenderHidden=false, SceneCharacter3D? Character=null)
+    Vector3 Position, Vector3 Rotation, Vector3 Scale, int Rgb, string? AssetPath=null, Vector3 AngularVelocity=default, float ControlSpeed=0, SceneBody3D? Body=null, bool RenderHidden=false, SceneCharacter3D? Character=null, SceneDistanceJoint3D? Joint=null)
 {
     internal bool IsValid => Id != Guid.Empty && !string.IsNullOrWhiteSpace(Name) && Name.Length <= 80 &&
         !Name.Any(char.IsControl) && ((Kind is "cube" or "plane" or "sphere" or "cylinder" && AssetPath is null)||(Kind=="obj"&&ProjectMeshAssets.IsPath(AssetPath))) && InRange(Position,-100,100) &&
         InRange(Rotation,-360,360) && InRange(AngularVelocity,-360,360) && ControlSpeed is >= 0 and <= 20 && InRange(Scale,.05f,20) && Rgb is >= 0 and <= 0xFFFFFF &&
         (Body is null || (Body.Value.IsValid && AngularVelocity==Vector3.Zero && ControlSpeed==0)) &&
+        (Joint is null || Joint.Value.IsValid(Id)) &&
         (Character is null || (Character.Value.IsValid && Body is {Motion:"dynamic",Shape:"capsule",GravityFactor:>0} c &&
             (c.RotationLocks&5)==5 && Rotation.X==0 && Rotation.Z==0));
 
@@ -76,14 +93,14 @@ internal static class ScenePrimitives3D
     internal const string Key = "forge.primitives3d";
     internal const int Limit = 128;
 
-    /// <summary>Read strict v1–v13 JSON, whether just authored or loaded from the project file.</summary>
+    /// <summary>Read strict v1–v14 JSON, whether just authored or loaded from the project file.</summary>
     internal static ScenePrimitive3D[] Read(ForgeSceneManifest scene)
     {
         if (scene.Settings is null || !scene.Settings.TryGetValue(Key,out var raw)) return [];
         try
         {
             if (raw is not JsonElement root || root.ValueKind != JsonValueKind.Object ||
-                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13))
+                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14))
                 throw Invalid();
             int version=root.GetProperty("version").GetInt32();
             bool assets=version>=2;
@@ -92,7 +109,7 @@ internal static class ScenePrimitives3D
             var result = new List<ScenePrimitive3D>();
             foreach (var item in items.EnumerateArray())
             {
-                if (item.ValueKind != JsonValueKind.Object || item.EnumerateObject().Count() != (version>=8?13:version>=5?12:version==4?11:version==3?10:assets?9:8)) throw Invalid();
+                if (item.ValueKind != JsonValueKind.Object || item.EnumerateObject().Count() != (version>=14?14:version>=8?13:version>=5?12:version==4?11:version==3?10:assets?9:8)) throw Invalid();
                 result.Add(new(item.GetProperty("id").GetGuid(),item.GetProperty("name").GetString() ?? "",
                     item.GetProperty("enabled").GetBoolean(),item.GetProperty("kind").GetString() ?? "",
                     Vector(item.GetProperty("position")),Vector(item.GetProperty("rotation")),
@@ -100,7 +117,8 @@ internal static class ScenePrimitives3D
                     version>=3?Vector(item.GetProperty("angular_velocity")):Vector3.Zero,
                     version>=4?item.GetProperty("control_speed").GetSingle():0,
                     version>=5?ReadBody(item.GetProperty("body"),version):null,
-                    Character:version>=8?ReadCharacter(item.GetProperty("character"),version):null));
+                    Character:version>=8?ReadCharacter(item.GetProperty("character"),version):null,
+                    Joint:version>=14?ReadJoint(item.GetProperty("joint")):null));
             }
             Validate(result);
             return result.ToArray();
@@ -170,12 +188,37 @@ internal static class ScenePrimitives3D
         version>=9?(object)new {walk_speed=c.WalkSpeed,jump_speed=c.JumpSpeed,acceleration=c.Acceleration,braking=c.Braking}:
         new {walk_speed=c.WalkSpeed,jump_speed=c.JumpSpeed}:null;
 
+    /// <summary>Read the exact optional joint contract. Collection validation resolves target identity.</summary>
+    private static SceneDistanceJoint3D? ReadJoint(JsonElement raw)
+    {
+        if(raw.ValueKind==JsonValueKind.Null)return null;
+        if(raw.ValueKind!=JsonValueKind.Object||raw.EnumerateObject().Count()!=6)throw Invalid();
+        return new(raw.GetProperty("target").GetGuid(),raw.GetProperty("rest_length").GetSingle(),
+            Vector(raw.GetProperty("anchor_owner")),Vector(raw.GetProperty("anchor_target")),
+            raw.GetProperty("hertz").GetSingle(),raw.GetProperty("damping_ratio").GetSingle());
+    }
+
+    /// <summary>Serialize only authored values, never runtime identifiers or solver state.</summary>
+    private static object? WriteJoint(SceneDistanceJoint3D? value)=>value is { } j?new
+    {
+        target=j.Target,rest_length=j.RestLength,anchor_owner=Values(j.AnchorOwner),anchor_target=Values(j.AnchorTarget),
+        hertz=j.Hertz,damping_ratio=j.DampingRatio
+    }:null;
+
     /// <summary>Return a new settings snapshot; empty collections preserve the original scene format.</summary>
     internal static ForgeSceneManifest Write(ForgeSceneManifest scene,IReadOnlyCollection<ScenePrimitive3D> items)
     {
         Validate(items);
         var settings = new Dictionary<string,object?>(scene.Settings ?? new());
         if (items.Count == 0) settings.Remove(Key);
+        else if(items.Any(p=>p.Joint.HasValue))
+            settings[Key]=JsonSerializer.SerializeToElement(new {version=14,items=items.Select(p=>new
+            {
+                id=p.Id,name=p.Name,enabled=p.Enabled,kind=p.Kind,position=Values(p.Position),
+                rotation=Values(p.Rotation),scale=Values(p.Scale),rgb=p.Rgb,asset=p.AssetPath,
+                angular_velocity=Values(p.AngularVelocity),control_speed=p.ControlSpeed,body=WriteBody(p.Body,14),
+                character=WriteCharacter(p.Character,14),joint=WriteJoint(p.Joint)
+            }).ToArray()});
         else if(items.Any(p=>p.Character.HasValue||p.Body is {HasCollisionFilter:true} or {Sensor:true}))
         {
             int version=items.Any(p=>p.Body is {Sensor:true})?13:items.Any(p=>p.Body is {HasCollisionFilter:true})?12:items.Any(p=>p.Character is {CameraRelative:true})?11:items.Any(p=>p.Character is {HasJumpGrace:true})?10:items.Any(p=>p.Character is {HasAcceleration:true})?9:8;
@@ -226,11 +269,28 @@ internal static class ScenePrimitives3D
     }
 
     /// <summary>Reject invalid primitives, duplicate IDs and unbounded batches atomically.</summary>
-    private static void Validate(IReadOnlyCollection<ScenePrimitive3D> items)
+    internal static void Validate(IReadOnlyCollection<ScenePrimitive3D> items)
     {
         if (items.Count > Limit || items.Any(p => !p.IsValid) || items.Select(p=>p.Id).Distinct().Count()!=items.Count)
             throw Invalid();
+        var byId=items.ToDictionary(p=>p.Id);
+        foreach(var owner in items)
+            if(owner.Joint is { } joint&&(!byId.TryGetValue(joint.Target,out var target)||!joint.CanConnect(owner,target)))
+                throw Invalid();
     }
+
+    /// <summary>Detach invalid authored links only during an explicit endpoint edit, within the same undo snapshot.</summary>
+    internal static void PruneInvalidJoints(List<ScenePrimitive3D> items)
+    {
+        var byId=items.ToDictionary(p=>p.Id);
+        for(int i=0;i<items.Count;i++)
+            if(items[i].Joint is { } joint&&(!byId.TryGetValue(joint.Target,out var target)||!joint.CanConnect(items[i],target)))
+                items[i]=items[i] with{Joint=null};
+    }
+
+    /// <summary>Remap scene-local endpoints on a whole-scene copy; a single copied object gets no outgoing link.</summary>
+    internal static ScenePrimitive3D RemapCopy(ScenePrimitive3D item,IReadOnlyDictionary<Guid,Guid> ids)=>
+        item with{Id=ids[item.Id],Joint=item.Joint is { } joint&&ids.TryGetValue(joint.Target,out var target)?joint with{Target=target}:null};
 
     /// <summary>Read an exact three-number vector, not strings or missing elements.</summary>
     private static Vector3 Vector(JsonElement element)

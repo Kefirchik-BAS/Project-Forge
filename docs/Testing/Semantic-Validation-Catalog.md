@@ -26,6 +26,8 @@ Semantic validation must be deterministic, side-effect-free, cancellable at safe
 | SEM-IPC-001 | IPC envelope / IPC | sequence is a decimal string representing an unsigned 64-bit integer in the inclusive range 0…18446744073709551615. Parse without floating-point conversion. | Reject envelope before dispatch; emit stable invalid-range diagnostic. |
 | SEM-GRAPH-001 | Visual Logic graph / Visual Logic | Every GraphFunction.entry_node_id and GraphEvent.entry_node_id resolves to an existing node in the same graph. | Reject graph compilation/activation; identify function/event and missing node IDs. |
 | SEM-GRAPH-002 | Visual Logic graph / Visual Logic | Every ExposedParameter.variable_id resolves to a variable declared in the same graph; all cross-references remain within the graph identity. | Reject graph validation; identify unresolved variable reference. |
+| SEM-SCENE-3D-001 | 3D scene v14 / Editor | Every local 3D UUID is unique, case-independent. | Reject scene load or commit; report duplicate UUID. |
+| SEM-SCENE-3D-002 | 3D scene v14 / Physics | Each authored distance joint resolves to a different solid body in the same scene; at least one endpoint is dynamic. Disabled bodies retain authored links. | Reject missing, self, sensor, nonphysical and static-static links. |
 | SEM-MOD-001 | Module registry / Module System | Every module_id is canonical and unique within the registry. | Reject registry load; report all duplicate/canonicalization conflicts without silently renaming IDs. |
 | SEM-MOD-002 | Module registry / Module System | Every dependency target exists exactly once in the same registry. | Reject registry load; report consumer and missing/ambiguous provider. |
 | SEM-MOD-003 | Module registry / Module System | Dependency mode matches process identity: in_process is valid only for a reusable library (process_role: null) or equal non-null roles; ipc is valid only between different non-null process roles. | Reject invalid edge; report consumer/provider roles and declared mode. |
@@ -38,13 +40,19 @@ Rule IDs are stable contract identifiers. Diagnostic codes may be more specific 
 
 ## 3. Fixture mapping
 
-The current tests/Contract/SchemaFixtures/fixtures.json contains twelve semantic-negative fixtures covering all ten stable rule IDs:
+The current tests/Contract/SchemaFixtures/fixtures.json contains eighteen semantic-negative fixtures covering all twelve stable rule IDs:
 
 | Fixture ID | Required rule | Schema-stage expectation | Semantic-stage expectation |
 |---|---|---|---|
 | ipc-envelope.semantic.uint64-overflow | SEM-IPC-001 | Accept | Reject |
 | graph.semantic.dangling-entry-node | SEM-GRAPH-001 | Accept | Reject |
 | graph.semantic.dangling-exposed-variable | SEM-GRAPH-002 | Accept | Reject |
+| scene.joint3d.v14.duplicates | SEM-SCENE-3D-001 | Accept | Reject |
+| scene.joint3d.v14.absent | SEM-SCENE-3D-002 | Accept | Reject |
+| scene.joint3d.v14.self | SEM-SCENE-3D-002 | Accept | Reject |
+| scene.joint3d.v14.sensor-target | SEM-SCENE-3D-002 | Accept | Reject |
+| scene.joint3d.v14.two-static | SEM-SCENE-3D-002 | Accept | Reject |
+| scene.joint3d.v14.no-body | SEM-SCENE-3D-002 | Accept | Reject |
 | module-registry.semantic.duplicate-id | SEM-MOD-001 | Accept | Reject |
 | module-registry.semantic.missing-dependency | SEM-MOD-002 | Accept | Reject |
 | module-registry.semantic.process-role-mismatch | SEM-MOD-003 | Accept | Reject |
@@ -55,7 +63,7 @@ The current tests/Contract/SchemaFixtures/fixtures.json contains twelve semantic
 | third-party-manifest.semantic.dependency-cycle | SEM-DEP-001 | Accept | Reject |
 | third-party-manifest.semantic.duplicate-package-id | SEM-DEP-001 | Accept | Reject |
 
-All ten rule IDs have at least one named semantic-negative fixture. SEM-DEP-001 has separate missing-target, duplicate-ID and dependency-cycle cases. Positive boundary tests are also required; the current authoritative module registry and empty third-party manifest are validated as passing documents.
+All twelve rule IDs have at least one named semantic-negative fixture. SEM-DEP-001 has separate missing-target, duplicate-ID and dependency-cycle cases. Positive boundary tests are also required; the current authoritative module registry and empty third-party manifest are validated as passing documents.
 
 ## 4. Registry validation algorithm contract
 

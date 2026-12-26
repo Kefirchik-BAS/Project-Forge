@@ -8,13 +8,14 @@ namespace ProjectForge.Editor;
 internal sealed partial class EngineRuntimeService
 {
     private readonly Dictionary<Guid,(ulong Handle,DistanceJoint3DDescription Description)> _sceneDistanceJoints3D=new();
+    private Dictionary<Guid,(ulong Handle,DistanceJoint3DDescription Description)> _authoredDistanceJoints3D=new();
     internal bool SupportsPhysics3DDistanceJoints=>NativeAbiMinor()>=29;
 
     /// <summary>Validate authored scene-local endpoints and register a unique, runtime-only token.</summary>
     internal bool TryCreateSceneJoint3D(in DistanceJoint3DDescription description,out Guid token)
     {
         token=default;
-        if(_disposed||!SupportsPhysics3DDistanceJoints||!description.IsValid||_sceneDistanceJoints3D.Count>=512||
+        if(_disposed||!SupportsPhysics3DDistanceJoints||!description.IsValid||_sceneDistanceJoints3D.Count+_authoredDistanceJoints3D.Count>=512||
             !TryResolveScene3DBody(description.First,out var first,out var a)||!TryResolveScene3DBody(description.Second,out var second,out var b)||
             a.Sensor||b.Sensor||(a.Motion!="dynamic"&&b.Motion!="dynamic"))return false;
         var native=ForgeAbiPhysics3DDistanceJointDesc.From(description,first,second);
@@ -39,7 +40,20 @@ internal sealed partial class EngineRuntimeService
     internal bool TryReadSceneJoint3D(Guid token,out DistanceJoint3DState state)
     {
         state=default;
-        if(_disposed||_world3D==0||!SupportsPhysics3DDistanceJoints||!_sceneDistanceJoints3D.TryGetValue(token,out var joint)||
+        return _sceneDistanceJoints3D.TryGetValue(token,out var joint)&&TryReadSceneJoint3DSample(joint,out state);
+    }
+
+    /// <summary>Read authored links by owner UUID; SDK tokens cannot release these scene-owned constraints.</summary>
+    internal bool TryReadAuthoredJoint3D(Guid owner,out DistanceJoint3DState state)
+    {
+        state=default;
+        return _authoredDistanceJoints3D.TryGetValue(owner,out var joint)&&TryReadSceneJoint3DSample(joint,out state);
+    }
+
+    private bool TryReadSceneJoint3DSample((ulong Handle,DistanceJoint3DDescription Description) joint,out DistanceJoint3DState state)
+    {
+        state=default;
+        if(_disposed||_world3D==0||!SupportsPhysics3DDistanceJoints||
             !TryResolveScene3DBody(joint.Description.First,out var first,out _)||!TryResolveScene3DBody(joint.Description.Second,out var second,out _))return false;
         var native=new ForgeAbiPhysics3DDistanceJointState{StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DDistanceJointState>()};
         try

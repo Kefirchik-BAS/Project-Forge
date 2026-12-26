@@ -613,6 +613,150 @@ public partial class MainWindow
         Console.WriteLine("3D collision filters: authoring, undo, v12, Jolt, F5 and standalone PASS");
     }
 
+    /// <summary>Real 3D joint inspector, strict v14 copy/undo and the shared native F5/standalone entry points.</summary>
+    private async Task VerifyAuthoredDistanceJoints3DAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"3D шарниры");
+        var baseline=await _projectService.LoadMainSceneAsync(project);
+        var pin=new ScenePrimitive3D(Guid.NewGuid(),"Опора",true,"cube",new(0,5,0),Vector3.Zero,new(.4f),0x445566);
+        pin=pin with{Body=SceneBody3D.DefaultFor(pin)};
+        var bob=new ScenePrimitive3D(Guid.NewGuid(),"Маятник",true,"sphere",new(0,3,0),Vector3.Zero,new(.6f),0xCC8844);
+        bob=bob with{Body=SceneBody3D.DefaultFor(bob) with{Motion="dynamic",Density=1,Velocity=new(2,0,0)}};
+        var sensor=pin with{Id=Guid.NewGuid(),Name="Триггер",Position=new(4,4,0),Body=pin.Body!.Value with{Sensor=true}};
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        _currentProject=project;_currentScene=ScenePrimitives3D.Write(baseline,[pin,bob,sensor]);
+        int Version(ForgeSceneManifest scene)=>((JsonElement)scene.Settings![ScenePrimitives3D.Key]!).GetProperty("version").GetInt32();
+        var link=new SceneDistanceJoint3D(bob.Id,2);
+        var desired=new[]{pin with{Joint=link},bob,sensor};
+        bool supported=EngineRuntimeService.QueryNativeAbiMinor()>=29&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        try
+        {
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+            var modal=OwnedWindows.OfType<Scene3DWindow>().Single();
+            T Control<T>(string name) where T:Control=>modal.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            void Click(string name)=>Control<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var canvas=Control<Scene3DCanvas>("Scene3DPreview");
+            var list=Control<ListBox>("Scene3DObjects");
+            async Task Edit(bool spring)
+            {
+                Click("Scene3DJointEdit");
+                for(int n=0;n<40&&!modal.OwnedWindows.OfType<SceneDistanceJoint3DWindow>().Any();n++)await Task.Delay(25);
+                var dialog=modal.OwnedWindows.OfType<SceneDistanceJoint3DWindow>().Single();
+                T Field<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+                var target=Field<ComboBox>("Scene3DJointTarget");
+                if(target.ItemCount!=1||target.SelectedIndex!=0)throw new Exception("Incompatible joint target available");
+                var length=Field<TextBox>("Scene3DJointLength");
+                length.Text="0";
+                Field<Button>("Scene3DJointApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(!dialog.IsVisible)throw new Exception("Invalid length applied");
+                Field<Button>("Scene3DJointFit").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(length.Text!="2")throw new Exception("3D joint fit distance");
+                Field<CheckBox>("Scene3DJointSpring").IsChecked=spring;
+                Field<Button>("Scene3DJointApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for(int n=0;n<40&&modal.OwnedWindows.OfType<SceneDistanceJoint3DWindow>().Any();n++)await Task.Delay(25);
+                await Task.Delay(40);
+            }
+            await Edit(false);
+            if(canvas.Items[0]!=desired[0])throw new Exception("Rigid joint authoring");
+            await Edit(true);
+            if(canvas.Items[0].Joint is not {Hertz:3,DampingRatio:.7f})throw new Exception("Spring authoring");
+            Click("Scene3DUndo");if(canvas.Items[0]!=desired[0])throw new Exception("Joint edit undo");
+            Click("Scene3DRedo");if(canvas.Items[0].Joint is not {Hertz:3})throw new Exception("Joint edit redo");
+            Click("Scene3DUndo");
+            Control<CheckBox>("Scene3DShowBodies").IsChecked=true;await Task.Delay(50);
+            using(var bitmap=new Avalonia.Media.Imaging.RenderTargetBitmap(new Avalonia.PixelSize((int)modal.Bounds.Width,(int)modal.Bounds.Height)))
+                bitmap.Render(modal);
+            CaptureTestWindow(modal,"3d-authored-joint");
+            if(canvas.VisibleJointSegments!=1)throw new Exception("No wire for authored link");
+            Click("Scene3DCopy");
+            if(canvas.Items.Length!=4||canvas.Items[^1].Joint is not null)throw new Exception("Single copy retained an outgoing link");
+            Click("Scene3DUndo");
+            list.SelectedIndex=1;await Task.Delay(50);
+            Control<ComboBox>("Scene3DBodyMode").SelectedIndex=0;await Task.Delay(50);
+            if(canvas.Items[0].Joint is not null)throw new Exception("Joint survived removal of endpoint body");
+            Click("Scene3DUndo");if(canvas.Items[0]!=desired[0]||canvas.Items[1]!=bob)throw new Exception("Endpoint undo did not recover link");
+            Click("Scene3DDelete");if(canvas.Items[0].Joint is not null||canvas.Items.Length!=2)throw new Exception("Joint survived endpoint deletion");
+            Click("Scene3DUndo");if(!canvas.Items.SequenceEqual(desired))throw new Exception("Delete undo did not recover link");
+            Click("Scene3DApply");await Task.Delay(80);
+            var authored=_currentScene!;
+            if(Version(authored)!=14||!ScenePrimitives3D.Read(authored).SequenceEqual(desired))throw new Exception("v14 authored roundtrip");
+            await _projectService.SaveSceneAsync(project,authored);
+            var reopened=await _projectService.LoadMainSceneAsync(project);
+            if(!ScenePrimitives3D.Read(reopened).SequenceEqual(desired))throw new Exception("Saved joint changed");
+            var copied=ScenePrimitives3D.Read(await _projectService.DuplicateSceneAsync(project,"Main.forgeScene","Копия шарниров"));
+            if(copied[0].Joint!=(link with{Target=copied[1].Id})||copied.Select(p=>p.Id).Intersect(desired.Select(p=>p.Id)).Any())
+                throw new Exception("Scene copy failed joint UUID remap");
+            var legacy=ScenePrimitives3D.Write(baseline,[pin,bob,sensor]);if(Version(legacy)!=13||ScenePrimitives3D.Read(legacy).Any(p=>p.Joint.HasValue))
+                throw new Exception("No joint should retain previous scene format");
+            foreach(var bad in new[]{desired[0] with{Joint=link with{Target=pin.Id}},desired[0] with{Joint=link with{Target=sensor.Id}},
+                desired[0] with{Joint=link with{Target=Guid.NewGuid()}},desired[0] with{Joint=link with{RestLength=float.NaN}}})
+            {
+                try{ScenePrimitives3D.Write(baseline,[bad,bob,sensor]);throw new Exception("Invalid joint accepted");}
+                catch(InvalidDataException){}
+            }
+            var invalid=System.Text.Json.Nodes.JsonNode.Parse(((JsonElement)authored.Settings![ScenePrimitives3D.Key]!).GetRawText())!;
+            invalid["items"]![1]!.AsObject().Remove("joint");
+            try{ScenePrimitives3D.Read(authored with{Settings=new(authored.Settings){[ScenePrimitives3D.Key]=JsonSerializer.SerializeToElement(invalid)}});throw new Exception("Missing v14 joint field accepted");}
+            catch(InvalidDataException){}
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            using var runtime=EngineRuntimeService.StartScene(directory,baseline.Entities,null,100,"WASD",scene3D:[pin with{Body=null}]);
+            var before=runtime.CaptureScene3D();
+            try{runtime.ConfigureScene3D(desired);}
+            catch(NotSupportedException) when(!supported)
+            {
+                if(!runtime.CaptureScene3D().SequenceEqual(before)||runtime.TryReadAuthoredJoint3D(pin.Id,out _))
+                    throw new Exception("Unsupported joint destroyed prior scene");
+                Console.WriteLine("3D authored joints: v14 editor/copy/undo and unavailable Jolt/ABI PASS");return;
+            }
+            if(!supported)throw new Exception("Joint launched without ABI 1.29/Jolt");
+            runtime.SetPaused(true);
+            if(!runtime.TryReadAuthoredJoint3D(pin.Id,out var state)||MathF.Abs(state.CurrentLength-2)>.001f)
+                throw new Exception("Missing staged joint");
+            for(int i=0;i<45;i++)runtime.Step();
+            if(!runtime.TryReadAuthoredJoint3D(pin.Id,out state)||MathF.Abs(state.CurrentLength-2)>.05f||MathF.Abs(state.WorldAnchorSecond.X)<.2f)
+                throw new Exception("Staged pendulum not constrained");
+            try{runtime.ConfigureScene3D([desired[0],bob with{Body=null},sensor]);throw new Exception("Invalid target staged");}
+            catch(InvalidDataException){}
+            if(!runtime.TryReadAuthoredJoint3D(pin.Id,out _))throw new Exception("Rejected joint destroyed the existing scene");
+            runtime.ConfigureScene3D([desired[0],bob with{Enabled=false},sensor]);
+            if(runtime.TryReadAuthoredJoint3D(pin.Id,out _)||runtime.CaptureScene3D()[0].Joint!=link)
+                throw new Exception("Disabled endpoint discarded authoring or remained live");
+            runtime.Dispose();
+            StartPreview(directory,reopened.Entities,false,runtimeScene:reopened);
+            try
+            {
+                var world=_runtimeService!;world.SetPaused(true);
+                if(!world.TryReadAuthoredJoint3D(pin.Id,out _))throw new Exception("F5 failed to create authored joint");
+                for(int i=0;i<45;i++)world.Step();
+                if(!world.TryReadAuthoredJoint3D(pin.Id,out state)||MathF.Abs(state.CurrentLength-2)>.05f)throw new Exception("F5 joint solve");
+            }
+            finally{StopRuntime();}
+            string package=Path.Combine(root.FullName,"Joint package"),output=Path.Combine(root.FullName,"Joint export");
+            Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+            File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+            string exe=await ProjectService.ExportGameAsync(package,output,project,reopened);
+            var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
+            if(!ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(exported)).SequenceEqual(desired))
+                throw new Exception("Standalone lost authored joint");
+            var game=RuntimePreviewWindow.OpenGame(exported.ProjectFilePath,Path.Combine(root.FullName,"Joint saves"));
+            try
+            {
+                game.Show();var gameCanvas=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+                bool Solved()=>gameCanvas.Items.Any(p=>p.Id==bob.Id&&MathF.Abs(p.Position.X)>.2f&&MathF.Abs(Vector3.Distance(pin.Position,p.Position)-2)<.06f);
+                for(int i=0;i<100&&!Solved();i++)await Task.Delay(40);
+                if(!Solved())throw new Exception("Standalone joint did not constrain a moving body");
+            }
+            finally{game.Close();}
+        }
+        finally
+        {
+            foreach(var dialog in OwnedWindows.OfType<Scene3DWindow>().ToArray())dialog.Close();
+            StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
+        }
+        Console.WriteLine("3D authored joints: v14 inspector, wire, undo, UUID remap, staged native, F5 and standalone PASS");
+    }
+
     /// <summary>Author a static trigger in the real inspector, save strict v13 and verify native/F5/export behaviour.</summary>
     private async Task VerifyScene3DSensorsAsync(DirectoryInfo root)
     {

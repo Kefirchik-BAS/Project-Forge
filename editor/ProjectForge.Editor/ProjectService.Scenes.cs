@@ -185,7 +185,7 @@ public sealed partial class ProjectService
         };
         var items3D=ScenePrimitives3D.Read(source);
         var ids3D=items3D.ToDictionary(p=>p.Id,_=>Guid.NewGuid());
-        duplicate = ScenePrimitives3D.Write(duplicate,items3D.Select(p=>p with { Id=ids3D[p.Id] }).ToArray());
+        duplicate = ScenePrimitives3D.Write(duplicate,items3D.Select(p=>ScenePrimitives3D.RemapCopy(p,ids3D)).ToArray());
         if(SceneCamera3D.Read(source) is { } camera3D && camera3D.FollowId is Guid follow)
             duplicate=SceneCamera3D.Write(duplicate,camera3D with {FollowId=ids3D[follow]});
         // Known scene-local references follow copied objects; scene-to-scene portals remain pointed at their original targets.

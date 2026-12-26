@@ -51,11 +51,13 @@ internal sealed partial class EngineRuntimeService
         ThrowIfDisposed();
         var snapshot = items.ToArray();
         if (!SceneMovementKeys.TryNormalize(keys,out var validKeys)) throw new ArgumentException("Invalid movement keys.",nameof(keys));
-        if (snapshot.Length > ScenePrimitives3D.Limit || snapshot.Any(p => !p.IsValid) ||
-            snapshot.Select(p => p.Id).Distinct().Count() != snapshot.Length)
-            throw new InvalidDataException("Invalid 3D scene pose collection.");
+        ScenePrimitives3D.Validate(snapshot);
         if(inputCamera is { } camera&&!camera.IsValid)throw new InvalidDataException("Invalid 3D input camera.");
         bool needsPhysics=snapshot.Any(p=>p.Enabled && p.Body.HasValue);
+        var enabledIds=snapshot.Where(p=>p.Enabled).Select(p=>p.Id).ToHashSet();
+        var joints=snapshot.Where(p=>p.Enabled&&p.Joint is { } joint&&enabledIds.Contains(joint.Target)).ToArray();
+        if(joints.Length!=0&&!SupportsPhysics3DDistanceJoints)
+            throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsJointUnavailable"));
         if(needsPhysics && NativeAbiMinor()<17)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsUnavailable"));
         if(snapshot.Any(p=>p.Enabled && p.Body is {HasMotionExtension:true}) && !SupportsPhysics3DMotion)
@@ -83,6 +85,7 @@ internal sealed partial class EngineRuntimeService
 
         ulong staged = 0;
         var handles = new Dictionary<Guid, ulong>();
+        var authoredJoints=new Dictionary<Guid,(ulong Handle,DistanceJoint3DDescription Description)>();
         try
         {
             var config = new ForgeWorldConfig
@@ -143,11 +146,22 @@ internal sealed partial class EngineRuntimeService
                 }
                 finally { Marshal.FreeHGlobal(pointer); }
             }
+            // All bodies must exist before a scene-local link is resolved. Failure destroys only this staged world.
+            foreach(var owner in joints)
+            {
+                var description=owner.Joint!.Value.Describe(owner.Id);
+                var native=ForgeAbiPhysics3DDistanceJointDesc.From(description,handles[owner.Id],handles[description.Second.Value]);
+                ThrowIfFailed(ForgeNative.CreatePhysicsDistanceJoint3D(_engine,staged,ref native,out var handle),
+                    $"Forge_CreatePhysicsDistanceJoint3D({owner.Id})");
+                if(handle==0)throw new InvalidDataException("Invalid staged 3D joint handle.");
+                authoredJoints.Add(owner.Id,(handle,description));
+            }
             if (_behaviourPaused)
                 ThrowIfFailed(ForgeNative.SetWorldPaused(_engine, staged, 1), "Forge_SetWorldPaused(3D)");
             ReleaseWorld3D();
             _world3D = staged;
             _scene3DHandles = handles;
+            _authoredDistanceJoints3D=authoredJoints;
             _scene3DSnapshot = snapshot;
             _scene3DInputCamera = inputCamera;
             if (_controlledEntity == 0) MovementKeys = validKeys;
@@ -518,6 +532,7 @@ internal sealed partial class EngineRuntimeService
         _jump3DQueued=false;
         _characterJumpGrace.Clear();
         _sceneDistanceJoints3D.Clear();
+        _authoredDistanceJoints3D.Clear();
         _scene3DHandles.Clear();
         _scene3DSnapshot = [];
         _scene3DInputCamera = null;

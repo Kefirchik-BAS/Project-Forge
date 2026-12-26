@@ -493,10 +493,40 @@ def validate_dependency_manifest(manifest: dict, root: Path) -> list[dict]:
     return diagnostics
 
 
+def validate_scene_3d_joints(instance: dict) -> list[dict]:
+    """Resolve v14 authored joint endpoints within the same scene, including disabled bodies."""
+    result: list[dict] = []
+    settings = instance.get("settings") or {}
+    collection = settings.get("forge.primitives3d", {})
+    if not isinstance(collection, dict) or collection.get("version") != 14:
+        return result
+    items = collection["items"]
+    by_id: dict[str, dict] = {}
+    for index, owner in enumerate(items):
+        key = owner["id"].lower()
+        if key in by_id:
+            add_diagnostic(result, "SEM-SCENE-3D-001", f"/settings/forge.primitives3d/items/{index}/id",
+                           "Duplicate 3D object UUID.")
+        by_id[key] = owner
+    for index, owner in enumerate(items):
+        joint = owner.get("joint")
+        if joint is None:
+            continue
+        target = by_id.get(joint["target"].lower())
+        a, b = owner.get("body"), target.get("body") if target else None
+        if (target is None or owner["id"].lower() == target["id"].lower() or not a or not b
+                or a["sensor"] or b["sensor"] or (a["motion"] != "dynamic" and b["motion"] != "dynamic")):
+            add_diagnostic(result, "SEM-SCENE-3D-002", f"/settings/forge.primitives3d/items/{index}/joint",
+                           "Joint requires two distinct scene-local solid bodies, at least one dynamic.")
+    return result
+
+
 def validate_semantics(instance: dict, schema_path: str, root: Path) -> list[dict]:
     """Dispatch an already schema-valid document to its format-specific semantic validator."""
     if schema_path.endswith("ipc-envelope.schema.json"):
         return validate_ipc_sequence(instance.get("sequence"))
+    if schema_path.endswith("forgeScene.schema.json"):
+        return validate_scene_3d_joints(instance)
     if schema_path.endswith("forgeGraph.schema.json"):
         return validate_graph(instance)
     if schema_path.endswith("module-registry.schema.json"):

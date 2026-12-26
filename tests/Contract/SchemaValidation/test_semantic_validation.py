@@ -15,6 +15,7 @@ from tools.validation.validate_schemas import (
     validate_graph,
     validate_ipc_sequence,
     validate_module_registry,
+    validate_scene_3d_joints,
 )
 
 
@@ -87,6 +88,25 @@ class SemanticValidationTests(unittest.TestCase):
         self.assertEqual("SEM-IPC-001", validate_ipc_sequence("-1")[0]["rule_id"])
         self.assertEqual("SEM-IPC-001", validate_ipc_sequence(" 1")[0]["rule_id"])
         self.assertEqual("SEM-IPC-001", validate_ipc_sequence("١")[0]["rule_id"])
+
+    def test_scene_3d_joint_references(self) -> None:
+        """Disabled endpoints remain legal; UUID matching is case-independent and never crosses scenes."""
+        owner = {"id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "enabled": True,
+                 "body": {"motion": "static", "sensor": False},
+                 "joint": {"target": "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB"}}
+        target = {"id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "enabled": False,
+                  "body": {"motion": "dynamic", "sensor": False}, "joint": None}
+        scene = {"settings": {"forge.primitives3d": {"version": 14, "items": [owner, target]}}}
+        self.assertEqual([], validate_scene_3d_joints(scene))
+        target["body"]["sensor"] = True
+        self.assertEqual(["SEM-SCENE-3D-002"], [d["rule_id"] for d in validate_scene_3d_joints(scene)])
+        target["body"]["sensor"] = False
+        target["body"]["motion"] = "static"
+        self.assertEqual(["SEM-SCENE-3D-002"], [d["rule_id"] for d in validate_scene_3d_joints(scene)])
+        target["body"]["motion"] = "dynamic"
+        target["id"] = owner["id"].upper()
+        self.assertEqual({"SEM-SCENE-3D-001", "SEM-SCENE-3D-002"},
+                         {d["rule_id"] for d in validate_scene_3d_joints(scene)})
 
     def test_graph_local_references(self) -> None:
         """Reject dangling function/event entry nodes and exposed variable references."""
