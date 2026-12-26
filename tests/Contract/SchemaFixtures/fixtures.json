@@ -6528,6 +6528,279 @@
       "layer": "schema",
       "expected": "fail",
       "instance": null
+    },
+    {
+      "id": "advisor-create2d-trigger",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-solid",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "solid",
+        "x": 12.5,
+        "y": -3,
+        "width": 512,
+        "height": 1
+      }
+    },
+    {
+      "id": "advisor-create2d-empty",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "empty",
+        "x": 12.5,
+        "y": -3
+      }
+    },
+    {
+      "id": "advisor-create2d-wrong-version",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v2",
+        "name": "Новая зона",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-missing-height",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64
+      }
+    },
+    {
+      "id": "advisor-create2d-empty-size",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "empty",
+        "x": 12.5,
+        "y": -3,
+        "width": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-extra-target",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32,
+        "parent": "other"
+      }
+    },
+    {
+      "id": "advisor-create2d-remote-asset",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32,
+        "asset": "http://example.invalid/s.png"
+      }
+    },
+    {
+      "id": "advisor-create2d-bad-name",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "../other",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-leading-space",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": " зона",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-trailing-space",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Зона ",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-bidi-name",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Зона‮",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-long-name",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "ААААААААААААААААААААААААААААААААААААААААА",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-bad-kind",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "dynamic",
+        "x": 12.5,
+        "y": -3,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-bad-size",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -3,
+        "width": 513,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-out-of-range",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "trigger",
+        "x": 12.5,
+        "y": -10001,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-non-numeric",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Новая зона",
+        "kind": "trigger",
+        "x": "12.5",
+        "y": -3,
+        "width": 64,
+        "height": 32
+      }
+    },
+    {
+      "id": "advisor-create2d-refusal",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": null
+    },
+    {
+      "id": "advisor-create2d-newline",
+      "schema": "docs/AI/schemas/advisor-create2d.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "schema": "forge.advisor.create2d.v1",
+        "name": "Зона\n",
+        "kind": "empty",
+        "x": 0,
+        "y": 0
+      }
     }
   ]
 }

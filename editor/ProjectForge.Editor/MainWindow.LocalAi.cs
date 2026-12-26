@@ -9,7 +9,8 @@ public partial class MainWindow
     {
         if(_currentProject is not { } project||_currentScene is not { } scene||_switching||_saving||_confirming)return;
         await new LocalAiWindow(scene,new LocalAiClient(),_selectedEntityId,
-            applyPosition:proposal=>ApplyLocalAiPosition(project,proposal)).ShowDialog(this);
+            applyPosition:proposal=>ApplyLocalAiPosition(project,proposal),
+            applyCreate:proposal=>ApplyLocalAiCreate(project,proposal)).ShowDialog(this);
     }
     /// <summary>Trusted editor-owned Apply boundary: recheck context and protection; one normal undoable in-memory edit.</summary>
     private bool ApplyLocalAiPosition(ForgeProjectManifest project,LocalAiPositionProposal proposal)
@@ -22,4 +23,17 @@ public partial class MainWindow
         SetStatus(EditorLocalization.Get("LocalAiAppliedPosition"));
         return true;
     }
+
+    /// <summary>Trusted host creates one root entity only after explicit confirmation, using normal undo history.</summary>
+    private bool ApplyLocalAiCreate(ForgeProjectManifest project,LocalAiCreateProposal proposal)
+    {
+        if(!ReferenceEquals(_currentProject,project)||_currentScene is not { } current||_switching||_saving||_confirming||
+            _dragEntityId.HasValue||_isPanning||_marquee is not null||_brushStroke is not null||
+            !proposal.TryPlan(current,out var result,out var id))return false;
+        RememberScene();_currentScene=result;
+        RefreshHierarchy(id);
+        SetStatus(EditorLocalization.Get("LocalAiCreatedObject"));
+        return true;
+    }
+
 }

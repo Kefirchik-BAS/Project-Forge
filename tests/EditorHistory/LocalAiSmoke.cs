@@ -116,6 +116,7 @@ internal static class LocalAiSmoke
         await VerifyGraphModalAsync(scene,graph);
         await VerifyMoveDraftAsync(scene);
         await VerifyPositionApplyAsync(scene);
+        await VerifyCreateDraftAsync(scene);
         await VerifyOllamaAsync(scene,context);
         if(realLoopback)await VerifyLoopbackAsync();
     }
@@ -303,14 +304,14 @@ internal static class LocalAiSmoke
         var ollama=new OllamaFixture{Answer=JsonSerializer.Serialize(new{model="qwen3.5:9b",done=true,done_reason="stop",message=new{role="assistant",content=valid}})};
         using var native=new LocalAiClient(ollama);
         var models=await native.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None);
-        var nativeReply=await native.AskAsync(models.Single(x=>x.Id=="qwen3.5:9b"),"Позиция 12.5, -3",context,CancellationToken.None,moveDraft:true);
+        var nativeReply=await native.AskAsync(models.Single(x=>x.Id=="qwen3.5:9b"),"Позиция 12.5, -3",context,CancellationToken.None,LocalAiRequestKind.Move2D);
         if(!LocalAiMoveDraft.TryParse(nativeReply,context,out var nativeDraft)||nativeDraft!=draft)
             throw new Exception("Ollama position draft");
         using var request=JsonDocument.Parse(ollama.LastBody!);
         if(request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiMoveDraft.SystemPrompt||
             request.RootElement.TryGetProperty("tools",out _))throw new Exception("Ollama draft prompt scope");
         int before=ollama.Chats;
-        await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(models[1],"Вопрос",null,CancellationToken.None,moveDraft:true));
+        await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(models[1],"Вопрос",null,CancellationToken.None,LocalAiRequestKind.Move2D));
         if(ollama.Chats!=before)throw new Exception("Draft transmitted without focus");
     }
 
@@ -359,6 +360,86 @@ internal static class LocalAiSmoke
             if(applies!=1||ForgeSceneTransform2D.Read(current.Entities[0]).PositionX!=12.5)throw new Exception("Explicit single apply");
         }
         finally{window.Close();}
+    }
+
+    /// <summary>Strict single-object schema, host binding, empty/solid/trigger presets, actual modal and both local providers.</summary>
+    private static async Task VerifyCreateDraftAsync(ForgeSceneManifest scene)
+    {
+        var context=LocalAiContext.Capture(scene,false);
+        const string valid="""{"schema":"forge.advisor.create2d.v1","name":"Новая зона","kind":"trigger","x":12.5,"y":-3,"width":64,"height":32}""";
+        if(!LocalAiCreateDraft.TryParse(new(valid,false),context,out var draft)||draft!=new LocalAiCreateDraft("Новая зона",LocalAiObjectKind.Trigger,12.5,-3,64,32))
+            throw new Exception("Create draft parsing");
+        foreach(string invalid in new[]{"null","```json\n"+valid+"\n```",valid+"{}","\u0001"+valid,
+            valid.Replace("create2d.v1","create2d.v2"),valid.Replace("Новая зона","../other"),valid.Replace("Новая зона","Новая зона "),
+            valid.Replace("Новая зона","Новая\\nзона"),valid.Replace("Новая зона","Зона\\u202e"),valid.Replace("Новая зона",new string('А',41)),
+            valid.Replace("trigger","dynamic"),valid.Replace("trigger","empty"),valid.Replace("12.5","1e999"),valid.Replace("12.5","10001"),
+            valid.Replace("64","513"),valid.Replace(",\"height\":32",""),valid.Replace("\"width\":64","\"width\":64,\"width\":32"),
+            valid.Replace("\"x\":12.5","\"x\":12.5,\"asset\":\"C:/other.png\""),new string(' ',513)+valid})
+            if(LocalAiCreateDraft.TryParse(new(invalid,false),context,out _))throw new Exception("Create accepted malformed or untrusted fields");
+        if(LocalAiCreateDraft.TryParse(new(valid,true),context,out _)||LocalAiCreateDraft.TryParse(new(valid,false),null,out _)||
+            LocalAiCreateDraft.ValidContext(LocalAiContext.Capture(scene,false,graph:GraphFixture()))||
+            LocalAiCreateDraft.ValidContext(LocalAiContext.Capture(scene with{Entities=Enumerable.Repeat(scene.Entities[0],2048).ToArray()},false)))
+            throw new Exception("Create draft context limit");
+        var proposal=LocalAiCreateProposal.Create(scene,draft)??throw new Exception("Create host binding");
+        if(LocalAiCreateProposal.Create(scene,draft with{Name=scene.Entities[0].Name}) is not null||
+            LocalAiCreateProposal.Create(scene with{Entities=[scene.Entities[0],scene.Entities[0]]},draft) is not null||
+            LocalAiCreateProposal.Create(scene,draft with{Kind=(LocalAiObjectKind)99}) is not null||
+            proposal.TryPlan(scene with{Name="another snapshot"},out _,out _))throw new Exception("Create host conflict or invalid scope");
+        if(!proposal.TryPlan(scene,out var plan,out var id)||id==Guid.Empty||scene.Entities.Any(e=>e.Id==id)||
+            plan.Entities.Length!=scene.Entities.Length+1||!ReferenceEquals(plan.Entities[0],scene.Entities[0])||
+            plan.Entities[^1] is not { ParentId:null,Enabled:true } created||created.Id!=id||created.Name!=draft.Name||
+            ForgeSceneTransform2D.Read(created)!=new ForgeTransform2D(12.5,-3,0,1,1)||
+            SceneBox2D.Read(created) is not {IsTrigger:true,Dynamic:false,Width:64,Height:32,TriggerAction:0}||
+            created.Components.Length!=2||proposal.TryPlan(plan,out _,out _))throw new Exception("Create zone plan or replay");
+        var solid=LocalAiCreateProposal.Create(scene,draft with{Kind=LocalAiObjectKind.Solid})!;
+        if(!solid.TryPlan(scene,out var solidPlan,out _)||SceneBox2D.Read(solidPlan.Entities[^1]) is not {IsTrigger:false,Dynamic:false})
+            throw new Exception("Create static collider");
+        const string empty="""{"schema":"forge.advisor.create2d.v1","name":"Пустой","kind":"empty","x":0,"y":0}""";
+        if(!LocalAiCreateDraft.TryParse(new(empty,false),context,out var emptyDraft)||
+            !LocalAiCreateProposal.Create(scene,emptyDraft)!.TryPlan(scene,out var emptyPlan,out _)||emptyPlan.Entities[^1].Components.Length!=1)
+            throw new Exception("Create empty object");
+        var handler=new FixtureHandler{Answer=JsonSerializer.Serialize(new{choices=new[]{new{finish_reason="stop",message=new{role="assistant",content=valid}}}})};
+        int applies=0;ForgeSceneManifest current=scene;
+        var window=new LocalAiWindow(scene,new LocalAiClient(handler),applyCreate:p=>
+        {applies++;if(!p.TryPlan(current,out var result,out _))return false;current=result;return true;});
+        window.Show();await WaitUntil(()=>window.IsVisible,"Create object window");
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void Click(string name)=>Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var apply=Find<Button>("LocalAiApplyPosition");var create=Find<Button>("LocalAiCreateDraft");
+            if(!create.IsVisible||apply.IsEnabled)throw new Exception("Create UI initial state");
+            Click("LocalAiConnect");Find<TextBox>("LocalAiQuestion").Text="Создай новую зону 64 на 32";
+            await WaitUntil(()=>create.IsEnabled,"Create draft ready without focus");
+            Click("LocalAiCreateDraft");await WaitUntil(()=>apply.IsEnabled,"Create explicit confirmation ready");
+            if(applies!=0||!ReferenceEquals(current,scene)||!Find<TextBox>("LocalAiAnswer").Text!.Contains("Новая зона")||
+                (apply.Content as string)!=EditorLocalization.Get("LocalAiApplyCreate"))throw new Exception("Creation before confirmation or wrong preview");
+            using(var body=JsonDocument.Parse(handler.LastBody!))
+            {
+                var root=body.RootElement;
+                if(root.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiCreateDraft.SystemPrompt||root.TryGetProperty("tools",out _))
+                    throw new Exception("Create draft request contract");
+            }
+            var include=Find<CheckBox>("LocalAiContextEnabled");include.IsChecked=false;
+            await WaitUntil(()=>!create.IsEnabled&&!apply.IsEnabled&&string.IsNullOrEmpty(Find<TextBox>("LocalAiAnswer").Text),"Create stale preview cleared");
+            include.IsChecked=true;await WaitUntil(()=>create.IsEnabled,"Create after context restored");
+            Click("LocalAiCreateDraft");await WaitUntil(()=>apply.IsEnabled,"Create preview again");
+            Click("LocalAiApplyPosition");await WaitUntil(()=>!window.IsVisible,"Create confirmation closed window");
+            if(applies!=1||current.Entities.Length!=scene.Entities.Length+1||scene.Entities.Any(e=>e.Name==draft.Name))throw new Exception("Create callback changed source or replayed");
+        }
+        finally{window.Close();}
+        var ollama=new OllamaFixture{Answer=JsonSerializer.Serialize(new{model="qwen3.5:9b",done=true,done_reason="stop",message=new{role="assistant",content=valid}})};
+        using var native=new LocalAiClient(ollama);
+        var models=await native.DiscoverModelsAsync(LocalAiProvider.Ollama,11434,CancellationToken.None);
+        var model=models.Single(x=>x.Id=="qwen3.5:9b");
+        var reply=await native.AskAsync(model,"Создай зону",context,CancellationToken.None,LocalAiRequestKind.Create2D);
+        if(!LocalAiCreateDraft.TryParse(reply,context,out var nativeDraft)||nativeDraft!=draft)throw new Exception("Ollama create draft");
+        using var request=JsonDocument.Parse(ollama.LastBody!);
+        if(request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!=LocalAiCreateDraft.SystemPrompt||
+            request.RootElement.TryGetProperty("tools",out _))throw new Exception("Ollama create request scope");
+        int before=ollama.Chats;
+        await Expect(LocalAiFailure.InvalidQuestion,()=>native.AskAsync(model,"Создай зону",null,CancellationToken.None,LocalAiRequestKind.Create2D));
+        if(ollama.Chats!=before)throw new Exception("Create transmitted without context");
     }
 
     /// <summary>Native Ollama fixtures verify that no project data is sent until all local-only proofs pass.</summary>
@@ -703,6 +784,16 @@ public partial class MainWindow
             host.MoveHistory(true);
             if(ForgeSceneTransform2D.Read(host._currentScene!.Entities[0]).PositionX!=12.5||host._history.CanRedo)
                 throw new Exception("Position apply redo");
+            var afterPosition=host._currentScene!;
+            var create=LocalAiCreateProposal.Create(afterPosition,new("Новый триггер",LocalAiObjectKind.Trigger,3,4,32,64))!;
+            if(!host.ApplyLocalAiCreate(project,create)||host._currentScene!.Entities.Length!=afterPosition.Entities.Length+1||
+                SceneBox2D.Read(host._currentScene.Entities[^1]) is not {IsTrigger:true,Dynamic:false}||host.ApplyLocalAiCreate(project,create))
+                throw new Exception("Trusted creation host or replay");
+            var added=host._currentScene.Entities[^1].Id;
+            host.MoveHistory(false);
+            if(!ReferenceEquals(host._currentScene,afterPosition)||!host._history.CanRedo)throw new Exception("Create Undo");
+            host.MoveHistory(true);
+            if(host._currentScene!.Entities[^1].Id!=added||host._history.CanRedo)throw new Exception("Create Redo retains identity");
         }
         finally{host._currentProject=null;host._currentScene=null;host.Close();}
     }
