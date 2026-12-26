@@ -34,6 +34,8 @@ public partial class MainWindow
         _dragSelection = [];
         _hiddenObjects.Clear();
         _fixedObjects.Clear();
+        _collapsedHierarchyParents.Clear();
+        _hierarchyTreeTemplate = null;
         _history.Clear();
         ClearSelectionNavigation();
         UpdateHistoryMenu();
