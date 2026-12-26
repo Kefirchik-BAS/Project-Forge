@@ -186,6 +186,10 @@
             <Button x:Name="PreviousSelectionButton" Content="{DynamicResource PreviousSelectionShort}" AutomationProperties.Name="{DynamicResource PreviousSelection}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource SelectionNavigationHelp}" Click="OnPreviousSelectionClick"/>
             <Button x:Name="NextSelectionButton" Grid.Column="1" Content="{DynamicResource NextSelectionShort}" AutomationProperties.Name="{DynamicResource NextSelection}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource SelectionNavigationHelp}" Click="OnNextSelectionClick"/>
           </Grid>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
+            <CheckBox x:Name="HierarchyTreeToggle" Content="{DynamicResource HierarchyTreeMode}" IsChecked="False" IsCheckedChanged="OnHierarchyTreeModeChanged" ToolTip.Tip="{DynamicResource HierarchyTreeHelp}"/>
+            <Button x:Name="ChangeHierarchyParentButton" Grid.Column="1" Content="{DynamicResource HierarchyParentTitle}" IsEnabled="False" Padding="4" HorizontalAlignment="Stretch" Click="OnChangeHierarchyParentClick"/>
+          </Grid>
           <ListBox x:Name="SceneHierarchyList" SelectionMode="Multiple" Height="176" Background="Transparent" BorderThickness="0" Foreground="#C5D1DE" SelectionChanged="OnHierarchySelectionChanged" />
           </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
