@@ -29,6 +29,7 @@ public partial class MainWindow
         UpdateLayerButtons();
         RefreshGroupEditActions();
         UpdateSpriteAssignButton();
+        RememberSelectionNavigation(entities);
     }
 
     /// <summary>Toggles one viewport hit by UUID, retaining previous visible group members.</summary>
