@@ -161,6 +161,21 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         (CollidesWith & (1 << (other.Layer - 1))) != 0 &&
         (other.CollidesWith & (1 << (Layer - 1))) != 0;
 
+    /// <summary>Change only collision filtering, preserving the original component schema and other serialized values.</summary>
+    internal static ForgeSceneEntity WriteFilter(ForgeSceneEntity entity, int layer, int filter)
+    {
+        if (layer is < 1 or > 8 || filter is < 0 or > 255) throw new InvalidDataException("Invalid collision filter.");
+        var before = Read(entity) ?? throw new InvalidDataException("Missing collision shape.");
+        if (before.Layer == layer && before.CollidesWith == filter) return entity;
+        var component = entity.Components.Single(c => c.TypeId == TypeId);
+        // Version 1 has implicit filtering, so only it needs the regular versioned writer.
+        if (component.SchemaVersion == 1) return Write(entity, before with { Layer = layer, CollidesWith = filter });
+        var updated = component with { Data = new(component.Data) { ["layer"] = layer, ["collides_with"] = filter } };
+        var result = entity with { Components = entity.Components.Select(c => ReferenceEquals(c, component) ? updated : c).ToArray() };
+        _ = Read(result);
+        return result;
+    }
+
     /// <summary>Replaces just this component without mutating undo snapshots.</summary>
     internal static ForgeSceneEntity Write(ForgeSceneEntity entity, SceneBox2D? box)
     {
