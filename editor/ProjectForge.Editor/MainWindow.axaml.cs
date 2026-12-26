@@ -1118,16 +1118,18 @@ public partial class MainWindow : Window
         var all = _currentScene?.Entities ?? [];
         var requested = (selectionIds ?? (selectedEntityId is Guid id ? [id] : Array.Empty<Guid>())).ToHashSet();
         var query = SceneHierarchySearch.Text?.Trim() ?? "";
+        var matches = HierarchySearch2D.Create(all, query);
         _refreshingHierarchy = true;
         ForgeSceneEntity[] selected;
         try
         {
-            if (!preserveFilter && all.Any(e => requested.Contains(e.Id) && !MatchesHierarchySearch(e, query)))
+            if (!preserveFilter && all.Any(e => requested.Contains(e.Id) && !matches(e)))
             {
                 SceneHierarchySearch.Text = "";
                 query = "";
+                matches = HierarchySearch2D.Create(all, query);
             }
-            var visible = OrderedHierarchyEntities(all, query, requested).Where(entity => MatchesHierarchySearch(entity, query)).ToArray();
+            var visible = OrderedHierarchyEntities(all, query, requested).Where(matches).ToArray();
             selected = visible.Where(e => requested.Contains(e.Id)).ToArray();
             SceneHierarchyList.ItemsSource = visible;
             SceneHierarchyList.SelectedItems!.Clear();
@@ -1144,10 +1146,6 @@ public partial class MainWindow : Window
             SceneTitleText.Text = EditorLocalization.Format("SceneTitleWithCount", _currentScene.Name, all.Length);
         RenderScene();
     }
-
-    /// <summary>Matches a trimmed name filter without case or language-dependent collation.</summary>
-    private static bool MatchesHierarchySearch(ForgeSceneEntity entity, string query) =>
-        entity.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Updates only the editor's visible hierarchy; excluded objects remain in the scene.</summary>
     private void OnHierarchySearchChanged(object? sender, TextChangedEventArgs e)
