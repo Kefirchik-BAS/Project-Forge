@@ -637,8 +637,28 @@ public partial class MainWindow
         var exampleScene=await _projectService.LoadMainSceneAsync(example);
         if(ScenePrimitives3D.Read(exampleScene).Count(p=>p.Character.HasValue)!=1||
             ScenePrimitives3D.Read(exampleScene).Count(p=>p.Body.HasValue)<8||
-            SceneCamera3D.Read(exampleScene) is null||SceneHud.Read(exampleScene).Texts.Length!=2)
+            SceneCamera3D.Read(exampleScene) is null||SceneHud.Read(exampleScene).Texts.Length!=3)
             throw new Exception("Character course template");
+        var exampleGraph=await ProjectService.LoadSceneGraphAsync(example,exampleScene)??throw new Exception("Character course support graph");
+        var examplePlayer=ScenePrimitives3D.Read(exampleScene).Single(p=>p.Character.HasValue);
+        var supportVariable=exampleGraph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("Character3DLabSupport"));
+        if(!ProjectService.GraphContactReferences3D(exampleGraph.Document).SetEquals([examplePlayer.Id])||
+            !SceneHud.Read(exampleScene).Texts.Any(t=>t.Binding?.VariableId==supportVariable.Id))
+            throw new Exception("Character course support binding");
+        if(EngineRuntimeService.QueryNativeAbiMinor()>=25&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1")
+        {
+            using var exampleWorld=EngineRuntimeService.StartScene(Path.GetDirectoryName(example.ProjectFilePath)!,exampleScene.Entities,null,100,"WASD",
+                graph:exampleGraph.Compiled,scene3D:ScenePrimitives3D.Read(exampleScene));
+            int Support()=>exampleWorld.InspectLogic()!.Variables.Single(v=>v.Name==supportVariable.Name).Value;
+            exampleWorld.SetPaused(true);exampleWorld.SetPreviewFocus(true);
+            for(int i=0;i<80;i++)exampleWorld.Step();
+            if(Support()!=1)throw new Exception("Character lab HUD did not report support");
+            exampleWorld.SetJumpKey(true);exampleWorld.SetJumpKey(false);
+            for(int i=0;i<20&&Support()!=0;i++)exampleWorld.Step();
+            if(Support()!=0)throw new Exception("Character lab HUD did not report jump");
+            for(int i=0;i<150&&Support()!=1;i++)exampleWorld.Step();
+            if(Support()!=1)throw new Exception("Character lab HUD did not report landing");
+        }
         var project=await _projectService.CreateAsync(root.FullName,"3D character");
         var baseline=await _projectService.LoadMainSceneAsync(project);
         var player=new ScenePrimitive3D(Guid.NewGuid(),"Персонаж",true,"cylinder",new(0,1.05f,0),Vector3.Zero,Vector3.One,0x77EEFF);

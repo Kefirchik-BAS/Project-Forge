@@ -103,7 +103,7 @@ public sealed partial class ProjectService
                 BuiltInProjectKind.Ray3D => await Build3DRayLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Sphere3D => await Build3DSphereLabAsync(stagingDirectory,project,scene),
                 BuiltInProjectKind.Contact3D => await Build3DContactLabAsync(stagingDirectory,project,scene),
-                BuiltInProjectKind.Character3D => await Build3DCharacterLabAsync(stagingDirectory,scene),
+                BuiltInProjectKind.Character3D => await Build3DCharacterLabAsync(stagingDirectory,project,scene),
                 _ => scene
             };
             await WriteJsonAtomicallyAsync(Path.Combine(stagingDirectory, "Project.forgeproj"), project);
