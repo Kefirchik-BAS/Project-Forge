@@ -412,6 +412,8 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                 case GraphGameCommandKind.SetPosition3D:
                 case GraphGameCommandKind.Translate3D:
                 case GraphGameCommandKind.SetScale3D:
+                case GraphGameCommandKind.SetRotation3D:
+                case GraphGameCommandKind.Rotate3D:
                     ApplyGraphFreeTransform3D(command);
                     break;
                 case GraphGameCommandKind.SetPosition2D:
@@ -528,9 +530,11 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
     /// <summary>Write only selected native pose fields of a free, enabled spatial object, preserving independent fields and presentation.</summary>
     private void ApplyGraphFreeTransform3D(GraphGameCommand command)
     {
-        bool relative=command.Kind==GraphGameCommandKind.Translate3D;
+        bool relative=command.Kind is GraphGameCommandKind.Translate3D or GraphGameCommandKind.Rotate3D;
+        bool rotation=command.Kind is GraphGameCommandKind.SetRotation3D or GraphGameCommandKind.Rotate3D;
         bool scale=command.Kind==GraphGameCommandKind.SetScale3D;
         bool valid=scale?GraphNodeTypes.ValidScale3DConstants(command.Value,command.SecondaryValue,command.TertiaryValue):
+            rotation?GraphNodeTypes.ValidRotation3DConstants(relative,command.Value,command.SecondaryValue,command.TertiaryValue):
             relative?GraphNodeTypes.ValidTranslation3D(command.Value,command.SecondaryValue,command.TertiaryValue):GraphNodeTypes.ValidPosition3D(command.Value,command.SecondaryValue,command.TertiaryValue);
         if(!_disposed&&_world3D!=0&&command.EntityId is Guid id&&valid&&
             _scene3DHandles.TryGetValue(id,out ulong handle)&&
@@ -544,6 +548,13 @@ internal sealed partial class EngineRuntimeService : IGraphRayReader, IGraphRay3
                 if(scale)
                 {
                     native.ScaleX=command.Value/100.0;native.ScaleY=command.SecondaryValue/100.0;native.ScaleZ=command.TertiaryValue/100.0;
+                }
+                else if(rotation)
+                {
+                    // Relative Euler deltas compose with the current native angles and the independent authored angular rate.
+                    native.RotationX=relative?(native.RotationX+command.Value/10.0)%360:command.Value/10.0;
+                    native.RotationY=relative?(native.RotationY+command.SecondaryValue/10.0)%360:command.SecondaryValue/10.0;
+                    native.RotationZ=relative?(native.RotationZ+command.TertiaryValue/10.0)%360:command.TertiaryValue/10.0;
                 }
                 else
                 {
