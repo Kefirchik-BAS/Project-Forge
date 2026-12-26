@@ -6,7 +6,7 @@ namespace ProjectForge.GameUI;
 public enum HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
 /// <summary>Supported read-only integer sources, independent of graph or renderer implementation.</summary>
-public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving, Fps, FrameTime, Cpu, Memory, SystemCpu, SystemMemoryPercent, SystemMemoryUsedMiB }
+public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving, Fps, FrameTime, Cpu, Memory, SystemCpu, SystemMemoryPercent, SystemMemoryUsedMiB, NvidiaGpu, NvidiaVramUsedMiB }
 
 /// <summary>Optional prefix binding: GraphInt takes a local UUID; SessionInt takes a literal shared key.</summary>
 public sealed record HudBinding
@@ -106,7 +106,8 @@ public static class HudLayout
             key.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.'),
         HudValueSource.Health or HudValueSource.Collected or HudValueSource.Goal or HudValueSource.PlayerSpeedPercent or HudValueSource.PlayerMoving or
         HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory or
-        HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB => binding.VariableId is null && binding.SessionKey is null,
+        HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB or
+        HudValueSource.NvidiaGpu or HudValueSource.NvidiaVramUsedMiB => binding.VariableId is null && binding.SessionKey is null,
         _ => false
     };
 
@@ -124,7 +125,11 @@ public static class HudLayout
     /// <summary>Sources sampled only for authored diagnostics rather than gameplay state.</summary>
     public static bool IsDiagnosticSource(HudValueSource source) => source is
         HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory or
-        HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB;
+        HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB or
+        HudValueSource.NvidiaGpu or HudValueSource.NvidiaVramUsedMiB;
+
+    /// <summary>Sources requiring optional driver telemetry for NVIDIA device 0.</summary>
+    public static bool IsGpuResourceSource(HudValueSource source) => source is HudValueSource.NvidiaGpu or HudValueSource.NvidiaVramUsedMiB;
 
     /// <summary>Sources requiring operating-system-wide resource counters.</summary>
     public static bool IsSystemResourceSource(HudValueSource source) => source is
