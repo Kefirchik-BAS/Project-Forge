@@ -225,7 +225,7 @@ extern "C" ForgeResult FORGE_CALL Forge_GetApiVersion(ForgeApiVersion* out_versi
     const ForgeApiVersion version{
         static_cast<std::uint32_t>(sizeof(ForgeApiVersion)),
         1,
-        23,
+        24,
         FORGE_ENGINE_VERSION_MAJOR,
         FORGE_ENGINE_VERSION_MINOR,
         FORGE_ENGINE_VERSION_PATCH
@@ -1448,10 +1448,10 @@ extern "C" ForgeResult FORGE_CALL Forge_EnablePhysics3D(
 #endif
 }
 
-// Share validation and creation between the 1.17 and 1.18 attach entrypoints.
+// Share validation and creation between the 1.17, 1.18 and 1.24 attach entrypoints.
 static ForgeResult attach_physics_body3d(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
-    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion) {
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks=0) {
 #if defined(FORGE_PHYSICS_HAS_JOLT)
     using namespace forge::physics3d;
     if (!description) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: body description is null.");
@@ -1482,6 +1482,7 @@ static ForgeResult attach_physics_body3d(
         body.velocity={description->velocity_x,description->velocity_y,description->velocity_z};
         body.density=description->density; body.friction=description->friction;
         body.restitution=description->restitution; body.gravity_factor=description->gravity_factor;
+        body.rotation_locks=rotation_locks;
         if (motion) {
             body.angular_velocity={motion->angular_velocity_x,motion->angular_velocity_y,motion->angular_velocity_z};
             body.linear_damping=motion->linear_damping; body.angular_damping=motion->angular_damping;
@@ -1493,7 +1494,7 @@ static ForgeResult attach_physics_body3d(
         return FORGE_OK;
     });
 #else
-    return unsupported_physics3d(engine,world,entity,description,motion);
+    return unsupported_physics3d(engine,world,entity,description,motion,rotation_locks);
 #endif
 }
 
@@ -1509,6 +1510,17 @@ extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DWithMotion(
     return attach_physics_body3d(engine,world,entity,description,motion);
 #else
     return unsupported_physics3d(engine,world,entity,description,motion);
+#endif
+}
+
+extern "C" ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DConstrained(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks) {
+#if defined(FORGE_PHYSICS_HAS_JOLT)
+    if (!motion) return physics3d_error(FORGE_INVALID_ARGUMENT,"Physics3D: motion description is null.");
+    return attach_physics_body3d(engine,world,entity,description,motion,rotation_locks);
+#else
+    return unsupported_physics3d(engine,world,entity,description,motion,rotation_locks);
 #endif
 }
 

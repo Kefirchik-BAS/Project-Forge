@@ -27,7 +27,8 @@ bool verify_physics3d(ForgeEngineHandle engine)
 #if !defined(FORGE_EXPECT_JOLT)
     auto cylinder=box; cylinder.shape=FORGE_PHYSICS3D_CYLINDER;
     auto capsule=box;capsule.shape=FORGE_PHYSICS3D_CAPSULE;
-    return Forge_AttachPhysicsBody3D(engine,0,0,&capsule)==FORGE_UNSUPPORTED &&
+    return Forge_AttachPhysicsBody3DConstrained(engine,0,0,&capsule,&motion,5)==FORGE_UNSUPPORTED &&
+        Forge_AttachPhysicsBody3D(engine,0,0,&capsule)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3DWithMotion(engine,0,0,&capsule,&motion)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3D(engine,0,0,&cylinder)==FORGE_UNSUPPORTED &&
         Forge_AttachPhysicsBody3DWithMotion(engine,0,0,&cylinder,&motion)==FORGE_UNSUPPORTED &&
@@ -233,6 +234,20 @@ bool verify_physics3d(ForgeEngineHandle engine)
     if (Forge_AttachPhysicsBody3DWithMotion(engine,world,cylinder_entity,&capsule,&motion)!=FORGE_OK ||
         Forge_GetPhysicsBody3DState(engine,world,cylinder_entity,&state)!=FORGE_OK ||
         std::abs(state.angular_velocity_y-3)>.001f ||
+        Forge_DetachPhysicsBody3D(engine,world,cylinder_entity)!=FORGE_OK) return false;
+    // ABI 1.24 uses the existing descriptors plus an explicit world rotation-lock mask.
+    auto locked_motion=motion;locked_motion.angular_velocity_x=1;
+    auto static_capsule=capsule;static_capsule.motion=FORGE_PHYSICS_STATIC;
+    const auto xz=FORGE_PHYSICS3D_LOCK_ROTATION_X|FORGE_PHYSICS3D_LOCK_ROTATION_Z;
+    if (Forge_AttachPhysicsBody3DConstrained(engine,world,cylinder_entity,&capsule,nullptr,xz)!=FORGE_INVALID_ARGUMENT ||
+        Forge_AttachPhysicsBody3DConstrained(engine,world,cylinder_entity,&capsule,&small_motion,xz)!=FORGE_BUFFER_TOO_SMALL ||
+        Forge_AttachPhysicsBody3DConstrained(engine,world,cylinder_entity,&capsule,&motion,8)!=FORGE_INVALID_ARGUMENT ||
+        Forge_AttachPhysicsBody3DConstrained(engine,world,cylinder_entity,&static_capsule,&motion,xz)!=FORGE_INVALID_ARGUMENT ||
+        Forge_AttachPhysicsBody3DConstrained(engine,world,cylinder_entity,&capsule,&locked_motion,xz)!=FORGE_INVALID_ARGUMENT ||
+        Forge_AttachPhysicsBody3DConstrained(engine,world,cylinder_entity,&capsule,&motion,xz)!=FORGE_OK ||
+        Forge_SetPhysicsBody3DAngularVelocity(engine,world,cylinder_entity,4,2,5)!=FORGE_OK ||
+        Forge_GetPhysicsBody3DState(engine,world,cylinder_entity,&state)!=FORGE_OK ||
+        std::abs(state.angular_velocity_x)>.001f || std::abs(state.angular_velocity_z)>.001f || std::abs(state.angular_velocity_y-2)>.001f ||
         Forge_DetachPhysicsBody3D(engine,world,cylinder_entity)!=FORGE_OK) return false;
     const auto previous=state;state.struct_size=1;
     if (Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_BUFFER_TOO_SMALL || state.position_y!=previous.position_y)
@@ -830,7 +845,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 23 ||
+        version.abi_major != 1 || version.abi_minor != 24 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

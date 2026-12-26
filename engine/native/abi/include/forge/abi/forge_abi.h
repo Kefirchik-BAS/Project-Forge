@@ -315,6 +315,15 @@ typedef struct ForgePhysics3DMotionDesc {
 FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DWithMotion(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion);
+/// ABI 1.24: lock world-space rotation axes when attaching a dynamic body.
+#define FORGE_PHYSICS3D_LOCK_ROTATION_X ((uint32_t)1)
+#define FORGE_PHYSICS3D_LOCK_ROTATION_Y ((uint32_t)2)
+#define FORGE_PHYSICS3D_LOCK_ROTATION_Z ((uint32_t)4)
+/// @brief Atomically attach with initial motion and a rotation-lock bitmask (0..7).
+/// All translations remain free; static bodies require zero mask, locked initial angular components must be zero.
+FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DConstrained(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks);
 /// @brief Replaces a dynamic body's world-space angular velocity (radians/s).
 FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsBody3DAngularVelocity(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y, float z);

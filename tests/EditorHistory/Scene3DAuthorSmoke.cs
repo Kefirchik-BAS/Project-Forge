@@ -94,6 +94,22 @@ public partial class MainWindow
             if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Zero capsule radius accepted");
             radius.Text="0.5";await Task.Delay(40);
             if(!Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Valid capsule edit rejected");
+            var lockX=Control<CheckBox>("Scene3DBodyLockX");var lockZ=Control<CheckBox>("Scene3DBodyLockZ");
+            lockX.IsChecked=lockZ.IsChecked=true;await Task.Delay(40);
+            if(canvas.Items[1].Body is not {RotationLocks:5})throw new Exception("Rotation locks not authored");
+            Click("Scene3DUndo");await Task.Delay(40);
+            if(canvas.Items[1].Body is not {RotationLocks:4})throw new Exception("Rotation-lock undo");
+            Click("Scene3DRedo");await Task.Delay(40);
+            if(canvas.Items[1].Body is not {RotationLocks:5})throw new Exception("Rotation-lock redo");
+            var omegaX=Control<TextBox>("Scene3DBodyNumber11");omegaX.Text="1";await Task.Delay(40);
+            if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Locked initial angular speed accepted");
+            omegaX.Text="0";await Task.Delay(40);
+            if(!Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Valid rotation locking rejected");
+            bodyMode.SelectedIndex=7;await Task.Delay(40);
+            if(canvas.Items[1].Body is not {RotationLocks:0,Motion:"static"})throw new Exception("Static body retained locks");
+            bodyMode.SelectedIndex=8;await Task.Delay(40);
+            if(canvas.Items[1].Body is not {RotationLocks:0,Motion:"dynamic"}||lockX.IsChecked==true||lockZ.IsChecked==true)
+                throw new Exception("Hidden rotation locks unexpectedly returned");
             bodyMode.SelectedIndex=0;await Task.Delay(40);
             Click("Scene3DApply");await Task.Delay(100);
             if(!ScenePrimitives3D.Read(_currentScene!).SequenceEqual(added))throw new Exception("Applied primitive draft");
@@ -128,6 +144,35 @@ public partial class MainWindow
                 await _projectService.SaveSceneAsync(project,ScenePrimitives3D.Write(reopened,[authored]));
                 if(ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).Single()!=authored)
                     throw new Exception("Capsule scene persistence v5/v6");
+            }
+            var constrained=capsule with {Body=capsule.Body!.Value with {Motion="dynamic",RotationLocks=5,AngularVelocity=new(0,1,0)}};
+            var staticOther=physical with {Id=Guid.NewGuid()};
+            var constrainedScene=ScenePrimitives3D.Write(reopened,[constrained,staticOther,sphere]);
+            if(((JsonElement)constrainedScene.Settings![ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=7)
+                throw new Exception("Constrained scene must use v7");
+            await _projectService.SaveSceneAsync(project,constrainedScene);
+            if(!ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual(new[]{constrained,staticOther,sphere}))
+                throw new Exception("Rotation lock scene persistence, mixed bodies and null body");
+            if((constrained with {Body=constrained.Body!.Value with {RotationLocks=8}}).IsValid||
+                (constrained with {Body=constrained.Body!.Value with {AngularVelocity=new(1,0,0)}}).IsValid||
+                (capsule with {Body=capsule.Body!.Value with {RotationLocks=1}}).IsValid)
+                throw new Exception("Invalid rotation mask, locked velocity or static rotation lock accepted");
+            bool locksSupported=EngineRuntimeService.QueryNativeAbiMinor()>=24 &&
+                Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+            try
+            {
+                world.ConfigureScene3D([constrained]);
+                if(!locksSupported||!world.TryWriteScene3DBody(new(constrained.Id),ProjectForge.ManagedRuntime.ScenePhysics3DCommandKind.AngularVelocity,new(3,2,-4))||
+                    !world.TryReadScene3DBody(new(constrained.Id),out var constrainedSample)||
+                    Vector3.Distance(constrainedSample.AngularVelocity,new(0,2,0))>.001f)
+                    throw new Exception("Runtime Jolt rotation mask");
+                world.ConfigureScene3D(added);
+            }
+            catch(NotSupportedException ex) when(!locksSupported)
+            {
+                if(EngineRuntimeService.QueryNativeAbiMinor() is >=23 and <24 &&
+                    ex.Message!=EditorLocalization.Get("Scene3DPhysicsRotationLocksUnavailable"))throw new Exception("Legacy rotation-lock diagnostic",ex);
+                if(!world.CaptureScene3D().SequenceEqual(added))throw new Exception("Rotation-lock rejection mutated current world");
             }
             bool supported=EngineRuntimeService.QueryNativeAbiMinor()>=22 &&
                 Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
@@ -292,7 +337,7 @@ public partial class MainWindow
         var copied=ScenePrimitives3D.Read(clone);
         if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
             throw new Exception("3D copy identities");
-        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=7,items=Array.Empty<object>() }),
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=8,items=Array.Empty<object>() }),
             JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
         {
             try
