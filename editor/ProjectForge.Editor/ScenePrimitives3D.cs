@@ -6,15 +6,18 @@ namespace ProjectForge.Editor;
 /// <summary>Explicit SI collider geometry and material; independent of visual scale.</summary>
 internal readonly record struct SceneBody3D(string Motion,string Shape,Vector3 HalfExtent,float Radius,
     Vector3 Velocity,float Density,float Friction,float Restitution,float GravityFactor,
-    Vector3 AngularVelocity=default,float LinearDamping=.05f,float AngularDamping=.05f,uint RotationLocks=0)
+    Vector3 AngularVelocity=default,float LinearDamping=.05f,float AngularDamping=.05f,uint RotationLocks=0,uint CollisionLayer=0,uint CollisionMask=255)
 {
     internal bool IsValid => (Motion is "static" or "dynamic") && (Shape is "box" or "sphere" or "cylinder" or "capsule") &&
         InRange(HalfExtent,.025f,10) && Radius is >= .025f and <= 10 && InRange(Velocity,-100,100) &&
         InRange(AngularVelocity,-25,25) && LinearDamping is >=0 and <=10 && AngularDamping is >=0 and <=10 &&
-        RotationLocks<=7 && ((RotationLocks&1)==0||AngularVelocity.X==0) &&
+        CollisionLayer<=7 && CollisionMask<=255 && RotationLocks<=7 && ((RotationLocks&1)==0||AngularVelocity.X==0) &&
         ((RotationLocks&2)==0||AngularVelocity.Y==0) && ((RotationLocks&4)==0||AngularVelocity.Z==0) &&
         (Motion=="dynamic" || (Velocity==Vector3.Zero && !HasMotionExtension && RotationLocks==0)) && Density is >= .1f and <= 10000 &&
         Friction is >=0 and <=1 && Restitution is >=0 and <=1 && GravityFactor is >=0 and <=4;
+
+    /// <summary>ABI 1.27 is needed only for a non-default authored collision filter.</summary>
+    internal bool HasCollisionFilter => CollisionLayer!=0 || CollisionMask!=255;
 
     internal bool HasMotionExtension => AngularVelocity!=Vector3.Zero || LinearDamping!=.05f || AngularDamping!=.05f;
 
@@ -66,14 +69,14 @@ internal static class ScenePrimitives3D
     internal const string Key = "forge.primitives3d";
     internal const int Limit = 128;
 
-    /// <summary>Read strict v1–v11 JSON, whether just authored or loaded from the project file.</summary>
+    /// <summary>Read strict v1–v12 JSON, whether just authored or loaded from the project file.</summary>
     internal static ScenePrimitive3D[] Read(ForgeSceneManifest scene)
     {
         if (scene.Settings is null || !scene.Settings.TryGetValue(Key,out var raw)) return [];
         try
         {
             if (raw is not JsonElement root || root.ValueKind != JsonValueKind.Object ||
-                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11))
+                root.EnumerateObject().Count() != 2 || root.GetProperty("version").GetInt32() is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12))
                 throw Invalid();
             int version=root.GetProperty("version").GetInt32();
             bool assets=version>=2;
@@ -99,21 +102,28 @@ internal static class ScenePrimitives3D
         { throw Invalid(); }
     }
 
-    /// <summary>Read the optional exact v5/v6/v7 body contract, with no inherited defaults for missing fields.</summary>
+    /// <summary>Read the optional exact versioned body contract, with no inherited defaults for missing fields.</summary>
     private static SceneBody3D? ReadBody(JsonElement raw,int version)
     {
         if(raw.ValueKind==JsonValueKind.Null)return null;
-        if(raw.ValueKind!=JsonValueKind.Object || raw.EnumerateObject().Count()!=(version>=7?13:version==6?12:9))throw Invalid();
+        if(raw.ValueKind!=JsonValueKind.Object || raw.EnumerateObject().Count()!=(version>=12?15:version>=7?13:version==6?12:9))throw Invalid();
         return new SceneBody3D(raw.GetProperty("motion").GetString()??"",raw.GetProperty("shape").GetString()??"",
             Vector(raw.GetProperty("half_extent")),raw.GetProperty("radius").GetSingle(),Vector(raw.GetProperty("velocity")),
             raw.GetProperty("density").GetSingle(),raw.GetProperty("friction").GetSingle(),raw.GetProperty("restitution").GetSingle(),
             raw.GetProperty("gravity_factor").GetSingle(),version>=6?Vector(raw.GetProperty("angular_velocity")):Vector3.Zero,
             version>=6?raw.GetProperty("linear_damping").GetSingle():.05f,version>=6?raw.GetProperty("angular_damping").GetSingle():.05f,
-            version>=7?raw.GetProperty("rotation_locks").GetUInt32():0);
+            version>=7?raw.GetProperty("rotation_locks").GetUInt32():0,
+            version>=12?raw.GetProperty("collision_layer").GetUInt32():0,version>=12?raw.GetProperty("collision_mask").GetUInt32():255);
     }
 
     /// <summary>Encode a nullable body using the canonical field names.</summary>
-    private static object? WriteBody(SceneBody3D? body,int version) => body is { } b ? version>=7 ? new
+    private static object? WriteBody(SceneBody3D? body,int version) => body is { } b ? version>=12 ? new
+    {
+        motion=b.Motion,shape=b.Shape,half_extent=Values(b.HalfExtent),radius=b.Radius,velocity=Values(b.Velocity),
+        density=b.Density,friction=b.Friction,restitution=b.Restitution,gravity_factor=b.GravityFactor,
+        angular_velocity=Values(b.AngularVelocity),linear_damping=b.LinearDamping,angular_damping=b.AngularDamping,rotation_locks=b.RotationLocks,
+        collision_layer=b.CollisionLayer,collision_mask=b.CollisionMask
+    } : version>=7 ? (object)new
     {
         motion=b.Motion,shape=b.Shape,half_extent=Values(b.HalfExtent),radius=b.Radius,velocity=Values(b.Velocity),
         density=b.Density,friction=b.Friction,restitution=b.Restitution,gravity_factor=b.GravityFactor,
@@ -152,9 +162,9 @@ internal static class ScenePrimitives3D
         Validate(items);
         var settings = new Dictionary<string,object?>(scene.Settings ?? new());
         if (items.Count == 0) settings.Remove(Key);
-        else if(items.Any(p=>p.Character.HasValue))
+        else if(items.Any(p=>p.Character.HasValue||p.Body is {HasCollisionFilter:true}))
         {
-            int version=items.Any(p=>p.Character is {CameraRelative:true})?11:items.Any(p=>p.Character is {HasJumpGrace:true})?10:items.Any(p=>p.Character is {HasAcceleration:true})?9:8;
+            int version=items.Any(p=>p.Body is {HasCollisionFilter:true})?12:items.Any(p=>p.Character is {CameraRelative:true})?11:items.Any(p=>p.Character is {HasJumpGrace:true})?10:items.Any(p=>p.Character is {HasAcceleration:true})?9:8;
             settings[Key]=JsonSerializer.SerializeToElement(new {version,items=items.Select(p=>new
             {
                 id=p.Id,name=p.Name,enabled=p.Enabled,kind=p.Kind,position=Values(p.Position),
