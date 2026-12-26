@@ -5550,10 +5550,62 @@ public partial class MainWindow
         finally { File.Delete(nextFile); }
     }
 
+    /// <summary>Real software F5 culls only clipped markers; native ECS, parallax and asset identity remain live.</summary>
+    private static async Task VerifySoftwareSpriteCullingAsync(string directory)
+    {
+        const string asset = "Assets/Sprites/test.png";
+        string deferred = $"Assets/Sprites/viewport-{Guid.NewGuid():N}.png";
+        string deferredFile = Path.Combine(directory, deferred);
+        var cameraTarget = new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Camera" };
+        var near = ForgeSceneSprite2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Near" }, asset);
+        var background = new SceneSpritePresentation(100, 0, 0).Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Parallax" }, new ForgeTransform2D(0, 100, 0, 1, 1)), asset));
+        var distant = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Far" },
+            new ForgeTransform2D(4000, 0, 45, 1, 1)), deferred);
+        var crowd = Enumerable.Range(0, 96).Select(i => ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = $"Crowd {i}" }, new ForgeTransform2D(-4000, i * 75, 0, 1, 1)), asset)).ToArray();
+        using var session = EngineRuntimeService.StartScene(directory, [cameraTarget, near, background, distant, ..crowd], null, 100, "WASD");
+        var preview = new RuntimePreviewWindow(directory, session, new SceneCamera(cameraTarget.Id, 1));
+        try
+        {
+            preview.Show(); await Task.Delay(150);
+            var initial = session.CaptureSnapshot();
+            preview.Render(initial);
+            var canvas = preview.GetVisualDescendants().OfType<Canvas>().Single(c => c.Children.OfType<Border>().Any(b => Equals(b.Tag, cameraTarget.Id)));
+            Border? Marker(Guid id) => canvas.Children.OfType<Border>().SingleOrDefault(b => Equals(b.Tag, id));
+            if (initial.Count != 100 || Marker(cameraTarget.Id) is null || Marker(near.Id) is null || Marker(background.Id) is null ||
+                Marker(distant.Id) is not null || crowd.Any(e => Marker(e.Id) is not null))
+                throw new Exception("Software viewport failed to cull far markers while preserving live entities");
+            var backgroundMarker = Marker(background.Id);
+            // File is deliberately absent in the first frame; a far object must not poison the bitmap cache.
+            File.Copy(Path.Combine(directory, asset), deferredFile);
+            var moved = initial.Select(item => item.Id == cameraTarget.Id ? item with
+                { Transform = item.Transform with { PositionX = 4000 } } : item).ToArray();
+            preview.Render(moved, 1);
+            if (preview.CameraCenter.X != 4000 || Marker(distant.Id)?.Child is not Image { Source: not null } ||
+                Marker(near.Id) is not null || !ReferenceEquals(backgroundMarker, Marker(background.Id)))
+                throw new Exception("Software viewport camera movement, deferred asset or parallax");
+            // A wide, rotated marker whose center is outside the viewport still reaches the clipped canvas.
+            var edge = moved.Select(item => item.Id == distant.Id ? item with { Transform =
+                new ForgeTransform2D(4000 + canvas.Bounds.Width / 2 + 120, 0, 45, 8, 8) } : item).ToArray();
+            preview.Render(edge);
+            if (Marker(distant.Id) is null || !SpritePreviewGeometry.MayIntersectViewport(new Point(930, 300), 512, 512, new Size(800, 600)) ||
+                SpritePreviewGeometry.MayIntersectViewport(new Point(1600, 300), 640, 640, new Size(800, 600)))
+                throw new Exception("Rotated edge sprite was incorrectly removed or far bound accepted");
+            preview.Render(initial, 1);
+            if (Marker(near.Id) is not { Child: Image } || Marker(distant.Id) is not null ||
+                !ReferenceEquals(backgroundMarker, Marker(background.Id)) || session.CaptureSnapshot().Count != initial.Count)
+                throw new Exception("Software viewport failed to restore marker after return or mutated world");
+            Console.WriteLine("Software viewport: 100 live objects, distant markers/asset skipped, rotated edge, parallax and camera return PASS");
+        }
+        finally { preview.Close(); File.Delete(deferredFile); }
+    }
+
     /// <summary>F5 reads the effective appearance while retaining the real native entity transform and camera center.</summary>
     private static async Task VerifySpritePresentationRuntimeAsync(string directory)
     {
         VerifyRuntimeSnapshotReuse(directory);
+        await VerifySoftwareSpriteCullingAsync(directory);
         const string asset = "Assets/Sprites/test.png";
         var pose = new ForgeTransform2D(10, 20, 15, 1, 1);
         var appearance = new SceneSpritePresentation(50, 50, 0, 50);
