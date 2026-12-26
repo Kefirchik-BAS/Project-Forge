@@ -68,7 +68,7 @@ public sealed partial class ProjectService
                 var path = Path.Combine(root, "Prefabs", file);
                 if (++count > 4096 || (bytes += new FileInfo(path).Length) > 256L * 1024 * 1024)
                     throw new InvalidDataException("Template resources exceed allowed limits.");
-                prefabEntities.Add(await InstantiatePrefabAsync(source, file)); // Validate before copying.
+                prefabEntities.AddRange(await ReadPrefabEntitiesAsync(source, file)); // Validate before copying.
                 File.Copy(path, Path.Combine(stage, "Prefabs", file));
             }
             foreach (var (sceneId, graph) in graphs)
