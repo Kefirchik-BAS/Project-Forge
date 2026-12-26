@@ -1260,6 +1260,8 @@ internal static class EditorLocalization
             ["Scene3DCharacterRemove"] = ("Убрать управление персонажем", "Remove character controller"),
             ["Scene3DCharacterWalk"] = ("Скорость ходьбы, м/с (0,1–12)", "Walk speed, m/s (0.1–12)"),
             ["Scene3DCharacterJump"] = ("Скорость прыжка, м/с (0–15)", "Jump speed, m/s (0–15)"),
+            ["Scene3DCharacterAcceleration"] = ("Разгон, м/с² (0–100; 0 сразу)", "Acceleration, m/s² (0–100; 0 instant)"),
+            ["Scene3DCharacterBraking"] = ("Торможение, м/с² (0–100; 0 сразу)", "Braking, m/s² (0–100; 0 instant)"),
             ["Scene3DCharacterHelp"] = ("WASD / стрелки · пробел. Движение через Jolt, прыжок только с опоры. 0 отключает прыжок.", "WASD / arrows · space. Jolt motion, jump only from support. Zero disables jump."),
             ["Scene3DCharacterInvalid"] = ("Персонажу нужна вертикальная динамическая капсула, блокировки X/Z, положительная гравитация и допустимые скорости.", "Character requires an upright dynamic capsule, X/Z rotation locks, positive gravity and valid speeds."),
             ["Scene3DCharacterUnavailable"] = ("Управление 3D-персонажем требует Jolt-сборку ABI 1.25.", "3D character controller requires a Jolt-enabled ABI 1.25 build."),

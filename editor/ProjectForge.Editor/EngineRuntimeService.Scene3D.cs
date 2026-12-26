@@ -379,7 +379,17 @@ internal sealed partial class EngineRuntimeService
                     throw new InvalidOperationException("3D character ground probe unavailable.");
                 if(ground.HasHit)vertical=settings.JumpSpeed;
             }
-            var velocity=direction*settings.WalkSpeed+new Vector3(0,vertical,0);
+            var horizontal=new Vector3(body.Velocity.X,0,body.Velocity.Z);
+            var target=direction*settings.WalkSpeed;
+            // Rate limiting uses measured solver velocity, preserves Y, and is bypassed on focus loss.
+            float rate=direction==Vector3.Zero?settings.Braking:settings.Acceleration;
+            if(_hasFocus&&rate>0)
+            {
+                var delta=target-horizontal;
+                float length=delta.Length(),limit=rate/60f;
+                if(length>limit)target=horizontal+delta*(limit/length);
+            }
+            var velocity=target+new Vector3(0,vertical,0);
             if(velocity!=body.Velocity&&!TryWriteScene3DBody(id,ScenePhysics3DCommandKind.Velocity,velocity))
                 throw new InvalidOperationException("3D character velocity rejected.");
         }

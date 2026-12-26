@@ -337,7 +337,7 @@ public partial class MainWindow
         var copied=ScenePrimitives3D.Read(clone);
         if(copied.Length!=3||copied.Zip(new[]{cube,floor,disabled}).Any(p=>p.First.Id==p.Second.Id||(p.First with { Id=p.Second.Id }) !=p.Second))
             throw new Exception("3D copy identities");
-        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=9,items=Array.Empty<object>() }),
+        foreach(var bad in new object?[]{null,JsonSerializer.SerializeToElement(new { version=10,items=Array.Empty<object>() }),
             JsonSerializer.SerializeToElement(new { version=1,items=new[]{new { name="bad" }} })})
         {
             try
@@ -643,6 +643,9 @@ public partial class MainWindow
         var examplePlayer=ScenePrimitives3D.Read(exampleScene).Single(p=>p.Character.HasValue);
         if(SceneCamera3D.Read(exampleScene) is not {HorizontalFollow:true} follow||follow.FollowId!=examplePlayer.Id)
             throw new Exception("Character camera preset");
+        if(examplePlayer.Character is not {Acceleration:24,Braking:36}||
+            ((JsonElement)exampleScene.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=9)
+            throw new Exception("Smooth character template v9");
         var supportVariable=exampleGraph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("Character3DLabSupport"));
         if(!ProjectService.GraphContactReferences3D(exampleGraph.Document).SetEquals([examplePlayer.Id])||
             !SceneHud.Read(exampleScene).Texts.Any(t=>t.Binding?.VariableId==supportVariable.Id))
@@ -655,6 +658,25 @@ public partial class MainWindow
             exampleWorld.SetPaused(true);exampleWorld.SetPreviewFocus(true);
             for(int i=0;i<80;i++)exampleWorld.Step();
             if(Support()!=1)throw new Exception("Character lab HUD did not report support");
+            var exampleId=new Scene3DObjectId(examplePlayer.Id);
+            exampleWorld.SetMovementKey(0,true);exampleWorld.Step();
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out var smooth)||(-smooth.Velocity.Z)<=0||(-smooth.Velocity.Z)>.5f)
+                throw new Exception("Character acceleration first fixed step");
+            for(int i=0;i<30;i++)exampleWorld.Step();
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||(-smooth.Velocity.Z)<3.6f||(-smooth.Velocity.Z)>4.05f)
+                throw new Exception("Character did not accelerate to walk speed");
+            exampleWorld.SetMovementKey(0,false);exampleWorld.Step();
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||(-smooth.Velocity.Z)<=0||(-smooth.Velocity.Z)>=3.9f)
+                throw new Exception("Character braking first fixed step");
+            for(int i=0;i<20;i++)exampleWorld.Step();
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||Math.Abs((-smooth.Velocity.Z))>.05f)
+                throw new Exception("Character did not brake to rest");
+            exampleWorld.SetMovementKey(0,true);
+            for(int i=0;i<5;i++)exampleWorld.Step();
+            exampleWorld.SetPreviewFocus(false);exampleWorld.Step();
+            if(!exampleWorld.TryReadScene3DBody(exampleId,out smooth)||Math.Abs(smooth.Velocity.Z)>.05f)
+                throw new Exception("Smooth character did not stop on focus loss");
+            exampleWorld.SetPreviewFocus(true);
             exampleWorld.SetJumpKey(true);exampleWorld.SetJumpKey(false);
             for(int i=0;i<20&&Support()!=0;i++)exampleWorld.Step();
             if(Support()!=0)throw new Exception("Character lab HUD did not report jump");
@@ -688,6 +710,12 @@ public partial class MainWindow
             walk.Text="0";await Task.Delay(50);
             if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid character speed accepted");
             walk.Text="4";await Task.Delay(50);
+            var acceleration=Control<TextBox>("Scene3DCharacterAcceleration");
+            acceleration.Text="101";await Task.Delay(50);
+            if(Control<Button>("Scene3DApply").IsEnabled)throw new Exception("Invalid acceleration accepted");
+            acceleration.Text="24";await Task.Delay(50);
+            if(canvas.Items[0].Character is not {Acceleration:24})throw new Exception("Acceleration draft field");
+            acceleration.Text="0";await Task.Delay(50);
             Click("Scene3DApply");await Task.Delay(80);
             var authored=ScenePrimitives3D.Read(_currentScene!);
             if(authored[0].Character!=SceneCharacter3D.Default||

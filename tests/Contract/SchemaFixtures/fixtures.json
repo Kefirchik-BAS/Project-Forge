@@ -4673,6 +4673,170 @@
       }
     },
     {
+      "id": "scene.valid.primitives3d.character.acceleration",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "pass",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D scene",
+        "settings": {
+          "forge.primitives3d": {
+            "version": 9,
+            "items": [
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Cube",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "dynamic",
+                  "shape": "capsule",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    3,
+                    0
+                  ],
+                  "linear_damping": 0.5,
+                  "angular_damping": 0.1,
+                  "rotation_locks": 5
+                },
+                "character": {
+                  "walk_speed": 4,
+                  "jump_speed": 5,
+                  "acceleration": 24,
+                  "braking": 36
+                }
+              }
+            ]
+          }
+        },
+        "entities": []
+      }
+    },
+    {
+      "id": "scene.invalid.primitives3d.character.acceleration",
+      "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
+      "layer": "schema",
+      "expected": "fail",
+      "instance": {
+        "format": "forge-scene",
+        "schema_version": 1,
+        "scene_id": "11111111-1111-4111-8111-111111111111",
+        "name": "3D scene",
+        "settings": {
+          "forge.primitives3d": {
+            "version": 9,
+            "items": [
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Cube",
+                "enabled": true,
+                "kind": "cube",
+                "position": [
+                  0,
+                  1,
+                  2
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "rgb": 16711935,
+                "asset": null,
+                "angular_velocity": [
+                  0,
+                  0,
+                  0
+                ],
+                "control_speed": 0,
+                "body": {
+                  "motion": "dynamic",
+                  "shape": "capsule",
+                  "half_extent": [
+                    0.5,
+                    0.5,
+                    0.5
+                  ],
+                  "radius": 0.5,
+                  "velocity": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "density": 1000,
+                  "friction": 0.5,
+                  "restitution": 0,
+                  "gravity_factor": 1,
+                  "angular_velocity": [
+                    0,
+                    3,
+                    0
+                  ],
+                  "linear_damping": 0.5,
+                  "angular_damping": 0.1,
+                  "rotation_locks": 5
+                },
+                "character": {
+                  "walk_speed": 4,
+                  "jump_speed": 5,
+                  "acceleration": -1,
+                  "braking": 36
+                }
+              }
+            ]
+          }
+        },
+        "entities": []
+      }
+    },
+    {
       "id": "scene.primitives3d.character.v8.valid",
       "schema": "docs/DataFormats/schemas/forgeScene.schema.json",
       "layer": "schema",
