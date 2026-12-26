@@ -21,6 +21,7 @@
           <MenuItem Header="{DynamicResource MenuSave}" Click="OnSaveProjectClick" />
           <Separator />
           <MenuItem Header="{DynamicResource ResourceBrowser}" Click="OnResourceBrowserClick"/>
+          <MenuItem Header="{DynamicResource ResourceBrowserFloating}" Click="OnFloatingResourceBrowserClick"/>
           <MenuItem Header="{DynamicResource AudioAssets}" Click="OnAudioAssetsClick"/>
           <MenuItem Header="{DynamicResource SpriteAudit}" Click="OnSpriteAuditClick"/>
           <MenuItem Header="{DynamicResource AudioAudit}" Click="OnAudioAuditClick"/>
@@ -115,6 +116,7 @@
           <TextBlock x:Name="ProjectNameText" Text="{DynamicResource NoProjectOpen}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock x:Name="ProjectPathText" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{DynamicResource StartProjectHint}" FontSize="11" Foreground="#B3BAC9" TextWrapping="Wrap" />
           <Button x:Name="ResourceBrowserButton" Content="{DynamicResource ResourceBrowser}" Click="OnResourceBrowserClick" HorizontalAlignment="Stretch"/>
+          <Button Content="{DynamicResource ResourceBrowserFloating}" Click="OnFloatingResourceBrowserClick" ToolTip.Tip="{DynamicResource ResourceBrowserFloatingHelp}" HorizontalAlignment="Stretch"/>
           </StackPanel></Expander>
           <Border Height="1" Background="#363D50" Margin="0,5" />
           <Expander Header="{DynamicResource HeadingScenes}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
