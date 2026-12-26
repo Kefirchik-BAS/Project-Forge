@@ -84,14 +84,25 @@ public sealed partial class ProjectService
     private async Task<ForgePrefabManifest> LoadPrefabAsync(ForgeProjectManifest project, string fileName) =>
         (await ReadPrefabSourceAsync(project, fileName).ConfigureAwait(false)).Manifest;
 
-    /// <summary>Read a limited exact byte snapshot; reject growth, redirected entries and unsupported metadata.</summary>
-    private async Task<PrefabSource> ReadPrefabSourceAsync(ForgeProjectManifest project, string fileName)
+    /// <summary>Validate a direct source filename before using it in a project-local path.</summary>
+    private static void ValidatePrefabFileName(string fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName) || fileName != Path.GetFileName(fileName) ||
             fileName.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) >= 0 ||
             !string.Equals(Path.GetExtension(fileName), PrefabExtension, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a direct prefab filename.", nameof(fileName));
-        var path = Path.Combine(PrefabDirectory(project, false), fileName);
+    }
+
+    /// <summary>Read a direct source snapshot without following redirected entries.</summary>
+    private async Task<PrefabSource> ReadPrefabSourceAsync(ForgeProjectManifest project, string fileName)
+    {
+        ValidatePrefabFileName(fileName);
+        return await ReadPrefabDocumentAsync(Path.Combine(PrefabDirectory(project, false), fileName)).ConfigureAwait(false);
+    }
+
+    /// <summary>Read a limited exact prefab document; callers must first authorize its direct project-local path.</summary>
+    private static async Task<PrefabSource> ReadPrefabDocumentAsync(string path)
+    {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("Prefab files must not be symbolic links.");
         await using var stream = File.OpenRead(path);

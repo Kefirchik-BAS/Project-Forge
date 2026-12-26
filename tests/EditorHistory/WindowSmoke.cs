@@ -6024,6 +6024,130 @@ public partial class MainWindow
             throw new Exception("Reset inherited state not persisted");
     }
 
+    /// <summary>Verify the actual backup picker/preview, exact-byte restore, preserved rollback, and stale/cross-source rejection.</summary>
+    private async Task VerifyPrefabBackupRestoreAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Restore template backup");
+        await ShowProjectAsync(project);
+        var box = new SceneBox2D(38, 24, Layer: 2);
+        var source = SceneBox2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Old source" }, new ForgeTransform2D(20, 30, 0, 1, 1)), box);
+        string file = await _projectService.CreatePrefabAsync(project, "Restore source", source);
+        string other = await _projectService.CreatePrefabAsync(project, "Other source", source);
+        string folder = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Prefabs");
+        string path = Path.Combine(folder, file);
+        await File.AppendAllTextAsync(path, "\n"); // Prove the original exact bytes survive a restore.
+        var old = await File.ReadAllBytesAsync(path);
+        RefreshPrefabs(file);
+        if (!RestorePrefabBackupButton.IsEnabled || !await RestorePrefabBackupAsync() ||
+            _projectService.ListPrefabBackups(project, file).Length != 0)
+            throw new Exception("Empty backup action");
+        var next = box with { Width = 96 };
+        var replacement = await _projectService.PreparePrefabReplacementAsync(project, file,
+            SceneBox2D.Write(source, next) with { Name = "New source" });
+        string backupFile = (await _projectService.ApplyPrefabReplacementAsync(project, replacement))!;
+        string backupPath = Path.Combine(folder, backupFile);
+        var current = await File.ReadAllBytesAsync(path);
+        if (!(await File.ReadAllBytesAsync(backupPath)).SequenceEqual(old)) throw new Exception("Fixture backup not exact");
+        // A syntactically generated backup name from another source must not be used, even if shown in the picker.
+        string wrong = file + "." + Guid.NewGuid().ToString("N") + ".bak";
+        File.Copy(Path.Combine(folder, other), Path.Combine(folder, wrong));
+        string unrelated = other + "." + Guid.NewGuid().ToString("N") + ".bak";
+        File.Copy(backupPath, Path.Combine(folder, unrelated));
+        File.Copy(backupPath, Path.Combine(folder, file + ".not-a-guid.bak"));
+        if (_projectService.ListPrefabBackups(project, file).Length != 2)
+            throw new Exception("Backup catalog includes unrelated or malformed names");
+        try { await _projectService.PreparePrefabBackupRestoreAsync(project, file, wrong); throw new Exception("Wrong backup identity accepted"); }
+        catch (InvalidDataException) { }
+        try { await _projectService.PreparePrefabBackupRestoreAsync(project, file, "../" + backupFile); throw new Exception("Redirected backup name accepted"); }
+        catch (InvalidDataException) { }
+        RefreshPrefabs(file);
+        if (!await InsertPrefabAsync(true) || !await SaveCurrentAsync()) throw new Exception("Restore linked fixture");
+        Guid linked = _selectedEntityId!.Value;
+        ResetHistory(); RefreshHierarchy(linked); RefreshPrefabs(file);
+        var scene = _currentScene;
+        ForgeSceneEntity Entity() => _currentScene!.Entities.Single(e => e.Id == linked);
+
+        async Task<T> Open<T>() where T : Window
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<T>().FirstOrDefault(w => w.IsVisible) is { } w) return w;
+                await Task.Delay(20);
+            }
+            throw new Exception("Backup window unavailable: " + typeof(T).Name);
+        }
+        T Find<T>(Window dialog, string name) where T : Control =>
+            dialog.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        void Click(Window dialog, string name) => Find<Button>(dialog, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Select(PrefabBackupPickerWindow picker, string name)
+        {
+            var list = Find<ListBox>(picker, "PrefabBackupList");
+            var row = list.Items.Cast<string>().Single(text => text.EndsWith(name, StringComparison.Ordinal));
+            list.SelectedItem = row;
+            if (!Find<Button>(picker, "PrefabBackupCompare").IsEnabled) throw new Exception("Backup compare disabled");
+            Click(picker, "PrefabBackupCompare");
+        }
+        var pending = RestorePrefabBackupAsync(); var picker = await Open<PrefabBackupPickerWindow>();
+        if (Find<ListBox>(picker, "PrefabBackupList").SelectedIndex != -1 || Find<Button>(picker, "PrefabBackupCompare").IsEnabled)
+            throw new Exception("Backup selected by default");
+        Click(picker, "PrefabBackupCancel");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(current)) throw new Exception("Backup picker cancel changed data");
+        pending = RestorePrefabBackupAsync(); picker = await Open<PrefabBackupPickerWindow>(); Select(picker, wrong);
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(current)) throw new Exception("Wrong backup restored through UI");
+
+        pending = RestorePrefabBackupAsync(); picker = await Open<PrefabBackupPickerWindow>(); Select(picker, backupFile);
+        var preview = await Open<PrefabSourceReplaceWindow>();
+        if (preview.Title != EditorLocalization.Get("PrefabBackupRestoreTitle") ||
+            !Find<TextBlock>(preview, "ReplacePrefabBeforeDetails").Text!.Contains("New source") ||
+            !Find<TextBlock>(preview, "ReplacePrefabAfterDetails").Text!.Contains("Old source") ||
+            !(await File.ReadAllBytesAsync(path)).SequenceEqual(current))
+            throw new Exception("Restore preview before/after");
+        Click(preview, "ReplacePrefabCancel");
+        if (await pending || _projectService.ListPrefabBackups(project, file).Length != 2 || UndoMenu.IsEnabled)
+            throw new Exception("Restore preview cancel wrote backup or scene");
+
+        pending = RestorePrefabBackupAsync(); picker = await Open<PrefabBackupPickerWindow>(); Select(picker, backupFile);
+        preview = await Open<PrefabSourceReplaceWindow>();
+        await File.AppendAllTextAsync(backupPath, "\n"); Click(preview, "ReplacePrefabConfirm");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(current) ||
+            _projectService.ListPrefabBackups(project, file).Length != 2)
+            throw new Exception("Stale backup overwritten source");
+        await File.WriteAllBytesAsync(backupPath, old);
+
+        pending = RestorePrefabBackupAsync(); picker = await Open<PrefabBackupPickerWindow>(); Select(picker, backupFile);
+        preview = await Open<PrefabSourceReplaceWindow>();
+        await File.AppendAllTextAsync(path, "\n"); var stale = await File.ReadAllBytesAsync(path);
+        Click(preview, "ReplacePrefabConfirm");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(stale) ||
+            _projectService.ListPrefabBackups(project, file).Length != 2)
+            throw new Exception("Stale source overwritten during restore");
+        await File.WriteAllBytesAsync(path, current);
+
+        pending = RestorePrefabBackupAsync(); picker = await Open<PrefabBackupPickerWindow>(); Select(picker, backupFile);
+        preview = await Open<PrefabSourceReplaceWindow>(); RefreshPrefabs(other); Click(preview, "ReplacePrefabConfirm");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(current)) throw new Exception("Stale template selection restored");
+        RefreshPrefabs(file);
+
+        pending = RestorePrefabBackupAsync(); picker = await Open<PrefabBackupPickerWindow>(); Select(picker, backupFile);
+        preview = await Open<PrefabSourceReplaceWindow>(); Click(preview, "ReplacePrefabConfirm");
+        if (!await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(old) ||
+            !(await File.ReadAllBytesAsync(backupPath)).SequenceEqual(old) || !ReferenceEquals(scene, _currentScene) ||
+            UndoMenu.IsEnabled || SceneBox2D.Read(Entity()) != next || PrefabFilesList.Items.Count != 2 ||
+            Directory.GetFiles(folder, "*.tmp").Length != 0)
+            throw new Exception("Restore did not preserve exact bytes or scene");
+        var backups = _projectService.ListPrefabBackups(project, file);
+        if (backups.Length != 3 || !(await File.ReadAllBytesAsync(Path.Combine(folder,
+            backups.Single(entry => entry.FileName != backupFile && entry.FileName != wrong).FileName))).SequenceEqual(current))
+            throw new Exception("Current source not backed up before restore");
+
+        pending = RestorePrefabBackupAsync(); picker = await Open<PrefabBackupPickerWindow>(); Select(picker, backupFile);
+        if (!await pending || _projectService.ListPrefabBackups(project, file).Length != 3 ||
+            !ReferenceEquals(scene, _currentScene)) throw new Exception("Identical backup restore created redundant copy");
+        if (!await RefreshLinkedPrefabAsync() || SceneBox2D.Read(Entity()) != box || Entity().Name != "New source")
+            throw new Exception("Restored template did not refresh linked groups explicitly");
+    }
+
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
     private async Task VerifyLinkedPrefabRuntimeAsync()
     {
@@ -7668,6 +7792,7 @@ public partial class MainWindow
             await VerifyGroupPhysicsAsync(root);
             await VerifyPinnedInspectorAsync(root);
             await VerifySelectionNavigationAsync(root);
+            await VerifyPrefabBackupRestoreAsync(root);
             await VerifyPrefabOverrideResetAsync(root);
             await VerifyPrefabBatchRefreshAsync(root);
             await VerifyPrefabSourceReplacementAsync(root);

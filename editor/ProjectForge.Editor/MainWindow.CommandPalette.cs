@@ -31,6 +31,7 @@ public partial class MainWindow
         yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
         if (RefreshSelectedPrefabsButton.IsEnabled) yield return Tool("PrefabBatchSelected", "обновить выбранные шаблоны batch refresh selected prefabs", OnRefreshSelectedPrefabsClick);
         if (RefreshScenePrefabsButton.IsEnabled) yield return Tool("PrefabBatchScene", "обновить все шаблоны сцены batch refresh scene prefabs", OnRefreshScenePrefabsClick);
+        if (RestorePrefabBackupButton.IsEnabled) yield return Tool("PrefabBackupTitle", "резервные копии шаблона восстановить prefab backup restore", OnRestorePrefabBackupClick);
         if (ReplacePrefabSourceButton.IsEnabled) yield return Tool("ReplacePrefabTitle", "изменить источник шаблон префаб prefab replace source", OnReplacePrefabSourceClick);
         if (InsertLinkedPrefabButton.IsEnabled) yield return Tool("InsertLinkedPrefab", "связанный шаблон префаб prefab linked instance", OnInsertLinkedPrefabClick);
         if (RefreshLinkedPrefabButton.IsEnabled) yield return Tool("RefreshLinkedPrefab", "обновить шаблон prefab refresh inherited", OnRefreshLinkedPrefabClick);
