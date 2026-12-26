@@ -6,45 +6,106 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Open a project-scoped browser; apply no operation until an entry is explicitly activated.</summary>
+    private ResourceBrowserWindow? _floatingResourceBrowser;
+
+    /// <summary>Prevent navigation during another modal action, drag, save or project transition.</summary>
+    private bool CanUseResources() => _currentProject is not null && _layoutOpen && IsEnabled &&
+        !_dragEntityId.HasValue && _marquee is null && !_switching && !_confirming && !_saving &&
+        !OwnedWindows.Any(window => window.IsVisible && window.IsDialog);
+
+    /// <summary>Reuse the floating catalog when present; otherwise retain the original modal selection workflow.</summary>
     private async void OnResourceBrowserClick(object? sender, RoutedEventArgs args)
     {
-        if (_currentProject is not { } project || !_layoutOpen || _dragEntityId.HasValue || _marquee is not null ||
-            _switching || _confirming || _saving) return;
+        if (!CanUseResources() || _currentProject is not { } project) return;
+        if (_floatingResourceBrowser is not null) { ActivateFloatingResourceBrowser(); return; }
         var chosen = await BuildResourceBrowser(project).ShowDialog<ProjectResourceEntry?>(this);
         if (chosen is not null && ReferenceEquals(project, _currentProject))
             await NavigateResourceAsync(project, chosen);
     }
 
-    /// <summary>Combine filesystem metadata with stable material IDs and already-known scene display names.</summary>
-    private ResourceBrowserWindow BuildResourceBrowser(ForgeProjectManifest project)
+    /// <summary>Raise the single project-owned window, restoring it if minimized.</summary>
+    private void ActivateFloatingResourceBrowser()
+    {
+        if (_floatingResourceBrowser is not { } window) return;
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
+    /// <summary>Close the project-owned catalog before replacing project state, and invalidate delayed callbacks.</summary>
+    private void CloseFloatingResourceBrowser()
+    {
+        var window = _floatingResourceBrowser;
+        _floatingResourceBrowser = null;
+        window?.Close();
+    }
+
+    /// <summary>Open a movable, non-modal catalog that does not block authoring in the main editor.</summary>
+    private void OnFloatingResourceBrowserClick(object? sender, RoutedEventArgs args)
+    {
+        if (!CanUseResources() || _currentProject is not { } project) return;
+        if (_floatingResourceBrowser is not null) { ActivateFloatingResourceBrowser(); return; }
+        ResourceBrowserWindow? window = null;
+        ForgeProjectManifest? Resolve() =>
+            window is not null && ReferenceEquals(_floatingResourceBrowser, window) &&
+            _currentProject is { } current && current.ProjectId == project.ProjectId &&
+            string.Equals(current.ProjectFilePath, project.ProjectFilePath, StringComparison.Ordinal) ? current : null;
+        window = BuildResourceBrowser(project, Resolve, entry => ActivateFloatingResourceAsync(window!, entry));
+        _floatingResourceBrowser = window;
+        window.Closed += (_, _) => { if (ReferenceEquals(_floatingResourceBrowser, window)) _floatingResourceBrowser = null; };
+        window.Show(this);
+    }
+
+    /// <summary>Reveal sprites/prefabs without closing the browser; close it before scene changes or modal tools.</summary>
+    private async void ActivateFloatingResourceAsync(ResourceBrowserWindow window, ProjectResourceEntry entry)
+    {
+        if (!ReferenceEquals(_floatingResourceBrowser, window) || !CanUseResources() ||
+            _currentProject is not { } project) return;
+        if (entry.Kind is not (ProjectResourceKind.Sprite or ProjectResourceKind.Prefab)) CloseFloatingResourceBrowser();
+        await NavigateResourceAsync(project, entry);
+    }
+
+    /// <summary>Refresh current material IDs and scene names on the UI thread, then scan only metadata off-thread.</summary>
+    private ResourceBrowserWindow BuildResourceBrowser(ForgeProjectManifest project,
+        Func<ForgeProjectManifest?>? resolve = null, Action<ProjectResourceEntry>? activate = null)
     {
         var root = Path.GetDirectoryName(project.ProjectFilePath)!;
-        var sceneRows = _sceneRows.Select(row => _currentScene is { } current &&
-            Path.GetFileName(current.SceneFilePath) == row.File ? row with { Name = current.Name, Id = current.SceneId } : row).ToArray();
-        var materials = project.Materials.Select(m => new ProjectResourceEntry(ProjectResourceKind.Material, m.Name,
-            "Project.forgeproj#materials/" + m.Id.ToString("D"), Identity: m.Id)).ToArray();
-        bool CanOpen(ProjectResourceEntry entry) => entry.Kind != ProjectResourceKind.Graph ||
-            entry.Identity is Guid id && entry.RelativePath == ProjectService.SceneGraphRelative(id) &&
-            sceneRows.Count(row => row.Id == id) == 1;
-        return new ResourceBrowserWindow(() => Task.Run(() =>
+        resolve ??= () => ReferenceEquals(project, _currentProject) ? project : null;
+        bool CanOpen(ProjectResourceEntry entry)
         {
-            var scan = ProjectResourceCatalog.Scan(root);
-            var files = scan.Entries.Select(e =>
+            if (resolve() is not { } current) return false;
+            if (entry.Kind == ProjectResourceKind.Material)
+                return entry.Identity is Guid material && current.Materials.Any(m => m.Id == material);
+            return entry.Kind != ProjectResourceKind.Graph ||
+                entry.Identity is Guid id && entry.RelativePath == ProjectService.SceneGraphRelative(id) &&
+                _sceneRows.Count(row => row.Id == id) == 1;
+        }
+        Task<ProjectResourceSnapshot> Load()
+        {
+            if (resolve() is not { } currentProject) return Task.FromResult(new ProjectResourceSnapshot([], true));
+            var sceneRows = _sceneRows.Select(row => _currentScene is { } current &&
+                Path.GetFileName(current.SceneFilePath) == row.File ? row with { Name = current.Name, Id = current.SceneId } : row).ToArray();
+            var materials = currentProject.Materials.Select(m => new ProjectResourceEntry(ProjectResourceKind.Material, m.Name,
+                "Project.forgeproj#materials/" + m.Id.ToString("D"), Identity: m.Id)).ToArray();
+            return Task.Run(() =>
             {
-                if (e.Kind == ProjectResourceKind.Scene &&
-                    sceneRows.FirstOrDefault(row => "Scenes/" + row.File == e.RelativePath) is { } scene)
-                    return e with { Name = scene.Name ?? e.Name, Identity = scene.Id };
-                if (e.Kind == ProjectResourceKind.Graph &&
-                    sceneRows.FirstOrDefault(row => row.Id == e.Identity) is { Name: { Length: > 0 } name })
-                    return e with { Name = name };
-                return e;
+                var scan = ProjectResourceCatalog.Scan(root);
+                var files = scan.Entries.Select(e =>
+                {
+                    if (e.Kind == ProjectResourceKind.Scene &&
+                        sceneRows.FirstOrDefault(row => "Scenes/" + row.File == e.RelativePath) is { } scene)
+                        return e with { Name = scene.Name ?? e.Name, Identity = scene.Id };
+                    if (e.Kind == ProjectResourceKind.Graph &&
+                        sceneRows.FirstOrDefault(row => row.Id == e.Identity) is { Name: { Length: > 0 } name })
+                        return e with { Name = name };
+                    return e;
+                });
+                return new ProjectResourceSnapshot(files.Concat(materials).OrderBy(e => e.Kind)
+                    .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.RelativePath, StringComparer.Ordinal)
+                    .ToArray(), scan.Incomplete);
             });
-            return new ProjectResourceSnapshot(files.Concat(materials).OrderBy(e => e.Kind)
-                .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.RelativePath, StringComparer.Ordinal)
-                .ToArray(), scan.Incomplete);
-        }), e => ReferenceEquals(project, _currentProject) && ProjectResourceCatalog.IsAvailable(root, e)
-            ? LoadSpriteBitmap(e.RelativePath) : null, CanOpen);
+        }
+        return new ResourceBrowserWindow(Load, e => resolve() is not null && ProjectResourceCatalog.IsAvailable(root, e)
+            ? LoadSpriteBitmap(e.RelativePath) : null, CanOpen, activate);
     }
 
     /// <summary>Make the chosen specialized list visible without changing authored scene content.</summary>
