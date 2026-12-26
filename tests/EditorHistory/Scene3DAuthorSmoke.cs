@@ -443,6 +443,162 @@ public partial class MainWindow
         Console.WriteLine("Built-in 3D sphere/cylinder: closed geometry, budget, authoring, history, save and runtime PASS");
     }
 
+    /// <summary>Author mutual masks in the real inspector, roundtrip v12, and exercise the live Jolt and exported scene.</summary>
+    private async Task VerifyScene3DCollisionFiltersAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Категории 3D");
+        var baseline=await _projectService.LoadMainSceneAsync(project);
+        var floor=new ScenePrimitive3D(Guid.NewGuid(),"Пол",true,"cube",new(0,-.5f,0),Vector3.Zero,new(8,1,8),0x445566);
+        floor=floor with {Body=SceneBody3D.DefaultFor(floor)};
+        var allowed=new ScenePrimitive3D(Guid.NewGuid(),"Разрешён",true,"cube",new(-3,1.05f,0),Vector3.Zero,Vector3.One,0x68C69B);
+        allowed=allowed with {Body=SceneBody3D.DefaultFor(allowed) with {Motion="dynamic",RotationLocks=7}};
+        var blocked=allowed with {Id=Guid.NewGuid(),Name="Запрет исходящий",Position=new(0,1.05f,0),Rgb=0xE4A870};
+        var reverse=allowed with {Id=Guid.NewGuid(),Name="Запрет встречный",Position=new(3,1.05f,0),Rgb=0xEE8899};
+        var free=allowed with {Id=Guid.NewGuid(),Name="Декор",Enabled=false,Body=null};
+        var old=ScenePrimitives3D.Write(baseline,[floor,allowed,blocked,reverse,free]);
+        int Version(ForgeSceneManifest m)=>((JsonElement)m.Settings![ScenePrimitives3D.Key]!).GetProperty("version").GetInt32();
+        if(Version(old)!=7||ScenePrimitives3D.Read(old).Any(p=>p.Body is {HasCollisionFilter:true})||
+            System.Runtime.InteropServices.Marshal.SizeOf<ForgeAbiPhysics3DFilterDesc>()!=16)
+            throw new Exception("Legacy scenes must preserve default masks and ABI layout");
+        var desired=new[]{floor with{Body=floor.Body!.Value with{CollisionLayer=7,CollisionMask=4}},
+            allowed with{Body=allowed.Body!.Value with{CollisionLayer=2,CollisionMask=128}},
+            blocked with{Body=blocked.Body!.Value with{CollisionLayer=2,CollisionMask=0}},
+            reverse with{Body=reverse.Body!.Value with{CollisionLayer=1,CollisionMask=128}},free};
+        var priorProject=_currentProject;var priorScene=_currentScene;
+        _currentProject=project;_currentScene=old;
+        bool supported=EngineRuntimeService.QueryNativeAbiMinor()>=27&&Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
+        try
+        {
+            OnScene3DClick(this,new RoutedEventArgs());await Task.Delay(150);
+            var modal=OwnedWindows.OfType<Scene3DWindow>().Single();
+            T Control<T>(string name) where T:Control=>modal.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            void Click(string name)=>Control<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var canvas=Control<Scene3DCanvas>("Scene3DPreview");
+            var list=Control<ListBox>("Scene3DObjects");
+            var category=Control<ComboBox>("Scene3DBodyCollisionLayer");
+            CheckBox Mask(int i)=>Control<CheckBox>("Scene3DBodyCollisionMask"+i);
+            if(category.SelectedIndex!=0||Enumerable.Range(0,8).Any(i=>Mask(i).IsChecked!=true))
+                throw new Exception("Old scene showed nondefault collision filters");
+            category.SelectedIndex=7;
+            Click("Scene3DBodyCollisionNone");Mask(2).IsChecked=true;
+            await Task.Delay(50);
+            if(canvas.Items[0]!=desired[0])throw new Exception("Static category and bitmask not authored");
+            Click("Scene3DBodyCollisionAll");await Task.Delay(40);
+            if(canvas.Items[0].Body is not{CollisionMask:255})throw new Exception("Select all collision filters");
+            Click("Scene3DUndo");await Task.Delay(40);
+            if(canvas.Items[0]!=desired[0]||Mask(2).IsChecked!=true||Mask(7).IsChecked==true)
+                throw new Exception("Bulk mask undo was not one reversible operation");
+            Click("Scene3DRedo");await Task.Delay(40);
+            if(canvas.Items[0].Body is not{CollisionMask:255})throw new Exception("Bulk mask redo");
+            Click("Scene3DUndo");
+            for(int index=1;index<=3;index++)
+            {
+                list.SelectedIndex=index;await Task.Delay(40);
+                category.SelectedIndex=(int)desired[index].Body!.Value.CollisionLayer;
+                Click("Scene3DBodyCollisionNone");
+                if(index!=2)Mask(7).IsChecked=true;
+                await Task.Delay(40);
+                if(canvas.Items[index]!=desired[index])throw new Exception("Dynamic filter inspector: "+index);
+            }
+            list.SelectedIndex=4;await Task.Delay(40);
+            if(category.IsEffectivelyVisible)throw new Exception("Body-less object showed collision controls");
+            Click("Scene3DApply");await Task.Delay(100);
+            var scene=_currentScene!;
+            if(Version(scene)!=12||!ScenePrimitives3D.Read(scene).SequenceEqual(desired))
+                throw new Exception("Scene v12 save from inspector");
+            await _projectService.SaveSceneAsync(project,scene);
+            var reopened=await _projectService.LoadMainSceneAsync(project);
+            if(Version(reopened)!=12||!ScenePrimitives3D.Read(reopened).SequenceEqual(desired))
+                throw new Exception("Scene v12 reload changed a collision filter");
+            var character=desired[1] with{Body=desired[1].Body!.Value with{Shape="capsule"},Character=new SceneCharacter3D(4,5,20,30,100,100,true)};
+            var characterScene=ScenePrimitives3D.Write(baseline,[character,desired[0],free]);
+            if(Version(characterScene)!=12||ScenePrimitives3D.Read(characterScene)[0]!=character)
+                throw new Exception("v12 lost character motion settings");
+            var defaultFilter=character with{Body=character.Body!.Value with{CollisionLayer=0,CollisionMask=255}};
+            if(Version(ScenePrimitives3D.Write(baseline,[defaultFilter]))!=11)
+                throw new Exception("Default masks should not force the new scene version");
+            foreach(var bad in new[]{character with{Body=character.Body!.Value with{CollisionLayer=8}},
+                character with{Body=character.Body!.Value with{CollisionMask=256}}})
+            {
+                if(bad.IsValid)throw new Exception("Invalid category/mask passed authoring validation");
+                try{ScenePrimitives3D.Write(baseline,[bad]);throw new Exception("Invalid category/mask serialized");}
+                catch(InvalidDataException){}
+            }
+            var invalid=System.Text.Json.Nodes.JsonNode.Parse(((JsonElement)scene.Settings![ScenePrimitives3D.Key]!).GetRawText())!;
+            invalid["items"]![0]!["body"]!.AsObject().Remove("collision_mask");
+            var invalidSettings=new Dictionary<string,object?>(scene.Settings){[ScenePrimitives3D.Key]=JsonSerializer.SerializeToElement(invalid)};
+            try{ScenePrimitives3D.Read(scene with{Settings=invalidSettings});throw new Exception("v12 missing field loaded");}
+            catch(InvalidDataException){}
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            using var runtime=EngineRuntimeService.StartScene(directory,baseline.Entities,null,100,"WASD",scene3D:[free with{Enabled=true}]);
+            var before=runtime.CaptureScene3D();
+            try{runtime.ConfigureScene3D(desired);}
+            catch(NotSupportedException ex) when(!supported)
+            {
+                if(EngineRuntimeService.QueryNativeAbiMinor() is >=24 and <27&&ex.Message!=EditorLocalization.Get("Scene3DPhysicsCollisionFilterUnavailable"))
+                    throw new Exception("Legacy filtered body diagnostic",ex);
+                if(!runtime.CaptureScene3D().SequenceEqual(before))throw new Exception("Rejected filter changed the previous world");
+                Console.WriteLine("3D collision filters: authoring, v12 and unsupported backend PASS");
+                return;
+            }
+            if(!supported)throw new Exception("Filtered physics started without ABI 1.27/Jolt");
+            var probe=new GroundProbe3DQuery(new(allowed.Id),.7f,.5f,Raycast3DMask.Static);
+            if(!runtime.TryQueryScene3DGround(probe,out var support)||!support.HasHit||support.Object.Value!=floor.Id||
+                !runtime.TryQueryScene3DGround(probe with{Source=new(blocked.Id)},out support)||support.HasHit||
+                !runtime.TryQueryScene3DGround(probe with{Source=new(reverse.Id)},out support)||support.HasHit||
+                !runtime.TryQueryScene3DSegment(new(0,4,0),new(0,-1,0),2,null,out var ray)||ray.Entity!=blocked.Id)
+                throw new Exception("Support masks or independent geometric query");
+            void AssertSolved(EngineRuntimeService r)
+            {
+                if(!r.TryReadScene3DBody(new(allowed.Id),out var a)||Math.Abs(a.Position.Y-.5f)>.07f||
+                    !r.TryReadScene3DBody(new(blocked.Id),out var b)||b.Position.Y>=-1||
+                    !r.TryReadScene3DBody(new(reverse.Id),out var c)||c.Position.Y>=-1||
+                    !r.TryQueryScene3DContacts(new(floor.Id),Physics3DContactSet.Active,out var pairs)||
+                    pairs.Length!=1||pairs[0].Value!=allowed.Id)
+                    throw new Exception("Filtered bodies did not produce only one actual solver pair");
+            }
+            runtime.SetPaused(true);for(int i=0;i<90;i++)runtime.Step();AssertSolved(runtime);
+            runtime.Dispose(); // The native API permits one Engine session per process.
+            StartPreview(directory,reopened.Entities,false,runtimeScene:reopened);
+            try
+            {
+                await Task.Delay(100);
+                var view=_runtimePreview!;var previewWorld=_runtimeService!;
+                previewWorld.SetPaused(true);for(int i=0;i<90;i++)previewWorld.Step();AssertSolved(previewWorld);
+                view.Render(previewWorld.CaptureSnapshot());CaptureTestWindow(view,"3d-collision-filter");
+            }
+            finally{StopRuntime();}
+            string package=Path.Combine(root.FullName,"Collision filter package"),output=Path.Combine(root.FullName,"Collision filter export");
+            Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
+            File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+            File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+            File.WriteAllText(Path.Combine(package,"jolt.txt"),"MIT test fixture");
+            string exe=await ProjectService.ExportGameAsync(package,output,project,reopened);
+            var exported=await _projectService.OpenAsync(Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"));
+            var exportedScene=await _projectService.LoadMainSceneAsync(exported);
+            if(!ScenePrimitives3D.Read(exportedScene).SequenceEqual(desired))throw new Exception("Export dropped collision filters");
+            var game=RuntimePreviewWindow.OpenGame(exported.ProjectFilePath,Path.Combine(root.FullName,"Collision filter saves"));
+            try
+            {
+                game.Show();
+                var gameCanvas=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single();
+                bool Solved()=>gameCanvas.Items.Any(p=>p.Id==blocked.Id&&p.Position.Y<-1)&&
+                    gameCanvas.Items.Any(p=>p.Id==reverse.Id&&p.Position.Y<-1)&&
+                    gameCanvas.Items.Any(p=>p.Id==allowed.Id&&Math.Abs(p.Position.Y-.5f)<.07f);
+                for(int i=0;i<100&&!Solved();i++)await Task.Delay(50);
+                if(!Solved())throw new Exception("Standalone filtered collision scene mismatch");
+            }
+            finally{game.Close();}
+        }
+        finally
+        {
+            foreach(var dialog in OwnedWindows.OfType<Scene3DWindow>().ToArray())dialog.Close();
+            StopRuntime();_currentProject=priorProject;_currentScene=priorScene;ResetHistory();RefreshHierarchy();
+        }
+        Console.WriteLine("3D collision filters: authoring, undo, v12, Jolt, F5 and standalone PASS");
+    }
+
     /// <summary>Exercise filtered 3D selection by UUID, invalid-input guards and editing the correct draft.</summary>
     private async Task VerifyScene3DSearchAsync(DirectoryInfo root)
     {

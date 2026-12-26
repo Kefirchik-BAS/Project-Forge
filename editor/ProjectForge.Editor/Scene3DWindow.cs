@@ -31,6 +31,9 @@ internal sealed class Scene3DWindow : Window
     private readonly ComboBox _bodyMode = new() {Name="Scene3DBodyMode"};
     private readonly StackPanel _bodyFields = new() {Spacing=4};
     private readonly StackPanel _rotationLockFields = new() {Spacing=4};
+    private readonly ComboBox _collisionLayer=new(){Name="Scene3DBodyCollisionLayer"};
+    private readonly CheckBox[] _collisionMask=Enumerable.Range(0,8).Select(i=>new CheckBox
+        {Name="Scene3DBodyCollisionMask"+i,Content=(i+1).ToString(CultureInfo.InvariantCulture)}).ToArray();
     private readonly CheckBox[] _rotationLocks = "XYZ".Select(c=>new CheckBox {Name="Scene3DBodyLock"+c,Content=c.ToString()}).ToArray();
     private readonly TextBox[] _bodyNumbers = Enumerable.Range(0,16).Select(i=>new TextBox {Name="Scene3DBodyNumber"+i}).ToArray();
     private readonly TextBox _rgb = new() { Name="Scene3DColor", MaxLength=7 };
@@ -175,6 +178,20 @@ internal sealed class Scene3DWindow : Window
         _rotationLockFields.Children.Add(locks);
         var lockHelp=Label(T("Scene3DBodyRotationLocksHelp"));lockHelp.TextWrapping=TextWrapping.Wrap;
         _rotationLockFields.Children.Add(lockHelp);_bodyFields.Children.Add(_rotationLockFields);
+        _bodyFields.Children.Add(Label(T("Scene3DBodyCollisionLayer")));
+        _collisionLayer.ItemsSource=Enumerable.Range(1,8).Select(i=>T("Scene3DBodyCollisionCategory")+" "+i).ToArray();
+        _bodyFields.Children.Add(_collisionLayer);
+        _bodyFields.Children.Add(Label(T("Scene3DBodyCollisionMask")));
+        var mask=new WrapPanel();foreach(var checkbox in _collisionMask)mask.Children.Add(checkbox);
+        _bodyFields.Children.Add(mask);
+        var allLayers=Button("Scene3DBodyCollisionAll","Scene3DBodyCollisionAll");
+        var noLayers=Button("Scene3DBodyCollisionNone","Scene3DBodyCollisionNone");
+        allLayers.Click+=(_,_)=>SetCollisionMask(255);
+        noLayers.Click+=(_,_)=>SetCollisionMask(0);
+        _bodyFields.Children.Add(new WrapPanel{Children={allLayers,noLayers}});
+        var filterHelp=Label(T("Scene3DBodyCollisionHelp"));filterHelp.TextWrapping=TextWrapping.Wrap;
+        _bodyFields.Children.Add(filterHelp);
+
         _fields.Children.Add(_bodyFields);
         _characterToggle.Click+=(_,_)=>ToggleCharacter();
         _fields.Children.Add(_characterToggle);
@@ -405,6 +422,8 @@ internal sealed class Scene3DWindow : Window
         _enabled.IsCheckedChanged+=(_,_)=>CommitFields();
         _characterCameraRelative.IsCheckedChanged+=(_,_)=>CommitFields();
         foreach(var checkbox in _rotationLocks)checkbox.IsCheckedChanged+=(_,_)=>CommitFields();
+        _collisionLayer.SelectionChanged+=(_,_)=>CommitFields();
+        foreach(var checkbox in _collisionMask)checkbox.IsCheckedChanged+=(_,_)=>CommitFields();
         _bodyMode.SelectionChanged+=(_,_)=>
         {
             UpdateBodyFieldVisibility();
@@ -412,6 +431,12 @@ internal sealed class Scene3DWindow : Window
             if(!_refreshing&&!_rotationLockFields.IsVisible)
             {
                 _refreshing=true;foreach(var checkbox in _rotationLocks)checkbox.IsChecked=false;_refreshing=false;
+            }
+            if(!_refreshing&&_bodyMode.SelectedIndex==0)
+            {
+                _refreshing=true;_collisionLayer.SelectedIndex=0;
+                foreach(var checkbox in _collisionMask)checkbox.IsChecked=true;
+                _refreshing=false;
             }
             CommitFields();
         };
@@ -827,6 +852,8 @@ internal sealed class Scene3DWindow : Window
             _bodyMode.SelectedIndex=p.Body is null?0:(b.Shape switch {"box"=>1,"sphere"=>3,"cylinder"=>5,_=>7})+(b.Motion=="dynamic"?1:0);
             UpdateBodyFieldVisibility();
             for(int j=0;j<3;j++)_rotationLocks[j].IsChecked=(b.RotationLocks&(1u<<j))!=0;
+            _collisionLayer.SelectedIndex=(int)b.CollisionLayer;
+            for(int j=0;j<8;j++)_collisionMask[j].IsChecked=(b.CollisionMask&(1u<<j))!=0;
             float[] body=[b.HalfExtent.X,b.HalfExtent.Y,b.HalfExtent.Z,b.Radius,b.Velocity.X,b.Velocity.Y,b.Velocity.Z,
                 b.Density,b.Friction,b.Restitution,b.GravityFactor,b.AngularVelocity.X,b.AngularVelocity.Y,b.AngularVelocity.Z,b.LinearDamping,b.AngularDamping];
             for(int j=0;j<body.Length;j++)_bodyNumbers[j].Text=body[j].ToString("G9",CultureInfo.InvariantCulture);
@@ -864,6 +891,16 @@ internal sealed class Scene3DWindow : Window
         _rotationLockFields.IsVisible=_bodyMode.SelectedIndex>0&&_bodyMode.SelectedIndex%2==0;
     }
 
+    /// <summary>Set all collision-mask bits as one reversible inspector edit.</summary>
+    private void SetCollisionMask(uint mask)
+    {
+        if(_refreshing||_bodyMode.SelectedIndex<=0)return;
+        _refreshing=true;
+        for(int j=0;j<8;j++)_collisionMask[j].IsChecked=(mask&(1u<<j))!=0;
+        _refreshing=false;
+        CommitFields();
+    }
+
     /// <summary>Update live only for a complete valid edit; invalid drafts cannot be applied.</summary>
     private bool CommitFields(TextBox? editField=null)
     {
@@ -880,10 +917,12 @@ internal sealed class Scene3DWindow : Window
         {
             var b=new float[16];
             for(int j=0;j<b.Length;j++)valid &= float.TryParse((_bodyNumbers[j].Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out b[j]);
-            uint locks=0;
+            uint locks=0,mask=0;
+            for(int j=0;j<8;j++)if(_collisionMask[j].IsChecked==true)mask|=1u<<j;
+            valid&=_collisionLayer.SelectedIndex is >=0 and <8;
             if(_bodyMode.SelectedIndex%2==0)for(int j=0;j<3;j++)if(_rotationLocks[j].IsChecked==true)locks|=1u<<j;
             body=new(_bodyMode.SelectedIndex is 1 or 3 or 5 or 7?"static":"dynamic",_bodyMode.SelectedIndex switch {<=2=>"box",<=4=>"sphere",<=6=>"cylinder",_=>"capsule"},
-                new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15],locks);
+                new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15],locks,(uint)_collisionLayer.SelectedIndex,mask);
         }
         SceneCharacter3D? character=null;
         if(_draft[i].Character.HasValue&&body is {Motion:"dynamic",Shape:"capsule"})
