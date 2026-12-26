@@ -6,7 +6,7 @@ namespace ProjectForge.GameUI;
 public enum HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
 /// <summary>Supported read-only integer sources, independent of graph or renderer implementation.</summary>
-public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving, Fps, FrameTime, Cpu, Memory, SystemCpu, SystemMemoryPercent, SystemMemoryUsedMiB, NvidiaGpu, NvidiaVramUsedMiB }
+public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving, Fps, FrameTime, Cpu, Memory, SystemCpu, SystemMemoryPercent, SystemMemoryUsedMiB, NvidiaGpu, NvidiaVramUsedMiB, WorstFrameTime, UpdateTime, ViewTime }
 
 /// <summary>Optional prefix binding: GraphInt takes a local UUID; SessionInt takes a literal shared key.</summary>
 public sealed record HudBinding
@@ -107,7 +107,7 @@ public static class HudLayout
         HudValueSource.Health or HudValueSource.Collected or HudValueSource.Goal or HudValueSource.PlayerSpeedPercent or HudValueSource.PlayerMoving or
         HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory or
         HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB or
-        HudValueSource.NvidiaGpu or HudValueSource.NvidiaVramUsedMiB => binding.VariableId is null && binding.SessionKey is null,
+        HudValueSource.NvidiaGpu or HudValueSource.NvidiaVramUsedMiB or HudValueSource.WorstFrameTime or HudValueSource.UpdateTime or HudValueSource.ViewTime => binding.VariableId is null && binding.SessionKey is null,
         _ => false
     };
 
@@ -126,7 +126,7 @@ public static class HudLayout
     public static bool IsDiagnosticSource(HudValueSource source) => source is
         HudValueSource.Fps or HudValueSource.FrameTime or HudValueSource.Cpu or HudValueSource.Memory or
         HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB or
-        HudValueSource.NvidiaGpu or HudValueSource.NvidiaVramUsedMiB;
+        HudValueSource.NvidiaGpu or HudValueSource.NvidiaVramUsedMiB or HudValueSource.WorstFrameTime or HudValueSource.UpdateTime or HudValueSource.ViewTime;
 
     /// <summary>Sources requiring optional driver telemetry for NVIDIA device 0.</summary>
     public static bool IsGpuResourceSource(HudValueSource source) => source is HudValueSource.NvidiaGpu or HudValueSource.NvidiaVramUsedMiB;
@@ -137,7 +137,7 @@ public static class HudLayout
 
     /// <summary>Formats the latest integer value with a literal prefix; no expression or template evaluation.</summary>
     public static string DisplayText(HudText item, int? value) => item.Binding is null ? item.Text :
-        item.Text + (value is not int number ? "—" : item.Binding.Source == HudValueSource.FrameTime
+        item.Text + (value is not int number ? "—" : item.Binding.Source is HudValueSource.FrameTime or HudValueSource.WorstFrameTime or HudValueSource.UpdateTime or HudValueSource.ViewTime
             ? (number / 10.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
             : number.ToString(System.Globalization.CultureInfo.InvariantCulture));
 

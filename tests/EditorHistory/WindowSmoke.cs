@@ -3922,8 +3922,8 @@ public partial class MainWindow
         File.WriteAllBytes(Path.Combine(projectDirectory, imageAsset), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"));
         var tester = GenreHud.Create("Tester");
         var diagnostics = HudLayout.Arrange(tester, 960, 540);
-        if (diagnostics.Length != 9 || diagnostics.Any(d => d.X != 16) ||
-            !diagnostics.Select(d => d.Y).Order().SequenceEqual(new double[] { 16, 48, 300, 332, 364, 396, 428, 460, 492 }) ||
+        if (diagnostics.Length != 12 || diagnostics.Any(d => d.X != 16) ||
+            !diagnostics.Select(d => d.Y).Order().SequenceEqual(new double[] { 16, 48, 80, 112, 144, 300, 332, 364, 396, 428, 460, 492 }) ||
             !HudLayout.DisplayText(tester.Texts[1], 167).EndsWith("16.7", StringComparison.Ordinal))
             throw new Exception("Tester HUD anchors or frame time");
         foreach (var genreName in GenreHud.Names)
@@ -3972,6 +3972,12 @@ public partial class MainWindow
             await Task.Delay(50);
             if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == EditorLocalization.Get("HudDefaultText") + "45"))
                 throw new Exception("HUD optional GPU binding preview");
+            bindingPicker.SelectedIndex = Array.FindIndex(bindingPicker.ItemsSource!.Cast<object>().ToArray(),
+                item => item.ToString() == EditorLocalization.Get("GenreViewTime"));
+            Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+            if (!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == EditorLocalization.Get("HudDefaultText") + "5.2"))
+                throw new Exception("HUD preparation timing binding preview");
             bindingPicker.SelectedIndex = 0;
             Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Find("HudAddButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

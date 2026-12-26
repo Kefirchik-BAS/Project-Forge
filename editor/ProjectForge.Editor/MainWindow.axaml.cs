@@ -547,12 +547,16 @@ public partial class MainWindow : Window
 
         try
         {
+            long updateStart = Stopwatch.GetTimestamp();
             var update = _runtimeService.Update(frameDelta);
+            double updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
             LogTriggerEvents(_runtimeService);
             if (AdvanceRuntimeLevel()) return;
             if (_runtimePreview?.IsVisible == true)
             {
-                _runtimePreview.Render(_runtimeService.CaptureSnapshot(), update.StepsExecuted / 60.0, frameTick: true);
+                long viewStart = Stopwatch.GetTimestamp();
+                _runtimePreview.Render(_runtimeService.CaptureSnapshot(), update.StepsExecuted / 60.0, frameTick: true, frameTimestamp: updateStart);
+                _runtimePreview.RecordFrameWork(updateMs, Stopwatch.GetElapsedTime(viewStart).TotalMilliseconds);
             }
             _runtimeFrameCount++;
             _runtimeFixedStepCount += update.StepsExecuted;

@@ -151,7 +151,9 @@ internal sealed partial class RuntimePreviewWindow
             double elapsed = clock.Elapsed.TotalSeconds;
             clock.Restart();
             if (_paused || _runtimeService.GameEnded) return;
+            long updateStart = Stopwatch.GetTimestamp();
             var frame = _runtimeService.Update(elapsed);
+            double updateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
             _runtimeService.DrainTriggerEvents();
             // The observer runs outside the simulation and before a possible scene transition.
             try
@@ -178,7 +180,9 @@ internal sealed partial class RuntimePreviewWindow
                 ReplaceWorld(catalog.Single(level => level.SceneId == destination), null, _runtimeService.SessionState);
                 return;
             }
-            Render(_runtimeService.CaptureSnapshot(), frame.StepsExecuted / 60.0, frameTick: true);
+            long viewStart = Stopwatch.GetTimestamp();
+            Render(_runtimeService.CaptureSnapshot(), frame.StepsExecuted / 60.0, frameTick: true, frameTimestamp: updateStart);
+            RecordFrameWork(updateMs, Stopwatch.GetElapsedTime(viewStart).TotalMilliseconds);
         };
         Opened += (_, _) =>
         {
