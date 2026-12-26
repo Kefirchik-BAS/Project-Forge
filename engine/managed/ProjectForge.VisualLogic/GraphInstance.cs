@@ -328,14 +328,14 @@ public sealed class GraphInstance
 
     /// <summary>Check a specific canonical 3D contact binding without considering any 2D pair.</summary>
     public bool HasContactEvent3D(GraphContactPair pair,bool entered)=>
-        !pair.Sensor&&(entered?_graph.ContactEntries3D:_graph.ContactExits3D).ContainsKey(GraphContactPair.Create(pair.First,pair.Second));
+        (entered?_graph.ContactEntries3D:_graph.ContactExits3D).ContainsKey(GraphContactPair.Create3D(pair.First,pair.Second,pair.Sensor));
 
     /// <summary>Dispatch a solver-observed 3D begin/end transition, using the shared event budget.</summary>
     public GraphDispatchResult ContactChanged3D(GraphContactPair pair,bool entered,int remainingBudget,GraphGameSnapshot? game=null)
     {
         if(remainingBudget is <0 or >GraphCompiler.MaxNodes)throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         var entries=entered?_graph.ContactEntries3D:_graph.ContactExits3D;
-        return !pair.Sensor&&entries.TryGetValue(GraphContactPair.Create(pair.First,pair.Second),out int index)
+        return entries.TryGetValue(GraphContactPair.Create3D(pair.First,pair.Second,pair.Sensor),out int index)
             ?Dispatch(index,Math.Min(_maxSteps,remainingBudget),game):new(null,[]);
     }
 

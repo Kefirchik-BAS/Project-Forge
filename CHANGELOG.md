@@ -4,6 +4,8 @@
 
 ## [Unreleased] — 2026-12-26
 
+- VL-59: раздельные события входа/выхода 3D-триггеров по native fixed ticks, канонические UUID, без смешивания с 2D или solid парами.
+
 - VL-58: условие пересечения 3D-триггера с Active/Began/Ended, true/false и отдельным ABI 1.28 reader; локализованный инспектор и remap двух UUID.
 
 - SDK-29: отдельный `IWorld.TryGetSensorContacts3D`, стабильные UUID, Active/Began/Ended и атомарный Span; старые solid queries неизменны.

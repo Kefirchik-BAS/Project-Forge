@@ -21,9 +21,13 @@ public static class GraphNodeTypes
     public const string ContactExit = "forge.event.contact_exit";
     public const string ContactEnter3D = "forge.event.contact_enter_3d";
     public const string ContactExit3D = "forge.event.contact_exit_3d";
+    public const string SensorEnter3D = "forge.event.sensor_enter_3d";
+    public const string SensorExit3D = "forge.event.sensor_exit_3d";
+    /// <summary>Separate 3D trigger events are symmetric unlike directed 2D sensors.</summary>
+    public static bool IsSensorEvent3D(string type) => type is SensorEnter3D or SensorExit3D;
 
     /// <summary>Separate 3D pair entries never resolve through 2D entity IDs.</summary>
-    public static bool IsContactEvent3D(string type) => type is ContactEnter3D or ContactExit3D;
+    public static bool IsContactEvent3D(string type) => type is ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D;
     public const string SensorEnter = "forge.event.sensor_enter";
     public const string SensorExit = "forge.event.sensor_exit";
 
@@ -300,7 +304,7 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
+            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop => [Output("out")],
             Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or SetHudVisible or StoreSessionInt or LoadSessionInt or ReadGameInt or PlayAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
             End => [Input()],
@@ -313,14 +317,16 @@ internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, 
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat);
 
-/// <summary>Canonical unordered solid contact, or directed sensor/visitor pair.</summary>
+/// <summary>Pair identity: unordered solid or 3D sensor, directed 2D sensor/visitor.</summary>
 public readonly record struct GraphContactPair(Guid First, Guid Second)
 {
-    /// <summary>True for an ordered sensor/visitor pair; false for the original solid-contact contract.</summary>
+    /// <summary>True for sensors (directed 2D, canonical 3D); false for solid contacts.</summary>
     public bool Sensor { get; init; }
-    /// <summary>Canonicalizes direction so reversed authoring does not duplicate an event.</summary>
+    /// <summary>Canonicalize solid pairs, preserving the directional 2D sensor/visitor contract.</summary>
     public static GraphContactPair Create(Guid first, Guid second, bool sensor = false) =>
         sensor ? new GraphContactPair(first, second) { Sensor = true } : first.CompareTo(second) < 0 ? new(first, second) : new(second, first);
+    /// <summary>Both 3D solver pairs and 3D sensors are unordered, with distinct kinds.</summary>
+    public static GraphContactPair Create3D(Guid first,Guid second,bool sensor=false) => Create(first,second) with{Sensor=sensor};
 }
 
 /// <summary>Immutable compiled IR owned by the compiler; each world creates its own mutable instance.</summary>
@@ -338,7 +344,7 @@ public sealed class CompiledGraph
         .OrderBy(pair => pair.Sensor).ThenBy(pair => pair.First).ThenBy(pair => pair.Second).ToArray();
     /// <summary>Unique canonical 3D pairs; kept separate from Box2D even if UUID values match.</summary>
     public GraphContactPair[] ContactPairs3D => ContactEntries3D.Keys.Concat(ContactExits3D.Keys).Distinct()
-        .OrderBy(pair => pair.First).ThenBy(pair => pair.Second).ToArray();
+        .OrderBy(pair => pair.Sensor).ThenBy(pair => pair.First).ThenBy(pair => pair.Second).ToArray();
     /// <summary>Returns a copy of the explicitly referenced project-local clips.</summary>
     public string[] AudioAssets => Instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)
         .Select(i => i.Message!).Distinct(StringComparer.Ordinal).ToArray();
@@ -498,7 +504,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter3D or GraphNodeTypes.SensorExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.MessageInt => Op.MessageInt,
                 GraphNodeTypes.ClearMessage => Op.ClearMessage,
@@ -1163,8 +1169,8 @@ public static class GraphCompiler
             else if (entry.EventTypeId == GraphNodeTypes.TriggerExit &&
                 exits.TryAdd(Identity(graph.Nodes[index], "entity_id"), index)) { }
             else if (GraphNodeTypes.IsContactEvent3D(entry.EventTypeId)&&
-                (entry.EventTypeId==GraphNodeTypes.ContactEnter3D?contactEntries3D:contactExits3D)
-                    .TryAdd(GraphContactPair.Create(Identity(graph.Nodes[index],"from_3d_id"),Identity(graph.Nodes[index],"to_3d_id")),index)) { }
+                (entry.EventTypeId is GraphNodeTypes.ContactEnter3D or GraphNodeTypes.SensorEnter3D?contactEntries3D:contactExits3D)
+                    .TryAdd(GraphContactPair.Create3D(Identity(graph.Nodes[index],"from_3d_id"),Identity(graph.Nodes[index],"to_3d_id"),GraphNodeTypes.IsSensorEvent3D(entry.EventTypeId)),index)) { }
             else if (GraphNodeTypes.IsPairEvent(entry.EventTypeId) &&
                 (entry.EventTypeId is GraphNodeTypes.ContactEnter or GraphNodeTypes.SensorEnter ? contactEntries : contactExits)
                     .TryAdd(GraphContactPair.Create(Identity(graph.Nodes[index], "entity_id"),
