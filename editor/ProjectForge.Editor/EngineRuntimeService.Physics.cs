@@ -13,17 +13,19 @@ internal sealed partial class EngineRuntimeService
     private WorldBox[] _oneWay = [];
     private CollisionIndex? _oneWayIndex;
     private int _bufferTicks, _graceTicks, _dropTicks;
-    internal bool PlatformControls => CanJump && _playerShape.Platformer;
-    internal bool CanJump => _physicsEnabled && _controlledEntity != 0 && _playerShape.Gravity != 0;
+    internal bool PlatformControls => CanJump2D && _playerShape.Platformer;
+    internal bool CanJump => CanJump2D||CanJump3D;
+    private bool CanJump2D => _physicsEnabled && _controlledEntity != 0 && _playerShape.Gravity != 0;
 
     /// <summary>Latch one impulse per press, including a tap between updates.</summary>
     internal void SetJumpKey(bool down)
     {
-        if (down && !_jumpHeld && _hasFocus && CanJump)
+        if (down && !_jumpHeld && _hasFocus && CanJump2D)
         {
             _jumpQueued = true;
             _bufferTicks = PlatformControls ? 7 : 1;
         }
+        if(down&&!_jumpHeld&&_hasFocus&&CanJump3D)_jump3DQueued=true;
         _jumpHeld = down;
     }
 

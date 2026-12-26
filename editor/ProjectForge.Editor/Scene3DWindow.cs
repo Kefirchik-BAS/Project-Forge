@@ -22,6 +22,9 @@ internal sealed class Scene3DWindow : Window
     private readonly CheckBox _enabled = new() { Name="Scene3DEnabled" };
     private readonly TextBox[] _numbers = Enumerable.Range(0,12).Select(i=>new TextBox { Name="Scene3DNumber"+i }).ToArray();
     private readonly TextBox _controlSpeed = new() { Name="Scene3DControlSpeed" };
+    private readonly Button _characterToggle=new(){Name="Scene3DCharacterToggle"};
+    private readonly StackPanel _characterFields=new(){Spacing=4};
+    private readonly TextBox _characterWalk=new(){Name="Scene3DCharacterWalk"},_characterJump=new(){Name="Scene3DCharacterJump"};
     private readonly ComboBox _bodyMode = new() {Name="Scene3DBodyMode"};
     private readonly StackPanel _bodyFields = new() {Spacing=4};
     private readonly StackPanel _rotationLockFields = new() {Spacing=4};
@@ -157,6 +160,12 @@ internal sealed class Scene3DWindow : Window
         var lockHelp=Label(T("Scene3DBodyRotationLocksHelp"));lockHelp.TextWrapping=TextWrapping.Wrap;
         _rotationLockFields.Children.Add(lockHelp);_bodyFields.Children.Add(_rotationLockFields);
         _fields.Children.Add(_bodyFields);
+        _characterToggle.Click+=(_,_)=>ToggleCharacter();
+        _fields.Children.Add(_characterToggle);
+        _characterFields.Children.Add(Label(T("Scene3DCharacterWalk")));_characterFields.Children.Add(_characterWalk);
+        _characterFields.Children.Add(Label(T("Scene3DCharacterJump")));_characterFields.Children.Add(_characterJump);
+        _characterFields.Children.Add(Label(T("Scene3DCharacterHelp")));
+        _fields.Children.Add(_characterFields);
         _fields.Children.Add(Label(T("Scene3DRgb")));_fields.Children.Add(_rgb);_fields.Children.Add(_status);
         _search.PlaceholderText=T("Scene3DSearch");
         var clearSearch=Button("ClearHierarchySearch","Scene3DClearSearch");
@@ -331,7 +340,7 @@ internal sealed class Scene3DWindow : Window
         Content=layout;
         _list.SelectionChanged+=(_,_)=>ChangeSelection();
         _search.TextChanged+=(_,_)=>ChangeSearch();
-        foreach(var field in _numbers.Concat(_bodyNumbers).Append(_name).Append(_rgb).Append(_controlSpeed))
+        foreach(var field in _numbers.Concat(_bodyNumbers).Append(_name).Append(_rgb).Append(_controlSpeed).Append(_characterWalk).Append(_characterJump))
         {
             field.TextChanged+=(_,_)=>CommitFields(field);
             field.LostFocus+=(_,_)=>{if(_historyField==field)_historyField=null;};
@@ -641,6 +650,11 @@ internal sealed class Scene3DWindow : Window
             for(int j=0;j<n.Length;j++)_numbers[j].Text=n[j].ToString("G9",CultureInfo.InvariantCulture);
             _rgb.Text=p.Rgb.ToString("X6");
             _controlSpeed.Text=p.ControlSpeed.ToString("G9",CultureInfo.InvariantCulture);
+            _characterFields.IsVisible=p.Character.HasValue;
+            _characterToggle.Content=T(p.Character.HasValue?"Scene3DCharacterRemove":"Scene3DCharacterAdd");
+            var character=p.Character??SceneCharacter3D.Default;
+            _characterWalk.Text=character.WalkSpeed.ToString("G9",CultureInfo.InvariantCulture);
+            _characterJump.Text=character.JumpSpeed.ToString("G9",CultureInfo.InvariantCulture);
             var b=p.Body??SceneBody3D.DefaultFor(p);
             _bodyMode.SelectedIndex=p.Body is null?0:(b.Shape switch {"box"=>1,"sphere"=>3,"cylinder"=>5,_=>7})+(b.Motion=="dynamic"?1:0);
             UpdateBodyFieldVisibility();
@@ -650,6 +664,29 @@ internal sealed class Scene3DWindow : Window
             for(int j=0;j<body.Length;j++)_bodyNumbers[j].Text=body[j].ToString("G9",CultureInfo.InvariantCulture);
         }
         _status.Text="";_apply.IsEnabled=true;_refreshing=false;RefreshPreview();RefreshHistoryButtons();
+    }
+
+    /// <summary>One reversible authoring action creates an upright physical character, or removes only its controller.</summary>
+    private void ToggleCharacter()
+    {
+        if(_refreshing)return;int i=SelectedDraftIndex();if(i<0)return;
+        var item=_draft[i];
+        if(item.Character is null&&!CommitFields())return;
+        item=_draft[i];
+        var before=CaptureDraft();
+        if(item.Character.HasValue)_draft[i]=item with{Character=null};
+        else
+        {
+            var body=item.Body??SceneBody3D.DefaultFor(item);
+            body=body with {Motion="dynamic",Shape="capsule",RotationLocks=body.RotationLocks|5,
+                AngularVelocity=new(0,body.AngularVelocity.Y,0),GravityFactor=Math.Max(.1f,body.GravityFactor),
+                Restitution=0};
+            var candidate=item with {Rotation=new(0,item.Rotation.Y,0),AngularVelocity=Vector3.Zero,
+                ControlSpeed=0,Body=body,Character=SceneCharacter3D.Default};
+            if(!candidate.IsValid)return;
+            _draft[i]=candidate;
+        }
+        RecordDraft(before);RefreshList(i);
     }
 
     /// <summary>Rotation-lock axes are meaningful only for a dynamic solver body.</summary>
@@ -680,18 +717,27 @@ internal sealed class Scene3DWindow : Window
             body=new(_bodyMode.SelectedIndex is 1 or 3 or 5 or 7?"static":"dynamic",_bodyMode.SelectedIndex switch {<=2=>"box",<=4=>"sphere",<=6=>"cylinder",_=>"capsule"},
                 new(b[0],b[1],b[2]),b[3],new(b[4],b[5],b[6]),b[7],b[8],b[9],b[10],new(b[11],b[12],b[13]),b[14],b[15],locks);
         }
+        SceneCharacter3D? character=null;
+        if(_draft[i].Character.HasValue&&body is {Motion:"dynamic",Shape:"capsule"})
+        {
+            valid&=float.TryParse((_characterWalk.Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out float walk);
+            valid&=float.TryParse((_characterJump.Text??"").Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out float jump);
+            character=new(walk,jump);
+        }
         var candidate=_draft[i] with { Name=(_name.Text??"").Trim(),Enabled=_enabled.IsChecked==true,
             Position=new(values[0],values[1],values[2]),Rotation=new(values[3],values[4],values[5]),
-            Scale=new(values[6],values[7],values[8]),AngularVelocity=new(values[9],values[10],values[11]),ControlSpeed=speed,Rgb=rgb,Body=body };
+            Scale=new(values[6],values[7],values[8]),AngularVelocity=new(values[9],values[10],values[11]),ControlSpeed=speed,Rgb=rgb,Body=body,Character=character };
         valid &= candidate.IsValid;
-        _apply.IsEnabled=valid;_status.Text=valid?"":T(body.HasValue?"Scene3DBodyInvalid":"Scene3DInvalid");
+        _apply.IsEnabled=valid;_status.Text=valid?"":T(character.HasValue?"Scene3DCharacterInvalid":body.HasValue?"Scene3DBodyInvalid":"Scene3DInvalid");
         if(!valid){RefreshHistoryButtons();return false;}
+        bool characterRemoved=_draft[i].Character.HasValue&&!candidate.Character.HasValue;
         if(candidate!=_draft[i])
         {
             var before=CaptureDraft();
             _draft[i]=candidate;RecordDraft(before,editField);
         }
         else RefreshHistoryButtons();
+        if(characterRemoved){_characterFields.IsVisible=false;_characterToggle.Content=T("Scene3DCharacterAdd");}
         // Never let renaming or changing a type hide the object currently being edited.
         if(!Matches(candidate))RebuildList(candidate.Id,reveal:true);
         else if(FindRow(candidate.Id) is { } row)

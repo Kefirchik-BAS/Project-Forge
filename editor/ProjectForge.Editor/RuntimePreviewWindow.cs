@@ -305,7 +305,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshScriptDebugger(force: true);
         SetPlaybackState(_paused);
         _movementHint.Text = _runtimeService.ControlledName is { } name
-            ? $"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   {name}" : EditorLocalization.Get("PreviewSelectToMove");
+            ? $"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   {name}" : _runtimeService.HasScene3DMovement?$"{_runtimeService.MovementKeys} / ↑ ← ↓ →   ·   3D":EditorLocalization.Get("PreviewSelectToMove");
         if (_runtimeService.PlatformControls)
         {
             string keys = _runtimeService.MovementKeys;

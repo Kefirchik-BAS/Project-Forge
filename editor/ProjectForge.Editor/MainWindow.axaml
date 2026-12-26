@@ -291,6 +291,7 @@
                           <ComboBoxItem x:Name="Template3DRayLabOption" Content="{DynamicResource Template3DRayLab}"/>
                           <ComboBoxItem x:Name="Template3DSphereLabOption" Content="{DynamicResource Template3DSphereLab}"/>
                           <ComboBoxItem x:Name="Template3DContactLabOption" Content="{DynamicResource Template3DContactLab}"/>
+                          <ComboBoxItem x:Name="Template3DCharacterLabOption" Content="{DynamicResource Template3DCharacterLab}"/>
                         </ComboBox>
                         <Button Classes="primary" Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnNewProjectClick"/>
                         <Button Content="{DynamicResource ButtonOpenProject}" HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick"/>

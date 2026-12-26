@@ -20,7 +20,10 @@ internal sealed partial class EngineRuntimeService
     internal bool SupportsPhysics3DCylinder => NativeAbiMinor() >= 22;
     internal bool SupportsPhysics3DCapsule => NativeAbiMinor() >= 23;
     internal bool SupportsPhysics3DRotationLocks => NativeAbiMinor() >= 24;
-    internal bool HasScene3DMovement => _world3D != 0 && _scene3DSnapshot.Any(p=>p.Enabled && p.ControlSpeed>0);
+    internal bool HasScene3DMovement => _world3D != 0 && _scene3DSnapshot.Any(p=>p.Enabled && (p.ControlSpeed>0||p.Character.HasValue));
+    internal bool HasScene3DCharacter=>_world3D!=0&&_scene3DSnapshot.Any(p=>p.Enabled&&p.Character.HasValue);
+    internal bool CanJump3D=>_world3D!=0&&_scene3DSnapshot.Any(p=>p.Enabled&&p.Character is {JumpSpeed:>0});
+    private bool _jump3DQueued;
 
     /// <summary>Stage native poses independently of the 2D World, then replace the previous scene atomically.</summary>
     internal void ConfigureScene3D(ScenePrimitive3D[] items, string keys=SceneMovementKeys.Default)
@@ -42,6 +45,8 @@ internal sealed partial class EngineRuntimeService
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsCapsuleUnavailable"));
         if(snapshot.Any(p=>p.Enabled && p.Body is {RotationLocks:>0}) && !SupportsPhysics3DRotationLocks)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsRotationLocksUnavailable"));
+        if(snapshot.Any(p=>p.Enabled&&p.Character.HasValue)&&NativeAbiMinor()<25)
+            throw new NotSupportedException(EditorLocalization.Get("Scene3DCharacterUnavailable"));
         // Older engines retain the existing static 3D rendering path and never load 1.16 symbols.
         if (!SupportsNativeScene3D || !snapshot.Any(p => p.Enabled))
         {
@@ -330,6 +335,7 @@ internal sealed partial class EngineRuntimeService
     private void AdvanceWorld3D(double delta, uint expectedSteps)
     {
         if (_world3D == 0) return;
+        if(expectedSteps>0)DriveScene3DCharacters();
         var result = new ForgeUpdateResult { StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>() };
         ThrowIfFailed(ForgeNative.UpdateWorld(_engine, _world3D, delta, ref result), "Forge_UpdateWorld(3D)");
         if (result.StepsExecuted != expectedSteps)
@@ -348,8 +354,43 @@ internal sealed partial class EngineRuntimeService
     private void StepWorld3D()
     {
         if (_world3D == 0) return;
+        DriveScene3DCharacters();
         ThrowIfFailed(ForgeNative.StepWorld(_engine, _world3D), "Forge_StepWorld(3D)");
         AdvanceScene3DMotion(1);
+    }
+
+    /// <summary>Drive only fixed ticks with real Jolt velocity and ground geometry; never teleport a physical body.</summary>
+    private void DriveScene3DCharacters()
+    {
+        bool jump=_jump3DQueued&&_hasFocus;
+        _jump3DQueued=false;
+        if(!HasScene3DCharacter||GameEnded||PendingScene is not null)return;
+        var direction=Scene3DInputDirection();
+        foreach(var item in _scene3DSnapshot)
+        {
+            if(!item.Enabled||item.Character is not { } settings)continue;
+            var id=new Scene3DObjectId(item.Id);
+            if(!TryReadScene3DBody(id,out var body))throw new InvalidOperationException("3D character body unavailable.");
+            float vertical=body.Velocity.Y;
+            if(jump&&settings.JumpSpeed>0&&vertical<=.1f)
+            {
+                var query=new GroundProbe3DQuery(id,.12f,.65f);
+                if(!TryQueryScene3DGround(in query,out var ground))
+                    throw new InvalidOperationException("3D character ground probe unavailable.");
+                if(ground.HasHit)vertical=settings.JumpSpeed;
+            }
+            var velocity=direction*settings.WalkSpeed+new Vector3(0,vertical,0);
+            if(velocity!=body.Velocity&&!TryWriteScene3DBody(id,ScenePhysics3DCommandKind.Velocity,velocity))
+                throw new InvalidOperationException("3D character velocity rejected.");
+        }
+    }
+
+    /// <summary>Use the shared scene input mapping, normalizing diagonal movement.</summary>
+    private Vector3 Scene3DInputDirection()
+    {
+        int HeldSlot(int slot)=>_hasFocus&&(_keys&(0x11<<slot))!=0?1:0;
+        var direction=new Vector3(HeldSlot(3)-HeldSlot(1),0,HeldSlot(2)-HeldSlot(0));
+        return direction.LengthSquared()>1?Vector3.Normalize(direction):direction;
     }
 
     /// <summary>Integrate authored Euler rates and focus-safe keyboard motion on fixed ticks in native poses.</summary>
@@ -358,9 +399,7 @@ internal sealed partial class EngineRuntimeService
         if (steps == 0 || GameEnded || PendingScene is not null ||
             !_scene3DSnapshot.Any(p => p.Enabled && (p.AngularVelocity != Vector3.Zero || p.ControlSpeed>0))) return;
         // Slots 0–3 are scene-local physical letters; 4–7 are their permanent arrow alternatives.
-        int HeldSlot(int slot) => _hasFocus && (_keys & (0x11 << slot)) != 0 ? 1 : 0;
-        var direction = new Vector3(HeldSlot(3)-HeldSlot(1),0,HeldSlot(2)-HeldSlot(0));
-        if (direction.LengthSquared()>1) direction=Vector3.Normalize(direction);
+        var direction=Scene3DInputDirection();
         float dt=steps/60f;
         foreach (var item in CaptureScene3D())
         {
@@ -384,6 +423,7 @@ internal sealed partial class EngineRuntimeService
     {
         if (_world3D != 0 && _engine != 0) _ = ForgeNative.DestroyWorld(_engine, _world3D);
         _world3D = 0;
+        _jump3DQueued=false;
         _scene3DHandles.Clear();
         _scene3DSnapshot = [];
     }
