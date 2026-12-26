@@ -296,6 +296,7 @@
                           <ComboBoxItem x:Name="Template3DGraphDecorOption" Content="{DynamicResource Template3DGraphDecor}"/>
                           <ComboBoxItem x:Name="Template3DPersistentContactLabOption" Content="{DynamicResource Template3DPersistentContactLab}"/>
                           <ComboBoxItem x:Name="Template3DCollisionFilterLabOption" Content="{DynamicResource Template3DCollisionFilterLab}"/>
+                          <ComboBoxItem x:Name="Template3DSensorLabOption" Content="{DynamicResource Template3DSensorLab}"/>
                         </ComboBox>
                         <Button Classes="primary" Content="{DynamicResource ButtonCreate}" HorizontalAlignment="Stretch" MinHeight="38" Click="OnNewProjectClick"/>
                         <Button Content="{DynamicResource ButtonOpenProject}" HorizontalAlignment="Stretch" MinHeight="36" Click="OnOpenProjectClick"/>
