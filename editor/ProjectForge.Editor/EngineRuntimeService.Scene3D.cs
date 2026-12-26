@@ -21,6 +21,7 @@ internal sealed partial class EngineRuntimeService
     internal bool SupportsPhysics3DCylinder => NativeAbiMinor() >= 22;
     internal bool SupportsPhysics3DCapsule => NativeAbiMinor() >= 23;
     internal bool SupportsPhysics3DRotationLocks => NativeAbiMinor() >= 24;
+    internal bool SupportsPhysics3DCollisionFilters => NativeAbiMinor() >= 27;
     internal bool HasScene3DMovement => _world3D != 0 && _scene3DSnapshot.Any(p=>p.Enabled && (p.ControlSpeed>0||p.Character.HasValue));
     internal bool HasScene3DCharacter=>_world3D!=0&&_scene3DSnapshot.Any(p=>p.Enabled&&p.Character.HasValue);
     internal bool CanJump3D=>_world3D!=0&&_scene3DSnapshot.Any(p=>p.Enabled&&p.Character is {JumpSpeed:>0});
@@ -64,6 +65,8 @@ internal sealed partial class EngineRuntimeService
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsCapsuleUnavailable"));
         if(snapshot.Any(p=>p.Enabled && p.Body is {RotationLocks:>0}) && !SupportsPhysics3DRotationLocks)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsRotationLocksUnavailable"));
+        if(snapshot.Any(p=>p.Enabled&&p.Body is {HasCollisionFilter:true})&&!SupportsPhysics3DCollisionFilters)
+            throw new NotSupportedException(EditorLocalization.Get("Scene3DPhysicsCollisionFilterUnavailable"));
         if(snapshot.Any(p=>p.Enabled&&p.Character.HasValue)&&NativeAbiMinor()<25)
             throw new NotSupportedException(EditorLocalization.Get("Scene3DCharacterUnavailable"));
         // Older engines retain the existing static 3D rendering path and never load 1.16 symbols.
@@ -105,7 +108,14 @@ internal sealed partial class EngineRuntimeService
                     if(item.Body is { } body)
                     {
                         var desc=ForgeAbiPhysics3DBodyDesc.From(body);
-                        if(body.RotationLocks!=0)
+                        if(body.HasCollisionFilter)
+                        {
+                            var motion=ForgeAbiPhysics3DMotionDesc.From(body);
+                            var filter=ForgeAbiPhysics3DFilterDesc.From(body);
+                            ThrowIfFailed(ForgeNative.AttachPhysicsBody3DFiltered(_engine,staged,handle,ref desc,ref motion,body.RotationLocks,ref filter),
+                                $"Forge_AttachPhysicsBody3DFiltered({item.Id})");
+                        }
+                        else if(body.RotationLocks!=0)
                         {
                             var motion=ForgeAbiPhysics3DMotionDesc.From(body);
                             ThrowIfFailed(ForgeNative.AttachPhysicsBody3DConstrained(_engine,staged,handle,ref desc,ref motion,body.RotationLocks),
@@ -536,8 +546,25 @@ internal struct ForgeAbiPhysics3DMotionDesc
     };
 }
 
+/// <summary>ABI 1.27, separate 16-byte immutable initial collision filter.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ForgeAbiPhysics3DFilterDesc
+{
+    internal uint StructSize,CollisionLayer,CollisionMask,Reserved;
+    internal static ForgeAbiPhysics3DFilterDesc From(SceneBody3D body)=>new()
+    {
+        StructSize=(uint)Marshal.SizeOf<ForgeAbiPhysics3DFilterDesc>(),
+        CollisionLayer=body.CollisionLayer,CollisionMask=body.CollisionMask
+    };
+}
+
 internal static partial class ForgeNative
 {
+    [LibraryImport("forge_abi",EntryPoint="Forge_AttachPhysicsBody3DFiltered")]
+    [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
+    internal static partial uint AttachPhysicsBody3DFiltered(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc,
+        ref ForgeAbiPhysics3DMotionDesc motion,uint rotationLocks,ref ForgeAbiPhysics3DFilterDesc filter);
+
     [LibraryImport("forge_abi",EntryPoint="Forge_AttachPhysicsBody3DWithMotion")]
     [UnmanagedCallConv(CallConvs=new[]{typeof(CallConvCdecl)})]
     internal static partial uint AttachPhysicsBody3DWithMotion(ulong engine,ulong world,ulong entity,ref ForgeAbiPhysics3DBodyDesc desc,ref ForgeAbiPhysics3DMotionDesc motion);

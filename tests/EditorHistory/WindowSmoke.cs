@@ -4327,6 +4327,7 @@ public partial class MainWindow
         await VerifyScene3DClipboardAsync();
         await VerifyScene3DArrayAsync();
         await VerifyScene3DBuiltInShapesAsync(root);
+        await VerifyScene3DCollisionFiltersAsync(root);
         await VerifyScene3DAuthorAsync(root);
         await VerifyScene3DPhysicsAsync(root);
         await VerifyScene3DCharacterAsync(root);
