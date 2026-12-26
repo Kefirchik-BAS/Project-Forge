@@ -57,6 +57,23 @@ internal static class ResourceMetricsSmoke
         metrics.Frame(test,true);
         if(metrics.Read(HudValueSource.SystemMemoryUsedMiB) is not null||metrics.Read(HudValueSource.Fps) is not null)
             throw new Exception("Paused HUD must clear stale samples");
+        var timing = test with { Texts = [test.Texts[0] with { Binding = new HudBinding { Source = HudValueSource.UpdateTime } }] };
+        HudLayout.Validate(timing);
+        long stamp = System.Diagnostics.Stopwatch.GetTimestamp(), quarter = System.Diagnostics.Stopwatch.Frequency / 4;
+        metrics.Frame(timing, false, frameTimestamp: stamp);
+        metrics.RecordWork(2.4, 5.2);
+        metrics.Frame(timing, false, frameTimestamp: stamp + quarter);
+        metrics.RecordWork(3.6, 6.8);
+        metrics.RecordWork(double.NaN, 900);
+        metrics.Frame(timing, false, countFrame: false, frameTimestamp: stamp + quarter + quarter / 2);
+        metrics.Frame(timing, false, frameTimestamp: stamp + System.Diagnostics.Stopwatch.Frequency / 2 + 1);
+        if (metrics.Read(HudValueSource.UpdateTime) != 30 || metrics.Read(HudValueSource.ViewTime) != 60 ||
+            metrics.Read(HudValueSource.WorstFrameTime) != 2500 ||
+            HudLayout.DisplayText(timing.Texts[0], 30) != "CPU 3.0")
+            throw new Exception("Animation frame timing and CPU-side work sample");
+        metrics.Frame(timing, true);
+        if (metrics.Read(HudValueSource.UpdateTime) is not null || metrics.Read(HudValueSource.WorstFrameTime) is not null)
+            throw new Exception("Timing metrics remained after pause");
         var gpu = NvidiaResourceSampler.Normalize(55, new(8UL * 1048576, 3UL * 1048576, 5UL * 1048576));
         if (gpu is not { Available: true, GpuPercent: 55, VramUsedMiB: 5 } ||
             NvidiaResourceSampler.Normalize(101, new(2, 0, 3)).Available ||

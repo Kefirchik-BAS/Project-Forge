@@ -413,13 +413,13 @@ internal sealed partial class RuntimePreviewWindow : Window
     /// <summary>
     /// Draws a frame from Transform2D and Sprite2D values read directly from the native ECS World.
     /// </summary>
-    public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0, bool frameTick = false)
+    public void Render(IReadOnlyList<RuntimeEntitySnapshot> entities, double cameraSeconds = 0, bool frameTick = false, long frameTimestamp = 0)
     {
         RefreshScene3D();
         RefreshLogicDebugger();
         RefreshScriptDebugger();
         _authoredHud.SetDocument(_runtimeService.Hud);
-        _metrics.Frame(_runtimeService.Hud, _paused || _runtimeService.GameEnded || IsNativeRendererVisible, frameTick);
+        _metrics.Frame(_runtimeService.Hud, _paused || _runtimeService.GameEnded || IsNativeRendererVisible, frameTick, frameTimestamp);
         _authoredHud.RefreshValues();
         _authoredHud.RefreshVisibility();
         _authoredHud.IsVisible = _nativeHost?.IsVisible != true;
@@ -462,6 +462,9 @@ internal sealed partial class RuntimePreviewWindow : Window
         DrawLighting();
         DrawPhysics();
     }
+
+    /// <summary>Record CPU-side animation work once the view preparation returns.</summary>
+    internal void RecordFrameWork(double updateMs, double viewMs) => _metrics.RecordWork(updateMs, viewMs);
 
     /// <summary>
     /// Indicates whether the native GPU diagnostic surface is currently visible.
