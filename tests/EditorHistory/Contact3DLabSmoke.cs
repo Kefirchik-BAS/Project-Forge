@@ -1,6 +1,7 @@
 using System.Numerics;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
 using ProjectForge.GameSdk;
@@ -26,13 +27,38 @@ public partial class MainWindow
         var sentinel=new Scene3DObjectId(Guid.NewGuid());var output=new Scene3DObjectId[]{sentinel,sentinel};
         if(world.TryGetContacts3D(source,Physics3DContactSet.Active,output,out int count)||count!=0||output[0]!=sentinel)
             throw new Exception("Persistent contacts before world");
+        var pairIds=new HashSet<Guid>{ball.Id,floor.Id};
+        var author=SceneGraphDraft.Create("Persistent contact graph",[],sceneObjects3D:pairIds,dynamicBodies3D:new(){ball.Id},physicalBodies3D:pairIds);
+        var start=author.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var end=author.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        author.Remove(author.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id);
+        var branch=author.AddNode(GraphNodeTypes.BranchPersistentContact3D,200,40);
+        var hit=author.AddNode(GraphNodeTypes.Message,420,40);author.SetProperties(hit,"hit",null,0);
+        var miss=author.AddNode(GraphNodeTypes.Message,420,160);author.SetProperties(miss,"miss",null,0);
+        var timer=author.AddNode(GraphNodeTypes.Timer,40,220);author.SetProperties(timer,"",null,1,repeat:true);
+        author.Connect(timer,"out",branch);
+        author.Connect(start,"out",branch);author.Connect(branch,"true",hit);author.Connect(branch,"false",miss);
+        author.Connect(hit,"out",end);author.Connect(miss,"out",end);
+        var programs=new Dictionary<Physics3DContactSet,CompiledGraph>();
+        foreach(var set in Enum.GetValues<Physics3DContactSet>())
+        {
+            author.SetProperties(branch,"",ball.Id,(int)set,otherEntity:floor.Id);
+            programs[set]=author.Compile();
+        }
+        void Graph(Physics3DContactSet set,bool expected)
+        {
+            var result=programs[set].Instantiate().Start(new GraphGameSnapshot(100,0,0){PersistentContact3DReader=runtime});
+            if(result.Message!=(expected?"hit":"miss"))throw new Exception("Native persistent contact graph result");
+        }
         bool jolt=Environment.GetEnvironmentVariable("FORGE_TEST_JOLT")=="1";
         try{runtime.ConfigureScene3D([ball,floor]);}
         catch(NotSupportedException) when(!jolt)
         {
             if(world.TryGetContacts3D(source,Physics3DContactSet.Began,output,out count)||count!=0||output[0]!=sentinel)
                 throw new Exception("OFF persistent contacts fabricated");
-            Console.WriteLine("3D persistent SDK: OFF rejects without writing output PASS");return;
+            try{Graph(Physics3DContactSet.Active,false);throw new Exception("OFF contact graph treated as miss");}
+            catch(GraphDiagnosticException error) when(error.Code=="GRAPH_PHYSICS"){}
+            Console.WriteLine("3D persistent SDK/graph: OFF rejects without writing output PASS");return;
         }
         if(!jolt)throw new Exception("Unexpected Jolt backend");
         if(EngineRuntimeService.QueryNativeAbiMinor()<26)
@@ -45,6 +71,7 @@ public partial class MainWindow
         foreach(var set in Enum.GetValues<Physics3DContactSet>())
             if(!world.TryGetContacts3D(source,set,output,out count)||count!=0||output[0]!=sentinel)
                 throw new Exception("Persistent contacts not empty before solve");
+        foreach(var set in Enum.GetValues<Physics3DContactSet>())Graph(set,false);
         int Read(Physics3DContactSet set)
         {
             output[0]=output[1]=sentinel;
@@ -58,6 +85,7 @@ public partial class MainWindow
             runtime.Step();int added=Read(Physics3DContactSet.Began);began+=added;
             if(added!=0)
             {
+                Graph(Physics3DContactSet.Began,true);Graph(Physics3DContactSet.Active,true);
                 if(Read(Physics3DContactSet.Began)!=1||
                     world.TryGetContacts3D(source,Physics3DContactSet.Began,Span<Scene3DObjectId>.Empty,out count)||count!=1)
                     throw new Exception("Persistent SDK non-consuming snapshot / capacity");
@@ -73,16 +101,19 @@ public partial class MainWindow
                 slept|=count==0;
             }
         }
+        Graph(Physics3DContactSet.Active,true);Graph(Physics3DContactSet.Began,false);Graph(Physics3DContactSet.Ended,false);
         if(began!=1||ended!=0||!slept||!world.TrySetPhysicsVelocity3D(source,new(0,8,0)))
             throw new Exception($"Persistent SDK resting state: {began}/{ended}/{slept}");
         for(int i=0;i<12;i++)
         {
-            runtime.Step();ended+=Read(Physics3DContactSet.Ended);
+            runtime.Step();int separation=Read(Physics3DContactSet.Ended);ended+=separation;
+            if(separation!=0){Graph(Physics3DContactSet.Ended,true);Graph(Physics3DContactSet.Active,false);}
         }
         if(ended!=1||Read(Physics3DContactSet.Active)!=0)throw new Exception("Persistent SDK one real exit");
         bool reentered=false;
         for(int i=0;i<180&&!reentered;i++){runtime.Step();reentered=Read(Physics3DContactSet.Began)==1;}
         if(!reentered||Read(Physics3DContactSet.Active)!=1)throw new Exception("Persistent SDK second landing");
+        Graph(Physics3DContactSet.Began,true);Graph(Physics3DContactSet.Active,true);
         runtime.ConfigureScene3D([floor]);
         output[0]=sentinel;
         if(world.TryGetContacts3D(source,Physics3DContactSet.Active,output,out count)||count!=0||output[0]!=sentinel||
@@ -91,13 +122,69 @@ public partial class MainWindow
         runtime.Dispose();
         if(world.TryGetContacts3D(target,Physics3DContactSet.Active,output,out count)||count!=0||output[0]!=sentinel)
             throw new Exception("Persistent SDK read after disposal");
-        Console.WriteLine("3D persistent SDK: actual Jolt Begin/End, sleep retention, symmetric UUIDs, capacity, re-entry and scene replacement PASS");
+        using var authoredWorld=EngineRuntimeService.StartScene(root.FullName,[anchor],null,100,SceneMovementKeys.Default,
+            graph:programs[Physics3DContactSet.Active],scene3D:[ball,floor]);
+        if(authoredWorld.LogicStatus!="miss")throw new Exception("Authored persistent graph initial miss");
+        authoredWorld.SetPaused(true);
+        for(int i=0;i<360;i++)authoredWorld.Step();
+        if(authoredWorld.LogicStatus!="hit"||authoredWorld.InspectLogic()?.Error is not null)
+            throw new Exception("Authored persistent graph lost sleeping contact");
+        Console.WriteLine("3D persistent SDK/graph: actual Jolt Begin/End, sleep retention, symmetric UUIDs, capacity, re-entry and scene replacement PASS");
+    }
+
+    /// <summary>Verify palette, editor mode selection/undo and copied scene endpoint protection.</summary>
+    private async Task VerifyPersistentContactGraphEditorAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.Create3DContactLabAsync(root.FullName,"Проверка постоянных контактов");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var original=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Contact lab graph missing");
+        var branch=original.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchLastContact3D);
+        var document=original.Document with {Nodes=original.Document.Nodes.Select(n=>n.Id==branch.Id?n with
+        {NodeTypeId=GraphNodeTypes.BranchPersistentContact3D,Properties=new(n.Properties){["contact_set"]=System.Text.Json.JsonSerializer.SerializeToElement(1)}}:n).ToArray()};
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,document,original.Digest);
+        var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Persistent graph missing");
+        var bodies=ProjectService.GraphPhysicalBodies3D(scene);
+        if(!ProjectService.GraphContactReferences3D(source.Document).SetEquals(bodies)||!ProjectService.GraphReferences3D(source.Document).SetEquals(bodies))
+            throw new Exception("Persistent graph reference protection");
+        var dialog=new GraphEditorWindow(project,scene,source);var opened=dialog.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            Button Find(string key)=>dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(key));
+            var category=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GraphPaletteCategory");
+            var palette=dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GraphPaletteType");
+            category.SelectedIndex=3;
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="GraphPaletteSearch").Text=GraphNodeTypes.BranchPersistentContact3D;
+            await Task.Delay(60);
+            if(palette.Items.Count!=1||palette.SelectedItem?.ToString()!=EditorLocalization.Get("GraphPersistentContact3DCondition"))
+                throw new Exception("Persistent graph palette exact ID");
+            dialog.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="FindGraphNodeText").Text=branch.Id.ToString("D");
+            await Task.Delay(45);Find("GraphFindGo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(65);
+            ComboBox Mode()=>dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="PersistentContact3DSetInput");
+            if(Mode().SelectedIndex!=1||dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DFromInput").Items.Count!=2||
+                dialog.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="Contact3DToInput").Items.Count!=1)
+                throw new Exception("Persistent graph inspector mode/endpoints");
+            Mode().SelectedIndex=2;Find("GraphApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(65);
+            if(Mode().SelectedIndex!=2)throw new Exception("Persistent graph mode edit");
+            Find("GraphUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(65);
+            if(Mode().SelectedIndex!=1)throw new Exception("Persistent graph mode undo");
+        }
+        finally{dialog.Close(false);await opened;}
+        var copy=await _projectService.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия постоянных контактов");
+        var graph=await ProjectService.LoadSceneGraphAsync(project,copy)??throw new Exception("Persistent graph copy missing");
+        if(!ProjectService.GraphContactReferences3D(graph.Document).SetEquals(ProjectService.GraphPhysicalBodies3D(copy))||
+            ProjectService.GraphContactReferences3D(graph.Document).Overlaps(bodies)||
+            SceneGraphDraft.ReadValue(graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchPersistentContact3D),"contact_set")!="1"||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=saved.Digest)
+            throw new Exception("Persistent graph copied endpoints/mode or source changed");
+        Console.WriteLine("3D persistent graph: localized palette, mode inspector and undo, copied UUID and source isolation PASS");
     }
 
     /// <summary>Exercise the last-step contact sample in actual F5 and exported standalone windows.</summary>
     private async Task VerifyContact3DLabAsync(DirectoryInfo root)
     {
         VerifyPersistentContacts3D(root);
+        await VerifyPersistentContactGraphEditorAsync(root);
         if(!ProjectTemplateChoice.Items.OfType<ComboBoxItem>().Any(item=>item.Name=="Template3DContactLabOption"))
             throw new Exception("Contact lab missing from start screen");
         var project=await _projectService.Create3DContactLabAsync(root.FullName,"Лаборатория контактов");
