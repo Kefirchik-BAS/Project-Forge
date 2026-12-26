@@ -47,6 +47,7 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_QueryPhysics3DSegment(engine,0,&segment,&segment_hit)==FORGE_UNSUPPORTED &&
         Forge_OverlapPhysicsSphere3D(engine,0,&overlap,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
         Forge_GetPhysicsBody3DLastStepContacts(engine,0,0,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
+        Forge_GetPhysicsBody3DContacts(engine,0,0,FORGE_CONTACT3D_ACTIVE,overlap_hits.data(),4,&overlap_count)==FORGE_UNSUPPORTED &&
         overlap_count==77 && overlap_hits[0]==99;
 #else
     ForgeWorldConfig config{sizeof(config),FORGE_WORLD_KIND_3D,1.0/60.0,4,1,0};
@@ -137,6 +138,14 @@ bool verify_physics3d(ForgeEngineHandle engine)
         Forge_GetPhysicsBody3DLastStepContacts(engine,world,foreign,contact_hits.data(),4,&contact_count)!=FORGE_INVALID_HANDLE ||
         Forge_GetPhysicsBody3DLastStepContacts(engine,world,sphere,nullptr,1,&contact_count)!=FORGE_INVALID_ARGUMENT ||
         contact_count!=0 || contact_hits[0]!=99) return false;
+    for(uint32_t mode=FORGE_CONTACT3D_ACTIVE;mode<=FORGE_CONTACT3D_ENDED;++mode)
+        if(Forge_GetPhysicsBody3DContacts(engine,world,sphere,mode,nullptr,0,&contact_count)!=FORGE_OK||contact_count!=0)
+            return false;
+    contact_count=77;
+    if(Forge_GetPhysicsBody3DContacts(engine,world,sphere,3,contact_hits.data(),4,&contact_count)!=FORGE_INVALID_ARGUMENT||
+       Forge_GetPhysicsBody3DContacts(engine,world,foreign,FORGE_CONTACT3D_ACTIVE,contact_hits.data(),4,&contact_count)!=FORGE_INVALID_HANDLE||
+       Forge_GetPhysicsBody3DContacts(engine,world,sphere,FORGE_CONTACT3D_ACTIVE,nullptr,1,&contact_count)!=FORGE_INVALID_ARGUMENT||
+       contact_count!=77||contact_hits[0]!=99)return false;
     ForgeTransform3D pose{};pose.struct_size=sizeof(pose);
     if (Forge_SetWorldPaused(engine,world,1)!=FORGE_OK ||
         Forge_StepWorld(engine,world)!=FORGE_OK ||
@@ -149,11 +158,22 @@ bool verify_physics3d(ForgeEngineHandle engine)
         return false;
     ForgeUpdateResult frame{};frame.struct_size=sizeof(frame);
     if (Forge_SetWorldPaused(engine,world,0)!=FORGE_OK) return false;
-    bool contact_seen=false;
+    bool contact_seen=false,persistent_begin=false;
     for (int i=0;i<180;++i) {
         if (Forge_UpdateWorld(engine,world,1.0/60.0,&frame)!=FORGE_OK || frame.steps_executed!=1)
             return false;
+        if(!persistent_begin) {
+            contact_hits={99,98,97,96};
+            if(Forge_GetPhysicsBody3DContacts(engine,world,sphere,FORGE_CONTACT3D_BEGAN,contact_hits.data(),4,&contact_count)!=FORGE_OK)return false;
+            if(contact_count) {
+                if(contact_count!=1||contact_hits[0]!=floor||contact_hits[1]!=98||
+                   Forge_GetPhysicsBody3DContacts(engine,world,sphere,FORGE_CONTACT3D_BEGAN,nullptr,0,&contact_count)!=FORGE_BUFFER_TOO_SMALL||
+                   contact_count!=1)return false;
+                persistent_begin=true;
+            }
+        }
         if (!contact_seen) {
+            contact_hits={99,98,97,96};
             if (Forge_GetPhysicsBody3DLastStepContacts(engine,world,sphere,contact_hits.data(),4,&contact_count)!=FORGE_OK) return false;
             if (contact_count) {
                 if (contact_count!=1 || contact_hits[0]!=floor || contact_hits[1]!=98 ||
@@ -164,7 +184,15 @@ bool verify_physics3d(ForgeEngineHandle engine)
             }
         }
     }
-    if (!contact_seen) return false;
+    contact_hits={99,98,97,96};
+    if(!contact_seen||!persistent_begin||
+       Forge_GetPhysicsBody3DContacts(engine,world,sphere,FORGE_CONTACT3D_ACTIVE,contact_hits.data(),4,&contact_count)!=FORGE_OK||
+       contact_count!=1||contact_hits[0]!=floor||contact_hits[1]!=98||
+       Forge_GetPhysicsBody3DContacts(engine,world,floor,FORGE_CONTACT3D_ACTIVE,contact_hits.data(),4,&contact_count)!=FORGE_OK||
+       contact_count!=1||contact_hits[0]!=sphere||
+       Forge_GetPhysicsBody3DContacts(engine,world,sphere,FORGE_CONTACT3D_BEGAN,nullptr,0,&contact_count)!=FORGE_OK||contact_count!=0||
+       Forge_GetPhysicsBody3DContacts(engine,world,sphere,FORGE_CONTACT3D_ENDED,nullptr,0,&contact_count)!=FORGE_OK||contact_count!=0)
+        return false;
     if (Forge_GetPhysicsBody3DState(engine,world,sphere,&state)!=FORGE_OK ||
         state.motion!=FORGE_PHYSICS_DYNAMIC || std::abs(state.position_y-.5f)>.04f ||
         Forge_GetEntityTransform3D(engine,world,sphere,&pose)!=FORGE_OK ||
@@ -868,7 +896,7 @@ int main()
     }
 
     if (version.struct_size != sizeof(ForgeApiVersion) ||
-        version.abi_major != 1 || version.abi_minor != 25 ||
+        version.abi_major != 1 || version.abi_minor != 26 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         std::cerr << "Forge_GetApiVersion returned unexpected version fields.\n";

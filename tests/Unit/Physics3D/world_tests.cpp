@@ -83,6 +83,60 @@ int main() {
     advance(contact_world,10);
     require(contact_world.last_step_contacts(left,contacts)&&contacts.empty(),"last step no contact after separation");
 
+    // Persistent pair transitions remain stable through sleep, separate exactly once on wake,
+    // re-enter on a second real impact and never retain a destroyed/reused backend slot.
+    World persistent;
+    const auto persistent_floor=persistent.create(ground());
+    auto ball=box({0,2,0});ball.shape=ShapeType::Sphere;
+    const auto resting_ball=persistent.create(ball);
+    for(const auto mode:{ContactSet::Active,ContactSet::Began,ContactSet::Ended})
+        require(persistent.contacts(resting_ball,mode,contacts)&&contacts.empty(),"persistent sets empty before first solve");
+    unsigned enters=0,exits=0;bool asleep_cache_absent=false;
+    for(unsigned i=0;i<360;++i) {
+        advance(persistent,1);
+        require(persistent.contacts(resting_ball,ContactSet::Began,contacts),"read begin");
+        if(!contacts.empty()) {
+            require(contacts==std::vector<BodyId>{persistent_floor},"unique begin pair");
+            ++enters;
+            require(persistent.contacts(persistent_floor,ContactSet::Began,contacts)&&contacts==std::vector<BodyId>{resting_ball},"symmetric begin");
+            require(persistent.contacts(resting_ball,ContactSet::Began,contacts)&&contacts==std::vector<BodyId>{persistent_floor},"non-consuming begin");
+        }
+        require(persistent.contacts(resting_ball,ContactSet::Ended,contacts),"read end");exits+=static_cast<unsigned>(contacts.size());
+        if(i>200) {
+            require(persistent.contacts(resting_ball,ContactSet::Active,contacts)&&contacts==std::vector<BodyId>{persistent_floor},"sleep retained persistent pair");
+            require(persistent.last_step_contacts(resting_ball,contacts),"raw cache read");
+            asleep_cache_absent|=contacts.empty();
+        }
+    }
+    require(enters==1&&exits==0&&asleep_cache_absent,"no synthetic sleep exit or repeated begin");
+    require(persistent.set_velocity(resting_ball,{0,8,0}),"wake and separate");
+    unsigned separated=0;
+    for(unsigned i=0;i<12;++i) {
+        advance(persistent,1);
+        require(persistent.contacts(resting_ball,ContactSet::Ended,contacts),"read separation");
+        if(!contacts.empty()) {
+            require(contacts==std::vector<BodyId>{persistent_floor},"end pair");
+            ++separated;
+            require(persistent.contacts(persistent_floor,ContactSet::Ended,contacts)&&contacts==std::vector<BodyId>{resting_ball},"symmetric end");
+        }
+    }
+    require(separated==1&&persistent.contacts(resting_ball,ContactSet::Active,contacts)&&contacts.empty(),"one real exit");
+    bool reentered=false;
+    for(unsigned i=0;i<180&&!reentered;++i) {
+        advance(persistent,1);
+        require(persistent.contacts(resting_ball,ContactSet::Began,contacts),"read reenter");
+        reentered=contacts==std::vector<BodyId>{persistent_floor};
+    }
+    require(reentered&&persistent.contacts(resting_ball,ContactSet::Active,contacts)&&contacts==std::vector<BodyId>{persistent_floor},"second real entry");
+    require(!persistent.contacts(falling,ContactSet::Active,contacts)&&contacts==std::vector<BodyId>{persistent_floor}&&
+        !persistent.contacts(resting_ball,static_cast<ContactSet>(4),contacts)&&contacts==std::vector<BodyId>{persistent_floor},"foreign and invalid query output untouched");
+    require(persistent.destroy(resting_ball),"destroy contacting body");
+    for(const auto mode:{ContactSet::Active,ContactSet::Began,ContactSet::Ended})
+        require(persistent.contacts(persistent_floor,mode,contacts)&&contacts.empty(),"structural purge from all sets");
+    const auto replacement=persistent.create(ball);
+    require(replacement!=resting_ball&&persistent.contacts(replacement,ContactSet::Active,contacts)&&contacts.empty()&&
+        !persistent.contacts(resting_ball,ContactSet::Active,contacts),"reused slot cannot inherit pair");
+
     // Initial velocity, dynamic command and impulse affect real solver motion in another independent world.
     World empty({0,0,0});
     auto controlled=box({0,2,0});
