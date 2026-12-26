@@ -29,6 +29,9 @@ public partial class MainWindow
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
         yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
         yield return Tool("MaterialsTitle", "материалы materials", OnMaterialsClick);
+        if (InsertLinkedPrefabButton.IsEnabled) yield return Tool("InsertLinkedPrefab", "связанный шаблон префаб prefab linked instance", OnInsertLinkedPrefabClick);
+        if (RefreshLinkedPrefabButton.IsEnabled) yield return Tool("RefreshLinkedPrefab", "обновить шаблон prefab refresh inherited", OnRefreshLinkedPrefabClick);
+        if (DetachLinkedPrefabButton.IsEnabled) yield return Tool("DetachLinkedPrefab", "отвязать шаблон префаб unpack detach prefab", OnDetachLinkedPrefabClick);
         if (PreviousSelectionMenu.IsEnabled) yield return Tool("PreviousSelection", "назад история выделения previous selection back", OnPreviousSelectionClick);
         if (NextSelectionMenu.IsEnabled) yield return Tool("NextSelection", "вперёд история выделения next selection forward", OnNextSelectionClick);
         if (PinCurrentInspectorMenu.IsEnabled) yield return Tool("PinCurrentInspector", "закрепить объект сравнение инспектор pin inspector compare", OnPinCurrentInspectorClick);
