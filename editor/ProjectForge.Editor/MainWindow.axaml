@@ -235,7 +235,9 @@
           <Expander Header="{DynamicResource HeadingPrefabs}" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"><StackPanel Spacing="6">
           <TextBox x:Name="PrefabNameInput" Watermark="{DynamicResource PrefabName}" AutomationProperties.Name="{DynamicResource PrefabName}" />
           <Button x:Name="SavePrefabButton" Content="{DynamicResource SavePrefab}" IsEnabled="False" Click="OnSavePrefabClick" HorizontalAlignment="Stretch" />
+          <Button x:Name="SaveBranchPrefabButton" Content="{DynamicResource SaveBranchPrefab}" IsEnabled="False" IsVisible="False" Click="OnSaveBranchPrefabClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource SaveBranchPrefabHelp}"/>
           <ComboBox x:Name="PrefabFilesList" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource HeadingPrefabs}" />
+          <TextBlock x:Name="PrefabKindText" FontSize="10" Foreground="#B3BAC9" IsVisible="False" TextWrapping="Wrap"/>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
             <Button x:Name="InsertPrefabButton" Content="{DynamicResource InsertPrefab}" IsEnabled="False" Click="OnInsertPrefabClick" HorizontalAlignment="Stretch" />
             <Button Grid.Column="1" Content="↻" ToolTip.Tip="{DynamicResource RefreshPrefabs}" Click="OnRefreshPrefabsClick" />
