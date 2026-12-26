@@ -877,6 +877,44 @@ public partial class MainWindow
                 ProjectService.GraphPositionReferences3D(variableCopyGraph.Document).Contains(cube.Id))
                 throw new Exception("3D graph-local variable identity or spatial remap");
             Console.WriteLine("3D position variables: distinct operands, live pose, inspector and deletion protection PASS.");
+            var scale=offsets.AddNode(GraphNodeTypes.SetScale3D,620,120);
+            if(SceneGraphDraft.ReadValue(offsets.Find(scale)!,"x_percent")!="100")throw new Exception("3D scale default");
+            offsets.SetProperties(scale,"",cube.Id,125,secondaryOperandVariable:deltaX,tertiaryOperandVariable:deltaZ);
+            offsets.Connect(second,"out",scale);offsets.Connect(scale,"out",read);
+            var scaleSource=offsets.Document;
+            try{offsets.SetProperties(scale,"",cube.Id,4,secondaryValue:100,tertiaryValue:100);throw new Exception("Degenerate 3D scale allowed");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphScale3DRangeInvalid")){}
+            if(!ReferenceEquals(scaleSource,offsets.Document)||!ProjectService.GraphPositionReferences3D(scaleSource).SetEquals([cube.Id])||
+                GraphEditorWindow.PaletteCategory(GraphNodeTypes.SetScale3D)!=4)throw new Exception("3D scale author validation");
+            var scaleAsset=await ProjectService.SaveSceneGraphAsync(project,scene,scaleSource,variableGraphSource.Digest);
+            var scaleGraphSource=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Scale graph source");
+            var scaleDialog=new GraphEditorWindow(project,scene,scaleGraphSource);scaleDialog.Show();
+            try
+            {
+                await Task.Delay(150);
+                scaleDialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=scale.ToString("D");
+                await Task.Delay(50);
+                scaleDialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(80);
+                if(scaleDialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Position3DXInput").Text!="125"||
+                    scaleDialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="Position3DZOperandInput").SelectedItem?.ToString()?.Contains("Сдвиг Z")!=true)
+                    throw new Exception("3D scale inspector");
+            }
+            finally{scaleDialog.Close();}
+            using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:scaleAsset.Compiled,scene3D:[cube,spinner,control,disabled]))
+            {
+                var moved=world.CaptureScene3D().Single(p=>p.Id==cube.Id);
+                if(Vector3.Distance(moved.Position,new(-.95f,1.9f,100))>1e-5f||moved.Scale!=new Vector3(1.25f,.05f,10)||
+                    moved.Rotation!=cube.Rotation||world.InspectLogic()?.Error is not null)
+                    throw new Exception("3D scale changed other live fields");
+            }
+            var scaleCopy=await service.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия масштаба");
+            var scaleGraph=await ProjectService.LoadSceneGraphAsync(project,scaleCopy)??throw new Exception("3D scale copy");
+            if(ProjectService.GraphPositionReferences3D(scaleGraph.Document).Contains(cube.Id)||
+                SceneGraphDraft.ReadId(scaleGraph.Document.Nodes.Single(n=>n.Id==scale),"tertiary_operand_variable_id")!=deltaZ)
+                throw new Exception("3D scale copy refs");
+            Console.WriteLine("3D graph scale: independent axes, bounds, live pose, inspector, remap PASS.");
+
 
             Console.WriteLine("3D graph relative movement: sequential commands, fraction, clamp, ownership, inspector and remap PASS.");
 

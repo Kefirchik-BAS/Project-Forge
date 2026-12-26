@@ -12,7 +12,7 @@ internal sealed class SceneGraphDraft
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
-        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
+        GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.SetScale3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit
     ];
     private readonly HashSet<Guid> _triggers;
@@ -376,14 +376,15 @@ internal sealed class SceneGraphDraft
             properties["action"] = JsonSerializer.SerializeToElement("restart");
         }
         else if (type == GraphNodeTypes.SetAmbientLight) properties["percent"] = JsonSerializer.SerializeToElement(100);
-        else if(GraphNodeTypes.IsPosition3DCommand(type))
+        else if(GraphNodeTypes.IsFreeTransform3DCommand(type))
         {
             var target=_positionTargets3D.OrderBy(id=>id).FirstOrDefault();
             if(target==Guid.Empty)throw new InvalidOperationException(EditorLocalization.Get("GraphPosition3DTargetInvalid"));
             properties["object_3d_id"]=JsonSerializer.SerializeToElement(target);
-            properties["x_tenths"]=JsonSerializer.SerializeToElement(type==GraphNodeTypes.Translate3D?1:0);
-            properties["y_tenths"]=JsonSerializer.SerializeToElement(0);
-            properties["z_tenths"]=JsonSerializer.SerializeToElement(0);
+            bool scale=type==GraphNodeTypes.SetScale3D;
+            properties[scale?"x_percent":"x_tenths"]=JsonSerializer.SerializeToElement(scale?100:type==GraphNodeTypes.Translate3D?1:0);
+            properties[scale?"y_percent":"y_tenths"]=JsonSerializer.SerializeToElement(scale?100:0);
+            properties[scale?"z_percent":"z_tenths"]=JsonSerializer.SerializeToElement(scale?100:0);
         }
         else if (GraphNodeTypes.IsMotion3D(type))
         {
@@ -691,25 +692,26 @@ internal sealed class SceneGraphDraft
             properties["entity_id"] = JsonSerializer.SerializeToElement(entity);
             properties["action"] = JsonSerializer.SerializeToElement(text);
         }
-        else if(GraphNodeTypes.IsPosition3DCommand(node.NodeTypeId))
+        else if(GraphNodeTypes.IsFreeTransform3DCommand(node.NodeTypeId))
         {
             if(reference is not Guid target||!_positionTargets3D.Contains(target))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphPosition3DTargetInvalid"));
             bool relative=node.NodeTypeId==GraphNodeTypes.Translate3D;
+            bool scale=node.NodeTypeId==GraphNodeTypes.SetScale3D;
             if(new[]{operandVariable,secondaryOperandVariable,tertiaryOperandVariable}.Any(v=>v.HasValue&&!Document.Variables.Any(d=>d.Id==v.Value)))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
-            if(!GraphNodeTypes.ValidPosition3DConstants(relative,operandVariable.HasValue?null:value,
-                secondaryOperandVariable.HasValue?null:secondaryValue,tertiaryOperandVariable.HasValue?null:tertiaryValue))
-                throw new InvalidOperationException(EditorLocalization.Get(relative?"GraphTranslate3DRangeInvalid":"GraphPosition3DRangeInvalid"));
+            int? x=operandVariable.HasValue?null:value,y=secondaryOperandVariable.HasValue?null:secondaryValue,z=tertiaryOperandVariable.HasValue?null:tertiaryValue;
+            if(scale?!GraphNodeTypes.ValidScale3DConstants(x,y,z):!GraphNodeTypes.ValidPosition3DConstants(relative,x,y,z))
+                throw new InvalidOperationException(EditorLocalization.Get(scale?"GraphScale3DRangeInvalid":relative?"GraphTranslate3DRangeInvalid":"GraphPosition3DRangeInvalid"));
             properties["object_3d_id"]=JsonSerializer.SerializeToElement(target);
             void Axis(string constantKey,string variableKey,int constant,Guid? variable)
             {
                 if(variable is Guid local)properties[variableKey]=JsonSerializer.SerializeToElement(local);
                 else properties[constantKey]=JsonSerializer.SerializeToElement(constant);
             }
-            Axis("x_tenths","operand_variable_id",value,operandVariable);
-            Axis("y_tenths","secondary_operand_variable_id",secondaryValue,secondaryOperandVariable);
-            Axis("z_tenths","tertiary_operand_variable_id",tertiaryValue,tertiaryOperandVariable);
+            Axis(scale?"x_percent":"x_tenths","operand_variable_id",value,operandVariable);
+            Axis(scale?"y_percent":"y_tenths","secondary_operand_variable_id",secondaryValue,secondaryOperandVariable);
+            Axis(scale?"z_percent":"z_tenths","tertiary_operand_variable_id",tertiaryValue,tertiaryOperandVariable);
         }
         else if (GraphNodeTypes.IsMotion3D(node.NodeTypeId))
         {
