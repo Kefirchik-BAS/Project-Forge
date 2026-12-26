@@ -199,4 +199,90 @@ public partial class MainWindow
             throw new Exception("3D lab testing changed original project");
         Console.WriteLine("3D laboratory: independent projects, native poses and fixed-step rotation and movement or static fallback, F5 HUD, exact export and player PASS");
     }
+    /// <summary>Create, simulate and export the complete editable 3D graph-motion template without a solver.</summary>
+    private static async Task VerifyGraphDecor3DAsync()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"forge-graph-decor3d-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var service=new ProjectService();
+            var project=await service.Create3DGraphDecorAsync(root,"Живой декор 3D");
+            var independent=await service.Create3DGraphDecorAsync(root,"Another 3D decor");
+            var scene=await service.LoadMainSceneAsync(project);
+            var other=await service.LoadMainSceneAsync(independent);
+            var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("3D decor graph");
+            var otherGraph=await ProjectService.LoadSceneGraphAsync(independent,other)??throw new Exception("3D decor independent graph");
+            var items=ScenePrimitives3D.Read(scene);
+            var slider=items.Single(p=>p.Name==EditorLocalization.Get("GraphDecor3DSlider"));
+            var spinner=items.Single(p=>p.Name==EditorLocalization.Get("GraphDecor3DSpinner"));
+            var hud=SceneHud.Read(scene);
+            var phase=hud.Texts.Single(t=>t.Text.StartsWith(EditorLocalization.Get("GraphDecorPhase"))).Binding!;
+            var measured=hud.Texts.Single(t=>t.Text.StartsWith(EditorLocalization.Get("GraphDecor3DMeasured"))).Binding!;
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            byte[] original=File.ReadAllBytes(scene.SceneFilePath);
+            if(items.Length!=7||items.Any(p=>p.Body.HasValue||p.ControlSpeed!=0||p.AssetPath is not null)||
+                items.Select(p=>p.Id).Intersect(ScenePrimitives3D.Read(other).Select(p=>p.Id)).Any()||
+                graph.Document.GraphId==otherGraph.Document.GraphId||hud.Buttons.Length!=1||hud.Texts.Length!=4||
+                !ProjectService.GraphPositionReferences3D(graph.Document).SetEquals([slider.Id])||
+                !ProjectService.GraphReferences3D(graph.Document).SetEquals([slider.Id])||scene.Entities.Length!=0||
+                !File.Exists(Path.Combine(directory,"README.md")))
+                throw new Exception("3D decor template identity, graph or HUD");
+            using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:graph.Compiled,hud:hud,scene3D:items,camera3D:SceneCamera3D.Read(scene)))
+            {
+                if(!world.SupportsNativeScene3D)return;
+                world.SetPaused(true);world.SetPreviewFocus(true);
+                ScenePrimitive3D Slider()=>world.CaptureScene3D().Single(p=>p.Id==slider.Id);
+                void Run(int steps){for(int i=0;i<steps;i++)world.Step();}
+                void Position(float x,int expectedPhase,int before)
+                {
+                    if(Vector3.Distance(Slider().Position,new(x,1.3f,0))>1e-4f||
+                        Slider().Scale!=slider.Scale||world.ReadHudValue(phase)!=expectedPhase||
+                        world.ReadHudValue(measured)!=before||world.InspectLogic()?.Error is not null)
+                        throw new Exception("3D decor live position/HUD mismatch");
+                }
+                Position(-2.4f,0,-24);Run(144);Position(2.4f,48,23);
+                if(Slider().Rotation==slider.Rotation||world.CaptureScene3D().Single(p=>p.Id==spinner.Id).Rotation==spinner.Rotation)
+                    throw new Exception("3D decor graph replaced independent rotation");
+                Run(144);Position(-2.4f,0,-23);Run(15);Position(-1.9f,5,-20);
+                if(!world.SetGraphKey("R",true))throw new Exception("3D decor reset key");Run(1);
+                Position(-2.4f,0,-24);world.SetGraphKey("R",false);Run(2);Position(-2.3f,1,-24);
+                if(!world.QueueHudClick(hud.Buttons.Single().Id))throw new Exception("3D decor reset button");Run(1);
+                Position(-2.4f,0,-24);
+            }
+            string package=Path.Combine(root,"fixture"),output=Path.Combine(root,"export");
+            Directory.CreateDirectory(Path.Combine(package,"Engine"));Directory.CreateDirectory(Path.Combine(package,"Editor"));Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(package,"Project Forge.exe"),"fixture");
+            File.WriteAllText(Path.Combine(package,"Engine","forge_abi.dll"),"fixture");
+            File.WriteAllText(Path.Combine(package,"Engine","runtime-files.txt"),"");
+            string exe=await ProjectService.ExportGameAsync(package,output,project,scene);
+            string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data");
+            var exported=await service.OpenAsync(Path.Combine(data,"Project.forgeproj"));
+            var exportedScene=await service.LoadMainSceneAsync(exported);
+            var exportedGraph=await ProjectService.LoadSceneGraphAsync(exported,exportedScene);
+            if(exportedGraph?.Digest!=graph.Digest||!ScenePrimitives3D.Read(exportedScene).SequenceEqual(items))
+                throw new Exception("3D decor exact export");
+            var game=RuntimePreviewWindow.OpenGame(exported.ProjectFilePath,Path.Combine(root,"saves"));
+            try
+            {
+                game.Show();
+                for(int i=0;i<80;i++)
+                {
+                    await Task.Delay(50);
+                    var canvas=game.GetVisualDescendants().OfType<Scene3DCanvas>().SingleOrDefault();
+                    if(canvas is not null&&canvas.Items.Any(p=>p.Id==slider.Id&&p.Position.X>slider.Position.X+.1f))break;
+                }
+                var rendered=game.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Items.Single(p=>p.Id==slider.Id);
+                if(rendered.Position.X<=slider.Position.X+.1f||rendered.Position.Y!=slider.Position.Y||
+                    !game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==scene.Name))
+                    throw new Exception("Exported 3D decor did not animate and show HUD");
+            }
+            finally{game.Close();}
+            if(!original.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=graph.Digest)
+                throw new Exception("3D decor changed authoring files");
+            Console.WriteLine("3D graph decoration: complete cycle, independent rotation, real HUD, R/button reset and standalone export PASS.");
+        }
+        finally{Directory.Delete(root,true);}
+    }
+
 }
