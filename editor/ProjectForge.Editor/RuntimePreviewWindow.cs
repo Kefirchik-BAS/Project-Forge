@@ -436,6 +436,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshGameSaveControls();
         _lastSnapshot = entities.ToArray();
         UpdateFollowCamera(cameraSeconds);
+        BeginLightFrame();
         if (IsNativeRendererVisible)
         {
             RenderSprites(cameraSeconds);
@@ -833,6 +834,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private void ClearWorldVisuals()
     {
         _visualFrame.Clear(_canvas.Children);
+        BeginLightFrame();
         _spriteVisuals.Clear();
         _spriteTints.BeginFrame();
         _tileLayerMap = null;

@@ -10,9 +10,123 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Compare every RGBA byte with the original uncropped raster, including rotated blockers and off-screen sources.</summary>
+    private static void VerifyLightingRasterOptimization()
+    {
+        var map = new LightMap2D();
+        var view = new Rect(-320, -200, 640, 400);
+        var random = new Random(2317);
+        var lights = Enumerable.Range(0, 16).Select(i => new LightSource2D(
+            random.Next(-520, 521), random.Next(-320, 321),
+            new PointLight2D(random.Next(16, 300), i == 0 ? 0 : random.Next(1, 101),
+                random.Next(0x1000000), i % 3 == 0 ? 0 : random.Next(1, 101)))).ToArray();
+        ShadowCaster2D[] blockers =
+        [
+            new ShadowBox2D(38, 70).ToWorld(new ForgeTransform2D(-20, 15, 27, 1, 1)),
+            new ShadowBox2D(100, 30).ToWorld(new ForgeTransform2D(130, -70, -51, 2, 1)),
+            new ShadowBox2D(40, 100).ToWorld(new ForgeTransform2D(600, 20, 0, 1, 1))
+        ];
+        void Check(Rect area, int ambient, LightSource2D[] sources, ShadowCaster2D[] casters)
+        {
+            var expected = ReferenceLightRaster(area, ambient, sources, casters);
+            var actual = map.Get(area, ambient, sources, casters);
+            // A completely transparent overlay may be omitted instead of submitting a zero-alpha quad.
+            bool transparent = expected is null || expected.All(x => x == 0);
+            if (actual is null ? !transparent : expected is null ? actual.Any(x => x != 0) : !actual.SequenceEqual(expected))
+                throw new Exception($"Optimized light raster diverged at {ambient}% and {area}");
+        }
+        foreach (int ambient in new[] { 0, 47, 100 })
+        {
+            Check(view, ambient, lights, blockers);
+            Check(new Rect(-115, -650, 400, 900), ambient, lights.Reverse().ToArray(), blockers);
+            Check(new Rect(3000, 3000, 240, 180), ambient, lights, blockers);
+        }
+        Check(new Rect(1e16, -1e16, 4, 4), 35,
+            [new(1e16, -1e16, new PointLight2D(16, 100, 0xFFA020, 50))], []);
+        var uniform = map.Get(view, 35, []);
+        if (uniform is null || !ReferenceEquals(uniform, map.Get(new Rect(1000, 1000, 400, 600), 35, [])) ||
+            !ReferenceEquals(uniform, map.Get(view, 35, [new(5000, 5000, new PointLight2D(16, 100, 0xFFFFFF, 10))], blockers)))
+            throw new Exception("Uniform ambient invalidated by moving camera or inactive source");
+        try { map.Get(view, 100, [new(5000, 5000, new PointLight2D(1, 0, 0, 0))]); throw new Exception("Invalid offscreen light accepted"); }
+        catch (ArgumentOutOfRangeException) { }
+        if (Environment.GetEnvironmentVariable("FORGE_BENCH_LIGHT") == "1")
+        {
+            var small = Enumerable.Range(0, 16).Select(i => new LightSource2D(-280 + (i % 4) * 170,
+                -165 + (i / 4) * 105, new PointLight2D(48, 85, 0xFFD19A, 25))).ToArray();
+            Rect[] views = Enumerable.Range(0, 100).Select(i => new Rect(-321 + .1 * i, -200, 640, 400)).ToArray();
+            foreach (var area in views.Take(3)) Check(area, 35, small, blockers);
+            // Warm both implementations before measuring; alternate their order to reduce tiering and scheduling bias.
+            for (int warmup = 0; warmup < 3; warmup++)
+                foreach (var area in views) { _ = ReferenceLightRaster(area, 35, small, blockers); _ = map.Get(area, 35, small, blockers); }
+            double Measure(bool optimized)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                foreach (var area in views)
+                    _ = optimized ? map.Get(area, 35, small, blockers) : ReferenceLightRaster(area, 35, small, blockers);
+                return sw.Elapsed.TotalMilliseconds / views.Length;
+            }
+            double[] reference = new double[5], optimized = new double[5];
+            for (int i = 0; i < reference.Length; i++)
+            {
+                if (i % 2 == 0) { reference[i] = Measure(false); optimized[i] = Measure(true); }
+                else { optimized[i] = Measure(true); reference[i] = Measure(false); }
+            }
+            Array.Sort(reference); Array.Sort(optimized);
+            Console.WriteLine($"CPU mask only, 16 small lights, {views.Length} moving frames (median of 5 warmed runs): old {reference[2]:F3} ms; new {optimized[2]:F3} ms");
+        }
+        Console.WriteLine("Light raster: exact RGBA, source order, camera, blockers, extreme duplicate samples and uniform cache PASS");
+    }
+
+    /// <summary>Uncropped reference raster retained only as a regression oracle for byte-exact optimized output.</summary>
+    private static byte[]? ReferenceLightRaster(Rect view, int ambient, LightSource2D[] sources, ShadowCaster2D[] casters)
+    {
+        if (ambient == 100 && sources.All(s => s.Settings.Intensity == 0 || s.Settings.Tint == 0)) return null;
+        byte B(double value) => (byte)Math.Clamp(Math.Round(value), 0, 255);
+        var pixels = new byte[LightMap2D.Width * LightMap2D.Height * 4];
+        var blockers = sources.Select(source => casters.Select(caster => caster.ForLight(source))
+            .Where(item => item.HasValue).Select(item => item!.Value).ToArray()).ToArray();
+        for (int y = 0; y < LightMap2D.Height; y++)
+        for (int x = 0; x < LightMap2D.Width; x++)
+        {
+            double wx = view.X + (x + .5) * view.Width / LightMap2D.Width;
+            double wy = view.Y + (y + .5) * view.Height / LightMap2D.Height;
+            double illumination = 0, tintWeight = 0, red = 0, green = 0, blue = 0;
+            for (int i = 0; i < sources.Length; i++)
+            {
+                var source = sources[i]; var s = source.Settings;
+                double dx = wx - source.X, dy = wy - source.Y;
+                double fall = 1 - (dx * dx + dy * dy) / ((double)s.Radius * s.Radius);
+                if (fall <= 0 || s.Intensity == 0) continue;
+                bool shadow = false;
+                foreach (var blocker in blockers[i]) if (blocker.Blocks(wx, wy)) { shadow = true; break; }
+                if (shadow) continue;
+                double strength = fall * fall * s.Intensity / 100;
+                illumination += strength;
+                double tint = strength * s.Tint / 100;
+                tintWeight += tint;
+                red += tint * ((s.Rgb >> 16) & 255);
+                green += tint * ((s.Rgb >> 8) & 255);
+                blue += tint * (s.Rgb & 255);
+            }
+            double dark = (1 - ambient / 100.0) * (1 - Math.Min(1, illumination));
+            double glow = Math.Min(.5, tintWeight * .5), alpha = dark * (1 - glow) + glow;
+            int index = (y * LightMap2D.Width + x) * 4;
+            if (alpha > 0 && tintWeight > 0)
+            {
+                double coefficient = glow / (alpha * tintWeight);
+                pixels[index] = B(red * coefficient);
+                pixels[index + 1] = B(green * coefficient);
+                pixels[index + 2] = B(blue * coefficient);
+            }
+            pixels[index + 3] = B(alpha * 255);
+        }
+        return pixels;
+    }
+
     /// <summary>Deterministic mask, actual authoring, validation, history, prefab and live world light overlay.</summary>
     private async Task<Guid> VerifyLightingAuthoringAsync(ForgeProjectManifest project)
     {
+        VerifyLightingRasterOptimization();
         var mask = new LightMap2D();
         var view = new Rect(-320, -200, 640, 400);
         var white = new PointLight2D(120, 100, 0xFFFFFF, 0);

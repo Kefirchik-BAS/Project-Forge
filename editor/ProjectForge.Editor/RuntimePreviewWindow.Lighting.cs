@@ -12,14 +12,35 @@ internal sealed partial class RuntimePreviewWindow
     private readonly LightMap2D _lightMap = new();
     private WriteableBitmap? _lightBitmap;
     private Image? _lightOverlay;
-    private byte[]? _avaloniaLightPixels;
+    private byte[]? _avaloniaLightPixels, _premultipliedLightBuffer;
     private byte[]? _nativeLightPixels;
     private ulong _nativeLightTexture;
+    private bool _frameLightReady;
+    private Rect _frameLightView;
+    private byte[]? _frameLightPixels;
     internal ulong NativeLightHandle => _nativeLightTexture;
 
-    /// <summary>Produces a shared world-space light mask for the current camera and exact live ECS snapshot.</summary>
-    private byte[]? LightPixels(Rect visible) => _lightMap.Get(visible, _runtimeService.AmbientLight,
-        _runtimeService.CaptureLights(_lastSnapshot), _runtimeService.CaptureShadowCasters(_lastSnapshot));
+    /// <summary>Discard frame-local light references before each software or native redraw.</summary>
+    private void BeginLightFrame()
+    {
+        _frameLightReady = false;
+        _frameLightPixels = null;
+    }
+
+    /// <summary>Share one live light-mask capture between particle capacity accounting and the overlay.</summary>
+    private byte[]? LightPixels(Rect visible)
+    {
+        if (_frameLightReady && _frameLightView == visible) return _frameLightPixels;
+        var sources = _runtimeService.CaptureLights(_lastSnapshot);
+        int ambient = _runtimeService.AmbientLight;
+        bool castsShadows = sources.Any(source => source.Settings.Intensity != 0 &&
+            (ambient != 100 || source.Settings.Tint != 0));
+        _frameLightPixels = _lightMap.Get(visible, ambient, sources,
+            castsShadows ? _runtimeService.CaptureShadowCasters(_lastSnapshot) : []);
+        _frameLightView = visible;
+        _frameLightReady = true;
+        return _frameLightPixels;
+    }
 
     /// <summary>Converts one immutable straight RGBA mask to the premultiplied BGRA Avalonia bitmap only on changes.</summary>
     private void DrawLighting()
@@ -41,7 +62,7 @@ internal sealed partial class RuntimePreviewWindow
         if (changed)
         {
             int stride = LightMap2D.Width * 4;
-            var premul = new byte[pixels.Length];
+            var premul = _premultipliedLightBuffer ??= new byte[LightMap2D.Width * LightMap2D.Height * 4];
             for (int i = 0; i < pixels.Length; i += 4)
             {
                 int alpha = pixels[i + 3];
@@ -107,6 +128,6 @@ internal sealed partial class RuntimePreviewWindow
     {
         _lightBitmap?.Dispose();
         _lightBitmap = null;
-        _avaloniaLightPixels = null;
+        _avaloniaLightPixels = _premultipliedLightBuffer = null;
     }
 }
