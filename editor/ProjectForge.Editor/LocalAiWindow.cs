@@ -26,6 +26,7 @@ internal sealed class LocalAiWindow : Window
     private LocalAiLayoutProposal? _layoutProposal;
     private LocalAiCreate3DProposal? _create3DProposal;
     private LocalAiLayoutDraft? _layoutPreview;
+    private LocalAiCreate3DDraft? _create3DPreview;
     private readonly ComboBox _provider=new(){Name="LocalAiProvider",ItemsSource=new[]{"llama.cpp","Ollama"},SelectedIndex=0,MinWidth=105};
     private readonly ComboBox _models=new(){Name="LocalAiModels",MinWidth=180,MaxWidth=550};
     private readonly TextBox _port=new(){Name="LocalAiPort",Text="8080",MaxLength=5,Width=90};
@@ -39,7 +40,7 @@ internal sealed class LocalAiWindow : Window
     private readonly TextBox _answer=new(){Name="LocalAiAnswer",IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=100};
     private readonly TextBlock _status=new(){Name="LocalAiStatus",TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _budget=new(){Name="LocalAiQuestionBudget"};
-    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"},_apply=new(){Name="LocalAiApplyPosition"},_create=new(){Name="LocalAiCreateDraft"},_layout=new(){Name="LocalAiLayoutDraft"},_rememberEndpoint=new(){Name="LocalAiRememberEndpoint"},_resetEndpoint=new(){Name="LocalAiResetEndpoint"},_layoutMap=new(){Name="LocalAiLayoutMap"},_create3D=new(){Name="LocalAiCreate3DDraft"};
+    private readonly Button _connect=new(){Name="LocalAiConnect"},_send=new(){Name="LocalAiSend"},_cancel=new(){Name="LocalAiCancel"},_move=new(){Name="LocalAiMoveDraft"},_apply=new(){Name="LocalAiApplyPosition"},_create=new(){Name="LocalAiCreateDraft"},_layout=new(){Name="LocalAiLayoutDraft"},_rememberEndpoint=new(){Name="LocalAiRememberEndpoint"},_resetEndpoint=new(){Name="LocalAiResetEndpoint"},_layoutMap=new(){Name="LocalAiLayoutMap"},_create3D=new(){Name="LocalAiCreate3DDraft"},_create3DVisual=new(){Name="LocalAiCreate3DVisual"};
     private LocalAiModel? _model;
     private LocalAiProvider _selectedProvider=LocalAiProvider.LlamaCpp;
     private LocalAiContext? _context;
@@ -72,6 +73,7 @@ internal sealed class LocalAiWindow : Window
         _apply.IsVisible=_applyPosition is not null||_applyCreate is not null||_applyLayout is not null||_applyCreate3D is not null;_apply.Content=T("LocalAiApplyPosition");
         ToolTip.SetTip(_apply,T("LocalAiApplyPositionHelp"));
         _layoutMap.Content=T("LocalAiLayoutMap");ToolTip.SetTip(_layoutMap,T("LocalAiLayoutMapHelp"));
+        _create3DVisual.Content=T("LocalAiCreate3DVisual");ToolTip.SetTip(_create3DVisual,T("LocalAiCreate3DVisualHelp"));
         _rememberEndpoint.Content=T("LocalAiRememberEndpoint");_resetEndpoint.Content=T("LocalAiResetEndpoint");
         _rememberEndpoint.IsVisible=_resetEndpoint.IsVisible=endpointPreferences is not null;
         ToolTip.SetTip(_rememberEndpoint,T("LocalAiRememberEndpointHelp"));ToolTip.SetTip(_resetEndpoint,T("LocalAiResetEndpointHelp"));
@@ -87,7 +89,7 @@ internal sealed class LocalAiWindow : Window
             VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
         var actions=new StackPanel{Name="LocalAiActions",Spacing=4,Margin=new Thickness(0,8,0,4),Children={
-            new WrapPanel{Children={_send,_move,_create,_layout,_create3D,_layoutMap,_apply,_cancel,close}},
+            new WrapPanel{Children={_send,_move,_create,_layout,_create3D,_layoutMap,_create3DVisual,_apply,_cancel,close}},
             _status,Label(T("LocalAiAnswerLabel"))}};
         var body=new Grid{Name="LocalAiBody",Margin=new Thickness(14),RowDefinitions=new RowDefinitions("3*,Auto,2*")};
         Grid.SetRow(options,0);Grid.SetRow(actions,1);Grid.SetRow(_answer,2);
@@ -129,6 +131,7 @@ internal sealed class LocalAiWindow : Window
         _create3D.Click+=async(_,_)=>await AskAsync(LocalAiRequestKind.Create3D);
         _apply.Click+=(_,_)=>ApplyProposal();
         _layoutMap.Click+=async(_,_)=>await ShowLayoutMapAsync();
+        _create3DVisual.Click+=async(_,_)=>await ShowCreate3DVisualAsync();
         _cancel.Click+=(_,_)=>{if(_active is { } active){_cancel.IsEnabled=false;active.Cancel();}};
         close.Click+=(_,_)=>Close();
         Closed+=(_,_)=>{_closed=true;if(_active is { } active)active.Cancel();else DisposeClient();};
@@ -139,7 +142,7 @@ internal sealed class LocalAiWindow : Window
     /// <summary>Use the document snapshot already displayed in the editor; only the exact preview can be included.</summary>
     private void RefreshContext()
     {
-        _proposal=null;_createProposal=null;_layoutProposal=null;_create3DProposal=null;_layoutPreview=null;
+        _proposal=null;_createProposal=null;_layoutProposal=null;_create3DProposal=null;_layoutPreview=null;_create3DPreview=null;
         if(_draftDisplayed){_draftDisplayed=false;_answer.Text="";_status.Text=T("LocalAiIdle");}
         _context=null;
         if(_contextEnabled.IsChecked==true)
@@ -176,6 +179,7 @@ internal sealed class LocalAiWindow : Window
         _layout.IsEnabled=_send.IsEnabled&&_graphSnapshot is null&&LocalAiLayoutDraft.ValidContext(_context);
         _create3D.IsEnabled=_send.IsEnabled&&_graphSnapshot is null&&LocalAiCreate3DDraft.ValidContext(_context);
         _layoutMap.IsVisible=_layoutPreview is not null;_layoutMap.IsEnabled=idle&&_layoutPreview is not null;
+        _create3DVisual.IsVisible=_create3DPreview is not null;_create3DVisual.IsEnabled=idle&&_create3DPreview is not null;
         bool createReady=_applyCreate is not null&&_createProposal is not null,layoutReady=_applyLayout is not null&&_layoutProposal is not null,create3DReady=_applyCreate3D is not null&&_create3DProposal is not null;
         _apply.IsEnabled=idle&&(create3DReady||layoutReady||createReady||_applyPosition is not null&&_proposal is not null);
         _apply.Content=T(create3DReady?"LocalAiApplyCreate3D":layoutReady?"LocalAiApplyLayout":createReady?"LocalAiApplyCreate":"LocalAiApplyPosition");
@@ -241,7 +245,7 @@ internal sealed class LocalAiWindow : Window
         if(kind==LocalAiRequestKind.Create2D&&(_graphSnapshot is not null||!LocalAiCreateDraft.ValidContext(context)))return;
         if(kind==LocalAiRequestKind.Layout2D&&(_graphSnapshot is not null||!LocalAiLayoutDraft.ValidContext(context)))return;
         if(kind==LocalAiRequestKind.Create3D&&(_graphSnapshot is not null||!LocalAiCreate3DDraft.ValidContext(context)))return;
-        _answer.Text="";_draftDisplayed=false;_proposal=null;_createProposal=null;_layoutProposal=null;_create3DProposal=null;_layoutPreview=null;
+        _answer.Text="";_draftDisplayed=false;_proposal=null;_createProposal=null;_layoutProposal=null;_create3DProposal=null;_layoutPreview=null;_create3DPreview=null;
         var active=Begin("LocalAiThinking");
         try
         {
@@ -290,6 +294,7 @@ internal sealed class LocalAiWindow : Window
                 {
                     if(LocalAiCreate3DDraft.TryParse(reply,context,out var draft))
                     {
+                        _create3DPreview=draft;
                         string kindLabel=T(draft.Kind switch{"cube"=>"Scene3DCube","plane"=>"Scene3DPlane","sphere"=>"Scene3DSphere",_=>"Scene3DCylinder"});
                         _answer.Text=EditorLocalization.Format("LocalAiCreate3DPreview",draft.Name,kindLabel,
                             draft.Position.X,draft.Position.Y,draft.Position.Z,draft.Scale.X,draft.Scale.Y,draft.Scale.Z,draft.Rgb.ToString("X6",CultureInfo.InvariantCulture));
@@ -325,6 +330,13 @@ internal sealed class LocalAiWindow : Window
     {
         if(_closed||_active is not null||_layoutPreview is not { } draft)return;
         await new LocalAiLayoutPreviewWindow(draft).ShowDialog(this);
+    }
+
+    /// <summary>Read-only perspective of the validated draft, never the existing scene or its resources.</summary>
+    private async Task ShowCreate3DVisualAsync()
+    {
+        if(_closed||_active is not null||_create3DPreview is not { } draft)return;
+        await new LocalAiCreate3DPreviewWindow(draft).ShowDialog(this);
     }
 
     /// <summary>Localized names and sizes are host-rendered from checked numeric fields, never raw model text.</summary>
