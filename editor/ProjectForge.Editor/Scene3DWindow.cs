@@ -694,6 +694,52 @@ internal sealed class Scene3DCanvas : Control
 {
     private ScenePrimitive3D[] _items=[];
     private SceneMeshBatch? _mesh;
+    private SceneMeshBatch? _projectedMesh;
+    private ProjectionKey _projectionKey;
+    private ProjectedFace[] _projectedFaces=[];
+    internal long ProjectionBuilds { get; private set; }
+
+    /// <summary>Exact inputs consumed by the software perspective projection.</summary>
+    private readonly record struct ProjectionKey(Size Size,Vector3 Eye,Vector3 Target,float Fov,float Near,float Far)
+    {
+        internal static ProjectionKey Create(Size size,ForgeCamera3D c)=>new(size,
+            new(c.EyeX,c.EyeY,c.EyeZ),new(c.TargetX,c.TargetY,c.TargetZ),c.VerticalFovDegrees,c.NearPlane,c.FarPlane);
+    }
+
+    /// <summary>One clipped face, with UI drawing resources materialized only when first painted.</summary>
+    private struct ProjectedFace(Guid id,int rgb,Point[] points,float depth,int order)
+    {
+        internal readonly Guid Id=id;
+        internal readonly int Rgb=rgb,Order=order;
+        internal readonly Point[] Points=points;
+        internal readonly float Depth=depth;
+        private StreamGeometry? _shape;
+        private IBrush? _brush;
+
+        /// <summary>Retain the same path and colour across redraws; selection is supplied per frame.</summary>
+        internal void Draw(DrawingContext context,IPen? selection)
+        {
+            if(_shape is null)
+            {
+                var shape=new StreamGeometry();
+                using(var g=shape.Open())
+                {
+                    g.BeginFigure(Points[0],true);
+                    for(int i=1;i<Points.Length;i++)g.LineTo(Points[i]);
+                    g.EndFigure(true);
+                }
+                _shape=shape;
+                _brush=new SolidColorBrush(Color.FromRgb((byte)(Rgb>>16),(byte)(Rgb>>8),(byte)Rgb));
+            }
+            context.DrawGeometry(_brush,selection,_shape);
+        }
+    }
+
+    private static readonly IBrush SceneBackground=new SolidColorBrush(Color.Parse("#18202D"));
+    private static readonly IPen SelectedFacePen=new Pen(Brushes.Gold,1);
+
+    /// <summary>Release old projected faces and drawing resources when the scene geometry is replaced.</summary>
+    private void ClearProjection(){_projectedMesh=null;_projectedFaces=[];}
     internal IReadOnlyDictionary<string,ObjTriangle[]>? Assets { get; set; }
     internal ScenePrimitive3D[] Items
     {
@@ -710,13 +756,13 @@ internal sealed class Scene3DCanvas : Control
     /// <summary>Rebuild identical face colours and bounds after geometry or lighting changes.</summary>
     private void RebuildMesh()
     {
-        _mesh=new SceneMeshBatch(_items,Assets,_lighting);InvalidateVisual();
+        _mesh=new SceneMeshBatch(_items,Assets,_lighting);ClearProjection();InvalidateVisual();
     }
     /// <summary>Bind the runtime's already generated immutable batch without regenerating faces or vertices.</summary>
     internal void UsePreparedMesh(ScenePrimitive3D[] items,IReadOnlyDictionary<string,ObjTriangle[]> assets,
         SceneLighting3D? lighting,SceneMeshBatch mesh)
     {
-        _items=items;Assets=assets;_lighting=lighting;_mesh=mesh;InvalidateVisual();
+        _items=items;Assets=assets;_lighting=lighting;_mesh=mesh;ClearProjection();InvalidateVisual();
     }
 
     /// <summary>Geometry shared by all runtime preview backends, also used by picking.</summary>
@@ -770,18 +816,11 @@ internal sealed class Scene3DCanvas : Control
     /// <summary>Use the shared camera, clip against the full frustum, then draw far-to-near faces.</summary>
     public override void Render(DrawingContext context)
     {
-        base.Render(context);context.FillRectangle(new SolidColorBrush(Color.Parse("#18202D")),new Rect(Bounds.Size));
+        base.Render(context);context.FillRectangle(SceneBackground,new Rect(Bounds.Size));
         VisibleBodySegments=0;VisibleVelocitySegments=0;VisibleProbeSegments=0;VisibleSphereSegments=0;VisibleContactSegments=0;VisibleGridSegments=0;
         if(Bounds.Width<1||Bounds.Height<1||_mesh is null||!_mesh.HasGeometry)return;
-        foreach(var t in ProjectFaces())
-        {
-            var points=t.Polygon!.Value.Points;
-            var shape=new StreamGeometry();
-            using(var g=shape.Open()){g.BeginFigure(points[0],true);foreach(var point in points.Skip(1))g.LineTo(point);g.EndFigure(true);}
-            var brush=new SolidColorBrush(Color.FromRgb((byte)(t.Rgb>>16),(byte)(t.Rgb>>8),(byte)t.Rgb));
-            var pen=t.Id==Selected?new Pen(Brushes.Gold,1):null;
-            context.DrawGeometry(brush,pen,shape);
-        }
+        var faces=ProjectFaces();
+        for(int i=0;i<faces.Length;i++)faces[i].Draw(context,faces[i].Id==Selected?SelectedFacePen:null);
         if(ShowGrid && Camera is null)DrawPlacementGrid(context);
         if(ShowBodies)DrawBodyWire(context);
         if(SegmentProbe is { } probe)DrawSegmentProbe(context,probe);
@@ -918,21 +957,32 @@ internal sealed class Scene3DCanvas : Control
         VisibleVelocitySegments=Draw(BodyDiagnostics.Where(b=>b.Dynamic).SelectMany(b=>SceneColliderWire3D.VelocitySegments(b.Position,b.Velocity)),Brushes.Magenta);
     }
 
-    /// <summary>Reuse the painter's stable draw order and clipping for selection and rendering.</summary>
-    private IEnumerable<(int Rgb,Guid Id,(Point[] Points,float Depth)? Polygon)> ProjectFaces()
+    /// <summary>Retain one ordered projected frame while mesh, view camera and viewport size are unchanged.</summary>
+    private ProjectedFace[] ProjectFaces()
     {
-        if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty)return [];
-        var projection=new SceneProjection3D(ViewCamera(),Bounds.Width,Bounds.Height);
-        return _mesh.Faces.Select(t=>(t.Rgb,t.Id,Polygon:projection.Triangle(t.A,t.B,t.C)))
-            .Where(t=>t.Polygon.HasValue).OrderByDescending(t=>t.Polygon!.Value.Depth);
+        if(Bounds.Width<1||Bounds.Height<1||_mesh is null||_mesh.IsEmpty){ClearProjection();return _projectedFaces;}
+        var camera=ViewCamera();var key=ProjectionKey.Create(Bounds.Size,camera);
+        if(ReferenceEquals(_projectedMesh,_mesh)&&_projectionKey==key)return _projectedFaces;
+        var projection=new SceneProjection3D(camera,Bounds.Width,Bounds.Height);
+        var faces=new List<ProjectedFace>(_mesh.Faces.Count);
+        for(int i=0;i<_mesh.Faces.Count;i++)
+        {
+            var t=_mesh.Faces[i];
+            if(projection.Triangle(t.A,t.B,t.C) is { } p)faces.Add(new(t.Id,t.Rgb,p.Points,p.Depth,i));
+        }
+        // Depth descending, then original face order at equal depth, the same stable painter contract.
+        faces.Sort(static (a,b)=>{int depth=b.Depth.CompareTo(a.Depth);return depth!=0?depth:a.Order.CompareTo(b.Order);});
+        _projectedFaces=faces.ToArray();_projectedMesh=_mesh;_projectionKey=key;ProjectionBuilds++;
+        return _projectedFaces;
     }
 
     /// <summary>Test the frontmost painted polygon, including clipped OBJ faces, in screen coordinates.</summary>
     internal Guid? Pick(Point point)
     {
         if(!double.IsFinite(point.X)||!double.IsFinite(point.Y)||!new Rect(Bounds.Size).Contains(point))return null;
-        foreach(var face in ProjectFaces().Reverse())
-            if(Contains(face.Polygon!.Value.Points,point))return face.Id;
+        var faces=ProjectFaces();
+        for(int i=faces.Length-1;i>=0;i--)
+            if(Contains(faces[i].Points,point))return faces[i].Id;
         return null;
     }
 
