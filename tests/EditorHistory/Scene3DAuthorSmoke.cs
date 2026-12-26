@@ -641,6 +641,8 @@ public partial class MainWindow
             throw new Exception("Character course template");
         var exampleGraph=await ProjectService.LoadSceneGraphAsync(example,exampleScene)??throw new Exception("Character course support graph");
         var examplePlayer=ScenePrimitives3D.Read(exampleScene).Single(p=>p.Character.HasValue);
+        if(SceneCamera3D.Read(exampleScene) is not {HorizontalFollow:true} follow||follow.FollowId!=examplePlayer.Id)
+            throw new Exception("Character camera preset");
         var supportVariable=exampleGraph.Document.Variables.Single(v=>v.Name==EditorLocalization.Get("Character3DLabSupport"));
         if(!ProjectService.GraphContactReferences3D(exampleGraph.Document).SetEquals([examplePlayer.Id])||
             !SceneHud.Read(exampleScene).Texts.Any(t=>t.Binding?.VariableId==supportVariable.Id))
@@ -691,6 +693,8 @@ public partial class MainWindow
             if(authored[0].Character!=SceneCharacter3D.Default||
                 ((JsonElement)_currentScene!.Settings[ScenePrimitives3D.Key]!).GetProperty("version").GetInt32()!=8)
                 throw new Exception("Character v8 authoring");
+            var tracking=new SceneCamera3D(new(5,6,9),new(0,1,0),52,.1f,80,player.Id,HorizontalFollow:true);
+            _currentScene=SceneCamera3D.Write(_currentScene!,tracking);
             await _projectService.SaveSceneAsync(project,_currentScene!);
             if(!ScenePrimitives3D.Read(await _projectService.LoadMainSceneAsync(project)).SequenceEqual(authored))
                 throw new Exception("Character v8 persistence");
@@ -759,6 +763,16 @@ public partial class MainWindow
                 view.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
                 if(!previewRuntime.TryReadScene3DBody(id,out var actual)||actual.Position.X<.5f)
                     throw new Exception("F5 character key path");
+                view.Render(previewRuntime.CaptureSnapshot());
+                var liveCamera=view.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Camera;
+                if(liveCamera!=tracking.FollowDisplacement(actual.Position-authored[0].Position))
+                    throw new Exception("F5 horizontal camera did not follow actual character");
+                previewRuntime.SetJumpKey(true);previewRuntime.SetJumpKey(false);
+                for(int j=0;j<20;j++)previewRuntime.Update(1.0/60);
+                view.Render(previewRuntime.CaptureSnapshot());
+                if(view.GetVisualDescendants().OfType<Scene3DCanvas>().Single().Camera is not { } airborneCamera||
+                    airborneCamera.Eye.Y!=tracking.Eye.Y||airborneCamera.Target.Y!=tracking.Target.Y)
+                    throw new Exception("F5 camera changed height during jump");
             }
             finally{StopRuntime();}
             string fixture=Path.Combine(root.FullName,"character-runtime-fixture"),output=Path.Combine(root.FullName,"character-export");
@@ -780,6 +794,9 @@ public partial class MainWindow
                 game.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
                 if(!gameCanvas.Items.Any(p=>p.Id==player.Id&&p.Position.X>.35f&&p.Character==SceneCharacter3D.Default))
                     throw new Exception("Exported game character key path");
+                var gamePlayer=gameCanvas.Items.Single(p=>p.Id==player.Id);
+                if(gameCanvas.Camera!=tracking.FollowDisplacement(gamePlayer.Position-authored[0].Position))
+                    throw new Exception("Exported game horizontal follow camera");
             }
             finally{game.Close();}
         }

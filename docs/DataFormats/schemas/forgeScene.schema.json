@@ -74,6 +74,9 @@
         },
         {
           "$ref": "#/$defs/camera3dV2"
+        },
+        {
+          "$ref": "#/$defs/camera3dV3"
         }
       ]
     },
@@ -791,6 +794,70 @@
           "not": {
             "const": "00000000-0000-0000-0000-000000000000"
           }
+        }
+      }
+    },
+    "camera3dV3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "eye",
+        "target",
+        "fov",
+        "near",
+        "far",
+        "follow_id",
+        "horizontal_follow"
+      ],
+      "properties": {
+        "version": {
+          "const": 3
+        },
+        "eye": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -1000,
+            "maximum": 1000
+          }
+        },
+        "target": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -1000,
+            "maximum": 1000
+          }
+        },
+        "fov": {
+          "type": "number",
+          "minimum": 15,
+          "maximum": 100
+        },
+        "near": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 100
+        },
+        "far": {
+          "type": "number",
+          "exclusiveMinimum": 0.02,
+          "maximum": 10000
+        },
+        "follow_id": {
+          "type": "string",
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "horizontal_follow": {
+          "const": true
         }
       }
     },
