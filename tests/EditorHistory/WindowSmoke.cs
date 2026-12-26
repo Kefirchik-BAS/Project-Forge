@@ -5124,6 +5124,74 @@ public partial class MainWindow
             throw new Exception("Group materials save and reopen");
     }
 
+    /// <summary>Verify deliberate group runtime activation, state-aware commands, context tools and editor-only flags.</summary>
+    private async Task VerifyGroupRuntimeStateAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Group game state");
+        await ShowProjectAsync(project);
+        var ids = new Guid[3];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            OnAddObjectClick(this, new RoutedEventArgs()); ids[i] = _selectedEntityId!.Value;
+        }
+        var a = ids[0]; var b = ids[1]; var d = ids[2]; var group = ids.Take(2).ToArray();
+        var poseA = new ForgeTransform2D(-90, -40, 0, 1, 1);
+        var poseB = new ForgeTransform2D(90, 40, 20, 1, 1);
+        var appearance = SceneSpritePresentation.Default with { OpacityPercent = 65 };
+        _currentScene = _currentScene! with { Entities = _currentScene!.Entities.Select(e =>
+            e.Id == a ? ForgeSceneTransform2D.Write(appearance.Write(e), poseA) :
+            e.Id == b ? ForgeSceneTransform2D.Write(e, poseB) with { Enabled = false } : e).ToArray() };
+        RefreshHierarchy(selectionIds: group);
+        if (!await SaveCurrentAsync()) throw new Exception("Group runtime fixture save");
+        ResetHistory(); RefreshHierarchy(selectionIds: group);
+        var baseline = _currentScene!;
+        ForgeSceneEntity Entity(Guid id) => _currentScene!.Entities.Single(e => e.Id == id);
+        var unrelated = Entity(d);
+        _hiddenObjects.Add(b); RefreshHierarchy(selectionIds: group);
+        if (!GroupRuntimePanel.IsVisible || !GroupEnableButton.IsEnabled || !GroupDisableButton.IsEnabled ||
+            GroupRuntimeState.Text != EditorLocalization.Format("GroupRuntimeCount", 1, 1))
+            throw new Exception("Mixed group runtime state");
+        var popup = ShowLayerMenu(ScreenCenter(poseA));
+        await Task.Delay(100);
+        if (popup is null || !popup.IsOpen || !SelectedIds().ToHashSet().SetEquals(group) ||
+            new[] { "GroupTransformTitle", "GroupPivotTitle", "GroupAppearanceTitle", "GroupMaterialsTitle", "GroupEnableTitle", "GroupDisableTitle" }
+                .Any(key => !popup.Items.OfType<MenuItem>().Any(item => Equals(item.Header, EditorLocalization.Get(key)) && item.IsEnabled)))
+            throw new Exception("Group context tools unavailable");
+        popup.Close();
+        GroupEnableButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var enabled = _currentScene!;
+        if (!group.All(id => Entity(id).Enabled) || GroupEnableMenu.IsEnabled || !GroupDisableMenu.IsEnabled ||
+            GroupRuntimeState.Text != EditorLocalization.Format("GroupRuntimeCount", 2, 0) || !_hiddenObjects.Contains(b) ||
+            Entity(d) != unrelated || ForgeSceneTransform2D.Read(Entity(a)) != poseA || ForgeSceneTransform2D.Read(Entity(b)) != poseB ||
+            SceneSpritePresentation.Read(Entity(a)) != appearance || !SelectedIds().ToHashSet().SetEquals(group))
+            throw new Exception("Group enable touched editor flags, unrelated fields or selection");
+        SetGroupRuntimeState(true);
+        if (!ReferenceEquals(enabled, _currentScene)) throw new Exception("Group runtime no-op");
+        MoveHistory(false);
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || Entity(b).Enabled)
+            throw new Exception("Group runtime undo");
+        MoveHistory(true);
+        if (!ReferenceEquals(enabled, _currentScene)) throw new Exception("Group runtime redo");
+        GroupDisableButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var disabled = _currentScene;
+        if (group.Any(id => Entity(id).Enabled) || !GroupEnableButton.IsEnabled || GroupDisableButton.IsEnabled ||
+            GroupRuntimeState.Text != EditorLocalization.Format("GroupRuntimeCount", 0, 2))
+            throw new Exception("Group runtime disable");
+        MoveHistory(false); MoveHistory(true);
+        if (!ReferenceEquals(disabled, _currentScene)) throw new Exception("Group runtime disable history");
+        RefreshHierarchy(a); OnViewStateClick(LockButton, new RoutedEventArgs()); RefreshHierarchy(selectionIds: group);
+        if (GroupEnableButton.IsEnabled || GroupDisableButton.IsEnabled || GroupEnableMenu.IsEnabled || GroupDisableMenu.IsEnabled)
+            throw new Exception("Group runtime lock");
+        SetGroupRuntimeState(true);
+        if (!ReferenceEquals(disabled, _currentScene)) throw new Exception("Locked group runtime write");
+        OnViewStateClick(UnlockAll, new RoutedEventArgs());
+        if (!GroupEnableButton.IsEnabled || !await SaveCurrentAsync()) throw new Exception("Group runtime unlock/save");
+        await ShowProjectAsync(project);
+        if (group.Any(id => Entity(id).Enabled) || !Entity(d).Enabled || GroupRuntimePanel.IsVisible ||
+            GroupEnableMenu.IsEnabled || GroupDisableMenu.IsEnabled || SceneSpritePresentation.Read(Entity(a)) != appearance)
+            throw new Exception("Group runtime save/reopen");
+    }
+
     /// <summary>Exercise real multi-object transform editing with mixed values, atomic validation and a single undo.</summary>
     private async Task VerifyGroupTransformAsync(DirectoryInfo root)
     {
@@ -6749,6 +6817,7 @@ public partial class MainWindow
             await VerifyGroupTransformAsync(root);
             await VerifyGroupPivotAsync(root);
             await VerifyGroupAppearanceAsync(root);
+            await VerifyGroupRuntimeStateAsync(root);
             await VerifyFloatingResourceBrowserAsync(root);
             var project = await _projectService.CreateAsync(root.FullName, "Тест предпросмотра");
             await ShowProjectAsync(project);
