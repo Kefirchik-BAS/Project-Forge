@@ -260,11 +260,43 @@
             "$ref": "#/$defs/component"
           }
         },
+        "prefab_instance": {
+          "$ref": "#/$defs/prefabInstance"
+        },
         "metadata": {
           "type": "object",
           "additionalProperties": true
         }
       }
+    },
+    "prefabInstance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "prefab_id", "baseline"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "prefab_id": {
+          "type": "string",
+          "format": "uuid",
+          "not": {"const": "00000000-0000-0000-0000-000000000000"}
+        },
+        "baseline": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["visual", "physics", "decoration", "particles", "lighting"],
+          "properties": {
+            "visual": {"$ref": "#/$defs/prefabFingerprint"},
+            "physics": {"$ref": "#/$defs/prefabFingerprint"},
+            "decoration": {"$ref": "#/$defs/prefabFingerprint"},
+            "particles": {"$ref": "#/$defs/prefabFingerprint"},
+            "lighting": {"$ref": "#/$defs/prefabFingerprint"}
+          }
+        }
+      }
+    },
+    "prefabFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
     },
     "component": {
       "type": "object",
