@@ -834,6 +834,50 @@ public partial class MainWindow
             if((await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=relativeSaved.Digest||
                 !ScenePrimitives3D.Read(await service.LoadMainSceneAsync(project)).SequenceEqual([cube,spinner,control,physical,disabled]))
                 throw new Exception("Relative runtime changed authoring files");
+            // Extend the graph with independent axis operands and authoring protections.
+            var deltaX=offsets.AddVariable("Сдвиг X",1);
+            var deltaZ=offsets.AddVariable("Сдвиг Z",1000);
+            offsets.SetProperties(first,"",cube.Id,0,operandVariable:deltaX,secondaryValue:-2,tertiaryOperandVariable:deltaZ);
+            var variableSource=offsets.Document;
+            try{offsets.RemoveVariable(deltaZ);throw new Exception("Used tertiary operand was deleted");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphVariableUsed")){}
+            try{offsets.SetProperties(first,"",cube.Id,0,tertiaryOperandVariable:Guid.NewGuid());throw new Exception("Unknown tertiary variable accepted");}
+            catch(InvalidOperationException exception) when(exception.Message==EditorLocalization.Get("GraphVariableInvalid")){}
+            if(!ReferenceEquals(variableSource,offsets.Document)||SceneGraphDraft.ReadId(offsets.Find(first)!,"operand_variable_id")!=deltaX||
+                SceneGraphDraft.ReadId(offsets.Find(first)!,"tertiary_operand_variable_id")!=deltaZ||SceneGraphDraft.ReadValue(offsets.Find(first)!,"y_tenths")!="-2")
+                throw new Exception("3D variable draft axes or reference protection");
+            var variableAsset=await ProjectService.SaveSceneGraphAsync(project,scene,variableSource,relativeSaved.Digest);
+            var variableGraphSource=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Variable graph source");
+            var variableDialog=new GraphEditorWindow(project,scene,variableGraphSource);variableDialog.Show();
+            try
+            {
+                await Task.Delay(150);
+                variableDialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="FindGraphNodeText").Text=first.ToString("D");
+                await Task.Delay(50);
+                variableDialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphFindGo")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(80);
+                ComboBox Source(string axis)=>variableDialog.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="Position3D"+axis+"OperandInput");
+                TextBox Axis(string axis)=>variableDialog.GetVisualDescendants().OfType<TextBox>().Single(b=>b.Name=="Position3D"+axis+"Input");
+                if(Source("X").SelectedItem?.ToString()?.Contains("Сдвиг X")!=true||Source("Z").SelectedItem?.ToString()?.Contains("Сдвиг Z")!=true||
+                    Source("Y").SelectedIndex!=0||Axis("X").IsEnabled||Axis("Z").IsEnabled||!Axis("Y").IsEnabled||Axis("Y").Text!="-2")
+                    throw new Exception("Independent 3D variable inspector");
+                Source("Z").SelectedIndex=0;
+                if(!Axis("Z").IsEnabled)throw new Exception("3D constant source not editable");
+            }
+            finally{variableDialog.Close();}
+            using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,null,100,"WASD",graph:variableAsset.Compiled,scene3D:[cube,spinner,control,disabled]))
+            {
+                var moved=world.CaptureScene3D().Single(p=>p.Id==cube.Id);
+                if(Vector3.Distance(moved.Position,new(-.95f,1.9f,100))>1e-5f||world.InspectLogic()?.Error is not null)
+                    throw new Exception("3D live pose from independent axis operands");
+            }
+            var variableCopy=await service.DuplicateSceneAsync(project,Path.GetFileName(scene.SceneFilePath),"Копия переменных");
+            var variableCopyGraph=await ProjectService.LoadSceneGraphAsync(project,variableCopy)??throw new Exception("3D variable copy");
+            if(SceneGraphDraft.ReadId(variableCopyGraph.Document.Nodes.Single(n=>n.Id==first),"tertiary_operand_variable_id")!=deltaZ||
+                ProjectService.GraphPositionReferences3D(variableCopyGraph.Document).Contains(cube.Id))
+                throw new Exception("3D graph-local variable identity or spatial remap");
+            Console.WriteLine("3D position variables: distinct operands, live pose, inspector and deletion protection PASS.");
+
             Console.WriteLine("3D graph relative movement: sequential commands, fraction, clamp, ownership, inspector and remap PASS.");
 
         }

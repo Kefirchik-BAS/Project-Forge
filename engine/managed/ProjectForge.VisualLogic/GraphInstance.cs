@@ -369,6 +369,7 @@ public sealed class GraphInstance
                 // Both sides are read from the current transaction, so earlier nodes are visible within the same event.
                 int operand = instruction.OperandSlot >= 0 ? values[instruction.OperandSlot] : instruction.Value;
                 int secondary = instruction.SecondaryOperandSlot >= 0 ? values[instruction.SecondaryOperandSlot] : instruction.SecondaryValue;
+                int tertiary = instruction.TertiaryOperandSlot >= 0 ? values[instruction.TertiaryOperandSlot] : instruction.TertiaryValue;
                 switch (instruction.Code)
                 {
                     case Op.Message: message = instruction.Message; break;
@@ -401,8 +402,11 @@ public sealed class GraphInstance
                     case Op.SetAmbientLight: commands.Add(new(GraphGameCommandKind.SetAmbientLight, Math.Clamp(operand, 0, 100))); break;
                     case Op.SetPosition3D:
                     case Op.Translate3D:
-                        commands.Add(new(instruction.Code==Op.Translate3D?GraphGameCommandKind.Translate3D:GraphGameCommandKind.SetPosition3D,
-                            instruction.Value,EntityId:instruction.Target,SecondaryValue:instruction.SecondaryValue,TertiaryValue:instruction.TertiaryValue)); break;
+                        // A variable may intentionally resolve to a zero step. Bounds are applied before publishing the command.
+                        if(instruction.Code==Op.SetPosition3D||operand!=0||secondary!=0||tertiary!=0)
+                            commands.Add(new(instruction.Code==Op.Translate3D?GraphGameCommandKind.Translate3D:GraphGameCommandKind.SetPosition3D,
+                                Math.Clamp(operand,-1000,1000),EntityId:instruction.Target,SecondaryValue:Math.Clamp(secondary,-1000,1000),TertiaryValue:Math.Clamp(tertiary,-1000,1000)));
+                        break;
                     case Op.SetVelocity3D: commands.Add(new(GraphGameCommandKind.SetVelocity3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
                     case Op.SetAngularVelocity3D: commands.Add(new(GraphGameCommandKind.SetAngularVelocity3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
                     case Op.ApplyImpulse3D: commands.Add(new(GraphGameCommandKind.ApplyImpulse3D, instruction.Value, EntityId: instruction.Target, SecondaryValue: instruction.SecondaryValue, TertiaryValue: instruction.TertiaryValue)); break;
