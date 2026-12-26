@@ -13,6 +13,11 @@ public partial class MainWindow
         GroupTransformButton.IsVisible = GroupPivotButton.IsVisible = GroupAppearanceButton.IsVisible = GroupMaterialsButton.IsVisible = group;
         GroupTransformButton.IsEnabled = GroupTransformMenu.IsEnabled = GroupPivotButton.IsEnabled = GroupPivotMenu.IsEnabled = GroupAppearanceButton.IsEnabled = GroupAppearanceMenu.IsEnabled = GroupMaterialsButton.IsEnabled = GroupMaterialsMenu.IsEnabled =
             editable;
+        GroupPhysicsButton.IsVisible = group;
+        var groupIds = _groupSelection.ToHashSet();
+        bool hasCollider = group && _currentScene is { } scene &&
+            scene.Entities.Any(entity => groupIds.Contains(entity.Id) && entity.Components.Any(c => c.TypeId == SceneBox2D.TypeId));
+        GroupPhysicsButton.IsEnabled = GroupPhysicsMenu.IsEnabled = editable && hasCollider;
         RefreshGroupRuntimeActions(group, editable);
     }
 
