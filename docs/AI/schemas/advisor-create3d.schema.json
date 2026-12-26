@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://project-forge.dev/schemas/advisor-create3d.schema.json",
+  "title": "Project Forge local advisor single visual 3D primitive draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "name",
+    "kind",
+    "position",
+    "scale",
+    "rgb"
+  ],
+  "properties": {
+    "schema": {
+      "const": "forge.advisor.create3d.v1"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[A-Za-zА-Яа-яЁё0-9](?:[A-Za-zА-Яа-яЁё0-9 _-]{0,38}[A-Za-zА-Яа-яЁё0-9_-])?(?![\\s\\S])"
+    },
+    "kind": {
+      "enum": [
+        "cube",
+        "plane",
+        "sphere",
+        "cylinder"
+      ]
+    },
+    "position": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number",
+        "minimum": -100,
+        "maximum": 100
+      }
+    },
+    "scale": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number",
+        "minimum": 0.05,
+        "maximum": 20
+      }
+    },
+    "rgb": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16777215
+    }
+  }
+}

@@ -181,6 +181,7 @@ internal sealed class LocalAiClient : IDisposable
             LocalAiRequestKind.Move2D when LocalAiMoveDraft.TryOrigin(context,out _,out _)=>LocalAiMoveDraft.SystemPrompt,
             LocalAiRequestKind.Create2D when LocalAiCreateDraft.ValidContext(context)=>LocalAiCreateDraft.SystemPrompt,
             LocalAiRequestKind.Layout2D when LocalAiLayoutDraft.ValidContext(context)=>LocalAiLayoutDraft.SystemPrompt,
+            LocalAiRequestKind.Create3D when LocalAiCreate3DDraft.ValidContext(context)=>LocalAiCreate3DDraft.SystemPrompt,
             _=>throw new LocalAiException(LocalAiFailure.InvalidQuestion)
         };
         bool draft=kind!=LocalAiRequestKind.Advice;
