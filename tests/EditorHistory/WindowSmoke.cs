@@ -6455,7 +6455,7 @@ public partial class MainWindow
             source[2].ParentId is not null || source[1].ParentId != source[2].Id || source[0].ParentId != source[1].Id ||
             source.Any(e => original.Any(o => o.Id == e.Id) || e.PrefabInstance != null) || source[0].Enabled ||
             ForgeSceneSprite2D.ReadAssetPath(source[1]) != asset || !InsertPrefabButton.IsEnabled || InsertLinkedPrefabButton.IsEnabled ||
-            RestorePrefabBackupButton.IsEnabled || ReplacePrefabSourceButton.IsEnabled ||
+            !RestorePrefabBackupButton.IsEnabled || !ReplacePrefabSourceButton.IsEnabled ||
             PrefabKindText.Text != EditorLocalization.Get("PrefabBranchKind"))
             throw new Exception("Branch manifest, kind or unsupported action availability");
         async Task Reject(Func<Task> action, string error)
@@ -6538,6 +6538,8 @@ public partial class MainWindow
         var body = SceneBox2D.Write(Make("Body", 90, anchor.Id), new SceneBox2D(10, 10, Dynamic: true));
         body = SceneDistanceJoint2D.Write(body, new SceneDistanceJoint2D(anchor.Id, Length: 30));
         string jointFile = await _projectService.CreateBranchPrefabAsync(project, "Joint branch", [body, anchor], anchor.Id);
+        if ((await _projectService.PrepareBranchPrefabReplacementAsync(project, jointFile, [body, anchor], anchor.Id)).Changed)
+            throw new Exception("Equivalent branch joint snapshot should be a no-op");
         var joints = await _projectService.InstantiatePrefabEntitiesAsync(project, jointFile);
         if (SceneDistanceJoint2D.Read(joints[0])?.Target != joints[1].Id || joints[0].ParentId != joints[1].Id || joints[1].Id == anchor.Id)
             throw new Exception("Branch joint remap");
@@ -6572,6 +6574,126 @@ public partial class MainWindow
                 throw new Exception("Branch prefab F5 materialized poses");
         }
         finally { StopRuntime(); }
+    }
+
+    /// <summary>Exercise whole-branch revision preview, canonical no-op, locks, exact backups and rollback in the actual editor.</summary>
+    private async Task VerifyBranchPrefabRevisionsAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Branch source revisions");
+        await ShowProjectAsync(project);
+        ForgeSceneEntity Make(string name, double x, Guid? parent = null) => ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity { Id = Guid.NewGuid(), Name = name, ParentId = parent }, new ForgeTransform2D(x, 0, 0, 1, 1));
+        var outer = Make("Outer", 0);
+        var parent = Make("Parent", 10, outer.Id);
+        var child = Make("Old child", 20, parent.Id);
+        var original = new[] { child, outer, parent };
+        _currentScene = _currentScene! with { Entities = original };
+        RefreshHierarchy(parent.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Branch revision fixture save");
+        ResetHistory(); RefreshHierarchy(parent.Id);
+        var file = await _projectService.CreateBranchPrefabAsync(project, "Branch rev", original, parent.Id);
+        string folder = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!, "Prefabs");
+        string path = Path.Combine(folder, file);
+        await File.AppendAllTextAsync(path, "\n");
+        var old = await File.ReadAllBytesAsync(path);
+        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+        var oldManifest = JsonSerializer.Deserialize<ForgePrefabManifest>(old, options)!;
+        RefreshPrefabs(file);
+        if (!ReplacePrefabSourceButton.IsEnabled || !RestorePrefabBackupButton.IsEnabled || InsertLinkedPrefabButton.IsEnabled ||
+            !await ReplacePrefabSourceAsync() || _projectService.ListPrefabBackups(project, file).Length != 0 ||
+            !(await File.ReadAllBytesAsync(path)).SequenceEqual(old)) throw new Exception("Equivalent branch source changed");
+        // Both independently inserted records must remain as authored while replacing the source.
+        if (!await InsertPrefabAsync()) throw new Exception("Branch revision copy fixture");
+        var materialized = _currentScene!.Entities[^2..];
+        var grandchild = Make("Added grandchild", 35, child.Id);
+        var changedChild = ForgeSceneTransform2D.Write(child with { Name = "New child" }, new ForgeTransform2D(25, 4, 17, 1, 2));
+        _currentScene = _currentScene with { Entities = _currentScene.Entities.Select(e => e.Id == child.Id ? changedChild : e).Append(grandchild).ToArray() };
+        RefreshHierarchy(parent.Id);
+        if (!await SaveCurrentAsync()) throw new Exception("Branch revision changed fixture save");
+        ResetHistory(); RefreshHierarchy(parent.Id); RefreshPrefabs(file);
+        var baseline = _currentScene;
+        _fixedObjects.Add(grandchild.Id); RefreshHierarchy(parent.Id);
+        if (ReplacePrefabSourceButton.IsEnabled || await ReplacePrefabSourceAsync()) throw new Exception("Locked descendant source replacement offered");
+        _fixedObjects.Clear(); RefreshHierarchy(parent.Id);
+        async Task<T> Open<T>() where T : Window
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (OwnedWindows.OfType<T>().FirstOrDefault(w => w.IsVisible) is { } w) return w;
+                await Task.Delay(20);
+            }
+            throw new Exception("Branch revision dialog unavailable " + typeof(T).Name);
+        }
+        T Find<T>(Window window, string name) where T : Control => window.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
+        void Click(Window window, string name) => Find<Button>(window, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Select(PrefabBackupPickerWindow picker, string name)
+        {
+            var list = Find<ListBox>(picker, "PrefabBackupList");
+            list.SelectedItem = list.Items.Cast<string>().Single(text => text.EndsWith(name, StringComparison.Ordinal));
+            Click(picker, "PrefabBackupCompare");
+        }
+        var pending = ReplacePrefabSourceAsync(); var preview = await Open<PrefabSourceReplaceWindow>();
+        if (!Find<TextBlock>(preview, "ReplacePrefabBeforeDetails").Text!.Contains("Old child") ||
+            !Find<TextBlock>(preview, "ReplacePrefabAfterDetails").Text!.Contains("Added grandchild") ||
+            !Find<TextBlock>(preview, "ReplacePrefabAfterDetails").Text!.Contains("New child") ||
+            !Find<TextBlock>(preview, "ReplacePrefabBeforeDetails").Text!.Contains(oldManifest.Root.Id.ToString("D")) ||
+            !(await File.ReadAllBytesAsync(path)).SequenceEqual(old))
+            throw new Exception("Branch full replacement preview incomplete");
+        Click(preview, "ReplacePrefabCancel");
+        if (await pending || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled ||
+            _projectService.ListPrefabBackups(project, file).Length != 0) throw new Exception("Branch replacement cancel changed data");
+        pending = ReplacePrefabSourceAsync(); preview = await Open<PrefabSourceReplaceWindow>();
+        _fixedObjects.Add(grandchild.Id); Click(preview, "ReplacePrefabConfirm");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(old)) throw new Exception("Stale branch lock bypassed");
+        _fixedObjects.Clear(); RefreshHierarchy(parent.Id);
+        pending = ReplacePrefabSourceAsync(); preview = await Open<PrefabSourceReplaceWindow>();
+        RefreshHierarchy(outer.Id); Click(preview, "ReplacePrefabConfirm");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(old)) throw new Exception("Stale branch selection bypassed");
+        RefreshHierarchy(parent.Id);
+        pending = ReplacePrefabSourceAsync(); preview = await Open<PrefabSourceReplaceWindow>();
+        await File.AppendAllTextAsync(path, "\n"); var stale = await File.ReadAllBytesAsync(path); Click(preview, "ReplacePrefabConfirm");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(stale) || _projectService.ListPrefabBackups(project, file).Length != 0)
+            throw new Exception("Stale branch revision overwritten");
+        await File.WriteAllBytesAsync(path, old);
+        pending = ReplacePrefabSourceAsync(); preview = await Open<PrefabSourceReplaceWindow>(); Click(preview, "ReplacePrefabConfirm");
+        if (!await pending || !ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || _currentScene!.Entities.Single(e => e.Id == materialized[0].Id).Name != materialized[0].Name)
+            throw new Exception("Branch source replacement changed scene");
+        var updated = await File.ReadAllBytesAsync(path);
+        var newManifest = JsonSerializer.Deserialize<ForgePrefabManifest>(updated, options)!;
+        var members = newManifest.OrderedEntities();
+        if (oldManifest.PrefabId != newManifest.PrefabId || oldManifest.Root.Id != newManifest.Root.Id ||
+            members.Length != 3 || newManifest.Children!.Any(e => oldManifest.Children!.Any(o => o.Id == e.Id) || original.Any(o => o.Id == e.Id)) ||
+            members.Single(e => e.Name == "New child").ParentId != newManifest.Root.Id ||
+            members.Single(e => e.Name == "Added grandchild").ParentId != members.Single(e => e.Name == "New child").Id)
+            throw new Exception("Branch replacement identity or internal links");
+        var backup = _projectService.ListPrefabBackups(project, file).Single();
+        string backupPath = Path.Combine(folder, backup.FileName);
+        if (!(await File.ReadAllBytesAsync(backupPath)).SequenceEqual(old)) throw new Exception("Branch backup bytes changed");
+        if (!await ReplacePrefabSourceAsync() || _projectService.ListPrefabBackups(project, file).Length != 1 ||
+            !(await File.ReadAllBytesAsync(path)).SequenceEqual(updated)) throw new Exception("Updated branch no-op created revision");
+        pending = RestorePrefabBackupAsync(); var picker = await Open<PrefabBackupPickerWindow>(); Select(picker, backup.FileName);
+        preview = await Open<PrefabSourceReplaceWindow>();
+        if (!Find<TextBlock>(preview, "ReplacePrefabBeforeDetails").Text!.Contains("Added grandchild") ||
+            !Find<TextBlock>(preview, "ReplacePrefabAfterDetails").Text!.Contains("Old child") ||
+            Find<TextBlock>(preview, "ReplacePrefabAfterDetails").Text!.Contains("Added grandchild"))
+            throw new Exception("Branch restore preview did not show all objects");
+        Click(preview, "ReplacePrefabCancel");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(updated)) throw new Exception("Branch backup cancel changed data");
+        pending = RestorePrefabBackupAsync(); picker = await Open<PrefabBackupPickerWindow>(); Select(picker, backup.FileName);
+        preview = await Open<PrefabSourceReplaceWindow>(); await File.AppendAllTextAsync(backupPath, "\n"); Click(preview, "ReplacePrefabConfirm");
+        if (await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(updated) ||
+            _projectService.ListPrefabBackups(project, file).Length != 1) throw new Exception("Stale branch backup overwritten source");
+        await File.WriteAllBytesAsync(backupPath, old);
+        pending = RestorePrefabBackupAsync(); picker = await Open<PrefabBackupPickerWindow>(); Select(picker, backup.FileName);
+        preview = await Open<PrefabSourceReplaceWindow>(); Click(preview, "ReplacePrefabConfirm");
+        var backups = _projectService.ListPrefabBackups(project, file);
+        if (!await pending || !(await File.ReadAllBytesAsync(path)).SequenceEqual(old) ||
+            !(await File.ReadAllBytesAsync(backupPath)).SequenceEqual(old) || !ReferenceEquals(baseline, _currentScene) ||
+            UndoMenu.IsEnabled || Directory.GetFiles(folder, "*.tmp").Length != 0)
+            throw new Exception("Branch restore failed exact bytes or scene");
+        backups = _projectService.ListPrefabBackups(project, file);
+        if (backups.Length != 2 || !(await File.ReadAllBytesAsync(Path.Combine(folder, backups.Single(e => e.FileName != backup.FileName).FileName))).SequenceEqual(updated))
+            throw new Exception("Branch restore did not back up current revision");
     }
 
     /// <summary>Full editor CI proves linked instances remain playable from materialized data with their source absent.</summary>
@@ -8222,6 +8344,7 @@ public partial class MainWindow
             await VerifyHierarchyTransformAsync(root);
             await VerifyHierarchyBranchSelectionAsync(root);
             await VerifyBranchPrefabAsync(root);
+            await VerifyBranchPrefabRevisionsAsync(root);
             await VerifyPrefabBackupRestoreAsync(root);
             await VerifyPrefabOverrideResetAsync(root);
             await VerifyPrefabBatchRefreshAsync(root);
