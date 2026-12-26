@@ -2,12 +2,12 @@ using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Bounded authoring settings for a circular 2D light, independent of the ECS physics and sprite.</summary>
-internal readonly record struct PointLight2D(int Radius, int Intensity, int Rgb, int Tint)
+/// <summary>Bounded authoring settings for a radial or directional 2D light, independent of the ECS physics and sprite.</summary>
+internal readonly record struct PointLight2D(int Radius, int Intensity, int Rgb, int Tint, int ConeDegrees = 360)
 {
     internal static PointLight2D Default => new(180, 90, 0xFFD49A, 25);
     internal bool IsValid => Radius is >= 16 and <= 2000 && Intensity is >= 0 and <= 100 &&
-        Rgb is >= 0 and <= 0xFFFFFF && Tint is >= 0 and <= 100;
+        Rgb is >= 0 and <= 0xFFFFFF && Tint is >= 0 and <= 100 && ConeDegrees is >= 10 and <= 360;
 }
 
 /// <summary>Scene-local ambient intensity and optional point-light components, with strict integral encodings.</summary>
@@ -35,16 +35,16 @@ internal static class SceneLighting2D
         return scene with { Settings = settings };
     }
 
-    /// <summary>Reads exactly v1 radius, intensity, RGB and tint percentages, without accepting numeric strings.</summary>
+    /// <summary>Reads strict v1 radial or v2 directional data, without accepting numeric strings.</summary>
     internal static PointLight2D? Read(ForgeSceneEntity entity)
     {
         var c = entity.Components.FirstOrDefault(component => component.TypeId == TypeId);
         if (c is null) return null;
-        if (c.SchemaVersion != 1 || c.Data.Count != 4) throw Invalid();
+        if (c.SchemaVersion is not (1 or 2) || c.Data.Count != (c.SchemaVersion == 1 ? 4 : 5)) throw Invalid();
         var light = new PointLight2D(Integer(c.Data.GetValueOrDefault("radius")),
             Integer(c.Data.GetValueOrDefault("intensity")), Integer(c.Data.GetValueOrDefault("rgb")),
-            Integer(c.Data.GetValueOrDefault("tint")));
-        if (!light.IsValid) throw Invalid();
+            Integer(c.Data.GetValueOrDefault("tint")), c.SchemaVersion == 1 ? 360 : Integer(c.Data.GetValueOrDefault("cone_degrees")));
+        if (!light.IsValid || (c.SchemaVersion == 2 && light.ConeDegrees == 360)) throw Invalid();
         return light;
     }
 
@@ -54,12 +54,15 @@ internal static class SceneLighting2D
         var components = entity.Components.Where(c => c.TypeId != TypeId);
         if (light is not { } value) return entity with { Components = components.ToArray() };
         if (!value.IsValid) throw Invalid();
+        // Preserve the exact old v1 encoding for a radial source. Direction is the entity's live rotation.
+        var data = new Dictionary<string, object?>
+        {
+            ["radius"] = value.Radius, ["intensity"] = value.Intensity, ["rgb"] = value.Rgb, ["tint"] = value.Tint
+        };
+        if (value.ConeDegrees < 360) data["cone_degrees"] = value.ConeDegrees;
         return entity with { Components = components.Append(new ForgeSceneComponent
         {
-            TypeId = TypeId, SchemaVersion = 1, Data = new()
-            {
-                ["radius"] = value.Radius, ["intensity"] = value.Intensity, ["rgb"] = value.Rgb, ["tint"] = value.Tint
-            }
+            TypeId = TypeId, SchemaVersion = value.ConeDegrees == 360 ? 1 : 2, Data = data
         }).ToArray() };
     }
 

@@ -3,11 +3,11 @@ using Avalonia;
 namespace ProjectForge.Editor;
 
 /// <summary>Current world-space source; camera and parallax do not mutate authored light parameters.</summary>
-internal readonly record struct LightSource2D(double X, double Y, PointLight2D Settings);
+internal readonly record struct LightSource2D(double X, double Y, PointLight2D Settings, double RotationDegrees = 0);
 
 /// <summary>
 /// Generates one bounded, reusable straight RGBA screen-space overlay. This is an ambient darkness and
-/// radial colored glow pass with authored rectangular occluders, not a physical normal-map renderer.
+/// radial/directional colored glow pass with authored rectangular occluders, not a physical normal-map renderer.
 /// </summary>
 internal sealed class LightMap2D
 {
@@ -33,7 +33,7 @@ internal sealed class LightMap2D
         if (ambient is < 0 or > 100 || !double.IsFinite(view.X) || !double.IsFinite(view.Y) ||
             !double.IsFinite(view.Width) || !double.IsFinite(view.Height) || view.Width <= 0 ||
             view.Height <= 0 || sources.Length > SceneLighting2D.Limit ||
-            sources.Any(s => !s.Settings.IsValid || !double.IsFinite(s.X) || !double.IsFinite(s.Y)) ||
+            sources.Any(s => !s.Settings.IsValid || !double.IsFinite(s.X) || !double.IsFinite(s.Y) || !double.IsFinite(s.RotationDegrees)) ||
             casters.Length > SceneShadow2D.Limit || casters.Any(c => !c.IsValid))
             throw new ArgumentOutOfRangeException(nameof(view), "Invalid light map input.");
         if (_ambient == ambient && _view == view && _sources.SequenceEqual(sources) && _casters.SequenceEqual(casters)) return _pixels;
@@ -109,19 +109,42 @@ internal sealed class LightMap2D
             .Where(item => item.HasValue).Select(item => item!.Value).ToArray();
         double radiusSquared = (double)s.Radius * s.Radius;
         int red = (s.Rgb >> 16) & 255, green = (s.Rgb >> 8) & 255, blue = s.Rgb & 255;
+        bool directional = s.ConeDegrees < 360;
+        double directionX = 0, directionY = 0, outerCos = 0, innerCos = 0;
+        if (directional)
+        {
+            double angle = source.RotationDegrees % 360 * Math.PI / 180;
+            double half = s.ConeDegrees * Math.PI / 360;
+            directionX = Math.Cos(angle); directionY = Math.Sin(angle);
+            outerCos = Math.Cos(half); innerCos = Math.Cos(half * .8);
+        }
         for (int y = top; y < bottom; y++)
         {
             double wy = _sampleY[y], dy = wy - source.Y;
             for (int x = left; x < right; x++)
             {
                 double wx = _sampleX[x], dx = wx - source.X;
-                double fall = 1 - (dx * dx + dy * dy) / radiusSquared;
+                double squared = dx * dx + dy * dy;
+                double fall = 1 - squared / radiusSquared;
                 if (fall <= 0) continue;
+                double angular = 1;
+                if (directional && squared > 0)
+                {
+                    double cosine = (dx * directionX + dy * directionY) / Math.Sqrt(squared);
+                    if (cosine <= outerCos) continue;
+                    if (cosine < innerCos)
+                    {
+                        // Smooth penumbra over the outer 20% of the half-angle; radial lights retain their exact hot path.
+                        double t = (cosine - outerCos) / (innerCos - outerCos);
+                        angular = t * t * (3 - 2 * t);
+                    }
+                }
                 bool shadow = false;
                 foreach (var blocker in blockers)
                     if (blocker.Blocks(wx, wy)) { shadow = true; break; }
                 if (shadow) continue;
                 double strength = fall * fall * s.Intensity / 100;
+                if (directional) strength *= angular;
                 double tint = strength * s.Tint / 100;
                 ref var total = ref _totals![y * Width + x];
                 total.Illumination += strength;

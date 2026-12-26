@@ -35,6 +35,12 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Uses the live ECS snapshot already captured for this rendered frame; hidden and consumed sources are omitted.</summary>
     internal LightSource2D[] CaptureLights(IEnumerable<RuntimeEntitySnapshot> snapshots) =>
         _pointLights.Count == 0 ? [] : snapshots.Where(item => item.Visible && _pointLights.ContainsKey(item.Id))
-            .Select(item => new LightSource2D(item.Transform.PositionX, item.Transform.PositionY, _pointLights[item.Id]))
+            .Select(item =>
+            {
+                var settings = _pointLights[item.Id];
+                // An omnidirectional light must not invalidate its raster when the object rotates.
+                return new LightSource2D(item.Transform.PositionX, item.Transform.PositionY, settings,
+                    settings.ConeDegrees == 360 ? 0 : item.Transform.RotationDegrees);
+            })
             .ToArray();
 }

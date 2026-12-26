@@ -14,7 +14,7 @@ public partial class MainWindow
         var project = await _projectService.CreateAsync(root.FullName, "Граф освещения");
         var scene = await _projectService.LoadMainSceneAsync(project);
         var pose = new ForgeTransform2D(10, 20, 0, 1, 1);
-        var settings = new PointLight2D(160, 75, 0xFFE1AA, 20);
+        var settings = new PointLight2D(160, 75, 0xFFE1AA, 20, 120);
         var source = SceneLighting2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
         { Id = Guid.NewGuid(), Name = "Фонарь", Enabled = true }, pose), settings);
         var plain = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "Без света", Enabled = true },
@@ -76,7 +76,7 @@ public partial class MainWindow
         if (copied is null || copiedLight.Id == source.Id ||
             copied.Document.Nodes.Where(n => n.NodeTypeId == GraphNodeTypes.SetLightIntensity)
             .Any(n => SceneGraphDraft.ReadId(n, "entity_id") != copiedLight.Id) ||
-            SceneLighting2D.Ambient(copy) != 80) throw new Exception("Light graph scene remap");
+            SceneLighting2D.Ambient(copy) != 80 || SceneLighting2D.Read(copiedLight) != settings) throw new Exception("Light graph scene remap");
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         using (var world = EngineRuntimeService.StartScene(directory, scene.Entities, null, 1,
             SceneMovementKeys.Default, graph: asset.Compiled, ambientLight: SceneLighting2D.Ambient(scene)))
