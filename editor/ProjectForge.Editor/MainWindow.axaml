@@ -49,6 +49,8 @@
           <MenuItem x:Name="GroupPivotMenu" Header="{DynamicResource GroupPivotTitle}" IsEnabled="False" Click="OnGroupPivotClick"/>
           <MenuItem x:Name="GroupAppearanceMenu" Header="{DynamicResource GroupAppearanceTitle}" IsEnabled="False" Click="OnGroupAppearanceClick"/>
           <MenuItem x:Name="GroupMaterialsMenu" Header="{DynamicResource GroupMaterialsTitle}" IsEnabled="False" Click="OnGroupMaterialsClick"/>
+          <MenuItem x:Name="GroupEnableMenu" Header="{DynamicResource GroupEnableTitle}" IsEnabled="False" Click="OnGroupEnableClick"/>
+          <MenuItem x:Name="GroupDisableMenu" Header="{DynamicResource GroupDisableTitle}" IsEnabled="False" Click="OnGroupDisableClick"/>
           <MenuItem x:Name="ArrangeRow" Header="{DynamicResource ArrangeRow}" Click="OnArrangeClick"/>
           <MenuItem x:Name="ArrangeColumn" Header="{DynamicResource ArrangeColumn}" Click="OnArrangeClick"/>
           <MenuItem x:Name="SpaceX" Header="{DynamicResource SpaceX}" Click="OnArrangeClick"/>
@@ -387,6 +389,13 @@
           <Button x:Name="GroupPivotButton" Content="{DynamicResource GroupPivotTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPivotClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupPivotHelp}"/>
           <Button x:Name="GroupAppearanceButton" Content="{DynamicResource GroupAppearanceTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupAppearanceClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupAppearanceHelp}"/>
           <Button x:Name="GroupMaterialsButton" Content="{DynamicResource GroupMaterialsTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupMaterialsClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupMaterialsHelp}"/>
+          <StackPanel x:Name="GroupRuntimePanel" IsVisible="False" Spacing="4" ToolTip.Tip="{DynamicResource GroupRuntimeHelp}">
+            <TextBlock x:Name="GroupRuntimeState" TextWrapping="Wrap" FontSize="11"/>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+              <Button x:Name="GroupEnableButton" Content="{DynamicResource GroupEnableShort}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnGroupEnableClick" AutomationProperties.Name="{DynamicResource GroupEnableTitle}"/>
+              <Button x:Name="GroupDisableButton" Grid.Column="1" Content="{DynamicResource GroupDisableShort}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnGroupDisableClick" AutomationProperties.Name="{DynamicResource GroupDisableTitle}"/>
+            </Grid>
+          </StackPanel>
           <TextBlock x:Name="InspectorSearchStatus" IsVisible="False" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
           <Button x:Name="EditObjectLayersButton" Content="{DynamicResource EditObjectLayers}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnEditObjectLayersButton"/>
           <Button x:Name="AttachVisualScript" Content="{DynamicResource AttachScript}" Click="OnAttachVisualScriptClick" ToolTip.Tip="{DynamicResource ScriptHelp}"/>
