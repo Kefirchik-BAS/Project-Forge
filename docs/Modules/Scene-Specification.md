@@ -160,8 +160,15 @@ again after confirmation and after staging, then a same-folder atomic replacemen
 keeps those bytes in a uniquely named `<filename>.<guid>.bak`. The catalog ignores
 backup and temporary files. Missing, ambiguous or changed sources fail closed.
 No scene data, automatic refresh, or scene undo entry is created. Identical
-replacement requires no write. Keep the existing source separately before manually
-restoring a backup with the editor closed.
+replacement requires no write. The editor can list generated backup siblings for the current source filename
+(by UTC modification time and size) and preview a selected revision. Require
+matching source UUID, root UUID and asset name; re-read both exact revisions
+again before commit. Restoring writes the exact selected backup bytes, keeps
+that backup and saves the previous source bytes in a fresh unique backup. No
+scene mutation or scene undo; identical bytes require no new backup. A manual
+rename of the source does not rename its existing backup siblings; keep the
+current source separately before manually restoring an old-name backup with
+the editor closed.
 
 ## 8. Error and recovery model
 
