@@ -42,24 +42,22 @@ internal sealed partial class GraphEditorWindow
             if (!resizing) { card.Cursor = CursorFor(Edges(e.GetPosition(card))); return; }
             var delta = e.GetPosition(_canvas) - origin;
             double width = Math.Clamp(initialWidth + (east ? delta.X : west ? -delta.X : 0), 210, 800);
-            double minHeight = NodeHeight(node.NodeTypeId, node.Id);
-            // The port layout determines the minimum height even when the current card is larger.
-            int rows = Math.Max(_workspace.Layout(node.NodeTypeId).Count(p => p.EndsWith(":left", StringComparison.Ordinal)),
-                _workspace.Layout(node.NodeTypeId).Count(p => p.EndsWith(":right", StringComparison.Ordinal)));
-            minHeight = Math.Max(142, 100 + 24 * rows);
-            double height = Math.Clamp(initialHeight + (south ? delta.Y : north ? -delta.Y : 0), minHeight, 800);
+            var ports = _workspace.Layout(node.NodeTypeId);
+            int horizontal = Math.Max(ports.Count(p => p.EndsWith(":top", StringComparison.Ordinal)),
+                ports.Count(p => p.EndsWith(":bottom", StringComparison.Ordinal)));
+            width = Math.Max(width, 16 + 48 * horizontal);
+            double requested = Math.Clamp(initialHeight + (south ? delta.Y : north ? -delta.Y : 0), 142, 800);
+            double height = ReflowCard(content, node, width, requested);
             card.Width = width; card.Height = height;
             Canvas.SetLeft(card, west ? left + initialWidth - width : left);
             Canvas.SetTop(card, north ? top + initialHeight - height : top);
-            content.RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Relative);
-            content.RenderTransform = new ScaleTransform((width - 4) / (initialWidth - 4), (height - 4) / (initialHeight - 4));
             DrawEdges(); e.Handled = true;
         }, RoutingStrategies.Tunnel);
         card.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
         {
             if (!resizing) return;
             resizing = false; e.Pointer.Capture(null); card.Cursor = null;
-            var style = _workspace.Style(node.NodeTypeId, node.Id) with { Width = card.Width, Height = card.Height };
+            var style = _workspace.Style(node.NodeTypeId, node.Id) with { Width = Math.Min(800, card.Width), Height = Math.Min(800, card.Height) };
             var updated = _workspace with { NodeOverrides = new(_workspace.NodeOverrides) { [node.Id] = style } };
             try { updated.Save(); _workspace = updated; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _status.Text = ex.Message; }
@@ -74,7 +72,8 @@ internal sealed partial class GraphEditorWindow
             resizing = false;
             card.Width = initialWidth; card.Height = initialHeight;
             Canvas.SetLeft(card, left); Canvas.SetTop(card, top);
-            content.RenderTransform = null; card.Cursor = null; DrawEdges();
+            ReflowCard(content, node, initialWidth, initialHeight);
+            card.Cursor = null; DrawEdges();
         };
         card.PointerExited += (_, _) => { if (!resizing) card.Cursor = null; };
     }
