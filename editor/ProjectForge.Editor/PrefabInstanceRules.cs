@@ -85,9 +85,20 @@ internal static class PrefabInstanceRules
         return Convert.ToHexStringLower(SHA256.HashData(buffer.ToArray()));
     }
 
+    /// <summary>Material-managed tint, opacity and blend are a resolved cache, not prefab-local overrides.</summary>
+    private static ForgeSceneComponent[] SignatureComponents(ForgeSceneEntity entity, (string Key, string[] Types) group)
+    {
+        if (group.Key == "visual" && SceneMaterials.Read(entity).HasValue)
+        {
+            var appearance = SceneSpritePresentation.Read(entity) ?? SceneSpritePresentation.Default;
+            entity = (appearance with { TintRgb = 0xFFFFFF, OpacityPercent = 100, BlendMode = 0 }).Write(entity);
+        }
+        return Components(entity, group.Types);
+    }
+
     /// <summary>Capture all supported groups from the actual source, including empty groups.</summary>
     private static Dictionary<string, string> Baseline(ForgeSceneEntity source) =>
-        Groups.ToDictionary(g => g.Key, g => Fingerprint(Components(source, g.Types)), StringComparer.Ordinal);
+        Groups.ToDictionary(g => g.Key, g => Fingerprint(SignatureComponents(source, g)), StringComparer.Ordinal);
 
     /// <summary>Create an ordinary authored object with an optional persistent link; identity and pose remain scene-local.</summary>
     internal static ForgeSceneEntity Instantiate(ForgePrefabManifest source)
@@ -105,7 +116,7 @@ internal static class PrefabInstanceRules
     {
         if (entity.PrefabInstance is not { } link) return 0;
         Validate(link);
-        return Groups.Count(group => Fingerprint(Components(entity, group.Types)) != link.Baseline[group.Key]);
+        return Groups.Count(group => Fingerprint(SignatureComponents(entity, group)) != link.Baseline[group.Key]);
     }
 
     /// <summary>Apply source changes to inherited groups only, preserving local pose, identity, activity, links and unrelated components.</summary>
@@ -121,7 +132,7 @@ internal static class PrefabInstanceRules
         bool baselineChanged = false;
         foreach (var group in Groups)
         {
-            var current = Fingerprint(Components(entity, group.Types));
+            var current = Fingerprint(SignatureComponents(entity, group));
             string previous = link.Baseline[group.Key], latest = newBaseline[group.Key];
             if (previous != latest) baselineChanged = true;
             if (current != previous)
@@ -152,10 +163,10 @@ internal static class PrefabInstanceRules
         var result = new List<PrefabLocalGroup>();
         foreach (var group in Groups)
         {
-            var current = Components(entity, group.Types);
+            var current = SignatureComponents(entity, group);
             if (Fingerprint(current) == link.Baseline[group.Key]) continue;
             var old = current.ToDictionary(c => c.TypeId, StringComparer.Ordinal);
-            var latest = Components(source.Root, group.Types).ToDictionary(c => c.TypeId, StringComparer.Ordinal);
+            var latest = SignatureComponents(source.Root, group).ToDictionary(c => c.TypeId, StringComparer.Ordinal);
             result.Add(new(group.Key,
                 latest.Keys.Except(old.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
                 old.Keys.Except(latest.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
@@ -182,9 +193,9 @@ internal static class PrefabInstanceRules
         foreach (var group in Groups.Where(group => selected.Contains(group.Key)))
         {
             var latest = Components(source.Root, group.Types);
-            string signature = Fingerprint(latest);
+            string signature = Fingerprint(SignatureComponents(source.Root, group));
             baseline[group.Key] = signature;
-            if (Fingerprint(Components(entity, group.Types)) == signature) continue;
+            if (Fingerprint(SignatureComponents(entity, group)) == signature) continue;
             components.RemoveAll(c => group.Types.Contains(c.TypeId, StringComparer.Ordinal));
             components.AddRange(latest);
             changed = true;
