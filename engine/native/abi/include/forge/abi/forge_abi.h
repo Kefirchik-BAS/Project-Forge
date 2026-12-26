@@ -324,6 +324,17 @@ FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DWithMotion(
 FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DConstrained(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
     const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks);
+/// ABI 1.27 additive collision categories (0..7) and mutual mask (0..255).
+typedef struct ForgePhysics3DFilterDesc {
+    uint32_t struct_size, collision_layer, collision_mask, reserved;
+} ForgePhysics3DFilterDesc;
+/// @brief Atomically attach with initial motion, rotation locks and explicit collision filtering.
+/// Both masks must accept the other's category; mask zero means no physical contacts.
+/// Existing attach APIs use category 0/mask 255; spatial inspection remains motion-mask based.
+FORGE_API ForgeResult FORGE_CALL Forge_AttachPhysicsBody3DFiltered(
+    ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity,
+    const ForgePhysics3DBodyDesc* description, const ForgePhysics3DMotionDesc* motion, uint32_t rotation_locks,
+    const ForgePhysics3DFilterDesc* filter);
 /// @brief Replaces a dynamic body's world-space angular velocity (radians/s).
 FORGE_API ForgeResult FORGE_CALL Forge_SetPhysicsBody3DAngularVelocity(
     ForgeEngineHandle engine, ForgeWorldHandle world, ForgeEntityHandle entity, float x, float y, float z);

@@ -107,6 +107,8 @@ int main(void)
     _Static_assert(sizeof(ForgePhysics3DBodyDesc)==60, "Physics3D body description ABI");
     _Static_assert(sizeof(ForgePhysics3DBodyState)==60, "Physics3D body state ABI");
     _Static_assert(sizeof(ForgePhysics3DMotionDesc)==24, "Physics3D motion ABI");
+    _Static_assert(sizeof(ForgePhysics3DFilterDesc)==16, "Physics3D filter ABI");
+    _Static_assert(offsetof(ForgePhysics3DFilterDesc, collision_mask)==8, "Physics3D filter mask ABI");
     _Static_assert(sizeof(ForgePhysics3DSphereQuery)==32, "Physics3D sphere query ABI");
     _Static_assert(offsetof(ForgePhysics3DSphereQuery, center_x)==16, "Physics3D sphere center offset");
     _Static_assert(sizeof(ForgePhysics3DSegmentQuery)==40, "Physics3D query ABI");
@@ -120,7 +122,7 @@ int main(void)
         return 1;
     }
 
-    if (version.abi_major != 1 || version.abi_minor != 26 ||
+    if (version.abi_major != 1 || version.abi_minor != 27 ||
         version.engine_major != 0 || version.engine_minor != 1 || version.engine_patch != 0)
     {
         return 2;

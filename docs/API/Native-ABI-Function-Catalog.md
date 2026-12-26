@@ -530,3 +530,10 @@ Existing `Forge_AttachPhysicsBody3D` and `Forge_AttachPhysicsBody3DWithMotion` a
 | Function | Contract |
 |---|---|
 | `Forge_GetPhysicsBody3DContacts` | Read Active (0), Began (1) or Ended (2), latest successful fixed tick; sorted unique live handles; sleep retention, immediate destruction purge; max 256 capacity; Jolt OFF UNSUPPORTED. Does not replace ABI 1.21. |
+
+
+### Physics3D collision filters (ABI 1.27)
+
+| Function | Contract |
+|---|---|
+| Forge_AttachPhysicsBody3DFiltered | Atomic body/motion/rotation-lock attach, with 16-byte filter descriptor; layer 0–7, mask 0–255, reserved 0. Old attach defaults 0/255; Jolt OFF unsupported. |
