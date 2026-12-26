@@ -4337,6 +4337,7 @@ public partial class MainWindow
         await VerifySpeed3DGraphAsync(root);
         await VerifyPosition3DGraphAsync();
         await VerifyPose3DGraphAsync();
+        await VerifyRotation3DGraphAsync();
         await VerifyPosition3DSetGraphAsync();
         await VerifySphere3DGraphAsync(root);
         await VerifySphere3DLabAsync(root);

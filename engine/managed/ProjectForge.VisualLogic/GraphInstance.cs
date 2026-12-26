@@ -1,7 +1,7 @@
 namespace ProjectForge.VisualLogic;
 
 /// <summary>Only these bounded game commands can leave the graph runtime.</summary>
-public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, SetLightIntensity, SetAmbientLight, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, SetPosition3D, Translate3D, SetScale3D }
+public enum GraphGameCommandKind { ChangeHealth, Win, Lose, ChangeScene, SetVisible, SetHudVisible, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ControlAnimation, SelectAnimation, PlayerSpeed, ApplyImpulse2D, SetOpacity, BreakJoint2D, CreateJoint2D, SetVelocity2D, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, SetLightIntensity, SetAmbientLight, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D }
 
 /// <summary>Allowlisted sprite playback actions, independent of entity pose, visibility and game pause.</summary>
 public enum GraphAnimationAction { Pause = 0, Resume = 1, Restart = 2 }
@@ -435,6 +435,12 @@ public sealed class GraphInstance
                         if(instruction.Code==Op.SetPosition3D||operand!=0||secondary!=0||tertiary!=0)
                             commands.Add(new(instruction.Code==Op.Translate3D?GraphGameCommandKind.Translate3D:GraphGameCommandKind.SetPosition3D,
                                 Math.Clamp(operand,-1000,1000),EntityId:instruction.Target,SecondaryValue:Math.Clamp(secondary,-1000,1000),TertiaryValue:Math.Clamp(tertiary,-1000,1000)));
+                        break;
+                    case Op.SetRotation3D:
+                    case Op.Rotate3D:
+                        if(instruction.Code==Op.SetRotation3D||operand!=0||secondary!=0||tertiary!=0)
+                            commands.Add(new(instruction.Code==Op.Rotate3D?GraphGameCommandKind.Rotate3D:GraphGameCommandKind.SetRotation3D,
+                                Math.Clamp(operand,-3600,3600),EntityId:instruction.Target,SecondaryValue:Math.Clamp(secondary,-3600,3600),TertiaryValue:Math.Clamp(tertiary,-3600,3600)));
                         break;
                     case Op.SetScale3D:
                         commands.Add(new(GraphGameCommandKind.SetScale3D,Math.Clamp(operand,5,2000),EntityId:instruction.Target,
