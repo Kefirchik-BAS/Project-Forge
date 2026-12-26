@@ -8,6 +8,7 @@ on:
     paths:
       - "tools/DistributionNotices/**"
       - "third_party/licenses/managed/**"
+      - "third_party/licenses/renderer/**"
       - "scripts/package-editor.ps1"
       - "CMakeLists.txt"
       - "cmake/ForgeBgfx.cmake"
@@ -17,6 +18,7 @@ on:
     paths:
       - "tools/DistributionNotices/**"
       - "third_party/licenses/managed/**"
+      - "third_party/licenses/renderer/**"
       - "scripts/package-editor.ps1"
       - "CMakeLists.txt"
       - "editor/ProjectForge.Editor/EngineRuntimeService.cs"
@@ -105,7 +107,17 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Ошибка нативного предпросмотра $($p.ExitCode)" }
       - name: Сборка диагностической версии редактора Windows
         shell: pwsh
-        run: ./scripts/package-editor.ps1 -GpuDiagnostics
+        run: |
+          ./scripts/package-editor.ps1 -GpuDiagnostics
+          $app = 'out/editor/windows-x64/Editor'
+          $index = Get-Content -Raw (Join-Path $app 'ThirdPartyNotices/index.json') | ConvertFrom-Json
+          if ($index.RendererNotices.Count -ne 14) { throw 'Неполный комплект уведомлений рендерера' }
+          foreach ($notice in $index.RendererNotices) {
+            $file = Join-Path (Join-Path $app 'ThirdPartyNotices') $notice.File
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $notice.Sha256) {
+              throw "Нарушена целостность уведомления рендерера: $($notice.File)"
+            }
+          }
       - name: Публикация отдельного пакета диагностики GPU
         uses: actions/upload-artifact@v4
         with:

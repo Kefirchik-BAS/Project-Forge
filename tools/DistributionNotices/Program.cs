@@ -14,6 +14,16 @@ internal static class Program
         "Avalonia.Themes.Fluent", "Avalonia.Win32", "Avalonia.X11"
     ];
 
+    // Source-level notice bundle for the optional pinned bgfx diagnostic build.
+    // Includes conditional headers and build provenance; it is not a binary link-map claim.
+    private static readonly string[] RendererNoticeFiles =
+    [
+        "bgfx-bx-bimg-BSD-2-Clause.txt", "bgfx-cmake-CC0.txt", "bgfx-directx-headers-MIT.txt",
+        "bgfx-khronos-header-notices.txt", "bgfx-renderdoc-header-MIT.txt", "bimg-astc-encoder-Apache-2.0.txt",
+        "bimg-astc-header-notice.txt", "bimg-miniz-MIT.txt", "bx-dirent-header-notice.txt",
+        "bx-dtoa-MIT.txt", "dirent-MIT.txt", "khronos-Apache-2.0.txt", "khronos-MIT.txt", "SOURCE-REVIEW.md"
+    ];
+
     private sealed record Notice(string File, string Sha256);
     private sealed record PackageNotices(string Package, string Version, Notice[] Notices);
 
@@ -25,14 +35,15 @@ internal static class Program
             SelfTest();
             return 0;
         }
-        if (args.Length != 3)
+        if (args.Length is not (3 or 4))
         {
-            Console.Error.WriteLine("Usage: DistributionNotices <publish-directory> <project.assets.json> <reviewed-license-directory>");
+            Console.Error.WriteLine("Usage: DistributionNotices <publish-directory> <project.assets.json> <reviewed-license-directory> [renderer-license-directory]");
             return 2;
         }
         try
         {
-            Stage(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
+            Stage(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), Path.GetFullPath(args[2]),
+                args.Length == 4 ? Path.GetFullPath(args[3]) : null);
             return 0;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
@@ -110,6 +121,23 @@ internal static class Program
             catch (IOException error) when (error.Message.Contains("already exists", StringComparison.Ordinal)) { }
             Assert(File.ReadAllText(Path.Combine(final, "Reviewed", "avalonia-12.2.2.txt")) == "shared fixture notice",
                 "Existing notice changed.");
+            Assert(index.RootElement.GetProperty("RendererNotices").GetArrayLength() == 0,
+                "Optional renderer notices leaked into ordinary package.");
+            string renderer = Path.Combine(root, "RendererFixture");
+            string rendererPublish = Path.Combine(root, "RendererPublish");
+            Directory.CreateDirectory(renderer);
+            Directory.CreateDirectory(rendererPublish);
+            File.Copy(Path.Combine(publish,"ProjectForge.Editor.deps.json"),Path.Combine(rendererPublish,"ProjectForge.Editor.deps.json"));
+            foreach(string file in RendererNoticeFiles.SkipLast(1))
+                File.WriteAllText(Path.Combine(renderer,file),"renderer fixture");
+            try { Stage(rendererPublish, assets, reviewed, renderer); throw new InvalidOperationException("Accepted incomplete renderer bundle."); }
+            catch (InvalidDataException error) when (error.Message.Contains("Missing or invalid notice",StringComparison.Ordinal)) { }
+            Assert(!Directory.EnumerateDirectories(rendererPublish).Any(),"Partial renderer notice output survived rejection.");
+            File.WriteAllText(Path.Combine(renderer,RendererNoticeFiles[^1]),"renderer fixture provenance");
+            Stage(rendererPublish, assets, reviewed, renderer);
+            using var rendererIndex=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(rendererPublish,NoticeDirectory,"index.json")));
+            Assert(rendererIndex.RootElement.GetProperty("RendererNotices").GetArrayLength()==RendererNoticeFiles.Length,
+                "Incomplete renderer notice index.");
             Console.WriteLine("Distribution notices self-test passed.");
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -168,7 +196,7 @@ internal static class Program
     }
 
     /// <summary>Publish only a complete index and all its notices, leaving an existing output untouched on errors.</summary>
-    private static void Stage(string publish, string assetsPath, string reviewedPath)
+    private static void Stage(string publish, string assetsPath, string reviewedPath, string? rendererPath = null)
     {
         using var deps = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(publish, "ProjectForge.Editor.deps.json")));
         using var assets = JsonDocument.Parse(File.ReadAllBytes(assetsPath));
@@ -215,7 +243,9 @@ internal static class Program
             }
             if (!list.Any(p => p.Package == RuntimePack))
                 throw new InvalidDataException("Self-contained .NET runtime pack missing.");
-            var index = new { SchemaVersion = 1, Packages = list };
+            Notice[] rendererNotices = rendererPath == null ? [] : RendererNoticeFiles.Select(file =>
+                Copy(Path.Combine(rendererPath, file), staging, "Renderer/" + file)).ToArray();
+            var index = new { SchemaVersion = 1, Packages = list, RendererNotices = rendererNotices };
             File.WriteAllText(Path.Combine(staging, "index.json"), JsonSerializer.Serialize(index,
                 new JsonSerializerOptions { WriteIndented = true }));
             Directory.Move(staging, final);
