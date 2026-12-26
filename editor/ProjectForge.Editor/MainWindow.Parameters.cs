@@ -47,5 +47,5 @@ public partial class MainWindow
 
     /// <summary>Reuse the inspector's right-click menu for keyboard and button activation.</summary>
     private void OnAddParameterClick(object? sender, RoutedEventArgs args) =>
-        InspectorScrollViewer.ContextMenu?.Open(AddParameter);
+        InspectorScrollViewer.ContextMenu?.Open(InspectorScrollViewer);
 }

@@ -50,7 +50,7 @@ public partial class MainWindow : Window
 
     private EngineRuntimeService? _runtimeService;
     private RuntimePreviewWindow? _runtimePreview;
-    private DispatcherTimer? _runtimeTimer;
+    private PreviewFrameClock? _runtimeTimer;
     private readonly Stopwatch _runtimeClock = new();
     private double _lastRuntimeTimestamp;
     private double _lastRuntimeStatusTimestamp;
@@ -529,7 +529,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Advances the native World from the UI timer and refreshes bounded runtime statistics.
+    /// Advances the native World from the preview frame clock and refreshes bounded runtime statistics.
     /// </summary>
     private void OnRuntimeTick(object? sender, EventArgs e)
     {
