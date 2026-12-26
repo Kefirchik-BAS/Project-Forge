@@ -694,6 +694,8 @@ internal static class EditorLocalization
             ["WorkspaceSwapPanels"] = ("Поменять боковые панели местами", "Swap side panels"),
             ["WorkspaceToggleOutput"] = ("Переключить ширину нижней панели", "Toggle bottom panel width"),
             ["ResourceBrowser"] = ("Браузер ресурсов", "Resource browser"),
+            ["ResourceBrowserFloating"] = ("Ресурсы в отдельном окне", "Floating resource browser"),
+            ["ResourceBrowserFloatingHelp"] = ("Перемещаемое окно без блокировки сцены; спрайты и префабы выбираются без закрытия.", "Movable window without blocking scene editing; reveal sprites and prefabs without closing."),
             ["ResourceCategory"] = ("Тип ресурса", "Resource type"),
             ["ResourceKindAll"] = ("Все ресурсы", "All resources"),
             ["ResourceKindSprite"] = ("Спрайты", "Sprites"),
