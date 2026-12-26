@@ -27,15 +27,31 @@ public sealed partial class ProjectService
         return new(project.ProjectId, project.ProjectFilePath, file, source.Manifest, replacement, source.Bytes, bytes, changed);
     }
 
+    /// <summary>Prepare an independent branch replacement; unchanged content retains every original byte and UUID.</summary>
+    internal async Task<PrefabReplacementPlan> PrepareBranchPrefabReplacementAsync(ForgeProjectManifest project,
+        string file, ForgeSceneEntity[] scene, Guid rootId)
+    {
+        var source = await ReadPrefabSourceAsync(project, file).ConfigureAwait(false);
+        if (source.Manifest.SchemaVersion != 2) throw new InvalidDataException(EditorLocalization.Get("PrefabBranchSourceRequired"));
+        _ = await ResolvePrefabAsync(project, source.Manifest.PrefabId).ConfigureAwait(false);
+        var captured = CaptureBranchPrefab(source.Manifest.Name, scene, rootId) with { PrefabId = source.Manifest.PrefabId };
+        if (SameBranchContent(source.Manifest, captured))
+            return new(project.ProjectId, project.ProjectFilePath, file, source.Manifest, source.Manifest, source.Bytes, source.Bytes, false);
+        var replacement = RemapBranchPrefab(captured, source.Manifest.Root.Id);
+        ValidatePrefab(replacement);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(replacement, PrefabJsonOptions);
+        if (bytes.Length > MaxPrefabBytes) throw new InvalidDataException("Prefab is too large.");
+        return new(project.ProjectId, project.ProjectFilePath, file, source.Manifest, replacement, source.Bytes, bytes, true);
+    }
+
     /// <summary>Replace only the confirmed source revision, preserving previous bytes in a unique project-local backup.</summary>
     internal async Task<string?> ApplyPrefabReplacementAsync(ForgeProjectManifest project, PrefabReplacementPlan plan)
     {
         if (project.ProjectId != plan.ProjectId || !string.Equals(project.ProjectFilePath, plan.ProjectPath, StringComparison.Ordinal))
             throw new InvalidDataException("Prefab replacement belongs to another project.");
         if (!plan.Changed) return null;
-        RequireSinglePrefab(plan.Before); RequireSinglePrefab(plan.After);
-        ValidatePrefab(plan.After);
-        if (plan.Before.PrefabId != plan.After.PrefabId || plan.Before.Root.Id != plan.After.Root.Id ||
+        ValidatePrefab(plan.Before); ValidatePrefab(plan.After);
+        if (plan.Before.SchemaVersion != plan.After.SchemaVersion || plan.Before.PrefabId != plan.After.PrefabId || plan.Before.Root.Id != plan.After.Root.Id ||
             plan.Before.Name != plan.After.Name || plan.ReplacementBytes.Length > MaxPrefabBytes ||
             !JsonSerializer.SerializeToUtf8Bytes(plan.After, PrefabJsonOptions).AsSpan().SequenceEqual(plan.ReplacementBytes))
             throw new InvalidDataException("Prefab replacement changed source identity.");
